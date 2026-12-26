@@ -236,7 +236,7 @@ export class Interruptions {
 
   /** registry.onEnd, inside its sweep: was this end an interruption? Recorded on the record itself. */
   ended(r: SessionRecord, lastStatus: string) {
-    if (r.harness === 'shell' || !r.harnessId || r.meta['ah.endedBy'] === 'you' || r.meta['ah.movedTo']) return;
+    if (r.harness === 'shell' || !r.harnessId || r.meta['ah.endedBy'] || r.meta['ah.movedTo']) return;
     const cause = causeOf({ startup: this.startup, last: this.last, server: this.deps.server(), bootAt: this.bootAt(), lastStatus, lastActivityAt: r.lastActivityAt });
     if (!cause) return;
     const t = now();
@@ -337,7 +337,7 @@ export class Interruptions {
    * resumes; its queued prompts follow. `id` names the note in the queue (recovery's
    * attempt id). Concurrent calls for one session share one restore.
    */
-  restore(uid: string, o: { note?: boolean; id?: string; by?: 'you' | 'recovery' | 'ah'; incident?: string } = {}): Promise<Restored> {
+  restore(uid: string, o: { note?: boolean; id?: string; by?: string; incident?: string } = {}): Promise<Restored> {
     const pending = this.restoring.get(uid);
     if (pending) return pending;
     const task = this.restoreOnce(uid, o).finally(() => this.restoring.delete(uid));
@@ -345,7 +345,7 @@ export class Interruptions {
     return task;
   }
 
-  private async restoreOnce(uid: string, o: { note?: boolean; id?: string; by?: 'you' | 'recovery' | 'ah'; incident?: string }): Promise<Restored> {
+  private async restoreOnce(uid: string, o: { note?: boolean; id?: string; by?: string; incident?: string }): Promise<Restored> {
     const r = this.deps.record(uid);
     if (!r) throw new InterruptionError(404, 'not_found', 'no such session');
     const i = interruptedOf(r);
@@ -394,14 +394,14 @@ export class Interruptions {
   }
 
   /** Restores the ones named (all when none are), mid-turn first, one after another. */
-  async restoreAll(o: { uids?: string[]; incident?: string; note?: boolean } = {}): Promise<{ restored: Restored[]; failed: Array<{ uid: string; error: string; code: string }> }> {
+  async restoreAll(o: { uids?: string[]; incident?: string; note?: boolean; by?: string } = {}): Promise<{ restored: Restored[]; failed: Array<{ uid: string; error: string; code: string }> }> {
     const want = o.uids ? new Set(o.uids) : null;
     const list = this.list().filter((s) => (!want || want.has(s.uid)) && (!o.incident || s.incident === o.incident));
     const restored: Restored[] = [];
     const failed: Array<{ uid: string; error: string; code: string }> = [];
     for (const s of list) {
       try {
-        restored.push(await this.restore(s.uid, { note: o.note, by: 'you' }));
+        restored.push(await this.restore(s.uid, { note: o.note, by: o.by }));
       } catch (err) {
         failed.push({ uid: s.uid, error: (err as Error).message, code: (err as { code?: string }).code ?? 'restore_failed' });
       }

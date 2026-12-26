@@ -82,7 +82,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
     <div className="security">
       {!signin && (
         <p className="warn">
-          Sign-in is off on this host (<code>"auth": {'{'} "mode": "off" {'}'}</code> in its config), so anyone who can reach ah gets a shell. Remove that line and restart ah to require passkeys again.
+          Sign-in is off on this host (<code>"auth": {'{'} "mode": "off" {'}'}</code> in its config), so anyone who can reach ah gets a shell. It also can’t tell you from an agent: a question put to you, a dangerous command or a merge is decided by whoever answers. Remove that line and restart ah to require passkeys again.
         </p>
       )}
 

@@ -10,44 +10,50 @@ import { fileURLToPath } from 'node:url';
  * Session references in a message:
  * - Full web URL ("https://host/#<uid>", optional "?m=…")
  * - `#` mention ("#<uid>", inserted by `#` session autocomplete)
- * - Bare session UID ("ah-xxxxxxxx" or 8-char hex uid — matched ONLY if `title(uid)` finds a real session)
+ * - Bare session UID ("ah-xxxxxxxx" or 8-char hex uid — matched ONLY if `known(uid)`: a real session)
  */
 const LINK = /\bhttps?:\/\/[^\s#<>()]+\/#([\w-]{4,40})(?:\?[^\s<>()]*)?|(?<=^|\s)#([\w-]{4,40})(?=$|[\s.,;:!?)\]}])|(?<=^|\s)(ah-[0-9a-f]{8}|[0-9a-f]{8})(?=$|[\s.,;:!?)\]}])/g;
 
 /**
  * `text` with a line for each session link or `#<uid>` mention in it that names a session here,
- * unless it says how to read it already. `title`: the session's title, or null when it's none of this host's.
+ * unless it says how to read it already. `known`: whether the id is a session of this host's. Its name isn't
+ * said: an agent names itself, and this line goes in under your words, where you don't see it.
  * `command`: how to run ah here ("ah", or the full path when it isn't on PATH).
  */
-export function linkHints(text: string, title: (uid: string) => string | null, command: string): string {
+export function linkHints(text: string, known: (uid: string) => boolean, command: string): string {
   const seen = new Set<string>();
   const hints: string[] = [];
   for (const m of text.matchAll(LINK)) {
     const uid = m[1] ?? m[2] ?? m[3];
     if (!uid || seen.has(uid)) continue;
-    const name = title(uid);
-    if (name === null) continue;
+    if (!known(uid)) continue;
     seen.add(uid);
     const read = `${command} conversation ${uid}`;
     if (text.includes(read)) continue;
-    hints.push(`[ah: ${m[0]} is the ah session "${name}". Print its conversation with: ${read}]`);
+    hints.push(`[ah: ${m[0]} is a session here. Print its conversation with: ${read}]`);
   }
   return hints.length ? `${text}\n\n${hints.join('\n')}` : text;
 }
 
-/** One of those lines, as a transcript has it back. */
-const HINT = /^\[ah: \S+ is the ah session ".*"\. Print its conversation with: .+ conversation [\w-]{4,40}\]$/;
+/** One of those lines, as a transcript has it back: the link, and how ah is run (`ahCommand`), nothing else. `is`: what it says of the session. */
+const hint = (is: string) => new RegExp(String.raw`^\[ah: (?:https?:\/\/\S+\/)?#?([\w-]{4,40})(?:\?\S*)? is ${is}\. Print its conversation with: (?:ah|\S*\/node \S+\/ah\.js) conversation \1\]$`);
+const HINT = hint('a session here');
+/** As ah wrote it until it left the session's name out. */
+const NAMED_HINT = hint(String.raw`the ah session "[^"[\]<>]{1,60}"`);
 
-export const isLinkHint = (line: string) => HINT.test(line.trim());
+/** One of them, in either form: no part of what was typed, when a delivery is looked for. */
+export const isLinkHint = (line: string) => HINT.test(line.trim()) || NAMED_HINT.test(line.trim());
 
 /**
  * A message as it was typed, without the lines `linkHints` put after it: what every list
- * and bubble shows, and what a device matches its sent message by.
+ * and bubble shows, and what a device matches its sent message by. A line with a name in it
+ * is taken off only what's `yours`: in anyone else's message the name's words are shown.
  */
-export function withoutLinkHints(text: string): string {
+export function withoutLinkHints(text: string, yours: boolean): string {
   const lines = text.split('\n');
+  const ahs = (line: string) => HINT.test(line.trim()) || (yours && NAMED_HINT.test(line.trim()));
   let end = lines.length;
-  while (end > 0 && (isLinkHint(lines[end - 1]) || (!lines[end - 1].trim() && end < lines.length))) end--;
+  while (end > 0 && (ahs(lines[end - 1]!) || (!lines[end - 1]!.trim() && end < lines.length))) end--;
   if (end === lines.length) return text;
   return lines.slice(0, end).join('\n').trimEnd();
 }

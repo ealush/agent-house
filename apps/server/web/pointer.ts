@@ -13,6 +13,10 @@ let last = -Infinity;
 /** When you last pressed or let go of anything on this page; -Infinity since it loaded: no finger is on its way to something then. */
 export const lastPress = (): number => last;
 
+let key = -Infinity;
+/** Whether a key, or a screen reader, which presses with no pointer, brought you to what opens now: not a pointer, nor nothing at all (a link, a notification). */
+export const broughtByKey = (): boolean => performance.now() - key < 1000;
+
 export function installPointer() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
@@ -32,16 +36,19 @@ export function installPointer() {
   };
   window.addEventListener('keydown', (e) => {
     last = performance.now();
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) key = last;
     if (e.key === 'Tab') root.dataset.tabbed = '';
     pressed = false;
     mark(null);
   }, { capture: true });
   window.addEventListener('pointerdown', () => {
     last = performance.now();
+    key = -Infinity;
     delete root.dataset.tabbed;
     pressed = true;
     mark(document.activeElement);
   }, { capture: true, passive: true });
+  window.addEventListener('click', (e) => e.detail === 0 && (key = performance.now()), { capture: true });
   window.addEventListener('pointerup', () => void (last = performance.now()), { capture: true, passive: true });
   window.addEventListener('focusin', (e) => pressed && mark(e.target as Element), { capture: true });
   const touchDevice = navigator.maxTouchPoints > 0 || (typeof matchMedia === 'function' && matchMedia('(any-pointer: coarse)').matches);
