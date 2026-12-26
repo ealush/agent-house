@@ -97,7 +97,7 @@ export type RawWindow = {
   hookAsk: string;
   /** Its pane's cells in a row; 0 if tmux didn't say. */
   width: number;
-  /** What its hook told of the request it asks last (`@ah-told`, permission.ts); '' for nothing. */
+  /** That its hooks tell what it asks, and of the requests that wait, the last one first (`@ah-told`, permission.ts); '' for hooks that don't. */
   told: string;
 };
 
@@ -680,9 +680,11 @@ async function leaveCopyMode(target: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
 }
 
-/** Forgets what was told of a request that is over, unless another was told since. */
-export async function forgetTold(windowId: string, told: string): Promise<void> {
-  if (/^[\w:]+$/.test(told)) await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -u -t ${windowId} @ah-told`);
+/** Forgets what was told of the requests of a window: of all of them, unless one was told since (`told`), or of `entry` alone. */
+export async function forgetTold(windowId: string, told: string, entry?: string): Promise<void> {
+  if (!/^[\w: ]+$/.test(told)) return;
+  if (entry) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/${entry.replaceAll(':', '.')} ?//:@ah-told}`);
+  else await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -t ${windowId} @ah-told tells`);
 }
 
 export async function setWindowOption(windowId: string, key: string, value: string): Promise<void> {

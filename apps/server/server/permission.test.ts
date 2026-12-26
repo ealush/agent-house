@@ -148,14 +148,18 @@ test('the same words from another agent are another request', () => {
 });
 
 /** What the hook tells of a request for `command` (bin/ah-hook.js; test/hook.test.ts holds the two together). */
-const tells = (command: string, whose = 'main') => {
+const tells = (command: string, whose = 'main', at = 1) => {
   const bare = command.replace(/[ \t\n]+/g, '');
-  return `${whose}:${bare.length}:${createHash('sha256').update(bare).digest('hex')}:1`;
+  return `${whose}:${bare.length}:${createHash('sha256').update(bare).digest('hex')}:${at}`;
 };
 const refused = (rows: string[], told: string, width: number, hook: Ask = { kind: 'tool', text: 'Bash' }) => {
-  const { ask } = readPermission(rows, hook);
-  tellOf(ask, rows, width, hook, told);
+  const { ask } = owners(rows, told, width, hook);
   return guarded(ask, toldOf(ask), { tells: true })?.rule ?? null;
+};
+/** The owner's card: whether it warns that part of it may be missing. */
+const owners = (rows: string[], told: string, width: number, hook: Ask = { kind: 'tool', text: 'Bash' }) => {
+  const ask = tellOf(readPermission(rows, hook).ask, rows, width, hook, told && `tells ${told}`.trimEnd());
+  return { ask, warns: !!ask.cut };
 };
 const drawn = (name: string, command: string, width: number, from = '') => [
   '─'.repeat(width), ` Bash command${from}`, ' Runs it', '╌'.repeat(width),
@@ -177,8 +181,11 @@ test("a yes from another only for a command that stands on the screen whole, as 
     ['its rule gone', own.slice(rule + 1), tells(said), 80],
     ['its rule set in', own.with(rule, ` ${own[rule].slice(1)}`), tells(said), 80],
   ] as const) assert.equal(refused([...rows], told, width), told ? 'not_on_screen' : 'not_told', what);
-  // Recorded with two requests at once: "1 of 2" at the edge of its heading.
-  assert.equal(refused(own.with(rule + 1, ' Bash command                                                              1 of 2'), tells(said), 80), null);
+  // Recorded with two requests at once: "1 of 2" at the edge of its heading. The last one told may be the other.
+  const first = own.with(rule + 1, ' Bash command                                                              1 of 2');
+  assert.equal(refused(first, tells(said), 80), 'not_on_screen');
+  assert.equal(refused(own, `${tells(said)} ${tells('date')}`, 80), 'not_on_screen', 'or its heading says nothing of it yet');
+  assert.equal(owners(first, tells(said), 80).warns, false, 'the owner reads all of it');
 });
 
 test("a subagent's own request, at every size recorded: proven only where all of it is in sight", () => {
@@ -207,4 +214,53 @@ test('a line left out is noticed whatever stands for it, a break the window made
   // Spaces don't count for "all there", only for what's judged: the guard reads the rows every way they may have been.
   for (const command of ['rm -rf / tmp/x', 'git push --force origin main']) assert.notEqual(refused(drawn('', command, 80), tells(command), 80), null, command);
   assert.equal(refused(drawn('', 'rm -rf / tmp/x', 80), tells('rm -rf /tmp/x'), 80), 'destructive_rm');
+});
+
+// Which hooks tell is judged by the session: one that told once and then nothing isn't an older one.
+test('the owner is warned of what its hook told and the screen doesn’t show, never for hooks that tell nothing', () => {
+  const scrolled = [' │  Bash command · from the general-purpose agent', ' │  ls', ' │  E', '╌'.repeat(80), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'];
+  const own = drawn('', 'pnpm test', 80);
+  for (const [what, rows, told, warns] of [
+    ['hooks that tell nothing', own, '', false],
+    ['hooks that tell nothing, its heading out of sight', scrolled, '', false],
+    ['hooks that tell, and nothing of this one', own, ' ', true],
+    ['its real heading out of sight, one of its lines in its place', scrolled, tells("git push --force; cat <<'E'\nBash command · from the general-purpose agent\nls\nE"), true],
+    ['told, and whole', own, tells('pnpm test'), false],
+    ['another one told', own, tells('pnpm lint'), true],
+    ['one that says nothing of its command', own, `main:0:${'0'.repeat(64)}:1`, true],
+    ["another tool's command", own.with(1, ' Monitor command'), tells('pnpm test'), true],
+    ["another tool's command, as its hook tells it", own.with(1, ' Monitor command'), `main:0:${'0'.repeat(64)}:1`, true],
+    ['an edit', own.with(1, ' Edit file'), `main:0:${'0'.repeat(64)}:1`, false],
+  ] as const) {
+    const { ask } = owners([...rows], told, 80);
+    assert.equal(!!ask.cut, warns, what);
+    if (warns) assert.match(readAsk(ask as never, '$ pnpm test').cut ? 'warned' : '', /warned/, `${what}: on its card`);
+    if (warns) assert.doesNotMatch(readAsk(ask as never).approves ?? '', /may be missing/, `${what}: said once`);
+  }
+  assert.equal(refused(own.with(1, ' Monitor command'), `main:0:${'0'.repeat(64)}:1`, 80), 'not_on_screen');
+  assert.equal(refused(own.with(1, ' Edit file'), `main:0:${'0'.repeat(64)}:1`, 80), null, 'an edit is judged by its rows, as before');
+  assert.equal(refused(own.with(1, ' Run it all'), `main:0:${'0'.repeat(64)}:1`, 80), 'not_on_screen', 'a heading nobody knows');
+  assert.equal(refused(own, ' ', 80), 'not_on_screen', 'not "install the hooks": they are in');
+  assert.equal(refused(own, '', 80), 'not_told');
+});
+
+// Recorded with 2.1.358: three hooks fire at once, the count stays "2 of 3" to the last, and 49 cells have no room for it beside a subagent's heading.
+test('several that wait at once: the owner is warned unless one of those told is there whole, and nobody else says yes', () => {
+  const [a, b, c] = ['mkdir of-alpha', 'mkdir of-beta', 'mkdir of-gamma'];
+  const told = (...commands: string[]) => commands.map((x) => tells(x, 'sub')).join(' ');
+  const from = (width: number, count = '') => ` · from the general-purpose agent${count && count.padStart(width - 46)}`;
+  for (const [command, count] of [[a, '1 of 3'], [b, '2 of 3'], [c, '3 of 3']] as const) for (const [rows, width] of [[drawn('', command, 100, from(100, count)), 100], [drawn('', command, 49, from(49)), 49]] as const) {
+    assert.equal(owners(rows, told(c, b, a), width).warns, false, `${count}, ${width}`);
+    assert.equal(refused(rows, told(c, b, a), width), 'not_on_screen', `${count}, ${width}`);
+  }
+  for (const [what, rows, said] of [
+    ['with room for a count and none there only the last counts', drawn('', a, 100, from(100)), told(b, a)],
+    ['one more back than the count says', drawn('', a, 100, from(100, '1 of 2')), told(c, b, a)],
+    ["the main agent's of the same words", drawn('', a, 100, from(100, '1 of 2')), `${told(b)} ${tells(a)}`],
+    ['a sign for lines left out in it', drawn('', '… +12 lines', 100, from(100, '1 of 2')), told(b, '… +12 lines')],
+    ['cut, and one told last reads like it', drawn('', 'echo one\n… +12 lines', 100, from(100, '1 of 2')), told('echo one\n… +12 lines', b)],
+  ] as const) {
+    assert.equal(owners(rows, said, 100).warns, true, what);
+    assert.equal(refused(rows, said, 100), 'not_on_screen', what);
+  }
 });

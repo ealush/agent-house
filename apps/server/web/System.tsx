@@ -339,7 +339,7 @@ function HooksCard() {
       {room.waiting && <RoomWait />}
       {!!status?.claude.wired && !on && (
         <p className="hint">
-          Some of Claude Code’s hooks are missing: this version of ah has a new one, for checking what a command’s request shows. Until you install the hooks again and restart your Claude Code sessions, only you can
+          Some of Claude Code’s hooks are missing: this version of ah has new ones, for checking what a command’s request shows. Until you install the hooks again and restart your Claude Code sessions, only you can
           approve their commands, not another session.
         </p>
       )}

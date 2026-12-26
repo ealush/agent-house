@@ -76,7 +76,7 @@ async function asking(preset: string, screens: string[], command?: string, agent
     assert.deepEqual(keys(), [], `${what}: no key`);
   };
   const approve = (path: string) => say('chief', path, path === 'answer' ? { answer: 'approve' } : { key: yes });
-  return { uid, id, approve, asks, hook, waiting, say, keys, refused, next: () => process.kill(Number(panePid), 'SIGUSR2'), end: () => http(ah, 'DELETE', `/api/sessions/${uid}`, { cookie }) };
+  return { uid, id, window, approve, asks, hook, waiting, say, keys, refused, next: () => process.kill(Number(panePid), 'SIGUSR2'), end: () => http(ah, 'DELETE', `/api/sessions/${uid}`, { cookie }) };
 }
 /** A yes went in: one Enter, or its row's digit. */
 const pressed = (s: { keys: () => string[] }) => until(() => (s.keys().length ? s.keys() : null), 5000, 'its key');
@@ -133,7 +133,7 @@ test('a whole request is approved as before, however its window broke it, and by
   for (const [what, screen, told] of [['a sign that turns the writing round', claude(['pnpm test']), 'pnpm\u202e test'], ['nothing told', claude(['pnpm test']), undefined], ['a rule that is not as wide as the window', claude(['pnpm test'], '', 99), 'pnpm test'], ['its rule set in', ` ${claude(['pnpm test'], '', 99)}`, 'pnpm test']] as const) {
     const s = await asking('claude', [screen], told);
     await s.waiting();
-    await s.refused(what === 'nothing told' || /turns/.test(what) ? UNTOLD : UNSEEN, what);
+    await s.refused(what === 'nothing told' ? UNTOLD : UNSEEN, what);
     assert.equal((await s.say('owner', 'answer', { answer: 'approve' })).status, 200, `${what}: the owner may`);
     await s.end();
   }
@@ -143,8 +143,9 @@ test("what was told of one request doesn't speak for the next", { timeout: 60_00
   const s = await asking('claude', [claude(['echo one', '~~ and so on ~~']), claude(['pnpm test'])], `echo one\n${FORCE}`);
   await s.waiting();
   await s.refused(/guardrail|only you can/, 'the first');
+  assert.equal((await s.window()).ask.cut, true, 'and its card says that part of it may be missing');
   // Answered in its terminal; its next call asks.
-  s.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_use_id: 't1' });
+  s.hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: `echo one\n${FORCE}` }, tool_use_id: 't1' });
   s.next();
   s.asks('pnpm test', 't2');
   await s.waiting();
@@ -158,10 +159,13 @@ test("a subagent's request is approved when its own hook told it and all of it i
   const foot = ['╌'.repeat(100), '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'];
   const holds = (line: string, last: string) => [`${FORCE}; cat <<'E'`, '────────', line, last, 'E'];
   const beta = ' · from the general-purpose agent                                               1 of 2';
-  for (const [what, screen, told] of [['harmless, whole', claude(['pnpm test'], from), 'pnpm test'], ['the first of two that wait', claude(['pnpm test'], beta), 'pnpm test']] as const) {
-    const s = await asking('claude', [screen], told, 'a1');
-    await s.waiting();
-    const r = await s.approve('answer');
+  for (const [what, screen] of [['harmless, whole', claude(['pnpm test'], from)], ['the first of two that wait', claude(['pnpm test'], beta)]] as const) {
+    const s = await asking('claude', [screen], 'pnpm test', 'a1');
+    const w = await s.waiting();
+    assert.equal(w.ask.cut, false, `${what}: nothing is missing on the owner's card`);
+    // Of several the last one told may not be the one that's drawn: the owner's alone.
+    if (screen.includes('1 of 2')) await s.refused(UNSEEN, what);
+    const r = screen.includes('1 of 2') ? await s.say('owner', 'answer', { answer: 'approve' }) : await s.approve('answer');
     assert.equal(r.status, 200, `${what}: ${r.body}`);
     await pressed(s);
     await s.end();
@@ -189,20 +193,27 @@ test("a subagent's request is approved when its own hook told it and all of it i
 });
 
 test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 60_000 }, async () => {
+  const works = '● Reading the notes.\n\n✻ Working…';
   const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
   const secret = `deploy --key=orbit-secret-${'9'.repeat(8)} ${'--part=x '.repeat(40)}--tail=last-words`;
-  const s = await asking('claude', [claude(secret.match(/.{1,90}(?:\s|$)/g)!.map((l) => l.trimEnd())), box], secret);
+  const s = await asking('claude', [claude(secret.match(/.{1,90}(?:\s|$)/g)!.map((l) => l.trimEnd())), works, box], secret);
   await s.waiting();
   const told = () => ah.tmux('show-options', '-w', '-v', '-q', '-t', s.id, '@ah-told').trim();
-  assert.match(told(), /^main:\d+:[0-9a-f]{64}:\d+$/, 'a digest, not the command');
+  assert.match(told(), /^tells main:\d+:[0-9a-f]{64}:\d+$/, 'a digest, not the command');
   const digest = told().split(':')[2]!;
   assert.equal((await s.say('owner', 'answer', { answer: 'approve' })).status, 200);
+  await until(() => (told() === 'tells' ? true : null), 5000, 'gone with its answer');
+  s.asks('pnpm lint', 't2');
+  assert.match(told(), /^tells main:\d+:/);
   for (const path of ['/api/state', '/api/audit', `/api/sessions/${s.uid}`]) assert.ok(!(await http(ah, 'GET', path, { cookie })).body.includes(digest), path);
   const files = (at: string): string[] => readdirSync(at, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(join(at, f.name)) : f.isFile() ? [join(at, f.name)] : []));
   for (const f of files(ah.dir)) assert.ok(!readFileSync(f).includes(digest), f);
   assert.ok(!ah.log().includes(digest));
+  // A no in its terminal: no hook says so, and it works on.
   s.next();
-  s.hook({ hook_event_name: 'Stop' });
-  await until(() => (told() ? null : true), 15_000, 'forgotten once its input box is back');
+  await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once nothing is asked');
+  s.asks('pnpm lint', 't3');
+  s.next();
+  await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once its input box is back');
   await s.end();
 });

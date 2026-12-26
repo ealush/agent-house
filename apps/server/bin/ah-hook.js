@@ -49,6 +49,8 @@ function parse(text) {
 }
 
 let state = null;
+/** Forgets what was told of a call that is over (`untell`). */
+let over = null;
 let id = '';
 let model = '';
 /** Live Space context injected into Claude Code via SessionStart hookSpecificOutput.additionalContext. */
@@ -100,16 +102,36 @@ function toolWords(tool) {
 }
 
 /**
- * What Claude asks permission for, told as a digest (`@ah-told`, server/permission.ts): a command may hold a secret, and an
- * option stands in `ps` and in tmux. Spaces and line breaks don't count, since the window makes its own; nothing else is left out.
- * A command with a sign that shows as nothing, or turns the writing round, is never told: its screen can't say what it is.
+ * A call as it's told to ah (`@ah-told`, server/permission.ts): whose it is, how long its command is without its spaces and line
+ * breaks, since the window makes its own, and a digest of that. Never its words: an option stands in `ps` and in tmux, and a
+ * command may hold a secret. Length 0: not a command, or one with a sign that shows as nothing or turns the writing round, so its
+ * screen can't say what it is.
  */
-async function tellRequest(p) {
+function callOf(p) {
   const command = p.tool_name === 'Bash' && typeof p.tool_input?.command === 'string' ? p.tool_input.command : '';
   const bare = command.replace(/\r\n/g, '\n').replace(/[ \t\n]+/g, '');
-  const told = bare && !/\p{C}/u.test(bare) ? [p.agent_id ? 'sub' : 'main', bare.length, createHash('sha256').update(bare).digest('hex'), Math.floor(Date.now() / 1000)].join(':') : '';
-  await new Promise((done) => execFile('tmux', ['set-option', '-w', '-q', ...(told ? [] : ['-u']), '-t', pane, '@ah-told', ...(told ? [told] : [])], { timeout: 2000 }, done));
+  const known = !!bare && !/\p{C}/u.test(bare);
+  return [p.agent_id ? 'sub' : 'main', known ? bare.length : 0, createHash('sha256').update(known ? bare : JSON.stringify([p.tool_name, p.tool_input])).digest('hex')];
+}
+
+const tmux = (args) => new Promise((done) => execFile('tmux', args, { timeout: 2000 }, done));
+/** What is told, changed by tmux itself (`to`, a format): two hooks at once undo nothing of each other's. */
+const retell = (to) => ['set-option', '-w', '-q', '-F', '-t', pane, '@ah-told', to];
+
+/**
+ * What Claude asks permission for, before what it asked last: several may wait at once, and the first of them is drawn. In front of
+ * all, that this agent's hooks tell at all (`tells`): from then on a request nothing was told of isn't taken for an older hook's.
+ */
+async function tellRequest(p) {
+  await tmux(retell(`tells ${[...callOf(p), Math.floor(Date.now() / 1000)].join(':')} #{=350:#{s/^tells ?//:@ah-told}}`));
   process.exit(0);
+}
+
+/** Once a call has ended, or the main agent's turn, what was told of it is over; once another agent starts here, all of it. The dots stand for colons, which end a pattern of tmux's. */
+function untell(p) {
+  const over = /^PostToolUse/.test(p.hook_event_name) ? (p.tool_input ? callOf(p).join('.') : `${p.agent_id ? 'sub' : 'main'}.[^ ]*`) : !p.agent_id && /^(?:Stop|UserPromptSubmit)$/.test(p.hook_event_name) ? 'main.[^ ]*' : null;
+  if (over) return retell(`#{s/${over}${over.endsWith('*') ? '' : '.[0-9]+'} ?//:@ah-told}`);
+  return !p.agent_id && ((p.hook_event_name === 'SessionEnd' && p.reason !== 'clear') || (p.hook_event_name === 'SessionStart' && !['compact', 'clear'].includes(p.source))) ? ['set-option', '-w', '-q', '-u', '-t', pane, '@ah-told'] : null;
 }
 
 /** One line describing a tool call, relative to the session's directory. */
@@ -177,12 +199,17 @@ if (harness === 'claude') {
   const p = parse(await readStdin());
   // The very call Claude is about to ask permission for, whoever's it is: the one word that names it.
   if (p.hook_event_name === 'PermissionRequest') await tellRequest(p);
+  over = untell(p);
   // A subagent's own events (`agent_id`): one started in the background goes on after the turn
   // that started it has stopped, and its tool calls said "working" over that finished turn. ah
   // then held every message behind it, Send Now waited for a stop that never came, and an
   // interrupt had no turn to stop. They say nothing about the session's turn; only a prompt one
   // of them blocks on (a permission, a question) is yours either way.
-  if (p.agent_id && p.hook_event_name !== 'Notification') process.exit(0);
+  // A call that failed says nothing of it either: its turn goes on, or you stopped it.
+  if ((p.agent_id && p.hook_event_name !== 'Notification') || p.hook_event_name === 'PostToolUseFailure') {
+    if (over) await tmux(over);
+    process.exit(0);
+  }
   state = CLAUDE_STATES[p.hook_event_name] ?? null;
   // Notification also fires for "idle for 60s" nags after a turn ended. Only a permission
   // or question prompt means the agent is blocked on you; anything else stays "done".
@@ -258,10 +285,11 @@ if (sessionStartContext) {
   );
 }
 
-if (!state && !detail) process.exit(0);
+if (!state && !detail && !over) process.exit(0);
 
 const now = String(Math.floor(Date.now() / 1000));
 const args = ['set-option', '-w', '-q', '-t', pane, '@ah-harness', harness];
+if (over) args.push(';', ...over);
 if (state) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-state', state, ';', 'set-option', '-w', '-q', '-t', pane, '@ah-state-at', now);
 // When a turn last ended, kept over what comes after it: a clear or a resume says "idle", and
 // an answer nobody has read is still there to read.
