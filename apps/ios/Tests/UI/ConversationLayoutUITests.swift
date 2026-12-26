@@ -1267,9 +1267,9 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertEqual(cards.count, 0, "\(cards.count) quotes left in the box after \(taps) tries")
     }
 
-    /// 50. The owner's own: a paragraph dragged into the box, a reply under it, another dragged,
+    /// 52. The owner's own: a paragraph dragged into the box, a reply under it, another dragged,
     /// and a reply under that one. The box shows them in that order, and that's what it would send.
-    func test50EachQuoteGoesWhereYouWrite() async throws {
+    func test52EachQuoteGoesWhereYouWrite() async throws {
         try await host.send(Self.main, ["/long 2"])
         open(Self.main)
         settle(1.5)
@@ -1305,9 +1305,9 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertEqual(again, sent, "opening the draft changed it")
     }
 
-    /// 51. Backspace right under a quote marks it, again takes it out, and Undo brings it back
+    /// 53. Backspace right under a quote marks it, again takes it out, and Undo brings it back
     /// where it was; Select All and typing go over the quotes as over any words.
-    func test51BackspaceAndUndoTakeAQuoteAsOneThing() async throws {
+    func test53BackspaceAndUndoTakeAQuoteAsOneThing() async throws {
         try await host.draft(Self.main, quotes: ["The first paragraph."], words: "")
         open(Self.main, keepDraft: true)
         let card = app.descendants(matching: .any)["snippet-chip-quote"]
