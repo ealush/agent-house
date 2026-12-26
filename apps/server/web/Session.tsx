@@ -4,9 +4,9 @@ import { broughtByKey } from './pointer.ts';
 import { pressingWords, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { lazyRetry } from './hostReach.ts';
+import { lazyRetry, loadRetry } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showNotice, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, showNotice, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -18,7 +18,6 @@ import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { AgentLogo } from './logos.tsx';
-import { continuePrompt } from './handoff.ts';
 import type { Recovery } from './api.ts';
 import { HostFeaturesContext, HostPresetsContext } from './ModelPicker.tsx';
 import { recentFor, ResumeContext } from './recent.ts';
@@ -808,8 +807,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   async function continueHere(preset: string) {
     if (!onStartSession) return;
     onToast('Reading the conversation…');
+    const part = await loadRetry(() => import('./handoff.ts'), (m) => !!m?.continuePrompt).catch(() => null);
+    if (!part) return showMissing(`Couldn’t continue in ${otherAgents.find((p) => p.id === preset)?.name ?? 'another agent'}`);
     try {
-      onStartSession(await continuePrompt(client, w), preset);
+      onStartSession(await part.continuePrompt(client, w), preset);
     } catch (e) {
       showError(e, "Couldn't read the conversation");
     }
