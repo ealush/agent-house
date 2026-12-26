@@ -204,11 +204,15 @@ actor StateStream: StateSource {
     private func pollOnce(after failure: APIError) async -> Bool {
         do {
             var reducer = HubStateReducer()
-            try reducer.adopt(try await api.state())
+            let state = try await api.state()
+            // Another round has begun since: what this one was told is older than what that one shows.
+            try Task.checkCancellation()
+            try reducer.adopt(state)
             latest = reducer.state
             publish(.polling(failure.message))
             return true
         } catch {
+            guard !Task.isCancelled else { return false }
             let error = APIError.wrap(error)
             if case .unauthorized = error {
                 latest = nil
