@@ -128,6 +128,8 @@ test('more than eight lines says so and opens; a beginning that scrolled away is
   await long.ctx.close();
 
   const gone = await open(await uidOf('gone'), 'gui');
-  await gone.page.locator('.ask-cut', { hasText: 'Read it in the terminal' }).waitFor();
+  await gone.page.locator('.approval .ask-asked', { hasText: 'only part of it is in sight here' }).waitFor();
+  assert.match(await gone.page.locator('.approval .ask-command').innerText(), /echo 59/, 'what there is of it');
+  assert.equal(await gone.page.locator('.approval').getByRole('button', { name: 'Approve' }).count(), 0, 'and no yes to it');
   await gone.ctx.close();
 });
