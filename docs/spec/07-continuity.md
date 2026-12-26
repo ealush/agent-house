@@ -39,7 +39,7 @@ What you write is never lost with its page (web; the app keeps the same rules on
 
 - Every change to a message box is on the device in the step that made it, before the network; a
   message is there, with its id, before its box empties. They go only when the host has them, or you
-  empty or dismiss them, sign out, or remove their machine. Untouched for 30 days, they're
+  empty or dismiss them, sign out, or remove the machine their session is on now. Untouched for 30 days, they're
   dropped once pages opened on 30 different days have found them so: a device's clock may be years off for a moment, and
   one look at it erases nothing.
 - A page that comes back finds them: the box as it was, and the draft on the host once it can be
@@ -55,6 +55,8 @@ What you write is never lost with its page (web; the app keeps the same rules on
 - The page that relaunched it goes on to the new id in the old one's place (its own pane in a split; Back skips
   the old id), once the new session is listed, in whatever order the host's answer and its lists come. Without an
   answer it follows the running session of the same conversation. Refused, it stays. Whoever went elsewhere stays there.
+- An ended session's page has the session's own box: what was in it, or else a message that couldn't go. That one stays
+  kept as **Not sent** while it's shown, until the host has it, you change it (then it's the draft) or you empty it.
 - A message the page never saw answered is looked for in the queue and the conversation. There, it's
   gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known) with Send,
   Edit and a cross; Send keeps its id, so the host never types it twice. It never goes by itself: the agent

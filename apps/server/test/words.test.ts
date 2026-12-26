@@ -195,6 +195,16 @@ test('words touched again are new, and an open window is never too old', async (
   assert.equal(cells.size, 1);
 });
 
+test('a machine removed takes the words of the sessions on it now, wherever they were when those were kept', () => {
+  page({ uid: 'home', text: 'moved here since', on: 'studio', page: 'other' });
+  page({ uid: 'there', text: 'moved there since', page: 'other' });
+  page({ uid: 'unlisted', text: 'on studio', on: 'studio', page: 'other' });
+  page({ base: '/peer/atlas', uid: 'there', text: 'a peer’s own', page: 'other' });
+  words.clearWords(words.onMachine('studio', [{ uid: 'home' }, { uid: 'there', on: 'studio' }]));
+  assert.deepEqual(stored().map((w) => w.text).sort(), ['a peer’s own', 'moved here since']);
+  words.clearWords();
+});
+
 test('signing out clears every window’s words; removing a machine clears that machine’s', () => {
   words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'mine' });
   page({ uid: 'u2', text: 'on studio', on: 'studio', page: 'other' });
