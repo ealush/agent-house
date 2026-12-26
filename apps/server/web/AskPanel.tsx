@@ -204,7 +204,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
   // Declines the question; the conversation goes on in words, so the box gets the keyboard.
   const asks = dialog?.question ?? ask.questions?.[0]?.question;
-  const chat = asks && onReply ? () => client.chatAboutQuestions(w.uid, asks).then(onReply, (e) => showError(e, "Couldn't open the chat")) : undefined;
+  const chat = asks && onReply ? () => client.chatAboutQuestions(w.uid, asks, w.askId).then(onReply, (e) => showError(e, "Couldn't open the chat")) : undefined;
   const form = ask.kind === 'choice' && !!(ask.questions?.length || dialog);
   const progress = dialog && dialog.total > 1 ? `Question ${Math.min(dialog.answered + 1, dialog.total)} of ${dialog.total}` : undefined;
   const asked = form ? (ask.questions?.length ? ask.questions : dialog ? [dialog] : []).map((_, i) => `${id}-q${i}`).join(' ') : compact ? undefined : `${id}-ask`;
@@ -256,7 +256,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
       ) : dialog ? (
         <QuestionForm
-          key={dialog.question}
+          // As above: the same words with other rows are another request, and a pick is a row's number.
+          key={[w.askId, dialog.question].join('\n')}
           keys={keys}
           may={may}
           onState={hold}
@@ -265,7 +266,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           initial={[dialog.options.flatMap((o, i) => (o.checked ? [i] : []))]}
           progress={head ? undefined : progress}
           more={dialog.total > 1}
-          onSubmit={([answer]) => client.answerQuestion(w.uid, dialog.question, answer)}
+          onSubmit={([answer]) => client.answerQuestion(w.uid, dialog.question, answer, w.askId)}
           onChat={chat}
           onUseTerminal={onUseTerminal}
         />
