@@ -48,7 +48,7 @@ type Props = {
   /** A chooser pane's "New session…": the new-session form, drawn inside that pane. */
   renderNew: (path: Path, onCancel: () => void) => React.ReactNode;
   /** Send to… → New session, in this pane's project. */
-  onStartSession: (w: Win, prompt: string, preset?: string) => void;
+  onStartSession: (w: Win, prompt: string | Promise<string>, preset?: string) => Promise<void>;
   /** The single session this split was made from: it shrinks into its half instead of reappearing there. */
   origin?: string | null;
   /** A foldable's hinge (fold.ts): the split that runs its way divides on it. */

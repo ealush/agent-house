@@ -305,6 +305,8 @@ child. From the session menu, sidebar row menu, History row menu, palette,
 
 A new session on another agent in the same project, primed with this
 conversation (its prose, newest last, within a budget; no model involved).
+For a host too old to carry it over itself, the page puts those words together and opens New session with
+them; gone elsewhere by then, you stay there, and a notice says it's ready and opens it.
 Session menu row of agent marks, phone action sheet with names, palette.
 
 ## SES-18 · Send to… — shipped

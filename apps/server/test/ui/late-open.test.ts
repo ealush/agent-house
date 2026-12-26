@@ -276,6 +276,86 @@ for (const late of LATE)
       await ctx.close();
     });
 
+/**
+ * "Continue in" for a host that can't carry a conversation over itself: the page puts its words together, for New
+ * session. Asked for in a session of its own, with what the host says of the conversation held until `answer`.
+ */
+async function continuedHere(label: string) {
+  const w = await launch(ah, 'claude', ah.project, label);
+  await say(ah, w.uid, 'Count the boats');
+  const { ctx, page, errors } = await asked({ asks: START });
+  await page.evaluate((uid) => (location.hash = `#${uid}`), w.uid);
+  await page.waitForTimeout(600);
+  await page.route('**/api/portable/conversations/*/preview', (r) => r.fulfill({ status: 404, json: { error: 'Not found' } }));
+  let answer!: (how: 'said' | 'lost') => void;
+  const answered = new Promise<'said' | 'lost'>((ok) => (answer = ok));
+  let held = 0;
+  await page.route((u) => u.pathname === `/api/sessions/${w.uid}/feed`, async (r) => (held++, (await answered) === 'said' ? r.fallback() : r.abort()));
+  await palette(page, 'Continue in Codex');
+  await until(async () => held > 0, 10_000, 'the page reads the conversation');
+  return { ctx, page, errors, answer: (how: 'said' | 'lost' = 'said') => answer(how) };
+}
+const ready = (page: Page) => page.locator('.toast', { hasText: 'Ready to continue in Codex' });
+const words = (page: Page) => page.locator('#ns-prompt');
+const carried = (page: Page) => until(async () => /Count the boats/.test(await words(page).inputValue().catch(() => '')), 10_000, 'New session, with the conversation');
+
+test('desktop: a conversation for an older host to carry on opens New session for whoever waited', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, answer } = await continuedHere('To hand on');
+  answer();
+  await carried(page);
+  assert.equal(await ready(page).count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a conversation for an older host to carry on opens nothing over who has gone elsewhere: a notice says it is ready, and opens it', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, answer } = await continuedHere('To hand on later');
+  await goTo(page, 'orbit-site');
+  await page.waitForTimeout(600);
+  const was = await view(page);
+  answer();
+  await page.waitForTimeout(1500);
+  assert.deepEqual(await view(page), was);
+  await ready(page).filter({ hasText: 'To hand on later' }).getByRole('button', { name: 'Open' }).click();
+  await carried(page);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a conversation for an older host to carry on leaves the New session you opened meanwhile, and what you wrote in it', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, answer } = await continuedHere('To hand on after');
+  await goTo(page, 'orbit-site');
+  await page.getByRole('button', { name: 'New session', exact: true }).first().click();
+  await words(page).fill('Paint the buoys');
+  answer();
+  await page.waitForTimeout(1500);
+  assert.equal(await words(page).inputValue(), 'Paint the buoys');
+  // Its button asks before it takes their place; told no, they stay, and so does the notice.
+  const replace = page.getByRole('dialog').filter({ hasText: 'Replace what you wrote in New session?' });
+  await ready(page).getByRole('button', { name: 'Open' }).click();
+  await replace.getByRole('button', { name: 'Cancel' }).click();
+  await replace.waitFor({ state: 'detached' });
+  assert.equal(await words(page).inputValue(), 'Paint the buoys');
+  await ready(page).getByRole('button', { name: 'Open' }).click();
+  await replace.getByRole('button', { name: 'Replace' }).click();
+  await carried(page);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a conversation for an older host to carry on that could not be read says so where you are', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, answer } = await continuedHere('Not to be read');
+  await goTo(page, 'orbit-site');
+  await page.waitForTimeout(600);
+  const was = await view(page);
+  answer('lost');
+  await page.locator('.toast', { hasText: "Couldn't read the conversation" }).waitFor();
+  assert.deepEqual(await view(page), was);
+  assert.equal(await ready(page).count(), 0);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 const FORK = { palette: 'Fork session', press: 'Fork session', asks: /\/api\/sessions\/[^/]+\/fork$/ };
 const CONTINUE = { palette: 'Continue in Codex', press: 'Continue in Codex', asks: /\/api\/portable\/conversations\/[^/]+\/continue$/ };
 const REFUSED = { status: 500, json: { error: 'No room for another session' } };

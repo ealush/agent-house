@@ -115,8 +115,11 @@ type Props = {
   panePath?: string;
   /** Fires when a pane drag starts or ends, so the workspace can show edge docks. */
   onPaneDrag?: (active: boolean) => void;
-  /** Send to… → New session, and Continue in…: the start dialog with this first message (and agent). */
-  onStartSession?: (prompt: string, preset?: string) => void;
+  /**
+   * Send to… → New session, and Continue in… on an older host: New session with this first message (and agent). One
+   * still to be put together opens it only for who is still here by then.
+   */
+  onStartSession?: (prompt: string | Promise<string>, preset?: string) => Promise<void>;
 };
 
 
@@ -812,7 +815,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     if (!onStartSession) return;
     onToast('Reading the conversation…');
     try {
-      onStartSession(await continuePrompt(client, w), preset);
+      await onStartSession(continuePrompt(client, w), preset);
     } catch (e) {
       showError(e, "Couldn't read the conversation");
     }
@@ -1434,7 +1437,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           multiHost={multiHost}
           onClose={() => setSending(false)}
           onSent={onSent}
-          onNewSession={(prompt) => onStartSession?.(prompt)}
+          onNewSession={(prompt) => void onStartSession?.(prompt)}
         />
       )}
       {there && subagents && <SubagentsDialog w={w} client={client} open={subagents.open} onClose={() => setSubagents(null)} />}

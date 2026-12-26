@@ -60,7 +60,7 @@ import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
-import { showError } from './ask.tsx';
+import { askConfirm, showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -472,6 +472,25 @@ export function App({ onLock }: { onLock: () => void }) {
     const [split, pane] = [layoutNow.current, paneNow.current?.join('/')];
     const samePane = () => layoutNow.current === split && paneNow.current?.join('/') === pane;
     return () => sameRoute(going.current, at) && creatingNow.current === over && (anyPane || samePane());
+  }
+  /**
+   * New session with a first message from `w`. When that has to be put together first, it opens for whoever is still
+   * there; gone elsewhere, a notice says it's ready, and opens it.
+   */
+  async function startWith(w: Win, prompt: string | Promise<string>, preset?: string) {
+    const still = fromHere();
+    const about = { cwd: w.projectPath, host: w.host, prompt: await prompt, preset };
+    if (still()) return setCreating(about);
+    const run = async () => {
+      // New session has one message: what's written there by now isn't thrown away for this one.
+      const written = document.querySelector<HTMLTextAreaElement>('#ns-prompt')?.value.trim();
+      if (written && !(await askConfirm({ title: 'Replace what you wrote in New session?', body: 'The conversation takes its place.', confirm: 'Replace', danger: true }))) return ready();
+      // One that's open starts anew with it.
+      flushSync(() => setCreating(null));
+      setCreating(about);
+    };
+    const ready = () => void toast({ text: `Ready to continue${preset ? ` in ${look(preset).name}` : ''}`, detail: w.title, ms: 10_000, action: { label: 'Open', run: () => void run() } });
+    ready();
   }
   /** New session gives way to where you go. What was typed and chosen in it is there when it opens again (NewDialog.tsx). */
   const leaveNew = (open: typeof creating) => setCreating((now) => (now === open ? null : now));
@@ -1789,7 +1808,7 @@ export function App({ onLock }: { onLock: () => void }) {
             endedFor={endedFor}
             feedFor={(host, harness) => presetFor(host, harness)?.feed ?? null}
             onResume={(h) => resume(h.host, h.ref, { navigate: false })}
-            onStartSession={(w, prompt, preset) => setCreating({ cwd: w.projectPath, host: w.host, prompt, preset })}
+            onStartSession={startWith}
             refresh={refresh}
             onExit={exitSplit}
             zoom={zoom}
@@ -1837,7 +1856,7 @@ export function App({ onLock }: { onLock: () => void }) {
               terminate(current);
             }}
             refresh={() => refresh(current.host)}
-            onStartSession={(prompt, preset) => setCreating({ cwd: current.projectPath, host: current.host, prompt, preset })}
+            onStartSession={(prompt, preset) => startWith(current, prompt, preset)}
             // A phone has no room for panes beside each other: no split actions on its menu.
             onSplit={narrow ? undefined : (dir) => splitFrom(current.key, dir)}
             onOpenKey={open}
