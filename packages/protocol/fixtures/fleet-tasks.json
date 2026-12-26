@@ -1,21 +1,21 @@
 {
   "tasks": [
     {
-      "id": "tk-f81578e5",
+      "id": "tk-a24457c6",
       "title": "Contract task",
       "description": "Verify wire shape",
       "status": "todo",
       "priority": 1,
       "ownerUid": null,
-      "assignedUid": "58183fb9",
+      "assignedUid": "8fdabc31",
       "space": "Contract",
       "checkoutId": null,
       "dependsOn": [],
       "verifyCmd": "true",
       "lastVerify": null,
       "result": null,
-      "createdAt": 1798322013,
-      "updatedAt": 1798322013
+      "createdAt": 1798325333,
+      "updatedAt": 1798325333
     }
   ]
 }

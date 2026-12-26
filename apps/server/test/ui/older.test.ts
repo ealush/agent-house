@@ -10,6 +10,7 @@ import { chromium, type Browser, type Page, type Route } from 'playwright-core';
 import { build } from 'vite';
 import { until } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -60,6 +61,7 @@ async function open(phone: boolean, answer: Answer = {}, { place, steps = 0 }: {
   const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1200, height: 760 }, isMobile: phone, hasTouch: phone });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
+  await overHttp(page);
   await page.addInitScript(({ state, feed, place }) => {
     localStorage.setItem('ah.view', 'gui');
     if (place) localStorage.setItem('ah.places', JSON.stringify([[`${state.hostname}\ta1b2c3d4`, { seq: place, at: 0 }]]));

@@ -11,6 +11,7 @@ import { chromium, firefox, webkit, type Browser, type Locator, type Page } from
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
 import { stood } from './stood.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
@@ -62,6 +63,7 @@ const FEED = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder:
 async function open(engine: string, first: Change, at: string, wait: string, view = 'gui', refuses = false, touch = false) {
   const ctx = await (await engineOf(engine)).newContext({ viewport: { width: 1440, height: 900 }, hasTouch: touch });
   const page = await ctx.newPage();
+  await overHttp(page);
   page.setDefaultTimeout(8000);
   const sent: string[] = [];
   await page.addInitScript(({ feed, view, chat }) => {
