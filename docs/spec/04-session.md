@@ -271,8 +271,12 @@ the answer stays there and says so. Approve and Deny name the prompt they were p
 host refuses them for another.
 
 **A mouse never brings the keyboard to an answer it didn't give** (web, `pressAnswers.ts`): a press that slid
-off, by another button or on the card's words leaves it where you were writing. After a click that answered, Space,
-Enter and digits give nothing on the card until an arrow or Tab goes to a choice, also for what's asked next.
+off, by another button or on the card's words leaves it where you were writing. If the keyboard was on an answer, any
+press takes it off, as it takes the ring away: no key presses what you can't see it on. (A tick you clicked in a form
+does take the next Space, as any box in a browser: you see it change, and nothing is sent.) After that, or a click that
+answered, Space, Enter and digits give nothing on the card until an arrow or Tab goes to a choice, or **Reply** to the
+question, also for what's asked next, however the keyboard had come there. After an answer by a key the next
+request takes keys as before.
 A waiting session opened by a pointer, a link or a notification has the keyboard in its message box; one opened by a
 key, or reached by **Reply**, has it on the question. The Terminal view has no message box: there it's the terminal's.
 
@@ -371,7 +375,7 @@ conversation's "Working" line say so.
   narrower than a phone's).
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
   that the agent can't read or change files in it. You can still write to it.
-- **Draft** kept on the host (CON-4); "from iPhone" when it came from another
+- **Draft** kept on the host (CON-4), and whose it is as the host knows it: "Sender unknown" when it can't say, and no session writes one; "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.
 

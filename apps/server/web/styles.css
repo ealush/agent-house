@@ -7156,6 +7156,11 @@ ul.queue-items {
   margin-inline-start: 4px;
 }
 
+/* It stops the agent's turn; the one beside it only opens the message. */
+:root[data-touch] .queue-row .queue-steer {
+  margin-inline-end: 8px;
+}
+
 :root[data-touch] .queue-row {
   padding-inline-end: 6px;
 }
@@ -8191,8 +8196,11 @@ ul.queue-items {
     display: none;
   }
 
+  /* And off from the microphone, over the empty end of the box: one ends the agent's turn. */
   .composer.mobile[data-stop]:not([data-tall]) .send-btn.stop {
     order: -1;
+    position: relative;
+    inset-inline-end: 8px;
   }
 
   /* More than a line: the words over the buttons, as wide as the box. */
@@ -9671,8 +9679,10 @@ ul.queue-items {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.gate-text a {
+/* A link in what an agent wrote (Coded.tsx): its host is the part to read, so it's never cut away. */
+.said-link {
   color: var(--link);
+  overflow-wrap: anywhere;
 }
 .gate-code {
   display: flex;

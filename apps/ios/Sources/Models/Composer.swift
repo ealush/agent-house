@@ -224,6 +224,8 @@ final class DraftSync {
     private var saving: Task<Bool, Never>?
     /// The device a pulled draft came from ("Continued from iPhone"), when it's another one.
     private(set) var from: String?
+    /// What's said over the box of words this device didn't write.
+    var line: String? { from.map { $0 == MessageFrom.senderUnknown ? "\($0) · read it before you send" : "Continued from \($0)" } }
 
     init(api: APIClient, uid: String, debounce: Duration = .milliseconds(700)) {
         self.api = api
@@ -252,7 +254,16 @@ final class DraftSync {
         guard let there, there != here else { return nil }
         synced = there
         pulledParts = draft?.parts
-        from = draft.flatMap { $0.device != api.device.name ? $0.device : nil }
+        from = draft.flatMap { draft in
+            switch draft.by?.kind {
+            // An older host says a device's name and no more.
+            case nil: draft.device != api.device.name ? draft.device : nil
+            // Another of yours may go by this one's name.
+            case "you": draft.by?.here == true ? nil : draft.device
+            // Also a kind this app doesn't know yet: the device it names is only a claim.
+            default: MessageFrom.senderUnknown
+            }
+        }
         return there
     }
 
