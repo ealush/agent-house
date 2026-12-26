@@ -8,7 +8,7 @@ import { DecisionCard } from './DecisionCard.tsx';
 import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
-import { landing, mayAnswer, RESTS, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
+import { landing, mayAnswer, readable, RESTS, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
 import { useStay } from './stay.ts';
 import { useStill } from './still.ts';
@@ -827,6 +827,7 @@ const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered
 function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It came up into the place of one you've just answered. */ after: boolean; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
   const { asked, held, used } = useSettling(asks, settle, before, after);
+  const came = useAskCame(asks);
   const box = useRef<HTMLDivElement>(null);
   useStill(box, asks);
   const landed = useRef(-Infinity);
@@ -849,7 +850,7 @@ function OpenNeed({ id, asks, settle, after, place, before, onSettled, children 
       onClickCapture={(e) => {
         // A link opens its page, and is no press on the request.
         if (!(e.target as Element).closest('a[href]')) used();
-        if (mayAnswer(Math.max(opened, asked), landed.current)) return;
+        if (readable(Math.max(opened, came())) && mayAnswer(Math.max(opened, asked), landed.current)) return;
         e.preventDefault();
         e.stopPropagation();
       }}
@@ -882,6 +883,8 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
         const option = e.currentTarget.querySelectorAll<HTMLButtonElement>('.ask-options .ask-option')[Number(e.key) - 1];
         if (!option || option.getAttribute('aria-disabled') === 'true') return;
         e.preventDefault();
+        // Too early to have been read: nothing shows for it, the keyboard stays where it was.
+        if (!may()) return;
         option.focus();
         option.click();
       }}

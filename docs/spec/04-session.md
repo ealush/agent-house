@@ -266,7 +266,12 @@ with the GUI's own diff.
 
 **A key answers only what you could have read** (`askGuard.ts`): held down, or pressed again within
 0.6 s, it still belongs to what was on screen before, so the question that takes an answered one's
-place, or appears as you type, isn't answered by it. A message in the box that would now be taken as
+place, or appears as you type, isn't answered by it. On the web a key (a digit, Enter, Space, the shortcuts for
+Approve and Deny) answers a request only once that has been on the page for 0.4 s, however you came to it: Alt+Down and
+a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
+The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
+them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
+A message in the box that would now be taken as
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.
 

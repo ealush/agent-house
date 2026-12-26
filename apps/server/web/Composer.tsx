@@ -1,5 +1,5 @@
 import { noFilesFor, REVIEW_THERE } from './machines.ts';
-import { answersAsk, cameWith, mayAnswerFromAfar, useAskShown } from './askGuard.ts';
+import { answersAsk, cameWith, mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
@@ -533,6 +533,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   /** `now`: Send Now (⌘↩ while the agent works): queued, then sent at once, stopping the turn. */
   const askSince = useAskShown(w);
+  const askCame = useAskCame(w);
   function submit(now = false, resend?: string, aside?: { snippets: Snippet[]; words: string }) {
     // `resend`: a message sent again as it was (Send Again), from an empty box. `aside`: one sent
     // past the box (a reaction): what's in the box stays there, as it was.
@@ -541,7 +542,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const sentSnippets = aside?.snippets ?? (resend === undefined ? snippets : []);
     if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy) return;
     // Written before the agent asked something, it's a message, not the answer it would now be taken for.
-    if (w?.ask && resend === undefined && !aside && !mayAnswerFromAfar(askSince) && answersAsk(w.ask, typed)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
+    if (w?.ask && resend === undefined && !aside && !mayAnswerFromAfar(askSince, askCame) && answersAsk(w.ask, typed)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
     haptic('tap');
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with
     // their progress, and goes once they're on the host, their paths where their chips were.

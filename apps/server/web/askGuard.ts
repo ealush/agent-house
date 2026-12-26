@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Ask, Win } from './api.ts';
 import { lastPress } from './pointer.ts';
 
@@ -16,10 +16,21 @@ let last = -Infinity;
  *  presses whatever the keyboard is on. */
 let by: 'pointer' | 'digit' | 'key' = 'key';
 let repeat = false;
+/** The one key this burst is, pressed again and again; null once there's another in it: then it may be words. */
+let only: string | null = null;
+/** When the last press itself was made. */
+let own = -Infinity;
+/** That it came as fast on the one before as two of the same in a word do. */
+let quick = false;
+
+/** A digit or a letter sooner than this after the last may be the second of "22 things", not that answer asked for again. */
+export const TWICE_MS = 250;
 
 /** Keys with a name that act or write as a letter does: 'Process' and 'Unidentified' are what an input
  *  method and a phone's keyboard say instead of the letter. */
 const WRITES = new Set(['Enter', 'Backspace', 'Delete', 'Process', 'Unidentified', 'Dead']);
+/** Any letter may be behind these. */
+const ANY = new Set(['Process', 'Unidentified', 'Dead']);
 
 /** Keys that only change another one. */
 const HELD_WITH = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
@@ -33,13 +44,20 @@ export const chose = (): void => void (choice = landing());
 export const goesOnFromChoice = (): boolean => choice !== -Infinity && began <= choice;
 
 /** What a key says: letters, digits, Enter and Space act or type; arrows, Tab and Escape only move you. */
-export function pressed(key: string, at: number, repeating = false): void {
+export function pressed(key: string, at: number, repeating = false, /** Held with it: Ctrl+Alt+Enter isn't Enter. */ chord = ''): void {
   if (key !== 'Enter' && !HELD_WITH.has(key)) choice = -Infinity;
   if (key.length !== 1 && !WRITES.has(key)) return;
   // A repeating key goes on with what it began, however late its first repeat; one held since before
   // anything here was pressed is older than any question.
   if (repeating) began = last === -Infinity ? -Infinity : began;
-  else if (at - last > PAUSE_MS || began === Infinity) began = at;
+  else {
+    const which = ANY.has(key) ? null : chord + key;
+    const fresh = at - last > PAUSE_MS || began === Infinity;
+    if (fresh) began = at;
+    only = fresh || only === which ? which : null;
+    quick = !fresh && key.length === 1 && at - last < TWICE_MS;
+    own = at;
+  }
   last = at;
   by = /^\d$/.test(key) ? 'digit' : 'key';
   repeat = repeating;
@@ -63,13 +81,14 @@ export function edited(at: number): void {
   if (at - last > PAUSE_MS || began === Infinity) began = at;
   last = at;
   by = 'key';
+  only = null;
 }
 
 /** What was pressed before the last press of a pointer. */
-let before: { began: number; last: number; by: 'pointer' | 'digit' | 'key'; repeat: boolean } = { began, last, by, repeat };
+let before: { began: number; last: number; by: 'pointer' | 'digit' | 'key'; repeat: boolean; only: string | null; own: number; quick: boolean } = { began, last, by, repeat, only, own, quick };
 
 export function pointed(at: number): void {
-  before = { began, last, by, repeat };
+  before = { began, last, by, repeat, only, own, quick };
   began = at;
   last = -Infinity;
   by = 'pointer';
@@ -78,7 +97,7 @@ export function pointed(at: number): void {
 
 /** That press isn't taken (still.ts): it never was, and words being typed go on. */
 export function unpointed(): void {
-  ({ began, last, by, repeat } = before);
+  ({ began, last, by, repeat, only, own, quick } = before);
 }
 
 /**
@@ -90,6 +109,15 @@ export function mayAnswer(shown: number, came = shown, landed = came): boolean {
   return !repeat && began >= (by === 'pointer' ? shown : by === 'digit' ? Math.max(shown, came) : Math.max(shown, came, landed));
 }
 
+/**
+ * Whether you can have read by now a request that came on screen at `came`: a key answers only after it has stood there as long as
+ * a press must wait (SETTLE_MS), however you came to it. Alt+Down onto a waiting session and a digit in the same breath
+ * is for nobody. Pressed again and again, one and the same key counts by each press's own time, or it would be refused for
+ * as long as you go on; not so words, whose letters are for no answer. A pointer's press is judged by where it comes down (still.ts, standing.ts), a screen reader's by the reader.
+ */
+export const readable = (came: number): boolean =>
+  by === 'pointer' || began - came >= SETTLE_MS || (only !== null && !quick && began >= came && own - came >= SETTLE_MS);
+
 /** The key press being handled now, if one is. */
 let handling: number | null = null;
 
@@ -100,7 +128,7 @@ export const landing = (): number => handling ?? performance.now();
 let back = -Infinity;
 
 /** `mayAnswer` for a key that needn't be on the question to answer it (a shortcut, the message box): nor was the question on top while a dialog over it was going. */
-export const mayAnswerFromAfar = (shown: number): boolean => mayAnswer(shown, back);
+export const mayAnswerFromAfar = (shown: number, came: () => number): boolean => readable(came()) && mayAnswer(shown, back);
 
 /**
  * A dialog gives the keyboard back as it starts to go, sooner than you can see where it went (letGo.ts).
@@ -113,6 +141,7 @@ export function left(): void {
   last = performance.now();
   by = 'key';
   repeat = false;
+  only = null;
 }
 
 /** The question a session is at: the host's fingerprint of it, else (an older host) its words. A sign-in is
@@ -195,6 +224,31 @@ function useAskSince(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
   return seen.current.at;
 }
 
+/** Its letters alone: a count, a clock or a spinner in it says nothing new. */
+const letters = (words = ''): string => words.replace(/\P{L}+/gu, ' ').trim();
+
+/** Which request it is, and whose, not how it's worded just now: an older host has no name for it, and there it's known by its answers. */
+const cameAs = (w: Pick<Win, 'uid' | 'ask' | 'askId'> | undefined): string | null => {
+  const ask = w?.ask;
+  if (!ask) return null;
+  if (w.askId || ask.gate?.kind === 'signin') return `${w.uid} ${nameOf(w)}`;
+  const asked = (q: { question: string; options: Array<{ label: string }> }) => [letters(q.question), q.options.map((o) => letters(o.label))];
+  return JSON.stringify([w.uid, ask.kind, ask.options?.map((o) => [o.key, letters(o.label)]), ask.questions?.map(asked), ask.dialog && asked(ask.dialog)]);
+};
+
+/** Since which frame you've seen the request the session is at now, for `readable`; -Infinity with none. A busy page may draw it long after it knows of it. */
+export function useAskCame(w: Pick<Win, 'uid' | 'ask' | 'askId'> | undefined): () => number {
+  const ask = cameAs(w);
+  const at = useRef(-Infinity);
+  useLayoutEffect(() => {
+    at.current = ask === null ? -Infinity : Infinity;
+    if (ask === null) return;
+    const frame = requestAnimationFrame(() => (at.current = performance.now()));
+    return () => cancelAnimationFrame(frame);
+  }, [ask]);
+  return useCallback(() => at.current, []);
+}
+
 /** A card that opens by itself, or asks something else than it did, takes no press for the first 400 ms it
  *  stands: it came under a finger that was after something else, or pressed twice. */
 export const SETTLE_MS = 400;
@@ -264,9 +318,10 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win, a
  *  new; a second Enter on that one would answer a prompt nobody read. Should a host ever go straight
  *  from one prompt to the next, the button would stay, and so would a key held on it. A dialog left by
  *  Escape may put the keyboard back on it (`left`). */
-export function useMayAnswer(w: Asking | undefined): () => boolean {
+export function useMayAnswer(w: (Asking & Pick<Win, 'uid'>) | undefined): () => boolean {
   const shown = useAskShown(w);
-  return () => mayAnswerFromAfar(shown);
+  const came = useAskCame(w);
+  return () => mayAnswerFromAfar(shown, came);
 }
 
 /** Whether a message sent now would answer the question: one of its keys alone ("2", "y"), or any words
@@ -283,12 +338,12 @@ const CLICK_MS = 400;
 export function listen(target: EventTarget): void {
   // Space or Enter from its press until just after it's let go: a click in that time is its own. Space
   // clicks as it's let go, which may be long after the question it was pressed for is gone.
-  let held: { key: string; began: number; repeat: boolean; up?: number } | null = null;
+  let held: { key: string; began: number; repeat: boolean; only: string | null; own: number; quick: boolean; up?: number } | null = null;
   target.addEventListener('keydown', (event) => {
     const e = event as KeyboardEvent;
-    pressed(e.key, e.timeStamp, e.repeat);
+    pressed(e.key, e.timeStamp, e.repeat, `${e.ctrlKey ? '^' : ''}${e.altKey ? '⌥' : ''}${e.metaKey ? '⌘' : ''}`);
     // With Command down macOS never says a key was let go, and such a key clicks nothing.
-    if ((e.key === ' ' && !(e.repeat && held?.key === ' ')) || e.key === 'Enter') held = e.metaKey ? null : { key: e.key, began, repeat };
+    if ((e.key === ' ' && !(e.repeat && held?.key === ' ')) || e.key === 'Enter') held = e.metaKey ? null : { key: e.key, began, repeat, only, own, quick };
     handling = e.timeStamp;
     // Over once every listener has had it; the timer is for one that stops it on its way.
     setTimeout(() => handling === e.timeStamp && (handling = null));
@@ -330,7 +385,7 @@ export function listen(target: EventTarget): void {
       clearTimeout(lifted);
       lifted = setTimeout(over);
     } else if (held && (held.up === undefined || e.timeStamp - held.up <= CLICK_MS)) {
-      ({ began } = held);
+      ({ began, only, own, quick } = held);
       by = 'key';
       // Enter clicks again with every repeat; Space only once, however long it was down.
       repeat = held.key === 'Enter' && held.repeat;

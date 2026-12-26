@@ -12,6 +12,7 @@ import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { stood } from './stood.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -655,6 +656,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       }) as typeof window.setTimeout;
     });
     await page.locator('.card-needs .card-title').focus();
+    await stood(page.locator('.need-open .ask-option').first());
     await page.keyboard.press('1');
     await until(() => sent.length === 1, 'answered');
     await push({ A: 'waiting' }, { asks: { A: 'Write the file?' } });
@@ -707,6 +709,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     // Enter held on a permission's Yes: one answer, whatever has the keyboard while it repeats.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting', B: 'waiting' }));
     await settled(page, 'A').locator('.ask-option').focus();
+    await stood(settled(page, 'A').locator('.ask-option'));
     let release = await hold(page, 'Enter');
     await until(() => sent.length === 1, 'answered');
     await push({ A: 'idle', B: 'waiting' });
@@ -724,6 +727,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     // The same session asks again in the same card: a number held, or pressed again at once, answers only the first.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { asks: { A: 'Read the file?' } }));
     await page.locator('.card-needs .card-title').focus();
+    await stood(page.locator('.need-open .ask-option').first());
     release = await hold(page, '1');
     await until(() => sent.length === 1, 'answered');
     const inert = await page.evaluate(async (s) => {

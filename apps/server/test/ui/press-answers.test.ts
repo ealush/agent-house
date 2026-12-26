@@ -1003,3 +1003,329 @@ for (const [name, , path] of ENGINES) test(`${name}: a finger's pick, then the n
   assert.deepEqual(sent, []);
   await ctx.close();
 });
+
+/** From now on the page notes when `there` (an expression) first holds, and how long after that each key comes down: `keysAfter`, by its own clock. */
+const notes = (page: Page, there: string) => page.evaluate((there) => {
+  const w = window as any;
+  const is = (0, eval)(`() => ${there}`) as () => boolean;
+  w.keysAfter = [];
+  let since = Infinity;
+  const look = () => (is() ? (since = performance.now()) : requestAnimationFrame(look));
+  look();
+  addEventListener('keydown', (e) => !e.altKey && !e.ctrlKey && w.keysAfter.push(Math.round(e.timeStamp - since)), true);
+}, there);
+const ASKS = `!!document.querySelector('.gui .approval .ask-option')`;
+class Late extends Error {}
+/** `once` on a page of its own, again when its key wasn't early after all: a busy computer hears it later than it was sent. Red if it never was. */
+const inTime = async (once: () => Promise<void>) => {
+  const late: string[] = [];
+  while (late.length < 6) {
+    try {
+      return await once();
+    } catch (e) {
+      if (!(e instanceof Late)) throw e;
+      late.push(e.message);
+    }
+  }
+  assert.fail(`never early enough: ${late.join(', ')} ms`);
+};
+/** The first key noted was to come before the 0.4 s were over (a frame's length on either side is nobody's). `apart`: and the second this soon after it. */
+const early = async (page: Page, apart = Infinity): Promise<string> => {
+  const [first, second]: number[] = await page.evaluate(() => (window as any).keysAfter);
+  assert.ok(first !== undefined, 'a key came down');
+  if (first > 380 || (second ?? first) - first > apart) {
+    await page.context().close();
+    throw new Late(`${first} and ${second}`);
+  }
+  return `pressed ${first} ms after it came`;
+};
+
+// Alt+Down goes to a waiting session: what's asked there is new to you, and a digit right behind it is for nobody.
+for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session by a key, a digit answers once it has stood there for 0.4 s, and not sooner`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  // By the page's own clock: on a busy computer the key comes later than it was sent. One that was to be too early and wasn't is tried again.
+  for (const [wait, given] of [[0, 0], [40, 0], [100, 0], [250, 0], [340, 0], [700, 1], [1000, 1]] as const) for (let tries = 1; ; tries++) {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+    await page.evaluate(() => {
+      const w = window as any;
+      const look = () => (document.querySelector('.gui .approval .ask-option') ? (w.seen = performance.now()) : requestAnimationFrame(look));
+      look();
+      addEventListener('keydown', (e) => e.key === '1' && (w.after ??= e.timeStamp - w.seen), true);
+    });
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(wait);
+    await page.keyboard.press('1');
+    await page.waitForTimeout(200);
+    const after = await page.evaluate(() => (window as any).after as number);
+    // (A frame's length on either side of the 400 ms is nobody's.)
+    if (!given && after > 380) {
+      await ctx.close();
+      assert.ok(tries < 6, `the computer is too busy: ${wait} ms became ${after} six times`);
+      continue;
+    }
+    assert.equal(sent.length, given, `${Math.round(after)} ms after it came in sight`);
+    if (!given) {
+      // Not lost for good: asked again after a pause, it answers.
+      await page.waitForTimeout(800);
+      await page.keyboard.press('1');
+      await page.waitForTimeout(200);
+      await answered(sent, 1);
+      assert.deepEqual(sent, ['choose'], `${wait} ms, and again a pause later`);
+    }
+    await ctx.close();
+    break;
+  }
+});
+
+// Two rules decide on the keys right behind the Enter that goes there: they aren't for the session you left, nor a message sent (askGuard.ts, `cameWith`), and answer nothing you can't have read.
+for (const [name, , path] of ENGINES) for (const [how, keys] of [['the command palette', 'Control+Shift+P'], ['Search or jump', 'Control+Shift+K']] as const) for (const seen of [false, true]) test(`${name}: gone to a waiting session through ${how}, a letter, a digit and Enter right behind it${seen ? ', once its request is in sight,' : ''} answer nothing, there or in the message left`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  // Held for 0.8 s, as a busy machine holds the change of page, the digit is no longer one burst with that Enter: only the 0.4 s keep it out.
+  const rows: Array<[behind: string[], held: number]> = [[['1'], 0], [['x', '1'], 0], [['Enter'], 0], [['Enter', '1'], 0]];
+  if (seen) rows.push([[], 0], [['1'], 800]);
+  for (const [behind, held] of rows) await inTime(async () => {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', Orbit: 'waiting' } }, '#bbe90020', '.composer textarea');
+    // This host keeps the messages begun, as the real one does.
+    const kept: Record<string, { text: string; at: number; device: string; client: string } | null> = {};
+    await page.route('**/draft', (route) => {
+      const uid = new URL(route.request().url()).pathname.split('/').at(-2)!;
+      if (route.request().method() === 'PUT') {
+        const { text, device, client } = route.request().postDataJSON();
+        kept[uid] = text ? { text, device, client, at: Date.now() } : null;
+      }
+      return route.fulfill({ json: { draft: kept[uid] ?? null } });
+    });
+    const box = page.locator('.composer textarea');
+    await box.fill('half a message');
+    await page.keyboard.press(keys);
+    const dialog = page.locator('dialog.switcher[open]:not([data-leaving])');
+    await dialog.locator('input').fill('Orbit');
+    await dialog.locator('[aria-selected="true"]', { hasText: 'Orbit' }).waitFor();
+    await page.waitForTimeout(700);
+    if (held) await page.evaluate((held) => {
+      const start = document.startViewTransition?.bind(document);
+      if (start) document.startViewTransition = ((cb: () => void) => start(() => new Promise<void>((r) => setTimeout(() => r(cb()), held)))) as typeof document.startViewTransition;
+    }, held);
+    await notes(page, ASKS);
+    await page.keyboard.press('Enter');
+    // `seen`: its request is there already, but hasn't been for 0.4 s.
+    // (Asked every frame: a locator looks only twice a second once it has waited a while.)
+    if (seen) await page.waitForFunction(ASKS);
+    for (const key of behind) await page.keyboard.press(key);
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(250);
+    const after = await page.evaluate(() => (window as any).keysAfter.at(-1) as number | null);
+    if (behind.length && after !== null && after > 380) {
+      await ctx.close();
+      throw new Late(`${after}`);
+    }
+    const what = `Enter${behind.map((k) => `, ${k}`).join('')}${seen ? ', the request in sight' : ''}${held ? `, held ${held} ms` : ''}`;
+    assert.deepEqual(sent, [], what);
+    // Nor later by itself; and after a pause a digit answers, once.
+    await page.waitForTimeout(700);
+    assert.deepEqual(sent, [], `${what}: nor later`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(650);
+    await page.locator('.gui .approval .ask-panel').focus();
+    await page.keyboard.press('1');
+    await answered(sent, 1);
+    assert.deepEqual(sent, ['choose'], `${what}: then a digit answers`);
+    await page.keyboard.press('Alt+ArrowUp');
+    await page.waitForFunction(() => location.hash.includes('bbe90020'));
+    await page.locator('.gui .approval').waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    assert.deepEqual([await box.inputValue(), kept.bbe90020?.text], ['half a message', 'half a message'], `${what}: the message left is as it was`);
+    await ctx.close();
+  });
+});
+
+// The 0.4 s are the request's, not its drawing's: a spinner or a clock in it never keeps a key out.
+for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`${name}: a request ${named ? '' : 'an older host has no name for, '}drawn anew ten times a second still takes a digit once it has stood there`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+  const drawn = (i: number) => {
+    const state = stateOf({ sessions: { A: 'idle', B: 'waiting' } });
+    Object.assign(state.windows[1], { askId: named ? 'ask-B' : null, ask: { ...NEXT, text: NEXT.text.replace('Publish the keys', `Publish the keys (${i} s)`) } });
+    return state;
+  };
+  await page.evaluate((s) => (window as any).says(s), drawn(0));
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.locator('.gui .approval .ask-option').first().waitFor();
+  await page.evaluate((all) => { let i = 0; setInterval(() => (window as any).says(all[i++ % all.length]), 100); }, Array.from({ length: 30 }, (_, i) => drawn(i + 1)));
+  // Without a name only the words tell two requests apart, so a digit that crosses with a redraw may be for the one before:
+  // refused, as ever (1 in 20 on a busy page). Never the next one too.
+  for (let tries = named ? 1 : 3; tries && !sent.length; tries--) {
+    await page.waitForTimeout(900);
+    await page.keyboard.press('1');
+    await page.waitForTimeout(250);
+  }
+  await answered(sent, 1);
+  assert.deepEqual(sent, ['choose']);
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}, the Inbox: a digit too early for a card you just opened shows nothing: the keyboard stays where it was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting', B: 'waiting' } }, '', '.need-line');
+  const line = page.locator('.need-line').first();
+  await notes(page, `document.querySelectorAll('.need-open')[1]?.querySelector('.ask-option')`);
+  await line.focus();
+  await line.evaluate((e: HTMLElement) => e.click());
+  await page.locator('.need-open').nth(1).locator('.ask-option').first().waitFor();
+  const at = () => page.evaluate(() => { const e = document.activeElement!; return `${e.closest('[data-need]')?.getAttribute('data-need')} ${e.className}`; });
+  const was = await at();
+  assert.match(was, /card-title/);
+  await page.keyboard.press('1');
+  await page.waitForTimeout(100);
+  assert.deepEqual(sent, [], await early(page));
+  assert.equal(await at(), was);
+  await page.waitForTimeout(800);
+  await page.keyboard.press('1');
+  await page.waitForTimeout(150);
+  await answered(sent, 1);
+  assert.deepEqual(sent, ['choose'], 'after a pause it answers');
+  await ctx.close();
+}));
+
+// The answer under the keyboard is the same one, whatever moves in the words above it.
+for (const [name, , path] of ENGINES) for (const key of ['Enter', 'Space']) test(`${name}: ${key} on an answer takes while the request's words move ten times a second`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+  const drawn = (i: number) => {
+    const state = stateOf({ sessions: { A: 'idle', B: 'waiting' } });
+    Object.assign(state.windows[1], { askId: 'ask-B', ask: { ...NEXT, text: NEXT.text.replace('Publish the keys', `Publish the keys (${i} s)`) } });
+    return state;
+  };
+  await page.evaluate((s) => (window as any).says(s), drawn(0));
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.locator('.gui .approval .ask-option').first().waitFor();
+  await page.waitForTimeout(700);
+  await page.locator('.gui .approval .ask-option').first().focus();
+  await page.evaluate((all) => { let i = 0; setInterval(() => (window as any).says(all[i++ % all.length]), 100); }, Array.from({ length: 30 }, (_, i) => drawn(i + 1)));
+  await page.waitForTimeout(700);
+  await page.keyboard.press(key, { delay: 150 });
+  await page.waitForTimeout(250);
+  await answered(sent, 1);
+  assert.deepEqual(sent, ['choose']);
+  await ctx.close();
+});
+
+// Two sessions may ask the same in the same words: the second one's request has only just come.
+for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`${name}: from one waiting session to another that asks the same${named ? '' : ', on an older host without names'}, a digit in the same breath gives nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+  const both = stateOf({ sessions: { A: 'waiting', B: 'waiting' } });
+  for (const w of both.windows.slice(0, 2)) Object.assign(w, { askId: named ? 'the-same' : null, ask: NEXT });
+  await page.evaluate((s) => (window as any).says(s), both);
+  await page.locator('.gui .approval .ask-option').first().waitFor();
+  await page.waitForTimeout(900);
+  const was = await page.evaluate(() => location.hash);
+  await notes(page, `location.hash !== ${JSON.stringify(was)}`);
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForFunction((h) => location.hash !== h, was);
+  await page.waitForTimeout(60);
+  await page.keyboard.press('1');
+  await page.waitForTimeout(250);
+  assert.deepEqual(sent, [], await early(page));
+  await page.waitForTimeout(800);
+  await page.keyboard.press('1');
+  await page.waitForTimeout(250);
+  await answered(sent, 1);
+  assert.deepEqual(sent, ['choose'], 'after a pause it answers');
+  await ctx.close();
+}));
+
+// Pressed too early, and again, and again: the first one after 0.4 s is taken. Words that begin with an answer's digit are for no answer.
+for (const [name, , path] of ENGINES) for (const [what, key, sends] of [['a digit', '2', 'choose'], ['the shortcut for Approve', 'Control+Alt+Enter', 'answer']] as const) test(`${name}: ${what} pressed again and again from 0.1 s after a request came is taken as soon as 0.4 s are over`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  for (const every of [270, 450, 550]) {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+    await page.evaluate(() => {
+      const w = window as any;
+      w.after = [];
+      const look = () => (document.querySelector('.gui .approval .ask-option') ? (w.seen = performance.now()) : requestAnimationFrame(look));
+      look();
+      addEventListener('keydown', (e) => (e.key === '2' || (e.key === 'Enter' && e.altKey)) && w.after.push(e.timeStamp - w.seen), true);
+    });
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(100);
+    const until = Date.now() + 5000;
+    while (!sent.length && Date.now() < until) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(every);
+    }
+    const after: number[] = await page.evaluate(() => (window as any).after);
+    assert.deepEqual(sent, [sends], `every ${every} ms: ${after.map(Math.round)}`);
+    // (A frame on either side of the 400 ms is nobody's.)
+    assert.ok(after.at(-1)! > 380, `${after.map(Math.round)}`);
+    assert.ok(after.slice(0, -1).every((t) => t < 420), `every ${every} ms, a later one was needed: ${after.map(Math.round)}`);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) for (const words of ['Take 2 of them', '22 things']) test(`${name}: "${words}" written as a request comes answers nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const start of [100, 330]) await inTime(async () => {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+    await notes(page, ASKS);
+    await page.keyboard.press('Alt+ArrowDown');
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(start);
+    await page.keyboard.type(words, { delay: 90 });
+    await page.waitForTimeout(250);
+    // (The two 2s more than 0.25 s apart are a known price, no fault.)
+    assert.deepEqual(sent, [], await early(page, words.startsWith('22') ? 230 : Infinity));
+    await ctx.close();
+  });
+});
+
+// On such a host an answer's own words may move too: it's known by its key and its letters.
+for (const [name, , path] of ENGINES) for (const how of ['Alt+Down', 'Reply']) test(`${name}, by ${how}: on an older host without names, a digit is taken while an answer's own words move ten times a second`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: how === 'Reply' ? 'waiting' : 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+  const drawn = (i: number) => {
+    const state = stateOf({ sessions: { A: how === 'Reply' ? 'waiting' : 'idle', B: 'waiting' } });
+    for (const w of state.windows.slice(how === 'Reply' ? 0 : 1, 2)) Object.assign(w, { askId: null, ask: { ...NEXT, options: ANSWERS.map((o) => ({ ...o, label: `${o.label} (${i})` })) } });
+    return state;
+  };
+  await page.evaluate((s) => (window as any).says(s), drawn(0));
+  await notes(page, ASKS);
+  if (how === 'Alt+Down') await page.keyboard.press('Alt+ArrowDown');
+  await page.locator('.gui .approval .ask-option').first().waitFor();
+  await page.evaluate((all) => { let i = 0; setInterval(() => (window as any).says(all[i++ % all.length]), 100); }, Array.from({ length: 30 }, (_, i) => drawn(i + 1)));
+  if (how === 'Reply') {
+    await page.waitForTimeout(700);
+    await page.keyboard.press('Control+Alt+r');
+    await page.waitForTimeout(100);
+    assert.equal(await page.evaluate(() => !!document.activeElement!.closest('.ask-panel')), true, 'Reply goes to the question');
+  } else {
+    // Too early is too early here as well.
+    await page.keyboard.press('2');
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, [], await early(page));
+  }
+  // (Three tries, for the one that crosses with a redraw.)
+  for (let tries = 3; tries && !sent.length; tries--) {
+    await page.waitForTimeout(950);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(200);
+  }
+  await answered(sent, 1);
+  assert.deepEqual(sent, ['choose']);
+  await ctx.close();
+}));
+
+// The next request's answers are never the last one's buttons, though they say the same.
+for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`${name}: the next request with the same answers doesn't find the keyboard on its Yes${named ? '' : ', on an older host without names'}`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+  const asks = (n: number) => {
+    const state = stateOf({ sessions: { A: 'idle', B: 'waiting' } });
+    Object.assign(state.windows[1], { askId: named ? `ask-${n}` : null, ask: { ...NEXT, text: NEXT.text.replace('publish.sh', `publish-${n}.sh`) } });
+    return state;
+  };
+  await page.evaluate((s) => (window as any).says(s), asks(1));
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.locator('.gui .approval .ask-option').first().waitFor();
+  await page.waitForTimeout(700);
+  await page.locator('.gui .approval .ask-option').first().focus();
+  await page.evaluate((s) => (window as any).says(s), asks(2));
+  await page.waitForTimeout(900);
+  assert.equal(await page.evaluate(() => document.activeElement?.matches('.ask-option') ?? false), false);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(250);
+  assert.deepEqual(sent, []);
+  await ctx.close();
+});

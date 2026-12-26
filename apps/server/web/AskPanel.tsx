@@ -3,7 +3,7 @@ import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win 
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
-import { landing, mayAnswer, nameOf, RESTS, useAskShown, useRests } from './askGuard.ts';
+import { landing, mayAnswer, nameOf, readable, RESTS, useAskCame, useAskShown, useRests } from './askGuard.ts';
 import { asksAnew, byPointer, leftByPress, quiet, takesBack } from './pressAnswers.ts';
 import { Coded } from './Coded.tsx';
 import { uncoded } from './codeSpans.ts';
@@ -192,6 +192,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
     },
   }));
   const shown = useAskShown(w);
+  const since = useAskCame(w);
   const standing = useStanding(w, guarded);
   // (`guarded`: the card around it does this already.)
   const nowhere = useRef<HTMLDivElement>(null);
@@ -200,7 +201,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   // When the keyboard came to the panel, and to the choice in it that it's on.
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);
-  const may: May = (named = false) => mayAnswer(shown, came.current, named ? came.current : landed.current);
+  const may: May = (named = false) => readable(since()) && mayAnswer(shown, came.current, named ? came.current : landed.current);
   // An answer goes once it's sent, and the next question takes its place: the keyboard stays with the
   // panel, on none of its choices, as when it first came.
   const own = useRef(false);
@@ -308,8 +309,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         <>
           {ask.gate && <GateActions w={w} client={client} gate={ask.gate} />}
           {options.length > 0 ? (
-            // Keyed by the prompt: the next prompt is a fresh set of buttons, never the last one's "sent" state.
-            <ScreenChoices key={`${ask.text}\n${options.map((o) => o.label).join('\n')}`} keys={keys} may={may} w={w} client={client} options={options} />
+            // Keyed by the prompt: the next prompt is a fresh set of buttons, never the last one's "sent" state. By its
+            // name, not its words: a clock in them would build the answer anew under the keyboard, and Enter would never reach it.
+            <ScreenChoices key={`${nameOf(w)}\n${options.map((o) => o.label).join('\n')}`} keys={keys} may={may} w={w} client={client} options={options} />
           ) : ask.gate ? null : w.answerable ? (
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
