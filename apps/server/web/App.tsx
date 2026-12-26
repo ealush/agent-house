@@ -91,6 +91,8 @@ import { notesBook } from './useNotes.ts';
 import { noteTitle } from './notes.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
+import { bringBack } from './useDraftSync.ts';
+import { onFull } from './words.ts';
 import { AgentLogo } from './logos.tsx';
 import { Pressable } from './Pressable.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
@@ -305,6 +307,24 @@ export function App({ onLock }: { onLock: () => void }) {
   useEffect(() => {
     if (searchLink() && !touch && !narrow) setFocusSearch((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // What a closed page had written and not handed over is back where it was; a message it couldn't send, said
+  // where its session isn't open.
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && void bringBack();
+    const said = (e: Event) => {
+      const { uid } = (e as CustomEvent<{ uid: string }>).detail;
+      toast({ text: "A message wasn't sent", tone: 'error', action: { label: 'Open', run: () => void (location.hash = `#${uid}`) } });
+    };
+    void bringBack();
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('ah:not-sent', said);
+    const off = onFull(() => toast({ text: "This browser can't keep what you write", detail: 'Until the host has it, it is only on this page: a reload loses it.', tone: 'error' }));
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('ah:not-sent', said);
+      off();
+    };
   }, []);
   // The page's live regions are there, empty, before anything is said into them (announce.ts).
   useEffect(prepareAnnouncements, []);

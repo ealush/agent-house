@@ -22,7 +22,8 @@ import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { AttachmentTiles, attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
-import { addOutgoing, landed, removeOutgoing, sendAgain, unsent, updateOutgoing } from './outbox.ts';
+import { addOutgoing, landed, removeOutgoing, sendAgain, updateOutgoing } from './outbox.ts';
+import { leaveDraft } from './useDraftSync.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
 import { moveMention, removeMention } from './mentions.ts';
@@ -106,23 +107,21 @@ function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => At
 /**
  * A new session's first message, sent once the session is open (the app sends it from the session's
  * own box): a bubble in its conversation while its files upload and it goes, asked again under its id
- * if the answer is lost. One that can't go comes back to the session's box (`unsent`), and waits on
+ * if the answer is lost. One that can't go comes back to the session's box (`leaveDraft`), and waits on
  * the host as its draft: never lost.
  */
-async function sendFirst(client: HostApi, uid: string, words: string, files: Attachment[], named: boolean, onSent?: (r: SendResult) => void) {
+async function sendFirst(client: HostApi, uid: string, words: string, files: Attachment[], named: boolean, on: string, onSent?: (r: SendResult) => void) {
   const waitFor = files.filter((f) => !f.path);
   let text = waitFor.length ? words : withAttachments(files, words);
-  const id = addOutgoing(uid, text, 'sending');
+  const id = addOutgoing(uid, text, 'sending', undefined, { base: client.base, named, on, lost: waitFor.map((f) => f.token ?? f.name), text: withAttachments(files.filter((f) => f.path), words) });
   // Asked for now, in the task that took the list: an upload landing later still answers its own promise.
   const uploads = waitFor.map((f) => uploadOf(f.id) ?? Promise.reject(new Error(`${f.name} didn't upload`)));
   const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
   const back = (e: unknown, made: Attachment[]) => {
-    removeOutgoing([id]);
     const message = withAttachments(made, words);
-    // Kept on the host too, for the box on another device (or after a reload).
-    unsent.set(uid, message);
-    window.dispatchEvent(new CustomEvent('ah:unsent', { detail: { uid } }));
-    void client.saveDraft(uid, message).catch(() => {});
+    // The box takes it, open now or later: here and on the host, for another device or after a reload.
+    if (!leaveDraft(client, uid, message)) window.dispatchEvent(new CustomEvent('ah:unsent', { detail: { uid, text: message } }));
+    removeOutgoing([id]);
     showError(e, 'Session started. The first message did not send.');
   };
   let at = Date.now();
@@ -836,7 +835,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       started.current = true;
       if (mineNow()) kept.delete(draftKey);
       onCreated(host, id, uid, stillOpen.current);
-      if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, onSent);
+      if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, machine, onSent);
     } catch (err) {
       const maybe = presses.current.failed(err);
       const { unsure } = presses.current;
