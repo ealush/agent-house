@@ -124,8 +124,9 @@ private func watching(_ host: AskingHost, asks: Int = 1) async throws -> (HubSto
     let (hub, session) = try await watching(host)
     defer { hub.stop() }
     hub.decisions.drafts["jr-1"] = "neither"
+    // The same one twice: which of the two gets there first isn't given.
     async let first = hub.decisions.decide(run: "jr-1", .choice("Postgres"))
-    async let second = hub.decisions.decide(run: "jr-1", .choice("SQLite"))
+    async let second = hub.decisions.decide(run: "jr-1", .choice("Postgres"))
     let took = await [first, second]
     #expect(took.filter { $0 }.count == 1, "the second tap of two sends nothing")
     #expect(await hub.decisions.decide(run: "jr-1", .choice("SQLite")) == false)
