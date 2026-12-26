@@ -864,6 +864,7 @@ struct SpaceTasksContent: View {
     @State private var newAssignee = ""
     @State private var adding = false
     @Environment(\.theme.inRow) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var hostParam: String? { project.host == hub.hostname ? nil : project.host }
     private var hostState: HubStateDTO? { hub.state(host: hostParam) }
@@ -890,24 +891,17 @@ struct SpaceTasksContent: View {
                 .ahRow()
                 // One entry with its choices: the list's rule between them began at the first label, a stub under Add.
                 .listRowSeparator(.hidden, edges: .bottom)
+                #if targetEnvironment(macCatalyst)
                 HStack(spacing: 12) {
-                    choice("Priority", Self.priorities[newPriority]) {
-                        Picker("Priority", selection: $newPriority) {
-                            ForEach(Array(Self.priorities.enumerated()), id: \.offset) { Text($0.element).tag($0.offset) }
-                        }
-                    }
-                    if !spaceSessions.isEmpty {
-                        choice("Assign", spaceSessions.first { $0.uid == newAssignee }?.title ?? "Unassigned") {
-                            Picker("Assign", selection: $newAssignee) {
-                                Text("Unassigned").tag("")
-                                ForEach(spaceSessions) { row in
-                                    Text(row.title).tag(row.uid)
-                                }
-                            }
-                        }
-                    }
+                    priorityChoice
+                    if !spaceSessions.isEmpty { assignChoice }
                 }
                 .ahRow()
+                #else
+                // A line each: side by side on a phone, the second had no room for its name beside it.
+                priorityChoice.ahRow().listRowSeparator(.hidden, edges: .bottom)
+                if !spaceSessions.isEmpty { assignChoice.ahRow() }
+                #endif
             } header: {
                 AhSectionHeader(title: "Add a task")
             }
@@ -940,8 +934,29 @@ struct SpaceTasksContent: View {
 
     private static let priorities = ["P0 Urgent", "P1 High", "P2 Normal", "P3 Low"]
 
+    private var priorityChoice: some View {
+        choice("Priority", Self.priorities[newPriority]) {
+            Picker("Priority", selection: $newPriority) {
+                ForEach(Array(Self.priorities.enumerated()), id: \.offset) { Text($0.element).tag($0.offset) }
+            }
+        }
+    }
+
+    private var assignChoice: some View {
+        choice("Assign", spaceSessions.first { $0.uid == newAssignee }?.title ?? "Unassigned") {
+            Picker("Assign", selection: $newAssignee) {
+                Text("Unassigned").tag("")
+                ForEach(spaceSessions) { row in
+                    Text(row.title).tag(row.uid)
+                }
+            }
+        }
+    }
+
     /// One of the new task's choices. The Mac's own pop-up is as wide as its longest option, here a session's whole
     /// title, and ran out of the card on both sides: there it's a word with a chevron, cut when there's no room.
+    /// On a phone it's a line, the name at its start and the choice at its end; at the largest text sizes the choice
+    /// goes under the name. The system's own picker put it there for any long title, and cut its last line at the card's edge.
     @ViewBuilder private func choice(_ name: String, _ chosen: String, @ViewBuilder options: () -> some View) -> some View {
         #if targetEnvironment(macCatalyst)
         Menu { options().pickerStyle(.inline).labelsHidden() } label: {
@@ -956,7 +971,23 @@ struct SpaceTasksContent: View {
         .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain)
         .accessibilityLabel(name).accessibilityValue(chosen)
         #else
-        options().pickerStyle(.menu).font(.ah(.caption))
+        let stacked = typeSize.isAccessibilitySize
+        let line = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 12))
+        Menu { options().pickerStyle(.inline).labelsHidden() } label: {
+            line {
+                Text(name).foregroundStyle(theme.text)
+                HStack(spacing: 6) {
+                    Text(chosen).lineLimit(stacked ? 3 : 1)
+                    Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+                }
+                .foregroundStyle(theme.accent)
+                .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
+            }
+            .font(.ah(.callout))
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed).buttonStyle(.plain).touchTarget()
+        .accessibilityLabel(name).accessibilityValue(chosen)
         #endif
     }
 
