@@ -75,9 +75,17 @@ test('a static screen goes quiet even while activity ticks', () => {
 
 test('content clock advances only on visible change', () => {
   const first = trackContent(undefined, 'a\nb', 900, 1000);
-  assert.equal(first.at, 900, 'first sight inherits activity');
-  assert.equal(trackContent(first, 'a\nb', 900, 1000).at, 900, 'a repaint keeps the old time');
+  assert.equal(first.at, 901, 'first sight inherits activity, from the end of its whole second');
+  assert.equal(trackContent(first, 'a\nb', 900, 1000).at, 901, 'a repaint keeps the old time');
   assert.equal(trackContent(first, 'a\nc', 999, 1000).at, 1000, 'new text restarts the clock');
+});
+
+test('a screen first seen as a second turns has not been still for that second', () => {
+  // Drawn at 99.9, which tmux says as 99; looked at 0.15 s later.
+  const first = trackContent(undefined, '.', 99, 100.05);
+  assert.ok(100.05 - first.at < 1, `still for ${100.05 - first.at} s`);
+  assert.ok(first.at <= 100.05, 'and never later than now');
+  assert.equal(trackContent(undefined, '.', 90, 100.05).at, 91, 'one quiet for long is quiet at once');
 });
 
 test('screen rules only apply to quiet windows', () => {

@@ -269,6 +269,23 @@ export function inputBoxUp(tail: string[]): boolean {
   return !under.some((l) => /\besc to cancel\b|^\s*[❯↑↓]?\s*\d{1,2}\.\s|^\s*(?:do|would) you (?:want|like) to\b|^\s*↑ \d+ more line/i.test(l));
 }
 
+/** What Claude Code (2.1.358) says under a request it draws over its box; a narrow window cuts it off anywhere ("Send or clear you…"). */
+const ASKS_OVER_BOX = 'Send or clear your message to answer';
+/**
+ * A request is drawn over Claude Code's input box, not in its place: it came while words stood in
+ * the box. It waits, and no key answers it until they're sent or cleared: one typed now goes into
+ * the words, and Enter sends them.
+ */
+export function asksOverBox(tail: string[]): boolean {
+  if (!inputBoxUp(tail)) return false;
+  const lines = tail.filter((l) => l.trim());
+  const foot = lines.findLastIndex((l) => RULE.test(l));
+  const top = lines.slice(0, foot).findLastIndex((l) => BOX_TOP.test(l));
+  const row = (lines[top - 1] ?? '').trim();
+  const cut = /^(.{4,}?)\s*…$/.exec(row)?.[1];
+  return row === ASKS_OVER_BOX || row.startsWith(`${ASKS_OVER_BOX} ·`) || (!!cut && (ASKS_OVER_BOX.startsWith(cut) || cut === ASKS_OVER_BOX));
+}
+
 /** What only a request says under a box: how to pick a row of it, its rows, its question, Grok's keys for it. */
 const ASKED_BELOW = /\bto (?:navigate|select|confirm)\b|↑\/↓|\benter (?:select|submit|confirm)\b|^\s*[❯›>↑↓]?\s*\d{1,2}[.)]\s|^\s*┃|^\s*(?:do|would) you (?:want|like) to\b|^\s*(?:requesting permission for:|run this command\?)|\d+\/\d+:select\b|\btab:next answer\b|\ba:approve\b/i;
 /**

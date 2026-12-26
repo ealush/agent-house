@@ -157,6 +157,20 @@ test('relaunch back to the default mode leaves the old one behind (agy: YOLO →
   assert.equal(launched.meta['ah.launch.trust'], true, 'not a launch choice');
 });
 
+test("a relaunch asks its folder's question anew: ah's yes in this session holds for it, a fork's mark alone doesn't", async () => {
+  const given = [{ at: 1, kind: 'project', folder: '/tmp', known: '/tmp' }];
+  const after = async (trusted: unknown) => {
+    const c = core([idle({ agent: 'gemini' })]);
+    c.registry.starting('u1', { harness: 'gemini', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' }, meta: { 'ah.launch.trust': 'used', 'ah.trusted': trusted } });
+    let launched: any = null;
+    c.launch = async (o: any) => ((launched = o), { uid: 'u2', windowId: '@2' });
+    c.tick = async () => ({ windows: [] });
+    await c.relaunch('u1', { mode: 'default' });
+    return launched.meta['ah.launch.trust'];
+  };
+  assert.deepEqual([await after(given), await after(undefined), await after([{ ...given[0], kind: 'space' }])], [true, 'used', 'used']);
+});
+
 test("a fork keeps its parent's choice for the Space's folder, and leaves its own project's question as it was", () => {
   const forked = (trust: unknown) => {
     const c = core([idle({ agent: 'claude' })]);

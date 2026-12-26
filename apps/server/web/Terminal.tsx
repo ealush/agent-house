@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { goesOnFromChoice } from './askGuard.ts';
 import { keyboardFirst } from './hardwareKeyboard.ts';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -8,6 +9,7 @@ import { ClipboardAddon } from '@xterm/addon-clipboard';
 import '@xterm/xterm/css/xterm.css';
 import { autoCopySelection, copyText } from './selection.ts';
 import { terminalArrow } from './keyboard.ts';
+import { optionWrites } from './shortcuts.ts';
 import { subscribeTheme, terminalFont, terminalTheme } from './theme.ts';
 
 // WebGL is fastest on desktop, but mobile Safari drops GL contexts when backgrounded
@@ -155,6 +157,11 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
 
   // Copy a local (shift/option-drag) selection instead of sending ^C.
   t.attachCustomKeyEventHandler((e) => {
+    // The second Enter of a choice in the palette or Search or jump: nothing was read here yet.
+    if (e.type === 'keydown' && e.key === 'Enter' && goesOnFromChoice()) {
+      e.preventDefault(); // else its keypress types it
+      return false;
+    }
     const copy = (e.metaKey && e.key === 'c') || (e.ctrlKey && e.shiftKey && e.key === 'C');
     if (e.type === 'keydown' && copy && t.hasSelection()) {
       void copyText(t.getSelection());
@@ -163,6 +170,12 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     // Cmd/Option arrows go to the pty with terminal-native encodings (and
     // never reach the browser as Back/Forward navigation). Returning false
     // prevents xterm's default handling of the same event.
+    // Option is Meta here, but not where it's how the layout writes @ [ ] | { }. Escape, then the key, is Meta there.
+    if (e.type === 'keydown' && optionWrites(e)) {
+      e.preventDefault();
+      t.input(e.key);
+      return false;
+    }
     if (e.type === 'keydown') {
       const action = terminalArrow(e.key, { meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
       if (action && ws?.readyState === WebSocket.OPEN) {

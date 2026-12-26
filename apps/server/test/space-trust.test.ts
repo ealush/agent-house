@@ -238,6 +238,19 @@ test('it holds through a rename and a restart; a Space deleted, or whose folder 
   await leftToYou(await start('Gone'), 'still not');
 });
 
+test("a key lost while Claude Code starts is pressed again, and an Enter never lands on No", async () => {
+  await space('Early');
+  await yes(await start('Early'));
+  // Of ah's arrow and Enter: the arrow lost, both, and more than one try's.
+  await Promise.all([1, 2, 3].map(async (n) => {
+    const cwd = project(`loses-${n}`);
+    writeFileSync(join(cwd, '.loses'), String(n));
+    const s = await start('Early', { cwd });
+    await until(() => /ADDED|WITHOUT/.test(screen(s)), 20_000, `${n} lost: answered`);
+    assert.match(screen(s), /ADDED/, `${n} lost`);
+  }));
+});
+
 test('a session resumed asks again, and ah answers there too when the checkbox was on', async () => {
   await space('Back');
   await yes(await start('Back'));

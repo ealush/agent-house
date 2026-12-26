@@ -42,7 +42,7 @@ async function carets(script: string): Promise<Record<string, number>> {
     });
   });
   const display = `:${20 + (port % 400)}`;
-  const screen = spawn('broadwayd', ['-a', '127.0.0.1', '-p', String(port), display], { stdio: 'ignore' });
+  const screen = spawn('sh', ['-c', 'ulimit -c 0; exec broadwayd "$@"', 'sh', '-a', '127.0.0.1', '-p', String(port), display], { stdio: 'ignore' });
   let run: ChildProcess | undefined;
   let late: NodeJS.Timeout | undefined;
   try {

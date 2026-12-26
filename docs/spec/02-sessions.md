@@ -50,7 +50,16 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
    couldn't start, everything is as you left it. Gone elsewhere while it starts, you stay there, and it's
-   in the list once it's up.
+   in the list once it's up. The same goes for whatever else opens a session once the host has answered:
+   a resume, the palette, a search hit, the scratchpad, a split's new shell, a Space's Chief, a past
+   conversation picked in a blank session, a fork, *Continue in*, a relaunch. A session, a fork or
+   *Continue in* that couldn't start after its window was closed says so where you are, with the reason,
+   and with the message typed for it to copy when that's kept nowhere else. A Chief of Staff does
+   too; one that started without its brief says that, and has the brief in its message box, to send. When it
+   may have the brief already (the answer was lost, asked again too), it says to look there first.
+   What's written here and left is there the next time. Opened with words of its own meanwhile (Send to…,
+   a note, *Continue in* on an older host), New session sets it aside, and has it again once that one is
+   started or closed. Closed with changes, that one says *Message closed* for ten seconds, with Open.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
@@ -60,6 +69,8 @@ most-used agent (or one running on the host) chosen and the keyboard on it. Star
 **A project is trusted once.** Your yes to an agent's trust question, checkbox on or off, makes the
 project known on that machine for every agent, and answers the sessions already waiting there with
 the checkbox on. A no doesn't. Plain Approve and Deny are never offered for a trust question.
+An agent that keeps no yes of its own asks at every start (Claude Code in your home folder): ah gives
+yours again each time the session is resumed, brought back or relaunched.
 
 - A project is its repository: its folders and its worktrees, by git's common directory. A clone is
   another project, whatever its remote, and so is a folder whose `.git` points at a repository that
@@ -299,6 +310,8 @@ child. From the session menu, sidebar row menu, History row menu, palette,
 
 A new session on another agent in the same project, primed with this
 conversation (its prose, newest last, within a budget; no model involved).
+For a host too old to carry it over itself, the page puts those words together and opens New session with
+them; gone elsewhere by then, you stay there, and a notice says it's ready and opens it.
 Session menu row of agent marks, phone action sheet with names, palette.
 
 ## SES-18 · Send to… — shipped

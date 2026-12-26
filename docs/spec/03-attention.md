@@ -199,7 +199,8 @@ swipes and held-finger menu) and **History** (ATT-4). Typing filters both
 at once, in the page: every word must be in the row's title, project, agent,
 model, host or folder. With nothing to list: one empty state; with nothing
 found anywhere: "No matches". `/` focuses the field; ↓ or Enter from it
-reaches the first row; Escape clears it, then leaves search. A link to
+reaches the first row; Escape clears it, then leaves search. A live session with every word typed in its
+name comes before one that has them in its project, folder or branch; within each, the latest first. A link to
 Search puts the keyboard in the field on a desktop only: a phone or iPad
 comes to look through the list.
 
@@ -222,7 +223,9 @@ lists stay.
 ## ATT-6 · Switcher (⌘K / ⌃⇧K) — shipped
 
 "Jump, resume, or search conversations." Live sessions first (status dot,
-agent mark, project · detail), then history, then content matches. Filters:
+agent mark, project · detail), then history, then content matches. In each of the two, those with
+everything typed in their name come first, then those that have it elsewhere, then those with only its
+letters in that order; the list a new pane is chosen from goes the same way. Filters:
 `h:` host or agent, `s:` status, `p:` project, `m:` model, `in:chats`,
 `role:`, time ranges. Enter opens or resumes; ⌃↵ opens as a new pane (WS-4);
 open-at-message for content hits. Works while a text field or another dialog

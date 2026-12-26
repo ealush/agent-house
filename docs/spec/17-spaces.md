@@ -203,7 +203,8 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
   - **A task's last check** (`lastVerify`): a session runs it (`ah verify … --task`) and tells
     ah how it went, so it's shown as *reported*, with when. A task said to be done whose last
     check failed isn't settled: its state reads *Says done, check failed*, it isn't struck out,
-    it counts as open and it stands on top. Its stored status stays `done`.
+    it counts as open and it stands on top. Its stored status stays `done`. The host sends these
+    first, before its limit on how many. A record that doesn't say it passed didn't.
   - **A Space's Chief owns its sessions** (`features.spaceChief`): every agent session in
     the Space, running or ended, that isn't a Chief and that no live session supervises is
     its Chief's worker, with nothing to adopt. The host writes it as the session's

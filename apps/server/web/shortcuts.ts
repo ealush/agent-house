@@ -852,6 +852,17 @@ export function resolveChords(id: CommandId, overrides: Overrides = {}): Chord[]
   return BY_ID.get(id)?.chords ?? [];
 }
 
+/**
+ * Whether Option writes a character here that its key hasn't got otherwise: on a German Mac [ ] | { } are Option
+ * with a digit and @ is Option+L, on a French one { and [ are Option+5, and # is Option+3 on a British one. Only
+ * what's on every keyboard counts (ASCII): what a US or a Hebrew layout gives (™, ∫, ־) is seldom meant.
+ */
+export const optionWrites = (e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }) =>
+  e.altKey && !e.ctrlKey && !e.metaKey && /^[!-~]$/.test(e.key) && e.key !== placeChar(e.code) && isMac();
+
+/** The character a key has by its place, on a US keyboard. */
+const placeChar = (code: string) => (/^(Digit|Key).$/.test(code) ? code.slice(-1).toLowerCase() : CODE_CHAR[code]);
+
 export function matchShortcut(
   e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean },
   scope: Scope,
@@ -861,8 +872,11 @@ export function matchShortcut(
   if (scope === 'ask') return null;
   const chord = chordFromEvent(e);
   if (!chord || !chordUsable(chord)) return null;
+  const writes = (scope === 'field' || scope === 'terminal') && optionWrites(e);
   for (const cmd of COMMANDS) {
     if (!cmd.scopes.includes(scope)) continue;
+    // A key of your own choosing still does what you chose.
+    if (writes && !Object.hasOwn(overrides, cmd.id)) continue;
     if (scope === 'field' && cmd.field && !field[cmd.field]) continue;
     if (resolveChords(cmd.id, overrides).some((c) => chordsEqual(c, chord))) return cmd.id;
   }
