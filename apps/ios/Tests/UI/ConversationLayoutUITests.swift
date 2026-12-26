@@ -1919,9 +1919,11 @@ struct DemoHost {
         throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "\(session) didn't ask \(title)"])
     }
 
-    /// A Space of its own for this session.
+    /// A Space of its own for this session; one an earlier test removed comes back, its name being taken.
     func space(_ name: String, for uid: String) async throws {
-        _ = try await call("POST", "/api/spaces", ["name": name])
+        do { _ = try await call("POST", "/api/spaces", ["name": name]) } catch let error as NSError where error.code == 409 {
+            _ = try await call("POST", "/api/spaces/restore", ["name": name])
+        }
         _ = try await call("PUT", "/api/sessions/\(uid)/space", ["space": name])
     }
 
