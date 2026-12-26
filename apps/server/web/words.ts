@@ -304,9 +304,12 @@ export async function takeOver(untouched: (here: Words) => boolean = () => false
       if (here) {
         const [newer, older] = here.text.trim() && (here.at >= w.at || !(got.includes(here) || unread.has(at) || untouched(here))) ? [here, taken] : [taken, here];
         if (!HAS_LINE.has(w.kind) && older.text.trim() && !holds(newer.text, older.text)) continue;
-        erase(key);
-        write(at, newer);
-        if (!holds(newer.text, older.text)) keepOther(older);
+        // Each over a record it stands in, and nothing let go of first: a crash between two steps leaves both.
+        const [to, from] = newer === taken ? [key, at] : [at, key];
+        if (newer === taken && unread.delete(at)) unread.add(key);
+        write(to, newer);
+        if (holds(newer.text, older.text) || !older.text.trim() || othersOf(older.kind, older.base, older.uid).some((o) => o.text === older.text)) erase(from);
+        else write(from, { ...older, other: true, page: WINDOW });
         if (newer === taken && !got.includes(taken)) got.push(taken);
         const lost = got.indexOf(older);
         if (lost >= 0) got.splice(lost, 1);

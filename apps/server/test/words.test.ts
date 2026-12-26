@@ -5,12 +5,14 @@ import assert from 'node:assert/strict';
 
 const cells = new Map<string, string>();
 let full = false;
+/** After every change to the device's records: what a crash there would leave. */
+let step = () => {};
 const storage = {
   get length() { return cells.size; },
   key: (i: number) => [...cells.keys()][i] ?? null,
   getItem: (k: string) => cells.get(k) ?? null,
-  setItem: (k: string, v: string) => { if (full) throw new Error('QuotaExceededError'); cells.set(k, v); },
-  removeItem: (k: string) => void cells.delete(k),
+  setItem: (k: string, v: string) => { if (full) throw new Error('QuotaExceededError'); cells.set(k, v); step(); },
+  removeItem: (k: string) => { cells.delete(k); step(); },
   clear: () => cells.clear(),
 };
 Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true });
@@ -34,7 +36,10 @@ const close = (page: string) => {
   held = held.filter((name) => name !== `ah-page-${page}`);
   for (const a of asked.splice(0)) held.includes(a.name) ? asked.push(a) : a.go();
 };
-Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible' } });
+Object.defineProperty(globalThis, 'document', { configurable: true, value: { visibilityState: 'visible', addEventListener: () => {} } });
+// The page's one connection listens for being awake again (web/live.ts); nothing here opens it.
+Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: Object.assign(new EventTarget(), { setTimeout }) });
+Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: undefined });
 
 const words = await import('../web/words.ts');
 const { bringBack, leaveDraft, meet, settleDrafts } = await import('../web/useDraftSync.ts');
@@ -47,6 +52,7 @@ const stored = () => [...cells.values()].map((v) => JSON.parse(v) as { kind: str
 
 beforeEach(() => {
   full = false;
+  step = () => {};
   held = [];
   asked.length = 0;
   words.clearWords();
@@ -62,6 +68,20 @@ test('what is kept is on the device in the same step, and let go only when told'
   words.dropWords('draft', '', 'u1');
   assert.deepEqual(stored().map((w) => w.text), ['elsewhere']);
 });
+
+for (const [closed, at] of [['older', -1000], ['newer', 1000]] as const)
+  test(`taking a closed window's ${closed} words over, both are on the device after every step`, async () => {
+    words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'water the beds' });
+    page({ text: 'mend the gate', page: 'gone', at: Date.now() + at });
+    const seen: string[][] = [];
+    step = () => void seen.push(stored().map((w) => w.text));
+    await words.takeOver(() => true);
+    assert.ok(seen.length, 'something was written');
+    for (const texts of seen) for (const text of ['water the beds', 'mend the gate']) assert.ok(texts.includes(text), `"${text}" is missing in ${JSON.stringify(seen)}`);
+    assert.equal(words.wordsOf('draft', '', 'u1')!.text, closed === 'newer' ? 'mend the gate' : 'water the beds');
+    assert.deepEqual(words.othersOf('draft', '', 'u1').map((w) => w.text), [closed === 'newer' ? 'water the beds' : 'mend the gate']);
+    assert.equal(stored().length, 2, 'one record each');
+  });
 
 test("a window takes a closed window's words, never an open one's, and only once", async () => {
   page({ text: 'closed', page: 'gone' });
@@ -311,7 +331,6 @@ const until = async (ok: () => boolean, why: string) => {
   for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 25));
   assert.ok(ok(), why);
 };
-(globalThis as { window?: unknown }).window ??= Object.assign(new EventTarget(), { setTimeout });
 
 test('words the host never had go to it from the next page, whether their session is opened or not', async () => {
   const h = host({ drafts: { s1: { text: 'before', at: 1 } } });
