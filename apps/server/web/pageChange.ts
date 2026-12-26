@@ -13,6 +13,8 @@
  * (`typedGoesTo`), not to the row that was clicked, nor in the box of the session you left.
  */
 
+import { hasShortcut, isMac } from './shortcuts.ts';
+
 type Point = { x: number; y: number; t: number; on: Element | null };
 type Change = {
   /** What was pressed to start it, if a press did. */
@@ -124,8 +126,11 @@ export function aimedAt(target: Element): Element | null {
 
 /** What Space presses. On a link (a row in the list) it presses nothing. */
 const PRESSED_BY_SPACE = 'button, summary, select, input:is([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role^="menuitem"]';
+const prints = (e: KeyboardEvent) => (e.key.length === 1 && (e.code !== 'Space' || !document.activeElement?.matches(PRESSED_BY_SPACE))) || e.key === 'Dead' || e.key === 'Process';
+/** Option on a Mac writes (é, @, ß), and never says AltGraph; what ah has a shortcut on (Option+1) isn't writing. */
+const optionWrites = (e: KeyboardEvent) => e.altKey && isMac() && !hasShortcut(e);
 /** A key that writes: not a shortcut, nor one a list or a button takes (arrows, Enter, Space on a button). */
-export const writes = (e: KeyboardEvent) => ((e.key.length === 1 && (e.key !== ' ' || !document.activeElement?.matches(PRESSED_BY_SPACE))) || e.key === 'Dead' || e.key === 'Process') && !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState('AltGraph'));
+export const writes = (e: KeyboardEvent) => prints(e) && !e.metaKey && ((!e.ctrlKey && (!e.altKey || optionWrites(e))) || e.getModifierState('AltGraph'));
 
 const HELD = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
 /** Shift, Control and the like by itself: the start of a capital or a shortcut, nothing done yet. */
