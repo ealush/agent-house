@@ -95,7 +95,7 @@ test("a Space's folder is asked about once: your yes holds for its later session
     leftToYou(await start('Shop', { trust: undefined }), 'the checkbox off'),
   ]);
   // The project it was said in isn't known by it: that question is another.
-  const db = new DatabaseSync(join(bed.dir, 'state', 'ah', 'ah.db'), { readOnly: true });
+  const db = new DatabaseSync(join(bed.dir, 'state', 'ah', 'ah.db'), { readOnly: true, timeout: 5000 });
   try {
     assert.deepEqual(db.prepare('SELECT folder FROM "TrustedSpace"').all().map((r) => r.folder), [realpathSync(join(bed.dir, 'spaces', 'Shop'))]);
     assert.deepEqual(db.prepare('SELECT project FROM "TrustedProject"').all(), []);
