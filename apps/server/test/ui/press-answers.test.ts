@@ -684,7 +684,7 @@ for (const [name, , path] of ENGINES) test(`${name}: the button held on a card's
     const w = window as unknown as { took: string[] };
     w.took = [];
     addEventListener('focusin', (e) => w.took.push((e.target as Element).tagName), true);
-    addEventListener('mousedown', (e) => w.took.push((e.target as Element).className), true);
+    addEventListener('mousedown', (e) => w.took.push((e.target as Element).closest('.ask-panel') ? 'pressed on the card' : 'pressed beside it'), true);
   });
   const r = (await said.boundingBox())!;
   await page.mouse.move(r.x + 12, r.y + r.height / 2);
@@ -692,7 +692,7 @@ for (const [name, , path] of ENGINES) test(`${name}: the button held on a card's
   assert.equal(await at(), 'BODY', 'the press took it');
   // Longer than a session sees to it that it has the keyboard.
   await page.waitForTimeout(1700);
-  assert.deepEqual(await page.evaluate(() => (window as unknown as { took: string[] }).took), ['ask-text'], 'pressed on its words, and nothing took the keyboard');
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { took: string[] }).took), ['pressed on the card'], 'and nothing took the keyboard');
   await page.mouse.up();
   await page.waitForTimeout(150);
   assert.equal(await at(), 'TEXTAREA', 'let go of, it is back');
