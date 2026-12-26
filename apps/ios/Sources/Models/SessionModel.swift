@@ -136,6 +136,46 @@ final class SessionModel: Identifiable {
         reach.now = { [weak self] in self?.reach ?? .here }
         watchRow()
         watchReach()
+        watchQuestions()
+    }
+
+    // MARK: What it asks you itself
+
+    /// Its questions to you (`ask_user`), the oldest first. Not its terminal's request (`ask`), which stops it:
+    /// these don't, and nothing written in its box answers one.
+    var questions: [JobsStateDTO.Waiting] {
+        guard child == nil, !slot.asked.isEmpty else { return [] }
+        let decided = hub.decisions.decided
+        return slot.asked.filter { decided[$0.runId] == nil }
+    }
+    private var ended: [QuestionOver] = []
+    /// Those over since it was opened, until the conversation itself says so.
+    var questionsOver: [QuestionOver] { ended.isEmpty ? [] : ended.filter { !$0.isTold(in: feed.entries) } }
+    @ObservationIgnored private var asked: [JobsStateDTO.Waiting] = []
+    /// Opened to answer: its conversation goes to the first question, then clears this.
+    var goesToQuestion = false
+
+    private func watchQuestions() {
+        guard child == nil else { return }
+        let now = withObservationTracking { questions } onChange: { [weak self] in
+            Task { @MainActor in self?.watchQuestions() }
+        }
+        let gone = asked.filter { was in !now.contains { $0.runId == was.runId } }
+        asked = now
+        for question in gone { Task { [weak self] in await self?.tellEnd(of: question) } }
+    }
+
+    /// One that's off the list: the host says how it ended, answered here or anywhere else.
+    private func tellEnd(of question: JobsStateDTO.Waiting) async {
+        let newest = feed.entries.last?.seq ?? -1
+        var run = hub.decisions.decided[question.runId]
+        // It has just told us of the change: a call that fails now is a hiccup.
+        for wait in [0, 1, 3] where run == nil {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            run = try? await hub.api.jobRun(question.runId)
+        }
+        guard let run, let over = QuestionOver(question, run: run, session: ref, newest: newest), !ended.contains(where: { $0.id == over.id }) else { return }
+        ended.append(over)
     }
 
     // MARK: Its machine

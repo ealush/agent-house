@@ -120,7 +120,7 @@ struct MacInbox: View {
         .toolbar(.hidden, for: .navigationBar)
         .scrollEdgeEffectHidden(true, for: .top)
         .onAppear {
-            if jobs == nil { jobs = JobsModel(api: hub.api) }
+            if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
         }
         .onChange(of: project) { portal.reset() }

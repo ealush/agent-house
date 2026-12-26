@@ -228,6 +228,9 @@ struct JobRunDTO: Codable, Equatable, Sendable, Identifiable {
         var reply: String?
         var body: String?
         var decision: String?
+        /// The option chosen, and the answer in words (that option, or your own).
+        var choice: String?
+        var answer: String?
         var note: String?
         var skippedBecause: String?
     }

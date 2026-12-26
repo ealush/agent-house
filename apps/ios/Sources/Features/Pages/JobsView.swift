@@ -263,25 +263,30 @@ extension JobDecisionCard {
 }
 
 /// What waits on you: a scheduled workflow's go-ahead (which runs its follow-up), or a question, an
-/// agent's own included: its options, a field for your own words, and Dismiss. In Jobs and in the
-/// Inbox's "Needs you".
+/// agent's own included: its options, a field for your own words, and Dismiss. In Jobs, in the
+/// Inbox's "Needs you", and in the conversation of the session that asks (`QuestionRow`).
 struct JobDecisionCard: View {
     let decision: JobsStateDTO.Waiting
     let model: JobsModel
+    /// Under what the asking session said: who asks is plain there.
+    var inItsChat = false
     @Environment(\.theme) private var page
     /// On a request's card.
     private var theme: Theme { page.inRequest }
     @State private var expanded = false
-    @State private var words = ""
     @FocusState private var typing: Bool
 
-    private var said: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Kept by the question's run: a row scrolled away and back, or the Inbox's card, has them as they were.
+    private var words: Binding<String> {
+        Binding { model.drafts[decision.runId] ?? "" } set: { model.drafts[decision.runId] = $0.isEmpty ? nil : $0 }
+    }
+    private var said: String { words.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
     /// Who asks, and until when.
-    private var source: String {
-        let who = decision.asker
-        guard let until = decision.expiresAt else { return who }
-        return "\(who) · until \(Date(timeIntervalSince1970: until).formatted(date: .abbreviated, time: .shortened))"
+    private var source: String? {
+        let until = decision.expiresAt.map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) }
+        if inItsChat { return until.map { "Until \($0)" } }
+        return until.map { "\(decision.asker) · until \($0)" } ?? decision.asker
     }
 
     var body: some View {
@@ -294,10 +299,10 @@ struct JobDecisionCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     AskWords.text(decision.title, theme, style: .headline, links: true).font(.ah(.headline)).foregroundStyle(theme.text)
                     // On a Mac the title's tooltip says whose it is.
-                    if !MacCheck.on { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                    if !MacCheck.on || inItsChat, let source { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 }
             }
-            .help(MacCheck.on ? "From \(source)" : "")
+            .help(MacCheck.on && !inItsChat ? "From \(source ?? "")" : "")
             VStack(alignment: .leading, spacing: 12) {
                 if !decision.body.isEmpty {
                     AskWords.text(decision.body, theme, style: .callout, limit: expanded ? nil : 600, links: true)
@@ -310,6 +315,9 @@ struct JobDecisionCard: View {
                         Button(expanded ? "Show Less" : "Show All") { withAnimation(.moves(.snappy)) { expanded.toggle() } }
                             .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                     }
+                }
+                if let refused = model.refused[decision.runId] {
+                    Text(refused).font(.ah(.caption)).foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
                 }
                 if decision.isQuestion {
                     question
@@ -355,7 +363,7 @@ struct JobDecisionCard: View {
             if decision.freeText == true {
                 HStack(alignment: .bottom, spacing: AnswerLayout.apart) {
                     AnswerField(focus: { typing = true }) {
-                        TextField("Your answer", text: $words, prompt: Text(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer").foregroundStyle(theme.answer(\.hint)), axis: .vertical)
+                        TextField("Your answer", text: words, prompt: Text(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer").foregroundStyle(theme.answer(\.hint)), axis: .vertical)
                             .lineLimit(1...4)
                             .font(.ah(.body))
                             .focused($typing)

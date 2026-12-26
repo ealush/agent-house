@@ -16,6 +16,13 @@ final class JobsModel {
     private(set) var loaded = false
     /// Jobs and runs with a request out: their buttons wait for it.
     private(set) var busy: Set<String> = []
+    /// Your own words for a question, half-written, by its run: the same in the Inbox and in the conversation
+    /// of the session that asks.
+    var drafts: [String: String] = [:]
+    /// Why the host didn't take an answer, by the question's run, until the next one.
+    private(set) var refused: [String: String] = [:]
+    /// Runs that are decided, as the host answered: over here at once, though its list may show them a moment more.
+    private(set) var decided: [String: JobRunDTO] = [:]
 
     init(api: APIClient) { self.api = api }
 
@@ -55,8 +62,32 @@ final class JobsModel {
     }
 
     /// A decision's answer: going ahead runs its follow-up; an agent's question goes back to it.
+    /// One that was over already (answered on another device, taken back) is over here too, and no failure.
     func decide(run: String, _ answer: DecisionAnswer) async -> Bool {
-        await guarded(run) { [api] in _ = try await api.decideRun(run, answer) } then: { [self] in await load() }
+        guard !busy.contains(run), decided[run] == nil else { return false }
+        busy.insert(run)
+        defer { busy.remove(run) }
+        refused[run] = nil
+        do {
+            settle(try await api.decideRun(run, answer))
+            error = nil
+            await load()
+            return true
+        } catch {
+            let refusal = APIError.wrap(error)
+            if case .notWaiting = refusal, let over = try? await api.jobRun(run), over.state != "waiting" {
+                settle(over)
+            } else {
+                self.error = refusal.message
+                refused[run] = refusal.message
+            }
+            return false
+        }
+    }
+
+    private func settle(_ run: JobRunDTO) {
+        decided[run.id] = run
+        drafts[run.id] = nil
     }
 
     /// A run not sure to have arrived: send it again, or leave it.

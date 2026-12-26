@@ -49,6 +49,9 @@ final class HubStore {
             refreshSlots()
         }
     }
+    /// The questions and go-aheads that wait on you, answered from the Inbox or from a session's conversation:
+    /// one model for both, so what's written, on its way or answered in one is so in the other.
+    @ObservationIgnored private(set) lazy var decisions = JobsModel(api: api)
     @ObservationIgnored private var answerStamp = 0
     /// How long the host may go on showing a request it took the answer to.
     @ObservationIgnored var answerPatience: Duration = .seconds(10)
@@ -103,6 +106,8 @@ final class HubStore {
     final class Slot {
         fileprivate(set) var row: SessionRow?
         fileprivate(set) var preset: PresetDTO?
+        /// What it asks you itself (`JobsStateDTO.asked`), a session of the hub's.
+        fileprivate(set) var asked: [JobsStateDTO.Waiting] = []
     }
     @ObservationIgnored private var slots: [String: Slot] = [:]
 
@@ -111,6 +116,7 @@ final class HubStore {
         let slot = Slot()
         slot.row = row(key)
         slot.preset = slot.row.flatMap(preset)
+        slot.asked = jobs?.asked(by: key) ?? []
         slots[key] = slot
         return slot
     }
@@ -142,6 +148,8 @@ final class HubStore {
             if slot.row != row { slot.row = row }
             let preset = row.flatMap(preset)
             if slot.preset != preset { slot.preset = preset }
+            let asked = jobs?.asked(by: key) ?? []
+            if slot.asked != asked { slot.asked = asked }
         }
         var labels: [String: [String: String]] = [:]
         var agents: [String: [String: String]] = [:]
@@ -419,7 +427,11 @@ final class HubStore {
     /// Scheduled work on this host (`features.jobs`): nil from a host without it.
     var jobs: JobsStateDTO? { shownState?.supports("jobs") == true ? shownState?.jobs ?? JobsStateDTO() : nil }
     /// Runs waiting for your decision: the Inbox's decision cards.
-    var jobDecisions: [JobsStateDTO.Waiting] { jobs?.waiting ?? [] }
+    var jobDecisions: [JobsStateDTO.Waiting] {
+        guard let waiting = jobs?.waiting, !waiting.isEmpty else { return [] }
+        let decided = decisions.decided
+        return waiting.filter { decided[$0.runId] == nil }
+    }
 
     /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and
     /// that heading count, so they always agree.

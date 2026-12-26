@@ -457,7 +457,7 @@ struct InboxView: View {
             if let saved = scene.search, saved != search.query { search.query = saved } else { search.search() }
         }
         .onAppear {
-            if jobs == nil { jobs = JobsModel(api: hub.api) }
+            if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
             if let saved = scene.search, search.query.q.isEmpty, saved != search.query { search.query = saved }
             // Asked for by name (⌘F, a link) on its way here.

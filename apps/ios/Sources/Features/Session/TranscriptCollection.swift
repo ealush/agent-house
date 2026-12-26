@@ -14,8 +14,20 @@ enum TranscriptItem: Hashable, Sendable {
     case block(String)
     case outgoing(Int)
     case working
+    /// How a question of the session's own ended, by its run: at the foot until the conversation says it.
+    case over(String)
+    /// A question the session asks you itself, by its run (`QuestionRow`).
+    case question(String)
     /// What a waiting session asks you (`AskRow`), last.
     case ask
+
+    /// It waits on your answer.
+    var asks: Bool {
+        switch self {
+        case .question, .ask: true
+        default: false
+        }
+    }
 
     var blockID: String {
         if case .block(let id) = self { id } else { "" }
@@ -55,15 +67,31 @@ struct TranscriptContent: Equatable {
     var losses = 0
     /// It's asking you something: the question is the last row.
     var ask = false
+    /// What it asks you itself, by run, the oldest first. Over the terminal's request, which stays next to
+    /// the box: one that comes or goes doesn't move it.
+    var questions: [String] = []
+    /// How those before ended.
+    var over: [QuestionOver] = []
 
     var items: [TranscriptItem] {
         var items: [TranscriptItem] = hasOlder ? [.older] : []
-        items += blocks.map { .block($0.id) }
+        let places = over.isEmpty ? [:] : QuestionRows.places(over, starts: blocks.map(\.seq))
+        func ended(after index: Int) { items += (places[index] ?? []).map { .over($0.id) } }
+        ended(after: -1)
+        for (index, block) in blocks.enumerated() {
+            items.append(.block(block.id))
+            ended(after: index)
+        }
         items += outgoing.map { .outgoing($0.id) }
+        items += over.filter { $0.after == nil }.map { .over($0.id) }
         if working != nil { items.append(.working) }
+        items += questions.map { .question($0) }
         if ask { items.append(.ask) }
         return items
     }
+
+    /// What waits on you at the foot, top to bottom.
+    var cards: [TranscriptItem] { questions.map { .question($0) } + (ask ? [.ask] : []) }
 }
 
 /// What the SwiftUI around the transcript shows from its scroll (the way down, the rail's mark),
@@ -143,7 +171,9 @@ struct TranscriptCollection: View {
             highlightLight: scroll.highlightLight,
             live: session.feed.status == .live,
             losses: session.feed.losses,
-            ask: AskRow.shows(session)
+            ask: AskRow.shows(session),
+            questions: session.questions.map(\.runId),
+            over: session.questionsOver
         )
         // The rows go under the bars and the dock (their insets keep them clear); what's laid over
         // them here keeps to the safe area, which reaches down to the dock's top.
@@ -155,7 +185,7 @@ struct TranscriptCollection: View {
             // Over the transcript, centred in all of it: while the session asks something (its
             // trust question, a sign-in) the question is the transcript's last row, and this
             // would cover it and take its taps. The question says what it is; this steps aside.
-            .overlay { if !AskRow.shows(session) { status(blocks) } }
+            .overlay { if content.cards.isEmpty, content.over.isEmpty { status(blocks) } }
             .onChange(of: AskRow.shows(session) && !scroll.askOffscreen, initial: true) { session.requestShown = $1 }
             .onDisappear { session.requestShown = false }
             .overlay(alignment: .bottom) {
@@ -207,6 +237,13 @@ struct TranscriptCollection: View {
             }
             .overlay(alignment: .leading) {
                 TranscriptRail(session: session, scene: scene, scroll: scroll)
+            }
+            // From the terminal's line: to the question, once the transcript has it.
+            .task(id: "\(session.goesToQuestion)/\(session.questions.isEmpty)") {
+                guard session.goesToQuestion, !session.questions.isEmpty else { return }
+                session.goesToQuestion = false
+                await Task.yield()
+                scroll.controller?.toAsk(animated: false)
             }
             // A link to a message: once the transcript is here, page back to it, bring it to the
             // top and mark it a moment.
@@ -434,7 +471,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// was: once it's measured again, what was read stays where it was.
     private var growing: (item: TranscriptItem, height: CGFloat)?
     /// A question just came in, not yet measured.
-    private var askArrived = false
+    private var askArrived: TranscriptItem?
     /// Outgoing message IDs handled by the experimental send flight (suppresses Arrival double-animation).
     private var flownOutgoingIDs: Set<Int> = []
     #if DEBUG
@@ -587,7 +624,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             }
         }
         if yours(above) != yours(below) { return MacSpace.xl }
-        return below == .ask ? MacSpace.l : MacSpace.s
+        return below.asks ? MacSpace.l : MacSpace.s
     }
 
     @ViewBuilder
@@ -668,6 +705,15 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                     .id("working-" + (content.blocks.last { if case .user = $0 { return true } else { return false } }?.id ?? ""))
                     .modifier(Arrival(style: .rise, active: arrives, reduceMotion: reduceMotion))
                 }
+            case .over(let run):
+                if let over = content.over.first(where: { $0.id == run }) {
+                    // As the host's own word of it will be drawn, in the same place.
+                    AhSays(from: over.from, text: over.text).padding(.horizontal, 2)
+                }
+            case .question(let run):
+                // Follows the session itself, as the request does.
+                QuestionRow(session: session, run: run)
+                    .modifier(Arrival(style: .rise, active: arrives, reduceMotion: reduceMotion))
             case .ask:
                 // Follows the session itself (what it asks, what's been picked), not the content.
                 AskRow(session: session, scene: scene)
@@ -802,18 +848,23 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             landed = item(turn.id)
         }
         // A question coming in rises in; once it's measured, a long one shows its top.
-        if new.ask, !old.ask {
-            if !old.blocks.isEmpty { arriving.insert(.ask) }
-            askArrived = true
-        }
+        let came = new.cards.filter { !oldItems.contains($0) }
+        if !old.blocks.isEmpty { arriving.formUnion(came) }
+        if let first = came.first { askArrived = first }
         // Answered while you read it: back to the end, where the conversation goes on.
-        if !new.ask, case .row(.ask, _) = anchor { anchor = .end }
+        if case .row(let row, _) = anchor, row.asks, !new.cards.contains(row) { anchor = .end }
         arriving.formIntersection(snapshot.itemIdentifiers)
         for arrivingItem in arriving { itemVersions[arrivingItem, default: 0] &+= 1 }
 
         let more = grewBelow(old, new, in: snapshot.itemIdentifiers, had: oldItems)
         // Unfolded with the end still in reach: what comes is followed, as at the end.
         if more, atEnd { anchor = .end }
+        // Another question under one you may be about to answer: that one stays under the finger, and the way
+        // down says there's more. (The terminal's request is the last: it stays where it is at the end.)
+        if anchor == .end, !new.ask, came.contains(where: { $0 != .ask }), let first = old.cards.first(where: { inSight($0) && new.cards.contains($0) }), let top = fromTop(of: first) {
+            anchor = .row(first, top)
+            askArrived = nil
+        }
         applying = true
         // Rows take their new content as it is, never in an animation that's under way.
         var still = Transaction()
@@ -883,9 +934,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         }
         // A question taller than the room, just in at the end: its first question in view, not
         // its last button.
-        if item == .ask, askArrived {
-            askArrived = false
-            if anchor == .end, height > placement.room - Self.slack { anchor = .row(.ask, 8) }
+        if item == askArrived {
+            askArrived = nil
+            if anchor == .end, height > placement.room - Self.slack { anchor = .row(item, 8) }
         }
         collectionView.setNeedsLayout()
     }
@@ -1150,23 +1201,32 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         go(animated: animated)
     }
 
-    /// True when an active Ask row exists and is scrolled out of the visible transcript viewport.
-    private func isAskOffscreen() -> Bool {
-        guard content.ask, anchor != .end else { return false }
-        guard let askFrame = frame(of: .ask) else { return true }
+    /// True when something asks you further down, out of the visible transcript viewport.
+    private func isAskOffscreen() -> Bool { anchor != .end && cardBelow() != nil }
+
+    /// Enough of a row is in the viewport to be seen; nil when it isn't laid out.
+    private func inSight(_ item: TranscriptItem) -> Bool {
+        guard let frame = frame(of: item) else { return false }
         let visibleTop = collectionView.contentOffset.y + top
         let visibleBottom = visibleTop + max(0, placement.room)
-        let overlap = min(askFrame.maxY, visibleBottom) - max(askFrame.minY, visibleTop)
-        return overlap < 24
+        return min(frame.maxY, visibleBottom) - max(frame.minY, visibleTop) >= 24
+    }
+
+    /// What asks you out of sight below: the terminal's request before any other, then the first question.
+    private func cardBelow() -> TranscriptItem? {
+        if content.ask, !inSight(.ask) { return .ask }
+        let bottom = collectionView.contentOffset.y + top + max(0, placement.room)
+        return content.cards.first { item in !inSight(item) && frame(of: item).map { $0.maxY > bottom } != false }
     }
 
     /// Jumps directly to the active Ask row; safely no-ops if the Ask was resolved right before tap.
     func toAsk(animated: Bool) {
         scroll.tell { $0.askOffscreen = false }
-        guard content.ask else { return }
+        guard let card = cardBelow() ?? content.cards.last else { return }
         returning = nil
-        if let frame = frame(of: .ask), frame.height > placement.room - Self.slack {
-            anchor = .row(.ask, 8)
+        // From its top to the end of the transcript: what doesn't fit is read from the question's top.
+        if let frame = frame(of: card), collectionView.collectionViewLayout.collectionViewContentSize.height - TranscriptLayout.end - frame.minY > placement.room - Self.slack {
+            anchor = .row(card, 8)
         } else {
             anchor = .end
         }
@@ -1546,7 +1606,7 @@ final class TranscriptLayout: UICollectionViewLayout {
     /// The room between two neighbours.
     var gap: (TranscriptItem, TranscriptItem) -> CGFloat = { _, below in
         switch below {
-        case .working, .ask: TranscriptLayout.near
+        case .working, .question, .ask: TranscriptLayout.near
         default: TranscriptLayout.spacing
         }
     }
