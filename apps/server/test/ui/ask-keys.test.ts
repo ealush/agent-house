@@ -449,6 +449,8 @@ for (const [how, where, plain] of [
     await page.context().close();
     // Asking still, it would stand in every Inbox after this one.
     ah.tmux('kill-window', '-t', `it:${name}`);
+    // Gone from the host's list too: going later, its card would leave under the next test's finger.
+    await until(async () => !(await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.name === name), 10_000, 'its session has gone');
   });
 }
 
