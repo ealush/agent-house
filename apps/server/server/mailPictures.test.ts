@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { wrapMessage, type MessageFrom } from './envelope.ts';
 import { ADAPTERS, FOLDS, RESENDS, TranscriptFeed } from './feed/feed.ts';
-import { findLanded, markConversation } from './feed/landed.ts';
+import { findLanded, markConversation, mayComeBack } from './feed/landed.ts';
 import { readLastSaid } from './replies.ts';
 
 const from: MessageFrom = { kind: 'mail', session: 'ab12cd34', title: 'Painter', agent: 'claude', role: 'worker', space: 'Shop', mail: 'mb-0a1b2c3d' };
@@ -177,4 +177,18 @@ test('a session’s last message in the list isn’t such a mail, taken for your
   const text = [line({ type: 'assistant', uuid: 'r', message: { content: [{ type: 'text', text: 'All done.' }] } }), said(taken(wrapMessage(from, `See ${A}`), [A, 1]), [1]), note(A)].join('');
   says(text);
   assert.equal((await readLastSaid(file, Buffer.byteLength(text), 'claude'))?.text, 'All done.');
+});
+
+test('a mail with a picture that a stop hands back may come back, and gone in as one with the next both are there', async (t) => {
+  const { file, says } = talk(t);
+  const mark = await markConversation('claude', file);
+  const [mail, urgent] = [wrapMessage(from, `See ${A} here.`), 'Then water the plants'];
+  const turn = taken(mail, [A, 1]);
+  says(said(turn, [1]), note(A));
+  assert.equal(await mayComeBack(file, [{ mark, text: mail }]), true, 'taken, and not a word of answer');
+  const { size } = await markConversation('claude', file);
+  says(said(turn + urgent, [2]), note(A));
+  const after = { ...mark, size };
+  assert.deepEqual((await findLanded(file, [{ mark: after, text: urgent, beside: mail }])).map((l) => l.landed), ['yes']);
+  assert.deepEqual((await findLanded(file, [{ mark: after, text: mail, beside: urgent }])).map((l) => l.landed), ['yes']);
 });

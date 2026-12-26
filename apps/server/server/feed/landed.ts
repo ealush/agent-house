@@ -103,7 +103,7 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const found: Array<Landing | null> = sought.map(() => null);
   const messages = sought.map((s) => reading(s.text));
   const besides = sought.map((s) => (s.beside ? reading(s.beside) : null));
-  const mails = mailsOf(sought);
+  const mails = mailsOf(sought.flatMap((s) => [s.text, ...(s.beside ? [s.beside] : [])]));
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
   for (const turn of turns) {
@@ -262,8 +262,8 @@ const withoutPictures = (tagged: string) => squash(tagged.replace(TAGS, ' ').rep
  * A mail that names a picture comes back with the agent's token for its path, so its signature
  * doesn't match what's there: it's known by being, the signature too, one that ah typed.
  */
-const mailsOf = (sought: Sought[]): Mails =>
-  new Map(sought.flatMap(({ text }) => {
+const mailsOf = (texts: string[]): Mails =>
+  new Map(texts.flatMap((text) => {
     const known = readMessage(text);
     return known ? [[withoutPictures(text), envelopeKey(known.from)] as const] : [];
   }));
