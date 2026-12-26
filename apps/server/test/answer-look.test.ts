@@ -27,7 +27,7 @@ async function shows(screen: string[]) {
 const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + readFileSync(${JSON.stringify(`${at}.txt`)}, 'utf8'));
 process.stdin.setRawMode(true); process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(`${at}.log`)}, d)); process.on('SIGUSR2', draw); draw();
 `);
-  const [id, pid] = ah.tmux('new-session', '-d', '-P', '-F', '#{window_id} #{pane_pid}', '-x', '100', '-y', '50', `exec ${process.execPath} ${at}.mjs`).trim().split(' ');
+  const [id, pid] = ah.tmux('new-session', '-d', '-P', '-F', '#{window_id} #{pane_pid}', '-x', '100', '-y', String(Math.max(50, screen.length + 5)), `exec ${process.execPath} ${at}.mjs`).trim().split(' ');
   const drawn = (rows: string[]) => until(async () => { const { drawn } = await look.captureAsking(id); return rows.every((r, i) => drawn[i].trimEnd() === r.trimEnd()) || null; }, 10_000, 'drawn');
   await drawn(screen);
   return { id, keys: () => (existsSync(`${at}.log`) ? readFileSync(`${at}.log`, 'utf8') : ''), turns: async (rows: string[]) => { draw(rows); process.kill(Number(pid), 'SIGUSR2'); await drawn(rows); } };
@@ -85,16 +85,22 @@ test('a row that was never there, or none to look at: no key', { timeout: 30_000
   assert.equal(w.keys(), '');
 });
 
-test('the look compares every row of the request, in its place and to the letter; rows outside it may move', { timeout: 60_000 }, async () => {
+for (const [how, held] of [['read at once', 0], ["read one by one, where the user's own pastes leave no room", 50]] as const) test(`the look compares every row of the request, in its place and to the letter; rows outside it may move (${how})`, { timeout: 60_000 }, async () => {
+  for (let i = 0; i < held; i++) ah.tmux('set-buffer', `paste ${i}`);
+  const pastes = () => (held ? ah.tmux('list-buffers', '-F', '#{buffer_sample}') : ah.tmux('list-buffers'));
+  const before = pastes();
   const progress = (glyph: string, t: string) => `${glyph} Reading files… (${t} · ↓ 3 tokens)`;
   const notice = (at: string) => ['⚠ Claude Code will automatically deny this', `request in ${at}, to avoid`];
   const long = Array.from({ length: 40 }, (_, i) => `${i} ${'word; #{pane_id} '.repeat(5)}`);
+  const tall = Array.from({ length: 100 }, (_, i) => ` │ cp -r build/part-${i} ./release/part-${i} && echo "done; #${i}"`);
   // The request stands between a row over it and one under it.
   const all = (rows: string[], over = 'over', under = 'under') => [over, ...rows, under];
   await Promise.all(([
     ['nothing changed', all(['rm -rf a', '', '1. Yes']), all(['rm -rf a', '', '1. Yes']), true],
     ['a row over it and one under it move', all(['ls', '1. Yes'], progress('✻', '9s'), progress('✻', '9s')), all(['ls', '1. Yes'], progress('·', '1m 2s'), progress('·', '10s')), true],
     ['a large one', all(long), all(long), true],
+    ['a tall one', all(tall), all(tall), true],
+    ['a row in a tall one', all(tall), all(tall.map((l, i) => (i === 70 ? l.replace('&&', '||') : l))), false],
     ['a letter in a large one', all(long), all(long.map((l, i) => (i === 39 ? l.replace('word', 'ward') : l))), false],
     ['a row in it that looks like one that moves', all([progress('✻', '9s'), '1. Yes']), all([progress('·', '10s'), '1. Yes']), false],
     ['a row in it that looks like a countdown', all([...notice('1:09'), '1. Yes']), all([...notice('0:58'), '1. Yes']), false],
@@ -114,4 +120,9 @@ test('the look compares every row of the request, in its place and to the letter
     assert.equal(ah.tmux('display-message', '-p', '-t', w.id, '#{pane_in_mode}').trim(), '0', what);
     assert.doesNotMatch(ah.tmux('show-options', '-p', '-t', w.id), /@ah-(?:now|was)/, what);
   }));
+  assert.equal(pastes(), before);
+});
+
+test('rows are read at once from tmux 3.6 on, and never at the cost of something the user copied', () => {
+  for (const [said, at] of [['3.8 50', true], ['3.8 50\nbuffer1', true], ['3.6a 50', true], ['next-3.7 50', true], ['4.0 50', true], ['3.5a 50', false], ['3.4 50', false], ['openbsd-7.8 50', false], ['', false], ['3.8 2\nbuffer1\nbuffer0', false]] as const) assert.equal(look.readsAtOnce(`${said}\n`), at, said);
 });

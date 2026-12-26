@@ -279,6 +279,7 @@ const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'cut' | 'unpro
   ['more than a yes highlighted', 'claude', waits({ on: 2 }), 'deny'],
   ['a command that ends in a no-break space', 'claude', waits({}, 'sh run.sh\u00a0'), 'approve'],
   ['a command that ends in plain spaces', 'claude', waits({}, 'sh run.sh   '), 'approve'],
+  ['a command of 60 rows, all of it in a tall window', 'claude', waits({}, Array.from({ length: 60 }, (_, i) => `echo step ${i + 1}`).join('\n ')), 'approve'],
   ['no highlighted', 'claude', waits({ on: 4 }), 'deny'],
   ['no rows, and its yes is Enter', 'claude', waits({ rows: [] }), 'deny'],
   ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'deny'],
@@ -307,7 +308,7 @@ const YES: Record<string, string> = { claude: '\r', codex: 'y', gemini: '1' };
 for (const [name, preset, screen, offers] of OFFERS)
   test(`Approve, offered or refused by one rule: ${name}`, { timeout: 60_000 }, async () => {
     const at = async () => {
-      const s = await asking([screen], null, preset);
+      const s = await asking([screen], null, preset, [100, Math.max(45, screen.split('\n').length + 3)]);
       // What ah tells once the window has its size and the request is drawn in it: until then its line over it is another width.
       const rows = screen.split('\n').map((l) => l.trimEnd());
       await until(async () => { const seen = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n'); return rows.every((l, i) => (seen[i] ?? '').trimEnd() === l) || null; }, 10_000, 'drawn');
@@ -355,6 +356,8 @@ test("a request that isn't all in sight has no yes for anyone: not from a person
 
 // Two requests alike but for what looks like something that moves by itself, or stands in a row easy to miss.
 const claude = (...command: string[]) => dialog(command.map((l, i) => (i ? ` │ ${l}` : l)).join('\n'));
+/** The command a drawn dialog asks about, as its hook tells it. */
+const commandOf = (screen: string) => screen.split(/\n╌+\n/)[1]!.split('\n').map((l) => l.replace(/^ (?:│ )?/, '')).join('\n');
 const ALIKE: Array<[string, string, string, string]> = [
   ...([['cat > plan <<E', '✳ purge the backups… (30m · 2k tokens)', 'E'], ['cat > plan <<E', '· purge the backups', 'E'], ['· rm… (5m)'], ['cat > note <<E', 'Claude Code will automatically deny this request in 1:09', 'E']] as string[][])
     .flatMap((one): Array<[string, string, string, string]> => {
@@ -375,7 +378,7 @@ test('the next request never gets the yes of one that looks alike: an old one, o
   const wrong: string[] = [];
   for (let from = 0; from < ALIKE.length; from += 6)
     await Promise.all(ALIKE.slice(from, from + 6).map(async ([preset, what, one, two]) => {
-      const s = await asking([one, two], preset === 'claude' ? 'ls' : null, preset);
+      const s = await asking([one, two], preset === 'claude' ? commandOf(one) : null, preset);
       // Told and read alike, once the window has taken its size.
       const now = await until(async () => { const w = await s.window(); const now = w?.status === 'waiting' ? await askingNow(w, config) : null; return now?.rows && now.askId === w.askId && now.ask?.options?.[0]?.label.startsWith('Yes') ? now : null; }, 10_000, `whole: ${preset}, ${what}`);
       const askId = now.askId!;

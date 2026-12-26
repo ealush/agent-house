@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { AGY_COMMAND_NARROW, AGY_RSYNC_NARROW } from '../test/agy.ts';
-import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
+import { leftOut, chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
 
 // Screens captured from Claude Code 2.1.288 and Codex.
 const CLAUDE_PERMISSION = `
@@ -574,4 +574,17 @@ test('on a menu with no yes and no no, a row that lasts, lets everything or merg
   const rows = ['Always', 'Permanently', 'Never prompt', 'Unrestricted', 'Merge pull request', 'Merge', 'Small', 'With GitHub', 'Workspace write'];
   const options = rows.map((label, i) => ({ key: String(i + 1), label })) as Parameters<typeof onlyYours>[0];
   assert.deepEqual(rows.filter((r) => !onlyYours(options, r, false)), ['Small', 'With GitHub', 'Workspace write']);
+});
+
+test("an agent's own words that it left something out, each as it stands in the agents' programs, make a request cut", () => {
+  const signs = ['⋯ (12 lines hidden)', '… 12 more lines (↓ to scroll)', '↑ 12 more lines', '... (12 more lines)', '... (truncated)', '⋯ truncated', '... first 9 lines hidden', // Antigravity, Gemini
+    '[… 29 lines] ^a view all', '[… 14 lines] ctrl + a view all', '… +12 lines (ctrl + t to view transcript)', '12 earlier lines hidden', '… 120 bytes omitted …', '… 300 chars truncated…', '[... 12 lines omitted ...]', // Codex
+    '... [12 more lines truncated]', '... 12 lines not shown ...', '(12 more lines)', '[... 12 bytes omitted ...]', '+12 more lines', '  12 more lines', '1 more line', // Grok
+    '… +12 lines (ctrl+o to expand)', '... 12 lines omitted ...', '(12 lines hidden)', '… 12 lines hidden …', '[12 lines truncated]', '... (12 more characters)', '⎿ … +12 lines', // Claude Code
+    '… 16 command rows omitted']; // Muse
+  assert.deepEqual(signs.filter((l) => !leftOut(`Bash command\n │ ${l}\nls`)), []);
+  // A command's own words, which name a number of lines but don't say that some are missing.
+  const commands = ['go test ./...', 'cat log | head -20', 'grep "[truncated]" log | wc -l'.replace('[truncated]', 'truncated'), 'git log --oneline -12', 'sed -n 1,12p file', 'head -n 12 lines.txt', 'split -l 100 rows.csv', "awk 'NR > 12' rows", 'echo "12 lines"', 'dd bs=1024 count=12 # 12288 bytes',
+    'less +12 file', 'find . -size +12c', 'echo "wait..."', '# keep the 12 rows we need', 'printf "%d rows\\n" 12', 'git diff --stat | tail -3', 'ls --hide=12 rows'];
+  assert.deepEqual(commands.filter((l) => leftOut(` ${l}`)), []);
 });

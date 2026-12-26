@@ -15,6 +15,7 @@ import { EmptyState, Loading } from '../states.tsx';
 import { Swipe, type SwipeAction } from '../Swipe.tsx';
 import { toast } from '../toast.tsx';
 import { rememberRoot } from './Compose.tsx';
+import { forgetQuestions } from './questions.ts';
 import { ReadFailed, failed } from './ReadFailed.tsx';
 import { StackMergeDialog } from './StackMerge.tsx';
 
@@ -211,6 +212,7 @@ export function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { st
     setRemoving((prev) => new Set([...prev, s.id]));
     try {
       await api.remove(s.id);
+      forgetQuestions(s.id);
       setStacks((prev) => (prev ? prev.filter((x) => x.id !== s.id) : prev));
       toast(`Removed "${s.title}"`);
     } catch (e) {

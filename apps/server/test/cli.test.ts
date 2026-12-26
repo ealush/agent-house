@@ -9,9 +9,9 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
+import { TASK_STATUSES } from '../server/fleet/tasks.ts';
 
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
-const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 let ah: Ah;
 let cookie: string;
 const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
@@ -20,6 +20,7 @@ const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
 // When `<bin>/danger-mode` exists, it asks for a destructive command so guardrails can be tested.
 // `<bin>/trust-mode`: Claude Code 2.1.355's trust prompt in a worktree; `<bin>/list-mode`: a list picked
 // with the arrows that ah has no rule for, its cursor on "No", under the line an agent draws over a dialog (none with `<bin>/bare`). Both record the keys up to Enter.
+const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 const TRUST_SCREEN = fileURLToPath(new URL('../server/fixtures/gates/trust-claude-3-worktree.txt', import.meta.url));
 const FAKE_CLAUDE = `#!/bin/bash
 # The edge over a request: as wide as the window, as Claude Code draws it.
@@ -33,7 +34,10 @@ if [ -f "${bin}/trust-mode" ] || [ -f "${bin}/list-mode" ]; then
 elif [ -f "${bin}/danger-mode" ]; then
   edge; printf ' Bash command\\n\\n   git push --force origin main\\n   Force push main\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 else
-  edge; printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+  # As Claude Code does: its hook names the call, and the request stands under a rule as wide as the window.
+  echo '{"session_id":"c1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"rm -rf build"}}' | "${process.execPath}" "${HOOK}" claude
+  rule() { printf "%.0s$1" $(seq $(tput cols)); echo; }
+  rule ─; printf ' Bash command\\n Remove the build folder\\n'; rule ╌; printf ' rm -rf build\\n'; rule ╌; printf ' Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 fi
 IFS= read -rsn1 key
 printf '\\033[2J\\033[Hanswered %s\\n' "$key"
@@ -757,6 +761,19 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
   assert.equal(mcpTask.priority, 1);
   assert.equal((chiefById.get(7)!.result as { isError?: boolean }).isError, undefined, 'MCP task_list assigned filter succeeds');
   assert.match((chiefById.get(7)!.result as { content: Array<{ text: string }> }).content[0].text, new RegExp(mcpTask.id));
+  // Every status the task tools offer is one the host takes, and finds the task by; and none of its own is left out.
+  type Tool = { name: string; inputSchema: { properties: { status?: { enum: string[] } } } };
+  const offered = (name: string) => (chiefById.get(2)!.result as { tools: Tool[] }).tools.find((t) => t.name === name)!.inputSchema.properties.status!.enum;
+  assert.deepEqual([offered('task_update'), offered('task_list')], [TASK_STATUSES, TASK_STATUSES]);
+  const said = await runMcp(chiefEnv, offered('task_update').flatMap((status, i) => [
+    { jsonrpc: '2.0', id: `set ${i}`, method: 'tools/call', params: { name: 'task_update', arguments: { id: mcpTask.id, status } } },
+    { jsonrpc: '2.0', id: `find ${i}`, method: 'tools/call', params: { name: 'task_list', arguments: { status } } },
+  ]));
+  assert.equal(said.length, TASK_STATUSES.length * 2);
+  for (const m of said) {
+    const r = m.result as { isError?: boolean; content: Array<{ text: string }> };
+    assert.ok(!r.isError && r.content[0].text.includes(mcpTask.id), `${String(m.id)}: ${r.content[0].text.slice(0, 200)}`);
+  }
   assert.equal((chiefById.get(8)!.result as { isError?: boolean }).isError, undefined, 'MCP session_send hits real /api/sessions/:uid/send');
   assert.equal((chiefById.get(9)!.result as { isError?: boolean }).isError, undefined, 'MCP session_interrupt hits real /api/sessions/:uid/interrupt');
   await ahCli('note', 'delete', mcpNote.id, '--json');

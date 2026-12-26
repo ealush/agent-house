@@ -35,6 +35,9 @@ export function steady(text: string): string {
   }).join('\n');
 }
 
+/** A sign-in's words: nothing there is approved, so any time in a bracket of its own stands still too ("Waiting for you (12s)"). */
+export const steadyGate = (text: string): string => steady(text).replace(/\((?:\d+(?:\.\d+)?[hms]\b ?)+\)/g, `(${COUNT})`);
+
 /** Whether a row is only an agent at work, or the first of its countdown's notice. */
 export const moves = (row: string): boolean => SPINNER_FRAME.test(row) || steady(row) !== row;
 
