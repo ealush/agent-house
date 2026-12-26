@@ -235,6 +235,23 @@ its line only where that line can be told at the pushed head: the file is the sa
 is and the line is followed to its place. Otherwise it's in the review's text, with the file, the line and
 the commit. The words to the agent name the commit of lines that aren't the newest's.
 
+In the app it's the diff's own word that says which commit is on screen: the counts, the state, the ticks on
+files and the merge asked for are that commit's until you ask for the newer one. The line (*New push: +1 −1 ·
+Show*) floats over the decision on an iPhone and an iPad, and is in the tabs' bar on a Mac; nothing moves when
+it comes, and a tap already on its way goes to what's under it. The page asks the host again every 15
+seconds, as the web's does. Its answers are taken in the order they were asked for, so one from before a push
+that arrives late doesn't hide it; and a page opened again decides nothing until the host has answered.
+Opened again, the page starts on the newest commit (on *Since review*, where you've reviewed an older one or
+asked for its fixes); the same commit is where you left it: its tab, scope and folds, and as far down. A
+comment left unfinished stays on its lines of the commit it was begun on, and other lines start an empty one: a
+line over the buttons goes back to it and names that commit once it isn't the one on screen, or says how many
+there are; sent, it's still about that commit. On its way it isn't unfinished; only a failure puts it back.
+*Show* keeps the old code until the new is here, and no decision can be made
+before a layer's diff is on screen. With a host from before `reviewShownCommit` the app reads the stack
+again before it marks or accepts, and doesn't if the layer moved on; there a clean rebase is a push like any
+other, another scope of an older commit can't be had, and a comment on one says which commit it was about in
+its own words.
+
 *Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
 tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
 rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must
