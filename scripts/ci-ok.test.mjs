@@ -109,6 +109,37 @@ test('what scripts/ci-changes.sh says of a real change: docs alone pass with the
   }
 });
 
+test('what main took in after a pull request was opened isn’t the pull request’s', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-ci-ok-'));
+  try {
+    const git = (...a) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' }).trim();
+    const commit = (file) => {
+      mkdirSync(dirname(join(dir, file)), { recursive: true });
+      writeFileSync(join(dir, file), 'x');
+      git('add', '-A');
+      git('commit', '-qm', file);
+      return git('rev-parse', 'HEAD');
+    };
+    mkdirSync(join(dir, 'scripts'));
+    cpSync(join(here, 'ci-changes.sh'), join(dir, 'scripts', 'ci-changes.sh'));
+    git('init', '-q');
+    const opened = commit('README.md');
+    const pull = commit('apps/server/web/x.tsx');
+    git('checkout', '-q', '--detach', opened);
+    commit('packages/protocol/errors.md');
+    // As GitHub makes refs/pull/N/merge: main first, the pull request second.
+    git('merge', '-q', '--no-ff', '-m', 'merge', pull);
+    const yml = readFileSync(join(here, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
+    const base = /^ +BASE: \$\{\{ github\.event_name == 'pull_request' && '([^']+)' \|\| '' \}\}$/m.exec(yml)?.[1];
+    assert.ok(base, 'ci.yml’s BASE for a pull request');
+    const said = execFileSync(join(dir, 'scripts', 'ci-changes.sh'), [base], { env: { ...process.env, GITHUB_OUTPUT: '' }, encoding: 'utf8' });
+    assert.match(said, /x\.tsx → server\n/);
+    assert.match(said, /^server=true ios=false relay=false$/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('JOBS is ci.yml: every job is needed by ci-ok, and is for the parts its `if:` names', () => {
   const yml = readFileSync(join(here, '..', '.github', 'workflows', 'ci.yml'), 'utf8');
   const jobs = yml.slice(yml.indexOf('\njobs:\n') + 7).split(/^(?=  [\w-]+:\n)/m).filter((b) => /^  [\w-]+:\n/.test(b));

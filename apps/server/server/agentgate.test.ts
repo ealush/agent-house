@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, takesStill, typedShows } from './agentgate.ts';
+import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, standsInField, takesStill, typedShows, wordsAbove } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -498,6 +498,24 @@ test('the Enter after a code goes to the screen it was typed into, and to nothin
     for (const asks of [' Delete everything? [y/N]', ' [Y/n]', ' (y/N):', ' Press Enter to approve', ' hit enter to run it', ' Allow git push --force', ' Run rm -rf ~/data', ' proceed', ' $ git push --force origin main'])
       for (const now of [was, into(was, 'k7-orbit-code'), into(was, '')]) assert.ok(!takesStill(was, [...now, asks], 'k7-orbit-code'), `${name}, "${asks}" under it`);
     // Not a word of it new: a clock, a spinner; nor one that says it's at work.
+    // The row that asks alone still stands: a long text pushed the rest out of a small window.
+    const asks = was.find((l) => /\b(?:paste|type|enter)\b.{0,40}\b(?:code|key|token)\b/i.test(l));
+    if (asks) assert.ok(takesStill(was, [asks, 'k7-orbit-code'], 'k7-orbit-code') && !takesStill(was, [asks, 'k7-orbit-code', 'Run it [Y/n]'], 'k7-orbit-code'), name);
     for (const says of [' ✻ Checking…', ' Verifying the code (3s)']) assert.ok(takesStill(was, [...into(was, 'k7-orbit-code'), says], 'k7-orbit-code'), `${name}, "${says}" under it`);
   }
+});
+
+test("what tmux looks for before the Enter: the sign-in's own words above the field, never the field's row, one below it, a link or a code", () => {
+  const at = (...lines: string[]) => wordsAbove(lines, lines.flatMap((l) => l.match(/.{1,28}/g) ?? ['']));
+  const head = ['Sign in to orbit', ' https://orbit.example/device?code=AB12-CD34'];
+  assert.equal(at(...head, ' Paste code here if prompted > sk-secret'), 'Sign in to orbit');
+  assert.equal(at(...head, ' Enter your key.', ' > sk-secret and more words', ' enter submit • esc exit'), 'Sign in to orbit');
+  assert.equal(at(...head, ' The address it ended on:', ' >'), ' The address it ended on:');
+  assert.equal(at('Open the page in the browser of this machine, then come back', ' Enter API key: sk-secret'), 'Open the page in the browser', 'as the window breaks it');
+  for (const none of [['Enter API key: sk secret words'], ['sk secret words', ' enter submit • esc exit'], ['Your code: AB12-CD34', 'Paste the token: x'], []]) assert.equal(at(...none), undefined);
+});
+
+test('what still stands in a field is counted, its hint and the words around it are not', () => {
+  const box = (row: string) => ['  Paste or type your API key below.', '╭API key─────────────╮', `│${row}│`, '╰────────────────────╯', '  Press enter to save'];
+  assert.deepEqual([box('sk-orbit-91   '), box('***********   '), box('Paste or type your API key'), [' https://orbit.example/d/123456', ' Paste code here if prompted > k7-1234'], [' The address it ended on:', ' >']].map(standsInField), [11, 11, 0, 7, 0]);
 });
