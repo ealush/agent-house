@@ -1301,6 +1301,13 @@ private struct GroupHeader: View {
         return SceneModel.NewSessionContext(cwd: lead?.dto.projectPath, host: lead.flatMap { $0.isLocal ? nil : $0.host }, spaceName: space)
     }
 
+    private func number(_ count: Int, _ color: Color) -> some View {
+        Text("\(count)")
+            .font(.ah(.caption2).weight(.semibold))
+            .foregroundStyle(color)
+            .monospacedDigit()
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             // The name folds the block, as Finder's sidebar groups fold on theirs: a chevron
@@ -1317,14 +1324,9 @@ private struct GroupHeader: View {
                         .font(.ah(cards ? .subheadline : .footnote).weight(.semibold))
                         .foregroundStyle(cards ? theme.text : theme.muted)
                         .lineLimit(1)
-                    // In the accent, how many need you; else, closed, how many it holds.
-                    let needs = waiting > 0 && (sidebar || collapsed)
-                    if needs || collapsed {
-                        Text("\(needs ? waiting : section.rows.count)")
-                            .font(.ah(.caption2).weight(.semibold))
-                            .foregroundStyle(needs ? theme.accent : theme.faint)
-                            .monospacedDigit()
-                    }
+                    // Closed, how many it holds; in the accent, how many need you there.
+                    if collapsed { number(section.rows.count, theme.faint) }
+                    if waiting > 0, sidebar || collapsed { number(waiting, theme.accent) }
                 }
                 .frame(minHeight: Self.height)
                 .contentShape(Rectangle().inset(by: Self.reach))
