@@ -1115,14 +1115,14 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const told = agent === 'claude' || config.presets.find((p) => p.id === agent)?.feed === 'claude' ? w.told : '';
       if (ask && !gate && ask.kind !== 'choice' && ask.kind !== 'question') ask = tellOf(ask, tail, w.width, hookAsk, told);
       // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment, unless it was drawn already: it may not be yet.
-      if (/ [ms]/.test(w.told) && tail.length) {
+      if (/ (?:main|sub|MAIN|SUB)/.test(w.told) && tail.length) {
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
-          if (was && entry && was !== entry && w.told.includes(was)) forgetTold(w.windowId, w.told, was).catch(() => {});
+          if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, w.told, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
         }
-        else if (drawnTold.get(w.windowId)?.said === w.told || Date.now() / 1000 - Number(/ [ms][^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) > 2) forgetTold(w.windowId, w.told).catch(() => {});
+        else if (drawnTold.get(w.windowId)?.said === w.told || Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) > 2) forgetTold(w.windowId, w.told).catch(() => {});
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a

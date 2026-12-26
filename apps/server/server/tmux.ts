@@ -695,11 +695,11 @@ async function leaveCopyMode(target: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
 }
 
-/** Forgets what was told of the requests of a window: of all of them, unless one was told since (`told`), or of `entry` alone. */
+/** Forgets what was told of the requests of a window: of all that were asked, unless one was told since (`told`), or of `entry` alone, in whichever of its three forms (bin/ah-hook.js). */
 export async function forgetTold(windowId: string, told: string, entry?: string): Promise<void> {
   if (!/^[\w: -]+$/.test(told)) return;
-  if (entry) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/${entry.replaceAll(':', '.')} ?//:@ah-told}`);
-  else await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -t ${windowId} @ah-told tells`);
+  if (entry) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/(main|Main|MAIN|sub|Sub|SUB)${entry.replace(/^[a-z]+/, '').replaceAll(':', '.')} ?//:@ah-told}`);
+  else await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -F -t ${windowId} @ah-told '#{s/ (main|sub|MAIN|SUB)[^ ]*//:@ah-told}'`);
 }
 
 export async function setWindowOption(windowId: string, key: string, value: string): Promise<void> {
