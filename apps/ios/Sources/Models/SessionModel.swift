@@ -124,6 +124,10 @@ final class SessionModel: Identifiable {
         }
         composer.drafts.sendsParts = { [weak hub] in hub?.state(host: stateHost)?.supports("draftParts") ?? false }
         composer.drafts.listed = { [weak hub] in hub?.row(key)?.dto.draft?.at }
+        composer.conversation = { [weak self] in
+            guard let self else { return (nil, []) }
+            return (feed.status == .live ? feed.entries.last?.seq ?? -1 : nil, (queue.listed + queue.unsent).map(\.text))
+        }
         composer.asking = { [weak hub, asks] in "\(asks.count) \(hub?.row(key)?.dto.askId ?? hub?.row(key)?.dto.ask?.text ?? "")" }
         composer.choosing = { [weak self] text in self.map { $0.waiting && $0.row?.dto.ask?.picks(text) == true } ?? false }
         composer.sessionsProvider = { [weak self] in
@@ -590,11 +594,11 @@ final class SessionModel: Identifiable {
                 // Only with a bubble or a line over the box waiting for it: each update joined every turn you'd sent.
                 let bubbles = self.outbox.items.contains(where: { $0.key == self.key && ($0.state == .sent || $0.state == .sending) })
                 guard bubbles || self.composer.waitsToBeShown else { continue }
-                let turns: [(at: Double, text: String)] = self.blocks.compactMap { block in
-                    guard case .user = block else { return nil }
-                    return (block.at / 1000, block.text)
+                let turns: [(seq: Int, at: Double, text: String)] = self.blocks.compactMap { block in
+                    guard case .user(_, let seq, _, _) = block else { return nil }
+                    return (seq, block.at / 1000, block.text)
                 }
-                if bubbles { self.outbox.retireSent(key: self.key, userTurns: turns) }
+                if bubbles { self.outbox.retireSent(key: self.key, userTurns: turns.map { ($0.at, $0.text) }) }
                 self.composer.shown(turns: turns)
             }
         }

@@ -118,7 +118,7 @@ final class Outbox {
         unsent.put(message, owner: self)
         Task { [unsent, seenAfter] in
             try? await Task.sleep(for: seenAfter)
-            guard await ComposerModel.landed(message.text, id: message.id, since: message.at, api: api, uid: uid) != nil else { return }
+            guard await ComposerModel.landed(message, api: api, uid: uid) != nil else { return }
             unsent.remove([message.id])
         }
     }
@@ -1049,10 +1049,10 @@ final class ComposerModel {
     /// Those the host was asked to take when it couldn't say whether it had: there after all, they've gone.
     private func lookAgain() async {
         for message in outbox.unsent.answered(origin: origin, key: key) {
-            if await Self.landed(message.text, id: message.id, since: message.at, api: api, uid: uid, tries: 1) != nil { outbox.unsent.remove([message.id]) }
+            if await Self.landed(message, api: api, uid: uid, tries: 1) != nil { outbox.unsent.remove([message.id]) }
         }
         for message in failures where message.asked {
-            guard await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid, tries: 1) != nil else { continue }
+            guard await Self.landed(message, api: api, uid: uid, tries: 1) != nil else { continue }
             // Unless it's been sent again, or let go, meanwhile.
             guard failures.contains(where: { $0.id == message.id }) else { continue }
             arrived(message)
@@ -1067,15 +1067,20 @@ final class ComposerModel {
         }
     }
 
+    /// The conversation as it is now: its last entry, nil when it isn't known to be up to date, and what waits in the queue.
+    @ObservationIgnored var conversation: () -> (last: Int?, waiting: [String]) = { (nil, []) }
+
     /// Whether the conversation's turns are worth telling (`shown`).
     var waitsToBeShown: Bool { failures.contains { $0.asked && $0.twin != true } }
 
     /// Your turns, as the conversation has them now: one that may have been sent goes with the turn it is, which can be
     /// written long after it was last looked for. Each turn answers for one.
-    func shown(turns: [(at: Double, text: String)]) {
+    func shown(turns: [(seq: Int, at: Double, text: String)]) {
         var left = turns
         for message in failures where message.asked && message.twin != true {
-            guard let i = left.firstIndex(where: { $0.at >= message.at - 10 && Outbox.sameText($0.text, message.text) }) else { continue }
+            guard let i = left.firstIndex(where: {
+                Self.canBe(seq: $0.seq, at: $0.at, after: message.after, since: message.at, slack: 10) && Outbox.sameText($0.text, message.text)
+            }) else { continue }
             left.remove(at: i)
             arrived(message)
         }
@@ -1425,7 +1430,7 @@ final class ComposerModel {
             message.id = again.id
             // Asked before, it may be there since then.
             message.asked = again.asked
-            if again.asked { message.at = again.at }
+            if again.asked { (message.at, message.after, message.twin) = (again.at, again.after, again.twin) }
         }
         outbox.unsent.asOne {
             if let again { letGo(again) }
@@ -1498,7 +1503,7 @@ final class ComposerModel {
             var message = sent
             // One that may have been sent: there by now, it isn't sent again. The host answers for the last ids it was
             // given only, and an older one doesn't at all.
-            if message.asked, let state = await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid, tries: 1) {
+            if message.asked, let state = await Self.landed(message, api: api, uid: uid, tries: 1) {
                 outbox.unsent.remove([message.id])
                 outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
                 return
@@ -1513,6 +1518,11 @@ final class ComposerModel {
                 message.text = Self.composed(message)
                 if !waits.isEmpty { outbox.ready(id, text: message.text) }
                 // Written down before it's asked: the app may end before the answer, and the host have it.
+                if !message.asked, let self {
+                    let now = conversation()
+                    message.after = now.last
+                    if now.waiting.contains(where: { Outbox.sameText($0, message.text) }) { message.twin = true }
+                }
                 message.asked = true
                 if !choice {
                     outbox.unsent.put(message, owner: outbox)
@@ -1549,7 +1559,7 @@ final class ComposerModel {
                 // when you sent it again. As the host has it: a row in its queue, or your turn in the
                 // conversation (shown as sent while also queued, it was there twice).
                 message.asked = message.asked && Self.mayHaveArrived(error, before: sent.asked)
-                if message.asked, let state = await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid) {
+                if message.asked, let state = await Self.landed(message, api: api, uid: uid) {
                     outbox.unsent.remove([message.id])
                     outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
                     return
@@ -1590,7 +1600,7 @@ final class ComposerModel {
         outbox.unsent.put(message, owner: outbox)
         let id = outbox.add(key: key, text: message.text, state: .sending, message: message.id, at: message.at)
         chain = Task { [weak self, api, uid, outbox] in
-            let state = await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid)
+            let state = await Self.landed(message, api: api, uid: uid)
             outbox.remove([id])
             if state == nil {
                 Self.failed(message, APIError.transport("The app was closed before it was answered"), box: self, outbox: outbox)
@@ -1603,23 +1613,30 @@ final class ComposerModel {
     /// Where the host has `text`, sent at `since`: `.queued` in its queue, `.sent` a turn of yours
     /// in its transcript; nil when it has neither. Asked a few times, as a turn takes a moment
     /// to be written.
-    /// `twin`: the same words went just before it, and can't be told from these: only its id says it's there.
-    static func landed(_ text: String, id: String, twin: Bool? = nil, since: Double, api: APIClient, uid: String, tries: Int = 3, apart: Duration = .seconds(2)) async -> Outbox.Item.State? {
-        await search(text, id: id, twin: twin, since: since, api: api, uid: uid, tries: tries, apart: apart).state
+    /// `tries`: a turn takes a moment to be written.
+    static func landed(_ message: UnsentWords, api: APIClient, uid: String, tries: Int = 3, apart: Duration = .seconds(2)) async -> Outbox.Item.State? {
+        await search(message.text, id: message.id, twin: message.twin, after: message.after, since: message.at, api: api, uid: uid, tries: tries, apart: apart).state
+    }
+
+    /// Whether a turn with a message's words can be it. `after`: the last entry there was as it was sent, so none up to
+    /// there is it, by the host's own order. The two clocks may be off, and time tells only when that isn't known; else it
+    /// only keeps out a conversation from another day that has taken this one's place.
+    private nonisolated static func canBe(seq: Int, at: Double, after: Int?, since: Double, slack: Double) -> Bool {
+        if let after { return seq > after && (at == 0 || at >= since - 600) }
+        return at >= since - slack
     }
 
     /// `read`: at the last look all of it could be read, so with no `state` the host doesn't have it. `slack`: how far the
     /// clock behind `since` may be off from the host's; none for a time of the host's own.
-    static func search(_ text: String, id: String, twin: Bool? = nil, since: Double, slack: Double = 10, inQueue: Bool = true, api: APIClient, uid: String,
+    static func search(_ text: String, id: String, twin: Bool? = nil, after: Int? = nil, since: Double, slack: Double = 10, inQueue: Bool = true, api: APIClient, uid: String,
                        tries: Int, apart: Duration) async -> (state: Outbox.Item.State?, read: Bool) {
-        let since = since - slack
         var read = false
         for attempt in 0..<tries {
             if attempt > 0 { try? await Task.sleep(for: apart) }
             read = true
             if inQueue {
                 if let queued = try? await api.queue(uid) {
-                    if queued.contains(where: { $0.id == id || (twin != true && $0.at >= since && Outbox.sameText($0.text, text)) }) { return (.queued, true) }
+                    if queued.contains(where: { $0.id == id || (twin != true && $0.at >= since - slack && Outbox.sameText($0.text, text)) }) { return (.queued, true) }
                 } else { read = false }
             }
             if twin == true { continue }
@@ -1629,8 +1646,11 @@ final class ComposerModel {
                 guard let part = try? await api.feedPage(uid, before: before, limit: page == 0 ? 20 : 200) else { break }
                 let turns = FeedProjection.project(part.entries).filter { if case .user = $0 { return true } else { return false } }
                 // A turn without a time (grok's) can be from any day: only among the last few.
-                if turns.contains(where: { (($0.at == 0 && page == 0) || $0.at / 1000 >= since) && Outbox.sameText($0.text, text) }) { return (.sent, true) }
-                guard part.hasOlder, let first = part.entries.first, first.at == 0 || first.at / 1000 >= since else {
+                if turns.contains(where: { turn in
+                    guard case .user(_, let seq, let at, _) = turn, Outbox.sameText(turn.text, text) else { return false }
+                    return canBe(seq: seq, at: at / 1000, after: after, since: since, slack: slack) || (after == nil && at == 0 && page == 0)
+                }) { return (.sent, true) }
+                guard part.hasOlder, let first = part.entries.first, after.map({ first.seq > $0 + 1 }) ?? (first.at == 0 || first.at / 1000 >= since - slack) else {
                     whole = true
                     break
                 }
