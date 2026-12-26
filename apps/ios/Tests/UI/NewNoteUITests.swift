@@ -29,7 +29,7 @@ final class NewNoteUITests: XCTestCase {
             app.buttons["connectHost"].tap()
             XCTAssertTrue(address.waitForNonExistence(timeout: 20), "pairing with the demo host")
         }
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Payments review'")).firstMatch
+        let row = app.descendants(matching: .any)["session:Payments review"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 20), "the demo's sessions")
         row.tap()
         let box = app.textViews["composer"].firstMatch
