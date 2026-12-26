@@ -15,7 +15,7 @@ const WAIT_MS = 4000;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
-  event.waitUntil(keepShell().catch(() => {}));
+  event.waitUntil(Promise.all([keepShell().catch(() => {}), pastWorker(event).catch(() => {})]));
 });
 self.addEventListener('activate', (event) =>
   event.waitUntil(
@@ -25,6 +25,23 @@ self.addEventListener('activate', (event) =>
     })(),
   ),
 );
+
+/**
+ * Rules the browser follows by itself, so nothing waits on this worker alone. It lives in a tab's
+ * process: when that tab crashes, the browser goes on waiting for it until the process is gone (minutes,
+ * while its core dump is written), and ah opened in a new tab stayed blank without the host being asked.
+ * A page and its files take the first good answer, the host's or the one below; the API is the host's
+ * alone. A browser with no such rules asks here for everything, as before.
+ */
+async function pastWorker(event) {
+  if (!event.addRoutes) return;
+  const either = 'race-network-and-fetch-handler';
+  await event.addRoutes([
+    { condition: { urlPattern: { pathname: '/api/*' } }, source: 'network' },
+    { condition: { requestMode: 'navigate' }, source: either },
+    { condition: { urlPattern: { pathname: '/assets/*' } }, source: either },
+  ]);
+}
 
 /** The page and the files it loads first, from the host now. */
 async function keepShell() {
