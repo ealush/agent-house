@@ -1057,6 +1057,7 @@ for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session b
       await page.waitForTimeout(800);
       await page.keyboard.press('1');
       await page.waitForTimeout(200);
+      await answered(sent, 1);
       assert.deepEqual(sent, ['choose'], `${wait} ms, and again a pause later`);
     }
     await ctx.close();
@@ -1083,6 +1084,7 @@ for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`$
     await page.keyboard.press('1');
     await page.waitForTimeout(250);
   }
+  await answered(sent, 1);
   assert.deepEqual(sent, ['choose']);
   await ctx.close();
 });
@@ -1104,6 +1106,7 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: a digit too earl
   await page.waitForTimeout(800);
   await page.keyboard.press('1');
   await page.waitForTimeout(150);
+  await answered(sent, 1);
   assert.deepEqual(sent, ['choose'], 'after a pause it answers');
   await ctx.close();
 }));
@@ -1125,6 +1128,7 @@ for (const [name, , path] of ENGINES) for (const key of ['Enter', 'Space']) test
   await page.waitForTimeout(700);
   await page.keyboard.press(key, { delay: 150 });
   await page.waitForTimeout(250);
+  await answered(sent, 1);
   assert.deepEqual(sent, ['choose']);
   await ctx.close();
 });
@@ -1148,6 +1152,7 @@ for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`$
   await page.waitForTimeout(800);
   await page.keyboard.press('1');
   await page.waitForTimeout(250);
+  await answered(sent, 1);
   assert.deepEqual(sent, ['choose'], 'after a pause it answers');
   await ctx.close();
 }));
@@ -1225,6 +1230,7 @@ for (const [name, , path] of ENGINES) for (const how of ['Alt+Down', 'Reply']) t
     await page.keyboard.press('2');
     await page.waitForTimeout(200);
   }
+  await answered(sent, 1);
   assert.deepEqual(sent, ['choose']);
   await ctx.close();
 }));
