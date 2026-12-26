@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
+import { asOwner, cleanup, http, signIn, startAh, until, type Ah } from './helpers.ts';
 import { enrollPasskey, signInWith } from './passkey.ts';
 import { ahCli, executionHosts, hostNamed, joinCli, pairCode, relay, sessionToken, startHouse, started as startedOn, state, terminal, windowOf, QUICK_PING_MS } from './hosts-bed.ts';
 
@@ -580,7 +580,7 @@ test('Run on: signed out, let in again, let go — each ends what it should at o
     const theirs = reading(`/api/sessions/${uid}/feed/stream`, { cookie: await signInWith(hub, laptop.passkey, 'lost laptop') });
     await until(() => theirs.got, 8000, 'its conversation, read on the laptop');
     assert.equal(theirs.over, false);
-    assert.equal((await http(hub, 'DELETE', `/api/auth/passkeys/${laptop.passkey.id}`, { token: hub.localToken() })).status, 200);
+    assert.equal((await http(hub, 'DELETE', `/api/auth/passkeys/${laptop.passkey.id}`, await asOwner(hub))).status, 200);
     await until(() => theirs.over, 5000, 'its passkey gone, it reads no more');
 
     const events = reading('/api/events', { authorization: `Bearer ${hub.localToken()}` });
