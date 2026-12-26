@@ -293,6 +293,32 @@ export function approveRow(picker: { options: ScreenOption[]; cursor?: number } 
   return row ? { label: row.label, plain: keys.length === 1 && PLAIN_YES.has(row.label.trim()) } : null;
 }
 
+/** What looks like an answer's row, read as one or not: "2. No", "❯ Yes", "( ) Later". */
+const LIKE_A_ROW = /^\s*[│┃]?\s*(?:[❯›>▶●○◉◯⟩]\s*\S|\(.?\)\s+\S|\[.?\]\s+\S|\(?\d{1,2}[.)]\s+\S)/;
+
+/** `row`: what Approve would pick instead of a plain yes, where that can be read. `sight`: the yes is a row on the screen. */
+export type Approves = { yes: true; sight: boolean } | { yes: false; row: string | null };
+
+/**
+ * Whether an agent's approve keys mean a plain yes to what `lines` ask: the one rule for offering
+ * Approve (WindowView.answerable) and for sending it (Core.answer), so that what's offered isn't
+ * refused. `words`: the lines that say what is asked. With an answer's row in sight it must be a
+ * plain yes. With none at all, a letter is one, for the agent's own setup says so ("Allow? (y/n)");
+ * Enter never, which takes whatever is highlighted out of sight.
+ */
+export function approves(lines: string[], words: string[], keys: string[]): Approves {
+  const picker = parsePicker(lines);
+  if (picker) {
+    const on = approveRow(picker, keys);
+    return on?.plain && words.length ? { yes: true, sight: true } : { yes: false, row: on && !on.plain ? on.label : null };
+  }
+  const letter = keys.length === 1 && /^[a-z]$/i.test(keys[0]);
+  return letter && words.length && !words.some((l) => LIKE_A_ROW.test(l)) ? { yes: true, sight: false } : { yes: false, row: null };
+}
+
+/** Whether an agent's deny keys can only say no, whatever its screen has highlighted: Esc, or a letter. Never Enter. */
+export const onlyDenies = (keys: string[] | undefined) => keys?.length === 1 && /^(?:Escape|[a-z])$/i.test(keys[0]);
+
 /** Whether one of a list's answers lets the agent go ahead. */
 const approving = (options: ScreenOption[]) => options.some((o) => readsAsYes(o.label));
 

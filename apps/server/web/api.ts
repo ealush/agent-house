@@ -111,6 +111,8 @@ export type Win = {
   /** The host's fingerprint of the prompt on screen; an older host sends none. */
   askId?: string | null;
   answerable: boolean;
+  /** Not `answerable`: Approve can't be given from here, and Deny can. */
+  denies?: true;
   viewers: number;
   devices: string[];
   activity: number;

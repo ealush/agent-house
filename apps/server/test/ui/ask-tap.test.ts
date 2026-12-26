@@ -19,7 +19,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
 
 // The next prompt is on screen the moment one is answered, in its place; with $3 the agent works that many
-// seconds first. "plain" has no rows to pick, so ah shows an Approve and a Deny; "questions" asks two, then
+// seconds first. "plain" has no rows to pick and is "asker", whose own yes is a y, so ah shows an Approve and a Deny; "questions" asks two, then
 // whether to send them.
 const AGENT = `#!/bin/bash
 log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$2" = plain ] && rows='\\n'
@@ -55,11 +55,13 @@ before(async () => {
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), AGENT);
   chmodSync(join(bin, 'claude'), 0o755);
+  writeFileSync(join(bin, 'asker'), AGENT);
+  chmodSync(join(bin, 'asker'), 0o755);
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' } });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [{ id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], approveKeys: ['y'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
@@ -80,7 +82,7 @@ after(async () => {
 async function asking(name: string, { view = 'gui', asks = 'rows', works = '', phone = false } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} ${asks} ${works}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `${asks === 'plain' ? 'asker' : 'claude'} ${log} ${asks} ${works}`);
   const row = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name);
   await until(async () => !!(await row())?.askId, 20_000, 'its first prompt');
   const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();

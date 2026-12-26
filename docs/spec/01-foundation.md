@@ -148,11 +148,17 @@ screen; for an idle shell, the command it last ran) and, when waiting, an
 | `question` | an elicitation | the question, Reply |
 | `screen` | anything else read off the screen | the screen text, unwrapped |
 
-`answerable` is true when one-tap Approve/Deny applies (a permission prompt
-with known keys). Approve goes through only when the row its keys pick says a
-plain yes and nothing more ("Yes" for Claude Code, `approveRow` in
-`server/choices.ts`); on any other ("No, exit", "Yes, and don't ask again") it's
-refused (`not_a_yes`) and nothing is typed.
+`answerable` is true when one-tap Approve/Deny applies: a permission prompt whose
+Approve is a plain yes. One rule (`approves` in `server/choices.ts`) offers it and
+sends it, so what's offered isn't refused on a screen that stands still. With an
+answer's row in sight, the one the agent's keys pick must say a plain yes and
+nothing more ("Yes" for Claude Code, never "No, exit" or "Yes, and don't ask
+again"). With none at all, a letter goes through, as the agent's own setup says
+that it means yes ("Allow? (y/n)"), but never for another session's yes; Enter
+doesn't, as it takes whatever is highlighted out of sight. Otherwise Approve isn't
+offered, `denies` says that Deny can still be given, and the page says that the yes
+is given in the terminal. An Approve that comes too late is refused (`not_a_yes`)
+and nothing is typed.
 
 An answer goes only to the request it was given for. Right before its key the
 screen and the hook's report are read once more, in one answer from tmux, and

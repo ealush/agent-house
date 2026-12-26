@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
+import { sessionToken } from './hosts-bed.ts';
 
 const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
@@ -16,16 +17,17 @@ let ah: Ah;
 let n = 0;
 before(async () => {
   // SIGUSR2: its next screen. Each row is cleared before it's drawn, as Claude Code does: tmux holds one it once wrapped for wrapped until then. "{t}": the seconds it has stood there, drawn again ten times a second.
-  writeFileSync(join(dir, 'dialog.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';
+  // The same stand-in under each name: an agent is known by the script it runs.
+  for (const name of ['dialog', 'asks-y', 'asks-1']) writeFileSync(join(dir, `${name}.mjs`), `import { appendFileSync, readFileSync } from 'node:fs';
 const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0;
 const draw = () => process.stdout.write('\\x1b[H' + screens[at].replace('{next}', '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
 process.stdin.setRawMode(true); process.stdin.on('data', (d) => { appendFileSync(log, (at + 1) + JSON.stringify(d.toString()) + '\\n'); if (screens[at].includes('{next}')) { at++; draw(); } });
 process.stdout.on('resize', draw); process.on('SIGUSR2', () => { at = (at + 1) % screens.length; draw(); });
 setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100); draw();
 `);
-  const command = `exec ${process.execPath} ${join(dir, 'dialog.mjs')} keys.log screens.json`;
-  const common = { match: '^node$', denyKeys: ['Escape'] };
-  ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', command, approveKeys: ['Enter'], questions: 'claude', ...common }] }, dir);
+  const runs = (name: string) => ({ command: `exec ${process.execPath} ${join(dir, name)}.mjs keys.log screens.json`, match: `^${name}(\\.mjs)?$` });
+  ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', ...runs('dialog'), approveKeys: ['Enter'], denyKeys: ['Escape'], questions: 'claude', waitingPatterns: ['Do you want to'] },
+    ...['y', '1'].map((key) => ({ id: `asks-${key}`, name: key, ...runs(`asks-${key}`), waitingPatterns: ['Do you want to'], approveKeys: [key], denyKeys: ['n'] }))] }, dir);
 });
 after(() => cleanup(ah));
 
@@ -36,23 +38,24 @@ const dialog = (command: string, o: { cols?: number; on?: number; above?: string
     ...(o.rows ?? ROWS).map((l, i) => ` ${i + 1 === (o.on ?? 1) ? '❯' : ' '} ${i + 1}. ${l}`), '', ' Esc to cancel · Tab to amend'].join('\n');
 };
 
-async function asking(screens: string[], asked: string | object = 'pnpm test') {
+/** `asked`: what its hook reports; null: it has no hook, and ah has only its screen. */
+async function asking(screens: string[], asked: string | object | null = 'pnpm test', preset = 'claude') {
   const cwd = join(dir, 'files', `orbit${++n}`);
   mkdirSync(cwd, { recursive: true });
   writeFileSync(join(cwd, 'screens.json'), JSON.stringify(screens));
-  const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd } })).json();
+  const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset, cwd } })).json();
   ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
   const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
-  await until(async () => (await window())?.agent === 'claude', 15_000, 'agent detected');
+  await until(async () => (await window())?.agent === preset, 15_000, 'agent detected');
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
   const hook = (payload: object) => spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
-  hook({ hook_event_name: 'UserPromptSubmit' });
+  if (asked) hook({ hook_event_name: 'UserPromptSubmit' });
   const asks = (cmd: string | object) => {
     if (typeof cmd === 'object') return hook({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [cmd] }, tool_use_id: `t${n}` });
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: `t${n}` });
     hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
   };
-  asks(asked);
+  if (asked) asks(asked);
   let last = '';
   /** The next request, once ah tells of it. */
   const waiting = () => until(async () => {
@@ -181,4 +184,48 @@ test('a question that changes with part of its answer in says so, never that not
   assert.deepEqual(s.keys(), ['1"1"'], 'one key went in, and none to the next question');
   assert.notEqual(r.json().code, 'prompt_changed', 'which a client takes for: nothing was sent');
   assert.match(r.json().error, /part of your answer went in/);
+});
+
+// One rule offers Approve and sends it (`approves`): what's offered is never refused on a screen that stands still.
+const waits = (o: Parameters<typeof dialog>[1] = {}, command = 'pnpm test') => dialog(command, o);
+const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'none']> = [
+  ['a plain yes highlighted', 'claude', waits(), 'approve'],
+  ['more than a yes highlighted', 'claude', waits({ on: 2 }), 'deny'],
+  ['no highlighted', 'claude', waits({ on: 4 }), 'deny'],
+  ['no rows, and its yes is Enter', 'claude', waits({ rows: [] }), 'deny'],
+  ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'approve'],
+  ['no rows, and its yes is a digit', 'asks-1', waits({ rows: [] }), 'deny'],
+  ['rows, none of them its y', 'asks-y', waits(), 'deny'],
+  ['one row left in sight, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n 2. No, and stop', 'deny'],
+  ['a row drawn another way, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n ( ) Always', 'deny'],
+];
+for (const [name, preset, screen, offers] of OFFERS)
+  test(`Approve, offered or refused by one rule: ${name}`, { timeout: 60_000 }, async () => {
+    const at = async () => {
+      const s = await asking([screen], null, preset);
+      const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
+      return { s, w };
+    };
+    const [yes, no] = await Promise.all([at(), at()]);
+    assert.deepEqual([yes.w.answerable, yes.w.denies], offers === 'approve' ? [true, undefined] : [false, offers === 'deny' ? true : undefined]);
+    const said = await yes.s.post('answer', { answer: 'approve', prompt: yes.w.askId });
+    assert.equal(said.status, offers === 'approve' ? 200 : 409, said.body);
+    if (offers !== 'approve') assert.equal(said.json().code, 'not_a_yes', said.body);
+    const denied = await no.s.post('answer', { answer: 'deny', prompt: no.w.askId });
+    assert.equal(denied.status, 200, denied.body);
+    await sleep(300);
+    assert.deepEqual(yes.s.keys(), offers === 'approve' ? [`1${preset === 'claude' ? '"\\r"' : '"y"'}`] : []);
+    assert.deepEqual(no.s.keys(), [`1${preset === 'claude' ? '"\\u001b"' : '"n"'}`]);
+  });
+
+test("another session's yes needs an answer in sight, even where a person's y goes through", { timeout: 60_000 }, async () => {
+  const chief = await asking([dialog('ls')], null);
+  const s = await asking([waits({ rows: [] })], null, 'asks-y');
+  const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
+  const as = { token: ah.localToken(), headers: { 'x-ah-session': chief.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim()) } };
+  await http(ah, 'PUT', `/api/sessions/${s.uid}/supervision`, { body: { managedBy: chief.uid } });
+  const r = await http(ah, 'POST', `/api/sessions/${s.uid}/answer`, { ...as, body: { answer: 'approve', prompt: w.askId } });
+  assert.deepEqual([r.status, r.json().code], [403, 'guardrail_blocked'], r.body);
+  assert.deepEqual(s.keys(), []);
+  assert.equal((await s.post('answer', { answer: 'approve', prompt: w.askId })).status, 200);
 });

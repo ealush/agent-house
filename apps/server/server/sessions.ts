@@ -19,7 +19,7 @@ import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { asksLeave, readPermission, type Permission } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { approves, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -74,8 +74,10 @@ export type WindowView = {
   limitResetsAt?: number | null;
   /** What a waiting session is blocked on, for the Inbox card. */
   ask: Ask | null;
-  /** Whether one-tap Approve/Deny applies (a permission prompt with known keys). */
+  /** Whether one-tap Approve/Deny applies: a permission prompt, where the agent's approve keys are a plain yes (`approves`). */
   answerable: boolean;
+  /** Not `answerable`, for Approve wouldn't be a plain yes, or can't be seen to be; Deny can only say no, and does. */
+  denies?: true;
   /**
    * The prompt it's waiting on, as an opaque fingerprint of `ask` (null when not waiting).
    * A notification's Approve/Deny carries the one it showed; a different one now refuses it.
@@ -676,6 +678,14 @@ function readRequest(o: { tail: string[]; agent: string | null; gate: ReturnType
   return { ask, permission, askId: askFingerprint(ask, hook?.ask?.questions, permission ? hook!.at : undefined) };
 }
 
+/** What of Approve and Deny a request can be given from outside its terminal. */
+export function offered(ask: Ask | null, tail: string[], preset: Pick<Preset, 'approveKeys' | 'denyKeys'> | undefined): { answerable: boolean; denies?: true } {
+  if (!ask || ask.kind === 'question' || ask.kind === 'choice' || ask.gate || !preset?.approveKeys?.length) return { answerable: false };
+  const words = rowsOf(ask, tail);
+  if (approves(tail, words, preset.approveKeys).yes) return { answerable: true };
+  return { answerable: false, ...(words.length && onlyDenies(preset.denyKeys) ? { denies: true as const } : {}) };
+}
+
 /**
  * The rows of a screen that say what is asked: its words and its answers, the highlighted one as such.
  * Not what moves beside them: a spinner, a clock, a countdown (promptText).
@@ -1184,7 +1194,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         limitResetsAt: status === 'busy' || status === 'waiting' ? null : limitResetsAt,
         ask,
         // Approve / Deny type the preset's keys: never into a sign-in or trust screen.
-        answerable: status === 'waiting' && !permission?.unread && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
+        ...offered(status === 'waiting' && !permission?.unread ? ask : null, tail, preset),
         askId: request?.askId ?? null,
         viewers,
         devices,

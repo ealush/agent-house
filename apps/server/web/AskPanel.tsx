@@ -248,7 +248,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         if ((e.key === 'Enter' || e.key === ' ') && plain) {
           e.preventDefault();
           // Nothing to approve without words: Enter is Reply, as in the app.
-          if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
+          if (!form && !options.length && !ask.gate && !w.answerable && !w.denies) onReply?.();
           return;
         }
         // Not by a digit, after a press: the arrows go to a choice first.
@@ -286,6 +286,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           ) : ask.gate ? null : w.answerable ? (
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
+          ) : w.denies ? (
+            <DenyOnly key={w.askId ?? ask.text} may={may} onDeny={() => onAnswer(w, 'deny')} />
           ) : (
             onReply && (
               <div className="actions">
@@ -306,6 +308,28 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
     </div>
   );
 });
+
+/** Where a yes can only be given in the terminal: which answer Enter would pick there isn't in sight. Deny's key only says no. */
+export function DenyOnly({ may, onDeny }: { may: May; onDeny: () => void }) {
+  return (
+    <>
+      <p className="ask-asked">Approve this one in its terminal: its answers aren't in sight here.</p>
+      <div className="actions">
+        <Pressable
+          className="btn"
+          title={shortcutTitle('Deny', 'deny')}
+          onClick={() => {
+            if (!may()) return;
+            haptic('threshold');
+            onDeny();
+          }}
+        >
+          Deny
+        </Pressable>
+      </div>
+    </>
+  );
+}
 
 /** Approve / Deny. With the keyboard, ←/↑ go to Approve and →/↓ to Deny, from the panel too; Enter presses the one you're on. */
 function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May; onApprove: () => void; onDeny: () => void }) {

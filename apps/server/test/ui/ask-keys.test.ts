@@ -18,7 +18,7 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
-// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny.
+// that file; with $3, it has no rows to pick: as "asker", whose own yes is a y, ah shows a plain Approve and Deny.
 const AGENT = `#!/bin/bash
 log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ -n "$3" ] && rows='\\n'
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
@@ -47,11 +47,13 @@ before(async () => {
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), AGENT);
   chmodSync(join(bin, 'claude'), 0o755);
+  writeFileSync(join(bin, 'asker'), AGENT);
+  chmodSync(join(bin, 'asker'), 0o755);
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' } });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [{ id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], approveKeys: ['y'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
@@ -68,10 +70,10 @@ after(async () => {
 });
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, agent = plain ? 'asker' : 'claude' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' ${plain ? 'plain' : ''}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' ${plain ? 'plain' : ''}`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
@@ -224,7 +226,7 @@ for (const [what, key, plain] of [['Enter', 'Enter'], ['Space', ' '], ['1', '1']
     assert.deepEqual(answers(), [], 'not answered');
     await page.keyboard.press(key);
     await until(async () => answers().length > 0, 5000, 'the answer after a pause');
-    assert.equal(answers()[0], plain ? '1:' : '1:1');
+    assert.equal(answers()[0], plain ? '1:y' : '1:1');
     await page.context().close();
   });
 
@@ -530,6 +532,27 @@ test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboa
   await page.waitForTimeout(PAUSE_MS + 200);
   await page.keyboard.press('Enter');
   await opened();
-  assert.deepEqual(answers(), ['1:', '2:'], 'each prompt answered once');
+  assert.deepEqual(answers(), ['1:y', '2:y'], 'each prompt answered once');
   await page.context().close();
 });
+
+for (const [where, view] of [['the Inbox', 'gui'], ['Chat', 'gui'], ['the Terminal view', 'terminal']] as const)
+  test(`a request whose answers aren't in sight, and whose yes is Enter, has no Approve in ${where}: it says where, and Deny denies`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-unseen-${where.split(' ').at(-1)!.toLowerCase()}`;
+    const { page, answers } = await asking(name, { view, plain: true, agent: 'claude' });
+    if (where === 'the Inbox') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
+    const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
+    await card.getByText('Approve this one in its terminal').waitFor({ timeout: 30_000 });
+    assert.equal(await card.getByRole('button', { name: 'Approve', exact: true }).count(), 0, 'a button that is always refused');
+    if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
+      await page.setViewportSize(viewport);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${name.slice(10)}-${size}.png`) });
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    await page.waitForTimeout(700);
+    await card.getByRole('button', { name: 'Deny', exact: true }).click();
+    await until(async () => answers().length > 0, 10_000, 'the no');
+    assert.deepEqual(answers(), ['1:\x1b']);
+    await page.context().close();
+  });

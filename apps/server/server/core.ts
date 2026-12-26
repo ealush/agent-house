@@ -43,7 +43,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approveRow, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -2328,7 +2328,7 @@ export class Core {
       if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
       if (w.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
-      if (!w.answerable || !w.agent) throw new CoreError(400, 'this prompt needs a reply, not approve/deny');
+      if (!(w.answerable || w.denies) || !w.agent) throw new CoreError(400, 'this prompt needs a reply, not approve/deny');
       if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
       if (actorUid && answer === 'approve') {
         const blocked = checkApprovalGuardrail(w.ask);
@@ -2340,12 +2340,12 @@ export class Core {
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
     await this.withInput(uid, async () => {
-      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines }) => {
-        // Its keys pick one row: a yes only when that row says yes and nothing more, never
-        // "Yes, and don't ask again", where the highlight may have been moved to.
+      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, rows }) => {
+        // The rule it was offered by (WindowView.answerable), on what stands there now.
         if (answer === 'approve') {
-          const on = approveRow(parsePicker(lines), keys);
-          if (!on?.plain) throw new CoreError(409, on ? `approving would pick "${on.label.slice(0, 60)}": pick the one you mean` : "none of the rows on its screen is a plain yes: look in its terminal", 'not_a_yes');
+          const is = approves(lines, rows, keys);
+          if (!is.yes) throw new CoreError(409, is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
+          if (actorUid && !is.sight) throw new CoreError(403, "its answers aren't on the screen, so what a yes does can't be checked: forward this prompt to the user instead", 'guardrail_blocked');
         }
         return keys;
       }));
@@ -2376,6 +2376,8 @@ export class Core {
   private async whileAsking(w: WindowView, keys: (now: AskingNow) => string[]): Promise<AskingNow> {
     for (let tries = 0; tries < 5; tries++) {
       const now = await this.asksStill(w);
+      // Nothing of it to look at as the key goes in: any screen would do.
+      if (!now.rows.length) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
       if (await t.sendKeysWhile(w.id, now.drawn, now.rows, ...keys(now))) return now;
     }
     throw new CoreError(409, 'its screen changed as the answer went in: look again', 'prompt_changed');

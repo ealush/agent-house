@@ -79,6 +79,7 @@ const FIELDS: { [K in keyof Required<WindowView>]: Check } = {
   unsent: count,
   worktree: bool,
   answerable: bool,
+  denies: (v) => (v === true ? true : undefined),
   agent: orNull(text),
   harnessId: orNull(text),
   model: orNull(text),
