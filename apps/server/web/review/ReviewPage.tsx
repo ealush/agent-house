@@ -898,7 +898,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         </button>
       )}
       {reviewerButton}
-      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack">
+      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack" sheet={narrow}>
         {(close) => (
           <div className="review-menu">
             <button role="menuitem" disabled={syncing} onClick={() => (close(), sync())}>

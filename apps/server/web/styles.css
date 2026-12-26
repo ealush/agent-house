@@ -2667,6 +2667,51 @@ a.side-session {
   -webkit-user-select: none;
 }
 
+/* esc stops an agent and ^C ends a program: a finger's slip from the key beside them lands on neither. */
+.key.ends {
+  margin-inline: 2px;
+}
+
+.key.ends:first-child {
+  margin-inline-start: 0;
+}
+
+/* The room comes from esc, ctrl and tab, not from ^C: at rest it stands whole before the fade at the bar's end. */
+@media (max-width: 480px) {
+  .key:nth-child(-n + 3) {
+    padding-inline: 4px;
+  }
+}
+
+/* A phone of 375: every key still answers across 40. */
+@media (max-width: 380px) {
+  .keybar {
+    gap: 2px;
+  }
+
+  .key {
+    min-width: 38px;
+  }
+
+  .key:nth-child(-n + 3) {
+    padding-inline: 3px;
+  }
+
+  .key.ends {
+    min-width: 40px;
+    margin-inline: 4px;
+  }
+
+  .key.ends:first-child {
+    margin-inline-start: 0;
+  }
+
+  .key.ends + .key,
+  .key:has(+ .ends) {
+    min-width: 39px;
+  }
+}
+
 .key:active {
   background: var(--line-2);
 }
@@ -7111,6 +7156,11 @@ ul.queue-items {
   margin-inline-start: 4px;
 }
 
+/* It stops the agent's turn; the one beside it only opens the message. */
+:root[data-touch] .queue-row .queue-steer {
+  margin-inline-end: 8px;
+}
+
 :root[data-touch] .queue-row {
   padding-inline-end: 6px;
 }
@@ -8053,6 +8103,8 @@ ul.queue-items {
 }
 
 .composer.mobile .composer-file-remove::before {
+  /* From the strip's own edge, which clips what's over it. */
+  inset-block-start: -7px;
   min-width: 44px;
   min-height: 44px;
 }
@@ -8144,8 +8196,11 @@ ul.queue-items {
     display: none;
   }
 
+  /* And off from the microphone, over the empty end of the box: one ends the agent's turn. */
   .composer.mobile[data-stop]:not([data-tall]) .send-btn.stop {
     order: -1;
+    position: relative;
+    inset-inline-end: 8px;
   }
 
   /* More than a line: the words over the buttons, as wide as the box. */
@@ -8716,6 +8771,13 @@ ul.queue-items {
   cursor: pointer;
   font-size: var(--type-13);
   color: var(--muted);
+}
+
+/* Round a switch with no words of its own: what a finger presses beside it is the switch's (an iPhone's
+   own switch can't answer outside itself). */
+.switch-reach {
+  display: flex;
+  flex: none;
 }
 
 .agents-check {
@@ -14262,7 +14324,9 @@ label:has(> input[type='checkbox'][switch]) {
   .layer-sub a,
   .layer-sub button,
   .layer-verdict-bar a,
-  .layer-verdict-bar button
+  .layer-verdict-bar button,
+  :is(.give-key, .agents-missing, .screen-rules) > summary,
+  label:has(> input[type='checkbox'][switch])
 ) {
   position: relative;
 }
@@ -14294,7 +14358,9 @@ label:has(> input[type='checkbox'][switch]) {
   .layer-sub a,
   .layer-sub button,
   .layer-verdict-bar a,
-  .layer-verdict-bar button
+  .layer-verdict-bar button,
+  :is(.give-key, .agents-missing, .screen-rules) > summary,
+  label:has(> input[type='checkbox'][switch])
 )::after {
   content: '';
   position: absolute;
@@ -14309,6 +14375,46 @@ label:has(> input[type='checkbox'][switch]) {
 }
 :root[data-touch] :is(.session-meta .pill, .queue-all)::after {
   inset-block-end: min(0px, calc(100% - var(--hit)));
+}
+/* A path's folders stand side by side, each in its own width and half the slash, and its bar scrolls:
+   it's as tall as a finger, in the room above and under it. */
+:root[data-touch] .crumbs {
+  padding-block: 14px;
+  margin-block: -14px;
+}
+:root[data-touch] .crumbs .linkish::after {
+  inset-inline: -3px;
+}
+/* The first, /, has no slash after it: the room is before it. */
+:root[data-touch] .crumbs > .linkish::after {
+  inset-inline: -8px 0;
+}
+:root[data-touch] .crumbs > .linkish + span .linkish::after {
+  inset-inline-start: 0;
+}
+/* A terminal's keys share the room between them. Beside esc and ^C it stays nobody's: one stops an
+   agent, the other ends a program. */
+:root[data-touch] .key {
+  position: relative;
+}
+:root[data-touch] .key::after {
+  content: '';
+  position: absolute;
+  inset: 0 -2px;
+}
+@media (max-width: 380px) {
+  :root[data-touch] .key::after {
+    inset-inline: -1px;
+  }
+}
+:root[data-touch] .key.ends::after {
+  inset-inline: 0;
+}
+:root[data-touch] .key:has(+ .ends)::after {
+  inset-inline-end: 0;
+}
+:root[data-touch] .key.ends + .key::after {
+  inset-inline-start: 0;
 }
 /* The rows under it reach up over its foot. */
 :root[data-touch] .quiet-toggle {
@@ -16067,6 +16173,9 @@ select.space-select {
   .ns-screen .ns-trust {
     margin-top: -12px;
   }
+}
+:root[data-touch] .ns-place-menu .picker-name {
+  padding-block: 12px;
 }
 .ns-place-menu .picker-name > span:first-child {
   flex: none;
