@@ -2252,12 +2252,35 @@
 
 /* A request stands at the end, over the box, however little is said above it: it's often drawn before the
    conversation has come, and stays there whether that is long, short or none at all. */
-.gui .gui-feed:has(> .approval) {
+.gui .gui-feed:has(> .approval, > .asks-you) {
   min-height: 100%;
 }
 
-.gui .gui-feed > .approval {
+.gui .gui-feed > .approval,
+.gui .gui-feed > .asks-you {
   margin-top: auto;
+}
+
+/* The Inbox's card, on the ground and in the frame of a request here, as wide as one. */
+.app .gui .asks-you.requests > .card-decision {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line-2);
+  background: var(--ask-ground);
+  box-shadow: none;
+}
+
+.gui .asks-you .card-head {
+  align-items: flex-start;
+}
+
+:is(.narrow, [data-touch]) .gui .asks-you .card-title {
+  font-size: var(--type-16);
+}
+
+/* More than one: the first has the room over them all. */
+.gui .gui-feed > .asks-you ~ :is(.asks-you, .approval) {
+  margin-top: 0;
 }
 
 /* A new session: centred in the space above the composer, the project's recent sessions under it. */

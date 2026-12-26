@@ -15,12 +15,15 @@ import { useFileDrop } from './useFileDrop.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { noFilesFor } from './machines.ts';
 import { toast } from './toast.tsx';
+import { useAsked } from './asks.ts';
+import { Icon } from './icons.tsx';
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
 /** The session as its own TUI: xterm.js attached to the tmux window, plus the
  *  touch key bar, file paste/drop, and the screen-scraped permission banner. */
-export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function TerminalSurface({ w, client, hidden, showKeys, onAnswer, onReply, refresh }, ref) {
+export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function TerminalSurface({ w, client, hidden, showKeys, onAnswer, onReply, onQuestions, refresh }, ref) {
+  const questions = useAsked(w).open.length;
   const term = useRef<TerminalHandle>(null);
   const [ctrl, setCtrl] = useState(false);
   const [alt, setAlt] = useState(false);
@@ -105,6 +108,15 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     >
       <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
       {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.runsOn?.name ?? w.host} and insert the path`}</div>}
+
+      {/* What it asks you itself is answered in its chat. Over the request's own bar, which stays where it is. */}
+      {questions > 0 && onQuestions && (
+        <button type="button" className="asks-line" onClick={onQuestions}>
+          <Icon name="flag" size={14} />
+          <span>{questions === 1 ? 'It asks you something' : `It asks you ${questions} things`}</span>
+          <Icon name="chevron-right" size={14} />
+        </button>
+      )}
 
       {w.status === 'waiting' && w.ask && !pickAbove && (
         <div className="ask-banner">

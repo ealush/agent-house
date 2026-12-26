@@ -5,6 +5,7 @@ import { lazyRetry, loadRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { Coded } from './Coded.tsx';
 import { DecisionCard } from './DecisionCard.tsx';
+import { useLate, withLate } from './ownAnswers.ts';
 import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
@@ -216,9 +217,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // In a Space, only what belongs there (needsPlace.ts).
   const reviews = onReview ? (all.review?.alerts ?? []).filter((r) => reviewIn(r, all.hostname, chosen, spaced)) : [];
   // Scheduled workflows waiting on you (server/jobs), on the host you opened.
-  const decisions = (all.jobs?.waiting ?? []).filter((d) => saidIn(all, d.from?.uid, chosen, spaced));
+  const here = (uid?: string) => saidIn(all, uid, chosen, spaced);
+  const decisions = (all.jobs?.waiting ?? []).filter((d) => here(d.from?.uid));
+  // And those that were over before your answer got there, until you close them: they no longer need you, and don't count.
+  const late = useLate();
   // What agents told you (server/notices), on the host you opened too.
-  const told = (all.notices?.open ?? []).filter((n) => saidIn(all, n.from?.uid, chosen, spaced));
+  const told = (all.notices?.open ?? []).filter((n) => here(n.from?.uid));
   const notices = told.length ? { count: chosen ? told.length : all.notices!.count, open: told } : null;
   /** To a session on that host, while it runs. */
   const opener = (uid: string) => {
@@ -290,7 +294,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       at: r.at || undefined,
       card: <ReviewCard r={r} onOpen={() => onReview!(r.stackId, r.pr)} />,
     })),
-    ...decisions.map((d): Need => ({
+    ...withLate(decisions, late).filter((d) => here(d.from?.uid)).map((d): Need => ({
       key: `decision:${d.runId}`,
       mark: <Icon name="flag" size={14} />,
       title: d.title,
@@ -517,21 +521,21 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             {!incidents.length && empty}
 
             {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
-            {needs > 0 && (
+            {asks.length > 0 && (
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
-                <SectionLabel count={chosen ? needs : needsYou(all)} first flip="h:waiting">Needs you</SectionLabel>
+                {needs > 0 ? <SectionLabel count={chosen ? needs : needsYou(all)} first flip="h:waiting">Needs you</SectionLabel> : <SectionLabel first flip="h:waiting">No longer needs you</SectionLabel>}
                 <NeedsList items={steady} open={openAsks} onSettled={follow} />
               </>
             )}
-            {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!needs} onOpen={opener} />}
+            {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
             {!chosen && by !== 'status' ? (
-              <Grouped windows={state.windows.filter((w) => w.status !== 'waiting')} allWindows={all.windows} by={by} multiHost={multiHost} narrow={narrow} onOpen={onOpen} below={needs > 0 || !!notices} />
+              <Grouped windows={state.windows.filter((w) => w.status !== 'waiting')} allWindows={all.windows} by={by} multiHost={multiHost} narrow={narrow} onOpen={onOpen} below={asks.length > 0 || !!notices} />
             ) : (
               <>
                 {running.length > 0 && (
                   <>
-                    <SectionLabel first={!needs && !notices} flip="h:running" count={`${running.length}${nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}`}>
+                    <SectionLabel first={!asks.length && !notices} flip="h:running" count={`${running.length}${nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}`}>
                       Working
                     </SectionLabel>
                     <Rows windows={running} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
@@ -539,7 +543,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                 )}
                 {finished.length > 0 && (
                   <>
-                    <SectionLabel first={!needs && !notices && !running.length} flip="h:finished" count={finished.length}>
+                    <SectionLabel first={!asks.length && !notices && !running.length} flip="h:finished" count={finished.length}>
                       Finished
                     </SectionLabel>
                     <Rows windows={finished.slice(0, cut)} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
@@ -554,7 +558,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     )}
                   </>
                 )}
-                {sidebar && !chosen && !needs && !notices && !running.length && !finished.length && quiet.length > 0 && <p className="inbox-clear">Nothing needs you.</p>}
+                {sidebar && !chosen && !asks.length && !notices && !running.length && !finished.length && quiet.length > 0 && <p className="inbox-clear">Nothing needs you.</p>}
                 {quiet.length > 0 && (
                   <>
                     <button type="button" className="quiet-toggle" aria-expanded={quietOpen} data-flip="h:quiet" data-holds={quietOpen ? undefined : quiet.map((w) => w.key).join(' ')} onClick={toggleQuiet}>

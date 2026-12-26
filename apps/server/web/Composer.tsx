@@ -466,6 +466,17 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     window.addEventListener('ah:unsent', onUnsent);
     return () => window.removeEventListener('ah:unsent', onUnsent);
   }, [target]);
+  // An answer of yours that came too late (gui/AskedHere.tsx): only into an empty box, and the keyboard stays where it is.
+  useEffect(() => {
+    const onGiveBack = (e: Event) => {
+      const d = (e as CustomEvent<{ uid: string; text: string }>).detail;
+      if (d.uid !== target || !latest.current.boxEmpty()) return;
+      e.preventDefault();
+      setText(d.text);
+    };
+    window.addEventListener('ah:give-back', onGiveBack);
+    return () => window.removeEventListener('ah:give-back', onGiveBack);
+  }, [target]);
   useEffect(() => {
     if (!text.trim() && !files.length && !snippets.length) requeueBefore.delete(target);
   }, [target, text, files, snippets]);

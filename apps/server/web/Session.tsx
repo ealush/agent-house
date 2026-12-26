@@ -61,6 +61,7 @@ import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcu
 import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';
 import { runCommand } from './shortcuts.ts';
+import { leadTo } from './asks.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useBriefly } from './useBriefly.ts';
 import { Glide } from './Glide.tsx';
@@ -547,6 +548,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     setViewPref(next);
     setTab('main');
     if (focusAfter && !touch) claimKeyboard();
+  };
+
+  const toQuestions = () => {
+    if (!viewsFor(w).includes('gui')) return void runCommand('go-inbox');
+    leadTo(w.key);
+    switchView('gui');
   };
 
   /** Open a side panel tab, expanding the panel when it was collapsed. */
@@ -1327,6 +1334,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               onAnswer={onAnswer}
               onReply={focusInput}
               onUseTerminal={() => switchView('terminal', true)}
+              onQuestions={toQuestions}
               refresh={refresh}
               recent={recent}
               onResume={recent.length ? (h) => void resumeRecent(h) : undefined}

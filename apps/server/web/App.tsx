@@ -4,6 +4,7 @@ import { whenIdle } from './idle.ts';
 import { lazyPage, lazyRetry } from './hostReach.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
+import { JobsContext } from './asks.ts';
 import { catalogOf } from './presets.ts';
 import { ResumeContext } from './recent.ts';
 import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type Preset, type State, type Win } from './api.ts';
@@ -399,6 +400,7 @@ export function App({ onLock }: { onLock: () => void }) {
     lastState.current = s;
     attention.current?.observe(s);
   });
+  const jobsHere = useMemo(() => (state ? { host: state.hostname, jobs: state.jobs ?? undefined } : null), [state?.hostname, state?.jobs]);
   // Notes (web/notes.ts) live on this page's host; the stream's cursor says when to pull.
   const notesOn = (state?.features?.notes ?? 0) > 0;
   /** A session started from a note: the note says so, here at once and on the host when it keeps notes' sessions (SCR-8). */
@@ -1835,6 +1837,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <PresetsContext.Provider value={presetFor}>
     <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
+    <JobsContext.Provider value={jobsHere}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), insteadOf, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <HandoffContext.Provider value={handoff}>
@@ -2243,6 +2246,7 @@ export function App({ onLock }: { onLock: () => void }) {
     </HandoffContext.Provider>
     </ReviewContext.Provider>
     </ResumeContext.Provider>
+    </JobsContext.Provider>
     </HostFeaturesContext.Provider>
     </HostPresetsContext.Provider>
     </PresetsContext.Provider>

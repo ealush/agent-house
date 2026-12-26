@@ -36,6 +36,8 @@ export type SurfaceProps = {
   onReply: () => void;
   /** Some interactions exist only in the agent's TUI (its own pickers). */
   onUseTerminal: () => void;
+  /** To the session's questions in its chat, or, where it has none, in the Inbox. */
+  onQuestions?: () => void;
   refresh: () => void;
   /** Past sessions in this project a blank session offers to pick back up (GUI). Only a live session has a list, even an empty one. */
   recent?: HistoryItem[];
