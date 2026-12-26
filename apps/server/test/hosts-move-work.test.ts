@@ -303,7 +303,8 @@ test('the other machine can’t write any more, as it arrives or as it’s put i
   const { h, s, cwd } = b;
   try {
     // No file there gets larger than this from here on, for ah and the git it runs: as a disk that's full.
-    const most = (n: string) => execFileSync('prlimit', [`--pid=${h.far.proc.pid}`, `--fsize=${n}`]);
+    // A core limit of 1 has Linux dump none for the git that's stopped there: it's meant to be, and isn't a crash to report.
+    const most = (n: string) => execFileSync('prlimit', [`--pid=${h.far.proc.pid}`, `--fsize=${n}`, '--core=1']);
     // Random bytes are as large packed; zeros are next to nothing until they're a file again.
     for (const [what, bytes] of [['as it arrives', randomBytes(24_000_000)], ['as it’s put in place', Buffer.alloc(24_000_000)]] as const) {
       writeFileSync(join(cwd, 'new', 'large.bin'), bytes);
