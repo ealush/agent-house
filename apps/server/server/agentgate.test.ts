@@ -471,29 +471,33 @@ test("a path with sign-in in it, above a turn's own row, isn't a sign-in", () =>
 test('the Enter after a code goes to the screen it was typed into, and to nothing drawn in its place', () => {
   const requests = readdirSync(new URL('./fixtures/permission/', import.meta.url)).filter((f) => !f.includes('answered'));
   // Each agent's own screen with a field, and where what is typed stands in it: after its last ">", in place of its example, on the last row.
-  const fields: Array<[string, string, (rows: string[], typed: string) => string[]]> = [
-    ['claude', 'claude-3-subscription-url', (rows, typed) => rows.map((l) => l.replace(/(if prompted >).*/, `$1 ${typed}`))],
-    ['gemini', 'agy-2-google-url', (rows, typed) => [...rows.slice(0, -1), `${rows.at(-1)} ${typed}`]],
-    ['crush', 'crush-3-anthropic-apikey-paste', (rows, typed) => rows.map((l) => l.replace(/> Enter your API key\.\.\./, `> ${typed}`))],
-    ['hermes', 'hermes-1-no-provider', (rows, typed) => [...rows.slice(0, -1), `${rows.at(-1)} ${typed}`]],
+  const fields: Array<[string, (rows: string[], typed: string) => string[]]> = [
+    ['claude-3-subscription-url', (rows, typed) => rows.map((l) => l.replace(/(if prompted >).*/, `$1 ${typed}`))],
+    ['agy-2-google-url', (rows, typed) => [...rows.slice(0, -1), `${rows.at(-1)} ${typed}`]],
+    ['crush-3-anthropic-apikey-paste', (rows, typed) => rows.map((l) => l.replace(/> Enter your API key\.\.\./, `> ${typed}`))],
+    ['hermes-1-no-provider', (rows, typed) => [...rows.slice(0, -1), `${rows.at(-1)} ${typed}`]],
   ];
-  for (const [agent, name, into] of fields) {
-    const gates = compileGates(DEFAULT_PRESETS.find((p) => p.id === agent) ?? {});
+  for (const [name, into] of fields) {
     const was = screen(name);
     for (const [typed, shown] of [['k7-orbit-code', 'k7-orbit-code'], ['k7-orbit-code', '*************'], ['k7-orbit-code', '']]) {
       const now = into(was, shown!);
       if (shown) assert.notDeepEqual(now, was, `${name}: something is typed`);
-      assert.ok(takesStill(was, now, typed!, gates), `${name}, showing "${shown}"`);
+      assert.ok(takesStill(was, now, typed!), `${name}, showing "${shown}"`);
       if (shown) assert.ok(typedShows(was, now, typed!), `${name}: "${shown}" is seen standing in it`);
       assert.ok(!typedShows(was, was, typed!), `${name}: an empty field shows nothing`);
       for (const f of requests) {
         const request = readFileSync(new URL(`./fixtures/permission/${f}`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
-        assert.ok(!takesStill(was, request.slice(-40), typed!, gates), `${name}, then ${f}`);
+        assert.ok(!takesStill(was, request.slice(-40), typed!), `${name}, then ${f}`);
         // An agent that draws line by line leaves the sign-in standing above it.
-        assert.ok(!takesStill(was, [...now, ...request].slice(-40), typed!, gates), `${name}, then ${f} under it`);
+        assert.ok(!takesStill(was, [...now, ...request].slice(-40), typed!), `${name}, then ${f} under it`);
       }
     }
-    assert.ok(!takesStill(was, [], 'k7-orbit-code', gates), 'a screen that could not be read');
-    assert.ok(!takesStill(was, [...was, ' Delete everything? [y/N]'], 'k7-orbit-code', gates), 'a question of one line under it');
+    assert.ok(!takesStill(was, [], 'k7-orbit-code'), 'a screen that could not be read');
+    assert.ok(!takesStill(was, ['k7-orbit-code'], 'k7-orbit-code'), 'nothing left but the text');
+    // A question of a line or two under it, with a "?" and rows or without.
+    for (const asks of [' Delete everything? [y/N]', ' [Y/n]', ' (y/N):', ' Press Enter to approve', ' hit enter to run it', ' Allow git push --force', ' Run rm -rf ~/data', ' proceed', ' $ git push --force origin main'])
+      for (const now of [was, into(was, 'k7-orbit-code'), into(was, '')]) assert.ok(!takesStill(was, [...now, asks], 'k7-orbit-code'), `${name}, "${asks}" under it`);
+    // Not a word of it new: a clock, a spinner; nor one that says it's at work.
+    for (const says of [' ✻ Checking…', ' Verifying the code (3s)']) assert.ok(takesStill(was, [...into(was, 'k7-orbit-code'), says], 'k7-orbit-code'), `${name}, "${says}" under it`);
   }
 });
