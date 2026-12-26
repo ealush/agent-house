@@ -85,6 +85,12 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
     #expect(box.handle(enter, in: ComposerTextView()))
     try await Task.sleep(for: .milliseconds(200))
     #expect(host.answers.isEmpty)
+    // Words written there go with Return at once, no click first.
+    session.composer.text = "Only the staging keys"
+    #expect(box.handle(enter, in: ComposerTextView()))
+    #expect(session.composer.isEmpty, "sent")
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.answers.isEmpty)
     // Clicked: as ever.
     box.parent.scene.passed = nil
     #expect(box.handle(one, in: ComposerTextView()))
