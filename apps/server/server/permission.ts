@@ -5,6 +5,7 @@
 // `rm -rf`. So the screen says what is asked. The hook's call is used only where it is the same
 // command to the letter, for its line breaks (the screen has the window's); where the screen can't
 // be read whole, that is what's said, never another command.
+import { asksOverBox } from './agentgate.ts';
 import { parsePicker } from './choices.ts';
 import type { Ask } from './sessions.ts';
 
@@ -85,7 +86,8 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
  */
 export function readPermission(tail: string[], hook: Ask | null): Permission {
   const picker = parsePicker(tail);
-  if (!picker || !picker.context.trim()) return { ask: { kind: 'tool', text: UNREAD, cut: true }, command: null, unread: true };
+  // Over a box with words in it, a key would go into them, whatever its rows say.
+  if (!picker || !picker.context.trim() || asksOverBox(tail)) return { ask: { kind: 'tool', text: UNREAD, cut: true }, command: null, unread: true };
   // Some of the rows only, the others a scroll away: none is offered, Approve and Deny answer it.
   const options = picker.clipped ? {} : { options: picker.options };
   const lines = picker.context.split('\n');

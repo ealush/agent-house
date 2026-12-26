@@ -18,7 +18,7 @@ import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { asksLeave, readPermission } from './permission.ts';
-import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -948,13 +948,15 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let hookState = w.hookState;
       // A 2.1.346 footer at the bottom is enough here: the hook already says a question is up,
       // and Esc takes the footer away with the dialog.
-      if (hooked && hookState === 'waiting' && hookAsk?.kind === 'choice' && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2') hookState = 'working';
+      // Words in its box as it came: it's drawn over them, and waits like any other.
+      const overBox = hooked && hookState === 'waiting' && asksOverBox(tail);
+      if (hooked && hookState === 'waiting' && hookAsk?.kind === 'choice' && !overBox && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2') hookState = 'working';
       // A permission prompt ends without a word: a yes to a subagent's is heard only from the
       // subagent (whose events aren't the session's), a no to anyone's from nobody. The screen says
       // so, and only by proof: the agent's input box, where the dialog was, a moment after the hook
       // spoke. A dialog that can't be read is still one. Quiet proves nothing either way:
       // a subagent at work moves the footer every second.
-      const boxed = hooked && hookState === 'waiting' && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && inputBoxUp(tail);
+      const boxed = hooked && hookState === 'waiting' && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && !overBox && inputBoxUp(tail);
       if (boxed && now - w.hookAt >= 1) hookState = !quiet && tail.some((l) => PROGRESS_ROW.test(l)) ? 'working' : 'done';
       const rules = agent ? (waitingRules.get(agent) ?? []) : [];
       // A screen in front of the prompt (trust, sign-in, setup) is read hooks or not:
@@ -971,7 +973,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const asks = !hooked && !!agent && quiet && ((rules.length > 0 && screenAsks(tail, rules)) || picked);
       // A prompt the hook reports is a free test of the screen rules hookless sessions use
       // (server/audit.ts). Its first moments are skipped: the TUI may not have drawn it yet.
-      if (hooked && agent && hookState === 'waiting' && now - w.hookAt >= 1.5) {
+      // One over the agent's box is left out: there those rules take the box for proof that nothing asks.
+      if (hooked && agent && hookState === 'waiting' && !overBox && now - w.hookAt >= 1.5) {
         const key = `${w.windowId}:${w.hookAt}`;
         const sees = rules.length > 0 && (isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail)) || (quiet && screenAsks(tail, rules)));
         screenAudit.observe(key, agent, sees, hookAsk?.kind ?? 'prompt', tail.join('\n'));
@@ -1045,6 +1048,9 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         };
       } else if (permission) {
         ask = permission.ask;
+      } else if (status === 'waiting' && overBox && hookAsk?.kind === 'choice') {
+        // Its question, without a form or rows: they'd be typed into the words in the box.
+        ask = { kind: 'choice', text: hookAsk.text };
       } else if (status === 'waiting') {
         ask = hooked ? (hookAsk ?? { kind: 'question', text: 'Waiting for your input' }) : asksOnScreen(tail);
         if (agent && isQuestionDialog(tail)) {
