@@ -1128,7 +1128,7 @@ core.connect({
     if (!core.isRelaunching(r.id)) void scheduler.cancelByOwner(`system:chief:${r.id}`).catch(() => {});
   },
   onRekey: async (oldUid, newUid) => {
-    await Promise.all([fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid)]);
+    await Promise.all([drafts.rekey(oldUid, newUid), fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid)]);
   },
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),

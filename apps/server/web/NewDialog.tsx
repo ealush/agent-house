@@ -158,7 +158,7 @@ async function sendFirst(client: HostApi, uid: string, words: string, files: Att
   const back = (e: unknown, made: Attachment[]) => {
     const message = withAttachments(made, words);
     // The box takes it, open now or later: here and on the host, for another device or after a reload.
-    if (!leaveDraft(client, uid, message)) window.dispatchEvent(new CustomEvent('ah:unsent', { detail: { uid, text: message } }));
+    if (!leaveDraft(client, uid, message) && window.dispatchEvent(new CustomEvent('ah:unsent', { cancelable: true, detail: { uid, text: message } }))) keepOther({ kind: 'draft', base: client.base, uid, text: message });
     removeOutgoing([id]);
     showError(e, 'Session started. The first message did not send.');
   };

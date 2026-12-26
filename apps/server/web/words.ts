@@ -37,6 +37,8 @@ export type Words = {
   from?: string;
   /** The machine its session runs on. */
   on?: string;
+  /** Its session's conversation, once that's known: a relaunch goes on with it under a new id (`goesOn`). */
+  conv?: string;
   /** Not in the box: the words that lost to what is (`othersOf`). */
   other?: boolean;
   /** A message: it couldn't go; and its host knows it by its id, so sent again it's never typed twice. */
@@ -87,7 +89,12 @@ export function onFull(fn: () => void) {
   if (full) fn();
   return () => void told.delete(fn);
 }
+/** By a box: its session's conversation. By a conversation: the running session of it whose box is open here. */
+const convOf = new Map<string, string>();
+const runsIn = new Map<string, string>();
 function write(key: string, w: Words) {
+  const conv = convOf.get(`${w.base} ${w.uid}`);
+  if (conv) w.conv = conv;
   mine.set(key, w);
   try {
     localStorage.setItem(key, JSON.stringify(w));
@@ -145,8 +152,46 @@ export function wordsOf(kind: WordsKind, base: string, uid: string, id = ''): Wo
 /** Every message kept for a session, the oldest first. */
 export const sendsOf = (base: string, uid: string) => [...mine.values()].filter((w) => w.kind === 'send' && w.base === base && w.uid === uid).sort((a, b) => a.at - b.at);
 
-/** Whether `a` has all of `b`: nothing is lost with `b`. */
-export const holds = (a: string, b: string) => a.includes(b.trim());
+/**
+ * Whether `a` goes on from `b`: it starts with all of it, in whole words, so nothing is lost with `b`. Found
+ * further in, it may say the opposite: "don't stop yet" isn't "stop", nor "not now" "no".
+ */
+export function holds(a: string, b: string): boolean {
+  const [all, start] = [a.trim(), b.trim()];
+  const letter = (c: string | undefined) => !!c && /[\p{L}\p{N}]/u.test(c);
+  return all.startsWith(start) && !(letter(start.at(-1)) && letter(all[start.length]));
+}
+
+/**
+ * A session's box opens, and its conversation is known: what's kept for the same one under another id (it was
+ * relaunched) is this one's from now on. Returns the drafts that came, and the ids they were kept under.
+ */
+export function goesOn(base: string, uid: string, conv: string): Array<{ w: Words; was: string }> {
+  convOf.set(`${base} ${uid}`, conv);
+  runsIn.set(`${base} ${conv}`, uid);
+  const came: Array<{ w: Words; was: string }> = [];
+  for (const [key, w] of [...mine]) {
+    if (w.base !== base) continue;
+    if (w.uid === uid) {
+      if (w.conv !== conv) write(key, w);
+      continue;
+    }
+    if (w.conv !== conv) continue;
+    const taken = !w.other && w.kind !== 'send' && !!keyOf({ ...w, uid });
+    if (taken && !HAS_LINE.has(w.kind)) continue;
+    const was = w.uid;
+    w.uid = uid;
+    if (taken) w.other = true;
+    write(key, w);
+    came.push({ w, was });
+  }
+  if (came.length) tell();
+  return came;
+}
+/** Its box closed, or the session ended: a tab left on the old id takes nothing from the one it goes on in. */
+export function stopsIn(base: string, uid: string, conv: string) {
+  if (runsIn.get(`${base} ${conv}`) === uid) runsIn.delete(`${base} ${conv}`);
+}
 
 /** Words that aren't in their box, kept beside it. The same twice is once. */
 export function keepOther(w: Box & Partial<Words> & { text: string }) {
@@ -245,6 +290,8 @@ export async function takeOver(untouched: (here: Words) => boolean = () => false
       } else delete w.old;
       // A New session's, its page closed before Start was answered: a draft again.
       const taken = { ...w, page: WINDOW, ...(w.kind === 'new' ? { id: '' } : {}) };
+      const goes = w.conv && runsIn.get(`${w.base} ${w.conv}`);
+      if (goes) taken.uid = goes;
       const at = w.other || w.kind === 'send' ? undefined : keyOf(taken);
       const here = at && mine.get(at);
       if (here) {
@@ -287,6 +334,11 @@ const cleared = new Set<() => void>();
 /** Told when every word here is cleared (signing out): what a box has in memory goes too. */
 export const onCleared = (fn: () => void) => (cleared.add(fn), () => void cleared.delete(fn));
 
+/** Which words go with machine `id`: those of the sessions that are on it now, not of one that has moved since they were kept (`on`). */
+export function onMachine(id: string, sessions: Array<{ uid: string; on?: string }>): (w: Words) => boolean {
+  const at = new Map(sessions.map((s) => [s.uid, s.on]));
+  return (w) => (w.base === '' && at.has(w.uid) ? at.get(w.uid) : w.on) === id;
+}
 /** Signing out (all), or a machine removed (its own): every window's. */
 export function clearWords(which?: (w: Words) => boolean) {
   for (const [key, w] of [...mine]) if (!which || which(w)) erase(key);

@@ -4,7 +4,7 @@ import { ApiError, CLIENT_ID, deviceName, hostApi, type Draft, type HostApi } fr
 import { SENDER_UNKNOWN } from './messageFrom.ts';
 import type { DraftPart } from './snippets.ts';
 import { landed, takeBack } from './outbox.ts';
-import { dropWords, holds, keepOther, keepWords, onCleared, onClosed, takeOver, wordsOf, type Words } from './words.ts';
+import { dropWords, goesOn, holds, keepOther, keepWords, onCleared, onClosed, stopsIn, takeOver, wordsOf, type Words } from './words.ts';
 
 /**
  * Whose words the box was given, when they aren't this device's own: said by the host, never by who
@@ -50,7 +50,7 @@ const isLeft = (base: string, target: string) => {
   return !!w && left.has(w);
 };
 /** The boxes on the page, by session. */
-type OpenBox = { text: () => string; writing: () => boolean; show: (text: string, parts?: DraftPart[], from?: string | null) => void; meets: (w: Words) => string | null; bring: () => void };
+type OpenBox = { text: () => string; parts: () => DraftPart[] | undefined; writing: () => boolean; show: (text: string, parts?: DraftPart[], from?: string | null) => void; meets: (w: Words) => string | null; bring: () => void };
 const open = new Map<string, OpenBox>();
 /** What the host has for a box that was closed when this page saved it there, or found it: in it when it opens. */
 const theirs = new Map<string, Draft>();
@@ -78,6 +78,8 @@ export function meet(mine: { text: string; at: number }, d: Pick<Draft, 'text' |
 function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'target'>, d: Draft | null): 'mine' | 'host' | 'same' {
   theirs.delete(target);
   const box = open.get(target);
+  // What's in the box by now meets it, not only what the last save had: a quote or a dictated word came since.
+  if (box && box.text() !== mine.text) mine = { ...mine, text: box.text(), parts: box.parts(), at: wordsOf('draft', client.base, target)?.at ?? Date.now() };
   // An earlier copy of these same words, saved by the window that wrote them.
   const known = d && earlier(target, d) ? d.text : (synced.get(target) ?? '');
   // Words this page saved for a closed box are as old as they were, not as their save.
@@ -164,20 +166,16 @@ function save(next: Save) {
   })();
 }
 
-/** Two copies of one draft, changed on two devices: they begin alike, or one has all of the other. Pure. */
-export function related(a: string, b: string): boolean {
-  if (holds(a, b) || holds(b, a)) return true;
-  let n = 0;
-  while (n < a.length && a[n] === b[n]) n++;
-  return n >= Math.min(12, Math.min(a.length, b.length) / 2);
-}
-
 /**
  * Words for a session's box, from somewhere else (a message that couldn't go): kept here and on the host,
- * and in the box as it opens. False where the box is open: it takes them itself.
+ * and in the box as it opens. Where you've begun others there, on a line over it. False where the box is open: it takes them itself.
  */
 export function leaveDraft(client: HostApi, target: string, text: string, parts?: DraftPart[]): boolean {
   if (open.has(target)) return false;
+  if ((wordsOf('draft', client.base, target)?.text ?? theirs.get(target)?.text ?? synced.get(target) ?? '').trim()) {
+    keepOther({ kind: 'draft', base: client.base, uid: target, text, parts });
+    return true;
+  }
   const w = keepWords({ kind: 'draft', base: client.base, uid: target, text, parts, over: synced.get(target) ?? '' });
   left.add(w);
   save({ client, target, text, parts, at: w.at });
@@ -283,8 +281,10 @@ export async function settleDrafts(ms = 5000): Promise<boolean> {
  * Every change is on this device first, in the step that made it (words.ts), and until the host has it.
  * `lost`: the files named in the text that aren't uploaded: gone with the page, so said when it comes back.
  * `on`: the machine the session runs on. `there`: when the draft the state shows for it was written.
+ * `conv`: its conversation, by which a relaunched session's words are found again. Only a running session's box says
+ * it: an ended one, the old id's page after a relaunch, takes nothing.
  */
-export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[], lost?: string[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>, lost?: string[], on?: string, there?: number) {
+export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[], lost?: string[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>, lost?: string[], on?: string, there?: number, conv?: string) {
   const [from, setFrom] = useState<string | null>(null);
   // Each key, tap, word or selection in the box: a pull asked for before one of them doesn't land.
   const acts = useRef(0);
@@ -336,10 +336,22 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     return () => void flushes.delete(flush);
   }, []);
 
+  // Relaunched, it goes on under a new id: what was kept for the old one is this box's.
+  useEffect(() => {
+    if (!conv) return;
+    for (const { w, was } of goesOn(client.base, target, conv)) {
+      if (w.kind !== 'draft' || w.other) continue;
+      unsaved.delete(was);
+      arrive(w);
+    }
+    return () => stopsIn(client.base, target, conv);
+  }, [client, target, conv]);
+
   // The box, for words that come for it: from a closed window, or the host's where they win.
   useEffect(() => {
     const box: OpenBox = {
-      text: () => textRef.current,
+      text: () => brought.current?.text ?? textRef.current,
+      parts: () => partsRef.current,
       writing: inBox,
       show: (t, p, device) => {
         pending.current = null;
@@ -434,7 +446,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           const there = !d ? '' : d.client === CLIENT_ID && earlier(target, d) ? null : d.text;
           if (there === null || there === here) return;
           // Written over from another device by something else altogether: yours is kept beside it.
-          if (there && typed.has(target) && !related(here, there)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current });
+          if (there && typed.has(target) && !holds(there, here)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current });
           synced.set(target, there);
           typed.delete(target);
           writtenAt.delete(target);

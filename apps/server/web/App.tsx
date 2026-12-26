@@ -11,6 +11,7 @@ import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
+import { goesOnUnder, isRelaunching, useRelaunches } from './relaunch.ts';
 import { useSpaces } from './spaces.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
@@ -1277,16 +1278,34 @@ export function App({ onLock }: { onLock: () => void }) {
   useReading(narrow && !!state && !!(creating || layout || current || ended));
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
-  const missing = useRef(0);
+  const missing = useRef<{ key: string; state: State } | null>(null);
+  const relaunches = useRelaunches();
   useEffect(() => {
+    // One relaunched from here goes on under its new id, in its place: alone, or in whichever pane it's in.
+    if (state && layout) {
+      const next = paneLeaves(layout).reduce((l, p) => {
+        const to = goesOnUnder(p.sessionKey, state.windows);
+        return to ? replaceLeaf(l, p.path, to) : l;
+      }, layout);
+      if (next !== layout) setLayout(next);
+    } else if (state && selected) {
+      const to = goesOnUnder(selected, state.windows);
+      if (to) {
+        missing.current = null;
+        // Somebody already on their way elsewhere goes there.
+        if (going.current.selected === selected) go({ selected: to }, { still: true, history: 'replace' });
+        return;
+      }
+    }
     // One on its way to another machine is on neither list for a moment: it's back as it lands.
     const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
-    if (!state || !selected || current || ended || layout || onItsWay || isLegacyKey(selected)) {
-      missing.current = 0;
+    if (!state || !selected || current || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected)) {
+      missing.current = null;
       return;
     }
-    if (++missing.current > 1) open(null);
-  }, [state, selected, current, ended]);
+    if (missing.current?.key !== selected) missing.current = { key: selected, state };
+    else if (missing.current.state !== state) open(null);
+  }, [state, selected, current, ended, layout, relaunches]);
 
 
   async function answer(w: Win, a: 'approve' | 'deny') {

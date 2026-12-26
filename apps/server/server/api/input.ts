@@ -184,15 +184,17 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       core.setFocus({ key, device: str(body.device ?? '', 'device', 40).replace(/[^\w .-]/g, '').slice(0, 24) || 'browser', client: str(body.client ?? '', 'client', 40) });
       return send(res, 200, { ok: true });
     }),
-    // Unsent composer text, so a draft follows you between devices (server/drafts.ts).
-    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ req, res, m, caller }) => send(res, 200, { draft: drafts.get(m[1], signinOf(req, caller)) })),
+    // Unsent composer text, so a draft follows you between devices (server/drafts.ts), and its session to
+    // the id a relaunch gave it: a device that hadn't caught up still saves under the old one.
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ req, res, m, caller }) => send(res, 200, { draft: drafts.get(core.registry.goesOnAs(m[1]), signinOf(req, caller)) })),
     route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
       const writer = writerOf(req, caller);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
-      const draft = drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer);
+      const uid = core.registry.goesOnAs(m[1]);
+      const draft = drafts.set(uid, text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer);
       // Words put in your box by anyone else are said to be, there and in the log: from here they're in it, on disk or not.
-      if (writer && writer.by.kind !== 'you') audit(req, 'session.draft', { uid: m[1], ...(text.trim() ? {} : { cleared: true }) });
+      if (writer && writer.by.kind !== 'you') audit(req, 'session.draft', { uid, ...(text.trim() ? {} : { cleared: true }) });
       if (!(await drafts.save())) throw new HttpError(500, "the draft couldn't be saved: the host's disk didn't take it");
       return send(res, 200, { draft });
     }),

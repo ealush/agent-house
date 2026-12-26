@@ -35,3 +35,24 @@ test('a message to a relaunched session’s old uid goes to the conversation’s
     await cleanup(ah);
   }
 });
+
+test('a draft goes along with a relaunched session, and one saved under the old uid afterwards reaches it', async () => {
+  const { dir, bin, project } = bedDir();
+  const ah = Object.assign(await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(bin) }, dir), { project });
+  try {
+    const w = await launch(ah, 'claude', ah.project, 'draft');
+    await say(ah, w.uid, 'hello');
+    const put = (uid: string, text: string) => http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text, device: 'Mac', client: 'c1' } });
+    const get = async (uid: string) => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? null;
+    assert.equal((await put(w.uid, 'half written')).status, 200);
+    const re = await http(ah, 'POST', `/api/sessions/${w.uid}/relaunch`, { body: {} });
+    assert.equal(re.status, 200, re.body);
+    const fresh = re.json().uid;
+    assert.equal(await get(fresh), 'half written');
+    assert.equal((await put(w.uid, 'half written, and on')).status, 200, 'a save that was on its way');
+    assert.equal(await get(fresh), 'half written, and on');
+    assert.equal(await get(w.uid), 'half written, and on', 'the old id reads the same one');
+  } finally {
+    await cleanup(ah);
+  }
+});
