@@ -120,3 +120,30 @@ private final class Checkout: HTTPTransport, @unchecked Sendable {
     await model.load()
     #expect(text(model, at) == "let b = 2", "back on another line")
 }
+
+// A comment left half-written: back on its line when the panel opens again.
+
+private func files(_ lines: [String]) -> [FileDiff] {
+    FileDiff.files(in: "diff --git a/x.ts b/x.ts\nnew file mode 100644\n--- /dev/null\n+++ b/x.ts\n@@ -0,0 +1,\(lines.count) @@\n" + lines.map { "+\($0)\n" }.joined())
+}
+
+@Test func aHalfWrittenCommentIsBackOnItsLine() throws {
+    let before = files(["let a = 1", "}", "let b = 2", "}"])
+    func left(on text: String, last: Bool = false) throws -> UnsentComment {
+        let lines = before[0].lines
+        let at = try #require(last ? lines.lastIndex { $0.text == text } : lines.firstIndex { $0.text == text })
+        return UnsentComment(text: "why two?", file: "x.ts", index: at, line: lines[at])
+    }
+    func words(_ comment: UnsentComment, _ now: [FileDiff]) -> String? { comment.place(in: now).map { now[$0.file].lines[$0.line].text } }
+
+    let b = try left(on: "let b = 2")
+    #expect(words(b, before) == "let b = 2")
+    #expect(words(b, files(["import x", "let a = 1", "}", "let b = 2", "}"])) == "let b = 2", "moved down by a new line")
+    #expect(words(b, files(["let a = 1", "}", "let b = 3", "}"])) == nil, "it says something else now")
+    #expect(words(b, []) == nil, "its file isn't among the changes any more")
+
+    // Two lines read the same: right only while nothing moved, else it can't be told which.
+    let brace = try left(on: "}", last: true)
+    #expect(brace.place(in: before)?.line == brace.index)
+    #expect(brace.place(in: files(["import x", "let a = 1", "}", "let b = 2", "}"])) == nil)
+}

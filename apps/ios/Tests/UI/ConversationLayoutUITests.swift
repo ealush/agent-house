@@ -1365,6 +1365,47 @@ final class ConversationLayoutUITests: XCTestCase {
         }
     }
 
+    /// 47. A comment on a line of the changes, left half-written, is back on its line when you come back to it.
+    func test47AHalfWrittenCommentIsThereWhenYouComeBack() throws {
+        open(Self.other)
+        openChanges()
+        changedLine.tap()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 5), "no box for the comment")
+        settle(1)
+        commentField.typeText("Why three steps?")
+        closeChanges.tap()
+        XCTAssertTrue(commentField.waitForNonExistence(timeout: 5), "the changes didn't close")
+        openChanges()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 10), "the box isn't back on its line")
+        XCTAssertEqual(commentField.value as? String, "Why three steps?")
+        keep("a half-written comment, back")
+        // Cancelled, it's gone for good.
+        app.buttons["Cancel"].firstMatch.tap()
+        closeChanges.tap()
+        openChanges()
+        XCTAssertFalse(commentField.waitForExistence(timeout: 3), "a cancelled comment came back")
+    }
+
+    private var changedLine: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'line ' AND label CONTAINS 'New workspaces start'")).firstMatch }
+
+    /// "Close" on a phone's sheet, "Close Diff" beside an iPad's conversation.
+    private var closeChanges: XCUIElement { app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Close Diff'}")).firstMatch }
+
+    private var commentField: XCUIElement { app.descendants(matching: .any)["diff-comment"].firstMatch }
+
+    private func openChanges() {
+        // Its panels are among the chips over the box.
+        openSettings()
+        let panels = app.buttons["Panels"].firstMatch
+        XCTAssertTrue(panels.waitForExistence(timeout: 5), "no panels over the box")
+        panels.tap()
+        let changes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Diff'")).firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 5), "no Diff among the panels")
+        changes.tap()
+        XCTAssertTrue(changedLine.waitForExistence(timeout: 15), "no line to comment on")
+        settle(1)
+    }
+
     private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
 
     private func assertChipsOnTheBox(_ when: String, file: StaticString = #filePath, line: UInt = #line) {

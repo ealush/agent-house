@@ -1,6 +1,23 @@
 import Foundation
 import Observation
 
+/// A comment on a line of a session's changes, half-written: its words, and its line as it read (VIEW-9).
+struct UnsentComment: Equatable, Sendable {
+    var text: String
+    var file: String
+    var index: Int
+    var line: DiffLine
+
+    /// Where that line is now: only if it still says the same, and no other in its file does.
+    func place(in files: [FileDiff]) -> (file: Int, line: Int)? {
+        guard let at = files.firstIndex(where: { $0.path == file }) else { return nil }
+        let lines = files[at].lines
+        if lines.indices.contains(index), lines[index] == line { return (at, index) }
+        let same = lines.indices.filter { lines[$0].kind == line.kind && lines[$0].text == line.text }
+        return same.count == 1 ? (at, same[0]) : nil
+    }
+}
+
 /// Working changes beside a session (`apps/server/web/Git.tsx`), polled while shown, with a
 /// line-anchored comment that goes to the agent as an ordinary message.
 @MainActor
