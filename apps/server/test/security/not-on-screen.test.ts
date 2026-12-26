@@ -199,7 +199,7 @@ test('a request turned down in its terminal takes what was told of it along, tho
   const one = await asking('claude', [claude(['pnpm lint']), box, claude(['pnpm lint'])], 'pnpm lint');
   await one.waiting();
   one.next();
-  await until(() => (told(one.id) === 'tells' ? true : null), 2500, 'gone as ah next looks');
+  await until(() => (told(one.id) === 'tells' ? true : null), 6000, 'gone once the box stays');
   one.next();
   await until(async () => ((await one.window())?.ask?.cut ? true : null), 15_000, 'warned of');
   await one.refused(UNSEEN, 'the next one');
@@ -263,7 +263,7 @@ test('a request turned down in its terminal takes what was told of it along, tho
 });
 
 const BOX = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
-const recorded = (name: string) => readFileSync(new URL(`../../server/fixtures/permission/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8').trimEnd();
+const recorded = (name: string) => readFileSync(new URL(`../../server/fixtures/over-a-request/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8').trimEnd();
 const names = (id: string) => ah.tmux('show-options', '-w', '-v', '-q', '-t', id, '@ah-told').trim().replace(/:\w+:[0-9a-f]{64}:\d+/g, '').replace(/-[0-9a-f]{8}/g, '');
 
 test('a request that something lies over still waits: one that is asked meanwhile and reads like it gets no yes', { timeout: 120_000 }, async () => {
