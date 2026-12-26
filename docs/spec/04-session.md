@@ -360,11 +360,18 @@ conversation's "Working" line say so.
   lone one), which opens it among the message's pictures. Any
   chip drags to another place in the text (a press past a few points, a caret
   where it lands); a drag doesn't open it.
-- **Quotes** (app): a quoted reply sits over the words as a quotation, its
-  first lines beside a bar, never as `> ` lines in the text: a tap edits it, its
-  × takes all of it out. The message carries it as `> ` lines ahead of the
-  words. The same block quoted twice is one quote. A reused prompt or a long
-  paste is a chip in a row under the quotes.
+- **Quotes** stand in the message where you write them, as many as you like: a
+  quote goes in under the line the caret is on (over it from the line's very
+  start, under a fence of code from anywhere in it; a box never focused: at the
+  end), and the caret stands on an empty line under it. In the box it's a
+  quotation, its first lines beside a bar: a tap edits it (app), its × takes all
+  of it out, as Backspace right under it does (the first press marks it), and
+  Undo brings it back. The message carries each as `> ` lines in its place, a
+  blank line round it. The same block quoted twice in a row is one quote. A
+  draft's quotes are read back from its text; one that wouldn't be sent as the
+  same text again stays words. A reused prompt or a long paste is a chip over
+  the words. What both clients do, step by step:
+  `packages/protocol/quotes-in-place-cases.json`.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
   did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
