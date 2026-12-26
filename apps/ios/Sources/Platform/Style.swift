@@ -255,7 +255,8 @@ struct Theme: Hashable, Sendable {
     @MainActor var uiPlatterEdge: UIColor { platterEdge(quiet: false) }
     @MainActor func platterEdge(quiet: Bool) -> UIColor {
         let palette = palette, follows = followsSystem, phone = UIDevice.current.userInterfaceIdiom == .phone
-        return UIColor { traits in
+        // SwiftUI may ask off the main thread: a closure made here would be the main actor's, and stop the app.
+        return UIColor { @Sendable traits in
             let shown: ThemePalette = follows ? (traits.userInterfaceStyle == .dark ? .dark : .light) : palette
             return .cached(hex: shown.platterEdge(contrast: traits.accessibilityContrast == .high, quiet: quiet, anywhere: phone))
         }
