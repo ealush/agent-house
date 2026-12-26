@@ -57,10 +57,12 @@ import { onItsWayOut } from './letGo.ts';
 import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Branch.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
-import { API_VERSION, askMovedOn, tellMovedOn } from './api.ts';
+import { API_VERSION, askMovedOn } from './api.ts';
+import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError } from './ask.tsx';
+import { nameOf, refused } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -256,6 +258,8 @@ const HELD: Record<NonNullable<SendResult['held']>, string> = {
   setup: 'Your message goes in once the setup screen is answered',
   picker: 'Your message goes in once its question is answered',
 };
+
+const ASKS_ELSE = 'It’s asking something else now.';
 
 export function App({ onLock }: { onLock: () => void }) {
   const [{ page, selected }, setRoute] = useState(fromHash);
@@ -1233,32 +1237,35 @@ export function App({ onLock }: { onLock: () => void }) {
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
-      if (askMovedOn(e)) return;
-      void showError(e, "Couldn't answer");
+      if (!askMovedOn(e)) void showError(e, "Couldn't answer");
     }
     refresh(w.host);
   }
 
   /**
    * The host refused an answer because its request has gone, so what this page shows is old: it asks
-   * at once, and what's there now takes the old card's place. Still there a moment later (the host's
-   * list is its last look), or no answer to that either (2 s, twice): said in a line, in the app's words.
+   * at once, and what's there now takes the old card's place, says so in a line (the app's words) and
+   * rests a moment (askGuard.ts). A card that just goes needs neither. The line as well if the old one is
+   * still there a moment later (the host's list is its last look), or no answer to that either (2 s, twice).
    */
-  const movedOn = async (w: Win, code: string) => {
+  const movedOn = async ({ w, code, answered }: MovedOn) => {
+    const words = answered ? ASKS_ELSE : `${ASKS_ELSE} Your answer wasn’t sent.`;
     for (const wait of [0, 1000]) {
       if (wait) await new Promise((r) => setTimeout(r, wait));
       const s = await Promise.race([refresh(w.host), new Promise<null>((r) => setTimeout(r, 2000, null))]);
       const now = s?.windows.find((x) => x.uid === w.uid);
-      if (s && !(now?.status === 'waiting' && now.askId === w.askId && now.ask?.text === w.ask?.text)) return;
+      if (s && now?.status !== 'waiting') return;
+      if (s && nameOf(now) !== nameOf(w)) return void toast(words);
     }
-    toast(code === 'not_waiting' ? 'It’s no longer waiting on that.' : 'It’s asking something else now. Your answer wasn’t sent.');
+    toast(code === 'not_waiting' ? 'It’s no longer waiting on that.' : words);
   };
   const latestMovedOn = useRef(movedOn);
   latestMovedOn.current = movedOn;
   useEffect(() => {
     const heard = (e: Event) => {
-      const { w, code } = (e as CustomEvent<{ w: Win; code: string }>).detail;
-      void latestMovedOn.current(w, code);
+      const { detail } = e as CustomEvent<MovedOn>;
+      refused(detail.w);
+      void latestMovedOn.current(detail);
     };
     window.addEventListener('ah:moved-on', heard);
     return () => window.removeEventListener('ah:moved-on', heard);

@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, bring, cameWith, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, bring, cameWith, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, refused, restsUntil, PAUSE_MS, REST_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -214,4 +214,23 @@ test('a sign-in is the same one while its words move, and another with another c
   assert.equal(nameOf({ ask: { kind: 'permission', text: 'Run it?' }, askId: 'z' }), 'z');
   assert.equal(nameOf({ ask: { kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, askId: 't' }), 't');
   assert.equal(nameOf(undefined), null);
+});
+
+test('after a refused answer, what the session asks instead rests, from when it is first seen; nothing else does', () => {
+  const asks = (key: string, askId: string | undefined) => ({ key, askId, ask: askId ? { kind: 'command', text: 'Run it?' } : undefined }) as any;
+  assert.equal(restsUntil(asks('a', 'one'), 1000), -Infinity, 'nothing was refused');
+  refused(asks('a', 'one'), 1000);
+  assert.equal(restsUntil(asks('a', 'one'), 1050), -Infinity, 'the one refused, still there: pressed again, it is refused again');
+  assert.equal(restsUntil(asks('a', undefined), 1060), -Infinity, 'a card that just goes');
+  assert.equal(restsUntil(asks('b', 'two'), 1070), -Infinity, 'another session');
+  assert.equal(restsUntil(asks('a', 'two'), 1100), 1100 + REST_MS);
+  assert.equal(restsUntil(asks('a', 'two'), 1900), 1100 + REST_MS, 'looked at again, it rests no longer for it');
+  assert.equal(restsUntil(asks('a', 'three'), 2000), 1100 + REST_MS, 'nor one after it');
+  // A press that began while it rested is not for it either, however long it goes on.
+  pointed(2000);
+  assert.equal(mayAnswer(restsUntil(asks('a', 'two'))), false);
+  pointed(1100 + REST_MS + 1);
+  assert.equal(mayAnswer(restsUntil(asks('a', 'two'))), true);
+  refused(asks('c', 'one'), 1000);
+  assert.equal(restsUntil(asks('c', 'two'), 12_000), -Infinity, 'one the agent came to much later took nothing’s place');
 });

@@ -664,16 +664,8 @@ export class ApiError extends Error {
   }
 }
 
-/** An answer to a request that has gone: nothing was typed. What's shown is old, however live its stream looks (`tellMovedOn`). */
+/** An answer to a request that has gone: nothing was typed. What's shown is old, however live its stream looks (movedOn.ts). */
 export const askMovedOn = (e: unknown): e is ApiError => e instanceof ApiError && (e.code === 'prompt_changed' || e.code === 'not_waiting');
-
-/** An answer to `w`'s request on its way: refused because that has gone, the page is told (App.tsx `movedOn`). */
-export function tellMovedOn<T>(w: Win, answer: Promise<T>): Promise<T> {
-  return answer.catch((e) => {
-    if (askMovedOn(e)) window.dispatchEvent(new CustomEvent('ah:moved-on', { detail: { w, code: e.code } }));
-    throw e;
-  });
-}
 
 /** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
 const OUTLIVES_MAX = 48 * 1024;
