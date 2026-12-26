@@ -131,6 +131,17 @@ struct FleetVerifyRecordDTO: Codable, Equatable, Hashable, Sendable {
     let output: String?
 }
 
+extension FleetVerifyRecordDTO {
+    /// What the check came to, and when. A session runs it and says how it went (`ah verify --task`);
+    /// ah only keeps that, so it's said as reported. The web page says the same.
+    func words(now: Double) -> String {
+        let said = "Check \(ok ? "passed" : "failed (exit\u{a0}\(exitCode))"), reported"
+        guard at > 0 else { return said }
+        let age = ElapsedWords.short(since: at, now: now)
+        return "\(said) \(age == "now" ? "just now" : "\(age) ago")"
+    }
+}
+
 /// Durable fleet task (`packages/protocol/fixtures/fleet-task.json`).
 struct FleetTaskDTO: Codable, Equatable, Hashable, Sendable, Identifiable {
     let id: String
@@ -197,6 +208,21 @@ struct FleetTaskDTO: Codable, Equatable, Hashable, Sendable, Identifiable {
         createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0
     }
+}
+
+extension FleetTaskDTO {
+    /// Said to be done, and its last check failed: not settled, whatever its state says.
+    var doneButFailed: Bool { status == .done && lastVerify?.ok == false }
+    /// Nothing is left to do about it.
+    var closed: Bool { status == .cancelled || (status == .done && !doneButFailed) }
+    /// Where it stands, in words.
+    var stateLabel: String { doneButFailed ? "Says done, check failed" : status.label }
+    var stateSymbol: String { doneButFailed ? "exclamationmark.circle" : status.symbol }
+}
+
+extension [FleetTaskDTO] {
+    /// As the ledger lists them, those said to be done whose check failed on top.
+    var inOrder: [FleetTaskDTO] { filter(\.doneButFailed) + filter { !$0.doneButFailed } }
 }
 
 struct FleetTasksResponseDTO: Codable, Equatable, Sendable {

@@ -326,3 +326,29 @@ private func makeSessionRow(
             == "/home/user/code/agent-house"
     )
 }
+
+@Test func aTaskSaidToBeDoneWhoseLastCheckFailedIsOpenAndOnTop() {
+    func check(_ ok: Bool) -> FleetVerifyRecordDTO { .init(at: 0, command: "pnpm test", exitCode: ok ? 0 : 1, ok: ok, output: nil) }
+    let tasks: [FleetTaskDTO] = [
+        .init(id: "todo", title: "a"),
+        .init(id: "failed before, at work", title: "b", status: .inProgress, lastVerify: check(false)),
+        .init(id: "done", title: "c", status: .done),
+        .init(id: "done, failed", title: "d", status: .done, lastVerify: check(false)),
+        .init(id: "done, passed", title: "e", status: .done, lastVerify: check(true)),
+        .init(id: "cancelled, failed", title: "f", status: .cancelled, lastVerify: check(false)),
+    ]
+    #expect(tasks.inOrder.map(\.id) == ["done, failed", "todo", "failed before, at work", "done", "done, passed", "cancelled, failed"])
+    #expect(tasks.filter { !$0.closed }.map(\.id) == ["todo", "failed before, at work", "done, failed"])
+    #expect(tasks.map(\.stateLabel) == ["To do", "In progress", "Done", "Says done, check failed", "Done", "Cancelled"])
+}
+
+@Test func aCheckSaysHowItWentWhenAndThatItWasReported() {
+    let now = 1_700_000_000.0
+    func said(_ ago: Double, _ exitCode: Int = 0) -> String {
+        FleetVerifyRecordDTO(at: now - ago, command: "pnpm test", exitCode: exitCode, ok: exitCode == 0, output: nil).words(now: now)
+    }
+    #expect(said(5) == "Check passed, reported just now")
+    #expect(said(300, 2) == "Check failed (exit\u{a0}2), reported 5m ago")
+    #expect(said(7200) == "Check passed, reported 2h ago")
+    #expect(said(now) == "Check passed, reported")
+}

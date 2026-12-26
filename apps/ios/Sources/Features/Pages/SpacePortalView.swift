@@ -926,7 +926,7 @@ struct SpaceTasksContent: View {
                 }
             } else if !portal.tasks.isEmpty {
                 AhSection {
-                    ForEach(portal.tasks) { task in
+                    ForEach(portal.tasks.inOrder) { task in
                         taskRow(task)
                     }
                 } header: {
@@ -967,20 +967,20 @@ struct SpaceTasksContent: View {
                     }
                 }
             } label: {
-                Image(systemName: task.status.symbol)
+                Image(systemName: task.stateSymbol)
                     .font(.ah(.body))
-                    .foregroundStyle(statusColor(task.status))
+                    .foregroundStyle(stateColor(task))
                     .frame(width: 24, height: 24)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Task status \(task.status.label)")
+            .accessibilityLabel("Task status \(task.stateLabel)")
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Text(task.title)
                         .font(.ah(.subheadline).weight(.medium))
-                        .foregroundStyle(task.status == .done || task.status == .cancelled ? theme.muted : theme.text)
-                        .strikethrough(task.status == .done || task.status == .cancelled)
+                        .foregroundStyle(task.closed ? theme.muted : theme.text)
+                        .strikethrough(task.closed)
                     Spacer(minLength: 4)
                     Text("P\(task.priority)")
                         .font(.ah(.caption2).weight(.semibold))
@@ -1002,9 +1002,9 @@ struct SpaceTasksContent: View {
                         .lineLimit(2)
                 }
                 HStack(spacing: 8) {
-                    Text(task.status.label)
+                    Text(task.stateLabel)
                         .font(.ah(.caption2))
-                        .foregroundStyle(statusColor(task.status))
+                        .foregroundStyle(stateColor(task))
                     if let assigneeTitle {
                         let assigneeRow = task.assignedUid.flatMap { uid in hub.rows.first(where: { $0.host == project.host && $0.uid == uid }) }
                         if let assigneeRow {
@@ -1024,11 +1024,12 @@ struct SpaceTasksContent: View {
                                 .lineLimit(1)
                         }
                     }
-                    if let verify = task.lastVerify {
-                        Text("· verify: \(verify.ok ? "pass" : "fail")")
-                            .font(.ah(.caption2).weight(.medium))
-                            .foregroundStyle(verify.ok ? theme.done : theme.danger)
-                    }
+                }
+                // On a line of its own: beside the state and the session it would be cut on a phone.
+                if let check = task.lastVerify {
+                    Text(check.words(now: Date().timeIntervalSince1970))
+                        .font(.ah(.caption2))
+                        .foregroundStyle(check.ok ? theme.muted : theme.danger)
                 }
             }
         }
@@ -1070,8 +1071,9 @@ struct SpaceTasksContent: View {
         .ahRow()
     }
 
-    private func statusColor(_ status: FleetTaskStatus) -> Color {
-        switch status {
+    private func stateColor(_ task: FleetTaskDTO) -> Color {
+        if task.doneButFailed { return theme.danger }
+        return switch task.status {
         case .done: theme.done
         case .blocked: theme.danger
         case .inProgress, .inReview: theme.accent
