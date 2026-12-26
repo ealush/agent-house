@@ -2068,9 +2068,9 @@ final class SceneModel {
             sheet = .settings(section)
         case .inbox where place.searching:
             openSearch()
-        case .inbox:
+        case .inbox where !traversing:
             // From an alert, a link or the home screen, for something that needs you: a Space you were in,
-            // its notes or a search could leave it out.
+            // its notes or a search could leave it out. Back and Forward find it as you left it.
             inboxProject = nil
             inboxShowsNotes = false
             searchOpen = false
