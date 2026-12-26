@@ -403,6 +403,34 @@ for (const whose of ['the opening', 'the save'] as const)
     assert.equal(await box(page).inputValue(), mine);
   });
 
+test("words added while another device's draft is being read, with the caret elsewhere, meet it too", { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  const second = await http(ah, 'POST', '/api/windows', { body: { preset: 'starter', cwd: `${ah.dir}/files`, label: 'Tide table' } });
+  const page = await visit(ctx, second.json().uid);
+  await leave('Check the tides');
+  let reads = 0;
+  await ctx.route(`**/api/sessions/${uid}/draft`, async (r) => {
+    if (r.request().method() !== 'GET') return r.continue();
+    if (++reads === 1) return r.abort('internetdisconnected');
+    if (reads === 2) await new Promise((ok) => setTimeout(ok, 2500));
+    await r.continue();
+  });
+  await page.evaluate((u) => void (location.hash = '#' + u), uid);
+  await page.waitForTimeout(300);
+  await box(page).fill('typed');
+  await until(async () => reads === 2, 8000, 'the save reads first');
+  // As a dictated word comes: into the box, focus on the button.
+  await page.waitForTimeout(2100);
+  await box(page).evaluate((el: HTMLTextAreaElement) => {
+    el.blur();
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, 'typed and dictated');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await page.waitForTimeout(2500);
+  const all = [await box(page).inputValue(), ...(await other(page).locator('bdi').allInnerTexts())].sort();
+  assert.deepEqual(all, ['Check the tides', 'typed and dictated'], 'both, one in the box and one over it');
+});
+
 test("a box left open while another device writes a draft: typed in later, theirs stands over it", { skip, timeout: 60_000 }, async () => {
   const ctx = await fresh();
   const page = await visit(ctx);

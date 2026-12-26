@@ -26,6 +26,25 @@ test('drafts are kept per session, cleared by blank text, and survive a restart'
   }
 });
 
+test('a draft goes along to the id its session goes on under, never over one already there', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const file = join(dir, 'drafts.json');
+    const d = new Drafts(file);
+    d.set('old', 'half written', 'Mac', 'c1');
+    await d.rekey('old', 'new');
+    assert.equal(d.get('old'), null);
+    assert.equal(new Drafts(file).get('new')?.text, 'half written', 'on disk');
+    d.set('older', 'from before', 'Mac', 'c1');
+    await d.rekey('older', 'new');
+    assert.equal(d.get('new')?.text, 'half written');
+    await d.rekey('nothing', 'new');
+    assert.equal(d.get('new')?.text, 'half written');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("a draft keeps its box's chips (draftParts), and loses them when saved without", async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
   try {

@@ -118,6 +118,49 @@ test("an answer typed in the Inbox is there again after the page is gone, and no
   await until(() => keptNone(page), 5000, 'let go');
 });
 
+const box = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
+const beside = (page: Page) => page.locator('.other-words bdi').allInnerTexts();
+
+test('Edit on a queued message: the words in the box go on a line over it, and Use brings them back', { skip, timeout: 90_000 }, async () => {
+  const busy = (await launch(ah, 'claude', ah.project, 'Tide table')).uid;
+  assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { body: { text: 'SLOW 60000' } })).status, 200);
+  await until(async () => (await state(ah)).windows.find((w: any) => w.uid === busy)?.status === 'busy', 15_000, 'working');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { body: { text: 'one, queued' } })).status, 200);
+  const page = await visit(await fresh(), busy);
+  await box(page).fill('two, half written');
+  await page.getByRole('button', { name: 'Edit', exact: true }).first().click();
+  await until(async () => (await box(page).inputValue()) === 'one, queued', 8000, 'the queued one in the box');
+  await until(async () => (await beside(page)).join() === 'two, half written', 5000, 'and yours over it');
+  await page.locator('.other-words').getByRole('button', { name: 'Use' }).click();
+  await until(async () => (await box(page).inputValue()) === 'two, half written' && (await beside(page)).join() === 'one, queued', 5000, 'swapped');
+});
+
+test("a new session's first message that fails doesn't go over the next one you've begun there", { skip, timeout: 90_000 }, async () => {
+  const ctx = await fresh();
+  const page = await visit(ctx);
+  let fail = () => {};
+  const held = new Promise<void>((ok) => (fail = ok));
+  await ctx.route('**/api/upload?**', async (r) => (await held, r.abort('connectionreset')));
+  await page.keyboard.press('Control+Shift+Enter');
+  await page.locator('#ns-prompt').waitFor();
+  await page.locator('.ns-prompt input[type=file]').setInputFiles({ name: 'plan.txt', mimeType: 'text/plain', buffer: Buffer.from('The plan.') });
+  await page.locator('#ns-prompt').pressSequentially('the first message');
+  const before = new Set((await state(ah)).windows.map((w: any) => w.uid));
+  await page.locator('.new-session button.send-btn[type=submit]').click();
+  const made: string = await until(async () => (await state(ah)).windows.find((w: any) => !before.has(w.uid))?.uid, 20_000, 'started');
+  await until(async () => (await page.evaluate(() => location.hash)).includes(made), 10_000, 'its page');
+  await box(page).fill('the second message');
+  await page.waitForTimeout(1200);
+  await page.evaluate((u) => void (location.hash = '#' + u), uid);
+  await page.waitForTimeout(800);
+  fail();
+  await page.waitForTimeout(1500);
+  await page.evaluate((u) => void (location.hash = '#' + u), made);
+  await until(async () => (await box(page).inputValue()) === 'the second message', 8000, 'what you had begun');
+  await until(async () => (await beside(page)).join().includes('the first message'), 5000, 'the first one over it');
+  assert.equal((await http(ah, 'GET', `/api/sessions/${made}/draft`)).json().draft?.text, 'the second message');
+});
+
 test('Send to…: what you changed in it is there again after the page is gone', { skip, timeout: 90_000 }, async () => {
   await launch(ah, 'claude', ah.project, 'Search ranking');
   const ctx = await fresh();
