@@ -561,7 +561,9 @@ test('a yes that lasts is told from a yes to this one, on every permission scree
   for (const f of readdirSync(dir)) {
     const p = parsePicker(readFileSync(new URL(f, dir), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40));
     for (const o of p?.options ?? []) {
-      assert.equal(lasts(o.label), /ask again|switch to|always allow/.test(o.label), `${f}: ${o.label}`);
+      // Codex's grants hold for the turn or the session. Its "No, continue without permissions" and a tool's Allow and Cancel are in words
+      // of their own, which the rule doesn't take for plain: yours too.
+      assert.equal(lasts(o.label), /ask again|switch to|always allow|^Yes, grant |^No, continue without permissions|^Allow +Run the tool|^Cancel +Cancel this tool call/.test(o.label), `${f}: ${o.label}`);
       seen++;
     }
   }
