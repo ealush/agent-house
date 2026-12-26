@@ -701,7 +701,34 @@ export async function windowExists(windowId: string): Promise<{ session: string 
   return w ? { session: w.session } : null;
 }
 
-/** Removes viewer sessions left behind by a crashed server. */
+/** Smaller than this and an agent's screen is cut short: a phone's. */
+const isFull = (cols: string, rows: string) => Number(cols) >= 80 && Number(rows) >= 24;
+
+/**
+ * Before a terminal opens on a window: notes the size it has, if that's a full one. tmux gives a window
+ * the size of whoever used it last and leaves it at that, so once a phone's terminal had been open
+ * on it, an agent would go on drawing for 49 columns with nobody there, half of what it asks cut off.
+ */
+export async function noteSize(windowId: string): Promise<void> {
+  const [cols, rows] = (await tmux('display-message', '-p', '-t', windowId, '#{window_width} #{window_height}')).trim().split(' ');
+  if (isFull(cols, rows)) await setWindowOption(windowId, '@ah-size', `${cols}x${rows}`);
+}
+
+/** Gives a window left small its noted size back, once no terminal is open on it: ah's or your own. One you gave a size or a rule for it keeps that. */
+export async function giveSizeBack(windowId: string): Promise<void> {
+  const [open, yours, here] = await Promise.all([tmux('list-clients', '-F', '#{window_id}'), tmux('show-options', '-wqv', '-t', windowId, 'window-size'), tmux('display-message', '-p', '-t', windowId, '#{window_width} #{window_height} #{window-size} #{window_activity} #{?#{@ah-seen},#{@ah-seen},0} #{@ah-size}')]);
+  if (open.split('\n').includes(windowId)) return;
+  const [cols, rows, how, activity, seen, size] = here.trim().split(' ');
+  const [, x, y] = /^(\d+)x(\d+)$/.exec(size ?? '') ?? [];
+  if (!x || yours.trim() || how === 'manual' || isFull(cols, rows)) return;
+  // What it draws for its new size is nothing new: a window that was read and quiet stays read.
+  const now = Math.floor(Date.now() / 1000);
+  const read = Number(seen) > 0 && Number(activity) <= Number(seen) && now - Number(activity) > 1;
+  // resize-window pins it, so the pin goes in the same step: the next terminal decides again.
+  await tmux(...(read ? ['set-option', '-w', '-t', windowId, '@ah-seen', String(now + 1), ';'] : []), 'resize-window', '-t', windowId, '-x', x, '-y', y, ';', 'set-option', '-w', '-u', '-t', windowId, 'window-size');
+}
+
+/** Removes viewer sessions left behind by a crashed server, and gives the windows they left small their size back. */
 export async function cleanupViewers(): Promise<void> {
   try {
     const out = await tmux('list-sessions', '-F', `#{session_name}${SEP}#{session_attached}`);
@@ -711,6 +738,8 @@ export async function cleanupViewers(): Promise<void> {
         await tmux('kill-session', '-t', `=${name}`).catch(() => {});
       }
     }
+    const noted = (await tmux('list-windows', '-a', '-F', '#{window_id} #{@ah-size}')).split('\n').filter((l) => /x\d+$/.test(l)).map((l) => l.split(' ')[0]);
+    for (const id of new Set(noted)) await giveSizeBack(id).catch(() => {});
   } catch (err) {
     if (!isNoServer(err)) throw err;
   }

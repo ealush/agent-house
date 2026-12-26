@@ -72,7 +72,7 @@ struct WidgetView: View {
             }
         case .choices(let prompt, let options):
             VStack(alignment: .leading, spacing: 10) {
-                if !prompt.isEmpty { AskWords.text(prompt, theme, on: .surface, style: .headline).font(.ah(.headline)).foregroundStyle(theme.text) }
+                if !prompt.isEmpty { AskWords.text(prompt, theme, on: .surface, style: .headline, links: true).font(.ah(.headline)).foregroundStyle(theme.text) }
                 // Each is an answer sent at once: a button, as a permission's are.
                 VStack(alignment: .leading, spacing: AnswerLayout.apart) {
                     ForEach(Array(options.enumerated()), id: \.offset) { i, option in
