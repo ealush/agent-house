@@ -89,10 +89,11 @@ test('any answer of the host’s to the page is word that it’s there; a proxy�
   const fetched = globalThis.fetch;
   events.length = sockets.length = 0;
   host.opens = host.answers = false;
+  host.asked = 0;
   const s = openStream('/api/events');
   try {
-    // The third try has just failed: about three seconds till the next.
-    await until(() => sockets.length === 3 && sockets[2].readyState === 3, 10_000, 'three tries');
+    // Asked for the third time whether it's there: about three seconds till the next.
+    await until(() => host.asked === 3, 10_000, 'asked three times');
     await new Promise((r) => setTimeout(r, 1000));
     const answer = (status: number) => (globalThis.fetch = async () => Response.json({}, { status }));
     answer(502);
@@ -100,10 +101,10 @@ test('any answer of the host’s to the page is word that it’s there; a proxy�
     answer(200);
     await request('GET', '/h/atlas/api/state');
     await new Promise((r) => setTimeout(r, 500));
-    assert.equal(sockets.length, 3);
+    assert.equal(sockets.length, 1, 'a host that’s away isn’t dialled again');
     host.opens = true;
     await request('GET', '/api/state');
-    await until(() => sockets.length === 4 && sockets[3].sent.length === 1, 600, 'the line is made');
+    await until(() => sockets.length === 2 && sockets[1].sent.length === 1, 600, 'the line is made');
   } finally {
     globalThis.fetch = fetched;
     host.opens = host.answers = true;
@@ -119,10 +120,12 @@ test('the host is put back to an ah from before it: a page it once worked for go
   sockets[0].onmessage!({ data: frame(sockets[0].sent[0].open!, '.', 'state\none') });
   assert.deepEqual(got, ['one']);
 
-  // Away, as while it's updated or restarted: still the connection's, however often it's tried.
+  // Away, as while it's updated or restarted: still the connection's, however often it's asked for.
   host.opens = host.answers = false;
+  host.asked = 0;
   sockets[0].drop();
-  await until(() => sockets.length === 5, 20_000, 'four tries');
+  await until(() => host.asked === 4, 20_000, 'asked four times');
+  assert.equal(sockets.length, 1, 'and not dialled: a browser would count that, and wait longer once it’s back');
   assert.equal(events.length, 0, 'the host is away, and nothing refuses');
   host.features = {};
   host.answers = true;

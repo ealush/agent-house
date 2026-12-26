@@ -121,7 +121,8 @@ const dial: Dial = (heard) => {
   };
   return { send: (s) => ws.readyState === WebSocket.OPEN && ws.send(s), close };
 };
-const client = new MuxClient(dial);
+// Away, it's asked by plain requests only: `null` is no answer. An older host answers, and the dial then says it hasn't this.
+const client = new MuxClient(dial, undefined, async () => (await carries()) !== null);
 
 class Stream extends EventTarget implements HostStream {
   onerror: ((e?: Event) => void) | null = null;
