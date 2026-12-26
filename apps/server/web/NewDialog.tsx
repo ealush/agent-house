@@ -91,8 +91,8 @@ type Chosen = {
 };
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
-alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
-alsoUnsent(toastHolds);
+alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()), 'page');
+alsoUnsent(toastHolds, 'page');
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
 function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[]) {
@@ -468,6 +468,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const screenRef = useRef<HTMLElement>(null);
   const { dismiss } = useAhDialog<HTMLElement>(screenRef, onClose);
 
+  // Until then it's nobody's: an Enter in between was the message's underneath.
+  useLayoutEffect(() => {
+    const on = document.activeElement;
+    if (on instanceof HTMLElement && on.closest('.session-body')) on.blur();
+  }, []);
   // A screen is no dialog, so nothing moves the keyboard into it: start on the agent
   // chosen, where the arrows pick another (and never on the page underneath). Once.
   // No agent to choose (none installed): the Project field, or with a finger, where a
