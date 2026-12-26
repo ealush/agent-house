@@ -708,6 +708,8 @@ const contentClock = new Map<string, { text: string; at: number }>();
 const busyClock = new Map<string, number>();
 /** By window: what was told (`RawWindow.told`) as a request was last seen drawn, and which of those told it was. */
 const drawnTold = new Map<string, { said: string; entry?: string }>();
+/** Since when its input box stands there with nothing over it. */
+const boxSince = new Map<string, number>();
 
 export function trackContent(prev: { text: string; at: number } | undefined, text: string, activity: number, now: number): { text: string; at: number } {
   if (!prev) return { text, at: activity };
@@ -1074,7 +1076,15 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
           if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
-        } else if (asksNothing(tail, w.width) && (drawnTold.get(w.windowId)?.said === w.told || !(Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) <= 2))) keepTold(w.windowId, w.told, onlyBegun(w.told)).catch(() => {});
+          boxSince.delete(w.windowId);
+        } else if (!asksNothing(tail, w.width)) boxSince.delete(w.windowId);
+        else {
+          // It may show for a moment between two requests, so it has to stay.
+          const since = boxSince.get(w.windowId) ?? Date.now();
+          boxSince.set(w.windowId, since);
+          const old = drawnTold.get(w.windowId)?.said === w.told || !(Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) <= 2);
+          if (old && Date.now() - since >= 1000) keepTold(w.windowId, w.told, onlyBegun(w.told)).catch(() => {});
+        }
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a
@@ -1185,6 +1195,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of contentClock.keys()) if (!liveIds.has(id)) contentClock.delete(id);
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
   for (const id of drawnTold.keys()) if (!liveIds.has(id)) drawnTold.delete(id);
+  for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
   for (const id of promptScroll.kept.keys()) if (!liveIds.has(id)) promptScroll.kept.delete(id);

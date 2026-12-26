@@ -142,10 +142,12 @@ test("only the agent's own input box, seen, says that a request has gone", () =>
 });
 
 test('that nothing is asked is known by its input box alone: not from a view over a request, nor from a box with a request over it', () => {
+  // Kept apart from the other requests: with words in the box ah doesn't see one at all yet (`screenAsks`), and shows no card for it.
+  const screen = (name: string) => readFileSync(new URL(`./fixtures/${/over-|under-|turned-/.test(name) ? 'over-a-request' : 'permission'}/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   const wide = (name: string) => Number(/(\d+)x\d+$/.exec(name)![1]);
   for (const name of ['turned-down-100x45', 'answered-subagent-running-100x45', 'answered-main-running-80x24', 'prompt-49x10']) assert.equal(asksNothing(screen(name), wide(name)), true, name);
   // The transcript lies over a request; with words of yours in the box, the request stands over that.
-  for (const name of ['transcript-over-request-100x45', 'typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-agents-100x20', 'subagent-100x45', 'subagent-49x8', 'long-80x24', 'edit-49x37'])
+  for (const name of ['transcript-over-request-100x45', 'transcript-over-request-49x20', 'typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-agents-100x20', 'subagent-100x45', 'subagent-49x8', 'long-80x24', 'edit-49x37'])
     assert.equal(asksNothing(screen(name), wide(name)), false, name);
   const [rule, foot] = ['─'.repeat(60), '  dialog waiting · Showing detailed transcript · ctrl+o to toggle'];
   assert.equal(asksNothing(['● Done.', rule, '❯ first line', '  second', rule, '  ? for shortcuts'], 60), true, 'a draft of several lines');
