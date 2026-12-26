@@ -1256,7 +1256,13 @@ export function App({ onLock }: { onLock: () => void }) {
   }
 
   async function resume(host: string, ref: string, opts: { navigate?: boolean } = {}) {
+    // It takes a moment, and what's typed meanwhile isn't for the session you leave.
+    if (opts.navigate !== false) flushSync(() => setSwitching(false));
+    const on = document.activeElement;
+    const was = opts.navigate !== false && on instanceof HTMLElement && on.closest('.session-body') ? on : null;
+    was?.blur();
     const key = await resumeKey(host, ref);
+    if (!key && document.activeElement === document.body) was?.focus({ preventScroll: true });
     // A pane resuming its own session keeps its key; it turns live where it is.
     if (key && opts.navigate !== false) open(key);
   }
@@ -1974,9 +1980,10 @@ export function App({ onLock }: { onLock: () => void }) {
           key={again}
           onClose={() => setPalette(false)}
           onRun={(node) => {
-            setPalette(false);
-            // After the dialog releases focus, so Reply and the other focus actions land.
-            requestAnimationFrame(() => requestAnimationFrame(() => (node.command ? runCommand(node.command) : node.run?.())));
+            // Drawn at once, then done: the dialog has let go of focus, so Reply and the other focus actions land, and the
+            // keyboard is never back where you were first.
+            flushSync(() => setPalette(false));
+            flushSync(() => void (node.command ? runCommand(node.command) : node.run?.()));
           }}
         />
       )}
