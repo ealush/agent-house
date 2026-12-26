@@ -243,6 +243,13 @@ const change = (page: Page, to: Change) => page.evaluate(({ state, entry }) => {
   push('state', state);
   if (entry) push('append', { type: 'append', entries: [entry], head: entry.seq });
 }, { state: stateOf(to), entry: to.says ? said(99, 'assistant', to.says) : null });
+/** For a press that must be refused, and say so: it came while it still had to be. */
+const early = async (page: Page) => {
+  const ms = await pressedAfter(page);
+  if (ms < SETTLE) return;
+  await page.context().close();
+  throw new Late(String(ms));
+};
 /** What a press that wasn't taken says, where, and to whom it's read. */
 const NOT_SENT = 'Not sent: the page had just changed there.';
 const NOT_CHANGED = 'Not changed: the page had just moved.';
@@ -1050,7 +1057,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: somethi
 }));
 
 // A press that isn't taken says so in its card: for a while, or until the next press.
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a refused press says so, moves nothing, and goes by itself or with the next press`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a refused press says so, moves nothing, and goes by itself or with the next press`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(phone, true, {});
   await touched(page, phone);
   const said = () => line(page).then((l) => l.says.length + l.heard.length);
@@ -1065,10 +1072,12 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a refus
       return { x: r.x + 80, y: r.y + r.height / 2 };
     });
     await page.waitForTimeout(700);
+    await sees(page, `!!document.querySelector('.still-over')`);
     await page.evaluate(() => document.querySelector('.still-over')!.remove());
     await page.waitForTimeout(50);
     const press = () => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
     await press();
+    await early(page);
     await page.locator('[data-not-sent]').first().waitFor({ state: 'attached' });
     return press;
   };
@@ -1091,14 +1100,14 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a refus
   await until(() => sent.length === 1, 'the next press is taken');
   assert.equal(await said(), 0, 'and takes it away');
   await ctx.close();
-});
+}));
 
 // On the cards that have no small line of their own for it, it's still the only thing to read where it stands.
 const BARE: Array<[string, Change, string]> = [
   ['a command nobody described', { ask: { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n\nDo you want to proceed?', options: ANSWERS } }, '.card-kind'],
   ['a question in parts', { part: 0 }, '.ask-progress'],
 ];
-for (const phone of [true, false]) for (const [what, change, where] of BARE) test(`${phone ? 'phone' : 'desktop'}, ${what}: the words a refused press leaves stand over no others`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) for (const [what, change, where] of BARE) test(`${phone ? 'phone' : 'desktop'}, ${what}: the words a refused press leaves stand over no others`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(phone, false, change, { at: '', for: '.need-open .ask-row, .need-open .ask-option' });
   await touched(page, phone);
   await rest(page);
@@ -1110,17 +1119,19 @@ for (const phone of [true, false]) for (const [what, change, where] of BARE) tes
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   await page.waitForTimeout(700);
+  await sees(page, `!!document.querySelector('.still-over')`);
   await page.evaluate(() => document.querySelector('.still-over')!.remove());
   await page.waitForTimeout(50);
   await (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+  await early(page);
   await page.locator(`${where}[data-not-sent="over"]`).waitFor();
   assert.deepEqual((await line(page)).over, []);
   assert.deepEqual(sent, []);
   await ctx.close();
-});
+}));
 
 // What it stands over can still be pressed: here the session's name, there's no other line over that question.
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: under the words a refused press leaves, the session's name still opens it`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: under the words a refused press leaves, the session's name still opens it`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(phone, false, { ask: { kind: 'approval', text: 'May I go on?' } }, { at: '', for: '.need-open button' });
   await touched(page, phone);
   await rest(page);
@@ -1132,10 +1143,12 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: under t
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   await page.waitForTimeout(700);
+  await sees(page, `!!document.querySelector('.still-over')`);
   await page.evaluate(() => document.querySelector('.still-over')!.remove());
   await page.waitForTimeout(50);
   const press = (x: number, y: number) => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   await press(at.x, at.y);
+  await early(page);
   await page.locator('.card-head[data-not-sent="over"]').waitFor();
   assert.deepEqual((await line(page)).over, []);
   const name = (await page.locator('.need-open .card-title').first().boundingBox())!;
@@ -1143,9 +1156,9 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: under t
   await page.waitForFunction(() => location.hash.includes('bbe90020'));
   assert.deepEqual(sent, []);
   await ctx.close();
-});
+}));
 
-test('phone: a finger that scrolls from an answer that only just moved is told nothing', { skip, timeout: 60_000 }, async () => {
+test('phone: a finger that scrolls from an answer that only just moved is told nothing', { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent, go } = await open(true, true, { queue: ['Then run the tests'] });
   await touched(page, true);
   await rest(page);
@@ -1157,6 +1170,7 @@ test('phone: a finger that scrolls from an answer that only just moved is told n
   });
   const card = () => page.evaluate(() => document.querySelectorAll('.gui .ask-option')[1]!.getBoundingClientRect().y);
   const was = await card();
+  await sees(page, `document.querySelectorAll('.gui .ask-option')[1]?.getBoundingClientRect().y === ${was}`);
   go({});
   await change(page, {});
   for (let i = 0; i < 200 && (await card()) === was; i++) await page.waitForTimeout(5);
@@ -1169,12 +1183,13 @@ test('phone: a finger that scrolls from an answer that only just moved is told n
   await touch('touchEnd');
   await page.waitForTimeout(500);
   const saw = await page.evaluate(() => { const w = window as unknown as { told: number; missed: number; went: number }; return { told: w.told, missed: w.missed, went: w.went }; });
+  if (!saw.missed) await early(page);
   assert.ok(saw.missed > 0, 'the guard held that finger');
   assert.ok(Math.abs(saw.went - from) > 40, `the conversation scrolled (${from} to ${saw.went})`);
   assert.equal(saw.told, 0);
   assert.deepEqual(sent, []);
   await ctx.close();
-});
+}));
 
 // A press that gives no answer changes nothing: the keyboard stays where it was, and the next space or Enter is the
 // message's, however much later. (Safari gives a pressed button no focus, but takes it from the message.)
