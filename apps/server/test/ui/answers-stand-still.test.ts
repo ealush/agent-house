@@ -663,7 +663,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a line 
 const OWN: Array<[string, Change, string]> = [
   ['a choice', {}, '.ask-option'],
   ['Approve', { ask: { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n\nDo you want to proceed?' } }, '.btn.primary'],
-  ['a question', { part: 0 }, '[data-row]'],
+  ['the last question of a form', { part: 2 }, '[data-row]'],
   ['cut-off sessions', { interrupted: true }, '.btn.primary'],
 ];
 for (const phone of [true, false]) for (const [what, asks, button] of OWN) test(`${phone ? 'phone' : 'desktop'}: ${what} answered by you: the next one comes up into its place, and a second press there gives none`, { skip, timeout: 60_000 }, () => inTime(async () => {
@@ -696,30 +696,102 @@ for (const phone of [true, false]) for (const [what, asks, button] of OWN) test(
   await ctx.close();
 }));
 
-// Only an answer makes it yours: what opens, ticks or selects something in the card is none.
-for (const [phone, what, press] of [
-  [true, 'its command', (page) => page.locator('.need-open .ask-context, .need-open pre, .need-open code').first().tap()],
-  [false, 'its command', (page) => page.locator('.need-open .ask-context, .need-open pre, .need-open code').first().click()],
-  [false, 'Show terminal text', (page) => page.locator('.need-open summary').first().click()],
-] as Array<[boolean, string, (page: Page) => Promise<void>]>) test(`${phone ? 'phone' : 'desktop'}: ${what} pressed in the open card is no answer: it ends elsewhere right after, and the next one opens where its line stood`, { skip, timeout: 60_000 }, async () => {
+// Nobody has read the next one within a second: a second, impatient press is still for the one you answered.
+for (const phone of [true, false]) for (const gap of [450, 650, 900, 1150]) test(`${phone ? 'phone' : 'desktop'}: pressed again ${gap} ms after the next card came up into the place of the one you answered: ${gap < 1000 ? 'not sent, and it says so' : 'its answer is given'}`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent, go } = await open(phone, false, waits('AC'));
   await touched(page, phone);
   await rest(page);
   const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
-  await press(page);
+  const press = () => (phone ? page.touchscreen.tap(yes.x + yes.w / 2, yes.y + yes.h / 2) : page.mouse.click(yes.x + yes.w / 2, yes.y + yes.h / 2));
+  await press();
+  await until(() => sent.length === 1, 'answered');
+  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === 'A')`);
+  go(waits('C'));
+  await change(page, waits('C'));
+  await page.waitForFunction((gap) => performance.now() - (window as unknown as Times).last >= gap, gap, { polling: 'raf' });
+  await press();
+  await page.waitForTimeout(250);
+  const ms = await pressedAfter(page);
+  if (gap < 1000 && ms >= 1000) {
+    await ctx.close();
+    throw new Late(String(ms));
+  }
+  assert.deepEqual(sent.slice(1), gap < 1000 ? [] : ['bbe90022 1'], `pressed ${ms} ms after`);
+  const { says, over, heard } = await line(page);
+  assert.deepEqual([says.length, over, heard], gap < 1000 ? [1, [], [NOT_SENT]] : [0, [], []]);
+  if (process.env.AH_UI_SHOTS && gap === 650) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/again-${phone ? 'phone' : 'desktop'}.png` });
+  // And the next one is taken, once it may be.
+  if (gap < 1000) {
+    await page.waitForTimeout(1100);
+    await press();
+    await until(() => sent.length === 2, 'taken after a second');
+    assert.equal(sent[1], 'bbe90022 1');
+  }
+  await ctx.close();
+}));
+
+// Only an answer that gets there makes it yours: opening, ticking or selecting something in the card is none.
+type On = { page: Page; phone: boolean; sent: string[] };
+const pressAt = (page: Page, phone: boolean, x: number, y: number) => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+const NONE: Array<[string, Change, (on: On) => Promise<void>, boolean?]> = [
+  ['its command pressed', {}, async ({ page, phone }) => {
+    const b = (await page.locator('.need-open pre, .need-open code').first().boundingBox())!;
+    await pressAt(page, phone, b.x + 20, b.y + b.height / 2);
+  }],
+  ['Show terminal text pressed', {}, ({ page }) => page.locator('.need-open summary').first().click(), false],
+  ['its title pressed, and back', {}, async ({ page }) => {
+    await page.locator('.need-open .card-title').first().click();
+    await page.locator('.gui .approval, .ask-banner').first().waitFor();
+    await page.goBack();
+    await page.locator('.need-open .ask-option').first().waitFor();
+    await rest(page);
+  }],
+  ['an answer pressed that was refused', {}, async ({ page, phone, sent }) => {
+    const first = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+    await page.evaluate(() => {
+      dispatchEvent(new WheelEvent('wheel'));
+      document.querySelector('.need-open')!.closest('.page')!.prepend(Object.assign(document.createElement('div'), { style: 'flex: none; height: 90px' }));
+    });
+    await page.waitForFunction((y) => document.querySelector('.need-open .ask-option')!.getBoundingClientRect().y > y + 60, first.y, { polling: 'raf' });
+    await pressAt(page, phone, first.x + 60, first.y + 90 + first.h / 2);
+    await page.waitForTimeout(100);
+    assert.deepEqual([sent, (await line(page)).says.length], [[], 1], 'refused, and says so');
+  }],
+  ['an answer pressed that never got there', {}, async ({ page, phone }) => {
+    await page.route('**/choose', (r) => r.abort());
+    const first = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+    await pressAt(page, phone, first.x + 60, first.y + first.h / 2);
+  }],
+  ['a step of a form answered, with more to come', { part: 0 }, async ({ page, sent }) => {
+    await page.locator('.need-open [data-row]').first().click();
+    const next = page.locator('.need-open button[type="submit"]').first();
+    if (await next.count()) await next.click();
+    await until(() => sent.length === 1, 'the step is sent');
+    sent.length = 0;
+  }],
+];
+for (const phone of [true, false]) for (const [what, asks, act, only] of NONE) if (only === undefined || only === phone) test(`${phone ? 'phone' : 'desktop'}: ${what} is no answer: it ends elsewhere right after, and the next one opens where its line stood`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent, go } = await open(phone, false, { ...waits('AC'), ...asks }, { at: '', for: '.need-open .ask-option, .need-open [data-row]' });
+  await touched(page, phone);
+  await rest(page);
+  const first = page.locator('.need-open .ask-option, .need-open [data-row]').first();
+  let was = (await first.boundingBox())!;
+  await act({ page, phone, sent });
   await page.waitForTimeout(900);
-  assert.deepEqual(sent, []);
+  // A step that's sent takes its choices with it, and what's below comes up.
+  const there = !!(await first.count());
+  if (there) was = (await first.boundingBox())!;
   const stood = await need(page, 'C');
   go(waits('C'));
   await change(page, waits('C'));
   await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'C');
   await page.waitForTimeout(500);
-  await (phone ? page.touchscreen.tap(yes.x + 60, yes.y + yes.h / 2) : page.mouse.click(yes.x + 60, yes.y + yes.h / 2));
+  await pressAt(page, phone, was.x + 60, was.y + was.height / 2);
   await page.waitForTimeout(300);
-  assert.deepEqual(sent, [], 'a press where its Yes was');
-  // From the very bottom the page scrolls for its question: never down.
+  assert.deepEqual(sent, [], 'a press where its first answer was');
   const now = await need(page, 'C');
-  assert.ok(now.open && now.y <= stood.y + 10 && now.y > yes.y + yes.h, `its title is at ${now.y}, its line's was at ${stood.y}`);
+  // From the very bottom the page scrolls for its question: never down.
+  assert.ok(now.open && now.y <= stood.y + 10 && (there ? now.y > was.y + was.height : now.y > stood.y - 10), `its title is at ${now.y}, its line's was at ${stood.y}`);
   assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
   await ctx.close();
 });
