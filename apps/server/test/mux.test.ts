@@ -227,7 +227,7 @@ test('awake again: a connection quiet past its ping is made anew at once, a live
 });
 
 /** A client on a clock of the test's own, with the waits a page has. `on` is what each dial does; `at` when each was made, `shut` when it was let go. */
-function clocked(t: TestContext, on: (heard: Heard, n: number) => void) {
+function clocked(t: TestContext, on: (heard: Heard, n: number) => void, there?: () => Promise<boolean>) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval', 'Date'], now: 1_000_000 });
   const now = () => Date.now() - 1_000_000;
   const at: number[] = [];
@@ -237,7 +237,7 @@ function clocked(t: TestContext, on: (heard: Heard, n: number) => void) {
     at.push(now());
     queueMicrotask(() => on(heard, at.length));
     return { send: (m) => asked.push(m), close: () => shut.push(now()) };
-  });
+  }, undefined, there);
   const run = async (ms: number) => {
     for (let gone = 0; gone < ms; gone += 100) {
       t.mock.timers.tick(100);
@@ -297,6 +297,44 @@ test('however long the host was away, the next try is a few seconds off, and not
   assert.ok(gaps[0] >= 700 && gaps.length < 60, `${gaps.length} tries in two minutes, the first after ${gaps[0]} ms`);
   assert.ok(new Set(gaps.slice(5)).size > 3, 'spread');
   s.close();
+});
+
+test('a host that’s away isn’t dialled: it’s asked whether it is there first, and dialled once when it is', async (t) => {
+  const line: Heard[] = [];
+  let there = true;
+  const asks: number[] = [];
+  const c = clocked(t, (heard) => (line.push(heard), there ? heard.up() : heard.down(false)), async () => (asks.push(Date.now()), there));
+  const s = c.client.open('/x');
+  await c.run(200);
+  assert.deepEqual([c.at.length, asks.length], [1, 0], 'the first time it’s dialled at once');
+  there = false;
+  line[0].down(false);
+  await c.run(60_000);
+  assert.equal(c.at.length, 1, 'a browser that counts failed tries has none to count');
+  assert.ok(asks.length >= 15 && asks.length <= 30, `asked ${asks.length} times in a minute`);
+  there = true;
+  await c.run(4000);
+  assert.equal(c.at.length, 2);
+  s.close();
+});
+
+test('the host answers something else while it’s asked whether it is there: dialled, without waiting for that; nobody listens any more: not', async (t) => {
+  const line: Heard[] = [];
+  const c = clocked(t, (heard) => (line.push(heard), heard.up()), () => new Promise<boolean>(() => {}));
+  const s = c.client.open('/x');
+  await c.run(200);
+  line[0].down(false);
+  await c.run(5000);
+  assert.equal(c.at.length, 1, 'the question hangs');
+  c.client.answered();
+  await c.run(400);
+  assert.equal(c.at.length, 2);
+  line[1].down(false);
+  await c.run(3000);
+  s.close();
+  c.client.answered();
+  await c.run(3000);
+  assert.equal(c.at.length, 2);
 });
 
 test('the host answers something else: the line is made at once, a hung one anew, and still no more than about once a second', async (t) => {
