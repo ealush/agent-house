@@ -187,6 +187,10 @@ is still with the agent, the layers above are restacked on what that leaves, not
 heads about to move) (words of your own are put inside that
 frame, so the agent never has to guess which layer they meant).
 
+What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
+when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
+sends or its reviewer reads until you pin it yourself.
+
 What you send can go on the PR too (*Also post on GitHub*, under the message,
 on until you turn it off, then remembered): one review at the head you reviewed, each finding on its line and the
 rest, with your own words, in the review's body (all of it there when GitHub
@@ -212,8 +216,10 @@ its code and its button both; when something is pushed it says so (*New push: +1
 goes to it, starting on what the push changed. *Mark reviewed*, *Accept fixes* and an approval posted to
 GitHub name that commit, and the host refuses them for any other. A client that names none can't approve;
 its *Accept fixes* settles the findings and leaves the layer to be marked reviewed. Words sent to the
-agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. On a clean
-rebase, the same change, the page goes along by itself.
+agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. Words of
+anyone else's (a session's, a caller ah can't name's) leave what you reviewed as it was; where you have
+reviewed nothing, they set what the fix is compared with. On a clean rebase, the same change, the page
+goes along by itself.
 
 While a newer push waits, *Mark reviewed*, *Accept fixes*, merging and a verdict on GitHub are off, in
 place, and say why: *A new push came after the code you see. Show it first.* The host's refusal is for a

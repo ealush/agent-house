@@ -3,7 +3,8 @@ import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win 
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
-import { landing, mayAnswer, useAskShown } from './askGuard.ts';
+import { landing, mayAnswer, nameOf, useAskShown } from './askGuard.ts';
+import { asksAnew, leftByPress, quiet, takesBack } from './pressAnswers.ts';
 import { Coded } from './Coded.tsx';
 import { uncoded } from './codeSpans.ts';
 import { haptic } from './haptic.ts';
@@ -103,12 +104,12 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
       {/* The question says it all when it asks to send what's listed under it. */}
       {!parts.review && <span className="card-kind">{parts.kind}</span>}
       {parts.description && <span className="ask-desc" dir="auto"><Coded text={parts.description} /></span>}
-      {parts.question && <p className="ask-asked" dir="auto"><Coded text={parts.question} /></p>}
+      {parts.question && <p className="ask-asked" dir="auto"><Coded text={parts.question} links /></p>}
       {parts.review && (
         <dl className="ask-review">
           {parts.review.map((r, i) => (
             <div key={i}>
-              <dt dir="auto"><Coded text={r.question} /></dt>
+              <dt dir="auto"><Coded text={r.question} links /></dt>
               <dd dir="auto"><Coded text={r.answer} /></dd>
             </div>
           ))}
@@ -196,15 +197,22 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const own = useRef(false);
   const inside = held ?? own;
   const hold = useCallback(() => {
-    if (inside.current && adrift()) root.current?.focus({ preventScroll: true });
+    // In a card that takes no press yet, the keyboard is the card's to give back (Inbox.tsx OpenNeed). Kept here too,
+    // whichever of the two came first would have it.
+    if (root.current?.closest('[inert]')) inside.current = false;
+    if (!inside.current || !adrift()) return;
+    root.current?.focus({ preventScroll: true });
+    takesBack(root.current);
   }, [inside]);
   useLayoutEffect(hold);
+  const asking = nameOf(w);
+  useLayoutEffect(() => asksAnew(root.current), [asking]);
   if (!ask) return null;
   const options = ask.options ?? [];
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
   // Declines the question; the conversation goes on in words, so the box gets the keyboard.
   const asks = dialog?.question ?? ask.questions?.[0]?.question;
-  const chat = asks && onReply ? () => client.chatAboutQuestions(w.uid, asks).then(onReply, (e) => showError(e, "Couldn't open the chat")) : undefined;
+  const chat = asks && onReply ? () => client.chatAboutQuestions(w.uid, asks, w.askId).then(onReply, (e) => showError(e, "Couldn't open the chat")) : undefined;
   const form = ask.kind === 'choice' && !!(ask.questions?.length || dialog);
   const progress = dialog && dialog.total > 1 ? `Question ${Math.min(dialog.answered + 1, dialog.total)} of ${dialog.total}` : undefined;
   const asked = form ? (ask.questions?.length ? ask.questions : dialog ? [dialog] : []).map((_, i) => `${id}-q${i}`).join(' ') : compact ? undefined : `${id}-ask`;
@@ -223,7 +231,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         landed.current = landing();
         if (!e.currentTarget.contains(e.relatedTarget)) came.current = landed.current;
       }}
-      onBlurCapture={({ target }) => {
+      onBlurCapture={({ target, relatedTarget }) => {
+        if (leftByPress() && !root.current?.contains(relatedTarget)) inside.current = false;
         // Left by you, not because the choice it was on went, or can't be pressed while the answer is on its way.
         requestAnimationFrame(() => {
           if (target.isConnected && !target.matches(':disabled') && !root.current?.contains(document.activeElement)) inside.current = false;
@@ -245,6 +254,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
           return;
         }
+        // Not by a digit, after a press: the arrows go to a choice first.
+        if (quiet(target) && !/^Arrow/.test(e.key)) return;
         keys.current?.(e);
       }}
     >
@@ -256,7 +267,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
       ) : dialog ? (
         <QuestionForm
-          key={dialog.question}
+          // As above: the same words with other rows are another request, and a pick is a row's number.
+          // Nor is it the form above gone on: this one starts from what's ticked in the terminal.
+          key={['begun', w.askId, dialog.question].join('\n')}
           keys={keys}
           may={may}
           onState={hold}
@@ -265,7 +278,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           initial={[dialog.options.flatMap((o, i) => (o.checked ? [i] : []))]}
           progress={head ? undefined : progress}
           more={dialog.total > 1}
-          onSubmit={([answer]) => client.answerQuestion(w.uid, dialog.question, answer)}
+          onSubmit={([answer]) => client.answerQuestion(w.uid, dialog.question, answer, w.askId)}
           onChat={chat}
           onUseTerminal={onUseTerminal}
         />
@@ -572,7 +585,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
           <fieldset key={qi} className="ask-question" data-q={qi}>
             <legend>
               <span className="ask-text" dir="auto" id={labelId && `${labelId}-q${qi}`}>
-                <Coded text={q.question} />
+                <Coded text={q.question} links />
               </span>
               {q.multiSelect && <span className="muted small"> Pick any.</span>}
             </legend>

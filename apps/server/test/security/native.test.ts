@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { request } from 'node:http';
 import WebSocket from 'ws';
-import { startAh, cleanup, http, signIn, until, OWNER, TAILNET_DNS, type Ah } from '../helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, until, OWNER, TAILNET_DNS, type Ah } from '../helpers.ts';
 
 let ah: Ah;
 before(async () => {
@@ -133,7 +133,7 @@ test('native writes: X-AH always required; Origin may be absent only with nothin
   // Unchanged for everyone else: a browser cookie, the host CLI and peer tokens still need Origin.
   assert.equal((await http(ah, 'POST', '/api/auth/code', { cookie, body: {}, origin: null })).status, 403, 'browser without Origin');
   assert.equal((await http(ah, 'POST', '/api/auth/code', { token: ah.localToken(), body: {}, origin: null })).status, 403, 'host token without Origin');
-  const peer = (await http(ah, 'POST', '/api/auth/tokens', { token: ah.localToken(), body: { name: 'peer' } })).json().token;
+  const peer = (await http(ah, 'POST', '/api/auth/tokens', { ...(await asOwner(ah)), body: { name: 'peer' } })).json().token;
   assert.equal((await http(ah, 'POST', '/api/auth/code', { token: peer, body: {}, origin: null })).status, 403, 'peer token without Origin');
   // The pre-sign-in exemption covers exactly the native sign-in routes.
   assert.equal((await http(ah, 'POST', '/api/auth/password/login', native(undefined, { body: { password: 'x' } }))).status, 403, 'other sign-in routes keep the Origin check');
@@ -168,7 +168,7 @@ test('revoking a native sign-in cuts its event stream and terminals; removing th
     ws.once('unexpected-response', (_req, res) => reject(new Error(`ws ${res.statusCode}`)));
   });
   const closed = new Promise<number>((resolve) => ws.once('close', (c) => resolve(c)));
-  assert.equal((await http(ah, 'DELETE', `/api/auth/sessions/${sessionId}`, { token: ah.localToken() })).status, 200);
+  assert.equal((await http(ah, 'DELETE', `/api/auth/sessions/${sessionId}`, { ...(await asOwner(ah)) })).status, 200);
   await ended;
   assert.equal(await closed, 4401);
   assert.equal((await http(ah, 'GET', '/api/state', native(token))).status, 401);
@@ -179,7 +179,7 @@ test('revoking a native sign-in cuts its event stream and terminals; removing th
   const overview = (await http(ah, 'GET', '/api/auth/overview', native(second))).json();
   assert.ok(overview.devices.some((x: any) => x.id === deviceId && x.current));
   assert.ok(overview.sessions.some((s: any) => s.native && s.deviceId === deviceId && s.current));
-  assert.equal((await http(ah, 'DELETE', `/api/auth/devices/${deviceId}`, { token: ah.localToken() })).status, 200);
+  assert.equal((await http(ah, 'DELETE', `/api/auth/devices/${deviceId}`, { ...(await asOwner(ah)) })).status, 200);
   assert.equal((await http(ah, 'GET', '/api/state', native(second))).status, 401, 'removing the device ends its sign-ins');
   assert.equal((await login(d, deviceId, 'revoked phone')).status, 401, 'and its key no longer signs in');
   assert.match(ah.log(), /auth\.device_removed/);
@@ -218,6 +218,18 @@ test('the preview web view gets a short-lived cookie that ends with its native s
   assert.ok(preview.expiresAt <= Date.now() + 12 * 3600_000 + 1000);
   assert.equal((await http(ah, 'GET', '/api/state', { cookie: `ah_session=${preview.value}` })).status, 200);
   assert.equal((await http(ah, 'GET', '/api/state', native(preview.value))).status, 401, 'a cookie session is never a bearer');
+  // An agent's own dev server draws what's in there: it is let in, and never taken for the person.
+  const asked = (await http(ah, 'POST', '/api/jobs/ask', native(token, { body: { question: 'Ship it?', options: ['Yes', 'No'] } }))).json().id;
+  const decide = (who: object) => http(ah, 'POST', `/api/jobs/runs/${asked}/decide`, { ...who, body: { choice: 'Yes' } });
+  const from = { cookie: `ah_session=${preview.value}` };
+  const no = await decide(from);
+  assert.deepEqual([no.status, no.json().code], [403, 'person_only'], no.body);
+  assert.equal((await http(ah, 'POST', '/api/review/stacks/st-00000000/merge', { ...from, body: {} })).json().code, 'person_only');
+  await http(ah, 'POST', '/api/focus', { ...from, body: { key: 'x' } });
+  await http(ah, 'POST', '/api/jobs', { ...from, body: { name: 'From a preview', action: { kind: 'decide', title: 'Go?' }, trigger: { kind: 'manual' } } });
+  const log = (await http(ah, 'GET', '/api/auth/overview', { cookie })).json().audit;
+  assert.deepEqual(log.find((a: any) => a.event === 'job.create').asker, { kind: 'preview', device: 'preview phone preview' });
+  assert.equal((await decide(native(token))).status, 200, 'the app itself is');
   await http(ah, 'POST', '/api/auth/logout', native(token, { body: {} }));
   assert.equal((await http(ah, 'GET', '/api/state', native(token))).status, 401, 'signed out');
   await until(async () => (await http(ah, 'GET', '/api/state', { cookie: `ah_session=${preview.value}` })).status === 401, 3000, 'preview cookie to end');

@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { ApiError, CLIENT_ID, deviceName, type HostApi } from './api.ts';
+import { ApiError, CLIENT_ID, deviceName, type Draft, type HostApi } from './api.ts';
+import { SENDER_UNKNOWN } from './messageFrom.ts';
 import type { DraftPart } from './snippets.ts';
+
+/**
+ * Whose words the box was given, when they aren't this device's own: said by the host, never by who
+ * wrote them. A host from before that says only a device's name.
+ */
+export function draftLine(d: Draft): string | null {
+  if (!d.by) return d.device !== deviceName() ? `Continued from ${d.device}` : null;
+  if (d.by.kind === 'you') return d.by.here ? null : `Continued from ${d.device}`;
+  // One press sends them as yours.
+  return `${SENDER_UNKNOWN} · read it before you send`;
+}
 
 /** Per session: the text the host has, as far as we know (saved there, or loaded from it). */
 const synced = new Map<string, string>();
@@ -161,7 +173,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           if (there === null || there === here) return;
           synced.set(target, there);
           setText(there, d?.parts);
-          setFrom(d && d.device !== deviceName() ? d.device : null);
+          setFrom(d ? draftLine(d) : null);
         })
         .catch(() => {});
     };

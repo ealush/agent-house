@@ -7,7 +7,7 @@ import { copyFileSync, mkdirSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
+import { asOwner, cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
 import { bedDir, fakePresets } from './fake-agents.ts';
 import { identityOf, startHouse } from './hosts-bed.ts';
 import { WebSocket } from 'ws';
@@ -180,10 +180,11 @@ test("plain Approve is never for a trust question, and nothing another session t
   }
   await leftToYou(approved, 'approve typed nothing');
 
-  // Its words: a row's key picks the row for it alone; text without Enter waits.
+  // Its words: a row's key picks the row for it alone; text without Enter is yours to leave.
   const say = (body: object) => http(ah, 'POST', `/api/sessions/${texted.uid}/send`, { body, headers: as });
-  assert.equal((await say({ text: '\r', enter: false })).json().outcome, 'queued');
-  await leftToYou(texted, 'its keys wait behind the question');
+  const left = await say({ text: '\r', enter: false });
+  assert.deepEqual([left.status, left.json().code], [403, 'person_only'], left.body);
+  await leftToYou(texted, 'nothing is left in its box');
   assert.equal((await say({ text: '1' })).status, 200);
   await trusted(texted, "the Chief's 1");
 
@@ -230,7 +231,7 @@ test("a job's \"1\" is never your yes, whoever made the job", async () => {
 });
 
 test("a request that doesn't say who asks isn't you: this host's CLI token, an API token", async () => {
-  const made = (await request(ah, 'POST', '/api/auth/tokens', { token: ah.localToken(), body: { name: 'script' } })).json().token;
+  const made = (await request(ah, 'POST', '/api/auth/tokens', { ...(await asOwner(ah)), body: { name: 'script' } })).json().token;
   assert.ok(made);
   await Promise.all(Object.entries({ choose: ah.localToken(), send: ah.localToken(), script: made }).map(async ([how, token]) => {
     const app = repo(`token-${how}`);

@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
-import { startAh, cleanup, http, signIn, until, type Ah } from '../helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, until, type Ah } from '../helpers.ts';
 
 let ah: Ah;
 let relay: Server;
@@ -80,8 +80,8 @@ test('turning it off, signing out, being revoked and being removed each forget i
   const ways: Array<[string, (d: { token: string; sessionId: string; deviceId: string }) => Promise<unknown>]> = [
     ['off', (d) => http(ah, 'DELETE', '/api/push/relay', { token: d.token, origin: null })],
     ['out', (d) => http(ah, 'POST', '/api/auth/logout', { token: d.token, origin: null, body: {} })],
-    ['revoked', (d) => http(ah, 'DELETE', `/api/auth/sessions/${d.sessionId}`, { token: ah.localToken() })],
-    ['removed', (d) => http(ah, 'DELETE', `/api/auth/devices/${d.deviceId}`, { token: ah.localToken() })],
+    ['revoked', async (d) => http(ah, 'DELETE', `/api/auth/sessions/${d.sessionId}`, { ...(await asOwner(ah)) })],
+    ['removed', async (d) => http(ah, 'DELETE', `/api/auth/devices/${d.deviceId}`, { ...(await asOwner(ah)) })],
   ];
   for (const [how, end] of ways) {
     const d = await nativeSignIn(how);

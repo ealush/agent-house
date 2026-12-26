@@ -806,7 +806,10 @@ struct StackCockpitView: View {
             if !stack.decisions.isEmpty {
                 AhSection {
                     ForEach(stack.decisions) { decision in
-                        Text(decision.text).font(.ah(.callout))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(decision.text).font(.ah(.callout))
+                            if let origin = decision.origin { Text(origin).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                        }
                             // Red by tint, not role: the row stays until the host's stack comes back.
                             .swipeActions { Button { Task { await model.removeDecision(decision.id) } } label: { Image(systemName: "pin.slash") }.accessibilityLabel("Unpin").tint(theme.swipe(\.danger)) }
                             .macContextMenu { Button("Unpin", systemImage: "pin.slash") { Task { await model.removeDecision(decision.id) } } }

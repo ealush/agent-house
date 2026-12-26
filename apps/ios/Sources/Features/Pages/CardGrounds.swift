@@ -78,6 +78,9 @@ final class CardGrounds: UIView {
     /// How long one may take in real time, whatever its layer's clock does. Only a test that slows its window gives more.
     var patience = CardGrounds.longest + 0.1
 
+    /// The last of the list's animations that was under way: when it begins (0: not yet), and when it was first seen, in real time.
+    private var latest: (begins: Double, seen: Double)?
+
     private let marks = NSHashTable<CardMarkView>.weakObjects()
     private var grounds: [CardName: Ground] = [:]
     /// Where a cell or a heading stands in the layout, and a row's card.
@@ -175,7 +178,7 @@ final class CardGrounds: UIView {
         let cells = list.subviews.compactMap { $0 as? UICollectionViewCell }
         // Out of sight nothing moves: what's set moving there could still stand at its start when you're back.
         let away = window?.windowScene?.activationState == .background
-        let spring = away ? nil : Self.newest(cells.map(\.layer))
+        let spring = away ? nil : underWay(cells.map(\.layer))
         if !turning, spring == nil || spring?.beginTime == 0 {
             turning = true
             turn += 1
@@ -183,7 +186,7 @@ final class CardGrounds: UIView {
             start = grounds.compactMapValues { $0.left == nil ? $0.view.frame : nil }
             DispatchQueue.main.async { [weak self] in self?.turning = false }
         }
-        if spring != nil { look() }
+        if spring != nil || Self.newest(cells.map(\.layer)) != nil { look() }
         margins.keys.forEach(clear)
         grounds.values.forEach { end($0.view) }
         // One that no longer comes or goes: the list has it for another row, or has put it away.
@@ -470,14 +473,38 @@ final class CardGrounds: UIView {
 
     // MARK: The list's own animation
 
+    /// The change these are moving with now. One that's stuck stays in the list long after its change is over, and
+    /// each look at the cards took it for one: they set off again from where they had stood before it.
+    private func underWay(_ layers: [CALayer]) -> CABasicAnimation? {
+        let now = CACurrentMediaTime()
+        guard let move = Self.newest(layers, current: true) else { latest = nil; return nil }
+        if move.beginTime == 0 {
+            latest = (0, now)
+        } else if latest?.begins != move.beginTime {
+            // One seen before it had a start is the one that has it now.
+            latest = (move.beginTime, latest?.begins == 0 ? latest?.seen ?? now : now)
+        }
+        // As for a card's own: its layer's clock may stand, and real time has the last word.
+        return now < (latest?.seen ?? now) + patience ? move : nil
+    }
+
+    /// Whether one is over by the measure of a card's own, though the list still has it. One that would begin later
+    /// than any of the list's lasts is stuck too: its layer's clock went back.
+    private static func isOver(_ move: CAAnimation, on layer: CALayer) -> Bool {
+        guard move.beginTime != 0 else { return false }
+        let now = layer.convertTime(CACurrentMediaTime(), from: nil)
+        return now > move.beginTime + min(move.duration, longest) + 0.1 || move.beginTime > now + longest
+    }
+
     /// The animation the list set these moving with last: one just added has no start yet, one on its way
-    /// says when that was, and a copy of it runs in step.
-    private static func newest(_ layers: [CALayer], _ keyPath: String? = nil) -> CABasicAnimation? {
+    /// says when that was, and a copy of it runs in step. `current`: of those that aren't over.
+    private static func newest(_ layers: [CALayer], _ keyPath: String? = nil, current: Bool = false) -> CABasicAnimation? {
         var newest: CABasicAnimation?
         for layer in layers {
             for key in layer.animationKeys() ?? [] {
                 guard let move = layer.animation(forKey: key) as? CABasicAnimation, let path = move.keyPath, keyPath.map({ $0 == path }) ?? (path == "position" || path == "opacity") else { continue }
                 if move.beginTime == 0 { return move }
+                if current, isOver(move, on: layer) { continue }
                 if move.beginTime > newest?.beginTime ?? 0 { newest = move }
             }
         }
