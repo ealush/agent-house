@@ -115,3 +115,28 @@ test('desktop: with an older host the page puts the conversation’s words toget
   await until(async () => /Key the cache by user/.test(await prompt.inputValue().catch(() => '')), 15_000, 'New session, with its words');
   await ctx.close();
 });
+
+test('desktop: that part still missing right after such a reload: the page says a part of it is missing, not that the conversation couldn’t be read', { skip, timeout: 60_000 }, async () => {
+  const claude = await launch(ah, 'claude', ah.project, 'Session keys');
+  await say(ah, claude.uid, 'Key the sessions by host');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await ctx.route('**/api/portable/conversations/*/preview', (route) => route.fulfill({ status: 404, json: { error: 'Not found' } }));
+  await ctx.route('**/assets/handoff-*.js', (route) => route.fulfill({ status: 404, body: 'Not found' }));
+  await page.goto(`http://localhost:${ah.port}/#${claude.uid}`, { waitUntil: 'networkidle' });
+  let loads = 0;
+  page.on('load', () => loads++);
+  const pick = async () => {
+    await page.getByRole('button', { name: 'More' }).first().click();
+    await page.getByRole('menuitem', { name: 'Continue in Codex' }).click();
+  };
+  await pick();
+  await until(async () => loads === 1, 15_000, 'the new build');
+  await pick();
+  const said = page.locator('.toast', { hasText: 'Couldn’t continue in Codex' });
+  await said.waitFor({ timeout: 10_000 });
+  assert.match(await said.innerText(), /part of this page is missing/);
+  assert.equal(await page.getByText(/Couldn.t read the conversation|can.t be reached/).count(), 0);
+  assert.equal(loads, 1, 'not loaded again and again');
+  await ctx.close();
+});

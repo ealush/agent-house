@@ -183,3 +183,29 @@ test('a split asked for before the panes’ code is here: what you go on writing
     await ctx.close();
   }
 });
+
+test('tooltips whose code didn’t come the first time are there once it can: no reload, and not asked for at every step', { skip, timeout: 60_000 }, async () => {
+  await host.use({ speech: null });
+  const { ctx, page, errors } = await host.open(desktop, uid, 'light');
+  let gone = true;
+  let asked = 0;
+  await ctx.route('**/assets/tooltip-*.js', (route) => (asked++, gone ? route.abort() : route.continue()));
+  await page.reload();
+  let loads = 0;
+  page.on('load', () => loads++);
+  await box(page).waitFor({ timeout: 20_000 });
+  await until(() => asked === 1, 10_000, 'their code was asked for');
+  loads = 0;
+  const step = async () => {
+    await page.keyboard.press('Tab');
+    await page.waitForTimeout(60);
+  };
+  for (let i = 0; i < 12; i++) await step();
+  assert.ok(asked <= 2, `asked ${asked} times in a dozen steps`);
+  gone = false;
+  const tip = page.locator('#ah-tooltip:popover-open');
+  await until(async () => (await step(), await tip.count()) > 0, 20_000, 'a tooltip at a control reached by the keyboard');
+  assert.equal(loads, 0, 'no reload for it');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -6,7 +6,7 @@ import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry, loadRetry } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showNotice, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, showNotice, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -805,9 +805,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   async function continueHere(preset: string) {
     if (!onStartSession) return;
     onToast('Reading the conversation…');
+    const part = await loadRetry(() => import('./handoff.ts'), (m) => !!m?.continuePrompt).catch(() => null);
+    if (!part) return showMissing(`Couldn’t continue in ${otherAgents.find((p) => p.id === preset)?.name ?? 'another agent'}`);
     try {
-      const { continuePrompt } = await loadRetry(() => import('./handoff.ts'), (m) => !!m?.continuePrompt);
-      onStartSession(await continuePrompt(client, w), preset);
+      onStartSession(await part.continuePrompt(client, w), preset);
     } catch (e) {
       showError(e, "Couldn't read the conversation");
     }

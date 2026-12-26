@@ -61,6 +61,25 @@ let ahead = 0;
 /** Pages nobody has opened yet are loading: one that's missing is no reason to reload (main.tsx). */
 export const fetchingAhead = () => ahead > 0;
 
+/**
+ * A part nobody asks for by name (tooltips): `load` runs now and, while it fails, again as you go on, five seconds
+ * apart at least. It's never a reason to load the page again.
+ */
+export function untilHere(load: () => Promise<unknown>) {
+  let next = 0;
+  const attempt = () => {
+    if (performance.now() < next) return;
+    next = Infinity;
+    ahead++;
+    void load()
+      .then(() => STEPS.forEach((step) => removeEventListener(step, attempt, true)), () => void (next = performance.now() + AGAIN_MS))
+      .finally(() => ahead--);
+  };
+  STEPS.forEach((step) => addEventListener(step, attempt, true));
+  attempt();
+}
+const STEPS = ['focusin', 'pointerover', 'online', 'ah:host-back'];
+
 /** The same wait for a part a component holds itself (Inbox.tsx's Space page). `whole`: it really arrived. */
 export async function loadRetry<M>(load: () => Promise<M>, whole: (m: M) => boolean): Promise<M> {
   for (;;) {
