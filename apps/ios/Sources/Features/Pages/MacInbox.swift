@@ -97,6 +97,16 @@ struct MacInbox: View {
             .onChange(of: hub.showingCached) { settle(requests) }
             .onChange(of: opened) { settle(requests) }
             .onChange(of: requests.map(\.id), initial: true) { settle(requests) }
+            // From a terminal's line: at that question, open. Answered meanwhile, it's the Inbox as it is.
+            .task(id: scene.inboxGoesTo) {
+                guard let run = scene.inboxGoesTo else { return }
+                scene.inboxGoesTo = nil
+                let id = "job:\(run)"
+                guard hub.jobDecisions.contains(where: { $0.runId == run }) else { return }
+                opened.insert(id)
+                await Task.yield()
+                proxy.scrollTo(id)
+            }
             .focusable()
             .focusEffectDisabled()
             .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete, .deleteForward, .escape], phases: .down) { press in
@@ -136,7 +146,7 @@ struct MacInbox: View {
         .toolbar(.hidden, for: .navigationBar)
         .scrollEdgeEffectHidden(true, for: .top)
         .onAppear {
-            if jobs == nil { jobs = JobsModel(api: hub.api) }
+            if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
         }
         .onChange(of: project) { portal.reset() }
@@ -172,6 +182,11 @@ struct MacInbox: View {
         return standing.on(scene.shownInboxProject).cards(requests.map(\.id), opens: Set(opens.map(\.id)), chosen: opened)
     }
 
+    /// Not a card that only says your answer came second.
+    private func asks(_ request: Request) -> Bool {
+        if case .job(let decision) = request { hub.decisions.late[decision.runId] == nil } else { true }
+    }
+
     private func isOpen(_ request: Request, among cards: Set<String>) -> Bool { cards.contains(request.id) || opened.contains(request.id) }
 
     /// As drawn: one that has ended over an open card is still among them.
@@ -201,7 +216,7 @@ struct MacInbox: View {
     @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request], live: Set<String>, cards: Set<String>) -> some View {
         if !live.isEmpty || !inbox.reviews.isEmpty {
             Section {
-                heading("Needs you", live.count + inbox.reviews.count)
+                heading("Needs you", requests.filter { live.contains($0.id) && asks($0) }.count + inbox.reviews.count)
                 ForEach(requests) { request in
                     // Lines are told apart by a hairline; a card's own ground does it.
                     let after = requests.firstIndex { $0.id == request.id }.flatMap { $0 > 0 ? requests[$0 - 1] : nil }

@@ -412,6 +412,16 @@ struct InboxView: View {
         .onChange(of: project) { tuckPending = true }
         .focused($listFocused)
         .onChange(of: search.pick) { _, key in if searching, let key { proxy.scrollTo(key) } }
+        // From a terminal's line: at that question, open. Answered meanwhile, it's the Inbox as it is.
+        .task(id: scene.inboxGoesTo) {
+            guard let run = scene.inboxGoesTo else { return }
+            scene.inboxGoesTo = nil
+            guard decisions.contains(where: { $0.runId == run }) else { return }
+            let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: decisions, reviews: inbox.reviews)
+            standing.choose("decision:\(run)", of: needs, hub: hub, in: project)
+            await Task.yield()
+            proxy.scrollTo("decision:\(run)")
+        }
         .onChange(of: scene.focusRequest) { _, request in
             if scene.narrow, request?.target == .sidebar { listFocused = true }
             if request?.target == .search, !phone, showsSearchField {
@@ -460,7 +470,7 @@ struct InboxView: View {
             if let saved = scene.search, saved != search.query { search.query = saved } else { search.search() }
         }
         .onAppear {
-            if jobs == nil { jobs = JobsModel(api: hub.api) }
+            if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
             if let saved = scene.search, search.query.q.isEmpty, saved != search.query { search.query = saved }
             // Asked for by name (⌘F, a link) on its way here.
@@ -793,6 +803,10 @@ private struct NeedsYouSection: View {
 
     private var project: InboxProject? { scene.shownInboxProject }
     private var first: String? { needs.first(where: \.opens)?.id }
+    private var tooLate: Int {
+        let late = hub.decisions.late
+        return needs.filter { if case .decision(let decision) = $0 { late[decision.runId] != nil } else { false } }.count
+    }
 
     var body: some View {
         let ids = needs.map(\.id)
@@ -817,7 +831,8 @@ private struct NeedsYouSection: View {
                 }
             }
         } header: {
-            InboxHeading(title: "Needs you", count: needs.count)
+            // A card that only says yours came second asks for nothing.
+            InboxHeading(title: "Needs you", count: needs.count - tooLate)
         }
         .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.

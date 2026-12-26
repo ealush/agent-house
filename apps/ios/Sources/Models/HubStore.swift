@@ -49,6 +49,37 @@ final class HubStore {
             refreshSlots()
         }
     }
+    /// The questions and go-aheads that wait on you, answered from the Inbox or from a session's conversation:
+    /// one model for both, so what's written, on its way or answered in one is so in the other.
+    @ObservationIgnored private(set) lazy var decisions: JobsModel = {
+        let model = JobsModel(api: api)
+        model.putInBox = { [weak self] words, session in await self?.put(words, inBoxOf: session) ?? false }
+        return model
+    }()
+
+    /// The boxes open on this device, by session: each window has its own.
+    @ObservationIgnored private var boxes: [String: [Box]] = [:]
+    private struct Box { weak var composer: ComposerModel? }
+
+    func opened(_ composer: ComposerModel, of key: String) {
+        boxes[key] = (boxes[key] ?? []).filter { $0.composer != nil && $0.composer !== composer } + [Box(composer: composer)]
+    }
+
+    /// Words into a session's box, where nothing is, here or on the host. False: they went nowhere.
+    private func put(_ words: String, inBoxOf key: String) async -> Bool {
+        // One with a conversation: only there is the box always in sight.
+        guard let row = row(key), row.dto.feed != nil else { return false }
+        let open = (boxes[key] ?? []).compactMap(\.composer)
+        guard open.allSatisfy(\.isEmpty) else { return false }
+        if let box = open.last { return await box.takeIfEmpty(words) }
+        do {
+            guard try await api.draft(key)?.text.isEmpty ?? true else { return false }
+            _ = try await api.saveDraft(key, text: words)
+            return true
+        } catch {
+            return false
+        }
+    }
     @ObservationIgnored private var answerStamp = 0
     /// How long the host may go on showing a request it took the answer to.
     @ObservationIgnored var answerPatience: Duration = .seconds(10)
@@ -94,6 +125,7 @@ final class HubStore {
         if historyChanged { derived.history = nil }
         derived.inboxMenu = nil
         followAnswers()
+        if let waiting = jobs?.waiting { decisions.follow(waiting) }
         refreshSlots()
     }
 
@@ -105,6 +137,8 @@ final class HubStore {
     final class Slot {
         fileprivate(set) var row: SessionRow?
         fileprivate(set) var preset: PresetDTO?
+        /// What it asks you itself (`JobsStateDTO.asked`), a session of the hub's.
+        fileprivate(set) var asked: [JobsStateDTO.Waiting] = []
     }
     @ObservationIgnored private var slots: [String: Slot] = [:]
 
@@ -113,6 +147,7 @@ final class HubStore {
         let slot = Slot()
         slot.row = row(key)
         slot.preset = slot.row.flatMap(preset)
+        slot.asked = jobs?.asked(by: key) ?? []
         slots[key] = slot
         return slot
     }
@@ -144,6 +179,8 @@ final class HubStore {
             if slot.row != row { slot.row = row }
             let preset = row.flatMap(preset)
             if slot.preset != preset { slot.preset = preset }
+            let asked = jobs?.asked(by: key) ?? []
+            if slot.asked != asked { slot.asked = asked }
         }
         var labels: [String: [String: String]] = [:]
         var agents: [String: [String: String]] = [:]
@@ -435,15 +472,24 @@ final class HubStore {
     var reviewAlerts: [ReviewStateDTO.Alert] { shownState?.review?.alerts ?? [] }
     /// Scheduled work on this host (`features.jobs`): nil from a host without it.
     var jobs: JobsStateDTO? { shownState?.supports("jobs") == true ? shownState?.jobs ?? JobsStateDTO() : nil }
-    /// Runs waiting for your decision: the Inbox's decision cards.
-    var jobDecisions: [JobsStateDTO.Waiting] { jobs?.waiting ?? [] }
+    /// Runs waiting for your decision: the Inbox's decision cards. One that's over stays among them while it
+    /// has an answer of yours that didn't count.
+    var jobDecisions: [JobsStateDTO.Waiting] {
+        guard let waiting = jobs?.waiting else { return [] }
+        return decisions.cards(waiting)
+    }
+    /// Those that can still be answered.
+    var openDecisions: [JobsStateDTO.Waiting] {
+        let late = decisions.late
+        return jobDecisions.filter { late[$0.runId] == nil }
+    }
 
     /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and
     /// that heading count, so they always agree.
-    var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + jobDecisions.count + interruptedIncidents.count }
+    var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + openDecisions.count + interruptedIncidents.count }
     /// All of that, with the Space each belongs to: what a Space's Inbox shows, and its count.
     var needs: SpaceNeeds {
-        SpaceNeeds(asks: rows.filter { $0.dto.status == .waiting }, decisions: jobDecisions, interrupted: interruptedIncidents, reviews: reviewAlerts, notices: notices,
+        SpaceNeeds(asks: rows.filter { $0.dto.status == .waiting }, decisions: jobDecisions, over: Set(decisions.late.keys), interrupted: interruptedIncidents, reviews: reviewAlerts, notices: notices,
                    sessions: allRows, history: history, host: hostname ?? "", placing: placesSpaces(host: nil),
                    branches: review?.branches ?? [], repos: reviewAlerts.contains { $0.project == nil && $0.space == nil } ? repoPlaces : [:])
     }

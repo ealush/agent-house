@@ -407,6 +407,13 @@ final class DraftSync {
         return !(last.isLetter || last.isNumber) || !(next.isLetter || next.isNumber)
     }
 
+    /// The host keeps nothing for this box. It can't be asked: false. Not through `read`: what's there hasn't been
+    /// seen here by this, and is still to be read before anything is written over it.
+    func nothingThere() async -> Bool {
+        await flush()
+        do { return try await api.draft(uid)?.text.isEmpty ?? true } catch { return false }
+    }
+
     /// Applies a fetched draft (testable without the network).
     func adopt(_ draft: Draft?, current here: String) -> String? {
         guard pending == nil, here == synced else { return nil }
@@ -1410,6 +1417,15 @@ final class ComposerModel {
     func background() async {
         outbox.unsent.flush()
         await drafts.flush()
+    }
+
+    /// Words written somewhere else for this session, to go on with here. Only into an empty box: one just
+    /// opened looks empty before it has the draft the host keeps, so the host is asked too.
+    func takeIfEmpty(_ words: String) async -> Bool {
+        guard isEmpty, await drafts.nothingThere(), isEmpty else { return false }
+        text = words
+        await drafts.flush()
+        return true
     }
 
     // MARK: Sending

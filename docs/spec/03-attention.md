@@ -161,6 +161,25 @@ session's alerts are muted; then the push waits for its supervisor as a prompt's
 your agents"), and there's at most one such alert every two minutes. What's held survives a restart,
 and nothing is said of what you answered meanwhile.
 
+**In the iPhone, iPad and Mac app** the question also stands in its session's conversation, at the foot: the
+Inbox's card without the line saying who asks. Several stand one under the other, the oldest first, over the
+terminal's own request, which stays next to the box and never moves for them. Answered in either place it's over
+in both at once, and your half-written words are in both. It takes no key of its own, and what you send from the
+box is a message, not an answer. Until ah's message about it is in the conversation, the app says how it ended
+in the same words ("You answered", or "Answered" where it wasn't on this device, "You closed a question",
+"Question expired"); one the session took back is told to nobody, so the app says "Question withdrawn" there
+until the conversation is opened anew. Another question goes under those in sight without moving them. Over the
+terminal there's one line, "It asks you something", above the terminal's own request, which leads to the card;
+where the session has no conversation, to the question in the Inbox, with all Spaces shown. A refused answer
+says why on the card.
+
+An answer that comes second is never dropped. The card stays in its place, in the conversation, the Inbox and Jobs,
+until Close: how it ended ("It was answered first:", "It was dismissed first, without an answer."), the answer that
+counted, and yours ("Your answer didn't count:"). It no longer counts as something that needs you. Your own words, once sent,
+also go into the session's box, to send or delete, if nothing is there on this device or the host; else the card has Copy.
+Words begun and not sent stay on the card only ("You had begun:"). Word for word the same answer: nothing is said. A
+question the host stops listing keeps its card and your words until the host says how it ended.
+
 A **link** in a question's words or a notice opens its page in a new tab, and does nothing else: no answer, no
 row opened, the keyboard where it was. Only `http` and `https`. It reads as its address, the real host whole
 and first (`orbit.example/notes/12…`), never as other words. An answer, a one-line row, a command and

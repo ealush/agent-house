@@ -8,6 +8,8 @@ struct SpaceNeeds: Equatable, Sendable {
     var asks: [SessionRow] = []
     /// The hub's own: questions and decisions, sessions cut off together, reviews, what agents told you.
     var decisions: [JobsStateDTO.Waiting] = []
+    /// Of those, by run, the ones that are over: their cards only say that your answer came second.
+    var over: Set<String> = []
     var interrupted: [InterruptedIncident] = []
     var reviews: [ReviewStateDTO.Alert] = []
     var notices: NoticesStateDTO?
@@ -24,7 +26,8 @@ struct SpaceNeeds: Equatable, Sendable {
     /// What "Needs you" counts; a notice asks nothing.
     var count: Int { asks.count + asked + reviews.count }
     /// Of those, the ones no session's row or review stands for.
-    var asked: Int { decisions.count + interrupted.count }
+    var asked: Int { waiting.count + interrupted.count }
+    private var waiting: [JobsStateDTO.Waiting] { decisions.filter { !over.contains($0.runId) } }
 
     // MARK: Where each belongs
 
@@ -61,7 +64,7 @@ struct SpaceNeeds: Equatable, Sendable {
     /// How many of the hub's own belong to a session or project it knows: its block's, where the list has one per
     /// host. The rest is in the whole Inbox alone.
     var placed: Int {
-        decisions.filter { place(session: $0.from?.uid) != nil }.count + reviews.filter { place($0) != nil }.count
+        waiting.filter { place(session: $0.from?.uid) != nil }.count + reviews.filter { place($0) != nil }.count
             + interrupted.filter { !$0.sessions.isEmpty }.count
     }
 
@@ -86,7 +89,7 @@ struct SpaceNeeds: Equatable, Sendable {
     var counts: [InboxProject: Int] {
         var counts: [InboxProject: Int] = [:]
         for row in asks { if let place = Self.place(row) { counts[place, default: 0] += 1 } }
-        for decision in decisions { if let place = place(session: decision.from?.uid) { counts[place, default: 0] += 1 } }
+        for decision in waiting { if let place = place(session: decision.from?.uid) { counts[place, default: 0] += 1 } }
         for alert in reviews { if let place = place(alert) { counts[place, default: 0] += 1 } }
         for incident in interrupted {
             for place in Set(incident.sessions.compactMap { Self.place($0) }) { counts[place, default: 0] += 1 }

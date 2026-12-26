@@ -1185,6 +1185,18 @@ final class SceneModel {
         show(.inbox)
     }
 
+    /// The question the Inbox opens at, by its run, until it has.
+    var inboxGoesTo: String?
+
+    /// The Inbox at one question: every Space's, and not its search or its notes, so it's there.
+    func showInbox(at run: String?) {
+        inboxProject = nil
+        inboxShowsNotes = false
+        searchOpen = false
+        inboxGoesTo = run
+        showInbox()
+    }
+
     /// Back from a session on a phone.
     func closeSession() {
         workspace.open(nil)
