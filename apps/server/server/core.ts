@@ -42,7 +42,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread, toldOf } from './permission.ts';
-import { callbackFor, compileGates, readGate, takesStill, typedShows, wordsAbove, type Gate, type GateKind } from './agentgate.ts';
+import { callbackFor, compileGates, readGate, takesStill, standsInField, typedShows, wordsAbove, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
@@ -2595,7 +2595,10 @@ export class Core {
     if (!stands) {
       // Whatever else stands in the field makes room first: an earlier code, from before ah restarted, too.
       await t.sendKeys(w.id, 'C-u');
-      const typed = await steadily([80, 40, 60, 120], (lines) => (takesStill(before, lines, '') || (!!left && takesStill(left.before, lines, ''))) && !!(was = lines), async (there) => {
+      await new Promise((r) => setTimeout(r, 80));
+      const more = standsInField((await read()).lines);
+      if (more) await t.sendKeys(w.id, '-N', String(more), 'BSpace');
+      const typed = await steadily([more ? 80 : 0, 40, 60, 120], (lines) => (takesStill(before, lines, '') || (!!left && takesStill(left.before, lines, ''))) && !!(was = lines), async (there) => {
         if (there) return t.pasteWhileThere(w.id, text, there);
         // Not the prompt's paste: that one watches the agent's input box, which this isn't.
         await t.pasteText(w.id, text, false);

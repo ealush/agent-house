@@ -174,6 +174,16 @@ export function wordsAbove(lines: string[], rows: string[]): string | undefined 
   return undefined;
 }
 
+/**
+ * How many letters still stand in the field of a sign-in that was to be emptied (Codex's knows no Ctrl+U): a key or a code, or
+ * the signs it's hidden behind, at or below the line that asks. Too many is no harm: a Backspace in an empty field does nothing.
+ */
+export function standsInField(lines: string[]): number {
+  const asks = lines.findIndex((l) => INPUT.test(l) || INPUT_URL.test(l));
+  const ends = lines.slice(asks < 0 ? -1 : asks).map((l) => uncursored(unbox(l)).split(/\s+/).at(-1)!);
+  return Math.min(1000, ends.filter((x) => /^(?=.*\d)[^\s/]{6,}$|^[*•●·▪]{3,}$/.test(x)).reduce((n, x) => n + x.length, 0));
+}
+
 const RULE = /^\s*[─━]{10,}\s*$/;
 /** An agent's prompt box under line `at`: its input line ("❯ …", "> …") between two rules. */
 function promptBoxBelow(lines: string[], at: number): boolean {

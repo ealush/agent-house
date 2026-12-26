@@ -23,15 +23,15 @@ before(async () => {
   // SIGUSR2 goes back. Its log has each text or key and where it came: "gate" or "request", "request~" one that was sent
   // before the terminal had read the request. Ctrl+U empties the field.
   writeFileSync(join(dir, 'signs-in.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';
-const { gate, turn, cleared } = JSON.parse(readFileSync('screens.json', 'utf8')); let at = 'gate', field = '', tenths = 0, shown = true;
+const { gate, turn, cleared, deaf } = JSON.parse(readFileSync('screens.json', 'utf8')); let at = 'gate', field = '', tenths = 0, shown = true;
 const REQUEST = ['─'.repeat(100), ' Bash command', '', '   git push --force origin main', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'].join('\\n');
 const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (at === 'gate' ? gate.replace('{field}', field).replace('{cursor}', field && field + '█').replace('{hidden}', '*'.repeat(field.length)).replace('{s}', '✻✽✶✳'[tenths % 4]).replace('{t}', tenths) : REQUEST).split('\\n').join('\\r\\n'));
 const go = (to) => { at = to; shown = false; draw(); process.stdout.write('\\x1b[6n'); };
-process.stdin.setRawMode(true); process.stdin.on('data', (d) => { for (const k of d.toString().split(/(\\x1b\\[\\d+;\\d+R|\\r|\\x15)/).filter(Boolean)) {
+process.stdin.setRawMode(true); process.stdin.on('data', (d) => { for (const k of d.toString().split(/(\\x1b\\[\\d+;\\d+R|\\r|\\x15|\\x7f+)/).filter(Boolean)) {
   if (/^\\x1b\\[\\d+;\\d+R$/.test(k)) { shown = true; continue; }
   appendFileSync('keys.log', at + (shown ? '' : '~') + ' ' + JSON.stringify(k) + '\\n');
   if (at !== 'gate') continue;
-  if (k === '\\x15') { field = ''; if (cleared) setTimeout(() => go('request'), cleared); } else if (k !== '\\r') { field += k; if (turn !== null) setTimeout(() => go('request'), turn); }
+  if (/^\\x7f/.test(k)) field = field.slice(0, -k.length); else if (k === '\\x15') { if (!deaf) field = ''; if (cleared) setTimeout(() => go('request'), cleared); } else if (k !== '\\r') { field += k; if (turn !== null) setTimeout(() => go('request'), turn); }
   draw(); } });
 process.stdout.on('resize', draw); process.on('SIGUSR2', () => go('gate')); setInterval(() => { tenths++; if (at === 'gate' && /\\{[st]\\}/.test(gate)) draw(); }, 100); draw();
 `);
@@ -40,11 +40,11 @@ process.stdout.on('resize', draw); process.on('SIGUSR2', () => go('gate')); setI
 });
 after(() => cleanup(host));
 
-async function signingIn(gate: string, turn: number | null, wide = 0, cleared = 0) {
+async function signingIn(gate: string, turn: number | null, wide = 0, cleared = 0, deaf = false) {
   const cwd = join(dir, 'files', `gate${++n}`);
   mkdirSync(cwd, { recursive: true });
-  writeFileSync(join(cwd, 'screens.json'), JSON.stringify({ gate, turn, cleared }));
-  const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'signs-in', cwd } })).json();
+  writeFileSync(join(cwd, 'screens.json'), JSON.stringify({ gate, turn, cleared, deaf }));
+  const { id, uid } = (await http(host, 'POST', '/api/windows', { body: { preset: 'signs-in', cwd } })).json();
   const pid = Number(ah.tmux('display-message', '-p', '-t', id, '#{pane_pid}'));
   const window = async () => (await http(host, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
   const gated = () => until(async () => ((await window())?.ask?.gate?.input ? true : null), 15_000, 'asks for the code');
@@ -53,7 +53,7 @@ async function signingIn(gate: string, turn: number | null, wide = 0, cleared = 
   return {
     send: (text = CODE) => http(host, 'POST', `/api/sessions/${uid}/gate`, { body: { text } }), gated, back: () => process.kill(pid, 'SIGUSR2'),
     keys: () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8').trim().split('\n') : []),
-    end: () => http(ah, 'DELETE', `/api/windows/${encodeURIComponent(id)}`),
+    end: () => http(host, 'DELETE', `/api/windows/${encodeURIComponent(id)}`),
   };
 }
 const TYPED = `gate ${JSON.stringify(CODE)}`, ENTER = 'gate "\\r"', CLEAR = 'gate "\\u0015"';
@@ -153,4 +153,16 @@ test("a code that stands in the field is on no command line, and after a restart
   assert.deepEqual(s.keys().slice(-2), [CLEAR, `gate ${JSON.stringify(`${CODE}-2`)}`], 'what stood there made room first');
   assert.doesNotMatch(readFileSync(join(dir, 'argv.log'), 'utf8'), new RegExp(CODE));
   assert.match(readFileSync(join(dir, 'argv.log'), 'utf8'), /if-shell/, 'tmux did look for a row of its words');
+});
+
+test("a field that knows no Ctrl+U (Codex's) is emptied letter by letter, shown or hidden", { timeout: 60_000 }, async () => {
+  for (const gate of [`${HEAD} Enter API key: {field}`, `${HEAD} Paste your token:\n\n > {hidden}`]) {
+    const s = await signingIn(gate, 40, 0, 0, true);
+    assert.equal((await s.send()).status, 409);
+    s.back();
+    await s.gated();
+    await s.send('k8-atlas-code');
+    assert.deepEqual(s.keys().slice(-3), [CLEAR, `gate ${JSON.stringify('\x7f'.repeat(CODE.length))}`, 'gate "k8-atlas-code"']);
+    await s.end();
+  }
 });
