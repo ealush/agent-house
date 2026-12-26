@@ -192,6 +192,30 @@ test("a subagent's request is approved when its own hook told it and all of it i
   }
 });
 
+test('a request turned down in its terminal takes what was told of it along, though no hook says so', { timeout: 60_000 }, async () => {
+  const told = (id: string) => ah.tmux('show-options', '-w', '-v', '-q', '-t', id, '@ah-told').trim();
+  const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
+  // Seen drawn, then its input box: over at once. The next one reads the same, and its own hook is silent.
+  const one = await asking('claude', [claude(['pnpm lint']), box, claude(['pnpm lint'])], 'pnpm lint');
+  await one.waiting();
+  one.next();
+  await until(() => (told(one.id) === 'tells' ? true : null), 2500, 'gone as ah next looks');
+  one.next();
+  await until(async () => ((await one.window())?.ask?.cut ? true : null), 15_000, 'warned of');
+  await one.refused(UNSEEN, 'the next one');
+  await one.end();
+  // Two at once: as the second is drawn, the first is over.
+  const from = (which: string) => ` · from the general-purpose agent${which.padStart(54)}`;
+  const two = await asking('claude', [claude(['pnpm lint'], from('1 of 2')), claude(['pnpm test'], from('2 of 2'))]);
+  two.asks('pnpm lint', 't1', 'a1');
+  two.asks('pnpm test', 't2', 'a2');
+  await two.waiting();
+  assert.equal(told(two.id).split(' ').length, 3);
+  two.next();
+  await until(() => (told(two.id).split(' ').length === 2 ? true : null), 5000, 'the first is gone');
+  await two.end();
+});
+
 test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 60_000 }, async () => {
   const works = '● Reading the notes.\n\n✻ Working…';
   const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');

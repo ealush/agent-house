@@ -17,7 +17,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, readPermission, tellOf } from './permission.ts';
+import { asksLeave, readPermission, tellOf, toldOf } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -706,6 +706,8 @@ export function screenAsks(lines: string[], patterns: RegExp[]): boolean {
 const contentClock = new Map<string, { text: string; at: number }>();
 /** When each busy window continuously entered `busy` (epoch seconds), for stall detection. */
 const busyClock = new Map<string, number>();
+/** By window: what was told (`RawWindow.told`) as a request was last seen drawn, and which of those told it was. */
+const drawnTold = new Map<string, { said: string; entry?: string }>();
 
 export function trackContent(prev: { text: string; at: number } | undefined, text: string, activity: number, now: number): { text: string; at: number } {
   if (!prev) return { text, at: activity };
@@ -1063,8 +1065,16 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // Its id and its clock go by what is asked: with the warning or without it's the same request, answered once.
       const plain = ask;
       if (ask && !gate && ask.kind !== 'choice' && ask.kind !== 'question') ask = tellOf(ask, tail, w.width, hookAsk, w.told);
-      // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment: it may not be drawn yet.
-      if (/:/.test(w.told) && tail.length && (!parsePicker(tail) || (status !== 'waiting' && inputBoxUp(tail))) && Date.now() / 1000 - Number(/:(\d+)(?: |$)/.exec(w.told)?.[1]) > 3) forgetTold(w.windowId, w.told).catch(() => {});
+      // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment, unless it was drawn already: it may not be yet.
+      if (/:/.test(w.told) && tail.length) {
+        if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
+          // They're drawn one after another, so the one that was drawn before is over.
+          const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
+          if (was && entry && was !== entry && w.told.includes(was)) forgetTold(w.windowId, w.told, was).catch(() => {});
+          drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
+        }
+        else if (drawnTold.get(w.windowId)?.said === w.told || Date.now() / 1000 - Number(/:(\d+)(?: |$)/.exec(w.told)?.[1]) > 2) forgetTold(w.windowId, w.told).catch(() => {});
+      }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a
       // default mode from the agent's own settings, changes it without ah.
@@ -1173,6 +1183,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   const liveIds = new Set(raw.map((w) => w.windowId));
   for (const id of contentClock.keys()) if (!liveIds.has(id)) contentClock.delete(id);
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
+  for (const id of drawnTold.keys()) if (!liveIds.has(id)) drawnTold.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
   for (const id of promptScroll.kept.keys()) if (!liveIds.has(id)) promptScroll.kept.delete(id);
