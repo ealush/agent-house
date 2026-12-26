@@ -1070,6 +1070,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const told = agent === 'claude' || config.presets.find((p) => p.id === agent)?.feed === 'claude' ? w.told : '';
       if (ask && !gate && ask.kind !== 'choice' && ask.kind !== 'question') ask = tellOf(ask, tail, w.width, hookAsk, told);
       // Its input box is back with nothing over it, so what it asked is over (a no in the terminal tells no hook). No request in sight is no proof: a view may lie over it. Not one told this very moment, unless it was drawn already: it may not be yet.
+      // The box has to stand there without a break, told of or not: one seen, gone and back starts again.
+      if (!asksNothing(tail, w.width)) boxSince.delete(w.windowId);
       if (someAsked(w.told) && tail.length) {
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
@@ -1077,8 +1079,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
           boxSince.delete(w.windowId);
-        } else if (!asksNothing(tail, w.width)) boxSince.delete(w.windowId);
-        else {
+        } else if (asksNothing(tail, w.width)) {
           // It may show for a moment between two requests, so it has to stay.
           const since = boxSince.get(w.windowId) ?? Date.now();
           boxSince.set(w.windowId, since);

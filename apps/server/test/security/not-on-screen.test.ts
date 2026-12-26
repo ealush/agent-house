@@ -268,13 +268,14 @@ const names = (id: string) => ah.tmux('show-options', '-w', '-v', '-q', '-t', id
 
 test('a request that something lies over still waits: one that is asked meanwhile and reads like it gets no yes', { timeout: 120_000 }, async () => {
   // Claude Code's own screens: its transcript, opened over a request; and a small window where words of yours stand in the box, with the request over it.
-  for (const [view, by] of [['transcript-over-request-100x45', undefined], ['transcript-over-request-100x45', 'a2'], ['typed-under-request-49x8', 'a2']] as const) {
+  for (const [view, by] of [['transcript-over-request-100x45', undefined], ['transcript-over-request-100x45', 'a2'], ['typed-under-request-49x8', 'a2'], ['typed-under-request-38x9', 'a2']] as const) {
     const from = by ? ' · from the general-purpose agent' : '';
     const cut = claude(['echo one'], from);
     const s = await asking('claude', [cut, recorded(view), cut]);
     s.asks(`echo one\n${FORCE}`, 't1', by && 'a1');
     await s.waiting();
-    if (view.endsWith('49x8')) ah.tmux('resize-window', '-t', s.id, '-x', '49', '-y', '8');
+    const [x, y] = view.split('-').at(-1)!.split('x') as [string, string];
+    if (Number(x) < 100) ah.tmux('resize-window', '-t', s.id, '-x', x, '-y', y);
     s.next();
     // Two looks at least, and longer than one that was told this very moment is kept anyway.
     await new Promise((r) => setTimeout(r, 4500));

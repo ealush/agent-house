@@ -145,9 +145,9 @@ test('that nothing is asked is known by its input box alone: not from a view ove
   // Kept apart from the other requests: with words in the box ah doesn't see one at all yet (`screenAsks`), and shows no card for it.
   const screen = (name: string) => readFileSync(new URL(`./fixtures/${/over-|under-|turned-/.test(name) ? 'over-a-request' : 'permission'}/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   const wide = (name: string) => Number(/(\d+)x\d+$/.exec(name)![1]);
-  for (const name of ['turned-down-100x45', 'answered-subagent-running-100x45', 'answered-main-running-80x24', 'prompt-49x10']) assert.equal(asksNothing(screen(name), wide(name)), true, name);
+  for (const name of ['turned-down-100x45', 'turned-down-38x24', 'turned-down-24x24', 'answered-subagent-running-100x45', 'answered-main-running-80x24', 'prompt-49x10']) assert.equal(asksNothing(screen(name), wide(name)), true, name);
   // The transcript lies over a request; with words of yours in the box, the request stands over that.
-  for (const name of ['transcript-over-request-100x45', 'transcript-over-request-49x20', 'typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-agents-100x20', 'subagent-100x45', 'subagent-49x8', 'long-80x24', 'edit-49x37'])
+  for (const name of ['transcript-over-request-100x45', 'transcript-over-request-49x20', 'typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-38x9', 'typed-under-request-24x9', 'typed-under-request-agents-100x20', 'question-under-words-38x24', 'question-under-words-20x24', 'subagent-100x45', 'subagent-49x8', 'long-80x24', 'edit-49x37'])
     assert.equal(asksNothing(screen(name), wide(name)), false, name);
   const [rule, foot] = ['─'.repeat(60), '  dialog waiting · Showing detailed transcript · ctrl+o to toggle'];
   assert.equal(asksNothing(['● Done.', rule, '❯ first line', '  second', rule, '  ? for shortcuts'], 60), true, 'a draft of several lines');
@@ -158,6 +158,9 @@ test('that nothing is asked is known by its input box alone: not from a view ove
     ['a rule that is not as wide as the window', ['● Done.', rule.slice(1), '❯ ', rule.slice(1)]],
     ['nothing seen over the box', [rule, '❯ ', rule]],
     ['a request that runs on over it', ['  4. No', ' ↓ 7 more lines', rule, '❯ and then', rule]],
+    ['a last row it does not know', ['● Done.', '  Something new is waiting', rule, '❯ and then', rule]],
+    ['a view over it whose line is cut', ['● Done.', rule, '❯ ', rule, '  dialog wai…']],
+    ['the same, the other half', ['● Done.', rule, '❯ ', rule, '  Showing detailed tr…']],
     ['nothing read', []],
   ] as const) assert.equal(asksNothing([...rows], 60), false, what);
 });
