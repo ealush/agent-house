@@ -965,6 +965,42 @@ for (const [name, , path] of ENGINES) test(`${name}: a finger's pick, then the n
   await ctx.close();
 });
 
+/** From now on the page notes when `there` (an expression) first holds, and how long after that each key comes down: `keysAfter`, by its own clock. */
+const notes = (page: Page, there: string) => page.evaluate((there) => {
+  const w = window as any;
+  const is = (0, eval)(`() => ${there}`) as () => boolean;
+  w.keysAfter = [];
+  let since = Infinity;
+  const look = () => (is() ? (since = performance.now()) : requestAnimationFrame(look));
+  look();
+  addEventListener('keydown', (e) => !e.altKey && !e.ctrlKey && w.keysAfter.push(Math.round(e.timeStamp - since)), true);
+}, there);
+const ASKS = `!!document.querySelector('.gui .approval .ask-option')`;
+class Late extends Error {}
+/** `once` on a page of its own, again when its key wasn't early after all: a busy computer hears it later than it was sent. Red if it never was. */
+const inTime = async (once: () => Promise<void>) => {
+  const late: string[] = [];
+  while (late.length < 6) {
+    try {
+      return await once();
+    } catch (e) {
+      if (!(e instanceof Late)) throw e;
+      late.push(e.message);
+    }
+  }
+  assert.fail(`never early enough: ${late.join(', ')} ms`);
+};
+/** The first key noted was to come before the 0.4 s were over (a frame's length on either side is nobody's). `apart`: and the second this soon after it. */
+const early = async (page: Page, apart = Infinity): Promise<string> => {
+  const [first, second]: number[] = await page.evaluate(() => (window as any).keysAfter);
+  assert.ok(first !== undefined, 'a key came down');
+  if (first > 380 || (second ?? first) - first > apart) {
+    await page.context().close();
+    throw new Late(`${first} and ${second}`);
+  }
+  return `pressed ${first} ms after it came`;
+};
+
 // Alt+Down goes to a waiting session: what's asked there is new to you, and a digit right behind it is for nobody.
 for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session by a key, a digit answers once it has stood there for 0.4 s, and not sooner`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
   // By the page's own clock: on a busy computer the key comes later than it was sent. One that was to be too early and wasn't is tried again.
@@ -1024,9 +1060,10 @@ for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`$
   await ctx.close();
 });
 
-for (const [name, , path] of ENGINES) test(`${name}, the Inbox: a digit too early for a card you just opened shows nothing: the keyboard stays where it was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+for (const [name, , path] of ENGINES) test(`${name}, the Inbox: a digit too early for a card you just opened shows nothing: the keyboard stays where it was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting', B: 'waiting' } }, '', '.need-line');
   const line = page.locator('.need-line').first();
+  await notes(page, `document.querySelectorAll('.need-open')[1]?.querySelector('.ask-option')`);
   await line.focus();
   await line.evaluate((e: HTMLElement) => e.click());
   await page.locator('.need-open').nth(1).locator('.ask-option').first().waitFor();
@@ -1035,14 +1072,14 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: a digit too earl
   assert.match(was, /card-title/);
   await page.keyboard.press('1');
   await page.waitForTimeout(100);
-  assert.deepEqual(sent, []);
+  assert.deepEqual(sent, [], await early(page));
   assert.equal(await at(), was);
   await page.waitForTimeout(800);
   await page.keyboard.press('1');
   await page.waitForTimeout(150);
   assert.deepEqual(sent, ['choose'], 'after a pause it answers');
   await ctx.close();
-});
+}));
 
 // The answer under the keyboard is the same one, whatever moves in the words above it.
 for (const [name, , path] of ENGINES) for (const key of ['Enter', 'Space']) test(`${name}: ${key} on an answer takes while the request's words move ten times a second`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
@@ -1066,7 +1103,7 @@ for (const [name, , path] of ENGINES) for (const key of ['Enter', 'Space']) test
 });
 
 // Two sessions may ask the same in the same words: the second one's request has only just come.
-for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`${name}: from one waiting session to another that asks the same${named ? '' : ', on an older host without names'}, a digit in the same breath gives nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`${name}: from one waiting session to another that asks the same${named ? '' : ', on an older host without names'}, a digit in the same breath gives nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
   const both = stateOf({ sessions: { A: 'waiting', B: 'waiting' } });
   for (const w of both.windows.slice(0, 2)) Object.assign(w, { askId: named ? 'the-same' : null, ask: NEXT });
@@ -1074,18 +1111,19 @@ for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`$
   await page.locator('.gui .approval .ask-option').first().waitFor();
   await page.waitForTimeout(900);
   const was = await page.evaluate(() => location.hash);
+  await notes(page, `location.hash !== ${JSON.stringify(was)}`);
   await page.keyboard.press('Alt+ArrowDown');
   await page.waitForFunction((h) => location.hash !== h, was);
   await page.waitForTimeout(60);
   await page.keyboard.press('1');
   await page.waitForTimeout(250);
-  assert.deepEqual(sent, []);
+  assert.deepEqual(sent, [], await early(page));
   await page.waitForTimeout(800);
   await page.keyboard.press('1');
   await page.waitForTimeout(250);
   assert.deepEqual(sent, ['choose'], 'after a pause it answers');
   await ctx.close();
-});
+}));
 
 // Pressed too early, and again, and again: the first one after 0.4 s is taken. Words that begin with an answer's digit are for no answer.
 for (const [name, , path] of ENGINES) for (const [what, key, sends] of [['a digit', '2', 'choose'], ['the shortcut for Approve', 'Control+Alt+Enter', 'answer']] as const) test(`${name}: ${what} pressed again and again from 0.1 s after a request came is taken as soon as 0.4 s are over`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
@@ -1116,20 +1154,22 @@ for (const [name, , path] of ENGINES) for (const [what, key, sends] of [['a digi
 });
 
 for (const [name, , path] of ENGINES) for (const words of ['Take 2 of them', '22 things']) test(`${name}: "${words}" written as a request comes answers nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
-  for (const start of [100, 330]) {
+  for (const start of [100, 330]) await inTime(async () => {
     const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+    await notes(page, ASKS);
     await page.keyboard.press('Alt+ArrowDown');
     await page.locator('.gui .approval .ask-option').first().waitFor();
     await page.waitForTimeout(start);
     await page.keyboard.type(words, { delay: 90 });
     await page.waitForTimeout(250);
-    assert.deepEqual(sent, [], `from ${start} ms`);
+    // (The two 2s more than 0.25 s apart are a known price, no fault.)
+    assert.deepEqual(sent, [], await early(page, words.startsWith('22') ? 230 : Infinity));
     await ctx.close();
-  }
+  });
 });
 
 // On such a host an answer's own words may move too: it's known by its key and its letters.
-for (const [name, , path] of ENGINES) for (const how of ['Alt+Down', 'Reply']) test(`${name}, by ${how}: on an older host without names, a digit is taken while an answer's own words move ten times a second`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+for (const [name, , path] of ENGINES) for (const how of ['Alt+Down', 'Reply']) test(`${name}, by ${how}: on an older host without names, a digit is taken while an answer's own words move ten times a second`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(name, { sessions: { A: how === 'Reply' ? 'waiting' : 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
   const drawn = (i: number) => {
     const state = stateOf({ sessions: { A: how === 'Reply' ? 'waiting' : 'idle', B: 'waiting' } });
@@ -1137,6 +1177,7 @@ for (const [name, , path] of ENGINES) for (const how of ['Alt+Down', 'Reply']) t
     return state;
   };
   await page.evaluate((s) => (window as any).says(s), drawn(0));
+  await notes(page, ASKS);
   if (how === 'Alt+Down') await page.keyboard.press('Alt+ArrowDown');
   await page.locator('.gui .approval .ask-option').first().waitFor();
   await page.evaluate((all) => { let i = 0; setInterval(() => (window as any).says(all[i++ % all.length]), 100); }, Array.from({ length: 30 }, (_, i) => drawn(i + 1)));
@@ -1149,7 +1190,7 @@ for (const [name, , path] of ENGINES) for (const how of ['Alt+Down', 'Reply']) t
     // Too early is too early here as well.
     await page.keyboard.press('2');
     await page.waitForTimeout(150);
-    assert.deepEqual(sent, []);
+    assert.deepEqual(sent, [], await early(page));
   }
   // (Three tries, for the one that crosses with a redraw.)
   for (let tries = 3; tries && !sent.length; tries--) {
@@ -1159,7 +1200,7 @@ for (const [name, , path] of ENGINES) for (const how of ['Alt+Down', 'Reply']) t
   }
   assert.deepEqual(sent, ['choose']);
   await ctx.close();
-});
+}));
 
 // The next request's answers are never the last one's buttons, though they say the same.
 for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`${name}: the next request with the same answers doesn't find the keyboard on its Yes${named ? '' : ', on an older host without names'}`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
