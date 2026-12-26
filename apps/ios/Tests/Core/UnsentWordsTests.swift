@@ -528,6 +528,31 @@ func onlyWordsTheBoxHoldsWholeGiveWay(theirs: String, areKept: Bool) async throw
     #expect(Set(device.app.outbox.unsent.everything(origin: "https://desk.example.ts.net").map(\.words)) == ["Fix the login page", "And the footer"])
 }
 
+// Seen in the app (2026-12-26): it reached the agent after the app had last looked, and the line stood under its own turn.
+@MainActor
+@Test func whatMayHaveBeenSentGoesOnceTheConversationShowsIt() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    var message = UnsentWords(id: "m1", origin: "https://desk.example.ts.net", key: "u1", kind: .failed)
+    message.words = "go on"
+    message.text = "go on"
+    message.asked = true
+    var twin = message
+    twin.id = "m2"
+    twin.twin = true
+    var never = message
+    never.id = "m3"
+    never.asked = false
+    let others = device.box("u1", on: host)
+    others.text = "Half a thought"
+    for one in [message, twin, never] { device.app.outbox.unsent.put(one) }
+    let now = message.at
+    others.shown(turns: [(at: now - 60, text: "go on"), (at: now + 5, text: "something else")])
+    #expect(others.failures.map(\.id) == ["m1", "m2", "m3"], "an older one isn't this one")
+    others.shown(turns: [(at: now + 40, text: "go on")])
+    #expect(others.failures.map(\.id) == ["m2", "m3"], "the same words sent twice can't be told apart, and one that never left isn't there")
+    #expect(others.text == "Half a thought")
+}
+
 // The ✕ over the box, and its Undo: what was attached and isn't up yet comes back with it.
 @MainActor
 @Test func whatWasDeletedComesBackWhole() async throws {

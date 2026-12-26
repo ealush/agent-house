@@ -1055,10 +1055,29 @@ final class ComposerModel {
             guard await Self.landed(message.text, id: message.id, twin: message.twin, since: message.at, api: api, uid: uid, tries: 1) != nil else { continue }
             // Unless it's been sent again, or let go, meanwhile.
             guard failures.contains(where: { $0.id == message.id }) else { continue }
-            outbox.unsent.asOne {
-                if isInBox(message) { empty() }
-                letGo(message)
-            }
+            arrived(message)
+        }
+    }
+
+    /// It's there after all: gone from over the box, and from the box unless it was changed.
+    private func arrived(_ message: UnsentWords) {
+        outbox.unsent.asOne {
+            if isInBox(message) { empty() }
+            letGo(message)
+        }
+    }
+
+    /// Whether the conversation's turns are worth telling (`shown`).
+    var waitsToBeShown: Bool { failures.contains { $0.asked && $0.twin != true } }
+
+    /// Your turns, as the conversation has them now: one that may have been sent goes with the turn it is, which can be
+    /// written long after it was last looked for. Each turn answers for one.
+    func shown(turns: [(at: Double, text: String)]) {
+        var left = turns
+        for message in failures where message.asked && message.twin != true {
+            guard let i = left.firstIndex(where: { $0.at >= message.at - 10 && Outbox.sameText($0.text, message.text) }) else { continue }
+            left.remove(at: i)
+            arrived(message)
         }
     }
 

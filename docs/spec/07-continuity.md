@@ -59,7 +59,8 @@ answered something meanwhile. The app never sends one again by itself, however s
 agent may ask something else by now and take it for the answer. Before one that may
 have been sent goes again, the host's queue and conversation are read back to when it
 was sent; there, it isn't sent (the same words sent twice within seconds can't be told
-apart there: then only its id counts). Otherwise it goes under the id it had, which the host
+apart there: then only its id counts). One that may have been sent goes from
+over the box once its turn shows in the conversation, however late. Otherwise it goes under the id it had, which the host
 answers for among a session's last 64, over its own restarts and the session's move to
 another machine. A session that ended keeps its words where it was. A message that
 only picks a row of what's asked on screen ("2") is an answer to that and to nothing
