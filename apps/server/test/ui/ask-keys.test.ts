@@ -555,16 +555,49 @@ for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui'
     assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
     const left = async (l: Locator) => (await l.boundingBox())!.x;
     assert.ok(Math.abs(await left(card.getByRole('button', { name: 'Deny', exact: true })) - await left(card.locator('.ask-asked').last())) < 2, 'Deny begins where the words over it do');
-    if (how === 'cutoff') assert.equal(await card.getByText('Part of this may be missing').count(), 0, 'said once');
     if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
       await page.setViewportSize(viewport);
       await page.waitForTimeout(700);
       await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${how === 'cutoff' ? 'cut-' : ''}${name.slice(10)}-${size}.png`) });
       await page.setViewportSize({ width: 1440, height: 900 });
     }
+    const terminal = card.getByRole('button', { name: 'Open terminal', exact: true });
+    assert.equal(await terminal.count(), where === 'the Terminal view' ? 0 : 1, 'a way there, unless you are there');
+    assert.equal(await card.getByText('Part of this may be missing').count(), 0, 'one sentence says it');
     await page.waitForTimeout(700);
     await card.getByRole('button', { name: 'Deny', exact: true }).click();
     await until(async () => answers().length > 0, 10_000, 'the no');
     assert.deepEqual(answers(), ['1:\x1b']);
+    await page.context().close();
+  });
+
+for (const [where, how, phone] of [['the Inbox', 'unseen', false], ['the Inbox', 'cutoff', false], ['Chat', 'unseen', false], ['the Inbox', 'cutoff', true], ['Chat', 'cutoff', true]] as const)
+  test(`where Approve is withheld, Open terminal goes to it: ${where}, ${how === 'cutoff' ? 'cut off' : 'no answers in sight'}, ${phone ? 'phone' : 'computer'}`, { skip, timeout: 60_000 }, async () => {
+    alone();
+    const name = `zz-to-${how}-${where.split(' ').at(-1)!.toLowerCase()}-${phone ? 'p' : 'd'}`;
+    const log = join(scratch, `${name}.log`);
+    writeFileSync(log, '');
+    ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' ${how === 'cutoff' ? 'cut' : 'plain'}`);
+    const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+    await page.addInitScript(() => localStorage.getItem('ah.view') ?? localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+    let card = page.locator('.card-needs', { hasText: name });
+    await card.waitFor({ timeout: 30_000 });
+    if (where === 'Chat') {
+      await card.locator('.card-title').click();
+      card = page.locator('.gui .approval');
+    }
+    const [deny, go] = [card.getByRole('button', { name: 'Deny', exact: true }), card.getByRole('button', { name: 'Open terminal', exact: true })];
+    await go.waitFor();
+    // In one look: Chat still settles as it opens.
+    const [a, b] = await deny.evaluate((el) => [el, el.nextElementSibling!].map((x) => { const { x: left, y, height } = x.getBoundingClientRect(); return { x: left, y, height }; }));
+    assert.ok(a.x < b.x && Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1, `Deny first, beside it, as tall: ${JSON.stringify([a, b])}`);
+    if (phone) assert.ok(a.height >= 44, `${a.height} px for a finger`);
+    if (how === 'cutoff') await card.getByText(phone ? 'approve it on a computer' : 'approve it there').waitFor();
+    await go.click();
+    await page.locator('.xterm-rows, .xterm-screen').first().waitFor({ timeout: 15_000 });
+    await page.locator('.ask-banner').waitFor();
+    if (!phone) await page.waitForFunction(() => !!document.activeElement?.closest('.xterm'), undefined, { timeout: 5000 });
+    assert.equal(readFileSync(log, 'utf8'), '', 'nothing answered on the way');
     await page.context().close();
   });

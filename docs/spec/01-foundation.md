@@ -155,7 +155,7 @@ row that the agent's keys pick has to be in sight and say a plain yes and nothin
 ("Yes" for Claude Code, never "No, exit" or "Yes, and don't ask again"). With no rows
 at all ("Allow? (y/n)") nothing shows what a key does, and there's no Approve. Where it
 isn't offered, `denies` says that Deny can still be given, and the page says that the yes
-is given in the terminal. An Approve that comes too late is refused (`not_a_yes`)
+is given in the terminal and has a button beside Deny that opens it. An Approve that comes too late is refused (`not_a_yes`)
 and nothing is typed.
 
 A request gets a yes only where its beginning is proved to be in sight, never because

@@ -1,3 +1,4 @@
+import { PHONE } from './sheet.tsx';
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
@@ -116,8 +117,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {/* Where that's why no yes is offered, DenyOnly says it. */}
-      {parts.cut && !(w.denies && w.ask?.unseen) && (
+      {/* Where no yes is offered, DenyOnly says where to give it. */}
+      {parts.cut && !w.denies && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
@@ -289,7 +290,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
           ) : w.denies ? (
-            <DenyOnly key={w.askId ?? ask.text} unseen={ask.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} />
+            <DenyOnly key={w.askId ?? ask.text} unseen={ask.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} onTerminal={onUseTerminal} />
           ) : (
             onReply && (
               <div className="actions">
@@ -299,10 +300,10 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
               </div>
             )
           )}
-          {ask.gate?.back || onUseTerminal || !compact ? (
+          {ask.gate?.back || (onUseTerminal && !w.denies) || !compact ? (
             <div className="actions">
               {ask.gate?.back && <GateBack w={w} client={client} />}
-              <MoreWays onUseTerminal={onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
+              <MoreWays onUseTerminal={w.denies ? undefined : onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
             </div>
           ) : null}
         </>
@@ -311,11 +312,14 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   );
 });
 
+/** A phone's terminal can't be made wider: turned on its side it's 80 columns wide or so, and two rows high under the request. */
+const onAPhone = () => matchMedia(PHONE).matches && matchMedia('(pointer: coarse)').matches;
+
 /** Where a yes can only be given in the terminal: which answer Enter would pick, or all of what's asked (`unseen`), isn't in sight. Deny's key only says no. */
-export function DenyOnly({ unseen, may, onDeny }: { unseen?: true; may: May; onDeny: () => void }) {
+export function DenyOnly({ unseen, may, onDeny, onTerminal }: { unseen?: true; may: May; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
   return (
     <>
-      <p className="ask-asked">{unseen ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here."}</p>
+      <p className="ask-asked">{unseen ? `${onAPhone() ? 'See the whole request and approve it on a computer' : 'Open its terminal wider to see the whole request, then approve it there'}: only part of it is in sight here.` : "Approve this one in its terminal: its answers aren't in sight here."}</p>
       <div className="actions">
         <Pressable
           className="btn"
@@ -328,6 +332,7 @@ export function DenyOnly({ unseen, may, onDeny }: { unseen?: true; may: May; onD
         >
           Deny
         </Pressable>
+        {onTerminal && <Pressable className="btn" onClick={onTerminal}>Open terminal</Pressable>}
       </div>
     </>
   );
