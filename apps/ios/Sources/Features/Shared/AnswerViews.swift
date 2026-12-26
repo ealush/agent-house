@@ -121,17 +121,26 @@ private struct AnswerFace: View {
 
 /// Your own words as an answer: the others' height, corner and edge. A tap anywhere on it types.
 struct AnswerField<Field: View>: View {
+    /// What stands in it while it's empty. Drawn here, not as the field's prompt: that has one line, and was cut
+    /// at the largest text. The field says what it's for itself (`accessibilityLabel`).
+    let hint: String
+    let empty: Bool
     let focus: () -> Void
     @ViewBuilder let field: Field
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        field
-            .textFieldStyle(.plain)
-            .padding(.horizontal, AnswerLayout.side)
-            .padding(.vertical, AnswerLayout.air)
-            .frame(maxWidth: .infinity, minHeight: AnswerLayout.height, alignment: .leading)
-            .modifier(AnswerGround(look: .field))
-            .onTapGesture(perform: focus)
+        ZStack(alignment: .topLeading) {
+            if empty { Text(hint).foregroundStyle(theme.answer(\.hint)).allowsHitTesting(false).accessibilityHidden(true) }
+            field.textFieldStyle(.plain)
+        }
+        .padding(.horizontal, AnswerLayout.side)
+        .padding(.vertical, AnswerLayout.air)
+        .frame(maxWidth: .infinity, minHeight: AnswerLayout.height, alignment: .leading)
+        // As tall as its words, however little it's offered, as the answers are.
+        .fixedSize(horizontal: false, vertical: true)
+        .modifier(AnswerGround(look: .field))
+        .onTapGesture(perform: focus)
     }
 }
 

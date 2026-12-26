@@ -360,6 +360,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   block with 14 pt corners. 8 apart, as wide as a phone's card, else a column of 480 at most. Pressed,
   it sinks towards the card, its words as readable as before (4.5:1); picked, before you submit, its mark is filled and its edge stronger. "Or in your
   own words" has the same height, corner and edge, and Answer beside it once there's something to send.
+  Its hint is whole at every text size, on more lines where it needs them.
 - **A way out isn't an answer**: *Dismiss* and *More ways to answer* are words without a ground,
   smaller, quieter and further off.
 - **`Backticks` are code**: in a question's title, its text and its answers, waiting or answered, never drawn as ticks. What stands between

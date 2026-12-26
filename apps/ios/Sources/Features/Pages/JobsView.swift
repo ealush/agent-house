@@ -354,13 +354,13 @@ struct JobDecisionCard: View {
             }
             if decision.freeText == true {
                 HStack(alignment: .bottom, spacing: AnswerLayout.apart) {
-                    AnswerField(focus: { typing = true }) {
-                        TextField("Your answer", text: $words, prompt: Text(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer").foregroundStyle(theme.answer(\.hint)), axis: .vertical)
+                    AnswerField(hint: decision.options?.isEmpty == false ? "Or in your own words" : "Your answer", empty: words.isEmpty, focus: { typing = true }) {
+                        TextField("Your answer", text: $words, prompt: Text(verbatim: ""), axis: .vertical)
                             .lineLimit(1...4)
-                            .font(.ah(.body))
                             .focused($typing)
                             .accessibilityLabel("Your answer to \(decision.title)")
                     }
+                    .font(.ah(.body))
                     if !said.isEmpty {
                         Button { answer(.text(said)) } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
                             .buttonStyle(AnswerStyle(look: .filled, centered: true))

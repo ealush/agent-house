@@ -1211,8 +1211,8 @@ struct QuestionFormView: View {
     private func otherRow(_ qi: Int) -> some View {
         if model.otherOpen.contains(qi) {
             (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: AnswerLayout.apart)) : AnyLayout(HStackLayout(spacing: AnswerLayout.apart))) {
-                AnswerField(focus: { typing = qi }) {
-                    TextField("Type your answer", text: Binding(get: { model.form.drafts[qi].text }, set: { model.form.setOther(qi, text: $0.replacingOccurrences(of: "\n", with: " ")) }), prompt: Text("Type your answer").foregroundStyle(theme.answer(\.hint)))
+                AnswerField(hint: "Type your answer", empty: model.form.drafts[qi].text.isEmpty, focus: { typing = qi }) {
+                    TextField("Type your answer", text: Binding(get: { model.form.drafts[qi].text }, set: { model.form.setOther(qi, text: $0.replacingOccurrences(of: "\n", with: " ")) }), prompt: Text(verbatim: ""))
                         .focused($typing, equals: qi)
                         .submitLabel(model.form.complete ? .send : .next)
                         .onSubmit { if model.typed(qi) { keys.take() } }
