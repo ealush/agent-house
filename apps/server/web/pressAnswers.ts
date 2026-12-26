@@ -18,6 +18,9 @@ const PICKS = '[role="radio"], [role="checkbox"]';
 /** Shows more, and may take the keyboard and give it back. */
 const OPENS = '[aria-expanded], [aria-haspopup]';
 
+/** A menu over a card, for as long as it's open, and what it stands in. */
+const MENUS = '[role="menu"], .popover, .sheet-scrim';
+
 const nowhere = (el: Element | null | undefined) => !el || el === document.body;
 /** Where a press left the keyboard on a card, while it's there: its digits answer nothing. */
 let quietly: Element | null = null;
@@ -36,6 +39,8 @@ export const wakes = (): void => ((pointed = false), hush(null));
 export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && hush(null));
 /** The page puts the keyboard back on a card by itself: on its panel, from a choice that went, or on its title (rove.ts handTo). */
 export const takesBack = (el: Element | null): void => void (pointed && el === document.activeElement && cardOf(el) && hush(el));
+/** Whether a form's Submit may take the keyboard after its last pick: not after a pointer's, where the next space or Enter you write would send it. */
+export const byPointer = (): boolean => pointed;
 /** A press is taking the keyboard somewhere, this very moment. */
 let taking = false;
 export const leftByPress = (): boolean => taking;
@@ -62,7 +67,7 @@ function leave(): Element | null {
   return at;
 }
 
-type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; /** The keyboard was on this card, before it left what it was on. */ was: boolean; stays: boolean; /** `pointed`, before it. */ quiet: boolean; /** Where the keyboard was as the first key came after it. */ keyed?: Element | null };
+type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; /** The keyboard was on this card, before it left what it was on. */ was: boolean; stays: boolean; /** Where the keyboard was as the first key came after it. */ keyed?: Element | null };
 /** The mouse's press on a card: on which of its controls, if any, and where the keyboard was. */
 let press: Press | null = null;
 let down = false;
@@ -88,12 +93,10 @@ export function installPressAnswers(): void {
   let finger = false;
   /** What the keyboard was on as the press came, on a card. */
   let left: Element | null = null;
-  let before = false;
 
   // As pointer.ts takes the ring away (main.tsx).
   window.addEventListener('pointerdown', (e) => {
     finger = e.pointerType === 'touch';
-    before = pointed;
     left = leave();
   }, { capture: true, passive: true });
   window.addEventListener('mousedown', (e) => {
@@ -108,7 +111,7 @@ export function installPressAnswers(): void {
     if (!card && !on?.hasAttribute('data-confirms')) return;
     const had = document.activeElement;
     // A finger's comes with its click.
-    if (!finger) press = { on, card, had, was: isOn(card, left ?? had), stays: false, quiet: before };
+    if (!finger) press = { on, card, had, was: isOn(card, left ?? had), stays: false };
     down = !finger && !on;
     if (on) {
       if (finger) return;
@@ -129,7 +132,11 @@ export function installPressAnswers(): void {
   }, true);
   window.addEventListener('click', (e) => {
     // A finger's takes the keyboard to what it pressed: the host may not have taken that answer.
-    if (finger && e.detail !== 0) setTimeout(() => !document.activeElement?.matches(`${PICKS}, ${OPENS}, ${FIELDS}`) && leave());
+    if (finger && e.detail !== 0) setTimeout(() => {
+      const at = document.activeElement;
+      if (!at?.matches(`${PICKS}, ${OPENS}, ${FIELDS}`)) leave();
+      else if (!at.matches(FIELDS) && cardOf(at)) (pointed = true, at.matches(OPENS) && hush(at));
+    });
     const { on, card, had, was } = press ?? {};
     // Nor one that isn't taken (still.ts, which hears it first).
     if (!press || !on || e.defaultPrevented || e.detail === 0 || !(e.target instanceof Element) || e.target.closest(CONTROLS) !== on) return;
@@ -137,8 +144,7 @@ export function installPressAnswers(): void {
       press.stays = true;
       on.focus({ preventScroll: true });
       if (!on.matches(PICKS)) hush(on);
-      // A pick may be the answer; what only shows more leaves this as it was.
-      pointed = on.matches(PICKS) || press.quiet;
+      pointed = true;
     } else if (card && !on.matches(OPENS) && (was || nowhere(had))) {
       press.stays = pointed = true;
       const panel = on.closest<HTMLElement>('.ask-panel');
@@ -154,7 +160,13 @@ export function installPressAnswers(): void {
     // On a panel they go to a choice, which ends it; on a title they may have nowhere to go.
     if (quietly?.matches('.card-title')) hush(null);
   }, true);
-  window.addEventListener('focusin', (e) => !cardOf(e.target as Element) && (pointed = false), true);
+  window.addEventListener('focusin', (e) => {
+    const at = e.target as Element;
+    if (at.closest(MENUS)) return;
+    if (!cardOf(at)) pointed = false;
+    // A menu a pointer opened gives the keyboard back to its button.
+    else if (pointed && at.matches(OPENS)) hush(at);
+  }, true);
   window.addEventListener('focusout', (e) => void (e.target === quietly && hush(null)), true);
   window.addEventListener('mouseup', (e) => {
     down = false;

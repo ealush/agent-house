@@ -4,7 +4,7 @@ import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, nameOf, useAskShown } from './askGuard.ts';
-import { asksAnew, leftByPress, quiet, takesBack } from './pressAnswers.ts';
+import { asksAnew, byPointer, leftByPress, quiet, takesBack } from './pressAnswers.ts';
 import { Coded } from './Coded.tsx';
 import { uncoded } from './codeSpans.ts';
 import { haptic } from './haptic.ts';
@@ -255,8 +255,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
           return;
         }
-        // Not by a digit, after a press: the arrows go to a choice first.
-        if (quiet(target) && !/^Arrow/.test(e.key)) return;
+        // Not by a digit, after a press: the arrows go to a choice first. (Ctrl+Enter sends a form from anywhere.)
+        if (quiet(target) && !/^Arrow/.test(e.key) && !(e.key === 'Enter' && (e.ctrlKey || e.metaKey))) return;
         keys.current?.(e);
       }}
     >
@@ -524,8 +524,11 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
 
   const focusQuestion = (qi: number) => {
     requestAnimationFrame(() => {
-      const el = form.current?.querySelector<HTMLElement>(`[data-q="${qi}"] [data-row]`) ?? form.current?.querySelector<HTMLElement>('.ask-submit');
-      el?.focus();
+      const next = form.current?.querySelector<HTMLElement>(`[data-q="${qi}"] [data-row]`);
+      if (next || !byPointer()) return (next ?? form.current?.querySelector<HTMLElement>('.ask-submit'))?.focus();
+      const panel = form.current?.closest<HTMLElement>('.ask-panel') ?? null;
+      panel?.focus({ preventScroll: true });
+      takesBack(panel);
     });
   };
 
@@ -549,6 +552,8 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
       return;
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
+    // On a button a press left it on (the other ways' menu): as on the panel, an arrow comes first.
+    if (quiet(target) && !/^Arrow/.test(e.key)) return;
     const qEl = target.closest<HTMLElement>('[data-q]');
     const qi = qEl ? Number(qEl.dataset.q) : latest.current.findIndex((d, i) => !answered(d, questions[i]));
     const q = questions[qi];
