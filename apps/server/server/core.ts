@@ -42,7 +42,7 @@ import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
-import { asksLeave, isUnread, toldOf } from './permission.ts';
+import { asksLeave, isUnread, onlyAsked, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
@@ -2434,10 +2434,11 @@ export class Core {
     this.tick().catch(() => {});
   }
 
-  /** What was told of a request goes with its answer: the next one is proven by its own. */
+  /** What was told of a request goes with its answer: the next one is proven by its own. Which one it was isn't known where several wait and none is all in sight: then they stay. */
   private requestOver({ id, ask }: WindowView): void {
     const told = toldOf(ask);
-    if (told?.said) t.forgetTold(id, told.said, told.entry).catch(() => {});
+    const over = told?.entry ?? onlyAsked(told?.said ?? '');
+    if (over) t.forgetTold(id, over).catch(() => {});
   }
 
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
