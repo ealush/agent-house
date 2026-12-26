@@ -349,7 +349,7 @@ struct JobDecisionCard: View {
     private func tooLate(_ late: JobsModel.Late) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(late.first).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                Text(model.first(late)).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
                 if let counted = late.counted {
                     AskWords.text(counted, theme, style: .callout).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
                 }

@@ -2,8 +2,9 @@ import Foundation
 
 // What a session asks you itself (`ask_user`, `ah ask`) stands in its conversation too, not only in the
 // Inbox: the same question, answered in either place by the same call. Once it's over the host tells the
-// session, and what it types there is what the conversation keeps ("You answered …"). Until that's in, and
-// for a question the session took back, which the host tells nobody, the app says it itself.
+// session, and what it types there is what the conversation keeps ("You answered …"). Until that's in, the
+// state says how it ended (`jobs.over`), a question the session took back included. The app says it itself for
+// the moment until the state does, and for a host that doesn't.
 
 /// A session's question that's over, in the words ah has for it.
 struct QuestionOver: Equatable, Sendable, Identifiable {
@@ -11,8 +12,8 @@ struct QuestionOver: Equatable, Sendable, Identifiable {
     let id: String
     let from: MessageFrom
     let text: String
-    /// The newest thing in the conversation when it ended, where nothing more will be told of it: it stays
-    /// there. Nil: the host's own word of it is on its way, and this stands at the foot until then.
+    /// The newest thing in the conversation when it ended: it stands after that. Nil where this device
+    /// says it first and the host's own word of it is about to come: at the foot.
     let after: Int?
 
     /// Nil while it still waits, whatever the state's list says (a host that has just started).
@@ -48,7 +49,25 @@ struct QuestionOver: Equatable, Sendable, Identifiable {
         after = asked.isQuestion && run.state != "cancelled" ? nil : newest
     }
 
-    /// The host's own word of it is in the conversation. (An older host doesn't say which run it's about.)
+    private init(_ over: JobsStateDTO.Over, after: Int) {
+        id = over.runId
+        from = over.from
+        text = over.text
+        self.after = after
+    }
+
+    /// The host's list of them (every one of the last day) as a conversation with these entries shows it: each
+    /// at its own time, but for those with a message there (its run says so, nothing else does), and those from
+    /// before the first entry here. That one's message may be on a page not read yet, or it's from before a `/clear`.
+    static func said(_ over: [JobsStateDTO.Over], in entries: [FeedEntry]) -> [QuestionOver] {
+        guard !over.isEmpty, let first = entries.first else { return [] }
+        let told = Set(entries.compactMap { $0.from?.run })
+        return over.filter { $0.at * 1000 >= first.at && !told.contains($0.runId) }
+            .sorted { $0.at < $1.at }
+            .map { ended in QuestionOver(ended, after: entries.last { $0.at <= ended.at * 1000 }?.seq ?? first.seq) }
+    }
+
+    /// The host's own word of what this device says is in the conversation. (An older host doesn't say which run it's about.)
     func isTold(in entries: [FeedEntry]) -> Bool {
         entries.contains { entry in
             guard let told = entry.from, told.isAh else { return false }

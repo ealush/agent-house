@@ -57,6 +57,14 @@ final class JobsModel {
         }
     }
     private(set) var late: [String: Late] = [:]
+    /// What the host says of the questions that are over, by run: who answered, if it was you.
+    private(set) var ends: [String: MessageFrom] = [:]
+
+    /// Who was first, as far as the host says.
+    func first(_ late: Late) -> String {
+        guard late.run.outcome.decision == "answered", let end = ends[late.run.id] else { return late.first }
+        return end.kind == "answer" ? "You answered it first, somewhere else:" : "It was answered first, not by you:"
+    }
     /// Puts words in a session's box where nothing is there; says whether it did.
     @ObservationIgnored var putInBox: @MainActor (_ words: String, _ session: String) async -> Bool = { _, _ in false }
 
@@ -70,7 +78,9 @@ final class JobsModel {
     init(api: APIClient) { self.api = api }
 
     /// The host's list is this now.
-    func follow(_ waiting: [JobsStateDTO.Waiting]) {
+    func follow(_ waiting: [JobsStateDTO.Waiting], over: [JobsStateDTO.Over] = []) {
+        let told = Dictionary(over.map { ($0.runId, $0.from) }, uniquingKeysWith: { first, _ in first })
+        if told != ends { ends = told }
         guard waiting != listed else { return }
         let now = Set(waiting.map(\.runId))
         if kept.contains(where: { now.contains($0.runId) }) { kept.removeAll { now.contains($0.runId) } }

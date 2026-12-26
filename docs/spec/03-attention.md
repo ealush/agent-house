@@ -150,16 +150,17 @@ and nothing is said of what you answered meanwhile.
 Inbox's card without the line saying who asks. Several stand one under the other, the oldest first, over the
 terminal's own request, which stays next to the box and never moves for them. Answered in either place it's over
 in both at once, and your half-written words are in both. It takes no key of its own, and what you send from the
-box is a message, not an answer. Until ah's message about it is in the conversation, the app says how it ended
-in the same words ("You answered", or "Answered" where it wasn't on this device, "You closed a question",
-"Question expired"); one the session took back is told to nobody, so the app says "Question withdrawn" there
-until the conversation is opened anew. Another question goes under those in sight without moving them. Over the
-terminal there's one line, "It asks you something", above the terminal's own request, which leads to the card;
-where the session has no conversation, to the question in the Inbox, with all Spaces shown. A refused answer
-says why on the card.
+box is a message, not an answer. How it ended ("You answered", or "Answered" where nobody signed in did, "You
+closed a question", "Question expired", "Question withdrawn") is said at once, from the state until ah's message
+about it is in the conversation: at its own time among the messages, and not at all when it's older than the
+first one shown. A host before `askUser` 2 doesn't say it there: the app asks for each, says "Answered" for one
+answered on another device, and one the session took back is gone when the conversation is opened anew. Another
+question goes under those in sight without moving them. Over the terminal there's one line, "It asks you
+something", above the terminal's own request, which leads to the card; where the session has no conversation, to
+the question in the Inbox, with all Spaces shown. A refused answer says why on the card.
 
 An answer that comes second is never dropped. The card stays in its place, in the conversation, the Inbox and Jobs,
-until Close: how it ended ("It was answered first:", "It was dismissed first, without an answer."), the answer that
+until Close: how it ended ("You answered it first, somewhere else:", or "not by you" where the host says so, "It was dismissed first, without an answer."), the answer that
 counted, and yours ("Your answer didn't count:"). It no longer counts as something that needs you. Your own words, once sent,
 also go into the session's box, to send or delete, if nothing is there on this device or the host; else the card has Copy.
 Words begun and not sent stay on the card only ("You had begun:"). Word for word the same answer: nothing is said. A

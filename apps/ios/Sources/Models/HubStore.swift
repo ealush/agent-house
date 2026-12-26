@@ -123,7 +123,7 @@ final class HubStore {
         if historyChanged { derived.history = nil }
         derived.inboxMenu = nil
         followAnswers()
-        if let waiting = jobs?.waiting { decisions.follow(waiting) }
+        if let jobs { decisions.follow(jobs.waiting, over: jobs.over ?? []) }
         refreshSlots()
     }
 
@@ -137,6 +137,8 @@ final class HubStore {
         fileprivate(set) var preset: PresetDTO?
         /// What it asks you itself (`JobsStateDTO.asked`), a session of the hub's.
         fileprivate(set) var asked: [JobsStateDTO.Waiting] = []
+        /// How those before ended; nil from a host that doesn't say (`askUser` 2).
+        fileprivate(set) var over: [JobsStateDTO.Over]?
     }
     @ObservationIgnored private var slots: [String: Slot] = [:]
 
@@ -146,6 +148,7 @@ final class HubStore {
         slot.row = row(key)
         slot.preset = slot.row.flatMap(preset)
         slot.asked = jobs?.asked(by: key) ?? []
+        slot.over = questionsOver(of: key)
         slots[key] = slot
         return slot
     }
@@ -179,6 +182,8 @@ final class HubStore {
             if slot.preset != preset { slot.preset = preset }
             let asked = jobs?.asked(by: key) ?? []
             if slot.asked != asked { slot.asked = asked }
+            let over = questionsOver(of: key)
+            if slot.over != over { slot.over = over }
         }
         var labels: [String: [String: String]] = [:]
         var agents: [String: [String: String]] = [:]
@@ -465,6 +470,11 @@ final class HubStore {
     var openDecisions: [JobsStateDTO.Waiting] {
         let late = decisions.late
         return jobDecisions.filter { late[$0.runId] == nil }
+    }
+
+    private func questionsOver(of uid: String) -> [JobsStateDTO.Over]? {
+        guard shownState?.supports("askUser", version: 2) == true else { return nil }
+        return jobs?.over.filter { $0.uid == uid }
     }
 
     /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and

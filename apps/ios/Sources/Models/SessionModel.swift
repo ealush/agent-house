@@ -159,12 +159,15 @@ final class SessionModel: Identifiable {
         return kept.isEmpty ? asked : JobsStateDTO.oldestFirst(asked + kept)
     }
     private var ended: [QuestionOver] = []
-    /// Those over since it was opened, until the conversation itself says so.
+    /// Those that are over, until the conversation itself says so: as the host has them, and before that as
+    /// this device knows them.
     var questionsOver: [QuestionOver] {
-        guard !ended.isEmpty else { return [] }
+        let told = child == nil ? slot.over ?? [] : []
+        guard !told.isEmpty || !ended.isEmpty else { return [] }
+        let entries = feed.entries, said = QuestionOver.said(told, in: entries)
         // One whose card is still up says it there.
         let late = hub.decisions.late
-        return ended.filter { late[$0.id] == nil && !$0.isTold(in: feed.entries) }
+        return (said + ended.filter { mine in !said.contains { $0.id == mine.id } && !mine.isTold(in: entries) }).filter { late[$0.id] == nil }
     }
     @ObservationIgnored private var asked: [JobsStateDTO.Waiting] = []
     /// Opened to answer: its conversation goes to the first question.
@@ -190,6 +193,8 @@ final class SessionModel: Identifiable {
     private func tellEnd(of question: JobsStateDTO.Waiting) async {
         let newest = feed.entries.last?.seq ?? -1
         var run = hub.decisions.decided[question.runId]
+        // Ended elsewhere, the host's own state says how.
+        guard run != nil || slot.over == nil else { return }
         // It has just told us of the change: a call that fails now is a hiccup.
         for wait in [0, 1, 3] where run == nil {
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }

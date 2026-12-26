@@ -18,6 +18,9 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
     private var listed: [String]
     private var runs: [String: String] = [:]
     private var refusal: (Int, String, String)?
+    private var over: [String]?
+    private var read = 0
+    private var transcript: Data?
     private var decided: [String] = []
     private var draft: String
     private let chat: Bool
@@ -44,10 +47,25 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
     func ends(_ run: String, _ state: String, _ outcome: String) { lock.withLock { runs[run] = #"{"id":"\#(run)","state":"\#(state)","outcome":\#(outcome)}"# } }
     func refuses(_ status: Int, _ code: String, _ words: String) { lock.withLock { refusal = (status, code, words) } }
     var answers: [String] { lock.withLock { decided } }
+    /// How many runs were asked for.
+    var runsRead: Int { lock.withLock { read } }
+    /// A host that says how questions ended (`askUser` 2).
+    func says(_ over: [String]) { lock.withLock { self.over = over } }
+    /// What was said in the session, each entry whole.
+    func hasSaid(_ entries: [String]) {
+        lock.withLock { transcript = Data("event: snapshot\ndata: {\"type\":\"snapshot\",\"reason\":\"initial\",\"harness\":\"claude\",\"entries\":[\(entries.joined(separator: ","))],\"floor\":0,\"head\":99,\"hasOlder\":false}\n\n".utf8) }
+    }
+    static func entry(_ seq: Int, at: Double, from: String? = nil) -> String {
+        #"{"seq":\#(seq),"id":"e\#(seq)","role":"user","step":"","at":\#(at * 1000),"parts":[{"type":"text","text":"m\#(seq)"}]\#(from.map { #","from":\#($0)"# } ?? "")}"#
+    }
+    static func ended(_ run: String, by uid: String = "s", at: Double, from: String, text: String) -> String {
+        #"{"runId":"\#(run)","uid":"\#(uid)","at":\#(at),"from":{"session":"\#(uid)","title":"Agent House","by":"ah","question":"Which database?","run":"\#(run)",\#(from)},"text":"\#(text)"}"#
+    }
 
     private var state: Data {
+        let over = lock.withLock { self.over }
         let window = #"{"id":"@1","uid":"s","name":"s","title":"Build","statusSource":"hook","project":"app","projectPath":"~/app","activity":1,"agent":"claude",\#(chat ? #""feed":"claude","# : "")"branch":"main","status":"busy","answerable":false}"#
-        let state = #"{"api":28,"hostname":"box","windows":[\#(window)],"history":[],"presets":[],"features":{"jobs":3,"askUser":1},"jobs":{"next":[],"running":[],"waiting":[\#(lock.withLock { listed }.joined(separator: ","))],"uncertain":[]}}"#
+        let state = #"{"api":28,"hostname":"box","windows":[\#(window)],"history":[],"presets":[],"features":{"jobs":3,"askUser":\#(over == nil ? 1 : 2)},"jobs":{"next":[],"running":[],"waiting":[\#(lock.withLock { listed }.joined(separator: ","))],"uncertain":[]\#(over.map { #","over":[\#($0.joined(separator: ","))]"# } ?? "")}}"#
         return Data("event: state\ndata: \(state)\n\n".utf8)
     }
 
@@ -64,13 +82,18 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
             let said = String(decoding: request.httpBody ?? Data(), as: UTF8.self)
             lock.withLock { decided.append("\(run) \(said)") }
             if let (status, code, words) = lock.withLock({ refusal }) { return respond(request, status, #"{"error":"\#(words)","code":"\#(code)"}"#) }
+        } else {
+            lock.withLock { read += 1 }
         }
         guard let body = lock.withLock({ runs[run] }) else { return respond(request, 404, #"{"error":"no such run","code":"not_found"}"#) }
         return respond(request, 200, body)
     }
 
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
-        guard request.url?.path == "/api/events" else { throw URLError(.unsupportedURL) }
+        guard request.url?.path == "/api/events" else {
+            guard let page = lock.withLock({ transcript }) else { throw URLError(.unsupportedURL) }
+            return (respond(request, 200, "").1, AsyncThrowingStream { $0.yield(page) })
+        }
         let first = state
         return (respond(request, 200, "").1, AsyncThrowingStream { feed in
             lock.withLock { feeds.append(feed) }
@@ -163,6 +186,73 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     #expect(host.answers.isEmpty)
 }
 
+/// A host that says it in its state is believed, and not asked again: one taken back is there when the
+/// conversation is opened anew too.
+@MainActor
+@Test func theHostSaysHowAQuestionEnded() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)])
+    host.says([])
+    host.hasSaid([AskingHost.entry(1, at: 5), AskingHost.entry(2, at: 20)])
+    let (hub, session) = try await watching(host)
+    defer { hub.stop() }
+    session.stateChanged()
+    try await soon("the conversation is in") { session.feed.entries.count == 2 }
+    host.says([
+        AskingHost.ended("jr-1", at: 30, from: #""kind":"event","event":"withdrawn""#, text: "Taken back."),
+        AskingHost.ended("jr-7", by: "other", at: 30, from: #""kind":"answer""#, text: "Another session's"),
+    ])
+    host.lists([])
+    try await soon("it says how it ended") { session.questionsOver.count == 1 }
+    let over = try #require(session.questionsOver.first)
+    #expect(over.id == "jr-1" && over.from.ahLabel == "Question withdrawn" && over.text == "Taken back." && over.after == 2)
+    let again = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
+    #expect(again.questionsOver.isEmpty, "not before its conversation is in: which came before it isn't known")
+    again.stateChanged()
+    try await soon("opened anew") { again.questionsOver == session.questionsOver }
+    #expect(host.runsRead == 0)
+}
+
+/// Answered here, it's said at once, and once: the host's own takes its place.
+@MainActor
+@Test func anAnswerGivenHereIsSaidOnceThoughTheHostSaysItToo() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)])
+    host.says([])
+    host.hasSaid([AskingHost.entry(1, at: 5)])
+    host.ends("jr-1", "eligible", #"{"decision":"answered","choice":"Postgres","answer":"Postgres"}"#)
+    let (hub, session) = try await watching(host)
+    defer { hub.stop() }
+    session.stateChanged()
+    try await soon("the conversation is in") { session.feed.entries.count == 1 }
+    #expect(await hub.decisions.decide(run: "jr-1", .choice("Postgres")))
+    try await soon("said at once") { session.questionsOver.map(\.text) == ["Postgres"] }
+    host.says([AskingHost.ended("jr-1", at: 30, from: #""kind":"answer""#, text: "Postgres, says the host")])
+    host.lists([])
+    try await soon("the host's") { session.questionsOver.map(\.text) == ["Postgres, says the host"] }
+}
+
+/// The host lists every one of the last day. Each stands at its own time; one with a message here, and one from
+/// before what's shown, doesn't.
+@Test func whatTheHostListsStandsAtItsOwnTime() throws {
+    func entry(_ seq: Int, at: Double, run: String? = nil) throws -> FeedEntry {
+        let from = run.map { #"{"kind":"answer","by":"ah","session":"s","question":"Which?","run":"\#($0)"}"# }
+        return try JSONDecoder().decode(FeedEntry.self, from: Data(AskingHost.entry(seq, at: at, from: from).utf8))
+    }
+    func over(_ run: String, _ kind: String, _ event: String? = nil, at: Double) -> JobsStateDTO.Over {
+        .init(runId: run, uid: "s", at: at, from: MessageFrom(kind: kind, session: "s", event: event, by: "ah", question: "Which?", run: run), text: "")
+    }
+    let entries = try [entry(4, at: 10), entry(5, at: 20), entry(6, at: 30, run: "jr-told"), entry(7, at: 40)]
+    let said = QuestionOver.said([
+        over("jr-new", "answer", at: 45),
+        over("jr-told", "answer", at: 25),
+        over("jr-same-words", "answer", at: 25),
+        over("jr-before", "event", "withdrawn", at: 9),
+        over("jr-back", "event", "withdrawn", at: 12),
+    ], in: entries)
+    #expect(said.map(\.id) == ["jr-back", "jr-same-words", "jr-new"], "by time, the same words with another run too")
+    #expect(said.map(\.after) == [4, 5, 7])
+    #expect(QuestionOver.said([over("jr-new", "answer", at: 45)], in: []).isEmpty)
+}
+
 /// A host that has just started lists none for a moment: nothing has ended.
 @MainActor
 @Test func aQuestionOffTheListThatStillWaitsHasNotEnded() async throws {
@@ -229,6 +319,23 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     hub.decisions.letGo("jr-1")
     #expect(session.questionCards.isEmpty && hub.jobDecisions.isEmpty)
     try await soon("then the line in the conversation") { session.questionsOver.map(\.text) == ["SQLite"] }
+}
+
+/// Who was first, where the host says: you, on another device, or somebody it can't name.
+@MainActor
+@Test(arguments: [(#""kind":"answer""#, "You answered it first, somewhere else:"), (#""kind":"event","event":"answered""#, "It was answered first, not by you:")])
+func theCardSaysWhoWasFirst(from: String, first: String) async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)])
+    host.says([])
+    host.ends("jr-1", "eligible", #"{"decision":"answered","answer":"SQLite"}"#)
+    let (hub, _) = try await watching(host)
+    defer { hub.stop() }
+    hub.decisions.drafts["jr-1"] = "Neither"
+    host.says([AskingHost.ended("jr-1", at: 30, from: from, text: "SQLite")])
+    host.lists([])
+    try await soon("the card stays") { hub.decisions.late["jr-1"] != nil }
+    let late = try #require(hub.decisions.late["jr-1"])
+    #expect(hub.decisions.first(late) == first && late.words == "Neither" && late.counted == "SQLite")
 }
 
 /// The box has something, here or as the host keeps it: that stays, and the words stay on the card.

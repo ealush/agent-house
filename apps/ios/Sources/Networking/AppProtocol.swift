@@ -61,6 +61,8 @@ enum AppProtocol {
         "pushRelay": 1,
         // A host can have it turned off (`AH_MOVE_WORK=0`), which no update changes.
         "moveWork": 1,
+        // How a question ended: without it the app asks for each (`GET /api/jobs/runs/:id`).
+        "askUser": 2,
         // END optional
     ]
 
