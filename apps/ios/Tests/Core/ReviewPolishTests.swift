@@ -492,3 +492,24 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     #expect(ready?.ready == [7])
     #expect(host.readyAllCalls == 1)
 }
+
+/// Turned, a page's lines wrap elsewhere: the first one in sight is the first again, as far down the page.
+@Test func theFirstLineInSightIsTheFirstAgainAsThePageTurns() {
+    // Upright every third line takes two rows; the name pinned over the lines is 45 points high.
+    let upright = (0..<86).reduce(into: [0.0]) { tops, i in tops.append(tops[i] + (i % 3 == 0 ? 35 : 18)) }
+    let scrolled = 700.0
+    let line = ReviewModel.Place.firstLine(upright, from: scrolled + 45)
+    #expect(line.map { upright[$0] >= scrolled + 45 && upright[$0 - 1] < scrolled + 45 } == true)
+    var place = ReviewModel.Place()
+    place.line = line
+    place.standsAt = upright[line!] - scrolled
+    // Sideways no line wraps, and there's less of the page to see. The anchor is the same part of both.
+    for (tall, seen) in [(18.0, 640.0), (35.0, 1000.0), (18.0, 300.0)] {
+        let anchor = place.anchor(line: tall, seen: seen)
+        #expect(abs((anchor * seen - anchor * tall) - place.standsAt) < 0.001)
+    }
+    // Half a point is rounding, not another line; past the last line there's none; a line as high as the page is at its top.
+    #expect(ReviewModel.Place.firstLine([0, 18, 36], from: 18.4) == 1)
+    #expect(ReviewModel.Place.firstLine([0, 18, 36], from: 40) == nil)
+    #expect(place.anchor(line: 640, seen: 640) == 0)
+}

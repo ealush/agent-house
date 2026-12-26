@@ -670,6 +670,22 @@ final class ReviewModel {
         /// The file at the top of the page, and how far down it: the part of what can be scrolled through.
         var file: String?
         var down: Double = 0
+        /// The first line wholly in sight, among the file's, and how far down the page it stands: `down` is of a page
+        /// of one height, whose lines wrap in one place.
+        var line: Int?
+        var standsAt: Double = 0
+
+        /// The first of a file's lines to begin at `edge` or under it, `tops` being where each begins (half a point
+        /// is the page's own rounding).
+        static func firstLine(_ tops: [Double], from edge: Double) -> Int? {
+            tops.firstIndex { $0 >= edge - 0.5 }
+        }
+
+        /// Where to anchor a line `tall` points high, in a page that shows `seen`, for it to stand there again: an
+        /// anchor is the same part of the line and of the page.
+        func anchor(line tall: Double, seen: Double) -> Double {
+            seen > tall ? min(1, max(0, standsAt / (seen - tall))) : 0
+        }
     }
 
     /// Per layer at its commit, as the Viewed boxes. Kept while the app runs.
