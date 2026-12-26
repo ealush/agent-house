@@ -73,6 +73,37 @@ test('mergeSupervision validates, merges, clears, and refuses self-supervision a
   assert.throws(() => mergeSupervision(g.get('cos')!, { managedBy: 'w1' }, 'cos', g), (e: unknown) => e instanceof SupervisionError && e.code === 'supervision_cycle');
 });
 
+test('what lands on the trunk is only yours to approve, however gh, git or an MCP tool spells it', () => {
+  const blocked = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
+  for (const text of ['gh pr merge 12 --squash', 'gh pr -R me/orbit merge 12', 'gh stack merge', 'glab mr merge 4', 'gh api -X PUT repos/me/orbit/pulls/12/merge', 'curl -X PUT https://api.github.com/repos/me/orbit/pulls/12/merge', 'mcp__github__merge_pull_request', "gh api graphql -f query='mutation { mergePullRequest(input: {}) }'", 'enablePullRequestAutoMerge'])
+    assert.equal(blocked(text), 'merge', text);
+  for (const text of ['git push origin main', 'git push origin HEAD:main', 'git -C ../orbit push origin master', 'git push origin HEAD:refs/heads/main', 'git push "origin" "main"', 'pnpm test && git push origin main'])
+    assert.equal(blocked(text), 'push_trunk', text);
+  for (const text of ['git push', 'git push -u origin fix/main-menu', 'git push origin main-menu', 'git push origin fix/main', 'git merge main', 'gh pr view 12', 'gh pr create --title "Merge the lists"', 'git push origin feat && git log main', 'pnpm run merge'])
+    assert.equal(blocked(text), undefined, text);
+});
+
+test('no command, however written, keeps ah reading it', () => {
+  const long = ['git ' + '--a '.repeat(4000) + 'x', 'git ' + '-c x '.repeat(3000), 'git -c '.repeat(2500), 'git push '.repeat(2000), 'git push origin ' + 'x '.repeat(9000), 'gh ' + '-R x '.repeat(3900), 'gh pr review ' + '-b '.repeat(6000), `gh pr review -${'a'.repeat(19_000)}`, 'gh api '.repeat(2800), 'rm -rf ' + 'a/'.repeat(9000), 'rm '.repeat(6000), 'curl '.repeat(3900), 'gh '.repeat(6000), Array.from({ length: 249 }, (_, i) => `git push origin feature-${i}`).join('\n')];
+  for (const text of long) {
+    assert.ok(text.length < 20_000, text.slice(0, 20));
+    const from = performance.now();
+    checkApprovalGuardrail({ kind: 'command', text });
+    const ms = performance.now() - from;
+    assert.ok(ms < 2000, `${text.slice(0, 20)}…: ${Math.round(ms)} ms`);
+  }
+  assert.equal(checkApprovalGuardrail({ kind: 'command', text: 'x '.repeat(10_001) })?.rule, 'too_long');
+});
+
+test('git is told with options of its own before the command, and by the command, not by a word in a message', () => {
+  const rule = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
+  for (const [text, is] of [
+    ['git -C ../x push --force', 'force_push'], ['git -c push.default=current push origin +feat', 'force_push'], ['git --no-pager push --force-with-lease', 'force_push'],
+    ['git -C "../my app" reset --hard', 'hard_reset'], ['git --git-dir=../x/.git reset -q --hard HEAD~2', 'hard_reset'], ['git -C ../x clean -fd', 'git_clean_force'],
+    ['git -C ../x push -u origin feat', undefined], ['git -C ../x reset --soft HEAD~1', undefined], ['git -C ../x clean -n', undefined], ['git commit -m "clean up the test-fixtures"', undefined], ['git switch clean-fixtures', undefined],
+  ] as const) assert.equal(rule(text), is, text);
+});
+
 test('checkApprovalGuardrail blocks destructive commands and signin/setup gates, allows benign commands', () => {
   assert.equal(checkApprovalGuardrail(null), null);
   assert.equal(checkApprovalGuardrail({ kind: 'command', text: 'pnpm test --filter auth' }), null);

@@ -60,7 +60,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `recovery [target] [--retry\|--pause\|--resume\|--cancel] [--auto on\|off]` | limits, provider errors, crashes, and what ah does about them (CND-5) | the ↻ pill, session menu |
 | `restore [target \| --all \| --incident ID] [--no-note] [--dismiss]` | sessions cut off by a tmux stop, a host restart or a closed window: list, restore (mid-turn first, told where they stopped), dismiss (CND-8) | the Interrupted card, History → Restore |
 | `job add --name N (--launch … \| --send … \| --decide --title …) [trigger] [policy] [--json]` | schedule agent work, interval heartbeats (`--every`), fleet session watches (`--when-waiting\|--when-idle\|--when-ended\|--when-stalled TARGET\|* [--after DUR] [--repeat]`), overlap watches (`--when-overlap [REPO]`), or user decisions (CND-4) | Jobs → New job |
-| `job edit <id> …`, `job show\|pause\|resume\|cancel\|run <id> [--json]`, `job decide <run> yes\|no\|--choice "…"\|--text "…"`, `job resolve <run> resend\|leave` | inspect, edit, control and answer jobs and runs | Jobs, Inbox |
+| `job edit <id> …`, `job show\|pause\|resume\|cancel\|run <id> [--json]`, `job decide <run> yes\|no\|--choice "…"\|--text "…"`, `job resolve <run> resend\|leave` | inspect, edit, control and answer jobs and runs. `decide` works only where sign-in is off: otherwise a person signed in answers, in the browser or the app (CND-4) | Jobs, Inbox |
 | `heartbeat <target> --every <dur> [--text "…"] [--allow-busy] [--wake-ended] [--json]`, `heartbeat list\|stop\|pause\|resume` | periodic heartbeat wakes on a session (skips if busy or ended by default) | Jobs |
 | `wake <target> (--in \| --at \| --every \| --cron \| --when-idle \| --when-waiting \| --when-ended \| --when-stalled TARGET\|* [--after DUR] \| --when-overlap [REPO]) [--repeat] [--text "…"] [--json]` | schedule a wake message to a session on time, fleet events, stalls or checkout overlaps | Jobs |
 | `supervise <target> [--role chief\|worker\|reviewer\|none] [--managed-by TARGET\|none] [--mute\|--unmute] [--escalate-after DUR] [--tag T] [--clear-tags] [--json]` | set supervision role, owner, fail-open alert muting and tags on a session | — |
@@ -93,8 +93,8 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `hooks install\|uninstall\|status` | wire agent status hooks | Settings → System → Agent hooks |
 | `auth code` | one-time setup code | Security → Add a device |
 | `auth password [--remove]` | master password | — (host only, by design) |
-| `auth token <name>` | token for another host | — |
-| `auth status` | passkeys, devices, activity | Security |
+| `auth token <name>` | says where to make one: only a person signed in does | Security → API tokens |
+| `auth status` | says where to look: only a person signed in sees who is | Security |
 | `trust [--json]`, `trust forget <path> [--project\|--space]` | the folders you've trusted for agents on this machine; take one back (there's no way to add one here) | Security → Trusted folders |
 | `peers trust <peer> <token>` | use a peer's token | — |
 

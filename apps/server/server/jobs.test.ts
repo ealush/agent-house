@@ -363,7 +363,7 @@ test('scheduler: a session’s question is told back to it once, and never into 
 
   // Your answer waits for its prompt to go; it isn't the prompt's.
   s.status = 'waiting';
-  await b.sched.decide(run.id, { choice: 'SQLite', note: 'one file' });
+  await b.sched.decide(run.id, { choice: 'SQLite', note: 'one file' }, true);
   await assert.rejects(b.sched.decide(run.id, { text: 'no, Postgres' }), { code: 'not_waiting' });
   await b.settle();
   assert.deepEqual([b.sent.length, b.sched.state().waiting.length], [0, 0]);
@@ -1847,9 +1847,17 @@ test('scheduler: what a session set to be said to itself is ah’s word; to anot
   await b.sched.runNow(job.id);
   await b.settle();
   const run = b.sched.state().waiting[0].runId;
-  await b.sched.decide(run, { approve: true });
+  await b.sched.decide(run, { approve: true }, true);
   await b.settle();
   assert.deepEqual(b.sent.find((x) => x.text === 'Go: ship it')?.from, { kind: 'event', event: 'decided', question: 'Ship it?', run, session: 'w1', title: 'Agent House', by: 'ah' });
+  // …and one by nobody ah can name doesn't say it was yours.
+  await b.sched.runNow(job.id);
+  await b.settle();
+  const other = b.sched.state().waiting[0].runId;
+  b.sent.length = 0;
+  await b.sched.decide(other, { approve: true });
+  await b.settle();
+  assert.equal((b.sent.find((x) => x.text === 'Go: ship it')?.from as { event?: string } | undefined)?.event, 'answered');
 });
 
 test('scheduler: an answer told in plain words before ah signed them is known by its run, and only by it', async () => {
@@ -1869,7 +1877,8 @@ test('scheduler: an answer told in plain words before ah signed them is known by
   assert.equal(line(said).from, undefined, 'until it’s looked up');
   recallPlain(await b.sched.toldPlainly());
   const entry = line(said);
-  assert.deepEqual([entry.from, entry.parts], [{ kind: 'answer', question: 'Which database?', run: run.id, session: 'w1', title: 'Agent House', by: 'ah' }, [{ type: 'text', text: 'SQLite\n\nNote: one file' }]]);
+  // Kept from before ah knew who decided: it isn't said to be yours.
+  assert.deepEqual([entry.from, entry.parts], [{ kind: 'event', event: 'answered', question: 'Which database?', run: run.id, session: 'w1', title: 'Agent House', by: 'ah' }, [{ type: 'text', text: 'SQLite\n\nNote: one file' }]]);
   // Still queued as ah was updated, it's found where it went in, and not typed again.
   assert.deepEqual(linesFor(said), [run.id, 'SQLite', 'Note:onefile']);
   for (const other of [said.replace('SQLite', 'Postgres'), said.replace(run.id, 'jr-00000000'), `${said}\nAnd one more thing`]) assert.equal(line(other).from, undefined, other);

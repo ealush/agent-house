@@ -228,7 +228,7 @@ struct ModelIntegrationTests {
         // Revoked from another device: the account asks to sign in again.
         let overview = try await account.api.authOverview()
         let mine = try #require(overview.sessions.first { $0.current })
-        _ = try await LiveHost.hostCall("DELETE", "/api/auth/sessions/\(mine.id)")
+        try await LiveHost.enrolled(label: "Other").api.revokeSession(mine.id)
         _ = try await waitFor("signed out by the host") { if case .needsSignIn = account.status { return true } else { return nil } }
         // Removing the device makes it enroll again.
         await account.signIn()
@@ -240,7 +240,7 @@ struct ModelIntegrationTests {
     @Test func aDeviceTheHostRemovedPairsAgainFromItsAddress() async throws {
         let app = try app()
         let account = try await app.enroll(address: LiveHost.origin.absoluteString, code: try await LiveHost.setupCode(), label: "Removed iPad")
-        _ = try await LiveHost.hostCall("DELETE", "/api/auth/devices/\(account.account.deviceId)")
+        try await LiveHost.enrolled(label: "Other").api.removeDevice(account.account.deviceId)
         await account.lock()
         await account.signIn()
         guard case .unenrolled(let reason) = account.status else {

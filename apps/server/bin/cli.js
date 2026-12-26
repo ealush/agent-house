@@ -109,7 +109,7 @@ export const HELP = `usage: ah <command>
   job edit <id> [--name N] [--every D | --cron E | --at T] [--skip-if-busy|--no-skip-if-busy] [--if-live|--no-if-live] [--json]
   job show|pause|resume|cancel|run <id> [--json]
                                               one job and its runs; change what it does next
-  job decide <run> (yes|no | --choice "…" | --text "…") [--note "…"] [--json]
+  job decide <run> (yes|no | --choice "…" | --text "…") [--note "…"] [--json]   (only where sign-in is off: otherwise you answer in ah, signed in)
                                               answer a job waiting on your decision: go ahead or stop, one of its options, or words
   job resolve <run> resend|leave [--json]     a run that may or may not have arrived
   heartbeat <target> --every <dur> [--text "…"] [--name N] [--allow-busy] [--wake-ended] [--until delivered|finished] [--max-runs N] [--json]
@@ -159,7 +159,7 @@ export const HELP = `usage: ah <command>
   hooks install|uninstall|status              wire Claude Code / Codex status hooks
   auth code                                   one-time code to set up a new device (10 min)
   auth password [--remove]                    set the optional master password
-  auth token <name>                           token for another host to proxy this one
+  auth token <name>                           made in Settings → Security, signed in: this says so
   auth status                                 passkeys, signed-in devices, recent activity
   trust [--json]                              folders you've trusted for agents on this machine
   trust forget <path> [--project|--space]     take that back: agents there ask you again
@@ -205,6 +205,13 @@ let targetHost = process.env.AH_TARGET_HOST?.trim() || null;
 function apiPath(path) {
   return targetHost ? `/h/${encodeURIComponent(targetHost)}${path}` : path;
 }
+
+/** Whether this host asks people to sign in: then only one who has decides, never a command. */
+const signInOn = async () => (await call('GET', '/api/hello')).auth !== false;
+const howToAnswer = async (asked) => {
+  const signIn = await signInOn();
+  return `${signIn ? '' : 'answer with: '}${howToDecide({ ...asked, signIn })}`;
+};
 
 async function call(method, path, body, { throwOnError = false, lost = false } = {}) {
   let res;
@@ -1214,7 +1221,8 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (flag(args, '--json')) return console.log(JSON.stringify({ jobs, state }, null, 2));
       if (!jobs.length) return console.log('no jobs');
       table([['ID', 'NAME', 'STATE', 'NEXT', 'LAST RUN'], ...jobs.map((j) => [j.id, j.name, j.state, j.nextRunAt ? new Date(j.nextRunAt * 1000).toLocaleString() : '', j.lastRun ? `${j.lastRun.state}${j.lastRun.error ? `: ${j.lastRun.error}` : ''}` : ''])]);
-      for (const w of state.waiting) console.log(`\n● ${w.name} needs your decision (run ${w.runId}): ${w.title}\n  ${howToDecide(w)}`);
+      const signIn = state.waiting.length > 0 && (await signInOn());
+      for (const w of state.waiting) console.log(`\n● ${w.name} needs your decision (run ${w.runId}): ${w.title}\n  ${howToDecide({ ...w, signIn })}`);
       for (const u of state.uncertain) console.log(`\n? ${u.name}: may not have arrived (run ${u.runId}): ah job resolve ${u.runId} resend|leave`);
       return;
     }
@@ -1923,7 +1931,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const run = await call('POST', `/api/jobs/${encodeURIComponent(job.id)}/run`);
         if (!shouldWait) {
           if (json) return console.log(JSON.stringify({ forwarded: true, mode: 'decide', uid: live.uid, jobId: job.id, runId: run.id }, null, 2));
-          console.log(`forwarded as decision ${run.id} (job ${job.id}); answer in Inbox or: ah job decide ${run.id} yes|no`);
+          console.log(`forwarded as decision ${run.id} (job ${job.id}); ${await howToAnswer({ runId: run.id })}`);
           return;
         }
         const settled = await waitForDecision(run.id, { timeout });
@@ -1986,7 +1994,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         process.exit(decision === 'answered' ? 0 : 2);
       }
       if (json) return console.log(JSON.stringify(out, null, 2));
-      return console.log(`${out.id}  ${out.existed ? 'already asked, and still open' : 'asked'}${currentSessionUid() ? ': the answer comes to this session as a message; carry on with what does not depend on it' : `; answer with: ${howToDecide({ runId: out.id, options, freeText: true })}`}`);
+      return console.log(`${out.id}  ${out.existed ? 'already asked, and still open' : 'asked'}${currentSessionUid() ? ': the answer comes to this session as a message; carry on with what does not depend on it' : `; ${await howToAnswer({ runId: out.id, options, freeText: true })}`}`);
     }
     case 'notify': {
       const json = flag(args, '--json');
@@ -2029,7 +2037,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const run = await call('POST', `/api/jobs/${encodeURIComponent(job.id)}/run`);
       if (!shouldWait) {
         if (json) return console.log(JSON.stringify({ jobId: job.id, runId: run.id, state: 'waiting' }, null, 2));
-        console.log(`${run.id}  waiting for decision (job ${job.id}); answer with: ${howToDecide({ runId: run.id, options, freeText })}`);
+        console.log(`${run.id}  waiting for decision (job ${job.id}); ${await howToAnswer({ runId: run.id, options, freeText })}`);
         return;
       }
       const settled = await waitForDecision(run.id, { timeout });

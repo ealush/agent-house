@@ -3,7 +3,7 @@
 // like every route: a signed-in device or a machine token, X-AH and Origin on
 // writes. Continuations start sessions only from configured agents, and are audited.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { HttpError, readJson, send, str } from '../http.ts';
+import { HttpError, ownerAsks, readJson, send, str } from '../http.ts';
 
 import { namedByHub } from '../hosts/decision.ts';
 import type { ContinueOptions, PortableService } from './service.ts';
@@ -63,7 +63,7 @@ export async function portableApi(req: IncomingMessage, res: ServerResponse, url
   }
 
   if ((m = route('POST', `/conversations/${REF}/continue`))) {
-    const o = options(await readJson(req));
+    const o = { ...options(await readJson(req)), owner: ownerAsks(req) };
     const { link, existed } = await svc.continue(m[1], o);
     if (!existed) audit(req, 'portable.continue', { ref: m[1], to: o.to, link: link.id, strategy: link.strategy, uid: link.childUid });
     return send(res, existed ? 200 : 201, { operation: await svc.operation(link.id), existed });
