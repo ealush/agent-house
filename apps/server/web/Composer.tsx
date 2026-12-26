@@ -10,7 +10,7 @@ import { haptic } from './haptic.ts';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
-import { ApiError, deviceName, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
+import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
 import { HostFeaturesContext, Popover } from './ModelPicker.tsx';
 import { AddMenu } from './AddMenu.tsx';
 import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
@@ -19,12 +19,12 @@ import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, 
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
 import { addOutgoing, dropFailed, failedSends, failSend, flights, forBox, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
+import { OtherWords, withoutLost } from './OtherWords.tsx';
 import { dropOther, keepOther, letGo, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
 import { QueueRoom } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { leaveDraft, offerFocus, useDraftSync } from './useDraftSync.ts';
-import { clock, stamp } from './dates.ts';
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
 import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
@@ -322,8 +322,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1], lost?: string[]) {
     const { snippets: chips, words: all } = fromDraft(draft, parts);
     // What was still uploading when its page went is on no machine: said, and its chip isn't left naming nothing.
-    const words = (lost ?? []).reduce((t, name) => t.replace(`@${name} `, '').replace(`@${name}`, ''), all);
-    if (lost?.length) showToast({ text: `${lost.length === 1 ? `${lost[0]} wasn't` : `${lost.join(', ')} weren't`} uploaded. Attach ${lost.length === 1 ? 'it' : 'them'} again.`, tone: 'error' });
+    const words = withoutLost(all, lost);
     editSnippets(target, () => chips);
     const kept = (attachments.get(target) ?? []).filter((f) => !f.path);
     const { uploads, text: rest } = placeUploads(words, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
@@ -346,11 +345,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const notice = dropFailed(f);
     if (notice !== undefined) dismissToast(notice);
   }
-  /** The cross on a line over the box: gone, with the usual six seconds to have the same one back. */
-  function pressAway(o: Words) {
-    const back = letGo(o);
-    if (o.kind === 'send') dismissFailed(o);
-    offerUndo(o.kind === 'send' ? 'Unsent message deleted' : 'Words dismissed', async () => back());
+  /** The cross on an unsent message: gone, with the usual six seconds to have the same one back. */
+  function pressAway(f: Words) {
+    const back = letGo(f);
+    dismissFailed(f);
+    offerUndo('Unsent message deleted', async () => back());
   }
   /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. */
   function compose(message: string, before?: string) {
@@ -940,14 +939,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           <button type="button" className="icon-btn" aria-label="Delete unsent message" onClick={() => pressAway(f)}><Icon name="close" size={14} /></button>
         </div>
       ))}
-      {others.map((o) => (
-        <div key={`${o.at} ${o.text}`} className="failed-draft other-words" role="status">
-          <span className="hint">{`From ${o.from && o.from !== deviceName() ? o.from : 'this device'}, ${Date.now() - o.at < 12 * 3600_000 ? clock(o.at) : stamp(o.at)}`}</span>
-          <bdi>{uploadSummary(o.text)}</bdi>
-          <button type="button" className="btn" onClick={() => takeOther(o)}>Use</button>
-          <button type="button" className="icon-btn" aria-label="Dismiss these words" onClick={() => pressAway(o)}><Icon name="close" size={14} /></button>
-        </div>
-      ))}
+      <OtherWords others={others} onUse={takeOther} />
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
       {draftSync.from && (
         <div className="composer-from" role="status">

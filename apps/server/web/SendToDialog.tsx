@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { HostApi, SendResult, Subscription, Win } from './api.ts';
 import { SubscriptionPicker } from './SubscriptionPicker.tsx';
@@ -7,6 +7,9 @@ import { handoffText, readHandoff } from './gui/reducer.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
+import { HostFeaturesContext } from './ModelPicker.tsx';
+import { sendId } from './outbox.ts';
+import { dropWords, keepWords, wordsOf } from './words.ts';
 
 const STATUS = { waiting: 'Needs you', busy: 'Working', attention: 'Done', idle: 'Idle' } as const;
 /** Select value for starting a session instead of delivering into a live one. */
@@ -48,12 +51,21 @@ function groupsOf(list: Win[], multiHost: boolean): { id: string; windows: Win[]
  */
 export function SendToDialog({ client, clientFor, source, windows, multiHost, onClose, onSent, onNewSession }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
+  const { dismiss, props: dialogProps } = useAhDialog(dialog, () => (dropWords('handoff', client.base, source.uid), onClose()));
   const box = useRef<HTMLTextAreaElement>(null);
   const transcriptRef = useRef('');
   const latestRef = useRef('');
   const gen = useRef(0);
-  const [text, setText] = useState('');
+  // What you changed in it stays (words.ts), over a page that closed; the summary doesn't write over that.
+  const [left] = useState(() => wordsOf('handoff', client.base, source.uid)?.text);
+  const [text, setText] = useState(left ?? '');
+  const edited = useRef(!!left);
+  const write = (next: string) => void (edited.current || setText(next));
+  const keep = (words: string) => (words.trim() ? void keepWords({ kind: 'handoff', base: client.base, uid: source.uid, text: words, on: source.runsOn?.id }) : dropWords('handoff', client.base, source.uid));
+  const letGo = () => dropWords('handoff', client.base, source.uid);
+  /** The last try, its answer lost or refused: pressed again as it was, it's that same message to the host. */
+  const tried = useRef<{ id: string; uid: string; text: string } | null>(null);
+  const features = useContext(HostFeaturesContext);
   const [hadReply, setHadReply] = useState(false);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('Reading the session…');
@@ -87,7 +99,7 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
     }
     if (mine !== gen.current) return;
     const next = handoffText(summary, latest);
-    setText(next);
+    write(next);
     setHadReply(!!next.trim());
     setSummaryError(null);
   }
@@ -109,7 +121,7 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
         setNoSub(!chosen);
         if (!chosen) {
           const next = handoffText('', handoff.latest);
-          setText(next);
+          write(next);
           setHadReply(!!next.trim());
           return;
         }
@@ -118,12 +130,12 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
         if (!live) return;
         const msg = (e as Error).message;
         if (/no transcript/i.test(msg)) {
-          setText('');
+          write('');
           return;
         }
         // A summary failure still leaves the latest reply to send.
         if (latestRef.current || transcriptRef.current) {
-          setText(handoffText('', latestRef.current));
+          write(handoffText('', latestRef.current));
           setHadReply(!!latestRef.current.trim());
           setSummaryError(msg);
           return;
@@ -151,16 +163,28 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
     if (!body || (!creatingNew && !target)) return;
     if (creatingNew) {
       onNewSession(body);
+      letGo();
       onClose();
       return;
     }
     if (!target) return;
     setBusy(true);
     setError(null);
+    const to = clientFor(target.host);
+    const named = (features(target.host)?.sendId ?? 0) > 0;
+    const id = tried.current?.uid === target.uid && tried.current.text === body ? tried.current.id : sendId();
+    // From here it's a message to that session: were the page to close, it's looked for there.
+    keepWords({ kind: 'send', base: to.base, uid: target.uid, id, text: body, named, on: target.runsOn?.id });
+    letGo();
     try {
-      onSent(await clientFor(target.host).send(target.uid, body, true));
+      const sent = await to.send(target.uid, body, true, named ? id : undefined);
+      dropWords('send', to.base, target.uid, id);
+      onSent(sent);
       onClose();
     } catch (err) {
+      tried.current = { id, uid: target.uid, text: body };
+      keep(body);
+      dropWords('send', to.base, target.uid, id);
       setError(errorText(err));
       setBusy(false);
     }
@@ -205,10 +229,11 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
               onPick={(id) => {
                 setSubId(id);
                 setLoading(true);
+                edited.current = false;
                 setSummaryError(null);
                 draftFrom(id, transcriptRef.current, latestRef.current)
                   .catch((err: Error) => {
-                    setText(handoffText('', latestRef.current));
+                    write(handoffText('', latestRef.current));
                     setHadReply(!!latestRef.current.trim());
                     setSummaryError(err.message);
                   })
@@ -222,7 +247,7 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
         ) : (
           <label className="field">
             <span>Message</span>
-            <textarea ref={box} value={text} onChange={(e) => setText(e.target.value)} rows={10} placeholder="Write what to send." />
+            <textarea ref={box} value={text} onChange={(e) => (setText(e.target.value), (edited.current = true), keep(e.target.value))} rows={10} placeholder="Write what to send." />
           </label>
         )}
         {!loading && !loadError && !hadReply && !text.trim() && <p className="hint">This session has no assistant reply yet. Write what to send.</p>}
