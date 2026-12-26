@@ -1026,7 +1026,7 @@ struct OverlayLayer: View {
                     .offset(x: shift)
                     .animation(.moves(.snappy(duration: 0.25)), value: lift)
             }
-            NudgeStack(scene: scene, targets: targets).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: scene.narrow ? .top : .topTrailing)
+            NudgeStack(scene: scene, targets: targets)
         }
     }
 }

@@ -16,3 +16,26 @@ final class Stay {
         if !isHeld { leave() }
     }
 }
+
+/// A time that stands still while it's held, and goes on where it was. The finished notices leave together by it.
+@MainActor
+final class Countdown {
+    private let clock: any Clock<Duration>
+    private var said: Int?
+    private(set) var left: Duration = .zero
+
+    init(clock: any Clock<Duration> = ContinuousClock()) { self.clock = clock }
+
+    /// True once the time is up. `said` anew, it starts from the whole of it.
+    func run(for time: Duration, said: Int, held: Bool) async -> Bool {
+        if self.said != said {
+            self.said = said
+            left = time
+        }
+        guard !held else { return false }
+        var isUp = false
+        let gone = await clock.measure { isUp = (try? await clock.sleep(for: left)) != nil }
+        if !isUp, self.said == said { left = max(.zero, left - gone) }
+        return isUp
+    }
+}

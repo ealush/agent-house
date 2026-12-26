@@ -265,6 +265,13 @@ const sleep = (ms, signal) => new Promise((resolve) => {
   signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
 });
 
+/** What a prompt asks. One the host typed for another session, or for whoever sent it without one
+    (apps/server/server/envelope.ts), opens with its tag: it asks its words, as a real agent reads them. */
+function words(prompt) {
+  const lines = prompt.split('\n');
+  return /^<ah-message[\s>]/.test(lines[0]) ? lines.slice(1).find((l) => l.trim() && !l.startsWith('</ah-message'))?.trim() ?? '' : prompt;
+}
+
 /**
  * A turn takes a while and shows its work as it goes, like a real agent: thinking, a
  * read, an edit, then the reply, a few seconds apart (7–10 s in all), so the app's working
@@ -280,10 +287,7 @@ async function turn(prompt) {
   if (n === 0) await sleep(4000, abort.signal);
   user(prompt, 20);
   process.stdout.write(`\n${accent('>')} ${prompt}\n\n`);
-  // One the host typed for another session (apps/server/server/envelope.ts) opens with its tag:
-  // what it asks is its words, as a real agent reads them.
-  const lines = prompt.split('\n');
-  const asked = /^<ah-message[\s>]/.test(lines[0]) ? lines.slice(1).find((l) => l.trim() && !l.startsWith('</ah-message'))?.trim() ?? '' : prompt;
+  const asked = words(prompt);
   const frames = ['·', '✢', '✳', '✶', '✻', '✽'];
   const started = Date.now();
   const spinner = setInterval(() => {
@@ -1071,19 +1075,20 @@ function keys(chunk) {
     const prompt = typed.trim();
     typed = '';
     if (!prompt) continue;
-    const opens = { '/ask': 'ask', '/ask link': 'link', '/design': 'design', '/plan': 'plan', '/trust': 'trust', '/folder': 'folder' }[prompt];
+    const command = words(prompt);
+    const opens = { '/ask': 'ask', '/ask link': 'link', '/design': 'design', '/plan': 'plan', '/trust': 'trust', '/folder': 'folder' }[command];
     if (opens && !busy) {
       openPicker(opens);
       return;
     }
     // /rotate: the key rotation's permission prompt (orbit-infra's opening one), mid-conversation,
     // for walking Approve and Deny on a session you've just sent to.
-    if (['/rotate', '/rotate twice', '/rotate cut', '/rotate stale', '/rotate wide', '/rotate tall'].includes(prompt) && !busy) {
-      again = prompt === '/rotate twice';
-      twoIsNo = prompt === '/rotate cut';
-      stale = prompt === '/rotate stale' ? false : null;
-      approve({ '/rotate wide': WIDE, '/rotate tall': TALL }[prompt]);
-      process.stdout.write('\x1b[2J\x1b[H' + (prompt === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
+    if (['/rotate', '/rotate twice', '/rotate cut', '/rotate stale', '/rotate wide', '/rotate tall'].includes(command) && !busy) {
+      again = command === '/rotate twice';
+      twoIsNo = command === '/rotate cut';
+      stale = command === '/rotate stale' ? false : null;
+      approve({ '/rotate wide': WIDE, '/rotate tall': TALL }[command]);
+      process.stdout.write('\x1b[2J\x1b[H' + (command === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
       return;
     }
     queue.push(prompt);
