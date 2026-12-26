@@ -682,7 +682,7 @@ async function leaveCopyMode(target: string): Promise<void> {
 
 /** Forgets what was told of the requests of a window: of all of them, unless one was told since (`told`), or of `entry` alone. */
 export async function forgetTold(windowId: string, told: string, entry?: string): Promise<void> {
-  if (!/^[\w: ]+$/.test(told)) return;
+  if (!/^[\w: -]+$/.test(told)) return;
   if (entry) await tmux('set-option', '-w', '-q', '-F', '-t', windowId, '@ah-told', `#{s/${entry.replaceAll(':', '.')} ?//:@ah-told}`);
   else await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -t ${windowId} @ah-told tells`);
 }
