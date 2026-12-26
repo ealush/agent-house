@@ -17,7 +17,7 @@ import { AgentsPanel } from './AgentsSettings.tsx';
 import { ShortcutsPanel } from './CommandPalette.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
-import { PageHead } from './PageHead.tsx';
+import { PageHead } from './PageTitle.tsx';
 import { GROUPS, openSection, placeSettingsScroll, sectionHash, sectionsOf, useSectionPart, type Section } from './settingsMenu.ts';
 import { getMode, themeInUse } from './theme.ts';
 

@@ -31,7 +31,7 @@ import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
 import { readAsk } from '../askView.ts';
 import { haptic } from '../haptic.ts';
-import { AfterABeat } from '../states.tsx';
+import { AfterABeat } from '../loadingStates.tsx';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
 import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';

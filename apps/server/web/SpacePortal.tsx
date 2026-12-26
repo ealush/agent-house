@@ -39,7 +39,8 @@ import { catalogOf } from './presets.ts';
 import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
 import { Presses, folderOn, lastPlace, mayHaveStarted, onMachine, type LastPlace } from './newPlace.ts';
-import { EmptyState, Loading, StatusDot } from './states.tsx';
+import { StatusDot } from './states.tsx';
+import { EmptyState, Loading } from './loadingStates.tsx';
 import { ReadFailed } from './review/ReadFailed.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.

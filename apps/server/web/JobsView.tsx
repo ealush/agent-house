@@ -9,11 +9,12 @@ import { JobEditor, editable } from './JobEditor.tsx';
 import { AhMenu, dangerApart } from './AhMenu.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { cronWords, isOver, jobGroups, nextWords, triggerWords, whenWords } from './jobWords.ts';
-import { NewButton, PageHead, SectionLabel } from './PageHead.tsx';
+import { NewButton, SectionLabel } from './PageHead.tsx';
+import { PageHead } from './PageTitle.tsx';
 import { Keycaps } from './shortcuts.tsx';
 import { plainSnippet } from './snippet.ts';
 import { useSteady } from './standing.ts';
-import { EmptyState, Loading } from './states.tsx';
+import { EmptyState, Loading } from './loadingStates.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
 
 const RUN_WORD: Record<string, string> = { eligible: 'Waiting its turn', running: 'Running', succeeded: 'Done', failed: 'Failed', uncertain: 'Not sure it arrived', cancelled: 'Cancelled', skipped: 'Skipped', waiting: 'Needs you' };

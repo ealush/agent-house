@@ -36,7 +36,7 @@ import { PHONE, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { useCombobox } from './combobox.ts';
 import { AgentLogo } from './logos.tsx';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 /** One icon per catalog action. The type fails the build when a command has none. */
 const BASE_ICONS = {
