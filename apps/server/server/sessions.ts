@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
+import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
 import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
@@ -623,6 +624,9 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
 /** agy's question, with nothing on screen that names it: its conversation does (agyAskingFor). */
 const unnamed = (tail: string[]) => isAgyQuestion(tail) && !parseQuestionDialog(tail) && !parseAgyQuestion(tail);
 
+/** Only Claude Code's hooks tell what is asked; what one left that was killed isn't about the agent that came after it. */
+const toldBy = (config: Config, agent: string | null, told: string) => (agent === 'claude' || config.presets.find((p) => p.id === agent)?.feed === 'claude' ? told : '');
+
 /** How many of a screen's last lines tell what its agent is doing: what it asks may begin above them. */
 const TAIL = 40;
 
@@ -771,8 +775,8 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const rules = (preset?.waitingPatterns ?? []).map((p) => new RegExp(p, 'm'));
   const shows = hook ? null : screenWaits(lines, rules);
   const waits = gate || (hook ? said.state === 'waiting' && !questionGone(hook.ask, lines) : shows!.drawn || shows!.asks);
-  const request = waits ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told: said.told, asked }) : null;
-  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told: said.told, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? requestRows(request.ask, begins, shown, { screen, drawn }) : null, words: request ? rowsOf(request.ask, drawn) : [] };
+  const request = waits ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told: toldBy(config, w.agent, said.told), asked }) : null;
+  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told: toldBy(config, w.agent, said.told), asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? requestRows(request.ask, begins, shown, { screen, drawn }) : null, words: request ? rowsOf(request.ask, drawn) : [] };
 }
 
 /** Which question keys go to: its words, and how many of the numbered rows are its options (the next is for words of your own). */
@@ -850,24 +854,37 @@ export async function requestUp(windowId: string): Promise<boolean> {
   return pickerLast(tail) && !inputBoxUp(tail);
 }
 
+/** What stands in front of what's typed, in a field that says nothing else or shows words of its own there ("› Ask Codex to do anything"); and a border it may have on both sides. */
+const FIELD_SIGN = /^\s*(?:[│┃|]\s*)?[❯›>](?=\s|$)/;
+const SIDES = /^\s*[│┃|]|[│┃|]\s*$/g;
+
 /**
  * An agent's screen without `text` in its field, where ah knows no input box of its: the field is where it stood on `before`, the
- * screen right before the text went in, under the same row, and holds the text from its beginning to its end, one row after another.
+ * screen right before the text went in, and holds the text from its beginning to its end, one row after another. It's that one by
+ * the rows over it or the one under it, or by the message's own first words, where those aren't what a request may say itself.
  * Anything else stays: a request drawn there may have every word of a message that passes one on. Null: the field isn't found.
  */
 export function withoutField(tail: string[], before: string[], text: string): string[] | null {
   const bare = (s: string) => s.replace(/\s+/g, '');
+  // A picture's path becomes "[Image #1]" there.
   const said = bare(text);
+  const pictured = bare((imagePieces(text) ?? []).map((p) => (p.images ? '[Image #]'.repeat(p.images) : p.text)).join(''));
   if (!said) return null;
-  for (const [i, row] of tail.entries()) {
-    const first = bare(row);
-    // What stands in front of what's typed: "say:", "❯".
-    const label = before.find((l, k) => bare(l) && before[k - 1] === tail[i - 1] && first.length > bare(l).length && first.startsWith(bare(l)) && said.startsWith(first.slice(bare(l).length)));
-    if (label === undefined) continue;
-    let typed = first.slice(bare(label).length);
-    let end = i + 1;
-    while (typed.length < said.length && end < tail.length && said.startsWith(typed + bare(tail[end]!))) typed += bare(tail[end++]!);
-    if (typed === said) return tail.toSpliced(i, end - i);
+  const opening = text.trim().split('\n')[0]!.trim();
+  const itsOwn = !/^\d{1,2}[.)]|[?？]$/.test(opening) && !(parsePicker(tail)?.options ?? []).some((o) => bare(o.label).startsWith(bare(opening)) || bare(opening).startsWith(bare(o.label)));
+  for (const [i, row] of tail.entries()) for (const [k, was] of before.entries()) for (const label of new Set([was, FIELD_SIGN.exec(was)?.[0] ?? was])) {
+    const inner = /^\s*[│┃|]/.test(label) ? (l: string) => bare(l.replace(SIDES, '')) : bare;
+    const [sign, first] = [inner(label), inner(row)];
+    if (!bare(label) || !first.startsWith(sign)) continue;
+    for (const words of new Set([said, pictured])) {
+      const at = (end: number) => tail.slice(i, end).map(inner).join('').slice(sign.length).replace(/\[Image#\d+\]/g, words === said ? '$&' : '[Image#]');
+      let end = i + 1;
+      if (!words || !at(end) || !words.startsWith(at(end))) continue;
+      while (at(end).length < words.length && end < tail.length && words.startsWith(at(end + 1))) end++;
+      if (at(end) !== words) continue;
+      const over = i > 0 && k > 0 && tail[i - 1] === before[k - 1] && (k < 2 || i < 2 ? i === k : tail[i - 2] === before[k - 2]);
+      if (over || (!!tail[end] && tail[end] === before[k + 1]) || (itsOwn && FIELD_SIGN.test(label))) return tail.toSpliced(i, end - i);
+    }
   }
   return null;
 }
@@ -1278,18 +1295,18 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       const asked = status === 'waiting' && agent && !gate && unnamed(tail) ? await agyAskingFor(config, agent, rec.harnessId) : null;
       const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
-      const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins: beginsOn(config.presets.find((p) => p.id === agent), shown), gate, hook: hooked ? { ask: hookAsk, at: w.hookAt } : null, told: w.told, asked }) : null;
+      const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins: beginsOn(config.presets.find((p) => p.id === agent), shown), gate, hook: hooked ? { ask: hookAsk, at: w.hookAt } : null, told: toldBy(config, agent, w.told), asked }) : null;
       const ask = request?.ask ?? null;
       const permission = request?.permission ?? null;
       // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment, unless it was drawn already: it may not be yet.
-      if (/:/.test(w.told) && tail.length) {
+      if (/ [ms]/.test(w.told) && tail.length) {
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
           if (was && entry && was !== entry && w.told.includes(was)) forgetTold(w.windowId, w.told, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
         }
-        else if (drawnTold.get(w.windowId)?.said === w.told || Date.now() / 1000 - Number(/:(\d+)(?: |$)/.exec(w.told)?.[1]) > 2) forgetTold(w.windowId, w.told).catch(() => {});
+        else if (drawnTold.get(w.windowId)?.said === w.told || Date.now() / 1000 - Number(/ [ms][^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) > 2) forgetTold(w.windowId, w.told).catch(() => {});
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a

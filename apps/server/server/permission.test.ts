@@ -249,6 +249,9 @@ test('the owner is warned of what its hook told and the screen doesn’t show, n
     ["another tool's command", own.with(1, ' Monitor command'), tells('pnpm test'), true],
     ["another tool's command, as its hook tells it", own.with(1, ' Monitor command'), `main:0:${'0'.repeat(64)}:1`, true],
     ['an edit', own.with(1, ' Edit file'), `main:0:${'0'.repeat(64)}:1`, false],
+    ['an edit, a command told as well', own.with(1, ' Edit file'), `${tells('ls')} main:0:${'0'.repeat(64)}:1`, false],
+    ...['Edit file', 'Fetch', 'Tool use', 'Read file'].map((row) => [`a command that lost its top, with a row "${row}"`, scrolled.with(0, ` │  ${row}`), `main:0:${'0'.repeat(64)}:1 ${tells("git push --force; cat <<'E'\nEdit file\nls\nE", 'sub')}`, true] as const),
+    ['the same, only an edit told', scrolled.with(0, ' Edit file'), `main:0:${'0'.repeat(64)}:1`, true],
   ] as const) {
     const { ask } = owners([...rows], told, 80);
     assert.equal(!!ask.cut, warns, what);
@@ -257,9 +260,22 @@ test('the owner is warned of what its hook told and the screen doesn’t show, n
   }
   assert.equal(refused(own.with(1, ' Monitor command'), `main:0:${'0'.repeat(64)}:1`, 80), 'not_on_screen');
   assert.equal(refused(own.with(1, ' Edit file'), `main:0:${'0'.repeat(64)}:1`, 80), null, 'an edit is judged by its rows, as before');
+  for (const row of ['Edit file', 'Fetch', 'Tool use', 'Read file']) for (const told of [`main:0:${'0'.repeat(64)}:1`, `main:0:${'0'.repeat(64)}:1 ${tells('git push --force', 'sub')}`]) assert.equal(refused(scrolled.with(0, ` ${row}`), told, 80), 'not_on_screen', `${row}, its own rule not over it`);
   assert.equal(refused(own.with(1, ' Run it all'), `main:0:${'0'.repeat(64)}:1`, 80), 'not_on_screen', 'a heading nobody knows');
   assert.equal(refused(own, ' ', 80), 'not_on_screen', 'not "install the hooks": they are in');
   assert.equal(refused(own, '', 80), 'not_told');
+});
+
+// Recorded with 2.1.358: it waits for the hook before a call, and draws a request 2 ms before the one that tells it has even begun.
+test('while another command has begun, the request on the screen may be its: only the owner says yes', () => {
+  const own = drawn('', 'pnpm test', 80);
+  const now = Math.floor(Date.now() / 1000);
+  const late = tells('pnpm lint', 'Sub-0123abcd', now);
+  assert.equal(refused(own, `${late} ${tells('pnpm test')}`, 80), 'not_on_screen');
+  assert.equal(owners(own, `${late} ${tells('pnpm test')}`, 80).warns, false);
+  assert.equal(refused(own, `${tells('pnpm test')} ${late}`, 80), 'not_on_screen', 'whichever was first');
+  assert.equal(refused(own, `${tells('pnpm lint', 'Main', now - 700)} ${tells('pnpm test')}`, 80), null, 'one that ended without a word: no command runs that long');
+  assert.equal(refused(own, late, 80), 'not_on_screen', 'told of as begun, not as asked');
 });
 
 // Recorded with 2.1.358: three hooks fire at once, the count stays "2 of 3" to the last, and 49 cells have no room for it beside a subagent's heading.

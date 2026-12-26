@@ -331,7 +331,7 @@ export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = 
   if (!ask || told?.proven || (drawn && drawn.rule !== 'not_seen_whole')) return drawn;
   const said = told?.command && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
   if (said) return said;
-  const command = ask.kind === 'command' || CALLS.test(ask.text ?? '') || (!!told?.tells && !NO_COMMAND.test(ask.text ?? ''));
+  const command = ask.kind === 'command' || CALLS.test(ask.text ?? '') || (!!told?.tells && !(told.headed && NO_COMMAND.test(ask.text ?? '')));
   if (told?.command || (tells && command)) return tells && command && !told?.tells ? UNTOLD : UNSEEN;
   return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : drawn;
 }

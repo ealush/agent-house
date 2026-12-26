@@ -207,6 +207,26 @@ test('a request turned down in its terminal takes what was told of it along, tho
   await until(async () => ((await one.window())?.ask?.cut ? true : null), 15_000, 'warned of');
   await one.refused(UNSEEN, 'the next one');
   await one.end();
+  // Drawn straight in its place, before the hook that tells it: the hook before a call, which Claude Code waits for, has said that one began.
+  const late = await asking('claude', [claude(['pnpm lint']), claude(['pnpm lint'])], 'pnpm lint');
+  await late.waiting();
+  late.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `pnpm lint\n${FORCE}` }, tool_use_id: 't2' });
+  late.next();
+  late.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+  await until(async () => ((await late.window())?.ask?.cut ? true : null), 15_000, 'warned of too');
+  await late.refused(/guardrail|only you can|can't be checked/, 'drawn, and not told yet');
+  tellsOf(ah, late.id, `pnpm lint\n${FORCE}`);
+  await late.refused(/guardrail|only you can|can't be checked/, 'and told');
+  await late.end();
+  // Another agent's command that has begun, and may ask yet.
+  const other = await asking('claude', [claude(['pnpm lint'])], 'pnpm lint');
+  await other.waiting();
+  const call = { tool_name: 'Bash', tool_input: { command: 'sleep 9' }, tool_use_id: 't9', agent_id: 'a9' };
+  other.hook({ hook_event_name: 'PreToolUse', ...call });
+  await other.refused(UNSEEN, 'while it runs');
+  other.hook({ hook_event_name: 'PostToolUse', ...call });
+  assert.equal((await other.approve('answer')).status, 200, 'and once it ended, as before');
+  await other.end();
   // Two at once: as the second is drawn, the first is over.
   const from = (which: string) => ` · from the general-purpose agent${which.padStart(54)}`;
   const two = await asking('claude', [claude(['pnpm lint'], from('1 of 2')), claude(['pnpm test'], from('2 of 2'))]);
