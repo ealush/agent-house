@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, bring, cameWith, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, bring, cameWith, chose, edited, goesOnFromChoice, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -46,6 +46,44 @@ test('an Enter that goes on with what brought you to a message box sends nothing
   pointed(17_100);
   pressed('Enter', 17_200);
   assert.equal(cameWith(box), false, 'clicked in it');
+});
+
+test('an Enter that goes on with the one that chose where you are is not for the terminal there', () => {
+  const enter = (at: number, repeating = false) => {
+    pressed('Enter', at, repeating);
+    return goesOnFromChoice();
+  };
+  /** Enter chooses in a dialog, which gives the keyboard up as it goes. */
+  const choose = () => {
+    const at = performance.now();
+    pressed('Enter', at);
+    chose();
+    left();
+    return at;
+  };
+  let at = choose();
+  assert.equal(enter(at + 110), true, 'pressed twice');
+  assert.equal(enter(at + 500), true, 'and again, with no pause between');
+  assert.equal(enter(at + 500 + PAUSE_MS + 1), false, 'after a pause');
+  at = choose();
+  for (let t = 0; t < 1500; t += 50) assert.equal(enter(at + 400 + t, true), true, 'held down');
+  for (const key of ['s', 'ArrowDown', 'Escape', 'Tab', 'Process', 'F1']) {
+    at = choose();
+    pressed(key, at + 60);
+    assert.equal(enter(at + 120), false, `${key} came between: this Enter is meant for it`);
+  }
+  at = choose();
+  pressed('Shift', at + 60);
+  assert.equal(enter(at + 120), true, 'Shift alone does nothing');
+  at = choose();
+  edited(at + 60);
+  assert.equal(enter(at + 120), false, 'words dictated or pasted');
+  at = choose();
+  pointed(at + 60);
+  assert.equal(enter(at + 120), false, 'clicked in it');
+  pressed('Enter', at + 5000);
+  left();
+  assert.equal(enter(at + 5060), false, 'a dialog that closed with nothing chosen');
 });
 
 test('words being typed are a burst too; arrows are not; a press of the pointer is always meant', () => {
