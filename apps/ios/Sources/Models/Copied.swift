@@ -9,15 +9,19 @@ final class Copied {
     private(set) var isShown = false
     @ObservationIgnored private var ending: Task<Void, Never>?
     @ObservationIgnored private let moment: Duration
+    @ObservationIgnored private let sleep: @Sendable (Duration) async throws -> Void
 
-    init(for moment: Duration = .seconds(1.5)) { self.moment = moment }
+    init(for moment: Duration = .seconds(1.5), sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) {
+        self.moment = moment
+        self.sleep = sleep
+    }
 
     @discardableResult
     func say() -> Task<Void, Never> {
         ending?.cancel()
         isShown = true
-        let ending = Task { [moment] in
-            try? await Task.sleep(for: moment)
+        let ending = Task { [moment, sleep] in
+            try? await sleep(moment)
             if !Task.isCancelled { isShown = false }
         }
         self.ending = ending
