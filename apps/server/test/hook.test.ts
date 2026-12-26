@@ -31,6 +31,12 @@ test('the Claude hook records each step of a turn, and clears the ask when it en
     hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' });
     assert.equal(opt('@ah-state'), 'waiting');
     assert.match(opt('@ah-ask'), /rm -rf build/);
+    // Whether its words are the command to the letter: what trim() takes off, the shell reads.
+    for (const [command, exact] of [['sh run.sh', true], ['sh run.sh \n', true], ['sh run.sh\u00a0', false], ['sh run.sh\r', false], ['sh run.sh\t', false], ['\tsh run.sh', false], [' sh run.sh', false], ['x'.repeat(300), false], ['rm -rf build', true]] as const) {
+      hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+      hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' });
+      assert.equal(JSON.parse(opt('@ah-ask')).exact, exact, JSON.stringify(command.slice(0, 20)));
+    }
     hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash' });
     assert.equal(opt('@ah-state'), 'working', 'answering moves on');
     assert.equal(opt('@ah-ask'), '', 'and clears the ask');

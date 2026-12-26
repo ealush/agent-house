@@ -39,7 +39,8 @@ import { TurnSnapshots } from './turnSnapshots.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
-import { Push, askLine } from './push.ts';
+import { asks } from './askLine.ts';
+import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
@@ -3282,7 +3283,7 @@ export class Core {
     const by = opts.by;
     const whose = by === 'owner' ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `${namedSession(this.registry.get(by.session)?.title, by.session)}: `;
     // What's asked first, whole: others' words come after it, short, and can't push it out.
-    const all = [w.project, askLine(w.ask) || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean).join(' · ');
+    const all = [w.project, asks(w).line || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean).join(' · ');
     const asked = clipped(all, 300);
     const words = [opts.title?.trim(), opts.note?.trim()].filter(Boolean).join(': ').replace(/\s+/g, ' ');
     const room = Math.min(NOTE_ROOM, 300 - asked.length - 3 - whose.length);

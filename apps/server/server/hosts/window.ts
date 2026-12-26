@@ -43,6 +43,7 @@ const ask = shape(
     options: list(shape({ key: text, label: text }, { description: text })),
     dialog: shape({ question: text, multiSelect: bool, options: list(option), cursor: count, total: count, answered: count }, { previews: bool }),
     cut: bool,
+    whole: text,
     trust: shape({ accept: text }),
     gate: shape({ kind: text }, { links: list(web), code: text, input: text, local: bool, callback: text, back: bool }),
   },

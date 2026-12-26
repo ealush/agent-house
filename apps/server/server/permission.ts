@@ -5,7 +5,8 @@
 // `rm -rf`. So the screen says what is asked. The hook's call is used only where it is the same
 // command to the letter, for its line breaks (the screen has the window's); where the screen can't
 // be read whole, that is what's said, never another command.
-import { leftOut, parsePicker, type Begins } from './choices.ts';
+import { plain, WHOLE_MAX } from './askLine.ts';
+import { approveRow, leftOut, parsePicker, type Begins } from './choices.ts';
 import type { Ask } from './sessions.ts';
 import { noticeSteady } from './steady.ts';
 
@@ -18,6 +19,9 @@ const RULE = /^\s*[╌╍┄┅┈┉]{3,}\s*$/;
 const QUESTION = /^\s*(?:do|would) you (?:want|like) to\b/i;
 /** Its other half, set at the window's right edge: "ctrl+x r to report unwanted prompt". */
 const REPORT = /\s{2,}ctrl\+x r to report\b.*$/;
+
+/** The heading of a command to the letter, as far as Claude Code is known to draw one: nothing more in it. */
+const TITLE = /^ Bash command(?: · from the ([\w-]{1,30}) agent)?(?:\s{2,}ctrl\+x r to report(?: unwanted prompt)?)?$/;
 
 type Heading = { command: boolean; from: string; rows: number };
 
@@ -76,6 +80,29 @@ export type Permission = {
   unread?: true;
 };
 
+/**
+ * The line an alert may put Approve beside: it says all that a yes runs. A short list of what is proven,
+ * never a guess less one more exception; anything else is null, and a tap opens the session. As Claude
+ * Code draws a command of one row: at the left edge, alone between two rules as wide as the window, its
+ * question right under them and the answers under that. More rows, wrapped or not, hang on a bar ("│"),
+ * so none of them can pass for this. The hook's own word for it must be the same to the letter, and say it cut nothing off (`exact`). Another
+ * agent's says so in the line, or isn't said whole; nor is one under a heading not known here.
+ */
+function proven(tail: string[], lines: string[], said: string | null): string | null {
+  const at = tail.findLastIndex((l) => QUESTION.test(l));
+  const [top, row, foot] = tail.slice(Math.max(0, at - 3), Math.max(0, at));
+  if (!said || !foot || !/^╌{20,}$/.test(foot) || top !== foot || row !== ` ${said}`) return null;
+  // Its question is the last thing said, and no row that reads as one stands anywhere else.
+  if (lines.findIndex((l) => QUESTION.test(l)) !== lines.length - 1) return null;
+  const title = TITLE.exec(lines[0]);
+  // Between it and the rule, one row at most, what the agent says of it: prose, set in by one. A second may be
+  // Claude Code's own warning; so may the only one, which no screen seen has (the hook would have to say which).
+  const about = lines.slice(1, -4);
+  if (!title || about.length > 1 || !about.every((l) => /^(?: \S+)+$/.test(l) && !/·|^ from the .*\bagent$/i.test(l))) return null;
+  const line = `${title[1] ? `The ${title[1]} agent wants` : 'Wants'} to run ${said}`;
+  return line.length <= WHOLE_MAX && plain(line) ? line : null;
+}
+
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
 export const asksLeave = (ask: Ask | null) => ask?.kind === 'command' || ask?.kind === 'tool';
 
@@ -107,6 +134,7 @@ export function readPermission(tail: string[], hook: Ask | null, begins?: Begins
   let rest: string[];
   /** From here on the rows are said as they're drawn: what stands under the command, and the question. */
   let under = asked < 0 ? lines.length : asked;
+  let ended = true;
   if (foot > top + 1) {
     rows = unhang(dedent(body.slice(top + 1, foot)));
     rest = [...body.slice(0, top).map((l) => `  ${l.trim()}`), ...from];
@@ -116,10 +144,14 @@ export function readPermission(tail: string[], hook: Ask | null, begins?: Begins
     // Only the hook's own words can say where one ends; else all of it is what a yes runs.
     const all = dedent(body);
     const end = said === null ? -1 : all.findIndex((_, i) => drawnAs(all.slice(0, i + 1), said));
+    // And they may be another agent's, of a command this one only begins like.
+    ended = end < 0 || end === all.length - 1;
     rows = end >= 0 ? all.slice(0, end + 1) : all;
     rest = [...(end >= 0 ? all.slice(end + 1).map((l) => `  ${l}`) : []), ...from];
   }
   const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
   const text = (drawn: string[]) => ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...drawn.slice(under)].join('\n');
-  return { ask: { kind: 'command', text: text(lines), cut: false, ...options }, still: text(steadied), command: command || null };
+  // `cut` stays unsaid where the screen doesn't show the command's end: nobody may take it for all of it.
+  const whole = ended && !picker.clipped && hook?.exact && approveRow(picker, ['Enter'])?.plain ? proven(tail, lines, hook.text) : null;
+  return { ask: { kind: 'command', text: text(lines), ...(whole ? { whole } : {}), ...(ended ? { cut: false } : {}), ...options }, still: text(steadied), command: command || null };
 }

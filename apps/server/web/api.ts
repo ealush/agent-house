@@ -278,6 +278,8 @@ export type Ask = {
   cut?: boolean;
   /** Its beginning is off the screen and nothing told it whole: a yes is given in its terminal. */
   unseen?: true;
+  /** One line that says all a yes would run, where the host can prove it: for alerts with Approve. */
+  whole?: string;
   /** `choice`: the agent's multiple-choice questions, when its hook reported them. */
   questions?: Question[];
   /** Rows of a numbered picker on screen; `key` is what gets typed, `description` the line under it. */
