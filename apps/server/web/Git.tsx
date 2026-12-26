@@ -11,7 +11,8 @@ import { Icon } from './icons.tsx';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
-import { GitHubLink, PullAnchor } from './PullAnchor.tsx';
+import { PullAnchor } from './PullAnchor.tsx';
+import { GitHubLink } from './GitHubLink.tsx';
 
 // The diff parser is its own module (web/patch.ts): plain TypeScript, so tests can load it.
 export { parsePatch } from './patch.ts';

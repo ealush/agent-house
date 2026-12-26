@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react';
 import type { Components } from 'react-markdown';
-import { MENTION_HREF, SESSION_HREF, remarkMentions, remarkSessionChips, resolveMention, useFileMentions } from '../mentions.ts';
+import { resolveMention, useFileMentions } from '../mentions.ts';
+import { MENTION_HREF, SESSION_HREF, remarkMentions, remarkSessionChips } from '../mentionLinks.ts';
 // The renderer itself, not the lazy wrapper: this view is a lazy chunk already, and a transcript
 // never shows its markdown unrendered.
 import { MarkdownView as SharedMarkdown } from '../MarkdownView.tsx';
@@ -9,8 +10,10 @@ import { CodeBlock } from './CodeBlock.tsx';
 import { useGui } from './context.ts';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
-import { findBarePulls, pullLabel, pullOf, remarkBarePulls, reviewable, useKnownPulls } from '../pullLinks.ts';
-import { Icon, LinkMarkIcon } from '../icons.tsx';
+import { pullLabel, pullOf, reviewable } from '../pullLinks.ts';
+import { findBarePulls, remarkBarePulls, useKnownPulls } from '../barePulls.ts';
+import { Icon } from '../icons.tsx';
+import { LinkMarkIcon } from '../linkMarkIcon.tsx';
 import { linkMark } from '../linkMarks.ts';
 import { AgentLogo } from '../logos.tsx';
 import { reviewOf } from '../reviewLinks.ts';

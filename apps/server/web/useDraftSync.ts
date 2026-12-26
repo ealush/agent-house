@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { bring } from './askGuard.ts';
 import { ApiError, CLIENT_ID, deviceName, type Draft, type HostApi } from './api.ts';
-import { SENDER_UNKNOWN } from './messageFrom.ts';
+import { SENDER_UNKNOWN } from './senderUnknown.ts';
 import type { DraftPart } from './snippets.ts';
 
 /**

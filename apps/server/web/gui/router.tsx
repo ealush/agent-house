@@ -7,7 +7,8 @@ import { Markdown } from './Markdown.tsx';
 import { WidgetView } from './widgets.tsx';
 import { Reasoning, ToolGroup, type Step } from './tools.tsx';
 import { useGui } from './context.ts';
-import { namePictures, placeUploads, type Upload } from '../uploads.ts';
+import { placeUploads, type Upload } from '../uploads.ts';
+import { namePictures } from '../uploadNames.ts';
 import { Icon } from '../icons.tsx';
 import { Pictures, type Picture } from './Gallery.tsx';
 
