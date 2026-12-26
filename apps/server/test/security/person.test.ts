@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESETS } from '../../server/config.ts';
-import { cleanup, http, signIn, startAh, until, type Ah, type Res } from '../helpers.ts';
+import { cleanup, http, signIn, startAh, tellsOf, until, type Ah, type Res } from '../helpers.ts';
 import { fakePresets } from '../fake-agents.ts';
 import { identityOf, startHouse } from '../hosts-bed.ts';
 
@@ -95,7 +95,7 @@ async function launch(preset: string): Promise<{ uid: string; id: string; w: () 
   const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset, cwd: `${ah.dir}/files` } });
   assert.equal(made.status, 201, made.body);
   const { id, uid } = made.json();
-  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '80', '-y', '45');
   const w = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
   await until(async () => (await w())?.agent === preset, 15_000, `${preset} up`).catch(async (err) => assert.fail(`${err.message}: ${JSON.stringify(await w())?.slice(0, 600)} ${ah.tmux('capture-pane', '-p', '-t', id)}`));
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
@@ -163,24 +163,26 @@ test('a session that names itself decides none of these either', async () => {
 
 test("a dangerous command, and a yes that lasts, are approved by a person; a plain one as before", async () => {
   const s = await launch('claude');
-  const prompted = async (drawn: RegExp) => {
+  const prompted = async (drawn: RegExp, command: string, again = true) => {
     s.hook({ hook_event_name: 'UserPromptSubmit' });
+    tellsOf(ah, s.id, command);
     s.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+    // Drawn once its hooks have run: a pass in between would name the new screen by the old report.
+    if (again) s.next();
     await until(() => drawn.test(ah.tmux('capture-pane', '-p', '-J', '-t', s.id)), 10_000, 'its prompt drawn');
     return until(async () => {
       const w = await s.w();
       return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null;
     }, 10_000, 'needs you');
   };
-  let w = await prompted(/mkdir -p/);
+  let w = await prompted(/mkdir -p/, 'mkdir -p build/x && cp README.md build/x/', false);
   const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
   for (const [who, call] of others()) {
     for (const key of ['2', '3']) refused(await http(ah, 'POST', at('choose'), { ...call, body: { key, prompt: w.askId } }), 'person_only', `${who}, row ${key}`);
     refused(await http(ah, 'POST', at('send'), { ...call, body: { text: '2' } }), 'person_only', `${who}, typed`);
   }
   assert.equal(s.keys(), '', 'nothing typed');
-  s.next();
-  w = await prompted(/git push --force/);
+  w = await prompted(/git push --force/, 'git push --force origin main');
   for (const [who, call] of others()) {
     refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', who);
     refused(await http(ah, 'POST', at('choose'), { ...call, body: { key: '1', prompt: w.askId } }), 'guardrail_blocked', who);

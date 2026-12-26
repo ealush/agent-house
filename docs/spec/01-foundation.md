@@ -195,6 +195,19 @@ what the agent is doing, and what it is blocked on into the window's options.
 It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
 
+`PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
+command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
+command, in front of those that wait already. Claude Code draws a request while that hook still
+runs but waits for the one before a call, so `PreToolUse` writes the digest of a command as it
+begins (with a capital), and what the same agent asked before is over. A digest goes when its call
+ends (`PostToolUse`, `PostToolUseFailure`), its turn ends, it's answered from ah, or nothing is
+asked any more. A yes from anyone but the owner needs the digest of the one request that waits to
+match the rows on screen, and no other command begun; else it is the owner's. A heading of a tool
+that runs no command counts only under Claude Code's own rule. The owner's card says that part of
+a request may be missing (`ask.cut`) where none that waits matches, once this agent's hooks have
+told anything (`tells`, until another agent starts there); hooks that never did change nothing on it.
+The warning changes neither the request's id nor its clock.
+
 ## FND-13 · Hosts — shipped
 
 - Every machine runs the same daemon. The one you open (the hub) proxies the

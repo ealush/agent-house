@@ -1,6 +1,8 @@
 // Pure supervision, unidirectional hierarchy control (`CoS > session`), attention-routing,
 // and external approval-guardrail policies for cross-session orchestration.
 // Zero I/O: tested directly with plain values.
+import { leftOut } from './choices.ts';
+import { PART_NOTE, type Told } from './permission.ts';
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
 import { titleAsSender } from './names.ts';
@@ -302,6 +304,35 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
   let broken: string | undefined = DANGEROUS_APPROVAL_RULES.find(({ re }) => read.some((t) => re.test(t)))?.rule;
   for (let i = 0; !broken && i < read.length; i++) broken = breaks(read[i]!, cwd, i === 0, set, places) ?? undefined;
   return broken ? { rule: broken, reason: `blocked by external guardrail (${broken}): forward this prompt to the user instead of auto-approving` } : null;
+}
+
+/** Claude Code's heading over a command, or over a subagent's request of any kind. */
+const CALLS = /^\s*bash command\b|\S\s+·\s+from\s/im;
+
+/** What Claude Code asks about that runs no command of its own: files, the web, a plan, a tool of a server it was given. Any other heading is one nobody but the owner says yes to. */
+const NO_COMMAND = /^\s*(?:(?:(?:edit|create|overwrite|write|read|delete) (?:files?|notebook)|fetch|web ?(?:search|fetch)|search|tool use|use skill)\b|approve the plan\b)/i;
+
+/** Its agent says that it left lines out; or it asks for a command, and it isn't proven that all of it stands there. */
+const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its screen shows all of what it asks: forward this prompt to the user instead" };
+
+/** Its hook says nothing of what it asks: hooks from before they did (`ah hooks install`), or a Claude Code that can't. */
+const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which command this is, so it can't be checked that the screen shows all of it (run `ah hooks install` and restart the session, or update Claude Code): forward this prompt to the user instead" };
+
+/**
+ * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and nobody can judge what isn't known to
+ * be all there. `told` (permission.ts) proves that of a command; without the proof the last command its hook told is judged as
+ * well. `tells`: its agent's hooks tell its commands (Claude Code), so one that wasn't told isn't known. Of any other request only
+ * the agent's own signs for lines left out tell. An agent's question to its user isn't one to approve.
+ */
+export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = null, places = NO_PLACES, tells = false }: { cwd?: string | null; places?: Places; tells?: boolean } = {}): { rule: string; reason: string } | null {
+  // Warned of for want of a proof alone: what is there is judged all the same.
+  const drawn = checkApprovalGuardrail(ask?.text?.startsWith(PART_NOTE) ? { ...ask, cut: false } : ask, cwd, places);
+  if (drawn || !ask || told?.proven) return drawn;
+  const said = told?.command && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
+  if (said) return said;
+  const command = ask.kind === 'command' || CALLS.test(ask.text ?? '') || (!!told?.tells && !(told.headed && NO_COMMAND.test(ask.text ?? '')));
+  if (told?.command || (tells && command)) return tells && command && !told?.tells ? UNTOLD : UNSEEN;
+  return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : null;
 }
 
 export type ControlAction =

@@ -41,7 +41,7 @@ import { confirms, conversationAnswered, findLanded, markConversation, type Conv
 import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
-import { asksLeave, isUnread } from './permission.ts';
+import { asksLeave, isUnread, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
@@ -56,7 +56,7 @@ import { renderRolePlaybook, type McpRole } from './mcp.ts';
 import { ensureMcpConfigFile } from './mcpConfig.ts';
 import {
   PERSON_ONLY,
-  checkApprovalGuardrail,
+  guarded,
   checkSessionControl,
   checkSupervisionMutation,
   chiefClaims,
@@ -2422,15 +2422,22 @@ export class Core {
         if (on) this.lasting(w, on.label, owner);
       }
       await this.answerOnce(uid, w.askId, () => t.sendKeys(w.id, ...keys));
+      this.requestOver(w);
     });
     this.tick().catch(() => {});
   }
 
+  /** What was told of a request goes with its answer: the next one is proven by its own. */
+  private requestOver({ id, ask }: WindowView): void {
+    const told = toldOf(ask);
+    if (told?.said) t.forgetTold(id, told.said, told.entry).catch(() => {});
+  }
+
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
-  private guard({ ask, cwd }: Pick<WindowView, 'ask' | 'cwd'>, actorUid: string | null | undefined, owner = false): void {
+  private guard({ ask, cwd, uid, agent }: Pick<WindowView, 'ask' | 'cwd' | 'uid' | 'agent'>, actorUid: string | null | undefined, owner = false): void {
     if (ask?.kind === 'choice') this.toYou(actorUid, owner);
-    const blocked = owner ? null : checkApprovalGuardrail(ask, cwd || null, { home: homedir(), temp: tmpdir() });
-    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+    const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir() }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
   }
 
   /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
@@ -2449,12 +2456,13 @@ export class Core {
    * in while this waited for the lock. Nothing to check for a caller that named none. Never
    * through tick() (see `answer`).
    */
-  private async stillAsking(uid: string, prompt: string | undefined): Promise<void> {
-    if (!prompt) return;
+  private async stillAsking(uid: string, prompt: string | undefined): Promise<WindowView | undefined> {
+    if (!prompt) return undefined;
     const now = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((w) => w.uid === uid);
     if (!now) throw new CoreError(404, 'session not found', 'session_not_found');
     if (now.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
     if (now.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
+    return now;
   }
 
   /** Types an answer to the prompt `askId` unless it was just answered (answers.ts). */
@@ -2486,15 +2494,17 @@ export class Core {
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-    if (!/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) this.guard(w, actorUid, owner);
+    const yes = !/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim());
+    if (yes) this.guard(w, actorUid, owner);
     this.lasting(w, opt.label, owner);
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
     let added: SeenFolder | null = null;
     const option = await this.withInput(uid, async () => {
-      // Another session's yes is for the request its guardrail read, named or not.
-      await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
+      // Anyone's but the owner's yes is for the request its guardrail read, named or not, and is judged by what stands there now.
+      const now = await this.stillAsking(uid, prompt ?? (owner ? undefined : (w.askId ?? undefined)));
+      if (now && yes) this.guard(now, actorUid, owner);
       const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
       const picker = parsePicker(lines);
       if (requestGone(w.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
@@ -2507,6 +2517,7 @@ export class Core {
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
       await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
+      this.requestOver(w);
       // Answered, by anyone: ah's own yes doesn't follow it in.
       if (space) this.registry.setMeta(uid, 'ah.launch.space', undefined);
       if (person && !actorUid) added = seen;
