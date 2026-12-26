@@ -1,4 +1,5 @@
 // Stack review's client (server/review/api.ts). Types mirror server/review/service.ts.
+import type { PatchFile } from './patch.ts';
 import { request } from './api.ts';
 
 export type Checks = { pass: number; fail: number; pending: number; failing: string[] };
@@ -54,7 +55,7 @@ export type Verdict = { items: { id: number; verdict: 'addressed' | 'partly' | '
 export type RevView = { id: number; baseSha: string; headSha: string; patchId: string; files: number; additions: number; deletions: number; summary: string | null; verdict: Verdict | null };
 export type LayerStatus = 'unreviewed' | 'changes' | 'fixing' | 'rereview' | 'approved' | 'merged' | 'closed' | 'skipped';
 export type Gate = { key: 'reviewed' | 'findings' | 'checks' | 'mergeable' | 'base' | 'below' | 'order'; ok: boolean; label: string; detail?: string };
-export type DispatchView = { id: number; pr: number; kind: string; state: string; targetUid: string; targetTitle: string | null; targetAgent: string | null; sentAt: number; doneAt: number | null; findings: number[]; text: string };
+export type DispatchView = { id: number; pr: number; kind: string; state: string; targetUid: string; targetTitle: string | null; targetAgent: string | null; sentAt: number; doneAt: number | null; findings: number[]; text: string; phase?: 'queued' | 'delivered' | 'working'; asks?: true };
 export type Finding = {
   id: number;
   ownerPr: number;
@@ -196,12 +197,25 @@ export type AskContext = { kind: 'finding'; id: number } | { kind: 'lines'; pr: 
 /** Something you're about to ask the reviewer about: what goes to the server, its chip's label, and a key to keep it once. */
 export type Attachment = { ctx: AskContext; label: string; key: string };
 export const attachKey = (c: AskContext) => (c.kind === 'finding' ? `f${c.id}` : c.kind === 'file' ? `p${c.pr}:${c.path}` : `l${c.pr}:${c.path}:${c.start}-${c.end}`);
+/** Whether the agent is at it: its turn on the message began, and it isn't waiting for you. A host that says no more is taken at its word. */
+export const atWork = (d: Pick<DispatchView, 'phase' | 'asks'>): boolean => !d.phase || (d.phase === 'working' && !d.asks);
+
+/** Where findings sent to an agent are, in words: by the message itself, and by its state alone from a host that says no more. */
+export function sentLine(d: DispatchView, who: string): string {
+  const phase = d.phase ?? (d.state === 'working' ? 'working' : 'queued');
+  const n = d.findings.length;
+  const what = n ? `${n} finding${n > 1 ? 's' : ''}` : 'your message';
+  // Its question comes first: until you answer, nothing sent to it moves.
+  if (d.asks) return phase === 'queued' ? `${who} needs your answer first · ${what} wait${n > 1 ? '' : 's'}` : `${who} needs your answer · ${what} with it`;
+  return `${n ? what : 'Your message'} with ${who} · ${phase === 'queued' ? 'queued' : phase === 'working' ? 'working on it' : 'delivered'}`;
+}
+
 /** An attachment as the thread keeps it, with a label for its chip. */
 export type SavedContext = { kind: 'finding'; id: number; pr: number; label: string } | { kind: 'lines'; pr: number; path: string; start: number; end: number; label: string } | { kind: 'file'; pr: number; path: string; label: string };
 /** A message of the stack's one conversation: the layer it was asked on (null: the whole stack), and what was attached. */
 export type ThreadMsg = { role: 'user' | 'assistant'; text: string; at: number; id: number; pr: number | null; context: SavedContext[] };
 export type Followup = { title: string; kind: 'session' | 'chat'; text: string };
-export type DiffOut = { kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string };
+export type DiffOut = { kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[]; from: string; to: string };
 
 const enc = encodeURIComponent;
 
@@ -247,7 +261,7 @@ export function reviewApi(base = '') {
     imageUrl: (id: string, src: string) => `${base}/api/review${s(id)}/image?src=${enc(src)}`,
     setLayer: (id: string, pr: number, patch: { role?: string; skipped?: boolean; ownerUid?: string | null }) => r<Stack>('PATCH', l(id, pr), patch),
     /** The layer's diff as it was at `rev`, the revision a page shows; "push" is what came after the revision `from`. */
-    diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', rev?: RevView | null, from?: number) => r<DiffOut>('GET', `${l(id, pr)}/diff?${new URLSearchParams({ mode, ...shownAt(rev), ...(from ? { from: String(from) } : {}) })}`),
+    diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', rev?: RevView | null, from?: number, path?: string) => r<DiffOut>('GET', `${l(id, pr)}/diff?${new URLSearchParams({ mode, ...shownAt(rev), ...(from ? { from: String(from) } : {}), ...(path === undefined ? {} : { path }) })}`),
     /** Who opened it, when and why, what was said on it and what happened to it (reviewContext). */
     context: (id: string, pr: number) => r<LayerContext>('GET', `${l(id, pr)}/context`),
     checks: (id: string, pr: number) => r<LayerChecksDetail>('GET', `${l(id, pr)}/checks`),
@@ -380,3 +394,5 @@ export function toneOf(status: LayerStatus): Tone {
   if (status === 'skipped' || status === 'closed') return 'off';
   return 'todo';
 }
+/** A layer's own: with an agent that waits for your answer, it's you it needs. */
+export const layerTone = (l: Layer): Tone => (l.status === 'fixing' && l.dispatch?.asks ? 'needs' : toneOf(l.status));

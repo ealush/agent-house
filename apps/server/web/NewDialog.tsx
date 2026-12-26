@@ -13,6 +13,7 @@ import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine,
 import { sayNotStarted, showError } from './ask.tsx';
 import { toast } from './toast.tsx';
 import { frontAgents, look } from './agents.ts';
+import { useKeepChosen } from './heldPick.ts';
 import { AgentLogo } from './logos.tsx';
 import { EffortPicker, ModelPicker, Popover, effortName, type Pick } from './ModelPicker.tsx';
 import { catalogOf, effectiveModel, effortsFor, fitting } from './presets.ts';
@@ -252,16 +253,19 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const there = useMemo(() => (machine ? onMachine(client, machine) : client), [client, machine]);
   const where = `${host}/${machine}`;
   // What's installed there, less what Settings → Agents keeps out of the way.
-  const presets = machine && !on ? [] : catalogOf(state, on).filter((p) => p.available && !p.hidden);
+  const listed = machine && !on ? [] : catalogOf(state, on).filter((p) => p.available && !p.hidden);
   // Shell or agent first; then which agent: the most used have buttons, the rest a menu.
-  const shellPreset = presets.find((p) => !p.command);
-  const agents = presets.filter((p) => p.command);
   const [use] = useState(launches);
-  const front = frontAgents(agents, state.windows.map((w) => w.agent), use, FRONT);
+  // Those running as this opened: a button doesn't move under a finger as sessions come and go.
+  const running = useMemo(() => state.windows.map((w) => w.agent), [host]);
   // What you used last; on a device that has never started anything, an agent (the most used
   // here, or one running on the host), since agents are what ah is for. Shell is one tap away.
-  const [presetId, setPresetId] = useState(() => initialPreset ?? was?.agent ?? localStorage.getItem('ah.lastPreset') ?? front[0]?.id ?? presets[0]?.id ?? 'shell');
+  const [presetId, setPresetId] = useState(() => initialPreset ?? was?.agent ?? localStorage.getItem('ah.lastPreset') ?? frontAgents(listed.filter((p) => p.command), running, use, FRONT)[0]?.id ?? listed[0]?.id ?? 'shell');
+  const presets = useKeepChosen(listed, presetId, where);
   const preset = presets.find((p) => p.id === presetId) ?? presets[0];
+  const shellPreset = presets.find((p) => !p.command);
+  const agents = presets.filter((p) => p.command);
+  const front = frontAgents(agents, running, use, FRONT);
   const rest = agents.filter((a) => !front.includes(a));
   const [lastAgent, setLastAgent] = useState(() => (preset?.command ? preset.id : (localStorage.getItem('ah.lastAgent') ?? front[0]?.id)));
   const pickAgent = (id: string) => {

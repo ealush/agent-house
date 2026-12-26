@@ -144,6 +144,8 @@ export function Thread({
   const areaRef = useRef<HTMLTextAreaElement>(null);
   /** Answers that came while this was open. */
   const came = useRef(0);
+  /** Another stack, or cleared: a list still on its way is of the conversation before. */
+  const gen = useRef(0);
   useEffect(() => {
     if (!focus.n) return;
     if (focus.text && !brought.has(focus)) setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${focus.text}` : focus.text));
@@ -154,9 +156,11 @@ export function Thread({
 
   const load = (): Promise<void> => {
     const before = came.current;
+    const mine = gen.current;
     return api
       .thread(stackId)
       .then((t) => {
+        if (mine !== gen.current) return;
         // An answer came while it was read, which it may not have.
         if (came.current !== before) return load();
         setSaid(t.messages.map((m) => ({ ...m, key: `m${m.id}` })));
@@ -165,10 +169,11 @@ export function Thread({
         // This thread's own pick, else the active subscription.
         setSubId(t.subscriptionId ?? undefined);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => void (mine === gen.current && setError(e.message)));
   };
 
   useEffect(() => {
+    gen.current++;
     setSaid([]);
     setCards([]);
     setRead(false);
@@ -220,6 +225,8 @@ export function Thread({
     if (!(await askConfirm({ title: 'Clear the conversation?', body: "The stack's whole conversation with the reviewer goes. Kept findings stay; proposals from it go.", confirm: 'Clear', danger: true }))) return;
     try {
       await api.clearThread(stackId);
+      gen.current++;
+      setRead(true);
       setSaid([]);
       dropAsked(stackId);
       setSubId(undefined);

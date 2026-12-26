@@ -271,7 +271,7 @@ const review = new ReviewService(getDb(), sidechat, {
   sessions: async () => {
     const windows = (await core.current()).windows;
     const live = new Set(windows.map((w) => w.uid));
-    const out: SessionLite[] = windows.map((w) => ({ uid: w.uid, key: sidechat.chatKey(w.agent, w.harnessId, w.uid), title: w.title, agent: w.agent, status: w.status, cwd: expandHome(w.cwd), branch: w.branch, live: true, startedAt: core.registry.get(w.uid)?.createdAt ?? w.createdAt }));
+    const out: SessionLite[] = windows.map((w) => ({ uid: w.uid, key: sidechat.chatKey(w.agent, w.harnessId, w.uid), title: w.title, agent: w.agent, status: w.status, cwd: expandHome(w.cwd), branch: w.branch, live: true, turnSince: w.turnSince ?? null, startedAt: core.registry.get(w.uid)?.createdAt ?? w.createdAt }));
     for (const r of core.registry.all()) {
       if (live.has(r.id) || !r.harnessId || r.harness === 'shell') continue;
       out.push({ uid: r.id, key: conversationKey(r.harness, r.harnessId, r.id), title: r.title || r.harness, agent: r.harness, status: 'ended', cwd: expandHome(r.cwd), branch: null, live: false, startedAt: r.createdAt });
@@ -284,13 +284,14 @@ const review = new ReviewService(getDb(), sidechat, {
       const w = far.get(r.id);
       if (!w && !r.harnessId) continue;
       const harnessId = w?.harnessId ?? r.harnessId;
-      out.push({ uid: r.id, key: sidechat.chatKey(w?.agent ?? r.harness, harnessId ?? null, r.id), title: w?.title || r.title || r.harness, agent: w?.agent ?? r.harness, status: w?.status ?? 'ended', cwd: '', remotes: () => elsewhere.githubNames(r.id), branch: w?.branch ?? null, live: !!w, startedAt: r.createdAt });
+      out.push({ uid: r.id, key: sidechat.chatKey(w?.agent ?? r.harness, harnessId ?? null, r.id), title: w?.title || r.title || r.harness, agent: w?.agent ?? r.harness, status: w?.status ?? 'ended', cwd: '', remotes: () => elsewhere.githubNames(r.id), branch: w?.branch ?? null, live: !!w, turnSince: w?.turnSince ?? null, startedAt: r.createdAt });
     }
     return out;
   },
   send: (uid, text, id, by) => sessions.sendAs(uid, text, id, by),
   maySend: (uid, by) => void core.assertControl(sessionOf(by), uid, 'send'),
   turnFor: (uid, id) => core.turnFor(uid, id),
+  messageAt: (uid, id) => core.messageAt(uid, id),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),
   readPlan: async (path) => readTextFile(await safePath(expandHome(path))),

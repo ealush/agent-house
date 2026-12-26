@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { ReviewAlert, State } from '../api.ts';
-import { reviewApi, type Candidates, type Stack, type StackSummary } from '../reviewApi.ts';
+import type { ReviewAlert, ReviewState, State } from '../api.ts';
+import { atWork, reviewApi, type Candidates, type Stack, type StackSummary } from '../reviewApi.ts';
 import { AhMenu, dangerApart, type MenuEntry } from '../AhMenu.tsx';
 import { askConfirm, showError } from '../ask.tsx';
 import { contextMenu } from '../contextMenu.ts';
@@ -88,11 +88,16 @@ function Repositories({ repos, onPick }: { repos: Repo[]; onPick: (root: string)
 }
 
 /** The one thing a stack's row says before how far its review is: what it waits on, when that isn't you reading on. Only what needs you is filled. */
-function stackState(s: StackSummary, alerts: ReviewAlert[]): { tone: string; text: string } | null {
+function stackState(s: StackSummary, alerts: ReviewAlert[], fixing: ReviewState['fixing']): { tone: string; text: string } | null {
   const a = byRank(alerts)[0];
   if (a) return { tone: 'needs', text: `${a.role || `#${a.pr}`} ${ALERT_WORD[a.kind]}` };
   const busy = s.spine.find((x) => x.status === 'fixing');
-  if (busy) return { tone: 'busy', text: `Fixing ${busy.role || `#${busy.pr}`}` };
+  if (busy) {
+    const name = busy.role || `#${busy.pr}`;
+    const at = fixing.find((f) => f.stackId === s.id && f.pr === busy.pr);
+    if (at?.asks) return { tone: 'needs', text: `${name} waits for your answer` };
+    return { tone: 'busy', text: !at || atWork(at) ? `Fixing ${name}` : `${name} ${at.phase === 'queued' ? 'queued' : 'sent'}` };
+  }
   if (s.checks?.fail) return { tone: 'bad', text: `${plural(s.checks.fail, 'check')} failing` };
   if (s.blockingFindings) return { tone: 'bad', text: `${s.blockingFindings} blocking` };
   const reviewed = !s.spine.some((x) => x.status === 'unreviewed' || x.status === 'changes' || x.status === 'rereview');
@@ -103,12 +108,12 @@ function stackState(s: StackSummary, alerts: ReviewAlert[]): { tone: string; tex
 /** What can be done to a stack: the same list for its buttons, its menu, its keys and its swipe. */
 type Verb = { id: string; label: string; icon: IconName; key?: string; name: string; danger?: boolean; quick?: boolean; disabled?: boolean; run: () => void };
 
-function StackRow({ stack: s, alerts, verbs, narrow, removing, onOpen }: { stack: StackSummary; alerts: ReviewAlert[]; verbs: Verb[]; narrow: boolean; removing: boolean; onOpen: () => void }) {
+function StackRow({ stack: s, alerts, fixing, verbs, narrow, removing, onOpen }: { stack: StackSummary; alerts: ReviewAlert[]; fixing: ReviewState['fixing']; verbs: Verb[]; narrow: boolean; removing: boolean; onOpen: () => void }) {
   const [menu, setMenu] = useState(false);
   const more = useRef<HTMLButtonElement>(null);
   const main = useRef<HTMLButtonElement>(null);
   const done = s.state !== 'open';
-  const says = done ? null : stackState(s, alerts);
+  const says = done ? null : stackState(s, alerts, fixing);
   const swipes: SwipeAction[] = verbs.filter((v) => (v.id === 'merge' || v.id === 'remove') && !v.disabled).map((v) => ({ label: v.id === 'merge' ? 'Merge' : 'Remove', icon: v.icon, tone: v.danger ? 'danger' : 'accent', run: v.run }));
   const items: MenuEntry[] = dangerApart(verbs.map((v) => ({ id: v.id, label: v.label, onAction: v.run, danger: v.danger, disabled: v.disabled, end: v.key ? <Keycaps keys={[v.key === 'Delete' ? 'Del' : v.key]} /> : undefined })));
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -253,7 +258,7 @@ export function StackList({ state, narrow, onOpen, onPick, onOpenSession }: { st
   };
   const row = (s: StackSummary) => {
     const mine = alerts.filter((a) => a.stackId === s.id);
-    return <StackRow key={s.id} stack={s} alerts={mine} verbs={verbs(s)} narrow={narrow} removing={removing.has(s.id)} onOpen={() => onOpen(s.id, byRank(mine)[0]?.pr ?? null)} />;
+    return <StackRow key={s.id} stack={s} alerts={mine} fixing={state.review?.fixing ?? []} verbs={verbs(s)} narrow={narrow} removing={removing.has(s.id)} onOpen={() => onOpen(s.id, byRank(mine)[0]?.pr ?? null)} />;
   };
   const doneOpen = showDone || open.length === 0;
   return (

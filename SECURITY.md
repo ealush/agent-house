@@ -100,8 +100,11 @@ Approve and Deny check that the session is still asking the same thing before th
 
 ## If you lose a device
 
-1. On a device that's signed in, open **Settings → Security** and remove the lost one. That closes its
-   terminals and streams at once.
+1. On a device that's signed in, open **Settings → Security** and remove the lost one: a browser's
+   passkey under **Passkeys**, the app under **Enrolled devices**. That ends every sign-in made with it
+   and closes their terminals and streams at once. A passkey your devices share (iCloud Keychain, a
+   password manager) signs all of them out. A browser that signed in with the master password has no
+   passkey: **Sign out** beside it, and change the password on the host.
 2. Remove it from your Tailscale network too.
 3. If you have no other device, run `ah auth code` on the host and sign in there. If you've lost every
    passkey, this is also how you get back in.
@@ -182,6 +185,7 @@ Test paths are inside [`apps/server`](apps/server).
 | Voice: audio and its text go only to the speech and cleanup subscriptions chosen in Settings → Voice, each with its own key; audio is held in memory for the one request and never written; the activity log records that a dictation happened and its size, never the words; the cleanup model gets the transcript as tagged data with rules not to act on it | `server/voice.test.ts`, `test/voice.test.ts`, `authz.test.ts` |
 | Files: configured roots only, symlinks resolved, uploads 0600, downloads sandboxed; media (`/api/fs/media`) also from `files.media`, read-only, pictures, video and sound only by the real path's extension; a linked file also from the agents' artifact folders (`files.artifacts`), read-only, never listed or written | `files.test.ts`, `server/files.test.ts` |
 | Uploads stream to a hidden part file and take their name only when whole; size, upload-folder total and free disk space are capped (`uploads` in config); refused, cut or stalled uploads leave nothing behind; names can't leave the folder | `test/reliability.test.ts` |
+| Removing a passkey ends every sign-in made with it, this device's own too, and closes its streams and terminals, those on joined hosts too; a sign-in under way with it, and a passkey or an app its device had begun to add, are refused. One whose passkey was removed before ah did this ends as ah starts. A sign-in from before ah kept its passkey's id, that another passkey of the same name may have made, ends only when you say so | `test/security/passkeys.test.ts`, `server/auth.test.ts`, `test/hosts.test.ts` |
 | Setup codes spent only after a passkey verifies; throttling per mechanism/source | `server/auth.test.ts` |
 | Unreadable auth state stops startup instead of starting empty | `server/auth.test.ts` |
 | ah crashing or being killed never kills sessions | `test/tmux.test.ts` |

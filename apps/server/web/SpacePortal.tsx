@@ -11,6 +11,7 @@ import { handoffText } from './NoteActions.tsx';
 import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
 import { age, frontAgents, look } from './agents.ts';
+import { useKeepChosen } from './heldPick.ts';
 import {
   ApiError,
   waitForWindow,
@@ -254,7 +255,6 @@ export function SpacePortal({
   const [tasks, setTasks] = useState<FleetTask[]>([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
-  const [selectedChiefUid, setSelectedChiefUid] = useState<string | null>(null);
 
   // Reset to Overview and clear stale Space task state when switching Spaces.
   useEffect(() => {
@@ -262,11 +262,17 @@ export function SpacePortal({
     setTasks([]);
     setTasksLoaded(false);
     setTaskError(null);
-    setSelectedChiefUid(null);
   }, [host, spaceName]);
 
   const { absPath, contextAbsPath, filesRoot, plain, spaced, chiefs, supportsFleet, supportsSupervision, chiefOwnsSpace, supportsSpaceContext } = spaceAbilities({ space, spaceName, host, home, windows, allWindows, hostState: effectiveHostState });
-  const activeChief = chiefs.find((c) => c.uid === selectedChiefUid) ?? chiefs[0] ?? null;
+  // The one files go to: the first there was, or the one you picked. Its session ended: no other takes its place.
+  const [chiefFor, setChiefFor] = useState<{ space: string; uid: string; title: string } | null>(null);
+  const spaceKey = `${host}/${spaceName}`;
+  const heldChief = chiefFor?.space === spaceKey ? chiefFor : null;
+  // Its last Chief gone while the host answers: the next one started is simply the one.
+  if (heldChief && !chiefs.length && allWindows.some((w) => w.host === host)) setChiefFor(null);
+  if (!heldChief && chiefs[0]) setChiefFor({ space: spaceKey, uid: chiefs[0].uid, title: chiefs[0].title || chiefs[0].name });
+  const activeChief = chiefs.find((c) => c.uid === heldChief?.uid) ?? null;
   // An older host's Chief takes only the sessions it's given.
   const unmanaged = chiefOwnsSpace ? [] : unmanagedInSpace(windows, spaceName, host, spaced);
   const fleetRevision = effectiveHostState.fleet?.revision ?? 0;
@@ -411,7 +417,11 @@ export function SpacePortal({
           client={client}
           chiefs={chiefs}
           chief={activeChief}
-          onSelectChief={setSelectedChiefUid}
+          chiefGone={heldChief && !activeChief ? heldChief.title : undefined}
+          onSelectChief={(uid) => {
+            const c = chiefs.find((x) => x.uid === uid);
+            if (c) setChiefFor({ space: spaceKey, uid, title: c.title || c.name });
+          }}
           onOpenChief={activeChief ? () => onOpen(activeChief) : undefined}
           media={(effectiveHostState.features?.media ?? 0) >= 1}
         />
@@ -617,6 +627,7 @@ function SpaceFilesPane({
   client,
   chiefs,
   chief,
+  chiefGone,
   onSelectChief,
   onOpenChief,
   media,
@@ -628,6 +639,8 @@ function SpaceFilesPane({
   client: HostApi;
   chiefs: Win[];
   chief: Win | null;
+  /** The Chief files went to, its session ended since: nothing goes until you choose. */
+  chiefGone?: string;
   onSelectChief: (uid: string) => void;
   onOpenChief?: () => void;
   /** The host streams media: video and sound play in the preview. */
@@ -692,13 +705,19 @@ function SpaceFilesPane({
           )}
         </div>
         <div className="space-files-target">
-          {chiefs.length > 1 && chief && (
+          {(chiefGone !== undefined ? chiefs.length > 0 : chiefs.length > 1 && chief) && (
             <select
               className="space-select"
               aria-label="The Chief files go to"
-              value={chief.uid}
+              value={chief?.uid ?? ''}
+              aria-invalid={chiefGone !== undefined || undefined}
               onChange={(e) => onSelectChief(e.target.value)}
             >
+              {chiefGone !== undefined && (
+                <option value="" disabled>
+                  {`${chiefGone} has ended: choose`}
+                </option>
+              )}
               {chiefs.map((c) => (
                 <option key={c.uid} value={c.uid}>
                   {c.title || c.name}
@@ -1203,10 +1222,12 @@ function StartChiefDialog({
   const hub = machines.find((m) => m.kind === 'local');
   const [machine, setMachine] = useState('');
   const on = machines.find((m) => m.id === machine && m.kind !== 'local');
-  const presets = catalogOf(state, on).filter((p) => p.available && !p.hidden && p.command);
-  const front = frontAgents(presets, state.windows.map((w) => w.agent), {}, 3);
+  const listed = catalogOf(state, on).filter((p) => p.available && !p.hidden && p.command);
+  // Of the most used here, once the machine has said what it can start: not another one as sessions come and go.
   const [picked, setPresetId] = useState('');
-  const presetId = presets.some((p) => p.id === picked) ? picked : (front[0]?.id ?? presets[0]?.id ?? '');
+  const presets = useKeepChosen(listed, picked, machine);
+  const presetId = presets.some((p) => p.id === picked) ? picked : (frontAgents(presets, state.windows.map((w) => w.agent), {}, 3)[0]?.id ?? '');
+  if (presetId && presetId !== picked) setPresetId(presetId);
   const here = spacePath ?? state.home;
   // Its folder on another machine: the project's there, by the same rules as New session.
   const [there, setThere] = useState<{ machine: string; cwd: string; create: boolean } | null>(null);

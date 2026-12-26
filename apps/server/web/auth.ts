@@ -7,7 +7,7 @@ export type AuthStatus = { enabled: boolean; enrolled: boolean; authenticated: b
 
 export type Overview = {
   passkeys: Array<{ id: string; label: string; rpID: string; createdAt: number; lastUsedAt: number }>;
-  sessions: Array<{ id: string; label: string; via: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean }>;
+  sessions: Array<{ id: string; label: string; via: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean; /** The passkeys that can have made it: more than one when it can't be told. Older hosts don't say. */ madeWith?: string[] }>;
   tokens: Array<{ id: string; name: string; createdAt: number; lastUsedAt: number }>;
   /** The app's devices (iPhone, iPad, Mac): each a key enrolled with a setup code. Older hosts send none. */
   devices?: Array<{ id: string; label: string; createdAt: number; lastUsedAt: number; current: boolean }>;
@@ -104,7 +104,8 @@ export const authApi = {
   newCode: () => call<{ code: string; ttlMinutes: number }>('POST', '/api/auth/code'),
   revoke: (id: string) => call('DELETE', `/api/auth/sessions/${encodeURIComponent(id)}`),
   signOutEverywhere: () => call('POST', '/api/auth/signout-all'),
-  removePasskey: (id: string) => call('DELETE', `/api/auth/passkeys/${encodeURIComponent(id)}`),
+  /** A passkey removed, and every sign-in made with it ended; `unsure`: those that may be another passkey's too. */
+  removePasskey: (id: string, unsure = false) => call<{ ended?: number }>('DELETE', `/api/auth/passkeys/${encodeURIComponent(id)}${unsure ? '?unsure=1' : ''}`),
   /** An app device's key deleted, and every sign-in it made ended. */
   removeDevice: (id: string) => call('DELETE', `/api/auth/devices/${encodeURIComponent(id)}`),
   removeToken: (id: string) => call('DELETE', `/api/auth/tokens/${encodeURIComponent(id)}`),

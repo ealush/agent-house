@@ -544,6 +544,13 @@ export class QueueManager {
     return ((this.registry.get(uid)?.meta['ah.delivered'] as string[] | undefined) ?? []).includes(id);
   }
 
+  /** Where a message its sender named is: not typed in yet, typed in, or neither (taken out of the queue). */
+  whereIs(uid: string, id: string): 'queued' | 'delivered' | null {
+    if (this.items(uid).some((q) => q.id === id) || this.notSentOf(uid).some((u) => u.item.id === id)) return 'queued';
+    if (this.wasDelivered(uid, id)) return 'delivered';
+    return this.typing.get(uid)?.id === id ? 'queued' : null;
+  }
+
   /**
    * Settle the session's watched delivery: seen in the transcript, it's done;
    * not seen, it goes back first in line (returned). Send Now calls this once its

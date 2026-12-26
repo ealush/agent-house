@@ -34,6 +34,7 @@ import { ReviewContext } from './reviewContext.ts';
 import { reviewApi } from './reviewApi.ts';
 import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
+import { mayStop, SPENT_MS } from './spentKey.ts';
 import { lazyRetry } from './hostReach.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { SnippetChips } from './SnippetChips.tsx';
@@ -172,7 +173,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const [justSent, setJustSent] = useState(false);
   useEffect(() => {
     if (!justSent) return;
-    const t = setTimeout(() => setJustSent(false), 700);
+    const t = setTimeout(() => setJustSent(false), SPENT_MS);
     return () => clearTimeout(t);
   }, [justSent]);
   const recent = useRef<string[]>([]);
@@ -958,7 +959,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               if (e.key === 'Escape' && !text && !files.length && !snippets.length && working && !isShell) {
                 // Like the agent's own Esc: an empty composer stops the turn.
                 e.preventDefault();
-                stop();
+                if (mayStop()) stop();
               } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && working && !empty && !isShell) {
                 // Send Now, as the app's ⌘↩: past the queue, stopping the turn.
                 e.preventDefault();
@@ -969,7 +970,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
                 // An empty box steers the next queued message, like its Steer button; with none, it says why.
                 if (mic.writing) mic.arm();
                 else if (empty) {
-                  if (!tray.current?.steerFirst()) refused();
+                  if (mayStop() && !tray.current?.steerFirst()) refused();
                 } else submit();
               } else if (e.key === 'ArrowUp' && (!text || cursor.current >= 0)) {
                 e.preventDefault();
