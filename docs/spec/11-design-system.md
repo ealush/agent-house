@@ -207,6 +207,10 @@ The parts every page is made of, one component each:
   (*1 needs you · 2 finished*), and past it the others' edges, 9 px each and off their ground. The cards are solid:
   nothing under them shows through. *Open* has the accent on what needs you and is outlined on what's finished (its
   edge 3:1, its word 4.5:1, in every palette); in a stack the front card decides.
+  - **A worker's finish isn't told** while its supervisor is there: it's the supervisor's to hear. No card, not counted,
+    nothing said, as your devices aren't alerted either (its alerts are muted, as a supervised worker's are from the
+    start). Its dot, its row and the Inbox are as ever, and that it needs you is told as any session's. With the
+    supervisor gone, or its alerts unmuted, it's told again.
   - **It fans out** at a tap, with the mouse on it and, on the web, with the keyboard in it. The front card stays where
     it is and the others slide out below it, or above it in a window's bottom corner, each with its own Open and ×.
     Where there's no room the list scrolls. One that comes meanwhile joins at the end and moves none.

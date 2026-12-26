@@ -3,7 +3,8 @@
 // until back when nothing can notify; never for what's on screen, a split pane's included.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Attention, type Row } from '../web/attention.ts';
+import { Attention, finishIsSupervisors, type Row } from '../web/attention.ts';
+import { shouldMuteAlert } from '../server/supervision.ts';
 import { Finishes } from '../server/finishes.ts';
 
 const row = (key: string, status: string): Row => ({ key, title: key, agent: 'claude', status });
@@ -155,4 +156,37 @@ test('fanned out, one of those counted that starts needing you comes to the card
   say({ b: 'busy' });
   say({ b: 'waiting' });
   assert.deepEqual([keysOf(a), restOf(a)], [['a', 'd', 'c', 'b'], []]);
+});
+
+test("a worker's finish is its supervisor's to hear: no nudge, no notification, nothing held; that it needs you is told", () => {
+  const list = (worker: string, chief: string): Row[] => [{ ...row('worker', worker), supervised: true }, row('chief', chief)];
+  for (const o of [front, { ...front, front: false }, { ...front, front: false, notifies: false }]) {
+    const a = new Attention(new Finishes(0, 0));
+    a.notice(list('busy', 'busy'), 0, o);
+    const told = a.notice(list('attention', 'attention'), 1, o);
+    assert.deepEqual(told.map((t) => [t.row.key, t.kind]), [['chief', 'finished']], 'the supervisor itself is told as ever');
+    a.front(nothing);
+    assert.deepEqual([...a.nudges, ...a.rest].map((n) => n.key), o.notifies && !o.front ? [] : ['chief'], 'and nothing of the worker is counted');
+    a.notice(list('busy', 'busy'), 2, front);
+    assert.deepEqual(a.notice(list('waiting', 'busy'), 3, front).map((t) => [t.row.key, t.kind, t.how]), [['worker', 'needs', 'nudge']]);
+  }
+  // On screen it's no nudge anyway; said aloud, as any session's you have open.
+  const a = new Attention(new Finishes(0, 0));
+  a.notice(list('busy', 'busy'), 0, front);
+  assert.deepEqual(a.notice(list('attention', 'busy'), 1, { ...front, shown: (k) => k === 'worker' }).map((t) => [t.row.key, t.how]), [['worker', 'none']]);
+});
+
+test('whose finish that is, is what the push says, for every session with a supervisor; one without is told', () => {
+  const at = (uid: string, supervision?: object, host = 'studio') => ({ host, uid, supervision });
+  for (const muteAlerts of [true, false, undefined])
+    for (const there of [true, false]) {
+      const worker = at('worker', { role: 'worker', managedBy: 'chief', ...(muteAlerts === undefined ? {} : { muteAlerts }) });
+      const all = [worker, ...(there ? [at('chief', { role: 'chief' })] : [])];
+      const push = shouldMuteAlert({ supervision: worker.supervision as any, event: 'done', liveUids: new Set(all.map((w) => w.uid)), now: 0 });
+      assert.equal(finishIsSupervisors(worker, all), push, `muted ${muteAlerts}, supervisor there ${there}`);
+      assert.equal(push, muteAlerts === true && there);
+    }
+  const chief = at('chief', { role: 'chief' });
+  for (const w of [chief, at('plain'), at('muted by itself', { muteAlerts: true }), at('worker', { managedBy: 'chief', muteAlerts: true }, 'orbit')])
+    assert.equal(finishIsSupervisors(w, [chief, w]), false, w.uid);
 });
