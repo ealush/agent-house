@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, bring, cameWith, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, bring, cameWith, caretMoved, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -46,6 +46,19 @@ test('an Enter that goes on with what brought you to a message box sends nothing
   pointed(17_100);
   pressed('Enter', 17_200);
   assert.equal(cameWith(box), false, 'clicked in it');
+  pressed('Enter', 19_000);
+  caretMoved('ArrowDown', box, 19_020);
+  bring(box, 19_050);
+  pressed('Enter', 19_100);
+  assert.equal(cameWith(box), true, 'an arrow from before it came');
+  caretMoved('End', box, 19_200, true);
+  caretMoved('End', {}, 19_200);
+  caretMoved('Escape', box, 19_200);
+  pressed('Enter', 19_250);
+  assert.equal(cameWith(box), true, 'a held key, one elsewhere, one that moves no caret');
+  caretMoved('End', box, 19_300);
+  pressed('Enter', 19_400);
+  assert.equal(cameWith(box), false, 'the caret moved in it');
 });
 
 test('words being typed are a burst too; arrows are not; a press of the pointer is always meant', () => {

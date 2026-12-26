@@ -38,10 +38,16 @@ const brought = new WeakMap<Element, number>();
 let written = -Infinity;
 export const bring = (box: Element, at = performance.now()): void => void brought.set(box, at);
 /** Whether the Enter pressed now goes on with what brought you to this box: pressed twice in the palette, it isn't
- *  the message begun here being sent. Not once you've written or clicked, or paused. */
+ *  the message begun here being sent. Not once you've written, moved the caret or clicked, or paused. */
 export const cameWith = (box: Element): boolean => {
   const at = brought.get(box) ?? -Infinity;
   return began < at && written < at;
+};
+
+const CARET = /^(Arrow|Home$|End$|Page)/;
+/** The caret moved in a box: you're there, and what you press next is meant for it. A held key goes on from before. */
+export const caretMoved = (key: string, box: unknown, at: number, repeating = false): void => {
+  if (!repeating && CARET.test(key) && brought.has(box as Element)) written = at;
 };
 
 /** What's written changed, by whatever means: words composed, pasted, cut, dictated, corrected. */
@@ -193,6 +199,7 @@ export function listen(target: EventTarget): void {
   target.addEventListener('keydown', (event) => {
     const e = event as KeyboardEvent;
     pressed(e.key, e.timeStamp, e.repeat);
+    caretMoved(e.key, e.target, e.timeStamp, e.repeat);
     // With Command down macOS never says a key was let go, and such a key clicks nothing.
     if ((e.key === ' ' && !(e.repeat && held?.key === ' ')) || e.key === 'Enter') held = e.metaKey ? null : { key: e.key, began, repeat };
     handling = e.timeStamp;
