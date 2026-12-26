@@ -265,13 +265,14 @@ const wasUsed = (w: Win | undefined) => usedIn !== null && usedIn === requestOf(
  * so everything that can must agree: the session, its turn, how many parts, and one more of them answered.
  * If one doesn't, or isn't known, it's another request. The look back, which sends it all, is no part.
  */
-export const nextPart = (was?: Win, now?: Win): boolean => {
+export const nextPart = (was?: Win, now?: Win): boolean => !!now?.turnSince && oneOn(was, now);
+const oneOn = (was?: Win, now?: Win): boolean => {
   const [a, b] = [was?.ask?.dialog, now?.ask?.dialog];
-  return !!a && !!b && was!.uid === now!.uid && !!now!.turnSince && was!.turnSince === now!.turnSince && b.total === a.total && b.answered === a.answered + 1;
+  return !!a && !!b && was!.uid === now!.uid && (was!.turnSince ?? null) === (now!.turnSince ?? null) && b.total === a.total && b.answered === a.answered + 1;
 };
 
-/** That next part, of a question you were answering yourself: `before` is what it asked last. */
-export const yourNextPart = (before?: Win, now?: Win): boolean => wasUsed(before) && nextPart(before, now);
+/** That next part, of a question you were answering yourself, for where its card stands: also from a host that names no turn. `before` is what it asked last. */
+export const yourNextPart = (before?: Win, now?: Win): boolean => wasUsed(before) && oneOn(before, now);
 
 /**
  * That rule for one card, made `inert` while `held`; tell it with `used` when you press something in it.
@@ -284,11 +285,11 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win, a
   const asked = useAskSince(w);
   // Counted, so one that changes again while it waits waits from then.
   const [wait, setWait] = useState(itself ? 1 : 0);
-  const [was, setWas] = useState({ at: asked, by: w, part: yourNextPart(before, w) });
+  const [was, setWas] = useState({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w) });
   const now = useRef(w);
   now.current = w;
   if (asked !== was.at) {
-    setWas({ at: asked, by: w, part: yourNextPart(was.by, w) });
+    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w) });
     // The host's name for a request stays when its screen is only drawn again. An older host has none, and there
     // the words may change under your eyes: only once you used it.
     if (w?.askId || wasUsed(was.by)) setWait(wait + 1);
