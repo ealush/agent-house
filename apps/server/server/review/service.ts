@@ -162,6 +162,8 @@ export type ReviewDeps = {
   send: (uid: string, text: string, id: string, by: Says) => Promise<{ outcome: string; queueId?: string }>;
   /** Throws when whoever asks may not write to that session (supervision.ts): asked before anything is kept. */
   maySend: (uid: string, by: Says) => void;
+  /** How far the turn for message `id` is: it waits its turn, it ended, or null where nobody can say. */
+  turnFor?: (uid: string, id: string) => Promise<'waits' | 'ended' | null>;
   /** A needs-you push to devices that asked for those. */
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   /** Recompute the streamed state (the Inbox reads review alerts from it). */
@@ -2332,19 +2334,23 @@ export class ReviewService {
         const sess = sessions.find((x) => x.key === d.targetKey && x.live) ?? sessions.find((x) => x.uid === d.targetUid);
         const working = !!sess?.live && (sess.status === 'busy' || sess.status === 'waiting');
         if (working && !d.sawWork) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { sawWork: true, state: 'working' } });
-        // A turn that started and stopped, or a session that went away after working, is done.
-        if (d.sawWork && !working) {
+        // A turn that started and stopped, or a session that went away after working, is done. So is one
+        // that came and went between two looks: a look waits for GitHub, and the agent's own word stands.
+        // Not one that waits its turn: the work seen was on the message before it.
+        const turn = !working && sess?.live ? await this.deps.turnFor?.(sess.uid, `rd-${d.id}`) : null;
+        if (!working && turn !== 'waits' && (d.sawWork || turn === 'ended')) {
           endedStacks.add(d.stackId);
           endedIds.add(d.id);
         }
-        // Fast turn completed between 5s watch ticks: check GitHub head/merge state once idle past a short grace window.
+        // Never seen working, and its agent doesn't say when a turn ends: check GitHub head/merge state once idle past a short grace window.
         else if (!d.sawWork && !working && now() - d.sentAt > 30) {
           checkFast.add(d.stackId);
           checkFastIds.add(d.id);
         }
       }
       for (const stackId of endedStacks) {
-        await this.sync(stackId).catch(() => {});
+        // Read anew: a sync already running may have asked GitHub before the push the turn ended with.
+        await this.sync(stackId, true).catch(() => {});
         for (const d of active.filter((x) => x.stackId === stackId && endedIds.has(x.id))) {
           const cur = await this.db.reviewDispatch.findUnique({ where: { id: d.id } });
           if (!cur || !ACTIVE_DISPATCH.includes(cur.state)) continue;
