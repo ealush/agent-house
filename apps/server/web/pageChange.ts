@@ -155,9 +155,9 @@ export const copies = (e: KeyboardEvent) => e.ctrlKey !== e.metaKey && !e.altKey
 /** Ctrl or Command with V: the words come in a moment, wherever focus is then. */
 export const pastes = (e: KeyboardEvent) => e.ctrlKey !== e.metaKey && !e.altKey && /^v$/i.test(e.key);
 
-let taker: ((paste: boolean) => void) | null = null;
+let taker: ((paste: boolean, key: string) => void) | null = null;
 /** A session opening puts its box in focus for the letter being typed, or the paste, until it calls what's returned. */
-export function typedGoesTo(take: (paste: boolean) => void): () => void {
+export function typedGoesTo(take: (paste: boolean, key: string) => void): () => void {
   taker = take;
   return () => {
     if (taker === take) taker = null;
@@ -176,7 +176,7 @@ function letter(e: KeyboardEvent) {
   if (e.defaultPrevented) return;
   change?.land();
   // The browser writes it wherever focus is once this returns.
-  taker?.(!writes(e));
+  taker?.(!writes(e), e.key);
 }
 
 const drop = () => void (given = null);

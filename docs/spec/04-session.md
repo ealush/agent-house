@@ -408,7 +408,8 @@ conversation's "Working" line say so.
   device.
 - Keeps focus on Send so the phone keyboard stays up.
 - What you type right behind going to another session is in that session's message, from the first letter, and
-  never in the one you left (web). Arrows, Enter and shortcuts pressed meanwhile stay with the list.
+  never in the one you left (web). Arrows, Enter and shortcuts pressed meanwhile stay with the list. A digit right
+  behind a key that goes to a session with a question is for nobody, and the question has the keyboard for the next one.
 - With words in the box already, what you type goes on where you were in them, or at their end if you
   weren't in that box on this page (web).
 

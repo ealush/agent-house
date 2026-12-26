@@ -1107,6 +1107,32 @@ for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session b
   }
 });
 
+// Before the question has the keyboard nothing has it: a digit then isn't the beginning of a message, which would keep the next one from the question as well.
+for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${name}: gone to a waiting session by a key, a digit ${behind} ms behind it is for nobody, and the next one answers; letters are a message`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const keys of ['1', 'hey']) {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+    await page.keyboard.press('Alt+ArrowDown');
+    if (behind) await page.waitForTimeout(behind);
+    await page.keyboard.type(keys);
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(1000);
+    assert.deepEqual(sent, []);
+    const box = page.locator('.composer textarea').first();
+    if (keys === 'hey') {
+      // (Slower than the question, the letters find it with the keyboard, and are for no answer of it.)
+      const there = await box.inputValue();
+      assert.ok(!there || 'hey'.endsWith(there), there);
+      if (!behind) assert.equal(there, 'hey');
+    } else {
+      assert.equal(await box.inputValue(), '', 'nothing is written');
+      await page.keyboard.press('1');
+      await answered(sent, 1);
+      assert.deepEqual(sent, ['choose'], 'the next one answers');
+    }
+    await ctx.close();
+  }
+});
+
 // Two rules decide on the keys right behind the Enter that goes there: they aren't for the session you left, nor a message sent (askGuard.ts, `cameWith`), and answer nothing you can't have read.
 for (const [name, , path] of ENGINES) for (const [how, keys] of [['the command palette', 'Control+Shift+P'], ['Search or jump', 'Control+Shift+K']] as const) for (const seen of [false, true]) test(`${name}: gone to a waiting session through ${how}, a letter, a digit and Enter right behind it${seen ? ', once its request is in sight,' : ''} answer nothing, there or in the message left`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
   // Held for 0.8 s, as a busy machine holds the change of page, the digit is no longer one burst with that Enter: only the 0.4 s keep it out.
