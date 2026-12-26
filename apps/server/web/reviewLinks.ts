@@ -4,7 +4,6 @@
 // opens that review; the agent reads the link as it is. The app's AppLink and Place read the same.
 import type { ReviewState } from './api.ts';
 import { reviewHash } from './reviewApi.ts';
-import { copyText } from './selection.ts';
 import { shareLink } from './share.ts';
 
 export type ReviewRef = { stack: string; pr: number | null };
@@ -41,11 +40,6 @@ export function reviewLabel(state: ReviewState | null, ref: ReviewRef): string {
   if (ref.pr === null) return title;
   const layer = layers.find((b) => b.pr === ref.pr);
   return `${title} · ${layer?.role ? `${layer.role} ` : ''}#${ref.pr}`;
-}
-
-/** A review's link on the clipboard (to paste into a session's box), and a word that it's there. */
-export function copyReviewLink(stack: string, pr?: number | null): void {
-  void copyText(reviewLink(location.origin, stack, pr)).then((ok) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: ok ? 'Copied the link' : "Couldn't copy the link" })));
 }
 
 /** That link to the device's share sheet (another device, another person). */

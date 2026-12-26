@@ -8,7 +8,8 @@ import { Icon, type IconName } from './icons.tsx';
 import { AgentLogo } from './logos.tsx';
 import { Markdown } from './Markdown.tsx';
 import { handoffText } from './NoteActions.tsx';
-import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
+import { focusWhenThere } from './keepKeyboard.ts';
+import { holdKeyboard } from './holdKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
 import { age, frontAgents, look } from './agents.ts';
 import {

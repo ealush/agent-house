@@ -4,7 +4,8 @@
 // do one of those (the choice beside the title).
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ExecutionHost, HostApi, Job, State } from './api.ts';
-import { catalogOf, effortsFor, fitting } from './presets.ts';
+import { catalogOf, effortsFor } from './presets.ts';
+import { fitting } from './presetFitting.ts';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
 import { cronWords } from './jobWords.ts';
