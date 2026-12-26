@@ -444,7 +444,6 @@ export class Core {
     this.applyHarnesses();
   }
 
-  /** True while `uid` is being hot-swapped via `relaunch()` (prevents premature teardown in `ended`). */
   /**
    * The id a session's draft is under. While a relaunch is on, both of its ids are the old one's, here or on another
    * machine: one written under the new id as soon as it's seen would take the place of yours, or be left behind.
@@ -458,6 +457,7 @@ export class Core {
     return replaces(on) === id ? id : on;
   }
 
+  /** True while `uid` is being hot-swapped via `relaunch()` (prevents premature teardown in `ended`). */
   isRelaunching(uid: string): boolean {
     return this.relaunching.has(uid);
   }
@@ -3128,9 +3128,16 @@ export class Core {
     } finally {
       this.relaunching.delete(uid);
     }
-    await this.snapshots.rekey(uid, out.uid);
-    await this.checkoutPort?.transferOwner(uid, out.uid).catch(() => {});
+    // It runs by now. What you wrote goes along first, and what fails after it is left behind, not the session's.
     await this.replaced(uid, out.uid);
+    try {
+      await this.snapshots.rekey(uid, out.uid);
+    } catch (err) {
+      console.warn(`${out.uid} goes on for ${uid} without its earlier screens:`, (err as Error).message);
+    }
+    try {
+      await this.checkoutPort?.transferOwner(uid, out.uid);
+    } catch {}
     const snap = rec?.meta['ah.snapshots'];
     if (snap !== undefined) this.registry.setMeta(out.uid, 'ah.snapshots', snap);
     // The turn it was on was cut off: asked to carry on before anything queued goes in.
