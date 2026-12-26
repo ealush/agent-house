@@ -1453,11 +1453,12 @@ struct LayerView: View {
             }
             // A push while you read: counted for its line, or gone along with when it's the same change.
             .task(id: "\(layer.pr):\(model.meeting ?? 0)") { await model.meetPush() }
-            // The page's heading has the title; the bar keeps the layer's number.
+            // The page's heading has the title; the bar keeps the layer's number. Where the list isn't beside the code to
+            // say which layer this is, the bar has the title too: the heading goes as you read.
             #if targetEnvironment(macCatalyst)
             .navigationTitle(layer.name)
             #else
-            .navigationTitle(listAlone ? "Stack" : layer.name)
+            .navigationTitle(listAlone ? "Stack" : listFolded ? "\(layer.name) · \(layer.title)" : layer.name)
             #endif
             .navigationBarTitleDisplayMode(.inline)
             #if !targetEnvironment(macCatalyst)
