@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findMentions, MENTION_HREF, mentionExists, remarkMentions, removeMention, resolveMention } from '../web/mentions.ts';
+import { findMentions, mentionExists, removeMention, resolveMention } from '../web/mentions.ts';
+import { MENTION_HREF, remarkMentions } from '../web/mentionLinks.ts';
 import type { FsListing, HostApi } from '../web/api.ts';
 
 test('findMentions finds each @path, not the sentence around it', () => {

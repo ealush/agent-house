@@ -1,5 +1,6 @@
 // Stack review's client (server/review/api.ts). Types mirror server/review/service.ts.
 import { request } from './api.ts';
+import { reviewCalls } from './reviewCalls.ts';
 
 export type Checks = { pass: number; fail: number; pending: number; failing: string[] };
 export type LayerCheckRun = { id: number; name: string; status: string; conclusion: string | null; url: string | null; runId: number | null; failedTests?: string[]; excerpt?: string; flaky?: boolean };
@@ -214,20 +215,12 @@ export function reviewApi(base = '') {
   const s = (id: string) => `/stacks/${enc(id)}`;
   const l = (id: string, pr: number) => `${s(id)}/layers/${pr}`;
   return {
-    repos: () => r<{ root: string; repo: string; trunk: string }[]>('GET', '/repos'),
+    ...reviewCalls(base),
     candidates: (root: string) => r<Candidates>('GET', `/candidates?root=${enc(root)}`),
     stacks: () => r<StackSummary[]>('GET', '/stacks'),
     sessionStack: (uid: string) => r<SessionStack>('GET', `/sessions/${enc(uid)}/stack`),
-    /** What the session committed, newest first, each on its branch (the app's Commits). */
-    sessionCommits: (uid: string) =>
-      r<{ since: number; stack: SessionStack; commits: { sha: string; short: string; subject: string; at: number; files: number; additions: number; deletions: number; branch: string }[] }>('GET', `/sessions/${enc(uid)}/commits`),
-    openForSession: (uid: string) => r<{ stack: Stack; pr: number | null; created: boolean }>('POST', `/sessions/${enc(uid)}/open`),
     /** Open a pull request for one branch this session committed on, or every such branch, and the review of it. */
     openPulls: (uid: string, branch?: string) => r<{ stack: Stack; pr: number | null; created: boolean }>('POST', `/sessions/${enc(uid)}/pulls`, branch ? { branch } : {}),
-    /** A pull request's review from a link to it (`owner/name`, its number): the stack it's in, else a new one from its chain. */
-    openPull: (repo: string, pr: number, from?: string) => r<{ stack: Stack; pr: number; created: boolean }>('POST', '/pulls/open', { repo, pr, ...(from ? { from } : {}) }),
-    /** Which of these numbers are pull requests in `repo` (`reviewKnownPulls`), at most 50 at a time. */
-    knownPulls: (repo: string, numbers: number[]) => r<{ repo: string; pulls: number[] }>('GET', `/pulls/known?repo=${enc(repo)}&n=${numbers.join(',')}`),
     settings: () => r<{ summaryId: string | null }>('GET', '/settings'),
     setSummaryModel: (summaryId: string | null) => r<{ summaryId: string | null }>('PUT', '/settings', { summaryId }),
     /** One PR takes GitHub's chain under it; a list is the PRs you picked, in review order. */
@@ -316,12 +309,6 @@ export function reviewApi(base = '') {
 export type ReviewApi = ReturnType<typeof reviewApi>;
 
 export type ReviewRoute = { stack: string | null; pr: number | null; pick: boolean };
-
-/** Where a review link points: the list, picking PRs (for a new stack, or to add to one), a stack, or one layer. */
-export function reviewHash(stack?: string | null, pr?: number | null, pick = false): string {
-  if (pick) return stack ? `review/${stack}/add` : 'review/new';
-  return stack ? (pr ? `review/${stack}/${pr}` : `review/${stack}`) : 'review';
-}
 
 export function parseReviewHash(hash: string): ReviewRoute {
   const h = hash.replace(/^#/, '');

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { age, frontAgents, runningModel, shortModel } from '../web/agents.ts';
+import { age, runningModel, shortModel } from '../web/agents.ts';
+import { frontAgents } from '../web/frontAgents.ts';
 
 test('model ids read as people say them', () => {
   assert.equal(shortModel('claude-haiku-4-5-20251001'), 'Haiku 4.5');

@@ -1095,6 +1095,8 @@ export class Core {
         // Of this start alone: a session resumed keeps the rest of its record.
         meta: { ...meta, 'ah.launchedAs': o.preset.id, 'ah.launch.space': o.addedSpace ?? undefined },
       });
+      // Before the old agent of a relaunch is stopped: refused here, it goes on.
+      if (o.command) await t.readyForLine(windowId, o.command);
       await o.beforeCommand?.();
       if (o.command) {
         this.launchLine.set(windowId, o.command);

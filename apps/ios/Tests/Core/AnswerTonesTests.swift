@@ -11,7 +11,7 @@ import Testing
 
 private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
 
-private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading]
+private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading, .notice]
 
 @Test func anAnswerStandsOffWhatsUnderItInEveryPalette() {
     #expect(palettes.count == 17)
@@ -19,8 +19,8 @@ private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading]
         for place in places {
             let tones = AnswerTones(palette, on: place)
             let ground = AnswerTones.ratio(tones.ground, tones.under), edge = AnswerTones.ratio(tones.edge, tones.under)
-            // On a request's card its edge makes the button: 3 to 1, and the card's own ground in it.
-            let asked = place == .card || place == .asked
+            // On a card its edge makes the button: 3 to 1, and the card's own ground in it.
+            let asked = place != .surface && place != .reading
             #expect(edge >= (asked ? 3 : palette.isDark ? 2.47 : 1.8), "\(name), \(place): edge \(edge)")
             #expect(asked ? tones.ground == tones.under : palette.isDark ? ground >= 1.36 : tones.ground == "#ffffff", "\(name), \(place): ground \(ground)")
             #expect(AnswerTones.ratio(tones.filledEdge, tones.under) >= 3, "\(name), \(place): the filled one's edge")
@@ -87,23 +87,28 @@ private func drawn(_ text: String, limit: Int? = nil) -> [String] {
     #expect(drawn("a\r\n```sh\r\nls\r\n```\r\nb").contains { $0.hasPrefix("[ls") })
 }
 
-/// However an agent's ticks fall, reading them takes one pass: a quarter of a million letters in no time.
+/// However an agent's ticks fall, reading them takes one pass.
 @Test func ticksInALongTextAreReadInOnePass() {
-    let length = 250_000
-    func filled(_ piece: String) -> String { String(repeating: piece, count: length / piece.count) }
-    // Runs of 1, 2, 3 … ticks, none of which closes.
-    let growing = (1...700).map { String(repeating: "`", count: $0) + "a" }.joined()
-    let texts = [
+    func filled(_ piece: String) -> (Int) -> String { { String(repeating: piece, count: $0 / piece.count) } }
+    // Runs of 1, 2, 3 … ticks, none of which closes; and fences each a tick shorter than the last.
+    func runs(_ length: Int) -> ClosedRange<Int> { 1...Int(Double(length * 2).squareRoot()) }
+    let texts: [(String, (Int) -> String)] = [
         ("one run of ticks", filled("`")), ("closed one after another", filled("`a` ")), ("ticks and letters", filled("`a")),
-        ("runs that never close", growing), ("one open, then others", "`" + filled("``a``b")), ("no tick", filled("word ")),
-        ("spaces in code", "`" + filled(" ") + "`"),
-        ("fences that never end", filled("```js\n")), ("one fence, then spaces", "```\n" + filled(" ")), ("a run and a longer one", filled("` `` ")),
-        ("blocks one after another", filled("```js\nx\n```\n")), ("fences each shorter", (3...700).reversed().map { String(repeating: "`", count: $0) + "js\n" }.joined()),
+        ("runs that never close", { runs($0).map { String(repeating: "`", count: $0) + "a" }.joined() }),
+        ("one open, then others", { "`" + filled("``a``b")($0) }), ("no tick", filled("word ")),
+        ("spaces in code", { "`" + filled(" ")($0) + "`" }),
+        ("fences that never end", filled("```js\n")), ("one fence, then spaces", { "```\n" + filled(" ")($0) }), ("a run and a longer one", filled("` `` ")),
+        ("blocks one after another", filled("```js\nx\n```\n")),
+        ("fences each shorter", { runs($0).reversed().map { String(repeating: "`", count: $0 + 2) + "js\n" }.joined() }),
     ]
+    let short = 4_000
     for (name, text) in texts {
-        let took = ContinuousClock().measure { _ = AskParts.codeSpans(text) }
-        print("codeSpans, \(name): \(text.count) letters in \(took)")
-        #expect(took < .seconds(1), "\(name): \(took)")
+        // Reading the rest again for every run grows slowest of what could go wrong: a longer text tells it apart.
+        let times = name == "runs that never close" ? 256 : 64
+        let small = text(short), large = text(short * times)
+        let grew = growth(times, small: { _ = AskParts.codeSpans(small) }, large: { _ = AskParts.codeSpans(large) })
+        print("growth, \(name): \((grew * 100).rounded() / 100)")
+        #expect(grew < onePass, "\(name): \(grew)")
     }
 }
 

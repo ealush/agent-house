@@ -70,8 +70,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = root
         window.onHardwareKey = { [weak model, weak root] event in
             if model?.hardwareKeyboard == false { model?.hardwareKeyboard = true }
+            if root?.foldsNudges(event) == true { return true }
             root?.takeKeys()
             root?.sawKeys(event)
+            return false
         }
         window.onTouch = { [weak root] in root?.touched() }
         window.makeKeyAndVisible()
@@ -340,14 +342,14 @@ private final class StartupFailureController: UIViewController {
 /// not at all for a keyboard the system forwards (a Mac's, in the Simulator), and the window
 /// should move keyboard focus with navigation from the first key on.
 final class KeyboardSensingWindow: UIWindow {
-    /// Every event carrying a hardware key, before any responder sees it.
-    var onHardwareKey: ((UIPressesEvent) -> Void)?
+    /// Every event carrying a hardware key, before any responder sees it; true, and none does.
+    var onHardwareKey: ((UIPressesEvent) -> Bool)?
     /// A finger coming down on the screen (not a pointer's click), before anything sees it.
     var onTouch: (() -> Void)?
 
     override func sendEvent(_ event: UIEvent) {
         if let presses = event as? UIPressesEvent, presses.allPresses.contains(where: { $0.key != nil }) {
-            onHardwareKey?(presses)
+            if onHardwareKey?(presses) == true { return }
         } else if event.type == .touches, event.allTouches?.contains(where: { $0.phase == .began && $0.type == .direct }) == true {
             onTouch?()
         }

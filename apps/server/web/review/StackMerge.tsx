@@ -1,7 +1,8 @@
 // Merging the whole stack: what lands, in how many steps, what it marks
 // reviewed on the way, and where it stops. The host checks every gate again.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { reviewHash, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { type ReviewApi, type Stack } from '../reviewApi.ts';
+import { reviewHash } from '../reviewCalls.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
 import { Icon } from '../icons.tsx';

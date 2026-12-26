@@ -4,7 +4,7 @@ import type { HostApi, NoticesState } from './api.ts';
 import { Coded } from './Coded.tsx';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
-import { SENDER_UNKNOWN } from './messageFrom.ts';
+import { SENDER_UNKNOWN } from './senderUnknown.ts';
 import { useStill } from './still.ts';
 
 /** What agents want you to know (server/notices): there until you dismiss it, on every device. */

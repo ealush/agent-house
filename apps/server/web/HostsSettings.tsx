@@ -11,7 +11,7 @@ import { errorText } from './errors.ts';
 import { CHECK_THERE, joinCommand, osName, sessionsOn } from './machines.ts';
 import { copyText } from './selection.ts';
 import { SheetBar } from './sheet.tsx';
-import { Loading, RoomWait, useRoom } from './states.tsx';
+import { Loading, RoomWait, useRoom } from './loadingStates.tsx';
 import { useBriefly } from './useBriefly.ts';
 import { clearWords, onMachine } from './words.ts';
 

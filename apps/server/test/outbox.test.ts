@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, type HostApi } from '../web/api.ts';
-import { landed, sendAgain, adopt, allOutgoing, arrived, asSaid, isDelivering, misplaced } from '../web/outbox.ts';
+import { landed, sendAgain, adopt, allOutgoing, arrived, asSaid, isDelivering } from '../web/outbox.ts';
+import { misplaced } from '../web/outboxQueue.ts';
 
 const SENT = 1_800_000_000_000;
 const turn = (text: string, at: number, from?: unknown) => ({ seq: 1, id: '1', role: 'user', step: 'message', at, parts: [{ type: 'text', text }], ...(from ? { from } : {}) });

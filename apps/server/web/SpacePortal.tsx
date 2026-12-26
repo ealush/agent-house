@@ -8,9 +8,11 @@ import { Icon, type IconName } from './icons.tsx';
 import { AgentLogo } from './logos.tsx';
 import { Markdown } from './Markdown.tsx';
 import { handoffText } from './NoteActions.tsx';
-import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
+import { focusWhenThere } from './keepKeyboard.ts';
+import { holdKeyboard } from './holdKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
-import { age, frontAgents, look } from './agents.ts';
+import { age, look } from './agents.ts';
+import { frontAgents } from './frontAgents.ts';
 import {
   ApiError,
   waitForWindow,
@@ -33,25 +35,16 @@ import { keepOther } from './words.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
-import {
-  buildSpaceChiefBrief,
-  checkWords,
-  chiefsInSpace,
-  doneButFailed,
-  expandSpacePath,
-  notesInSpace,
-  taskClosed,
-  tasksInOrder,
-  unmanagedInSpace,
-  workersOf,
-} from './spacePortal.ts';
+import { buildSpaceChiefBrief, checkWords, doneButFailed, expandSpacePath, notesInSpace, taskClosed, tasksInOrder, unmanagedInSpace } from './spacePortal.ts';
+import { chiefsInSpace, workersOf } from './spaceWins.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
 import { catalogOf } from './presets.ts';
 import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
 import { Presses, folderOn, lastPlace, mayHaveStarted, onMachine, type LastPlace } from './newPlace.ts';
-import { EmptyState, Loading, StatusDot } from './states.tsx';
+import { StatusDot } from './states.tsx';
+import { EmptyState, Loading } from './loadingStates.tsx';
 import { ReadFailed } from './review/ReadFailed.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.

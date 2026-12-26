@@ -1,7 +1,7 @@
 import { offerUndo } from './ask.tsx';
 import { clock, stamp } from './dates.ts';
 import { Icon } from './icons.tsx';
-import { SENDER_UNKNOWN } from './messageFrom.ts';
+import { SENDER_UNKNOWN } from './senderUnknown.ts';
 import { toast } from './toast.tsx';
 import { uploadSummary } from './uploads.ts';
 import { letGo, type Words } from './words.ts';

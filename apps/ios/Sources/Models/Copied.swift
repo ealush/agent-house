@@ -10,14 +10,20 @@ final class Copied {
     @ObservationIgnored private var ending: Task<Void, Never>?
     @ObservationIgnored private let moment: Duration
 
-    init(for moment: Duration = .seconds(1.5)) { self.moment = moment }
+    /// How a moment is waited out: really, but for a test, which ends each by hand.
+    @ObservationIgnored private let wait: @MainActor (Duration) async -> Void
+
+    init(for moment: Duration = .seconds(1.5), wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
+        self.moment = moment
+        self.wait = wait
+    }
 
     @discardableResult
     func say() -> Task<Void, Never> {
         ending?.cancel()
         isShown = true
-        let ending = Task { [moment] in
-            try? await Task.sleep(for: moment)
+        let ending = Task { [moment, wait] in
+            await wait(moment)
             if !Task.isCancelled { isShown = false }
         }
         self.ending = ending

@@ -1,12 +1,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
-import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
+import { parseReviewHash, reviewApi, STATUS_WORD, toneOf, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
+import { reviewHash } from '../reviewCalls.ts';
 import { askConfirm, askText, canUndoDelete, showError } from '../ask.tsx';
 import { Icon } from '../icons.tsx';
 import { ListRow } from '../ListRow.tsx';
 import { SettingRow } from '../SettingRow.tsx';
 import { Popover } from '../ModelPicker.tsx';
-import { copyReviewLink, shareReviewLink } from '../reviewLinks.ts';
+import { shareReviewLink } from '../reviewLinks.ts';
+import { copyReviewLink } from '../reviewLinkCopy.ts';
 import { canShare } from '../share.ts';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';

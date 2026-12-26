@@ -1,27 +1,8 @@
 import { OPTION, PLACES } from './fixtures/mac-option.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  COMMANDS,
-  bindingError,
-  chordFromEvent,
-  commandActive,
-  eventKey,
-  chordParts,
-  formatChord,
-  handleShortcutKey,
-  hintChord,
-  matchShortcut,
-  optionWrites,
-  readOverrides,
-  registerCommand,
-  resolveChords,
-  searchCommands,
-  shortcutContext,
-  fieldState,
-  whenLabel,
-  type Chord,
-} from '../web/shortcuts.ts';
+import { COMMANDS, chordFromEvent, commandActive, eventKey, chordParts, formatChord, handleShortcutKey, hintChord, matchShortcut, optionWrites, readOverrides, registerCommand, resolveChords, searchCommands, shortcutContext, fieldState, type Chord } from '../web/shortcuts.ts';
+import { bindingError, whenLabel } from '../web/shortcutEditing.ts';
 
 const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
 
@@ -282,7 +263,8 @@ test('which-key lists only mounted commands answering the held modifiers', async
 });
 
 test('a two-key chord: its first key alone runs nothing and starts it; the second finishes it; it round-trips through storage', async () => {
-  const { startsSequence, completeSequence, readOverrides, formatChord, bindingError, chordUsable } = await import('../web/shortcuts.ts');
+  const { startsSequence, completeSequence, readOverrides, formatChord, chordUsable } = await import('../web/shortcuts.ts');
+  const { bindingError } = await import('../web/shortcutEditing.ts');
   const seq: Chord = { key: 'k', ctrl: true, then: { key: 's', ctrl: true } };
   const overrides = { 'toggle-sidebar': [seq] } as const;
   assert.equal(press('k', { ctrlKey: true }, 'app', overrides), null, 'the first key alone runs nothing');

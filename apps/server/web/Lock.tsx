@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
-import { authApi, explain, passkeysAvailable, type AuthStatus } from './auth.ts';
+import { authApi, explain, passkeysAvailable } from './auth.ts';
+import type { AuthStatus } from './authStatus.ts';
 import { AhMark } from './icons.tsx';
 
 /**

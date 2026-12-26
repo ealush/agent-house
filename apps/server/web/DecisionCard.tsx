@@ -5,7 +5,7 @@ import type { DecisionAnswer, HostApi, JobsState } from './api.ts';
 import { Coded } from './Coded.tsx';
 import { cutText, uncoded } from './codeSpans.ts';
 import { Icon } from './icons.tsx';
-import { SENDER_UNKNOWN } from './messageFrom.ts';
+import { SENDER_UNKNOWN } from './senderUnknown.ts';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
 import { useKeptWords } from './useKeptWords.ts';
