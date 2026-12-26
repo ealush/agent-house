@@ -353,9 +353,9 @@ private final class HeldHost: HTTPTransport, @unchecked Sendable {
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let feed = FeedStream(api: api, ref: "s", agent: "claude")
     await feed.start()
-    try await until { await feed.current.status == .live && host.isHeld(1) }
+    try await comes("the first connection, held open") { await feed.current.status == .live && host.isHeld(1) }
     await feed.resync()
-    try await until { await feed.current.status == .live && host.isHeld(2) }
+    try await comes("the second connection, held open") { await feed.current.status == .live && host.isHeld(2) }
     host.end(1)
     // Time for that end to come in; there is nothing to wait for when it says nothing.
     for _ in 0..<40 where await feed.current.status == .live { try await Task.sleep(for: .milliseconds(5)) }
@@ -363,8 +363,8 @@ private final class HeldHost: HTTPTransport, @unchecked Sendable {
     #expect(await feed.current.losses == 1, "the old one, once")
     // The new one's own end does say so.
     host.end(2)
-    try await until { await feed.current.losses == 2 }
+    try await comes("the new one's own end") { await feed.current.losses == 2 }
     await feed.close()
-    try await until { host.opened == 2 || host.isHeld(3) }
+    try await comes("a third connection held, or none") { host.opened == 2 || host.isHeld(3) }
     host.end(3)
 }
