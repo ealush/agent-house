@@ -1,4 +1,4 @@
-import { inboxTeams, workingSince } from './activity.ts';
+import { inboxRows, teamLine, workingSince } from './activity.ts';
 import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
@@ -34,7 +34,7 @@ import { Swipe } from './Swipe.tsx';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import type { SpaceTool } from './SpacePortal.tsx';
-import { chiefsInSpace } from './spacePortal.ts';
+import { chiefsInSpace, workersOf } from './spacePortal.ts';
 import { newSpace, plainSpaces, spaceOn, useSpaces } from './spaces.ts';
 
 // A Space's page and its menu: a large part of the page that only a Space needs. Asked for at once when the Inbox
@@ -218,7 +218,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   };
   const cards = reviews.length + decisions.length + incidents.length;
   // (The sessions waiting are counted from the layout below, which may hold a new one back.)
-  const { rows: topLevel, workers } = useMemo(() => inboxTeams(state.windows), [state.windows]);
+  const topLevel = useMemo(() => inboxRows(state.windows), [state.windows]);
+  // A Chief's line has all of its workers, also one listed above it or in another Space.
+  const teams = useMemo(() => {
+    const listed = new Set(topLevel.map((w) => w.key));
+    return new Map(topLevel.filter((w) => w.supervision?.role === 'chief').map((w) => [w.key, { workers: workersOf(all.windows, w.uid, w.host), listed }]));
+  }, [topLevel, all.windows]);
   const nestedWorking = state.windows.filter((w) => w.status === 'busy').length - topLevel.filter((w) => w.status === 'busy').length;
   // Each session's place, kept while someone is choosing from the lists (inboxLayout.ts).
   const ordered = [...waiting, ...pinsFirst(topLevel.filter((w) => w.status === 'busy')), ...byRecency(topLevel.filter((w) => w.status === 'attention' || w.status === 'idle'))];
@@ -510,7 +515,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     <SectionLabel first={!needs && !notices} flip="h:running" count={`${running.length}${nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}`}>
                       Working
                     </SectionLabel>
-                    <Rows windows={running} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
+                    <Rows windows={running} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
                   </>
                 )}
                 {finished.length > 0 && (
@@ -518,14 +523,14 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     <SectionLabel first={!needs && !notices && !running.length} flip="h:finished" count={finished.length}>
                       Finished
                     </SectionLabel>
-                    <Rows windows={finished.slice(0, cut)} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
+                    <Rows windows={finished.slice(0, cut)} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
                     {finished.length > cut && (
                       <>
                         <button type="button" className="quiet-toggle finished-more" aria-expanded={moreOpen} data-flip="h:more" data-holds={moreOpen ? undefined : finished.slice(cut).map((w) => w.key).join(' ')} onClick={() => setMoreOpen(!moreOpen)}>
                           {finished.length - cut} more
                           <Icon name={moreOpen ? 'chevron-down' : 'chevron-right'} size={14} />
                         </button>
-                        {moreOpen && <Rows windows={finished.slice(cut)} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />}
+                        {moreOpen && <Rows windows={finished.slice(cut)} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />}
                       </>
                     )}
                   </>
@@ -537,7 +542,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                       {quiet.length} quiet{limited > 0 ? ` · ${limited} limited` : ''}
                       <Icon name={quietOpen ? 'chevron-down' : 'chevron-right'} size={14} />
                     </button>
-                    {quietOpen && <Rows windows={quiet} teams={workers} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />}
+                    {quietOpen && <Rows windows={quiet} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />}
                   </>
                 )}
               </>
@@ -852,7 +857,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
 }
 
 /** `inProject`: the rows sit under their Space's heading, so they only show differing repo folders. */
-export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, quiet, inProject }: { windows: Win[]; teams?: Map<string, Win[]>; allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; quiet?: boolean; inProject?: boolean }) {
+export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, quiet, inProject }: { windows: Win[]; teams?: Map<string, Team>; allWindows?: Win[]; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; quiet?: boolean; inProject?: boolean }) {
   // A finger held on a row: its menu, as iOS lists open one (PressMenu.tsx).
   const actions = useContext(SessionActionsContext);
   const { bind, menu } = usePressMenu();
@@ -885,7 +890,7 @@ export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, qu
       {menu}
       {windows.map((w) => {
         const manager = w.supervision?.managedBy ? (lookup.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null) : null;
-        return <SessionRow key={w.key} w={w} workers={teams?.get(w.key)} manager={manager} multiHost={multiHost} narrow={narrow} quiet={!!quiet} inProject={!!inProject} acts={!!actions} api={api} />;
+        return <SessionRow key={w.key} w={w} team={teams?.get(w.key)} manager={manager} multiHost={multiHost} narrow={narrow} quiet={!!quiet} inProject={!!inProject} acts={!!actions} api={api} />;
       })}
     </ul>
   );
@@ -893,8 +898,11 @@ export function Rows({ windows, teams, allWindows, multiHost, narrow, onOpen, qu
 
 type RowApi = { open: (w: Win) => void; bind: ReturnType<typeof usePressMenu>['bind']; actions: SessionActions };
 
+/** A Chief's workers, and which sessions have a row of their own. */
+type Team = { workers: Win[]; listed: Set<string> };
+
 /** One session in the Inbox: drawn again when it changed, or when its age's clock moves. */
-const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, narrow, quiet, inProject, acts, api }: { w: Win; workers?: Win[]; manager: Win | null; multiHost: boolean; narrow: boolean; quiet: boolean; inProject: boolean; acts: boolean; api: RowApi }) {
+const SessionRow = memo(function SessionRow({ w, team, again, manager, multiHost, narrow, quiet, inProject, acts, api }: { w: Win; team?: Team; /** Listed in its own place too: this one is only its Chief's. */ again?: boolean; manager: Win | null; multiHost: boolean; narrow: boolean; quiet: boolean; inProject: boolean; acts: boolean; api: RowApi }) {
   const now = useNow();
   const { color } = look(w.agent);
   const place = inProject
@@ -906,18 +914,18 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
   const time = since ? null : age(lastActive(w), now);
   const mark = <StatusMark w={w} />;
   const handoff = useContext(HandoffContext);
-  const working = workers?.filter((child) => child.status === 'busy').length;
-  const team = workers && (
+  const workers = team?.workers.length ? team.workers : null;
+  const line = workers && (
     <button type="button" className="team-disclosure" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
       <Icon name={expanded ? 'chevron-down' : 'chevron-right'} size={14} />
-      {workers.length} worker{workers.length === 1 ? '' : 's'} · {working} working
+      {teamLine(workers)}
     </button>
   );
   // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
   // A quiet row is one line, unless what it says waits on you.
   const said = narrow || (quiet && !waitsOnYou(w)) ? null : snippet(w);
   return (
-    <li className="session-entry" data-flip={w.key}>
+    <li className="session-entry" data-flip={again ? undefined : w.key}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
         {/* A link to the session: a click opens it here, ⌘/Ctrl or a middle click in a new tab (NAV-11). */}
         <a
@@ -981,11 +989,11 @@ const SessionRow = memo(function SessionRow({ w, workers, manager, multiHost, na
           )}
         </a>
       </Swipe>
-      {team}
+      {line}
       {expanded && workers && (
         <ul className="rows team-rows">
           {workers.map((worker) => (
-            <SessionRow key={worker.key} w={worker} manager={w} multiHost={multiHost} narrow={narrow} quiet={false} inProject={inProject} acts={acts} api={api} />
+            <SessionRow key={worker.key} w={worker} again={team!.listed.has(worker.key)} manager={w} multiHost={multiHost} narrow={narrow} quiet={false} inProject={inProject} acts={acts} api={api} />
           ))}
         </ul>
       )}

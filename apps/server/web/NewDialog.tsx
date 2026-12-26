@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, onHost, type DirState, type FsListing, type HostApi, type Preset, type SendResult, type SpaceView, type State, type Supervision, type Win } from './api.ts';
+import { chiefsInSpace, spaceOwner } from './spacePortal.ts';
 import { attachedSpaceFor, spaceToSend, type HostSpaces } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
@@ -46,8 +47,6 @@ type Props = {
   initialMachine?: string;
   /** Opened for that folder, not only near it: one chosen here before doesn't take its place. */
   placed?: boolean;
-  /** Optional initial supervision metadata (e.g., launching inside a Space Portal). */
-  initialSupervision?: Supervision | null;
   /** Optional Space context (chiefs available in this Space for default supervision). */
   spaceContext?: { name: string; host: string; chiefs: Win[] } | null;
   /** Each host's Spaces as the page has them already: what's drawn first is right, before they're asked for again. */
@@ -215,7 +214,7 @@ function countLaunch(id: string) {
 }
 
 
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, initialSupervision = null, spaceContext = null, spaces = [], onClose, onCreated, onSent }: Props) {
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, spaceContext = null, spaces = [], onClose, onCreated, onSent }: Props) {
   const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
@@ -384,14 +383,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     chose.current = true;
     setLacks(null);
   };
-  // Supervision choice when launched inside a Space with a Chief of Staff (or explicit role):
-  // '' = independent, 'chief' = Chief of Staff for this Space, or '<chiefUid>' = worker supervised by that chief.
-  const [supChoice, setSupChoice] = useState<string>(() => {
-    if (initialSupervision?.role === 'chief') return 'chief';
-    if (initialSupervision?.managedBy) return initialSupervision.managedBy;
-    if (spaceContext?.chiefs.length === 1) return spaceContext.chiefs[0].uid;
-    return '';
-  });
+  // Whose it will be. '' = as it comes: the Space's Chief's (its host gives it every session there, SPC-6), or
+  // nobody's; 'chief' = a Chief of Staff itself; '<chiefUid>' = that one of the Space's Chiefs, asked for.
+  const [supAsked, setSupAsked] = useState<string>(() => (spaceContext?.chiefs.length === 1 ? spaceContext.chiefs[0].uid : ''));
+  // (A host's own list doesn't say it's that host's: only the page's, of all of them, does.)
+  const chiefs = selectedSpace ? chiefsInSpace(state.windows.filter((w) => w.supervision?.role === 'chief').map((w) => ({ ...w, host })), selectedSpace, host, spaced) : [];
+  const owner = (state.features?.spaceChief ?? 0) > 0 ? spaceOwner(chiefs) : null;
+  // The Space changed, or that Chief ended: what was asked for there is no answer here.
+  const supChoice = supAsked === 'chief' || chiefs.some((c) => c.uid === supAsked) ? supAsked : '';
   // A prompt that carries uploads already (a note's, "Start a Session from This"): each a tile
   // and a chip where it is, as if attached here.
   const [initial] = useState(() => shownText(initialPrompt, new Map()));
@@ -743,12 +742,12 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
               : worktree;
       const explicitSpace = selectedSpace.trim() || undefined;
       const supervision: Supervision | undefined =
-        supChoice === 'chief'
-          ? { role: 'chief', ...(explicitSpace ? { space: explicitSpace } : initialSupervision?.space ? { space: initialSupervision.space } : {}) }
-          : supChoice
-            ? { role: 'worker', managedBy: supChoice, muteAlerts: true }
-            : initialSupervision && !spaceContext
-              ? initialSupervision
+        isShell
+          ? undefined // A shell is nobody's.
+          : supChoice === 'chief'
+            ? { role: 'chief', ...(explicitSpace ? { space: explicitSpace } : {}) }
+            : supChoice
+              ? { role: 'worker', managedBy: supChoice, muteAlerts: true }
               : undefined;
       const asked = {
         preset: preset.id,
@@ -814,7 +813,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   // How it runs, all of it in sight: each setting its name and what it's at, one press from its choices
   // (or the press is the choice), which open where it is and close once one is made.
   const done = () => setPage(null);
-  const supervisor = supChoice === 'chief' ? 'Chief of Staff' : supChoice ? ((spaceContext?.chiefs ?? []).find((c) => c.uid === supChoice)?.title ?? 'Worker') : 'Independent';
+  const chiefName = (c: Win) => c.title || c.name;
+  const under = supChoice === 'chief' ? null : (chiefs.find((c) => c.uid === supChoice) ?? owner);
+  const supervisor = supChoice === 'chief' ? 'Chief of Staff' : under ? chiefName(under) : 'Independent';
   const ownMode = !isShell && !!activeMode && activeMode.id !== 'default';
   const settings: { id: Page; name: string; value: string; /** It isn't as it comes. */ own?: boolean; danger?: boolean }[] = preset
     ? [
@@ -822,7 +823,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         ...(!isShell && levels.length > 0 ? [{ id: 'effort' as const, name: 'Effort', value: pick.effort ? effortName(pick.effort) : preset.defaultEffort ? effortName(preset.defaultEffort) : 'Default', own: !!pick.effort }] : []),
         ...(modes.length > 1 ? [{ id: 'mode' as const, name: isShell ? 'Shell' : 'Permissions', value: activeMode?.name ?? 'Default', own: ownMode, danger: activeMode?.dangerous }] : []),
         ...(supportsSpaces2 && (virtualSpaces.length > 0 || selectedSpace) ? [{ id: 'space' as const, name: 'Space', value: selectedSpace || 'None', own: !!selectedSpace }] : []),
-        ...(!isShell && (spaceContext || initialSupervision || selectedSpace) ? [{ id: 'supervision' as const, name: 'Supervision', value: supervisor, own: !!supChoice }] : []),
+        ...(!isShell && (spaceContext || spaceTouched || selectedSpace) ? [{ id: 'supervision' as const, name: 'Supervision', value: supervisor, own: !!supChoice && supChoice !== owner?.uid }] : []),
       ]
     : [];
   // A worktree is a repository's: a Checkouts host says which folders are one (the last answer, while the next is on its way).
@@ -928,24 +929,26 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       <div className="picker" aria-label="Supervision">
         <div className="picker-title">Supervision{selectedSpace ? ` (${selectedSpace})` : ''}</div>
         {[
-          { id: '', name: 'Independent (no supervisor)' },
-          ...(spaceContext?.chiefs ?? []).map((c) => ({ id: c.uid, name: `Worker supervised by ${c.title || c.name}` })),
-          { id: 'chief', name: `Chief of Staff${selectedSpace ? ` for ${selectedSpace}` : ''}` },
+          // Independent only where it's true: in a Space with a Chief, its host makes the session that Chief's.
+          owner ? { id: '', name: `Supervised by ${chiefName(owner)}`, on: under === owner } : { id: '', name: 'Independent (no supervisor)', on: !supChoice },
+          ...chiefs.filter((c) => c !== owner).map((c) => ({ id: c.uid, name: `Supervised by ${chiefName(c)}`, on: under === c })),
+          { id: 'chief', name: `Chief of Staff${selectedSpace ? ` for ${selectedSpace}` : ''}`, on: supChoice === 'chief' },
         ].map((o) => (
-          <div key={o.id} className={`picker-row ${o.id === supChoice ? 'on' : ''}`}>
+          <div key={o.id} className={`picker-row ${o.on ? 'on' : ''}`}>
             <button
               type="button"
               className="picker-name"
               onClick={() => {
-                setSupChoice(o.id);
+                if (!o.on) setSupAsked(o.id);
                 done();
               }}
             >
               <span>{o.name}</span>
-              {o.id === supChoice && <span className="check">✓</span>}
+              {o.on && <span className="check">✓</span>}
             </button>
           </div>
         ))}
+        {owner && <p className="hint picker-note">{chiefName(owner)} supervises every session in {selectedSpace}: it can answer what they ask, and you’re alerted once a request has waited two minutes. For one without a supervisor, choose No Space.</p>}
       </div>
     ),
   };

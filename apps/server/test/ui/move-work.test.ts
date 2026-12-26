@@ -28,6 +28,8 @@ let cookie: string;
 let project: string;
 /** While it's there, studio starts no session: one moving there stays on its way. */
 let hold: string;
+/** There once a session's start has been held. */
+let held: string;
 const errors: string[] = [];
 /** Its own name and settings, and none of this machine's: a runner has none. */
 const git = (d: string, ...a: string[]) =>
@@ -48,7 +50,13 @@ before(async () => {
   const bin = join(scratch, 'bin');
   mkdirSync(bin);
   const tmux = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
-  writeFileSync(join(bin, 'tmux'), `#!/bin/sh\ncase "$*" in *new-window*|*new-session*) n=0; while [ -e '${hold}' ] && [ $n -lt 120 ]; do sleep 0.1; n=$((n+1)); done;; esac\nexec '${tmux}' "$@"\n`, { mode: 0o755 });
+  // ah gives it a window's command in a file (tmuxPrivately), so what's in the file is looked at too.
+  held = join(scratch, 'held');
+  writeFileSync(join(bin, 'tmux'), `#!/bin/sh
+opens() { case "$*" in *new-window*|*new-session*) return 0;; esac; for a in "$@"; do [ -f "$a" ] && grep -qE 'new-(window|session)' "$a" && return 0; done; return 1; }
+if [ -e '${hold}' ] && opens "$@"; then : > '${held}'; n=0; while [ -e '${hold}' ] && [ $n -lt 120 ]; do sleep 0.1; n=$((n+1)); done; fi
+exec '${tmux}' "$@"
+`, { mode: 0o755 });
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
@@ -283,6 +291,7 @@ test('a page open on it elsewhere says where it’s going, with nothing to resum
       look();
     });
     // It stays on its way until the page has been seen: a quick move is over between two looks at it.
+    rmSync(held, { force: true });
     writeFileSync(hold, '');
     const move = http(h.hub, 'POST', `/api/sessions/${uid}/move`, { headers: { cookie }, body: { hostId: h.farId, prepare: true, acceptWarnings: true }, timeout: 120_000 } as any);
     try {
@@ -293,6 +302,7 @@ test('a page open on it elsewhere says where it’s going, with nothing to resum
         move.then((r) => never(`the move ended before the page said it was on its way: ${r.status} ${r.body}`)),
       ]);
       if (SHOTS) await page.screenshot({ path: join(SHOTS, `on-its-way-${label}.png`) });
+      await until(() => existsSync(held), 20_000, 'studio’s tmux held the start: without it, a quick move is over unseen');
     } finally {
       rmSync(hold, { force: true });
     }

@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { devices } from 'playwright-core';
+import { devices, type Locator } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
@@ -507,6 +507,59 @@ test('phone: Overview says what changed, by folder and size, and a file opens in
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['iPad', { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } }], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const)
+  test(`${name}: a press anywhere on a file's Viewed ticks it, one on its name folds it, also while its row stands at the top`, { skip, timeout: 120_000 }, async () => {
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}/2`);
+    const open = page.locator('.review-diff section[data-path]', { has: page.locator('.dl') }).first();
+    await open.waitFor({ timeout: 20_000 });
+    const file = page.locator(`.review-diff section[data-path="${await open.getAttribute('data-path')}"]`);
+    const row = file.locator('.diff-file-row');
+    const box = file.getByRole('checkbox', { name: /^Viewed / });
+    // Where a finger or the pointer lands: at coordinates, never on an element, which would skip what lies over it.
+    const press = async (x: number, y: number) => (name === 'desktop' ? page.mouse.click(x, y) : page.touchscreen.tap(x, y));
+    /** Of 42 points inside the label, those that reach something else. */
+    const missed = () => file.locator('.viewed-box').evaluate((label) => {
+      const r = label.getBoundingClientRect();
+      const out: string[] = [];
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 7; j++) {
+        const on = document.elementFromPoint(r.left + (r.width * (i + 0.5)) / 6, r.top + (r.height * (j + 0.5)) / 7);
+        if (!on || !label.contains(on)) out.push(on?.className ?? 'nothing');
+      }
+      return out;
+    });
+    const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return [b.x + b.width / 2, b.y + b.height / 2] as const; };
+    await row.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    assert.deepEqual(await missed(), []);
+    const lines = await file.locator('.dl').count();
+    await press(...(await middle(file.locator('.viewed-box'))));
+    await until(async () => box.isChecked(), 3000, 'ticked');
+    assert.equal(await file.locator('.dl').count(), 0, 'and folded');
+    await press(...(await middle(file.locator('.viewed-box'))));
+    await until(async () => !(await box.isChecked()), 3000, 'unticked');
+    assert.equal(await file.locator('.dl').count(), lines);
+    await press(...(await middle(file.locator('.file-path'))));
+    await until(async () => (await file.locator('.dl').count()) === 0, 3000, 'its name folds it');
+    assert.equal(await box.isChecked(), false, 'and is no tick');
+    await press(...(await middle(file.locator('.file-path'))));
+    await until(async () => (await file.locator('.dl').count()) === lines, 3000, 'and opens it');
+    // Read on, its row stays at the top, over the lines, and is pressed there as well.
+    await file.evaluate((section) => {
+      const head = section.querySelector('.diff-file-row')!;
+      // Room to read on, however short the layer is.
+      section.parentElement!.style.paddingBottom = '100vh';
+      let s: HTMLElement | null = section.parentElement;
+      while (s && !(s.scrollHeight > s.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(s).overflowY))) s = s.parentElement;
+      for (let i = 0; s && i < 400 && head.getBoundingClientRect().top - section.getBoundingClientRect().top <= 12; i++) s.scrollTop += 4;
+    });
+    await page.waitForTimeout(300);
+    assert.ok((await row.boundingBox())!.y - (await file.boundingBox())!.y > 12, 'its lines have gone under it');
+    assert.deepEqual(await missed(), [], 'while it stands at the top');
+    if (shots) await page.screenshot({ path: join(shots, `viewed-${name}.png`) });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
 
 test('desktop: Viewed folds a file and counts it, the Files menu jumps to one, and a new head starts over', { skip, timeout: 120_000 }, async () => {
   await deepFinding();

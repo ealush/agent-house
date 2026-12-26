@@ -83,6 +83,18 @@ test('what lands on the trunk is only yours to approve, however gh, git or an MC
     assert.equal(blocked(text), undefined, text);
 });
 
+test('no command, however written, keeps ah reading it', () => {
+  const long = ['git ' + '--a '.repeat(4000) + 'x', 'git ' + '-c x '.repeat(3000), 'git -c '.repeat(2500), 'git push '.repeat(2000), 'git push origin ' + 'x '.repeat(9000), 'gh ' + '-R x '.repeat(3900), 'gh pr review ' + '-b '.repeat(6000), `gh pr review -${'a'.repeat(19_000)}`, 'gh api '.repeat(2800), 'rm -rf ' + 'a/'.repeat(9000), 'rm '.repeat(6000), 'curl '.repeat(3900), 'gh '.repeat(6000), Array.from({ length: 249 }, (_, i) => `git push origin feature-${i}`).join('\n')];
+  for (const text of long) {
+    assert.ok(text.length < 20_000, text.slice(0, 20));
+    const from = performance.now();
+    checkApprovalGuardrail({ kind: 'command', text });
+    const ms = performance.now() - from;
+    assert.ok(ms < 2000, `${text.slice(0, 20)}…: ${Math.round(ms)} ms`);
+  }
+  assert.equal(checkApprovalGuardrail({ kind: 'command', text: 'x '.repeat(10_001) })?.rule, 'too_long');
+});
+
 test('git is told with options of its own before the command, and by the command, not by a word in a message', () => {
   const rule = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
   for (const [text, is] of [

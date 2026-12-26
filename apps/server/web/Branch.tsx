@@ -2,7 +2,7 @@
 // changes and worktrees beside it, is Git.tsx: not in the page's first load, but fetched as soon as
 // the page is idle, so the first opening doesn't wait.
 import { Suspense, useEffect, useState } from 'react';
-import type { HostApi } from './api.ts';
+import type { HostApi, Win } from './api.ts';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';
 import { lazyPage } from './hostReach.ts';
@@ -44,20 +44,37 @@ export function BranchPicker({ client, uid, current, onSwitched }: { client: Hos
   );
 }
 
-/** The pull request of a session's branch, once the host has found one. */
-export function usePull(client: HostApi, uid: string, branch: string | null | undefined): { number: number; url: string } | null {
-  const [pr, setPr] = useState<{ number: number; url: string } | null>(null);
+type Pull = { number: number; url: string };
+/** What the host last answered for a session's branch. */
+const answers = new Map<string, Pull | null>();
+
+/**
+ * The open pull request of a session's branch, from the first frame wherever it's known: the state lists it
+ * (server/scm.ts), or the host has answered for it before. Else asked for, and here once the host has found one.
+ */
+export function usePull(client: HostApi, w: Pick<Win, 'key' | 'uid' | 'branch' | 'scm'>): Pull | null {
+  const { uid } = w;
+  const at = w.branch ? `${w.key} ${w.branch}` : null;
+  const listed = w.scm?.pull;
+  const open = listed?.state === 'open' || listed?.state === 'draft';
+  const [, answered] = useState(0);
   useEffect(() => {
-    setPr(null);
-    if (!branch) return;
+    if (!at || open) return;
     let live = true;
     client
       .pull(uid)
-      .then((p) => live && setPr(p.number && p.url ? { number: p.number, url: p.url } : null))
+      .then((p) => {
+        answers.set(at, p.number && p.url ? { number: p.number, url: p.url } : null);
+        if (live) answered((n) => n + 1);
+      })
       .catch(() => {});
     return () => {
       live = false;
     };
-  }, [client, uid, branch]);
-  return pr;
+  }, [client, uid, at, open]);
+  if (!at) return null;
+  if (listed && open) return listed;
+  const last = answers.get(at);
+  // The list knows when that one was merged or closed.
+  return last && last.number !== listed?.number ? last : null;
 }

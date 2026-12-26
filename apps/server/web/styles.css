@@ -8577,6 +8577,11 @@ ul.queue-items {
   overflow-wrap: anywhere;
 }
 
+/* Why the choices are what they are, under them. */
+.picker-note {
+  margin: 4px 10px 6px;
+}
+
 /* The checkmark keeps one column at the row's end, as in an iOS list, instead
    of trailing each name wherever it ends ("Opus 5.5 ✓"). */
 .picker-name .check {
@@ -10911,6 +10916,12 @@ li:first-child > .palette-section {
 
 .narrow .main > .tabdock > .tabdock-round {
   view-transition-name: ah-tabround;
+}
+
+/* A session has no tab bar: the bar goes with the page it's on, under the one pushed over it. Named, its glass
+   stayed behind on its own and blurred the message box until the push was over. */
+:root[data-vt='push'] .narrow .main > .tabdock > :is(.tabbar, .tabdock-round) {
+  view-transition-name: none;
 }
 
 /* Search's tab on the Inbox: the title's word turns from Inbox to Search in place (App.tsx). */

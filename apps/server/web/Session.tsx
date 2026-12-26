@@ -11,6 +11,7 @@ import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
 import { statusWord } from './status.ts';
+import { workersOf } from './spacePortal.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
@@ -322,10 +323,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // spaces 3: the Space it's in, never its project (shown beside it); an older host's sessions are in their project's.
   const spaced = (features?.spaces ?? 0) >= 3;
   const spaceName = w.space || (spaced ? null : w.project);
-  const pull = usePull(client, w.uid, w.branch);
+  const pull = usePull(client, w);
   // Where the session works, on a phone's second line: the machine when it's another, the Space (or project), its branch.
   const place = [w.runsOn?.name, spaceName ?? w.project, w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ');
-  const chiefWorkers = w.supervision?.role === 'chief' ? windows.filter((x) => x.host === w.host && x.supervision?.managedBy === w.uid) : [];
+  const chiefWorkers = w.supervision?.role === 'chief' ? workersOf(windows, w.uid, w.host) : [];
   const chiefManager = w.supervision?.managedBy ? windows.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null : null;
   const jumpToSpace = () => {
     if (!spaceName) return;
@@ -1530,8 +1531,7 @@ function ChiefSubsessions({ w, hostWindows, onOpenKey, onMention }: { w: Win; ho
   const [all, setAll] = useState(false);
   const subSessions =
     w.supervision?.role === 'chief'
-      ? hostWindows
-          .filter((x) => x.supervision?.managedBy === w.uid)
+      ? workersOf(hostWindows, w.uid, w.host)
           .map((x, i) => ({ x, i }))
           .sort((a, b) => (WORKER_RANK[a.x.status] ?? 3) - (WORKER_RANK[b.x.status] ?? 3) || a.i - b.i)
           .map(({ x }) => x)

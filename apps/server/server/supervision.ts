@@ -243,8 +243,12 @@ export const PERSON_ONLY = 'person_only';
 /** Its one line, on the command line too: what, and where it's done. `on`: the machine to be signed in to. */
 export const onlyYou = (what: string, on: string | null = null): string => `only you can ${what}, signed in${on ? ` to ${on}` : ''}: do it in ah in your browser or the app`;
 
-/** `git` with options of its own before the command (`git -C ../x reset`), as a pattern's opening. */
-const GIT = String.raw`\bgit(?:\s+(?:-[Cc]\s+(?:"[^"\n]*"|'[^'\n]*'|\S+)|--?[\w-]+(?:=\S+)?))*\s+`;
+/** `git` with options of its own before the command (`git -C ../x reset`), as a pattern's opening. Each option is read one way only: with two, a long row of them takes for ever. */
+const GIT = String.raw`\bgit(?:\s+(?:-[Cc]\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s"']\S*)|-(?![Cc]\s)\S+))*\s+`;
+
+/** The longest request that's checked: past it nobody but the owner approves it. */
+const CHECKED_MAX = 20_000;
+const CHECKED_ROWS = 250;
 
 /** High-risk command/action patterns that another session may never silently auto-approve. */
 const DANGEROUS_APPROVAL_RULES: Array<{ rule: string; re: RegExp }> = [
@@ -254,11 +258,11 @@ const DANGEROUS_APPROVAL_RULES: Array<{ rule: string; re: RegExp }> = [
     re: /\brm\b(?=[^\n]*(?:-[^\n\s]*r|--recursive))(?=[^\n]*(?:-[^\n\s]*f|--force))[^\n]*(?:\s+["']?\/(?:home\b|Users\b|\s|$|\*)|\s+["']?~(?:\/|\s|$|["'])|\s+["']?\.\.(?:\/|\s|$|["'])|\s+["']?\$\{?HOME\}?(?:\/|\s|$|["'])|\s+\*(?:\s|$)|\s+\.(?:\/|\s|$))/i,
   },
   // Catch --force, --force-with-lease, -f, --delete, --mirror, AND refspec force push (`git push origin +main`, `+HEAD:main`)
-  { rule: 'force_push', re: /\bgit\b[^\n;&|]*\bpush\b[^\n]*(?:--force(?:-with-lease)?|--delete|--mirror|-f(?:\s|$)|\s\+[A-Za-z0-9_./:-]+)/i },
+  { rule: 'force_push', re: new RegExp(GIT + String.raw`push\b[^\n]*(?:--force(?:-with-lease)?|--delete|--mirror|-f(?:\s|$)|\s\+[A-Za-z0-9_./:-]+)`, 'i') },
   // What lands on the trunk is the owner's: a push to it (`git push origin main`, `HEAD:master`) and a
   // merge, by gh, glab, GitHub's API or an MCP tool. Other spellings get by (a script, an alias, a plain
   // `git push` on main): what's asked is only read, never run.
-  { rule: 'push_trunk', re: /\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*[\s:+"'](?:refs\/heads\/)?(?:main|master|trunk)(?![\w./-])/i },
+  { rule: 'push_trunk', re: new RegExp(GIT + String.raw`push\b[^\n;&|]*[\s:+"'](?:refs\/heads\/)?(?:main|master|trunk)(?![\w./-])`, 'i') },
   { rule: 'merge', re: /\b(?:gh|glab)\s+(?:pr|mr|stack)\s+(?:[^\n;&|]*\s)?merge\b|\/(?:pulls|merge_requests)\/[^\s"'/]+\/merge\b|\/repos\/[^\s"']+\/merges\b|(?<![a-z])(?:merge_?pull_?request|enqueue_?pull_?request|enable_?pull_?request_?auto_?merge|merge_?merge_?request)\b/i },
   { rule: 'hard_reset', re: new RegExp(GIT + String.raw`reset\b[^\n;&|]*\s--hard\b`, 'i') },
   { rule: 'git_clean_force', re: new RegExp(GIT + String.raw`clean\b[^\n]*-[^\n]*f`, 'i') },
@@ -282,6 +286,7 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined): { rule: str
   }
   const text = ask.text ?? '';
   if (ask.cut) return { rule: 'not_seen_whole', reason: "the beginning of what it asks about has scrolled off its screen, so it can't be checked: forward this prompt to the user instead" };
+  if (text.length > CHECKED_MAX || text.split('\n').length > CHECKED_ROWS) return { rule: 'too_long', reason: "it's too long to be checked: forward this prompt to the user instead" };
   // As drawn, and as it was before the window broke it: at its spaces, and inside a word at any one of them.
   const rows = text.split('\n').map((l) => l.trim());
   const read = [text, rows.join(' '), ...rows.slice(1).map((_, i) => `${rows.slice(0, i + 1).join(' ')}${rows.slice(i + 1).join(' ')}`)];

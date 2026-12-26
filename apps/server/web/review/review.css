@@ -1820,6 +1820,12 @@
   min-height: 44px;
 }
 
+/* A finger's width of its own: grown past it, its reach would lie on the count beside it. */
+.layer.phone .viewed-box {
+  min-width: 44px;
+  justify-content: center;
+}
+
 /* Overview: the layer's size and branches, then its description or briefing, before its findings. */
 .layer.phone .layer-about {
   display: grid;
@@ -4617,8 +4623,12 @@ button.findings-label {
   z-index: 1;
 }
 
+/* The row sticks, not the button in it. Still what its touch area is laid out by: static, that lay
+   over the whole row and took the taps meant for Viewed. */
 .review-diff .diff-file {
-  position: static;
+  position: relative;
+  top: auto;
+  z-index: auto;
 }
 
 .layer.phone .review-diff .diff-file-row {

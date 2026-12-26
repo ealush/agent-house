@@ -50,7 +50,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, remoteFor, resolve, resolveCommit, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -66,7 +66,7 @@ import {
 } from './reviewer.ts';
 import { defaultOrder, descendants, forest, planRoles, subtree, titleRole, validOrder, type Tree } from './stack.ts';
 import { resolveSession } from './owners.ts';
-import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, verdictOf } from './view.ts';
+import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, readLoosely, sameChangeAs, verdictOf } from './view.ts';
 import { githubLimit } from '../githubLimit.ts';
 export { linkPlan } from './view.ts';
 import { DomainError } from '../errors.ts';
@@ -458,6 +458,8 @@ export class ReviewService {
   private merging = new Map<string, { stackId: string; root: string; repo: string; pr: number; prs: number[]; uuid: string; at: number; unread: number; why: string }>();
   /** When ah last merged in a stack: GitHub's retarget and rebase of the rest follow it. */
   private settle = new Map<string, number>();
+  /** Stacks whose older revisions are being read again (reread). */
+  private rereads = new Map<string, Promise<void>>();
   private ghStackTool: boolean | null = null;
   private prCache = new Map<string, { at: number; prs: Promise<GhPr[]> }>();
   /** The branches each session last built a stack of, so it still shows once the agent is back on the trunk. */
@@ -1252,7 +1254,7 @@ export class ReviewService {
     const s = await this.stack(id);
     // Opening a stack refreshes it in the background when it's stale.
     if (autoSync && s.state === 'open' && now() - s.syncedAt > SYNC_STALE_S && !this.syncs.has(id)) void this.sync(id).catch(() => {});
-    const [layers, revs, findings, dispatches, decisions, sessions] = await Promise.all([
+    const [layers, stored, findings, dispatches, decisions, sessions] = await Promise.all([
       this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } }),
       this.db.reviewRevision.findMany({ where: { stackId: id } }),
       this.db.reviewFinding.findMany({ where: { stackId: id } }),
@@ -1260,6 +1262,7 @@ export class ReviewService {
       this.db.reviewDecision.findMany({ where: { stackId: id }, orderBy: { id: 'asc' } }),
       this.deps.sessions(),
     ]);
+    const revs = readLoosely(layers, stored).length ? await this.reread(s).then(() => this.db.reviewRevision.findMany({ where: { stackId: id } })) : stored;
     return buildStackView(s, { layers, revs, findings, dispatches, decisions }, { sessions, natives: this.native.get(s.repoRoot)?.stacks ?? [], methods: this.methods.get(s.repoRoot) ?? ['merge'], syncing: this.syncs.has(id), mergeUnread: (pr) => this.mergeUnread(id, pr) });
   }
 
@@ -1406,6 +1409,7 @@ export class ReviewService {
   private async doSync(id: string, _force: boolean): Promise<void> {
     const s = await this.stack(id);
     try {
+      await this.reread(s);
       const all = await listPrs(s.repoRoot, 'all', 200);
       let layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
       const byNumber = new Map(all.map((p) => [p.number, p]));
@@ -1497,12 +1501,10 @@ export class ReviewService {
         if (native && !needs && !settling && l.baseRef !== s.trunk && base !== baseTip) needs = 'restack';
         const { rev, fresh } = await this.revisionAt(s.repoRoot, id, l.pr, base, head);
         // A restack is done once the layer no longer repeats a merged parent: its patch is its own again.
-        const done = !native && needs === 'restack' && l.reviewedRevId && fresh ? (await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }))?.patchId === rev.patchId : false;
+        const reviewed = fresh && l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
+        const done = !native && needs === 'restack' && !!reviewed && sameChangeAs(reviewed, rev);
         await this.db.reviewLayer.updateMany({ where: { stackId: id, pr: l.pr }, data: { currentRevId: rev.id, baseSha: base, needs: done ? '' : needs } });
-        if (fresh && l.reviewedRevId) {
-          const reviewed = await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } });
-          if (reviewed && reviewed.patchId !== rev.patchId) void this.recheck(id, l.pr).catch((err) => console.error(`review recheck #${l.pr}:`, err));
-        }
+        if (reviewed && !sameChangeAs(reviewed, rev)) void this.recheck(id, l.pr).catch((err) => console.error(`review recheck #${l.pr}:`, err));
       }
       for (const l of unread) {
         const head = (await resolve(s.repoRoot, prRef(id, l.pr))) ?? (validSha(l.headSha) ? await resolve(s.repoRoot, l.headSha) : null);
@@ -1524,11 +1526,54 @@ export class ReviewService {
     }
   }
 
+  /**
+   * What names a layer's change: the id of an earlier revision that is the same change to the
+   * character, else its own ("2.<patch id>.<base>.<head>"). A patch id alone would call it the same
+   * wherever its lines went, so each earlier one with that patch is carried to this base and compared.
+   */
+  private async changeId(root: string, stackId: string, pr: number, to: { base: string; head: string }): Promise<string> {
+    const patch = `2.${await patchId(root, to.base, to.head)}.`;
+    const tried = new Set<string>();
+    for (const r of await this.db.reviewRevision.findMany({ where: { stackId, pr, patchId: { startsWith: patch } }, orderBy: { id: 'desc' } })) {
+      if (tried.has(r.patchId)) continue;
+      tried.add(r.patchId);
+      if (await sameChange(root, { base: r.baseSha, head: r.headSha }, to)) return r.patchId;
+    }
+    return `${patch}${to.base.slice(0, 12)}.${to.head.slice(0, 12)}`;
+  }
+
+  /**
+   * Reads again what an older ah compared more loosely (its ids read past whitespace): the reviewed
+   * and the current revision of each open layer, from their stored commits. One whose commits are
+   * gone gets an id nothing shares, so it's to be reviewed again. A checkout that can't be read now
+   * is asked again next time; until then its ids match nothing either (sameChangeAs).
+   */
+  private reread(s: ReviewStack): Promise<void> {
+    const running = this.rereads.get(s.id);
+    if (running) return running;
+    const task = this.rereadNow(s).finally(() => this.rereads.delete(s.id));
+    this.rereads.set(s.id, task);
+    return task;
+  }
+
+  private async rereadNow(s: ReviewStack): Promise<void> {
+    const [layers, revs] = await Promise.all([this.db.reviewLayer.findMany({ where: { stackId: s.id } }), this.db.reviewRevision.findMany({ where: { stackId: s.id } })]);
+    const old = readLoosely(layers, revs);
+    if (!old.length || !(await readable(s.repoRoot))) return;
+    for (const r of old) {
+      const id = await this.changeId(s.repoRoot, s.id, r.pr, { base: r.baseSha, head: r.headSha }).catch(() => `2.gone.${r.baseSha.slice(0, 12)}.${r.headSha.slice(0, 12)}`);
+      // A briefing older than its revision came from another one, under the old id: kept only from the same change.
+      const lent = r.summary !== null && (r.summaryAt ?? 0) < r.createdAt;
+      const another = lent && !(await this.db.reviewRevision.findFirst({ where: { stackId: s.id, pr: r.pr, patchId: id, summaryAt: r.summaryAt, NOT: { id: r.id } } }));
+      await this.db.reviewRevision.update({ where: { id: r.id }, data: { patchId: id, ...(another ? { summary: null, summaryAt: null } : {}) } });
+    }
+  }
+
   /** The revision of a layer from base to head, read (patch id, size) and pinned the first time it's seen. */
   private async revisionAt(root: string, id: string, pr: number, base: string, head: string): Promise<{ rev: ReviewRevision; fresh: boolean }> {
     const rev = await this.db.reviewRevision.findUnique({ where: { stackId_pr_baseSha_headSha: { stackId: id, pr, baseSha: base, headSha: head } } });
     if (rev) return { rev, fresh: false };
-    const [pid, st] = await Promise.all([patchId(root, base, head), diffStat(root, base, head)]);
+    const [pid, st] = await Promise.all([this.changeId(root, id, pr, { base, head }), diffStat(root, base, head)]);
     // The same patch on new commits keeps the summary it had.
     const prior = await this.db.reviewRevision.findFirst({ where: { stackId: id, pr, patchId: pid, summary: { not: null } }, orderBy: { id: 'desc' } });
     const made = await this.db.reviewRevision.create({
