@@ -3,6 +3,7 @@
 //
 //   ASK        a Bash call waiting on Claude's permission prompt, drawn on screen; any key answers it
 //   SLOW <ms>  a turn that runs that long (the screen moving), then its reply; Escape stops it
+//              (without a number it's a mistake in the test, and the stand-in ends)
 //   ERR        a step (Bash) that fails
 //   THINK      a reply with its reasoning before it
 //   anything   a reply that says what it got, 400 ms later (a turn with a length to it)
@@ -89,6 +90,7 @@ process.stdin.on('data', (chunk) => {
       continue;
     }
     const slowFor = prompt.match(/^SLOW (\d+)/);
+    if (!slowFor && /^SLOW\b/.test(prompt)) throw new Error(`SLOW takes how long, in ms: ${prompt}`);
     if (slowFor) {
       const ticking = setInterval(() => process.stdout.write('.'), 200);
       const done = setTimeout(() => {
