@@ -8,8 +8,11 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 
-/** `fg`: the process's group holds its terminal's foreground (a shell at its prompt, or the command it runs). */
-export type Proc = { pid: number; ppid: number; argv: string[]; fg?: boolean };
+/**
+ * `fg`: the process's group holds its terminal's foreground (a shell at its prompt, or the command it runs).
+ * `started`: when it began, in the kernel's ticks: with the pid, one process and no later one. Not where only `ps` says.
+ */
+export type Proc = { pid: number; ppid: number; argv: string[]; fg?: boolean; started?: string };
 
 /**
  * The process tree (parent → children) from each process's stat, without argv: a
@@ -35,7 +38,7 @@ export async function procTree(): Promise<Map<number, Proc[]>> {
         const f = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
         const ppid = Number(f[1]);
         const list = children.get(ppid) ?? [];
-        list.push({ pid, ppid, argv: [], fg: Number(f[5]) > 0 && f[2] === f[5] });
+        list.push({ pid, ppid, argv: [], fg: Number(f[5]) > 0 && f[2] === f[5], started: f[19] });
         children.set(ppid, list);
       } catch {
         // process exited mid-scan

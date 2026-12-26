@@ -2312,11 +2312,12 @@ export class Core {
 
   /**
    * An agent session whose agent isn't in its window any more, its shell left behind: what's
-   * typed there would run as a command. Only for an agent ah can see running (its preset's
-   * `match`): one added by hand without one is never seen, and is typed into as before.
+   * typed there would run as a command. Only for an agent ah can tell is running: one added by
+   * hand without a `match` that ah never saw is typed into as before, and one it saw isn't gone
+   * while the process it saw lives, under whatever name (`ah.agentProcess`, sessions.ts).
    */
   private agentGone(w: Pick<WindowView, 'uid' | 'agent'>): boolean {
-    return !w.agent && this.agentSession(w.uid);
+    return !w.agent && this.agentSession(w.uid) && this.registry.get(w.uid)?.meta['ah.agentProcess'] === undefined;
   }
 
   /**
