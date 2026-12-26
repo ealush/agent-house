@@ -356,7 +356,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
   );
 
   return (
-    <div className={`page review-pick ${narrow ? 'phone' : ''}`} data-title={stack ? `Add to ${stack.title}` : 'New stack'}>
+    <div className={`page review-pick ${narrow ? 'phone' : ''}`} data-title={stack ? `Add to ${stack.title}` : 'New stack'} data-confirm>
       <header className="review-head">
         <button className={`icon-btn ${narrow ? 'round' : ''}`} onClick={onBack} aria-label="Back" data-back>
           <Icon name="back" size={narrow ? 20 : 18} />
