@@ -422,7 +422,7 @@ func aMessageTheAgentJustTookIsntPutInTheBox(answerLost: Bool) async throws {
     #expect(await host.typed.map(\.text) == ["Queued: run the checks"])
     #expect(box.text == "Half a thought", "Return would send it twice")
     #expect(box.aside.isEmpty && box.failures.isEmpty)
-    #expect(box.takeEvents().contains(.notice("It has just gone to the agent")))
+    #expect(box.takeEvents().contains(.notice("It had already left the queue, so the agent may have it")))
 }
 
 @MainActor

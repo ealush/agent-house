@@ -692,7 +692,7 @@ final class QueueModel {
                 await load()
                 return
             }
-            // The agent has it: in the box as well, it would go twice.
+            // The agent may have it: in the box as well, it would go twice.
             if !unsent.contains(item) {
                 composer.hasGone(copy)
                 failed = nil
@@ -1143,10 +1143,10 @@ final class ComposerModel {
         return copy
     }
 
-    /// The agent took it before it could be taken out.
+    /// It left the queue before it could be taken out: the agent took it, or another device did.
     func hasGone(_ copy: UnsentWords) {
         letGo(copy)
-        notify("It has just gone to the agent")
+        notify("It had already left the queue, so the agent may have it")
     }
 
     /// Nobody can say: over the box, until it shows in the conversation or you decide.

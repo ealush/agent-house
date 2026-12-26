@@ -297,8 +297,8 @@ struct APIClient: Sendable {
     func queue(_ uid: String) async throws -> [QueueItem] { try await call("GET", "\(s(uid))/queue") }
     /// The queue after what the agent never took (`unsent` 1); positions in it aren't the queue's.
     func queueAndUnsent(_ uid: String) async throws -> [QueueItem] { try await call("GET", "\(s(uid))/queue", query: [URLQueryItem(name: "unsent", value: "1")]) }
-    /// How many still waited and were taken out: 0, the agent has it (or never took it: a row listed as `unsent` isn't
-    /// counted). Nil from a host that doesn't say.
+    /// How many still waited and were taken out: 0, it had left the queue, to the agent or another device (or the
+    /// agent never took it: a row listed as `unsent` isn't counted). Nil from a host that doesn't say.
     @discardableResult
     func clearQueue(_ uid: String, item: String? = nil) async throws -> Int? {
         struct Cleared: Decodable, Sendable { let removed: Int? }
