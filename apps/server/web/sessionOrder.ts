@@ -161,6 +161,10 @@ function weave(saved: string[], visibleNext: string[]): string[] {
   return result;
 }
 
+/** The block a session is in: its host's, its Space's, or its project's when it's in none. */
+export const blockOf = (x: { project: string; space?: string | null; host: string }, multiHost: boolean): { kind: SideSection['kind']; name: string } =>
+  multiHost ? { kind: 'host', name: x.host } : x.space ? { kind: 'space', name: x.space } : { kind: 'project', name: x.project };
+
 /**
  * Sidebar paint order. One block per Space, then one per project for the sessions in none (the
  * Spaces `made` and still empty too), or per host when more than one machine is online. A block stays in the order its first session was opened,
@@ -174,8 +178,7 @@ export function sidebarSections(windows: Win[], multiHost: boolean, savedGroups:
   const spaces = new Set([...made, ...windows.map((w) => w.space ?? '')].filter(Boolean));
   const groups = new Map<string, SideSection>();
   for (const w of windows) {
-    const name = multiHost ? w.host : w.space || w.project;
-    const kind = multiHost ? 'host' : w.space ? 'space' : 'project';
+    const { kind, name } = blockOf(w, multiHost);
     const id = kind === 'project' && spaces.has(name) ? `${name} · project` : name;
     const group = groups.get(id);
     if (group) group.windows.push(w);

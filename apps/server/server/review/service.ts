@@ -168,6 +168,8 @@ export type ReviewDeps = {
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   /** Recompute the streamed state (the Inbox reads review alerts from it). */
   changed: () => void;
+  /** The project this folder is, and the Space its sessions are in: a review is where they are. */
+  place?: (root: string) => { project: string; space: string | null };
   /** Read a plan file the host allows (inside files.roots). */
   readPlan: (path: string) => Promise<string>;
   /**
@@ -324,7 +326,7 @@ export type StackSummary = {
   checks: Checks;
   readyToMerge: boolean;
 };
-export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** nopush: the message asked it to merge, not to fix. */ merge?: boolean; /** rereview: a fix came for a layer you have reviewed nothing of: it's to be read whole. */ firstReview?: boolean };
+export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** Its repository, as a session of that project says it (`ReviewDeps.place`): `space` absent when in none. */ project?: string; space?: string; /** nopush: the message asked it to merge, not to fix. */ merge?: boolean; /** rereview: a fix came for a layer you have reviewed nothing of: it's to be read whole. */ firstReview?: boolean };
 export type SessionReviewLink = {
   uid: string;
   key: string;
@@ -472,6 +474,8 @@ export class ReviewService {
   /** "owner/name#n" (lowercased) → whether it's a pull request, and when that was read. */
   private pullsKnown = new Map<string, { pr: boolean; at: number }>();
   private snapshot: ReviewState = { alerts: [], fixing: [], branches: [], sessions: [] };
+  /** The folder each open stack's repository is in. */
+  private stackRoots = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
   private lastPoll = 0;
   private alerted = new Set<string>();
@@ -502,7 +506,16 @@ export class ReviewService {
 
   /** Last computed alerts and banners (sync; the stream reads it every tick). */
   state(): ReviewState {
-    return this.snapshot;
+    const { place } = this.deps;
+    if (!place || !this.snapshot.alerts.length) return this.snapshot;
+    // Placed as it's read: a project can be attached to a Space, or taken out of one, at any time.
+    const alerts = this.snapshot.alerts.map((a) => {
+      const root = this.stackRoots.get(a.stackId);
+      if (!root) return a;
+      const { project, space } = place(root);
+      return { ...a, project, ...(space ? { space } : {}) };
+    });
+    return { ...this.snapshot, alerts };
   }
 
   /** Watch dispatches every few seconds, and poll GitHub for open stacks now and then. */
@@ -3280,6 +3293,7 @@ export class ReviewService {
       }
       this.snapshotPrimed = true;
       this.snapshot = next;
+      this.stackRoots = new Map(stacks.map((s) => [s.id, s.repoRoot]));
       this.deps.changed();
     } catch (err) {
       console.error('review state failed:', err);

@@ -99,7 +99,7 @@ export function place(el: HTMLElement) {
     const under = headerEnd(el);
     return at('top', under === null ? null : (nudgesEnd(el, cards) ?? under) + GAP);
   }
-  const left = window.innerWidth - EDGE - 320;
+  const left = window.innerWidth - EDGE - (el.offsetWidth || 320);
   let bottom = EDGE;
   for (const owner of document.querySelectorAll<HTMLElement>(OWNERS)) {
     if (owner === el || owner.checkVisibility?.() === false) continue;
