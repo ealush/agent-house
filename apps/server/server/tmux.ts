@@ -637,14 +637,35 @@ export async function sendKeys(target: string, ...keys: string[]): Promise<void>
   await tmux('send-keys', '-t', target, ...keys);
 }
 
+/** A pane's screen, as capturePane reads it, and where its cursor stood in that moment. */
+export async function captureWithCursor(target: string): Promise<{ lines: string[]; cursor: string }> {
+  const lines = (await tmux('capture-pane', '-p', '-J', '-t', target, ';', 'display-message', '-p', '-t', target, CURSOR)).trimEnd().split('\n');
+  return { cursor: lines.pop()!, lines };
+}
+const CURSOR = '#{cursor_x}.#{cursor_y}';
+
+/** What of a screen must still stand: how one row begins, if one can be named (it shows in `ps`: never one with a secret in it), and its cursor's place. */
+export type There = { row?: string; cursor: string };
+const isThere = ({ row, cursor }: There) => {
+  const still = `#{==:${CURSOR},${cursor}}`;
+  return row ? `#{&&:#{C/r:${`^ *${row.trim().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`.replace(/[#,}]/g, '#$&')}},${still}}` : still;
+};
+
 /**
- * A key, only while `row` still stands on the screen: tmux looks and types in one step, so nothing drawn since the caller
- * read it gets the key. False: it's gone, and nothing was typed. `row`: how that row begins. It shows in `ps`: never one
- * with a secret in it.
+ * A key, only while `there` still stands: tmux looks and types in one step, so nothing drawn since the caller read it gets
+ * the key, neither in its place nor under it. False: it moved, and nothing was typed.
  */
-export async function sendKeyWhileThere(target: string, key: string, row: string): Promise<boolean> {
-  const pattern = `^ *${row.trim().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`.replace(/[#,}]/g, '#$&');
-  return (await tmux('if-shell', '-F', '-t', target, `#{C/r:${pattern}}`, `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${q(key)} ; display-message -p typed`, 'display-message -p gone')).trim() === 'typed';
+export async function sendKeyWhileThere(target: string, key: string, there: There): Promise<boolean> {
+  return (await tmux('if-shell', '-F', '-t', target, isThere(there), `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${q(key)} ; display-message -p typed`, 'display-message -p gone')).trim() === 'typed';
+}
+
+/** The same for `text`, without an Enter. */
+export async function pasteWhileThere(target: string, text: string, there: There): Promise<boolean> {
+  await leaveCopyMode(target);
+  return pasteOnce(target, text, { there }).then(() => true, (err) => {
+    if (err instanceof PasteError && !err.typed) return false;
+    throw err;
+  });
 }
 
 async function leaveCopyMode(target: string): Promise<void> {
@@ -686,6 +707,11 @@ export async function takesPastes(windowId: string): Promise<boolean | null> {
 
 export async function capturePane(windowId: string, lines: number): Promise<string> {
   return tmux('capture-pane', '-p', '-J', '-t', windowId, '-S', String(-lines));
+}
+
+/** A pane's screen row by row, a line longer than the window broken where the window breaks it. */
+export async function captureRows(windowId: string): Promise<string[]> {
+  return (await tmux('capture-pane', '-p', '-t', windowId)).split('\n');
 }
 
 /** The last `lines` of scrollback above a pane's screen, without the screen. */
@@ -982,7 +1008,7 @@ export const typeable = (text: string): string => text.replace(/\r\n?/g, '\n').r
  * the buffer says which. Still there to be taken away, nothing was typed, nor will be by a paste that comes
  * late; gone, the text is in. Typed again on a lost answer, it went in twice, as one message.
  */
-async function pasteOnce(target: string, text: string, { agent = false, shell = false } = {}): Promise<void> {
+async function pasteOnce(target: string, text: string, { agent = false, shell = false, there }: { agent?: boolean; shell?: boolean; there?: There } = {}): Promise<void> {
   const buffer = `ah-${process.pid}-${randomUUID()}`;
   const drop = () => tmux('delete-buffer', '-b', buffer).then(() => 'was there', (err) => (/\b(?:unknown|no) buffer\b/.test(String(err?.stderr ?? err)) ? 'gone' : 'no answer'));
   await new Promise<void>((resolve, reject) => {
@@ -997,7 +1023,7 @@ async function pasteOnce(target: string, text: string, { agent = false, shell = 
     throw err;
   });
   const paste = `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`;
-  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
+  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : there ? tmux('if-shell', '-F', '-t', target, isThere(there), paste) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
   const left = await drop();
   if (failed instanceof ShellBehind || failed instanceof NotItsShell) throw failed;
   if (left === 'gone') return void (failed && console.warn(`${target}: tmux's answer to a paste was lost (${failed.message.trim().split('\n')[0]}); the text is in, so it isn't typed again`));

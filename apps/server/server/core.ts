@@ -42,7 +42,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
-import { callbackFor, compileGates, readGate, takesStill, typedShows, type Gate, type GateKind } from './agentgate.ts';
+import { callbackFor, compileGates, readGate, takesStill, typedShows, wordsAbove, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
@@ -2565,30 +2565,45 @@ export class Core {
    * `before`: its lines as they were. Never the text in an error or a log: it's a code or a key.
    */
   private async typeAtGate(w: WindowView, text: string, before: string[]): Promise<void> {
-    const read = async () => (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+    const read = async () => {
+      const { lines, cursor } = await t.captureWithCursor(w.id).catch(() => ({ lines: [], cursor: '' }));
+      return { lines: lines.map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40), cursor };
+    };
+    const row = wordsAbove(before, await t.captureRows(w.id).catch(() => []));
+    // `act` goes to a screen that was read right before and is still the sign-in's: tmux looks for a row of its words, and where
+    // the cursor stood, in the step that types. Two misses on a screen that reads as it did are no change (a clock that carries
+    // the cursor along): the look just made is enough then (`there` null), or a right code could never go in.
+    const steadily = async (waits: number[], still: (lines: string[]) => boolean, act: (there: t.There | null) => Promise<boolean>) => {
+      let gone = 0;
+      for (const wait of waits) {
+        await new Promise((r) => setTimeout(r, wait));
+        const { lines, cursor } = await read();
+        if (!still(lines)) continue;
+        if (await act(gone < 2 ? { row, cursor } : null)) return true;
+        gone++;
+      }
+      return false;
+    };
     const mark = createHash('sha256').update(text).digest('hex');
     const left = this.unsentAtGate.get(w.uid);
-    // Typed before and not sent: the same text in sight there only wants its Enter; anything else makes room first.
+    // Typed before and not sent: the same text in sight there only wants its Enter.
     const stands = left?.mark === mark && typedShows(left.before, before, text) ? left : null;
+    let was = stands?.before ?? before;
     if (!stands) {
-      if (left) await t.sendKeys(w.id, 'C-u');
-      // Not the prompt's paste: that one watches the agent's input box, which this isn't.
-      await t.pasteText(w.id, text, false);
+      // Whatever else stands in the field makes room first: an earlier code, from before ah restarted, too.
+      await t.sendKeys(w.id, 'C-u');
+      const typed = await steadily([80, 40, 60, 120], (lines) => (takesStill(before, lines, '') || (!!left && takesStill(left.before, lines, ''))) && !!(was = lines), async (there) => {
+        if (there) return t.pasteWhileThere(w.id, text, there);
+        // Not the prompt's paste: that one watches the agent's input box, which this isn't.
+        await t.pasteText(w.id, text, false);
+        return true;
+      });
+      if (!typed) throw new CoreError(409, 'not typed: its screen changed. Look in its terminal');
     }
-    const was = stands?.before ?? before;
     this.unsentAtGate.set(w.uid, { mark, before: was });
-    for (const wait of [150, 60, 60, 120]) {
-      await new Promise((r) => setTimeout(r, wait));
-      const now = await read();
-      if (!takesStill(was, now, text)) continue;
-      // tmux looks for a line of it once more as it types: how the lowest one began before the text went in, so none of the
-      // text is in it, and no more than a narrow window shows in one row.
-      const row = was.map((l) => l.trimEnd().slice(0, 36)).findLast((l) => /\p{L}{3}/u.test(l) && now.some((x) => x.startsWith(l)));
-      if (row ? !(await t.sendKeyWhileThere(w.id, 'Enter', row)) : await t.sendKeys(w.id, 'Enter')) continue;
-      this.unsentAtGate.delete(w.uid);
-      return;
-    }
-    throw new CoreError(409, "typed, but not sent: its screen changed before the Enter. Look in its terminal. If the field is still there, send it again: it won't be typed twice");
+    const sent = await steadily([150, 60, 60, 120], (lines) => takesStill(was, lines, text), async (there) => (there ? t.sendKeyWhileThere(w.id, 'Enter', there) : (await t.sendKeys(w.id, 'Enter'), true)));
+    if (sent) return void this.unsentAtGate.delete(w.uid);
+    throw new CoreError(409, 'typed, but not sent: its screen changed before the Enter. Look in its terminal. If the field is still there, send it again');
   }
 
   /**
