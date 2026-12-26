@@ -101,7 +101,7 @@ private func drawn(_ text: String, limit: Int? = nil) -> [String] {
         ("blocks one after another", filled("```js\nx\n```\n")), ("fences each shorter", (3...700).reversed().map { String(repeating: "`", count: $0) + "js\n" }.joined()),
     ]
     for (name, text) in texts {
-        let took = ContinuousClock().measure { _ = AskParts.codeSpans(text) }
+        let took = processorTime { _ = AskParts.codeSpans(text) }
         print("codeSpans, \(name): \(text.count) letters in \(took)")
         #expect(took < .seconds(1), "\(name): \(took)")
     }
