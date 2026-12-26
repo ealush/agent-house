@@ -69,7 +69,11 @@ async function asking(screens: string[], asked: string | object | null = 'pnpm t
   }, 10_000, 'needs you');
   const keys = () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8').trim().split('\n') : []);
   const post = (path: string, body: object) => http(ah, 'POST', `/api/sessions/${uid}/${path}`, { body });
-  const end = () => { open.delete(end); return http(ah, 'DELETE', `/api/sessions/${uid}`); };
+  const end = async () => {
+    open.delete(end);
+    const r = await http(ah, 'DELETE', `/api/windows/${encodeURIComponent(id)}`);
+    assert.equal(r.status, 200, r.body);
+  };
   open.add(end);
   return { id, uid, window, waiting, keys, post, asks, next: () => process.kill(Number(panePid), 'SIGUSR2'), end };
 }
