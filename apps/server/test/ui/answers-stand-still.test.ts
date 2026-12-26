@@ -43,6 +43,8 @@ type Change = {
   queue?: string[]; draft?: string;
   /** The first session's request, by name; or which part of one question it's at, of three. */
   asks?: string; part?: number;
+  /** Or the first session asks this instead. */
+  ask?: { kind: string; text: string; options?: typeof ANSWERS };
   /** Two sessions were cut off. */
   interrupted?: boolean;
   /** Sessions cut off together, each a row of its own. */
@@ -67,13 +69,13 @@ function stateOf(c: Change) {
   }
   if (c.old) state.api = 0;
   state.jobs = c.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'j', runId: 'r', name: 'Nightly', title: c.decision, body: 'It would go out.', askedAt: now, options: ['Deploy', 'Skip'], freeText: true }] } : null;
-  state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: null })), count: c.notices.length } : null;
+  state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: Math.floor(Date.now() / 1000) - i, from: null })), count: c.notices.length } : null;
   if (c.hosts) state.hosts = Object.entries(c.hosts).map(([name, online], i) => ({ ...state.hosts[0], name: i ? name : state.hosts[0].name, self: !i, online }));
   state.windows = Object.entries(c.sessions ?? ONE).map(([name, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name, title: (i === 0 && c.title) || name, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`, status, limit: null,
     queued: i ? 0 : (c.queue?.length ?? 0), unsent: 0, draft: null, supervision: null, pinned: c.pinned === name, lastActive: now - 60 * (i + 1), busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'idle' ? null : now - 300,
     askId: status === 'waiting' ? `ask-${name}${i ? '' : `${c.asks ?? ''}${c.part ?? ''}`}` : null, answerable: status === 'waiting',
-    ask: status !== 'waiting' ? null : i === 0 && c.part !== undefined ? { kind: 'choice', text: 'Which?', dialog: { question: `Part ${c.part + 1}: ${'which of these should it be, and why? '.repeat(c.part ? 6 : 1)}`, multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }], total: 3, answered: c.part } } : { kind: 'command', text: `Bash command\n\n  ${(i === 0 && c.command) || './keys/rotate.sh'}\n  Rotate the keys\n\nDo you want to proceed?`, options: ANSWERS },
+    ask: status !== 'waiting' ? null : i === 0 && c.ask ? c.ask : i === 0 && c.part !== undefined ? { kind: 'choice', text: 'Which?', dialog: { question: `Part ${c.part + 1}: ${'which of these should it be, and why? '.repeat(c.part ? 6 : 1)}`, multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }], total: 3, answered: c.part } } : { kind: 'command', text: `Bash command\n\n  ${(i === 0 && c.command) || './keys/rotate.sh'}\n  Rotate the keys\n\nDo you want to proceed?`, options: ANSWERS },
   }));
   return state;
 }
@@ -241,6 +243,46 @@ const change = (page: Page, to: Change) => page.evaluate(({ state, entry }) => {
   push('state', state);
   if (entry) push('append', { type: 'append', entries: [entry], head: entry.seq });
 }, { state: stateOf(to), entry: to.says ? said(99, 'assistant', to.says) : null });
+/** For a press that must be refused, and say so: it came while it still had to be. */
+const early = async (page: Page) => {
+  const ms = await pressedAfter(page);
+  if (ms < SETTLE) return;
+  await page.context().close();
+  throw new Late(String(ms));
+};
+/** What a press that wasn't taken says, where, and to whom it's read. */
+const NOT_SENT = 'Not sent: the page had just changed there.';
+const NOT_CHANGED = 'Not changed: the page had just moved.';
+const line = (page: Page) => page.evaluate(() => ({
+  says: [...document.querySelectorAll<HTMLElement>('[data-not-sent]')].map((e) => getComputedStyle(e, '::after').content),
+  // Where its words lie: over nothing you press or read, and none of them cut.
+  over: [...document.querySelectorAll<HTMLElement>('[data-not-sent]')].flatMap((e) => {
+    const s = getComputedStyle(e, '::after');
+    if (s.position !== 'absolute') return [];
+    const pen = document.createElement('canvas').getContext('2d')!;
+    pen.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`;
+    const needs = pen.measureText(s.content.match(/"(.*?)"/)![1]!).width;
+    const has = parseFloat(s.width);
+    const own = e.getBoundingClientRect();
+    const h = parseFloat(s.height);
+    const x = own.x + parseFloat(s.left), y = own.y + parseFloat(s.top) - (s.translate === 'none' ? 0 : h / 2);
+    const under = [...document.querySelectorAll<HTMLElement>('button, input, a, h2, pre, code, .ask-asked, .ask-option, .ask-row')].filter((b) => {
+      if (e.contains(b) && e.dataset.notSent === 'over' || !b.checkVisibility({ visibilityProperty: true })) return false;
+      const r = b.getBoundingClientRect();
+      return r.width * r.height > 0 && r.left < x + has - 1 && r.right > x + 1 && r.top < y + h - 2 && r.bottom > y + 2;
+    });
+    // The words it stands in for are out of sight: two lines of words in one place are none.
+    const shows = e.dataset.notSent !== 'over' ? [] : [e, ...e.querySelectorAll<HTMLElement>('*')].filter((b) => {
+      if (![...b.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim())) return false;
+      for (let up = b; up !== e; up = up.parentElement!) if (getComputedStyle(up).opacity === '0') return false;
+      return !/^rgba\(.*, 0\)$/.test(getComputedStyle(b).color);
+    });
+    return [...(needs > has + 2 ? [`cut: ${has} of ${needs}`] : []), ...shows.map((b) => `still seen under it: ${b.textContent}`), ...under.map((b) => `${b.tagName}.${b.className}`)];
+  }),
+  heard: [...document.querySelectorAll<HTMLElement>('[role="status"]')].map((e) => e.textContent).filter((w) => /^Not (sent|changed)/.test(w ?? '')),
+}));
+/** Where everything that's seen stands: what holds nothing else, and has a size. */
+const stands = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.card *, .approval *, .ask-banner *, .ns-trust *, section[aria-label="Notices"] *')].filter((e) => !e.children.length).map((e) => { const r = e.getBoundingClientRect(); return r.width * r.height ? [r.x, r.y, r.width, r.height].map((n) => Math.round(n * 10) / 10).join() : ''; }).join('|'));
 type Answer = { says: string; x: number; y: number; w: number; h: number };
 /** Every answer on screen, by its session's place and its key, as `sent` has them. */
 const answers = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.ask-option')].map((b) => {
@@ -328,6 +370,36 @@ for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', 
   });
 }
 
+for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', INBOX], ['a session', SESSION]] as const) {
+  for (const [what, from, to, line] of movers) test(`${phone ? 'phone' : 'desktop'}, ${where}, ${what}: the answers stay put, in every frame`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors, go } = await open(phone, where === 'a session', from);
+    if (line) await page.locator('.need-line', { hasText: line }).click();
+    await touched(page, phone);
+    await rest(page);
+    const before = await answers(page);
+    assert.ok(before.length >= 3, 'there are answers');
+    await page.evaluate(() => {
+      const t = window as unknown as { far: number };
+      const all = () => new Map([...document.querySelectorAll<HTMLElement>('.ask-option')].map((b) => [`${b.closest('[data-need]')?.getAttribute('data-need')} ${b.innerText.replace(/again for.*/s, '')}`, b.getBoundingClientRect().y]));
+      const first = all();
+      t.far = 0;
+      const look = () => {
+        for (const [k, y] of all()) if (first.has(k) && first.get(k)! < innerHeight) t.far = Math.max(t.far, Math.abs(y - first.get(k)!));
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    go(to);
+    await change(page, to);
+    await page.waitForTimeout(900);
+    const far = await page.evaluate(() => (window as unknown as { far: number }).far);
+    if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/${phone ? 'phone' : 'desktop'}-${where}-${what}.png`.replaceAll(' ', '-') });
+    assert.ok(far <= 2, `moved by ${far} px`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
 const until = async (is: () => boolean, why: string) => {
   for (const end = Date.now() + 5000; !is(); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, why);
 };
@@ -335,6 +407,8 @@ const until = async (is: () => boolean, why: string) => {
 const push = (page: Page, height: number) => page.evaluate(async (height) => {
   const at = document.querySelector('.inbox-lists')!;
   const over = document.querySelector<HTMLElement>('.over') ?? Object.assign(document.createElement('div'), { className: 'over' });
+  // As if by your own hand, or it would be taken back (web/stay.ts).
+  dispatchEvent(new WheelEvent('wheel'));
   over.style.height = `${height}px`;
   if (!over.isConnected) at.before(over);
   await new Promise((f) => requestAnimationFrame(() => requestAnimationFrame(f)));
@@ -356,7 +430,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what do
     ['it never stops moving, a little', async (page) => {
       const [x, y] = await middle(page, 2);
       await push(page, 0);
-      await page.evaluate(() => void setInterval(() => { const o = document.querySelector<HTMLElement>('.over')!; o.style.height = o.style.height === '0px' ? '8px' : '0px'; }, 60));
+      await page.evaluate(() => void setInterval(() => { dispatchEvent(new WheelEvent('wheel')); const o = document.querySelector<HTMLElement>('.over')!; o.style.height = o.style.height === '0px' ? '8px' : '0px'; }, 60));
       await page.waitForTimeout(1200);
       await press(page, x, y);
       return ['bbe90020 3'];
@@ -476,6 +550,99 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}, a sessi
   await ctx.close();
 });
 
+/** How far any answer has come from where it stood, in any frame from now on. */
+const watchFar = (page: Page) => page.evaluate(() => {
+  const t = window as unknown as { far: number };
+  const all = () => new Map([...document.querySelectorAll<HTMLElement>('.ask-option')].map((b) => [`${b.closest('[data-need]')?.getAttribute('data-need')} ${b.innerText}`, b.getBoundingClientRect().y]));
+  const first = all();
+  t.far = 0;
+  const look = () => {
+    for (const [k, y] of all()) if (first.has(k)) t.far = Math.max(t.far, Math.abs(y - first.get(k)!));
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+});
+const far = (page: Page) => page.evaluate(() => (window as unknown as { far: number }).far);
+const roomSays = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.need-gone')].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+
+// The most common of all: two are open, you answer the upper one, and its host takes a while to end it.
+for (const phone of [true, false]) for (const after of [900, 2000]) test(`${phone ? 'phone' : 'desktop'}: the upper of two answered, and over ${after} ms later: the lower one stays put, and its answer is taken there`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent, go } = await open(phone, false, { sessions: TWO });
+  await page.locator('.need-line', { hasText: 'C' }).click();
+  await touched(page, phone);
+  await rest(page);
+  const press = async (which: string) => {
+    const a = (await answers(page)).find((one) => one.says === which)!;
+    await (phone ? page.touchscreen.tap(a.x + a.w / 2, a.y + a.h / 2) : page.mouse.click(a.x + a.w / 2, a.y + a.h / 2));
+  };
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-1-both.png` });
+  await press('bbe90020 1');
+  await until(() => sent.length === 1, 'the upper one is answered');
+  await page.waitForTimeout(after - 100);
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-2-answered.png` });
+  const title = () => page.evaluate(() => { const e = document.querySelector('.need-gone bdi') ?? document.querySelector('.need-open .card-title')!; const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().x; });
+  const stood = await title();
+  await watchFar(page);
+  go({ sessions: { ...TWO, A: 'busy' } });
+  await change(page, { sessions: { ...TWO, A: 'busy' } });
+  await page.waitForFunction(() => document.querySelectorAll('.need-open').length === 1);
+  await page.waitForTimeout(700);
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-3-over.png` });
+  assert.ok((await far(page)) <= 2, `moved by ${await far(page)} px`);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
+  assert.ok(Math.abs((await title()) - stood) <= 1, `the line starts at ${await title()}, the title stood at ${stood}`);
+  await press('bbe90022 1');
+  await until(() => sent.length === 2, 'the lower one is answered');
+  assert.deepEqual(sent, ['bbe90020 1', 'bbe90022 1']);
+  await ctx.close();
+});
+
+// The room goes once you've scrolled it away, and nothing you see moves for that.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room a card left goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
+  const many = Object.fromEntries('EFGHIJKLMNOPQRST'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
+  const { ctx, page, go } = await open(phone, false, { sessions: { ...TWO, ...many } });
+  await page.locator('.need-line', { hasText: 'C' }).click();
+  await touched(page, phone);
+  await rest(page);
+  go({ sessions: { ...TWO, ...many, A: 'busy' } });
+  await change(page, { sessions: { ...TWO, ...many, A: 'busy' } });
+  await page.waitForFunction(() => document.querySelectorAll('.need-open').length === 1);
+  await page.waitForTimeout(700);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
+  const over = () => page.evaluate(() => document.querySelector('.need-open')!.hasAttribute('data-stay-over'));
+  // A little: it's still there to be seen, and stays.
+  await page.mouse.move(phone ? 200 : 850, 400);
+  await page.mouse.wheel(0, 40);
+  await page.waitForTimeout(500);
+  assert.equal(await over(), true, 'still in sight');
+  const top = () => page.evaluate(() => { const card = document.querySelector('.need-open')!; let e = card.parentElement!; while (!(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement!; return card.getBoundingClientRect().y - e.getBoundingClientRect().y; });
+  for (let i = 0; i < 40 && (await top()) > -8; i++) (await page.mouse.wheel(0, 40), await page.waitForTimeout(30));
+  assert.ok((await top()) <= -8, `scrolled off: ${await top()}`);
+  await watchFar(page);
+  await page.waitForFunction(() => !document.querySelector('.need-open')!.hasAttribute('data-stay-over'));
+  await page.waitForTimeout(200);
+  assert.ok((await far(page)) <= 2, `moved by ${await far(page)} px`);
+  assert.ok((await top()) <= -6, 'still scrolled as far');
+  // Back at the top there's no gap.
+  await page.mouse.wheel(0, -4000);
+  await page.waitForTimeout(500);
+  const gap = await page.evaluate(() => document.querySelector('.need-open')!.getBoundingClientRect().y - document.querySelector('.section-label')!.getBoundingClientRect().bottom);
+  assert.ok(gap < 40, `${Math.round(gap)} px over the card`);
+  await ctx.close();
+});
+
+// Held in place, but not where the first unfinished drawing of the page had it: a session just opened has its request at the end.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a session just opened has its request right over the message box`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open(phone, true, {});
+  await page.waitForTimeout(1000);
+  const gap = await page.evaluate(() => document.querySelector('.composer')!.getBoundingClientRect().y - document.querySelector('.gui .approval')!.getBoundingClientRect().bottom);
+  assert.ok(gap >= 0 && gap < 60, `${Math.round(gap)} px between them`);
+  assert.equal(await page.evaluate(() => document.querySelectorAll('[data-stay-last]').length), 0, 'no empty room under it');
+  await ctx.close();
+});
+
+/** What moves the answers does move them, as it still does while you scroll or type: else they'd be held where they are (web/stay.ts). */
+const letMove = (page: Page) => page.evaluate(() => void setInterval(() => dispatchEvent(new WheelEvent('wheel')), 50));
 /** The answer at a point: 1, 2 or 3, or 0. */
 const AT = `(x, y) => { const b = document.elementFromPoint(x, y)?.closest('.ask-option'); return b ? (/don't ask/.test(b.innerText) ? 2 : /No,/.test(b.innerText) ? 3 : 1) : 0; }`;
 for (const phone of [true, false]) {
@@ -484,6 +651,7 @@ for (const phone of [true, false]) {
     for (let tries = 0; ; tries++) {
       const { ctx, page, sent } = await open(phone, false, {});
       await touched(page, phone);
+      await letMove(page);
       await rest(page);
       const two = (await answers(page)).find((a) => a.says.endsWith(' 2'))!;
       const [x, y] = [two.x + 60, two.y + two.h / 2];
@@ -602,6 +770,7 @@ for (const phone of [true, false]) for (const [what, act] of [
   const start = async () => {
     const on = await open(phone, true, {});
     await touched(on.page, phone);
+    await letMove(on.page);
     await rest(on.page);
     return on;
   };
@@ -642,6 +811,7 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
       const on = await open(phone, true, from);
       await touched(on.page, phone);
       await on.page.getByRole('textbox', { name: 'Message', exact: true }).focus();
+      await letMove(on.page);
       await rest(on.page);
       return on;
     };
@@ -663,7 +833,19 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
       on.go(to);
       await change(page, to);
       const there = () => page.evaluate(({ x, y, AT }) => ((0, eval)(AT) as (x: number, y: number) => number)(x, y), { x: p.x, y: p.y, AT });
-      for (const end = Date.now() + 8000; (await there()) !== Number(p.is.at(-1)) && Date.now() < end; ) await page.keyboard.press('a');
+      // What was last drawn there: asked between two frames, a page tells where things will be, which nobody has seen.
+      await page.evaluate(({ x, y, AT }) => {
+        const t = window as unknown as { drawn: Array<[at: number, is: number]> };
+        const at = (0, eval)(AT) as (x: number, y: number) => number;
+        t.drawn = [];
+        const look = () => (setTimeout(() => t.drawn.push([performance.now(), at(x, y)])), requestAnimationFrame(look));
+        requestAnimationFrame(look);
+      }, { x: p.x, y: p.y, AT });
+      // One letter at a time: with 25 of them the message box takes a row more, and slides the answers back again.
+      for (const end = Date.now() + 8000; (await there()) !== Number(p.is.at(-1)) && Date.now() < end; ) {
+        await page.keyboard.press('a');
+        await page.keyboard.press('Backspace');
+      }
       await page.keyboard.press('a');
       if (says) void change(page, { ...to, says }).catch(() => {});
       if (phone) await page.touchscreen.tap(p.x, p.y);
@@ -671,12 +853,15 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
       await page.waitForTimeout(300);
       const t = await page.evaluate(() => ({ ...(window as unknown as Times) }));
       if (process.env.AH_UI_SAYS) console.log(`WRITE ${what}: ${p.was} → ${p.is}, down ${Math.round(t.came - t.moved)} ms after, heard ${Math.round(t.down - t.came)} ms late, ${sent.length} sent`);
+      const lay = await page.evaluate(() => { const t = window as unknown as Times & { drawn: Array<[number, number]> }; return t.drawn.filter(([at]) => at <= t.came).at(-1)?.[1]; });
+      // The one that slid there is never given, and the one that lay there before only if it still did as the finger came down: then the press was for it, and is made again.
+      if (lay === Number(p.was.at(-1))) assert.ok(sent.every((one) => one === p.was), `${sent} given, with ${p.was} under the finger`);
       // Too late on a slow machine: that one counts for nothing. (What moved after the press isn't what's judged.)
-      if (t.came - t.moved < 380) {
+      else if (t.came - t.moved < 380) {
         assert.deepEqual(sent, [], `pressed ${Math.round(t.came - t.moved)} ms after ${p.is} came where ${p.was} was`);
         break;
       }
-      assert.ok(tries < 5, 'pressed in time');
+      assert.ok(tries < 8, 'pressed in time');
     }
     await on.ctx.close();
   });
@@ -688,6 +873,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: another
   const back: string[] = [];
   page.on('request', (r) => void (r.url().endsWith('/restore') && back.push(decodeURIComponent(r.url().split('/').at(-2)!))));
   await touched(page, phone);
+  await letMove(page);
   await page.waitForTimeout(900);
   const b = (await page.locator('.interrupted-list .btn').first().boundingBox())!;
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
@@ -1014,6 +1200,142 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: somethi
   await ctx.close();
 }));
 
+// A press that isn't taken says so in its card: for a while, or until the next press.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a refused press says so, moves nothing, and goes by itself or with the next press`, { skip, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent } = await open(phone, true, {});
+  await touched(page, phone);
+  const said = () => line(page).then((l) => l.says.length + l.heard.length);
+  // Something lay over the first answer, and has just gone.
+  const refused = async () => {
+    await rest(page);
+    const at = await page.evaluate(() => {
+      const r = document.querySelector('.gui .ask-option')!.getBoundingClientRect();
+      const e = Object.assign(document.createElement('div'), { className: 'still-over', role: 'menu' });
+      e.style.cssText = `position: fixed; z-index: 9999; left: ${r.x}px; top: ${r.y}px; width: 160px; height: ${r.height}px; background: gray`;
+      document.body.append(e);
+      return { x: r.x + 80, y: r.y + r.height / 2 };
+    });
+    await page.waitForTimeout(700);
+    await sees(page, `!!document.querySelector('.still-over')`);
+    await page.evaluate(() => document.querySelector('.still-over')!.remove());
+    await page.waitForTimeout(50);
+    const press = () => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+    await press();
+    await early(page);
+    await page.locator('[data-not-sent]').first().waitFor({ state: 'attached' });
+    return press;
+  };
+  assert.equal(await said(), 0);
+  const was = await stands(page);
+  await refused();
+  await page.waitForTimeout(3000);
+  assert.deepEqual((await line(page)).heard, [NOT_SENT], 'three seconds on it is still there');
+  assert.equal(await stands(page), was);
+  await until(async () => (await said()) === 0, 'it goes by itself');
+  assert.equal(await stands(page), was);
+  const press = await refused();
+  // Another session's request is nothing to it.
+  await change(page, { sessions: { A: 'waiting', B: 'waiting' } });
+  await page.waitForTimeout(600);
+  assert.equal(await said(), 2, 'still said');
+  assert.deepEqual(sent, []);
+  await rest(page);
+  await press();
+  await until(() => sent.length === 1, 'the next press is taken');
+  assert.equal(await said(), 0, 'and takes it away');
+  await ctx.close();
+}));
+
+// On the cards that have no small line of their own for it, it's still the only thing to read where it stands.
+const BARE: Array<[string, Change, string]> = [
+  ['a command nobody described', { ask: { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n\nDo you want to proceed?', options: ANSWERS } }, '.card-kind'],
+  ['a question in parts', { part: 0 }, '.ask-progress'],
+];
+for (const phone of [true, false]) for (const [what, change, where] of BARE) test(`${phone ? 'phone' : 'desktop'}, ${what}: the words a refused press leaves stand over no others`, { skip, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent } = await open(phone, false, change, { at: '', for: '.need-open .ask-row, .need-open .ask-option' });
+  await touched(page, phone);
+  await rest(page);
+  const at = await page.evaluate(() => {
+    const r = document.querySelector('.need-open :is(.ask-row, .ask-option)')!.getBoundingClientRect();
+    const e = Object.assign(document.createElement('div'), { className: 'still-over', role: 'menu' });
+    e.style.cssText = `position: fixed; z-index: 9999; left: ${r.x}px; top: ${r.y}px; width: ${r.width}px; height: ${r.height}px; background: gray`;
+    document.body.append(e);
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.waitForTimeout(700);
+  await sees(page, `!!document.querySelector('.still-over')`);
+  await page.evaluate(() => document.querySelector('.still-over')!.remove());
+  await page.waitForTimeout(50);
+  await (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+  await early(page);
+  await page.locator(`${where}[data-not-sent="over"]`).waitFor();
+  assert.deepEqual((await line(page)).over, []);
+  assert.deepEqual(sent, []);
+  await ctx.close();
+}));
+
+// What it stands over can still be pressed: here the session's name, there's no other line over that question.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: under the words a refused press leaves, the session's name still opens it`, { skip, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent } = await open(phone, false, { ask: { kind: 'approval', text: 'May I go on?' } }, { at: '', for: '.need-open button' });
+  await touched(page, phone);
+  await rest(page);
+  const at = await page.evaluate(() => {
+    const r = [...document.querySelectorAll<HTMLElement>('.need-open button')].find((e) => e.textContent!.includes('Approve'))!.getBoundingClientRect();
+    const e = Object.assign(document.createElement('div'), { className: 'still-over', role: 'menu' });
+    e.style.cssText = `position: fixed; z-index: 9999; left: ${r.x}px; top: ${r.y}px; width: ${r.width}px; height: ${r.height}px; background: gray`;
+    document.body.append(e);
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.waitForTimeout(700);
+  await sees(page, `!!document.querySelector('.still-over')`);
+  await page.evaluate(() => document.querySelector('.still-over')!.remove());
+  await page.waitForTimeout(50);
+  const press = (x: number, y: number) => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  await press(at.x, at.y);
+  await early(page);
+  await page.locator('.card-head[data-not-sent="over"]').waitFor();
+  assert.deepEqual((await line(page)).over, []);
+  const name = (await page.locator('.need-open .card-title').first().boundingBox())!;
+  await press(name.x + 6, name.y + name.height / 2);
+  await page.waitForFunction(() => location.hash.includes('bbe90020'));
+  assert.deepEqual(sent, []);
+  await ctx.close();
+}));
+
+test('phone: a finger that scrolls from an answer that only just moved is told nothing', { skip, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent, go } = await open(true, true, { queue: ['Then run the tests'] });
+  await touched(page, true);
+  await letMove(page);
+  await rest(page);
+  await page.evaluate(() => {
+    const w = window as unknown as { told: number; missed: number; went: number };
+    Object.assign(w, { told: 0, missed: 0, went: 0 });
+    new MutationObserver((all) => all.forEach((m) => (m.attributeName === 'data-missed' ? w.missed++ : w.told++))).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-missed', 'data-not-sent'] });
+    addEventListener('scroll', (e) => (w.went = (e.target as Element).scrollTop), true);
+  });
+  const card = () => page.evaluate(() => document.querySelectorAll('.gui .ask-option')[1]!.getBoundingClientRect().y);
+  const was = await card();
+  await sees(page, `document.querySelectorAll('.gui .ask-option')[1]?.getBoundingClientRect().y === ${was}`);
+  go({});
+  await change(page, {});
+  for (let i = 0; i < 200 && (await card()) === was; i++) await page.waitForTimeout(5);
+  const at = await page.evaluate(() => { const r = document.querySelectorAll('.gui .ask-option')[1]!.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y = 0) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: at.x, y }] });
+  await touch('touchStart', at.y);
+  const from = await page.evaluate(() => (window as unknown as { went: number }).went);
+  for (let i = 1; i <= 8; i++) await touch('touchMove', at.y + i * 15);
+  await touch('touchEnd');
+  await page.waitForTimeout(500);
+  const saw = await page.evaluate(() => { const w = window as unknown as { told: number; missed: number; went: number }; return { told: w.told, missed: w.missed, went: w.went }; });
+  if (!saw.missed) await early(page);
+  assert.ok(saw.missed > 0, 'the guard held that finger');
+  assert.ok(Math.abs(saw.went - from) > 40, `the conversation scrolled (${from} to ${saw.went})`);
+  assert.equal(saw.told, 0);
+  assert.deepEqual(sent, []);
+  await ctx.close();
+}));
+
 // A press that gives no answer changes nothing: the keyboard stays where it was, and the next space or Enter is the
 // message's, however much later. (Safari gives a pressed button no focus, but takes it from the message.)
 const ENGINES = [['Chromium', null, ''], ['Firefox', firefox, process.env.AH_FIREFOX], ['Safari', webkit, process.env.AH_WEBKIT]] as const;
@@ -1236,10 +1558,18 @@ for (const phone of [true, false]) for (const [what, state, at, on, view, then] 
   const press = () => (phone ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
   // (A finger has the box's whole row: its label lies over it.)
   assert.ok(await page.evaluate(({ p, on }) => { const there = document.elementFromPoint(p.x, p.y); return !!there && (!!there.closest(on) || !!there.closest('label')?.querySelector(on)); }, { p, on }), 'it is there to press');
+  const stood = await stands(page);
   await press();
   const given = await hits();
   await givesNone(page, () => Array(given).fill('hit'));
-  await page.waitForTimeout(700);
+  // It says so, over no answer, and nothing moves for it.
+  await page.waitForTimeout(150);
+  const told = await line(page);
+  const words = at === '#new' ? NOT_CHANGED : NOT_SENT;
+  assert.deepEqual({ ...told, says: told.says.length }, { says: 1, over: [], heard: [words] });
+  assert.ok(told.says[0]!.includes(words), told.says[0]);
+  assert.equal(await stands(page), stood);
+  await page.waitForTimeout(550);
   await press();
   assert.equal(await hits(), 1, 'it has stood there');
   await ctx.close();

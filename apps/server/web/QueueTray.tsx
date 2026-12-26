@@ -11,6 +11,7 @@ import { dropAt, placeOf } from './requeue.ts';
 import { ahLabel, fromPeek, fromWhat } from './messageFrom.ts';
 import { heldLine } from './queueHeld.ts';
 import { calm, DUR, EASE } from './motion.ts';
+import { yours } from './stay.ts';
 import { keepQueueFolded, keepRowHeights, QUEUE_SHOWN, queueFolded, QueueRoom, QueueTitle, queueTrimmed, roomStood, UnsentNote } from './QueueRoom.tsx';
 
 /**
@@ -32,7 +33,8 @@ export type QueueTrayHandle = {
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `undoes`: the host puts a removed message back (its `undoDelete` 2). */
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
-type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+/** `asks`: a request is open over it, whose answers its coming, growing or going would move. */
+type Props = { asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
 
 /** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
 const OPENING_MS = 300;
@@ -41,7 +43,7 @@ const OPENING_MS = 300;
 const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, onEdit, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, onEdit, onChange }, ref) {
   const queued = waitingThere + notSent;
   // Only while it's still as many: another count is another queue.
   const [listed, setItems] = useState<QueueItem[]>(() => {
@@ -189,6 +191,16 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const over = parseFloat(getComputedStyle(el).marginTop);
     el.animate([{ marginTop: `${over + by}px` }, { marginTop: `${over}px` }], { duration: DUR.move, easing: EASE });
   });
+  // While a request is open it keeps the height it had when that came, and none stays none, until you do
+  // something here yourself: what's queued or gone meanwhile shows in that room, or once you've answered.
+  const height = useRef<number | null>(null);
+  if (!asks || slot || pendingRows.length || (height.current !== null && yours())) height.current = null;
+  useLayoutEffect(() => {
+    if (asks && !slot && height.current === null && !pendingRows.length) height.current = (place.current ?? room.current)?.offsetHeight ?? 0;
+  });
+  const keeps = height.current;
+  if (keeps === 0) return null;
+  if (keeps !== null && !listed.length) return <div className="queue-tray" style={{ height: keeps, visibility: 'hidden' }} aria-hidden />;
   if (!listed.length && !pendingRows.length) {
     const retry = readFailed && <button type="button" className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button>;
     if (slot) return createPortal(<div className="queue-placeholder" role="status">{!queued ? 'Nothing queued.' : retry || 'Loading queue…'}</div>, slot);
@@ -202,7 +214,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   const tray = (
-    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
+    <ul ref={place} style={keeps === null ? undefined : { height: keeps }} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
       {title && (
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">

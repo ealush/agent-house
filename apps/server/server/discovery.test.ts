@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, mkdtemp, rename, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +33,32 @@ test('claude transcript with an oversized image line stays discoverable', async 
   assert.equal(t?.cwd, '/home/u/code/proj');
   assert.equal(t?.title, 'fix the image viewer');
   assert.equal(t?.model, 'claude-opus-5-5');
+});
+
+test('claude: the title and model hold while something large pushes them out of the end, as long as it is the same file', async () => {
+  const file = join(await mkdtemp(join(tmpdir(), 'ah-discovery-named-')), 'one.jsonl');
+  const line = (o: object) => JSON.stringify(o) + '\n';
+  const start = line({ type: 'user', cwd: '/x', message: { role: 'user', content: 'first words' } });
+  const named = (title: string, model: string) => line({ type: 'custom-title', customTitle: title }) + line({ type: 'assistant', message: { model, content: [] } });
+  const picture = line({ type: 'user', message: { role: 'user', content: [{ type: 'image', source: { data: 'A'.repeat(300 * 1024) } }] } });
+  const now = async () => { const t = (await parseClaude(file, 1))!; return [t.title, t.model]; };
+  await writeFile(file, start + named('Sign-in rework', 'claude-opus-5-5'));
+  assert.deepEqual(await now(), ['Sign-in rework', 'claude-opus-5-5']);
+  await appendFile(file, picture);
+  assert.deepEqual(await now(), ['Sign-in rework', 'claude-opus-5-5']);
+  await appendFile(file, picture);
+  assert.deepEqual(await now(), ['Sign-in rework', 'claude-opus-5-5'], 'and at the look after that');
+  await appendFile(file, named('Passkeys', 'claude-sonnet-5-6'));
+  assert.deepEqual(await now(), ['Passkeys', 'claude-sonnet-5-6'], 'a new one takes its place');
+  await writeFile(`${file}.new`, start + picture + picture + picture);
+  await rename(`${file}.new`, file);
+  assert.deepEqual(await now(), ['first words', undefined], 'another file under its name');
+  await appendFile(file, named('Again', 'claude-opus-5-5') + picture);
+  assert.deepEqual(await now(), ['first words', undefined], 'never seen, so not known');
+  await appendFile(file, named('Again', 'claude-opus-5-5'));
+  assert.deepEqual(await now(), ['Again', 'claude-opus-5-5']);
+  await truncate(file, start.length);
+  assert.deepEqual(await now(), ['first words', undefined], 'cut short');
 });
 
 test('claude transcript with a pathological single line still yields its prompt', async () => {

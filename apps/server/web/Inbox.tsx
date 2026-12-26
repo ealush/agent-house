@@ -10,6 +10,7 @@ import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { landing, mayAnswer, readable, useAskCame, useSettling, useMayAnswer } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
+import { useStay } from './stay.ts';
 import { useStill } from './still.ts';
 import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
@@ -287,6 +288,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const steady = useSteadyOrder(asks);
   const openAsks = useOpenNeeds(steady);
   const flip = useFlip<HTMLDivElement>(order);
+  useStay(flip, '.need-open');
   const follow = useFocusFollows(flip, order);
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
@@ -677,9 +679,27 @@ function useOpenNeeds(items: Need[]) {
   return { shown, settling: settling.current, stood, open: (key: string) => setOpened([...shown, key]) };
 }
 
+/** The open cards that went from over one that's still open, by that one's key: it stays where it is (stay.ts), and the room says whose it was. */
+function useGoneOver(items: Need[], shown: string[]) {
+  const was = useRef<{ keys: string[]; shown: string[]; titles: Map<string, string>; gone: Map<string, Array<{ key: string; title: string }>> }>({ keys: [], shown: [], titles: new Map(), gone: new Map() });
+  const here = new Set(items.map((n) => n.key));
+  const { keys, titles } = was.current;
+  const gone = new Map([...was.current.gone].filter(([k]) => shown.includes(k)).map(([k, all]) => [k, all.filter((g) => !here.has(g.key))]));
+  for (const [i, key] of keys.entries()) {
+    if (here.has(key) || !was.current.shown.includes(key)) continue;
+    const next = keys.slice(i + 1).find((k) => here.has(k) && shown.includes(k));
+    if (next) gone.set(next, [...(was.current.gone.get(key) ?? []), ...(gone.get(next) ?? []).filter((g) => g.key !== key), { key, title: titles.get(key)! }]);
+  }
+  useLayoutEffect(() => {
+    was.current = { keys: items.map((n) => n.key), shown, titles: new Map(items.map((n) => [n.key, n.title])), gone };
+  });
+  return gone;
+}
+
 function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; onSettled: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const gone = useGoneOver(items, open.shown);
   // Opened by you: the keyboard goes on to the card's title, where its line was. Never to an answer: Enter pressed twice would give it.
   useLayoutEffect(() => {
     if (picked) box.current?.querySelector<HTMLElement>(`[data-need="${CSS.escape(picked)}"] .card-title`)?.focus({ preventScroll: true });
@@ -690,6 +710,16 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
       {items.map((n) =>
         open.shown.includes(n.key) ? (
           <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} before={open.stood.current.get(n.key)} onSettled={onSettled}>
+            {!!gone.get(n.key)?.length && (
+              <div className="need-gone">
+                {gone.get(n.key)!.map((g) => (
+                  <p key={g.key}>
+                    <bdi><Coded text={g.title} /></bdi>
+                    <span>· no longer needs you</span>
+                  </p>
+                ))}
+              </div>
+            )}
             {n.card}
           </OpenNeed>
         ) : (
@@ -716,6 +746,9 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
   );
 }
 
+/** Which request it is, and which part of it, for what goes by that (stay.ts). */
+const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
+
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
 function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
@@ -734,6 +767,7 @@ function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: strin
       className="need-open"
       ref={box}
       data-need={id}
+      data-asks={asksOf(asks)}
       inert={held || undefined}
       onFocusCapture={() => void (landed.current = landing())}
       onKeyDownCapture={used}

@@ -325,6 +325,7 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   const hits = () => page.evaluate(() => (window as unknown as { hits: number }).hits);
   await page.mouse.click(p.x, p.y);
   assert.equal(await hits(), 0, 'it only just came there');
+  assert.match(await page.locator('section.up-next').evaluate((el) => getComputedStyle(el, '::after').content), /Not sent: the page had just changed there\./, 'and says so');
   await page.waitForTimeout(700);
   await page.mouse.click(p.x, p.y);
   assert.equal(await hits(), 1, 'it has stood there');
