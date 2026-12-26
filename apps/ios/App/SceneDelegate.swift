@@ -165,6 +165,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ClientLog.shared.event("app", ["phase": .string("active")])
         // A key let go while another app was in front never said so.
         KeysDown.shared.forget()
+        SpentKey.shared.forget()
         guard let model else { return }
         var shown = Set(model.workspace.visibleKeys)
         if case .session(let key) = model.route { shown.insert(key) }

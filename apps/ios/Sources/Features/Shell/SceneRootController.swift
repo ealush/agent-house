@@ -741,13 +741,17 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     /// would only get in the way).
     func sawKeys(_ event: UIPressesEvent) {
         let presses = event.allPresses.filter { $0.key != nil }
-        // When each went down, for the ones that would answer an agent (`AnswerGate`).
+        // When each went down, for the ones that would answer an agent (`AnswerGate`) or stop it (`SpentKey`).
         for press in presses {
             let code = press.key!.keyCode.rawValue
             guard !KeyPress.modifierUsages.contains(code) else { continue }
             switch press.phase {
-            case .began: KeysDown.shared.down(code)
-            case .ended, .cancelled: KeysDown.shared.up(code)
+            case .began:
+                KeysDown.shared.down(code)
+                if KeyPress(press.key!).acts(in: scene.keyScope) { SpentKey.shared.down(code) }
+            case .ended, .cancelled:
+                KeysDown.shared.up(code)
+                SpentKey.shared.up(code)
             default: break
             }
         }

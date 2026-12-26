@@ -1463,6 +1463,7 @@ final class SceneModel {
         guard let chord = press.chord else { return false }
         if let id = CommandMatcher.match(chord, scope: scope, bindings: app.keyBindings, field: field), isAvailable(id) {
             perform(id)
+            SpentKey.shared.acted()
             return true
         }
         if CommandMatcher.startsSequence(chord, scope: scope, bindings: app.keyBindings) {
@@ -1493,6 +1494,7 @@ final class SceneModel {
         guard next.key != "Escape" else { return }
         if let id = CommandMatcher.completeSequence(lead, next, scope: scope, bindings: app.keyBindings), isAvailable(id) {
             perform(id)
+            SpentKey.shared.acted()
         } else {
             toast("\(lead.followed(by: next).formatted()) isn’t a shortcut")
         }
@@ -1505,6 +1507,7 @@ final class SceneModel {
             return
         }
         perform(id)
+        SpentKey.shared.acted()
     }
 
     /// Held modifiers: what one more key does here (which-key).
