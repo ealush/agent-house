@@ -6,6 +6,7 @@ import { Icon } from './icons.tsx';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { showError } from './ask.tsx';
 import { surfaceFor } from './surface.ts';
+import { cameWith } from './askGuard.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
 import { interruptedLine, wasWord } from './InterruptedCard.tsx';
 import { useReviewFor } from './reviewContext.ts';
@@ -179,6 +180,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
+                  if (cameWith(e.currentTarget)) return;
                   void go();
                 }
               }}

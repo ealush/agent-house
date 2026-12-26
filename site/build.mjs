@@ -35,13 +35,15 @@ const images = readdirSync(join(assets, 'img'));
 const srcset = (name) => images.map((f) => f.match(new RegExp(`^${name}-(\\d+)\\.avif$`))).filter(Boolean)
   .map((m) => [Number(m[1]), m[0]]).sort((a, b) => a[0] - b[0]).map(([w, f]) => `assets/img/${f} ${w}w`).join(', ');
 
-/** A picture: AVIF in several widths, a WebP for old browsers, and its phone version when there is one, unless it's the `only` one wanted. */
+/** A picture: AVIF in several widths, a WebP for old browsers, and its phone version when there is one. It links to
+ *  itself, for a larger look (main.js opens it over the page), unless it's the `only` version wanted. */
 function shot(name, alt, { sizes = '(max-width: 1000px) 92vw, 912px', cls = '', only = false } = {}) {
   const [w, h] = webpSize(join(assets, `img/${name}.webp`));
   const small = !only && images.includes(`${name}-s.webp`) ? webpSize(join(assets, `img/${name}-s.webp`)) : null;
   const narrow = small ? `<source media="(max-width: 700px)" type="image/avif" srcset="${srcset(`${name}-s`)}" sizes="92vw" width="${small[0]}" height="${small[1]}"><source media="(max-width: 700px)" srcset="assets/img/${name}-s.webp" width="${small[0]}" height="${small[1]}">` : '';
   const picture = `<picture>${narrow}<source type="image/avif" srcset="${srcset(name)}" sizes="${sizes}"><img src="assets/img/${name}.webp" width="${w}" height="${h}" alt="${alt}" loading="lazy" decoding="async"></picture>`;
-  return `<div class="shot ${cls}">${picture}</div>`;
+  const widest = Math.max(...srcset(name).split(', ').map((s) => parseInt(s.split(' ')[1], 10)));
+  return `<div class="shot ${cls}">${only ? picture : `<a class="zoom" href="assets/img/${name}-${widest}.avif" data-w="${widest}">${picture}</a>`}</div>`;
 }
 
 /** An agent's logo, inline. One-color marks are drawn white for dark grounds: here they take the text's color. */

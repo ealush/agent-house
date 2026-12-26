@@ -988,6 +988,10 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         super.viewWillLayoutSubviews()
         syncDetailBar()
         followFold()
+        #if targetEnvironment(macCatalyst)
+        let page = view.bounds.width - (displayMode == .secondaryOnly ? 0 : primaryColumnWidth)
+        if page > 0, scene.pageWidth != page { scene.pageWidth = page }
+        #endif
     }
 
     /// Folded like a book (iPhone Duo), the sidebar is the left page and the detail the right:

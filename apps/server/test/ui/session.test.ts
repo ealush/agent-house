@@ -278,16 +278,32 @@ test('desktop: a rail jump lights the message in the accent, in two beats; a sea
     await lit.waitFor({ timeout: 5000 });
     const look = await lit.evaluate((el) => {
       const a = el.getAnimations().map((x) => (x as CSSAnimation).animationName);
-      const bar = getComputedStyle(el, '::before');
-      return { a, bg: getComputedStyle(el).backgroundColor, bar: bar.content !== 'none' && bar.width };
+      const [bar, wash] = [getComputedStyle(el, '::before'), getComputedStyle(el, '::after')];
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      const [box, said] = [el.getBoundingClientRect(), words.getBoundingClientRect()];
+      const feed = el.closest('.gui-scroll')!.getBoundingClientRect();
+      return {
+        a, bg: wash.backgroundColor, bar: bar.content !== 'none' && bar.width, corner: wash.borderRadius,
+        // From the bar's far side to the first of the words, and what's left beside the wash.
+        clear: said.left - (box.left + parseFloat(bar.left) + parseFloat(bar.width)),
+        room: [box.left + parseFloat(wash.left) - feed.left, feed.right - (box.right - parseFloat(wash.right))],
+        feed: [...el.parentElement!.children].map((x) => Math.round(x.getBoundingClientRect().top - box.top)).join(),
+      };
     });
     if (motion === 'reduce') {
       assert.deepEqual(look.a, [], 'nothing moves');
       assert.notEqual(look.bg, 'rgba(0, 0, 0, 0)', 'a still wash');
     } else assert.ok(look.a.some((n) => /jump-mark/.test(n)), `two beats: ${look.a}`);
     assert.ok(look.bar, 'a bar at its leading edge');
+    // A share of its size would make a tall reply an oval, off its own words.
+    assert.equal(look.corner, '12px', 'the same corner on a message of any height');
     assert.doesNotMatch(look.bg, /245, 181, 68/, 'not the old amber');
+    assert.ok(look.clear >= 6, `the bar stands beside the words, not in them: ${look.clear} px`);
+    assert.ok(look.room.every((x) => x >= 0), `all of it is on the page: ${look.room}`);
+    const was = await lit.elementHandle();
     await lit.waitFor({ state: 'detached', timeout: 5000 });
+    assert.equal(await was!.evaluate((el) => [...el.parentElement!.children].map((x) => Math.round(x.getBoundingClientRect().top - el.getBoundingClientRect().top)).join()), look.feed, 'nothing moves as it goes');
     // A link to a message (the app's Copy Link: #<session>?m=<seq>), as a search result, lights deeper.
     const seq = Number(await page.locator('.gui-feed > .msg.user').nth(3).getAttribute('data-seq'));
     await page.evaluate(([uid, seq]) => (location.hash = `#${uid}?m=${seq}`), [uid, seq] as const);
@@ -649,7 +665,7 @@ test('desktop: Ctrl+Enter sends now while the agent works, and Queue’s tooltip
   const uid = await session('Send now');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
-  await say(uid, 'SLOW refactor');
+  await say(uid, 'SLOW 120000 refactor');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
   await until(async () => (await box.getAttribute('placeholder')) === 'Add to the queue', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
   await box.fill('Stop that and do this instead');
@@ -709,7 +725,7 @@ test('desktop: a tile opens its file; ✕ takes it out and says so; the chosen s
 
 test('desktop: the queue tray says what is up next, shows two of five until asked, folds, and sends the next one now', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Queue');
-  await say(uid, 'SLOW long job');
+  await say(uid, 'SLOW 120000 long job');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
   for (let i = 1; i <= 5; i++) await say(uid, `Queued thing ${i}`);
   const { ctx, page, errors } = await open(desktop, uid);
@@ -733,6 +749,43 @@ test('desktop: the queue tray says what is up next, shows two of five until aske
   await tray.locator('.queue-fold').click();
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('a message on its way is the size it stays once it is there: a reaction with its quote, lines, a list and code; the reaction on a phone too', { skip, timeout: 60_000 }, async () => {
+  const uid = await session('Sent as it stays');
+  for (const [name, options] of [['computer', desktop], ['phone', phone]] as const) {
+    const { ctx, page, errors } = await open(options, uid);
+    // On its way for as long as it's looked at.
+    await page.route('**/send', () => {});
+    for (const [what, text] of [
+      ['a reaction', '> Three tabs are open, and the page waits for a connection that never comes.\n\n👍 Agree'],
+      ['lines', 'Lines, first of them\nthe second\n\nand one apart'],
+      ['a list', 'A list of two:\n\n- the tests\n- the docs\n\nThen stop.'],
+      ['code', 'Code like this:\n\n```\nconst a = 1;\nconst b = 2;\n```\n\nDone'],
+    ].slice(0, name === 'phone' ? 1 : undefined)) {
+      await page.getByRole('textbox', { name: 'Message', exact: true }).fill(text);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      const going = page.locator('.gui-feed > .msg.user.pending', { hasText: text.split('\n').at(-1)! }).last();
+      await going.waitFor();
+      if (shots && what === 'a reaction') {
+        // In its place, not on its flight from the box.
+        await going.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+        await page.screenshot({ path: join(shots, `${name}-on-its-way.png`) });
+      }
+      // Both are drawn by UserText: what tells one on its way from one that's there is how it's styled.
+      const [on, there] = await going.evaluate((el) => {
+        const size = () => [el.querySelector<HTMLElement>('.bubble')!.offsetWidth, el.querySelector<HTMLElement>('.bubble')!.offsetHeight];
+        const on = size();
+        el.classList.remove('pending');
+        const there = size();
+        el.classList.add('pending');
+        return [on, there];
+      });
+      assert.deepEqual(on, there, `${name}, ${what}: as wide and as high on its way as once it's there`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
 
 test('desktop: two queued messages of two lines each stand apart, and one of one line is no taller for it', { skip, timeout: 60_000 }, async () => {
@@ -1145,8 +1198,22 @@ test('desktop: a pointer on a reply’s paragraph shows Quote and React at its e
   assert.ok(await para.evaluate((el) => el.classList.contains('reacting')), 'the paragraph is lit');
   // Where it lands, once it has popped in.
   await bar.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  assert.ok((await bar.boundingBox())!.y + 46 <= (await para.boundingBox())!.y + 1, 'over the paragraph');
+  // Right over React, which stays under them: a hand that pressed it is there, not at the paragraph's start.
+  const smile = acts.getByRole('button', { name: 'React' });
+  const [b, s] = [(await bar.boundingBox())!, (await smile.boundingBox())!];
+  const gap = s.y - (b.y + b.height);
+  assert.ok(gap >= 0 && gap <= 12, `right over the button (${gap} px)`);
+  assert.ok(Math.abs(b.x + b.width / 2 - (s.x + s.width / 2)) <= 1, 'its middle over the button');
   if (shots) await page.screenshot({ path: join(shots, 'reactions-bar-1440-light.png') });
+  // React again puts them away and opens them; a hand going up from it finds them there.
+  await smile.click();
+  await bar.waitFor({ state: 'detached' });
+  await smile.click();
+  await bar.waitFor();
+  await page.mouse.move(s.x + s.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.waitForTimeout(400);
+  assert.ok(await bar.getByRole('button', { name: '❓ Explain' }).evaluate((el) => el.matches(':hover')), 'the middle one is straight up');
+  assert.equal(await acts.count(), 1, 'the button they came from stays');
   await page.keyboard.press('Escape');
   await bar.waitFor({ state: 'detached' });
   assert.ok(await para.evaluate((el) => !el.classList.contains('reacting')));
@@ -1215,6 +1282,18 @@ test('phone: a finger swiping a reply’s paragraph to the left puts the reactio
   await page.locator('.gui-feed > .msg.user .bubble').last().tap();
   await bar.waitFor({ state: 'detached' });
   await page.keyboard.press('Escape');
+  // Right under the header, they come under the paragraph: never over the header, which lies on the feed.
+  const high = page.locator('.gui-feed > .msg.agent').nth(-3).locator('.md p').first();
+  const header = (await page.locator('.session-head').boundingBox())!;
+  await high.evaluate((el, top) => (el.closest('.gui-scroll')!.scrollTop += el.getBoundingClientRect().top - top), header.y + header.height + 16);
+  await page.waitForTimeout(300);
+  await swipe(high, -90);
+  await bar.waitFor({ timeout: 3000 });
+  await bar.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  assert.ok((await bar.boundingBox())!.y >= header.y + header.height, 'clear of the header');
+  await page.keyboard.press('Escape');
+  await bar.waitFor({ state: 'detached' });
+  await para.scrollIntoViewIfNeeded();
   await swipe(para, -90);
   await bar.waitFor({ timeout: 3000 });
   const sent = nextSend(page);
@@ -1290,9 +1369,11 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
       const fresh = created.json().uid;
       await say(fresh, 'Say what this project does');
       await page.evaluate((id) => (location.hash = id), fresh);
-      await page.locator('.queue-tray .queue-line').waitFor({ timeout: 5000 });
+      if (start === 'slow') await page.locator('.queue-tray .queue-line').waitFor({ timeout: 5000 });
       await page.locator('.gui-feed .msg.user', { hasText: 'Say what this project does' }).waitFor({ timeout: 30_000 });
-      assert.deepEqual(await page.evaluate(() => (window as unknown as { seen: string[] }).seen), ['Sent once its agent has started']);
+      const seen = await page.evaluate(() => (window as unknown as { seen: string[] }).seen);
+      // A quick one can be at its prompt before the message gets to ah: then it's typed in at once, and nothing waits.
+      if (start === 'slow' || seen.length) assert.deepEqual(seen, ['Sent once its agent has started']);
       assert.deepEqual(errors, []);
       await ctx.close();
     });
@@ -1437,7 +1518,7 @@ test('desktop: a turn that ended says how long it took; a failed step is an ×; 
 
 test('desktop: while the agent works, Working shows what it is at, and the box keeps still', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Works');
-  await say(uid, 'SLOW long job');
+  await say(uid, 'SLOW 120000 long job');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
   for (const motion of ['no-preference', 'reduce'] as const) {
     const { ctx, page, errors } = await open(desktop, uid);
@@ -1518,7 +1599,7 @@ test('a queue that loads late hardly moves the conversation, and not at all once
   await ctx.close();
 });
 
-test('phone: a queued message has the width for two lines of its words, its buttons under them; a short one stays on one line; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
+test('phone: a queued message has two lines for its words, its buttons beside them for a finger; a short one is no taller than those; a drag past rows of another height lands where it shows', { skip, timeout: 60_000 }, async () => {
   const uid = await session('Queue rows');
   await say(uid, 'SLOW 60000');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
@@ -1530,14 +1611,16 @@ test('phone: a queued message has the width for two lines of its words, its butt
   await tray.getByText('ok', { exact: true }).waitFor();
   const rows = () => tray.locator('.queue-row').evaluateAll((els) => els.map((el) => {
     const [row, words, steer, bin] = [el, ...['.queue-text', '.queue-steer', '[aria-label=Remove]'].map((s) => el.querySelector<HTMLElement>(s)!)].map((e) => e.getBoundingClientRect());
-    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), under: steer.top >= words.bottom - 1, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
+    return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), beside: steer.left >= words.right && Math.abs(steer.top + steer.height / 2 - row.top - row.height / 2) < 2, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
   }));
   const [first, ok, last] = await rows();
+  // What stops the turn stands off from what only opens the message.
+  const off = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => el.querySelector('[aria-label=Edit]')!.getBoundingClientRect().left - el.querySelector('.queue-steer')!.getBoundingClientRect().right));
+  assert.deepEqual(off, [8, 8, 8], 'room between Send this now and Edit');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-rows.png') });
-  assert.ok(first.share > 0.85 && first.lines === 2 && first.under, `the long one: ${JSON.stringify(first)}`);
-  assert.ok(last.share > 0.85 && last.under, `the last: ${JSON.stringify(last)}`);
-  assert.ok(!ok.under && ok.high < first.high - 30, `the short one: ${JSON.stringify(ok)}`);
-  for (const row of [first, ok, last]) assert.ok(!row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
+  assert.ok(first.share > 0.45 && first.lines === 2 && first.high < 60, `the long one: ${JSON.stringify(first)}`);
+  assert.equal(ok.high, 44, `the short one: ${JSON.stringify(ok)}`);
+  for (const row of [first, ok, last]) assert.ok(row.beside && !row.out && row.together && row.tap >= 44, `its buttons are in it, for a finger: ${JSON.stringify(row)}`);
   // Its handle answers a finger across 44 px, though it's drawn smaller.
   const handle = await tray.locator('.queue-grip').first().evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -1626,6 +1709,14 @@ test('the queue is a card over the message box, its messages on one edge: a phon
         return Math.round(range.getBoundingClientRect().left);
       }));
       assert.equal(new Set(starts.slice(queued === 2 ? 1 : 0)).size, 1, `${name}, ${queued} queued: one edge, ${starts}`);
+      // And on the box's own: its marks over the plus, its words over the box's.
+      const [mark, plus, words, field0] = await page.evaluate(() => {
+        const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+        const [mark, plus] = ['.queue-mark .icon', '.composer .icon-btn .icon'].map(at).map((r) => r.x + r.width / 2);
+        const box = document.querySelector<HTMLElement>('.composer textarea')!;
+        return [mark, plus, at('.queue-title').x, box.getBoundingClientRect().x + parseFloat(getComputedStyle(box).paddingLeft)];
+      });
+      assert.ok(Math.abs(mark - plus) <= 1 && Math.abs(words - field0) <= 1, `${name}: in line with the message box, ${[mark, plus, words, field0]}`);
       const box = (await tray.boundingBox())!;
       const composer = (await page.getByRole('form', { name: 'Message composer' }).boundingBox())!;
       const gap = composer.y - (box.y + box.height);

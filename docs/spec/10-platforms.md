@@ -144,6 +144,10 @@ sent, saved or gone and the host is there; after two seconds it says "ah was
 updated · What you've written may not be saved yet", with Reload anyway.
 Dictating goes on without its waves if they can't load.
 
+**Opening by keys.** The switcher, the palette and New session have the
+keyboard from the next key on, the first time after the page loads too: they're
+fetched once it's idle, and drawn as soon as they're asked for.
+
 **Leaving a dialog.** On a computer it lets go of the page as it starts to go,
 whichever way it was closed (Escape, a click beside it, Cancel): focus is back
 where it was, a click reaches what's behind it, and its motion goes on without
@@ -165,6 +169,10 @@ with a key the host hands out per sign-in), so that screen shows none of it. An
 open page that loses the host keeps what it shows, says "Can't reach <host>" (or
 "This device is offline") until it's back, and a part of the page asked for
 meanwhile loads once the host answers, without a reload.
+Nothing waits on the worker alone: a page and its files take the first good
+answer, the host's or the worker's, and `/api` never asks it. So ah opens in a new
+tab right after one of its tabs crashed, while the browser still waits for the
+worker that went with it (Chrome and others with static routes; elsewhere as before).
 
 **Installing.** The manifest names the app (`id`), gives Android and Chrome a
 maskable icon and a 192 px one, and the icon's menu New session, Search, Inbox
@@ -225,7 +233,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   (Messages or Terminal) and a word (Start a Review, Cancel) have a shape.
   - A page says its name. A session says its agent, title and state, with its
     project and branch in one quiet line; idle says nothing. A note says where
-    it's kept, and how it syncs only when that's news.
+    it's kept, and how it syncs only when that's news. It has all the room the
+    buttons leave, and is cut in the middle past that; no button gives way to it.
   - Inbox: what it shows and how it's grouped. Review: Start a Review. Session:
     Messages or Terminal, a red shield while its permissions are dangerous,
     Review, the side panel, and ··· for the rest (its Space, its Chief of Staff,
@@ -268,7 +277,7 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
 - **Needs you is said once.** While the request is on screen the session's header leaves it
   out; scrolled away, the round button at the foot says "Question" and goes there. In the
   sidebar the title comes first: without room for both, the label is a 16 pt pink circle
-  with a question mark.
+  with a question mark, and "3 queued" is the queue's mark and a 3.
 - **A permission** says what it wants in the text's color: the round "?" before it says it's yours to
   answer, and the only other pink is the answer's. Its command is one flat band across the card, and in the
   Inbox its answers start where the command's words do.

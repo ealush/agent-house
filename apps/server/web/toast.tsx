@@ -11,7 +11,7 @@ import { Pressable } from './Pressable.tsx';
 // sidebar, clear of the composer; at the top on a phone, as the app's (corner.ts). Up to four at
 // once, newest at the bottom; each with a glyph for its tone, an action or a counted-down Undo, a
 // swipe (or ×) to put it away. Gone after four seconds; a failure stays at least ten and has ×;
-// nothing goes while the pointer or focus is on it. Every toast is said through announce() (a
+// nothing goes while the pointer or focus is on it, nor what `stays` until it's put away. Every toast is said through announce() (a
 // failure assertively).
 //
 //   toast('Copied the link')
@@ -32,6 +32,10 @@ export type ToastOptions = {
   undo?: () => void;
   /** Moves the keyboard to Undo: for what a key just deleted, its own row and focus gone with it. */
   focusUndo?: boolean;
+  /** It holds the only copy of something: there until it's closed or its button is pressed, and no other takes its place. */
+  stays?: boolean;
+  /** It has × too, and this runs when it's put away by hand: what it says is coming is called off. */
+  onClose?: () => void;
   /** How long it stays (ms); by default four seconds, a failure ten. */
   ms?: number;
 };
@@ -67,9 +71,14 @@ export function toast(t: string | ToastOptions): number {
   const item: Item = { ...opts, id: nextId++, tone: opts.tone ?? 'info', ms: readingTime(opts), leaving: false };
   const live = items.filter((i) => !i.leaving);
   // The same words already up: that one stays, said again (the same words twice are said twice).
-  const same = live.find((i) => i.text === item.text && i.detail === item.detail && i.tone === item.tone && !i.undo && !item.undo);
+  const same = live.find((i) => i.text === item.text && i.detail === item.detail && i.tone === item.tone && !i.undo && !item.undo && !i.stays && !item.stays);
   if (same) items = items.filter((i) => i !== same);
-  items = [...items.filter((i) => !i.leaving), item].slice(-MAX);
+  items = [...items.filter((i) => !i.leaving), item];
+  for (let over = items.length - MAX; over > 0; over--) {
+    const oldest = items.find((i) => !i.stays && i !== item);
+    if (!oldest) break;
+    items = items.filter((i) => i !== oldest);
+  }
   emit();
   announce([item.text, item.detail, item.undo && 'You can undo it.'].filter(Boolean).join('. '), item.tone === 'error' ? 'assertive' : 'polite');
   return item.id;
@@ -92,6 +101,9 @@ export function dismissToast(id: number) {
 
 /** Whether a region is on the page to show toasts (one is, once the app or the lock screen is up). */
 export const toastsShown = () => mounted > 0;
+
+/** Whether one of them `stays`: it holds what is nowhere else (unsent.ts). */
+export const toastHolds = () => items.some((i) => i.stays && !i.leaving);
 
 function useToasts() {
   return useSyncExternalStore(
@@ -207,14 +219,14 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
   // Time left, counted only while it isn't paused.
   const left = useRef(t.ms);
   useEffect(() => {
-    if (paused || t.leaving) return;
+    if (paused || t.leaving || t.stays) return;
     const from = performance.now();
     const timer = window.setTimeout(() => dismissToast(t.id), left.current);
     return () => {
       window.clearTimeout(timer);
       left.current = Math.max(400, left.current - (performance.now() - from));
     };
-  }, [paused, t.leaving, t.id]);
+  }, [paused, t.leaving, t.stays, t.id]);
 
   // Swiped away: sideways or off its own edge (corner.ts), from anywhere on it but its buttons.
   const drag = useRef<Drag | null>(null);
@@ -242,7 +254,7 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     if (sideways || off) {
       const to = sideways ? `translate3d(${Math.sign(project(d.dx, v.x)) * node.offsetWidth * 1.2}px, 0, 0)` : `translate3d(0, ${outward(node, 1) ? 120 : -120}%, 0)`;
       settle(node, { transform: to, opacity: '0' }, { speed: Math.abs(sideways ? v.x : v.y), distance: node.offsetWidth });
-      dismissToast(t.id);
+      close();
       return;
     }
     settle(node, { transform: 'translate3d(0, 0, 0)', opacity: '1' }, { commit: false }).finished.then(
@@ -254,6 +266,10 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
     );
   };
 
+  const close = () => {
+    dismissToast(t.id);
+    t.onClose?.();
+  };
   const glyph = t.icon ?? GLYPH[t.tone];
   const run = (fn: () => void) => () => {
     dismissToast(t.id);
@@ -287,8 +303,8 @@ function ToastView({ t, paused }: { t: Item; paused: boolean }) {
           {t.action.label}
         </Pressable>
       )}
-      {t.tone === 'error' && (
-        <Pressable className="toast-x icon-btn small" aria-label="Dismiss" onClick={() => dismissToast(t.id)}>
+      {(t.tone === 'error' || t.stays || t.onClose) && (
+        <Pressable className="toast-x icon-btn small" aria-label="Dismiss" onClick={close}>
           <Icon name="close" size={14} />
         </Pressable>
       )}

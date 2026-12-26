@@ -4,7 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { startAh, cleanup, http, signIn, OWNER, TAILNET_DNS, type Ah } from '../helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, OWNER, TAILNET_DNS, type Ah } from '../helpers.ts';
 
 let ah: Ah;
 before(async () => {
@@ -190,9 +190,9 @@ test('signed-in browsers and the host token get through; the password stays host
 
 test('a revoked browser session is anonymous again', async () => {
   const cookie = await signIn(ah, 'to revoke');
-  const sessions = (await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() })).json().sessions;
+  const sessions = (await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) })).json().sessions;
   const mine = sessions.find((s: any) => s.label === 'to revoke');
-  assert.equal((await http(ah, 'DELETE', `/api/auth/sessions/${mine.id}`, { token: ah.localToken() })).status, 200);
+  assert.equal((await http(ah, 'DELETE', `/api/auth/sessions/${mine.id}`, { ...(await asOwner(ah)) })).status, 200);
   assert.equal((await http(ah, 'GET', '/api/state', { cookie })).status, 401);
 });
 
@@ -205,9 +205,9 @@ test('the conversation cache key belongs to one sign-in and dies with it', async
   assert.equal(await key(a), ka, 'stable for the same sign-in');
   assert.notEqual(await key(b), ka, 'another device gets another key');
   assert.equal((await http(ah, 'POST', '/api/auth/cache-key', { token: ah.localToken(), body: {} })).status, 404, 'the host CLI has no cache');
-  const sessions = (await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() })).json().sessions;
+  const sessions = (await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) })).json().sessions;
   const mine = sessions.find((s: any) => s.label === 'cache a');
-  await http(ah, 'DELETE', `/api/auth/sessions/${mine.id}`, { token: ah.localToken() });
+  await http(ah, 'DELETE', `/api/auth/sessions/${mine.id}`, { ...(await asOwner(ah)) });
   assert.equal((await http(ah, 'POST', '/api/auth/cache-key', { cookie: a, body: {} })).status, 401, 'revoked: no key');
   assert.equal((await http(ah, 'POST', '/api/auth/cache-key', { cookie: a, body: {}, csrf: false })).status, 403, 'a write: needs X-AH');
 });

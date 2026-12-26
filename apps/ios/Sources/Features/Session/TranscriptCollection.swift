@@ -1408,7 +1408,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { session.composer.trayOpen = false }
             dismissed = true
         }
-        // Words selected in a reply let go, as a page's do when you tap away from them.
+        // Words selected in a reply let go, as a page's do when you tap away from them. A row's selection is told
+        // itself: what's sent to nil goes to the focused item first, on an iPad a row of the list beside it.
+        if let selection = WideSelection.current, selection.isActive {
+            selection.clear()
+            dismissed = true
+        }
         ProseTextView.dropped = false
         UIApplication.shared.sendAction(#selector(ProseTextView.dropSelection), to: nil, from: nil, for: nil)
         if ProseTextView.dropped { dismissed = true }

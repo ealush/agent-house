@@ -248,7 +248,7 @@ test('messages an agent joined into one turn are each there, when all of it is w
 test("what's put around a message on its way is no part of it, and who it's from is", async () => {
   const chief = { kind: 'message', session: 'c', title: 'Chief <1>', role: 'chief' } as const;
   const [ours, theirs] = [wrapMessage(chief, 'look at the logs'), wrapMessage({ ...chief, session: 'd' }, 'look at the logs')];
-  const linked = linkHints('go on from #ab12cd34', () => 'Fix the "queue"', 'ah');
+  const linked = linkHints('go on from #ab12cd34', () => true, 'ah');
   const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } };
   const midTurn = (prompt: unknown) => JSON.stringify({ type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' } } }) + '\n';
   const cases: Array<[adapter: string, line: string, text: string, is?: string]> = [

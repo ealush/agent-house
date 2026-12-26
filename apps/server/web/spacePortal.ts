@@ -1,6 +1,7 @@
 // Pure helpers for the Space Portal (space-scoped notes, files/artifacts, tasks, and
 // Chief of Staff orchestration). Zero React/DOM dependencies so unit tests run directly.
-import type { SpaceView, Win } from './api.ts';
+import { age } from './agents.ts';
+import type { FleetTask, SpaceView, Win } from './api.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import type { Note } from './notes.ts';
 
@@ -54,7 +55,15 @@ export function chiefsInSpace(windows: Win[], spaceName: string, host: string, s
   });
 }
 
-/** Live sessions directly supervised by `chiefUid` on the same host. */
+/**
+ * The Chief a session started in the Space is, of its Chiefs (`chiefsInSpace`): the earliest opened,
+ * as the host decides it (server/supervision.ts spaceOwners, `features.spaceChief`).
+ */
+export function spaceOwner(chiefs: Win[]): Win | null {
+  return chiefs.reduce<Win | null>((first, c) => (!first || c.createdAt < first.createdAt || (c.createdAt === first.createdAt && c.uid < first.uid) ? c : first), null);
+}
+
+/** A Chief's workers, wherever they're said or counted (the Inbox's row, the Space's page, its session): live, on the same host. */
 export function workersOf(windows: Win[], chiefUid: string, host: string): Win[] {
   return windows.filter((w) => w.host === host && w.supervision?.managedBy === chiefUid);
 }
@@ -110,4 +119,23 @@ export function buildSpaceChiefBrief(o: {
   }
   lines.push('', 'Start by checking `ah whoami`, listing sessions and tasks in this Space, and summarizing what is currently active or waiting.');
   return lines.join('\n');
+}
+
+/** A task said to be done whose last check failed: not settled, whatever its state says. */
+export const doneButFailed = (t: Pick<FleetTask, 'status' | 'lastVerify'>): boolean => t.status === 'done' && t.lastVerify?.ok === false;
+
+/** A task with nothing left to do about it. */
+export const taskClosed = (t: Pick<FleetTask, 'status' | 'lastVerify'>): boolean => t.status === 'cancelled' || (t.status === 'done' && !doneButFailed(t));
+
+/** The tasks as the ledger lists them, those said to be done whose check failed on top. */
+export const tasksInOrder = <T extends Pick<FleetTask, 'status' | 'lastVerify'>>(tasks: T[]): T[] => [...tasks.filter(doneButFailed), ...tasks.filter((t) => !doneButFailed(t))];
+
+/**
+ * What the last check of a task came to, and when. A session runs it and says how it went (`ah verify
+ * --task`); ah only keeps that, so it's said as reported.
+ */
+export function checkWords(v: NonNullable<FleetTask['lastVerify']>, now = Date.now()): string {
+  const a = age(v.at, now);
+  const when = a === 'now' ? 'just now' : /^\d+[mh]$/.test(a) ? `${a} ago` : a.includes(':') ? `at ${a}` : a;
+  return `Check ${v.ok ? 'passed' : `failed (exit\u00a0${v.exitCode})`}, reported${when ? ` ${when}` : ''}`;
 }

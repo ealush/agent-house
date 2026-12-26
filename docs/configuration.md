@@ -140,7 +140,8 @@ Setting a list replaces the default list.
 
 The other computer must also let this one in:
 
-1. On the other computer, run `ah auth token <this computer's name>`. It prints a token.
+1. On the other computer, open Settings → Security and make a token named after this computer. It's shown
+   once. A token is a full shell on the computer that makes it.
 2. On this computer, run `ah peers trust <peer> <token>`.
 
 ## Apple notifications
