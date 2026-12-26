@@ -1,6 +1,8 @@
 // Pure supervision, unidirectional hierarchy control (`CoS > session`), attention-routing,
 // and external approval-guardrail policies for cross-session orchestration.
 // Zero I/O: tested directly with plain values.
+import { leftOut } from './choices.ts';
+import type { Told } from './permission.ts';
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
 import { titleAsSender } from './names.ts';
@@ -302,6 +304,22 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
   let broken: string | undefined = DANGEROUS_APPROVAL_RULES.find(({ re }) => read.some((t) => re.test(t)))?.rule;
   for (let i = 0; !broken && i < read.length; i++) broken = breaks(read[i]!, cwd, i === 0, set, places) ?? undefined;
   return broken ? { rule: broken, reason: `blocked by external guardrail (${broken}): forward this prompt to the user instead of auto-approving` } : null;
+}
+
+/** Its agent says that it left lines out, or the hook told a command that isn't all there. */
+const UNSEEN = { rule: 'not_on_screen', reason: "part of it isn't on its screen, so it can't be checked: forward this prompt to the user instead" };
+
+/**
+ * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and what its agent's hook told of
+ * it (`told`, permission.ts), either one enough to refuse. So is a request some of which isn't on the screen: it can't
+ * be judged. An agent's question to its user isn't one to approve.
+ */
+export function guarded(ask: Ask | null | undefined, told: Told | null, cwd: string | null = null, places: Places = NO_PLACES): { rule: string; reason: string } | null {
+  const drawn = checkApprovalGuardrail(ask, cwd, places);
+  if (drawn || !ask) return drawn;
+  const said = told && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
+  if (said) return said;
+  return told?.shown === 'part' || (ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '')) ? UNSEEN : null;
 }
 
 export type ControlAction =

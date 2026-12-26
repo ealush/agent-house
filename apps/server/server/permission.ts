@@ -73,6 +73,35 @@ export type Permission = {
   unread?: true;
 };
 
+/**
+ * The command a hook told of a request that's on the screen now, for the guard alone (`guarded`): on no wire, and never
+ * shown as what is asked. `shown`: all of it can be read there (`whole`), or not (`part`): lines left out by a sign ah
+ * doesn't know, or it's another command.
+ */
+export type Told = { command: string; shown: 'whole' | 'part' };
+const told = new WeakMap<Ask, Told>();
+/** By the request as `readPermission` read it, so what was told of one before it never speaks for this one. */
+export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && told.get(ask)) || null;
+
+const wordsOnly = (text: string) => text.replace(/\s+/g, '');
+
+/** Whether rows of `lines`, one after another, are the command `said`, wherever the window broke it. The hook sends a long one's beginning ("…"): then that. */
+function drawsWhole(lines: string[], said: string): boolean {
+  const begins = said.endsWith('…');
+  const want = wordsOnly(begins ? said.slice(0, -1) : said);
+  const rows = lines.map(wordsOnly);
+  return rows.some((_, i) => {
+    let at = 0;
+    for (let j = i; j < rows.length && at < want.length; j++) {
+      const row = rows[j]!;
+      const left = want.length - at;
+      if (begins && row.length > left ? !row.startsWith(want.slice(at)) : !want.startsWith(row, at)) return false;
+      at += row.length;
+    }
+    return at >= want.length;
+  });
+}
+
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
 export const asksLeave = (ask: Ask | null) => ask?.kind === 'command' || ask?.kind === 'tool';
 
@@ -84,6 +113,13 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
  * every client reads one in.
  */
 export function readPermission(tail: string[], hook: Ask | null): Permission {
+  const read = readDialog(tail, hook);
+  // A subagent's request names it; the hook tells of the main agent's calls only.
+  if (hook?.kind === 'command' && hook.text.trim() && !read.from) told.set(read.ask, { command: hook.text.trim(), shown: drawsWhole(read.ask.text.split('\n'), hook.text.trim()) ? 'whole' : 'part' });
+  return read;
+}
+
+function readDialog(tail: string[], hook: Ask | null): Permission & { from?: string } {
   const picker = parsePicker(tail);
   if (!picker || !picker.context.trim()) return { ask: { kind: 'tool', text: UNREAD, cut: true }, command: null, unread: true };
   // Some of the rows only, the others a scroll away: none is offered, Approve and Deny answer it.
@@ -114,5 +150,5 @@ export function readPermission(tail: string[], hook: Ask | null): Permission {
   }
   const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
   const text = ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...question].join('\n');
-  return { ask: { kind: 'command', text, cut: false, ...options }, command: command || null };
+  return { ask: { kind: 'command', text, cut: false, ...options }, command: command || null, from: head.from };
 }

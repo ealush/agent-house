@@ -213,6 +213,24 @@ const HEADING_IN = 2;
 const ASKS_LEAVE = /^do you want to (?:proceed|make this edit|create|overwrite|allow)\b/i;
 
 /**
+ * An agent's own word that it left something out of what it asks, to fit its window: Codex's "[… 29 lines] ^a view all" in
+ * the middle of a command, whose heading is still there; "… +12 lines (ctrl+e to show)"; Claude Code's "↑ 27 more lines";
+ * Gemini's "... first 9 lines hidden"; "[truncated]"; a row that ends in "…"; and any row that counts lines, rows or bytes
+ * as more, earlier, hidden, omitted or not shown ("⋯ (12 lines hidden)", "(12 more lines)"): the agents' programs hold
+ * several such texts, and which of them a request shows isn't known. A request is whole only with none of these: a
+ * command that has one of its own is taken for cut too, and its yes is given in the terminal. Not a "..." at a row's end:
+ * `go test ./...` is a command.
+ */
+const LEFT_OUT = [
+  /^[\s│┃⎿]*(?:\[?[…⋯]|\[?\.{3}|[↑↓])\s*(?:\+\s*|first |last )?\d+ (?:more |hidden )?(?:lines?|rows?|chars|characters)\b/i,
+  /[…⋯][\s│┃]*$/,
+  /\b\d+ (?:(?:more|earlier|hidden|omitted) )+(?:\w+ )?(?:lines?|rows?|chars?|characters?|bytes?)\b|\b\d+ (?:\w+ )?(?:lines?|rows?|chars?|characters?|bytes?) (?:(?:are|were) )?(?:more|earlier|hidden|omitted|not shown)\b/i,
+  /[[(<][^\])>]*\btruncated\b[^\])>]*[\])>]|(?:[…⋯]|\.{3})\s*truncated\b/i,
+  /(?:\bctrl ?[+-] ?|\^)[a-z] (?:to )?(?:view|show|expand|see)\b/i,
+];
+export const leftOut = (text: string) => text.split('\n').some((l) => LEFT_OUT.some((r) => r.test(l)));
+
+/**
  * Lines above row `start`: what the picker is about, whole, from the rule or box edge at the screen's
  * left, else from its heading, down. An edge or a heading further in may be the command's own words,
  * so it ends nothing by itself. With no beginning on screen it's the last `max` lines, and `cut` says
