@@ -275,7 +275,9 @@ off, by another button or on the card's words leaves it where you were writing. 
 press takes it off, as it takes the ring away: no key presses what you can't see it on. (A tick you clicked in a form
 does take the next Space, as any box in a browser: you see it change, and nothing is sent.) After that, or a click that
 answered, Space, Enter and digits give nothing on the card until an arrow or Tab goes to a choice, or **Reply** to the
-question, also for what's asked next, however the keyboard had come there. After an answer by a key the next
+question, also for what's asked next, however the keyboard had come there. The same goes for what else a press does on a card:
+"Show all", the menu of other ways to answer once it's closed again, and the last pick of a form of several questions,
+after which Ctrl+Enter, Tab or the button sends it, and Enter alone doesn't. After an answer by a key the next
 request takes keys as before.
 A waiting session opened by a pointer, a link or a notification has the keyboard in its message box; one opened by a
 key, or reached by **Reply**, has it on the question. The Terminal view has no message box: there it's the terminal's.

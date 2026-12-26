@@ -306,19 +306,15 @@ test('an open page that loses the host says so over what it last showed, and sto
   }
 });
 
-/** The process the service worker runs in: a page's own, the one that gets busy when the worker does. */
+/** The process the service worker runs in: the one a mark the worker itself makes is traced from. */
 async function workerProcess(ctx: BrowserContext): Promise<number> {
   const worker = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker', { timeout: 10_000 }));
-  const cdp = await browser.newBrowserCDPSession();
-  const spent = async () => new Map((await cdp.send('SystemInfo.getProcessInfo')).processInfo.filter((p) => p.type === 'renderer').map((p) => [p.id, p.cpuTime]));
-  const before = await spent();
-  await worker.evaluate(() => {
-    for (const end = Date.now() + 1000; Date.now() < end; );
-  });
-  const busy = [...(await spent())].map(([pid, cpu]) => ({ pid, cpu: cpu - (before.get(pid) ?? 0) })).sort((x, y) => y.cpu - x.cpu);
-  await cdp.detach();
-  assert.ok(busy[0].cpu > 0.3 && busy[0].cpu > 3 * (busy[1]?.cpu ?? 0), `one process is the worker's: ${JSON.stringify(busy)}`);
-  return busy[0].pid;
+  await browser.startTracing(undefined, { categories: ['blink.user_timing'] });
+  await worker.evaluate(() => void performance.mark('ah:worker'));
+  const { traceEvents } = JSON.parse((await browser.stopTracing()).toString()) as { traceEvents: { name: string; pid: number }[] };
+  const pids = new Set(traceEvents.filter((e) => e.name === 'ah:worker').map((e) => e.pid));
+  assert.equal(pids.size, 1, `one process is the worker's: ${[...pids]}`);
+  return [...pids][0];
 }
 
 test('ah opens in a new page while its service worker can’t answer, as after a crash of the tab it lives in', { skip, timeout: 90_000 }, async () => {
@@ -327,6 +323,8 @@ test('ah opens in a new page while its service worker can’t answer, as after a
   try {
     // What a crashed tab leaves while its process is still being taken down: a worker that's there, and silent.
     process.kill(pid, 'SIGSTOP');
+    const silent = await Promise.race([ctx.serviceWorkers()[0].evaluate(() => false), new Promise<true>((r) => setTimeout(() => r(true), 1500))]);
+    assert.ok(silent, 'it is the worker that was stopped');
     const next = await ctx.newPage();
     await next.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'commit', timeout: 10_000 });
     // The page, its scripts, and what the host says: none of them waits for the worker.

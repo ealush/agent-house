@@ -1,5 +1,5 @@
 {
-  "_about": "Seconds each UI test file took on CI's runner (pull requests 1328 and 1429, runs 51961752630 and 51953732754, the longer of the two): what scripts/ui-shards.mjs balances the shards by. A file not here counts as a minute. Refresh with: node scripts/ui-shards.mjs --measure <a server-ui job's log>.",
+  "_about": "Seconds each UI test file took on CI's runner (pull requests 1328 and 1429, runs 51961752630 and 51953732754, the longer of the two): what scripts/ui-shards.mjs balances the shards by. A file not here counts as a minute. press-answers since then: that run's time, more by what its new tests take on a desk. Refresh with: node scripts/ui-shards.mjs --measure <a server-ui job's log>.",
   "agent-gone.test.ts": 20,
   "ah-says.test.ts": 31,
   "announce.test.ts": 25,
@@ -56,7 +56,7 @@
   "panes.test.ts": 94,
   "phone-tabs.test.ts": 35,
   "platform.test.ts": 13,
-  "press-answers.test.ts": 432,
+  "press-answers.test.ts": 461,
   "pull-links.test.ts": 15,
   "pull-refresh.test.ts": 31,
   "push-foot.test.ts": 7,
