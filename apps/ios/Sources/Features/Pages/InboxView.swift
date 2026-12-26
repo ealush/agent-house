@@ -272,7 +272,13 @@ struct InboxView: View {
                 if !needs.isEmpty {
                     NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions)
                 } else if project != nil, waits.count == 0, let words = SpaceNeeds.elsewhere(all.count) {
-                    AhSection { NeedsElsewhere(words: words) { scene.inboxProject = nil }.inboxHeading() }.flatSection()
+                    // On the page, not a card: it's no request.
+                    AhSection {
+                        NeedsElsewhere(words: words) { scene.inboxProject = nil }.inboxHeading()
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                    }
+                    .flatSection()
                 }
                 if let notices = waits.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in

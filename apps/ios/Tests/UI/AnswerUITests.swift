@@ -126,7 +126,10 @@ final class AnswerUITests: XCTestCase {
 
     /// Narrows the Inbox, by its title's menu. `needing`: the Spaces beside which it says one needs you.
     private func show(_ space: String, picture: String? = nil, needing: [String] = []) throws {
-        try tap(app.descendants(matching: .any)["inbox-project"].firstMatch)
+        let title = app.descendants(matching: .any)["inbox-project"].firstMatch
+        guard title.waitForExistence(timeout: 10) else { throw Failure("no title") }
+        // On its word: its row is as wide as the page.
+        title.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 50, dy: 0)).tap()
         let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", space)).firstMatch
         guard entry.waitForExistence(timeout: 8) else { throw Failure("\(space) isn't in the menu") }
         if let picture { attach(picture) }
