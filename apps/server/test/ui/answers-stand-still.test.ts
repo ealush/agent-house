@@ -663,7 +663,19 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
       on.go(to);
       await change(page, to);
       const there = () => page.evaluate(({ x, y, AT }) => ((0, eval)(AT) as (x: number, y: number) => number)(x, y), { x: p.x, y: p.y, AT });
-      for (const end = Date.now() + 8000; (await there()) !== Number(p.is.at(-1)) && Date.now() < end; ) await page.keyboard.press('a');
+      // What was last drawn there: asked between two frames, a page tells where things will be, which nobody has seen.
+      await page.evaluate(({ x, y, AT }) => {
+        const t = window as unknown as { drawn: Array<[at: number, is: number]> };
+        const at = (0, eval)(AT) as (x: number, y: number) => number;
+        t.drawn = [];
+        const look = () => (setTimeout(() => t.drawn.push([performance.now(), at(x, y)])), requestAnimationFrame(look));
+        requestAnimationFrame(look);
+      }, { x: p.x, y: p.y, AT });
+      // One letter at a time: with 25 of them the message box takes a row more, and slides the answers back again.
+      for (const end = Date.now() + 8000; (await there()) !== Number(p.is.at(-1)) && Date.now() < end; ) {
+        await page.keyboard.press('a');
+        await page.keyboard.press('Backspace');
+      }
       await page.keyboard.press('a');
       if (says) void change(page, { ...to, says }).catch(() => {});
       if (phone) await page.touchscreen.tap(p.x, p.y);
@@ -671,8 +683,11 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
       await page.waitForTimeout(300);
       const t = await page.evaluate(() => ({ ...(window as unknown as Times) }));
       if (process.env.AH_UI_SAYS) console.log(`WRITE ${what}: ${p.was} → ${p.is}, down ${Math.round(t.came - t.moved)} ms after, heard ${Math.round(t.down - t.came)} ms late, ${sent.length} sent`);
+      const lay = await page.evaluate(() => { const t = window as unknown as Times & { drawn: Array<[number, number]> }; return t.drawn.filter(([at]) => at <= t.came).at(-1)?.[1]; });
+      // The one that slid there is never given, and the one that lay there before only if it still did as the finger came down: then the press was for it, and is made again.
+      if (lay === Number(p.was.at(-1))) assert.ok(sent.every((one) => one === p.was), `${sent} given, with ${p.was} under the finger`);
       // Too late on a slow machine: that one counts for nothing. (What moved after the press isn't what's judged.)
-      if (t.came - t.moved < 380) {
+      else if (t.came - t.moved < 380) {
         assert.deepEqual(sent, [], `pressed ${Math.round(t.came - t.moved)} ms after ${p.is} came where ${p.was} was`);
         break;
       }
