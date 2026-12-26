@@ -67,6 +67,12 @@ const heard = (s: ReturnType<typeof openStream>) => {
   return got;
 };
 
+/** Its first word on a connection, then one event of the stream it was asked for last. */
+const speaks = (s: FakeSocket, text: string) => {
+  s.onmessage!({ data: frame(0, '.', 'ping\n{"every":10000}') });
+  s.onmessage!({ data: frame(s.sent.filter((x) => x.open).at(-1)!.open!, '.', `state\n${text}`) });
+};
+
 test('more streams than one connection has places: the rest go as event streams, at once', async () => {
   const all = Array.from({ length: MAX_STREAMS + 2 }, (_, i) => openStream(`/${i}`));
   const last = heard(all.at(-1)!);
@@ -112,6 +118,27 @@ test('any answer of the host’s to the page is word that it’s there; a proxy�
   }
 });
 
+test('a plain request that gets no answer says nothing of the host: it ends by itself, and the connection is dialled', { timeout: 20_000 }, async () => {
+  const fetched = globalThis.fetch;
+  events.length = sockets.length = 0;
+  const s = openStream('/api/events');
+  try {
+    await until(() => sockets[0]?.sent.length === 1, 2000, 'asked');
+    speaks(sockets[0], 'one');
+    // As behind six connections that are all taken, or on a network that swallows it.
+    let ended = 0;
+    globalThis.fetch = (_url, init) => new Promise((_, no) => init!.signal!.addEventListener('abort', () => (ended++, no(init!.signal!.reason))));
+    sockets[0].drop();
+    await until(() => sockets.length === 2 && sockets[1].sent.length === 1, 6000, 'dialled again');
+    assert.equal(ended, 1);
+    speaks(sockets[1], 'two');
+    assert.equal(events.length, 0);
+  } finally {
+    globalThis.fetch = fetched;
+    s.close();
+  }
+});
+
 test('the host is put back to an ah from before it: a page it once worked for goes on over event streams', { timeout: 20_000 }, async () => {
   events.length = sockets.length = 0;
   const s = openStream('/api/events');
@@ -137,12 +164,6 @@ test('the host is put back to an ah from before it: a page it once worked for go
   assert.equal(sockets.length, n, 'and no more tries of the other');
   s.close();
 });
-
-/** Its first word on a connection, then one event of the stream it was asked for last. */
-const speaks = (s: FakeSocket, text: string) => {
-  s.onmessage!({ data: frame(0, '.', 'ping\n{"every":10000}') });
-  s.onmessage!({ data: frame(s.sent.filter((x) => x.open).at(-1)!.open!, '.', `state\n${text}`) });
-};
 
 for (const how of ['refused', 'opened, and then silent'] as const) {
   test(`a network that carries everything but the connection, met after it had worked (${how}): event streams within 15 s, and back without a gap when it carries it again`, { timeout: 60_000 }, async () => {

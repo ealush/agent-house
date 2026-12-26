@@ -39,13 +39,18 @@ function fallBack() {
   for (const s of [...open]) s.start();
 }
 
-/** Whether the host is there and has this at all: null when it doesn't say. */
-async function carries(): Promise<boolean | null> {
+/** How long a plain request is waited for before the connection is tried without its answer. */
+const ANSWER_MS = 2000;
+
+/** Whether the host is there and has this at all: null when it's away. Undefined when nothing came in time, which says
+ *  nothing of the host: such a request may still wait for one of the browser's few connections, all of them taken. */
+async function carries(ms = 5000): Promise<boolean | null | undefined> {
+  const signal = AbortSignal.timeout(ms);
   try {
-    const res = await fetch('/api/hello', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    const res = await fetch('/api/hello', { cache: 'no-store', signal });
     return res.ok ? !!(await res.json()).features?.live : null;
   } catch {
-    return null;
+    return signal.aborted ? undefined : null;
   }
 }
 
@@ -56,7 +61,7 @@ async function missed() {
   const wordless = tryingSince && Date.now() - tryingSince;
   const live = await carries();
   if (up || overHttp) return;
-  if (live === null) return inARow();
+  if (live === null || live === undefined) return inARow();
   if (!live || ++misses >= MISSES || wordless >= WORDLESS_MS) fallBack();
 }
 
@@ -74,9 +79,9 @@ async function tryAgain() {
   if (trying || !left()) return;
   again();
   trying = true;
-  const live = await carries();
+  const live = await carries(ANSWER_MS);
   trying = false;
-  if (live) for (const s of open) s.tryLive();
+  if (live || live === undefined) for (const s of open) s.tryLive();
 }
 /** Whether any stream goes as an event stream now. */
 const left = () => [...open].some((s) => s.http);
@@ -121,8 +126,8 @@ const dial: Dial = (heard) => {
   };
   return { send: (s) => ws.readyState === WebSocket.OPEN && ws.send(s), close };
 };
-// Away, it's asked by plain requests only: `null` is no answer. An older host answers, and the dial then says it hasn't this.
-const client = new MuxClient(dial, undefined, async () => (await carries()) !== null);
+// Away, it's asked by plain requests only. An older host answers those, and the dial then says it hasn't this.
+const client = new MuxClient(dial, undefined, async () => (await carries(ANSWER_MS)) !== null);
 
 class Stream extends EventTarget implements HostStream {
   onerror: ((e?: Event) => void) | null = null;
