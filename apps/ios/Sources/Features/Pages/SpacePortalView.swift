@@ -889,23 +889,20 @@ struct SpaceTasksContent: View {
                 }
                 .ahRow()
                 HStack(spacing: 12) {
-                    Picker("Priority", selection: $newPriority) {
-                        Text("P0 Urgent").tag(0)
-                        Text("P1 High").tag(1)
-                        Text("P2 Normal").tag(2)
-                        Text("P3 Low").tag(3)
+                    choice("Priority", Self.priorities[newPriority]) {
+                        Picker("Priority", selection: $newPriority) {
+                            ForEach(Array(Self.priorities.enumerated()), id: \.offset) { Text($0.element).tag($0.offset) }
+                        }
                     }
-                    .pickerStyle(.menu)
-                    .font(.ah(.caption))
                     if !spaceSessions.isEmpty {
-                        Picker("Assign", selection: $newAssignee) {
-                            Text("Unassigned").tag("")
-                            ForEach(spaceSessions) { row in
-                                Text(row.title).tag(row.uid)
+                        choice("Assign", spaceSessions.first { $0.uid == newAssignee }?.title ?? "Unassigned") {
+                            Picker("Assign", selection: $newAssignee) {
+                                Text("Unassigned").tag("")
+                                ForEach(spaceSessions) { row in
+                                    Text(row.title).tag(row.uid)
+                                }
                             }
                         }
-                        .pickerStyle(.menu)
-                        .font(.ah(.caption))
                     }
                 }
                 .ahRow()
@@ -937,6 +934,28 @@ struct SpaceTasksContent: View {
         .task(id: "\(project.host)/\(project.name)/\(hostState?.fleet?.revision ?? 0)") {
             await portal.loadTasks(api: api, space: project.name)
         }
+    }
+
+    private static let priorities = ["P0 Urgent", "P1 High", "P2 Normal", "P3 Low"]
+
+    /// One of the new task's choices. The Mac's own pop-up is as wide as its longest option, here a session's whole
+    /// title, and ran out of the card on both sides: there it's a word with a chevron, cut when there's no room.
+    @ViewBuilder private func choice(_ name: String, _ chosen: String, @ViewBuilder options: () -> some View) -> some View {
+        #if targetEnvironment(macCatalyst)
+        Menu { options().pickerStyle(.inline).labelsHidden() } label: {
+            HStack(spacing: MacSpace.xs) {
+                Text(chosen).font(.ah(.callout).weight(.rests)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+            }
+            .foregroundStyle(theme.text2)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain)
+        .accessibilityLabel(name).accessibilityValue(chosen)
+        #else
+        options().pickerStyle(.menu).font(.ah(.caption))
+        #endif
     }
 
     private func submit() {
