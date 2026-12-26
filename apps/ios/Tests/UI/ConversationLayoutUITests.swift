@@ -1779,18 +1779,16 @@ struct DemoHost {
     let origin: URL
     let token: String
 
-    private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil, from session: String? = nil) async throws -> Any {
-        let data = try await read(method, path, body, from: session)
+    private func call(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Any {
+        let data = try await read(method, path, body)
         return data.isEmpty ? [:] : try JSONSerialization.jsonObject(with: data)
     }
 
-    private func read(_ method: String, _ path: String, _ body: [String: Any]? = nil, from session: String? = nil) async throws -> Data {
+    private func read(_ method: String, _ path: String, _ body: [String: Any]? = nil) async throws -> Data {
         var request = URLRequest(url: origin.appendingPathComponent(path))
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("1", forHTTPHeaderField: "X-AH")
-        // As a session's own agent asks it.
-        if let session { request.setValue(session, forHTTPHeaderField: "X-AH-Session") }
         request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
@@ -1908,13 +1906,17 @@ struct DemoHost {
         return asked
     }
 
-    /// A question the agent of session `uid` puts to you (`ah ask`); its run.
-    func question(_ title: String, options: [String], from uid: String) async throws -> String {
-        let answer = try await call("POST", "/api/jobs/ask", ["question": title, "options": options], from: uid) as? [String: Any]
-        guard let id = answer?["id"] as? String else {
-            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the question \(title) wasn't put"])
+    /// A question the demo's agent in this session puts to you itself (`/question`, with `ah ask`); its run.
+    func question(_ title: String, by session: String) async throws -> String {
+        let uid = try await uid(session)
+        try await send(session, ["/question \(title)"])
+        for _ in 0..<40 {
+            let state = try await call("GET", "/api/state") as? [String: Any]
+            let waiting = (state?["jobs"] as? [String: Any])?["waiting"] as? [[String: Any]] ?? []
+            if let asked = waiting.first(where: { $0["title"] as? String == title && ($0["from"] as? [String: Any])?["uid"] as? String == uid }), let run = asked["runId"] as? String { return run }
+            try await Task.sleep(for: .milliseconds(500))
         }
-        return id
+        throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "\(session) didn't ask \(title)"])
     }
 
     /// A Space of its own for this session.
