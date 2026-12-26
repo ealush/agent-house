@@ -73,6 +73,8 @@ export type Finding = {
   messageId: number | null;
   dispatchId: number | null;
   createdAt: number;
+  /** The commit its lines are of (absent from a host before `reviewShownCommit`). */
+  head?: string | null;
   /** Who moved it to its state ("you", "reviewer", "github"), when, and at which head. */
   stateBy: string | null;
   stateAt: number;
@@ -203,6 +205,9 @@ export type DiffOut = { kind: 'patch' | 'range'; text: string; truncated: boolea
 
 const enc = encodeURIComponent;
 
+/** A revision as the host is told which one a page showed: its commit, and the base it was compared with. */
+export const shownAt = (rev: RevView | null | undefined): { head?: string; base?: string } => (rev ? { head: rev.headSha, base: rev.baseSha } : {});
+
 /** Review calls on one host (base "" locally, "/h/<host>" through it). */
 export function reviewApi(base = '') {
   const r = <T>(method: string, path: string, body?: unknown) => request<T>(method, `${base}/api/review${path}`, body);
@@ -241,7 +246,8 @@ export function reviewApi(base = '') {
     /** Where the page loads a GitHub image from: through ah, which reads it with this host's gh login. */
     imageUrl: (id: string, src: string) => `${base}/api/review${s(id)}/image?src=${enc(src)}`,
     setLayer: (id: string, pr: number, patch: { role?: string; skipped?: boolean; ownerUid?: string | null }) => r<Stack>('PATCH', l(id, pr), patch),
-    diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative') => r<DiffOut>('GET', `${l(id, pr)}/diff?mode=${mode}`),
+    /** The layer's diff as it was at `rev`, the revision a page shows; "push" is what came after the revision `from`. */
+    diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', rev?: RevView | null, from?: number) => r<DiffOut>('GET', `${l(id, pr)}/diff?${new URLSearchParams({ mode, ...shownAt(rev), ...(from ? { from: String(from) } : {}) })}`),
     /** Who opened it, when and why, what was said on it and what happened to it (reviewContext). */
     context: (id: string, pr: number) => r<LayerContext>('GET', `${l(id, pr)}/context`),
     checks: (id: string, pr: number) => r<LayerChecksDetail>('GET', `${l(id, pr)}/checks`),
@@ -249,8 +255,9 @@ export function reviewApi(base = '') {
     busy: (id: string, pr: number) => r<{ summarizing: boolean; rechecking: boolean }>('GET', `${l(id, pr)}/busy`),
     summarize: (id: string, pr: number, force = false) => r<{ started: boolean; reason?: string }>('POST', `${l(id, pr)}/summary`, { force }),
     /** `head`: the head you were shown; the host refuses to mark any other reviewed. */
-    approve: (id: string, pr: number, approved: boolean, head?: string) => r<Stack>('POST', `${l(id, pr)}/approve`, { approved, ...(head ? { head } : {}) }),
-    accept: (id: string, pr: number, overrides: Record<number, 'addressed' | 'open'> = {}) => r<Stack>('POST', `${l(id, pr)}/accept`, { overrides }),
+    /** `rev`: the revision you read. The host marks that one or refuses (`layer_moved_on`). */
+    approve: (id: string, pr: number, approved: boolean, rev: RevView | null) => r<Stack>('POST', `${l(id, pr)}/approve`, { approved, ...shownAt(rev) }),
+    accept: (id: string, pr: number, rev: RevView | null, overrides: Record<number, 'addressed' | 'open'> = {}) => r<Stack>('POST', `${l(id, pr)}/accept`, { overrides, ...shownAt(rev) }),
     importThreads: (id: string, pr: number) => r<{ added: number }>('POST', `${l(id, pr)}/threads`),
     /** A review straight to the PR's author on GitHub (reviewVerdict). */
     githubReview: (id: string, pr: number, body: { event: 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES'; body: string; findingIds: number[]; head?: string }) =>
@@ -269,8 +276,8 @@ export function reviewApi(base = '') {
     /** Every open draft in the stack out of draft on GitHub; `failed` names those GitHub refused. */
     readyAll: (id: string) => r<{ stack: Stack; ready: number[]; failed: { pr: number; why: string }[] }>('POST', `${s(id)}/ready`),
     /** A merge draft (kind 'merge') covers the stack up to `pr`, with `method`. */
-    dispatchText: (id: string, pr: number, findings: number[], extra = '', kind?: 'restack' | 'merge', fresh = false, method?: string) =>
-      r<{ text: string }>('GET', `${l(id, pr)}/dispatch?findings=${findings.join(',')}&extra=${enc(extra)}${kind ? `&kind=${kind}` : ''}${fresh ? '&fresh=1' : ''}${method ? `&method=${method}` : ''}`),
+    dispatchText: (id: string, pr: number, findings: number[], extra = '', kind?: 'restack' | 'merge', fresh = false, method?: string, rev?: RevView | null) =>
+      r<{ text: string }>('GET', `${l(id, pr)}/dispatch?findings=${findings.join(',')}&extra=${enc(extra)}${kind ? `&kind=${kind}` : ''}${fresh ? '&fresh=1' : ''}${method ? `&method=${method}` : ''}&${new URLSearchParams(shownAt(rev))}`),
     /** To a session (`targetUid`), or to a new one started for it (`newSession`). */
     dispatch: (
       id: string,
@@ -289,7 +296,7 @@ export function reviewApi(base = '') {
       },
     ) => r<{ dispatch: DispatchView; outcome: string; finding?: Finding; github?: { posted: boolean; url: string | null; inline: number; error: string | null } }>('POST', `${l(id, pr)}/dispatch`, body),
     findings: (id: string, pr?: number) => r<Finding[]>('GET', `${s(id)}/findings${pr ? `?pr=${pr}` : ''}`),
-    addFinding: (id: string, body: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null }) =>
+    addFinding: (id: string, body: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; head?: string; base?: string }) =>
       r<Finding>('POST', `${s(id)}/findings`, body),
     updateFinding: (id: string, fid: number, patch: { state?: string; severity?: string; title?: string; body?: string; ownerPr?: number; note?: string | null }) => r<Finding>('PATCH', `${s(id)}/findings/${fid}`, patch),
     deleteFinding: (id: string, fid: number) => r<{ ok: true }>('DELETE', `${s(id)}/findings/${fid}`),

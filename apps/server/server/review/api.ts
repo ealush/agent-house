@@ -4,7 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { assertOwner, callerTag, HttpError, readJson, send, str } from '../http.ts';
 
 import { KNOWN_PULLS_MAX } from './gh.ts';
-import { type AskContext, type MergePlan, type ReviewService } from './service.ts';
+import { type AskContext, type MergePlan, type ReviewService, type Shown } from './service.ts';
 
 type Audit = (req: IncomingMessage, event: string, detail?: Record<string, unknown>) => void;
 
@@ -20,6 +20,9 @@ function int(v: unknown, field: string): number {
 function opt<T>(v: unknown, fn: (v: unknown) => T): T | undefined {
   return v === undefined ? undefined : fn(v);
 }
+
+/** The commit a client showed when you acted on it, and the base it was compared with. */
+const shownOf = (v: Record<string, unknown>): Shown => ({ head: opt(v.head, (x) => str(x, 'head', 64)), base: opt(v.base, (x) => str(x, 'base', 64)) });
 
 /** Pull request number → the head it was shown at. */
 function headsOf(v: unknown): Record<number, string> {
@@ -197,7 +200,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
 
   if ((m = route('GET', `/stacks/${ID}/layers/${PR}/diff`))) {
     const mode = url.searchParams.get('mode');
-    return send(res, 200, await svc.layerDiff(m[1], Number(m[2]), mode === 'since' || mode === 'cumulative' ? mode : 'this'));
+    return send(res, 200, await svc.layerDiff(m[1], Number(m[2]), mode === 'since' || mode === 'cumulative' || mode === 'push' ? mode : 'this', shownOf(Object.fromEntries(url.searchParams)), opt(url.searchParams.get('from') ?? undefined, (x) => int(x, 'from'))));
   }
 
   if ((m = route('GET', `/stacks/${ID}/layers/${PR}/checks`))) return send(res, 200, await svc.layerChecks(m[1], Number(m[2])));
@@ -221,7 +224,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     // Under your name on GitHub.
     if (event !== 'COMMENT') assertOwner(req, event === 'APPROVE' ? 'approve on GitHub' : 'ask for changes on GitHub');
     const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is number => Number.isInteger(x)).slice(0, 200) : [];
-    const out = await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) });
+    const out = await svc.reviewOnGitHub(m[1], Number(m[2]), { by: callerTag(req), event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) });
     audit(req, 'review.github', { stack: m[1], pr: Number(m[2]), event });
     return send(res, 200, out);
   }
@@ -229,8 +232,8 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
   if ((m = route('POST', `/stacks/${ID}/layers/${PR}/approve`))) {
     assertOwner(req, 'mark a layer reviewed');
     const body = await readJson(req).catch(() => ({}) as Record<string, unknown>);
-    const head = opt(body.head, (x) => str(x, 'head', 64));
-    const out = await svc.approve(m[1], Number(m[2]), body.approved !== false, head);
+    const { head, base } = shownOf(body);
+    const out = await svc.approve(m[1], Number(m[2]), body.approved !== false, head, base);
     audit(req, 'review.approve', { stack: m[1], pr: Number(m[2]), approved: body.approved !== false });
     return send(res, 200, out);
   }
@@ -242,7 +245,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     if (body.overrides && typeof body.overrides === 'object') {
       for (const [k, v] of Object.entries(body.overrides as Record<string, unknown>)) if (v === 'addressed' || v === 'open') overrides[int(k, 'finding')] = v;
     }
-    const out = await svc.acceptVerdict(m[1], Number(m[2]), overrides);
+    const out = await svc.acceptVerdict(m[1], Number(m[2]), overrides, shownOf(body));
     audit(req, 'review.accept', { stack: m[1], pr: Number(m[2]) });
     return send(res, 200, out);
   }
@@ -312,7 +315,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
         ? await svc.restackText(m[1], Number(m[2]))
         : kind === 'merge'
           ? await svc.mergeText(m[1], (url.searchParams.get('method') ?? 'merge').slice(0, 10), Number(m[2]))
-          : await svc.dispatchText(m[1], Number(m[2]), ids, (url.searchParams.get('extra') ?? '').slice(0, 8000), url.searchParams.get('fresh') === '1');
+          : await svc.dispatchText(m[1], Number(m[2]), ids, (url.searchParams.get('extra') ?? '').slice(0, 8000), url.searchParams.get('fresh') === '1', shownOf(Object.fromEntries(url.searchParams)));
     return send(res, 200, { text });
   }
 
@@ -343,7 +346,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
           return path;
         })
       : undefined;
-    const out = await svc.dispatch(m[1], Number(m[2]), { by: callerTag(req), findingIds: ids, text, targetUid: opt(body.targetUid, (x) => str(x, 'targetUid', 80)), newSession: fresh, kind, comment, postToGitHub: body.postToGitHub === true, attachments });
+    const out = await svc.dispatch(m[1], Number(m[2]), { by: callerTag(req), findingIds: ids, text, targetUid: opt(body.targetUid, (x) => str(x, 'targetUid', 80)), newSession: fresh, kind, comment, postToGitHub: body.postToGitHub === true, attachments, shown: shownOf(body) });
     if (fresh) audit(req, 'session.create', { uid: out.dispatch.targetUid, preset: fresh.preset, for: `review ${m[1]}/${m[2]}` });
     audit(req, 'review.dispatch', { stack: m[1], pr: Number(m[2]), to: out.dispatch.targetUid, findings: ids.length + (comment ? 1 : 0), new: !!fresh, ...(kind ? { kind } : {}), ...(out.github ? { github: out.github.posted ? 'posted' : 'failed' } : {}) });
     return send(res, 200, out);
@@ -370,6 +373,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
         path: body.path === undefined || body.path === null ? null : str(body.path, 'path', 300),
         lineStart: line('lineStart'),
         lineEnd: line('lineEnd'),
+        shown: shownOf(body),
       }),
     );
   }

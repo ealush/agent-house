@@ -89,6 +89,15 @@ Merging in Review (`POST /api/review/stacks/:id/merge` and `…/layers/:pr/merge
 |---|---|---|---|
 | `stack_changed` | 409 | What would land now isn't what was confirmed (`plan`): a pull request joined, left, moved or has a new commit. Nothing was marked or merged. | Read the stack again, show the new list and ask again; never resend by itself. |
 
+Marking a layer in Review (`POST /api/review/stacks/:id/layers/:pr/approve`, `/accept` and
+`/github-review`, feature `reviewShownCommit`, `docs/spec/12-review.md`):
+
+| Code | Status | Means | A client should |
+|---|---|---|---|
+| `layer_moved_on` | 409 | It was about another commit than the layer's newest (`head`, beside the message). Nothing was marked, settled or posted. | Read the stack again, stay on the commit shown and say there's a new push; never send it again for the new one by itself. |
+| `commit_not_named` | 409 | An approval that doesn't say which commit was read. Nothing was marked or posted. | Send the `head` it showed; an app too old to asks to be updated. |
+| `revision_not_found` | 404 | A diff asked for, a comment written or words sent at a commit (or from a revision) this layer never had here. Nothing was stored or sent. | Read the stack again. |
+
 Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`,
 `server/update.ts`):
 

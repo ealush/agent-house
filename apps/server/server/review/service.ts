@@ -50,7 +50,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, mergeBase, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, lineAt, mergeBase, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -221,6 +221,8 @@ export type FindingView = {
   messageId: number | null;
   dispatchId: number | null;
   createdAt: number;
+  /** The commit it was written on: what its lines are of. Null when the host doesn't know. */
+  head: string | null;
   /** Who moved it to its state ("you", "reviewer", "github"), when, and at which head. */
   stateBy: string | null;
   stateAt: number;
@@ -290,6 +292,10 @@ export type StackView = {
 };
 /** What a merge did: the PRs that landed, those GitHub retargeted onto the trunk, and whether GitHub is still at it. */
 export type MergeOutcome = { next: number | null; retargeted: number[]; restack: number[]; merged: number[]; waiting: 'github' | 'queue' | null };
+/** An approval from an app that doesn't say of which commit (before #834): nobody can tell it was this one. */
+const notNamed = (pr: number) => new ReviewError(409, `This app is too old to say which commit of #${pr} you read. Update it, or do it on the web`, 'commit_not_named');
+/** The commit a page showed when you acted on it, and the base it was compared with. */
+export type Shown = { head?: string; base?: string };
 /** What you confirmed a merge of: each pull request that lands, in order, at the head you were shown. */
 export type MergePlan = { pr: number; head: string }[];
 /** What merging the stack did: the PRs that landed, those left to restack, whether GitHub is still at it, and where it stopped and why. */
@@ -377,6 +383,12 @@ export type CandidateStack = { number: number; base: string; prs: number[] };
 
 
 
+/** " at 1a2b3c4", for lines written on another commit than the layer's newest. */
+const older = (f: ReviewFinding, heads: ReadonlyMap<number, string>, l: ReviewLayer) => {
+  const wrote = f.revisionId ? heads.get(f.revisionId) : undefined;
+  return wrote && wrote !== l.headSha ? ` at ${wrote.slice(0, 7)}` : '';
+};
+
 function findingView(f: ReviewFinding, heads?: Map<number, string>): FindingView {
   return {
     id: f.id,
@@ -396,9 +408,10 @@ function findingView(f: ReviewFinding, heads?: Map<number, string>): FindingView
     messageId: f.messageId,
     dispatchId: f.dispatchId,
     createdAt: f.createdAt,
+    head: f.revisionId ? (heads?.get(f.revisionId) ?? null) : null,
     stateBy: f.stateBy,
     stateAt: f.updatedAt,
-    stateHead: f.stateRevId ? (heads?.get(f.stateRevId) ?? null) : null,
+    stateHead: f.stateRevId ? (heads?.get(f.stateRevId)?.slice(0, 7) ?? null) : null,
   };
 }
 
@@ -1623,11 +1636,24 @@ export class ReviewService {
 
   // ---------- one layer
 
-  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative'): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string }> {
+  /**
+   * `shown`: the revision to read, for a page that stays on the one it opened; without it, the
+   * current one. "push": what came after the revision `from` (its id).
+   */
+  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', shown: Shown = {}, from?: number): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
-    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
-    if (!cur) throw new ReviewError(409, `#${pr} has not been fetched yet`);
+    const newest = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
+    if (!newest) throw new ReviewError(409, `#${pr} has not been fetched yet`);
+    const opened = shown.head ? await this.revisionShown(id, pr, shown) : null;
+    if (shown.head && !opened) throw new ReviewError(404, `#${pr} has no ${shown.head.slice(0, 7)} here`, 'revision_not_found');
+    const cur = opened ?? newest;
+    if (mode === 'push') {
+      const was = from ? await this.db.reviewRevision.findFirst({ where: { id: from, stackId: id, pr } }) : null;
+      if (!was) throw new ReviewError(404, `#${pr} has no such revision here`, 'revision_not_found');
+      const d = await sinceReview(s.repoRoot, { base: was.baseSha, head: was.headSha }, { base: cur.baseSha, head: cur.headSha });
+      return { ...d, from: was.headSha, to: cur.headSha };
+    }
     if (mode === 'this') {
       const d = await diff(s.repoRoot, cur.baseSha, cur.headSha);
       return { kind: 'patch', text: d.patch, truncated: d.truncated, from: cur.baseSha, to: cur.headSha };
@@ -1698,19 +1724,55 @@ export class ReviewService {
     return { rerun: runIds };
   }
 
-  /** Mark the current revision reviewed: the checkpoint "since review" diffs from, and a merge gate. */
-  async approve(id: string, pr: number, approved = true, head?: string): Promise<StackView> {
+  /** The revision a client names; one this layer never had here is refused, never taken for the newest. */
+  private async heldRevision(stackId: string, pr: number, shown: Shown): Promise<ReviewRevision> {
+    const rev = await this.revisionShown(stackId, pr, shown);
+    if (!rev) throw new ReviewError(404, `#${pr} has no ${shown.head!.slice(0, 7)} here`, 'revision_not_found');
+    return rev;
+  }
+
+  /** A layer's revision at the commit a client says it showed (on that base, where it says which; else the latest read of it). */
+  private revisionShown(stackId: string, pr: number, shown: Shown): Promise<ReviewRevision | null> {
+    return this.db.reviewRevision.findFirst({ where: { stackId, pr, headSha: shown.head, ...(shown.base ? { baseSha: shown.base } : {}) }, orderBy: { id: 'desc' } });
+  }
+
+  /** Refuses what was said of another revision than the layer's current one: nobody saw this one. */
+  private async holdToShown(l: ReviewLayer, shown: Shown): Promise<void> {
+    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
+    if (!cur) throw new ReviewError(409, `#${l.pr} has not been fetched yet`);
+    if (cur.headSha !== shown.head || (shown.base && cur.baseSha !== shown.base))
+      throw new ReviewError(409, `#${l.pr} moved on (${cur.headSha.slice(0, 7)}) — refresh and review it first`, 'layer_moved_on', { head: cur.headSha });
+  }
+
+  /**
+   * Mark the current revision reviewed: the checkpoint "since review" diffs from, and a merge gate.
+   * It names the commit you read, and only that one is marked: without a name nobody can say it was.
+   */
+  async approve(id: string, pr: number, approved = true, head?: string, base?: string): Promise<StackView> {
     const l = await this.layer(id, pr);
     if (!l.currentRevId) throw new ReviewError(409, `#${pr} has not been fetched yet`);
-    if (approved && head) {
-      const cur = await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } });
-      if (cur && cur.headSha !== head) {
-        throw new ReviewError(409, `#${pr} moved on (${cur.headSha.slice(0, 7)}) — refresh and review it first`);
-      }
+    if (approved) {
+      if (!head) throw notNamed(pr);
+      await this.holdToShown(l, { head, base });
     }
     await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: approved ? { approved: true, reviewedRevId: l.currentRevId } : { approved: false } });
     await this.refreshState();
     return this.view(id);
+  }
+
+  /**
+   * What you sent words about is the checkpoint a fix is compared with: the revision you were shown,
+   * or the current one for a client that doesn't say. Moving it reviews nothing: a layer marked
+   * reviewed at another change loses the mark. Somebody else's words (`by`) leave yours where it is,
+   * mark and all; where you have none, they set the first, so that the fix is still compared.
+   */
+  private async checkpoint(l: ReviewLayer, by: string, shown: Shown = {}): Promise<void> {
+    if (l.reviewedRevId && saysOf(by) !== 'owner') return;
+    const rev = shown.head ? await this.heldRevision(l.stackId, l.pr, shown) : (l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null);
+    if (!rev) return;
+    const was = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
+    const same = !!was && sameChangeAs(was, rev);
+    await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: l.stackId, pr: l.pr } }, data: { reviewedRevId: rev.id, ...(same ? {} : { approved: false }) } });
   }
 
   /** Marks each layer reviewed at the head named for it, all of them or none: one that has moved on refuses the rest. */
@@ -1719,7 +1781,7 @@ export class ReviewService {
       for (const [pr, head] of heads) {
         const l = await tx.reviewLayer.findUnique({ where: { stackId_pr: { stackId: id, pr } } });
         const cur = l?.currentRevId ? await tx.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
-        if (cur?.headSha !== head) throw new ReviewError(409, `#${pr} moved on${cur ? ` (${cur.headSha.slice(0, 7)})` : ''} — refresh and review it first`);
+        if (cur?.headSha !== head) throw new ReviewError(409, `#${pr} moved on${cur ? ` (${cur.headSha.slice(0, 7)})` : ''} — refresh and review it first`, 'layer_moved_on', cur ? { head: cur.headSha } : undefined);
         await tx.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { approved: true, reviewedRevId: cur.id } });
       }
     });
@@ -1730,26 +1792,31 @@ export class ReviewService {
 
   async findings(id: string, pr?: number): Promise<FindingView[]> {
     const rows = await this.db.reviewFinding.findMany({ where: { stackId: id, ...(pr === undefined ? {} : { OR: [{ ownerPr: pr }, { foundOnPr: pr }] }) }, orderBy: { id: 'asc' } });
-    const revs = await this.db.reviewRevision.findMany({ where: { id: { in: rows.map((f) => f.stateRevId).filter((x): x is number => x !== null) } }, select: { id: true, headSha: true } });
-    const heads = new Map(revs.map((r) => [r.id, r.headSha.slice(0, 7)]));
+    return this.findingViews(rows);
+  }
+
+  private async findingViews(rows: ReviewFinding[]): Promise<FindingView[]> {
+    const revs = await this.db.reviewRevision.findMany({ where: { id: { in: rows.flatMap((f) => [f.stateRevId, f.revisionId]).filter((x): x is number => x !== null) } }, select: { id: true, headSha: true } });
+    const heads = new Map(revs.map((r) => [r.id, r.headSha]));
     return rows.map((f) => findingView(f, heads));
   }
 
   async addFinding(
     id: string,
-    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; /** Who raises it (`callerTag`), or Review's own reviewer. */ by: string; state?: string; messageId?: number | null },
+    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; /** Who raises it (`callerTag`), or Review's own reviewer. */ by: string; state?: string; messageId?: number | null; /** The commit it was written on, and its base: what its lines are of. Without it, the newest. */ shown?: Shown },
   ): Promise<FindingView> {
     await this.layer(id, input.ownerPr);
     const title = input.title.trim();
     if (!title) throw new ReviewError(400, 'title required');
     const l = await this.layer(id, input.foundOnPr ?? input.ownerPr);
+    const writtenOn = input.shown?.head ? (await this.heldRevision(id, l.pr, input.shown)).id : l.currentRevId;
     const from = await this.raisedBy(input.by);
     const f = await this.db.reviewFinding.create({
       data: {
         stackId: id,
         ownerPr: input.ownerPr,
         foundOnPr: l.pr,
-        revisionId: l.currentRevId,
+        revisionId: writtenOn,
         messageId: input.messageId ?? null,
         title: title.slice(0, 140),
         body: (input.body ?? '').slice(0, 4000),
@@ -1760,13 +1827,13 @@ export class ReviewService {
         source: from,
         state: input.state ?? 'open',
         stateBy: from,
-        stateRevId: l.currentRevId,
+        stateRevId: writtenOn,
         createdAt: now(),
         updatedAt: now(),
       },
     });
     await this.refreshState();
-    return findingView(f);
+    return (await this.findingViews([f]))[0];
   }
 
   /** A finding's `source` and `stateBy`, by who asked: `you`, `reviewer`, or whose word it is. */
@@ -1805,7 +1872,7 @@ export class ReviewService {
     }
     const out = await this.db.reviewFinding.update({ where: { id: fid }, data });
     await this.refreshState();
-    return findingView(out);
+    return (await this.findingViews([out]))[0];
   }
 
   async deleteFinding(id: string, fid: number): Promise<void> {
@@ -1826,7 +1893,7 @@ export class ReviewService {
     const f = await this.removedFindings.back(key, (row) => this.db.reviewFinding.create({ data: row }));
     if (!f) throw gone();
     await this.refreshState();
-    return findingView(f);
+    return (await this.findingViews([f]))[0];
   }
 
   /** GitHub review threads on a layer become findings (once each); resolved ones arrive addressed. */
@@ -1880,7 +1947,7 @@ export class ReviewService {
     await this.gh(() => replyAndResolve(s.repoRoot, f.ghThread!, body));
     const out = await this.db.reviewFinding.update({ where: { id: fid }, data: { note: f.note ?? (body.trim() || null), updatedAt: now(), ...(OPEN_FINDING.includes(f.state) ? { state: 'addressed', stateBy: 'you', stateRevId: (await this.layer(id, f.ownerPr)).currentRevId } : {}) } });
     await this.refreshState();
-    return findingView(out);
+    return (await this.findingViews([out]))[0];
   }
 
   // ---------- decisions
@@ -1942,15 +2009,17 @@ export class ReviewService {
     return resolveSession(await this.deps.sessions(), key, uid);
   }
 
-  /** The message for the agent: findings with locations, the plan's constraints, and the restack of the layers above. */
   /** What the owner decided: what the agent and the reviewer are held to. What a session or a caller nobody can name put there isn't. */
   private async rules(id: string): Promise<ReviewDecision[]> {
     return (await this.db.reviewDecision.findMany({ where: { stackId: id }, orderBy: { id: 'asc' } })).filter((d) => saysOf(d.by) === 'owner');
   }
 
-  async dispatchText(id: string, pr: number, findingIds: number[], extra = '', fresh = false): Promise<string> {
+  /** The message for the agent: findings with locations, the plan's constraints, and the restack of the layers above. */
+  async dispatchText(id: string, pr: number, findingIds: number[], extra = '', fresh = false, shown: Shown = {}): Promise<string> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
+    // Written looking at a commit that isn't the newest any more: said, so nobody looks for it there.
+    const read = shown.head ? (await this.heldRevision(id, pr, shown)).headSha : l.headSha;
     const layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
     const picked = findingIds.length ? await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: findingIds } }, orderBy: { id: 'asc' } }) : [];
     const decisions = await this.rules(id);
@@ -1965,9 +2034,10 @@ export class ReviewService {
       if (why) lines.push('', 'The stack was made in another session. Background, from that conversation:', why.split('\n').slice(0, 30).join('\n').slice(0, 4000));
       lines.push('');
     }
-    lines.push(`Review of ${label(l)} "${l.title}" (branch ${l.headRef}) at ${short}.${picked.length ? ' Please fix:' : ''}`, '');
+    lines.push(`Review of ${label(l)} "${l.title}" (branch ${l.headRef}) at ${read.slice(0, 8)}${read === l.headSha ? '' : ` (${short} was pushed since)`}.${picked.length ? ' Please fix:' : ''}`, '');
+    const wrote = await this.headsOf(picked);
     picked.forEach((f, i) => {
-      const where = f.path ? ` ${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}` : '';
+      const where = f.path ? ` ${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}${older(f, wrote, l)}` : ''}` : '';
       const from = f.ownerPr !== pr ? layers.find((x) => x.pr === f.ownerPr) : undefined;
       lines.push(`${i + 1}. [${f.severity}] ${f.title.replace(/[.!?:;]+$/, '')}.${where}${from ? ` (Found on ${label(from)}, already merged: fix it in this layer.)` : ''}`);
       const body = f.body.split(/\n---\n|<!-- ah:reply /)[0].trim(); // the comment, not its replies
@@ -2030,6 +2100,8 @@ export class ReviewService {
       postToGitHub?: boolean;
       /** Files uploaded to this host to go with the message (their paths): the agent gets them, GitHub doesn't. */
       attachments?: string[];
+      /** The commit the page showed: what comes back is compared with it. */
+      shown?: Shown;
     },
   ): Promise<{ dispatch: DispatchView; outcome: string; finding?: FindingView; github?: GitHubPost }> {
     const s = await this.stack(id);
@@ -2039,6 +2111,8 @@ export class ReviewService {
       const to = input.targetUid ?? (await this.target(s, l))?.uid;
       if (to) this.deps.maySend(to, by);
     }
+    // A commit nobody has here: refused before anything is stored or sent.
+    if (input.shown?.head) await this.heldRevision(id, pr, input.shown);
     let createdFinding: FindingView | undefined;
     const findingIds = [...input.findingIds];
     if (input.comment) {
@@ -2052,17 +2126,18 @@ export class ReviewService {
         path: input.comment.path ?? null,
         lineStart: input.comment.lineStart ?? null,
         lineEnd: input.comment.lineEnd ?? input.comment.lineStart ?? null,
+        shown: input.shown,
       });
       findingIds.push(createdFinding.id);
     }
-    let text = (input.text?.trim() || (findingIds.length ? await this.dispatchText(id, pr, findingIds, '', !!input.newSession) : '')).trim();
+    let text = (input.text?.trim() || (findingIds.length ? await this.dispatchText(id, pr, findingIds, '', !!input.newSession, input.shown) : '')).trim();
     if (!text) throw new ReviewError(400, 'text required');
     // Words you wrote yourself (not the host's draft, which ends with its mark) still say what
     // they're about: the layer, its branch and the commit you looked at, the findings with them,
     // and how to push. Otherwise the agent gets a sentence and has to guess which layer it was.
     // Your own words, when they're not the host's draft: they go in the PR's review too.
     const own = REVIEW_MARK.test(text) ? '' : text;
-    if (input.kind !== 'merge' && own) text = await this.dispatchText(id, pr, findingIds, text, !!input.newSession);
+    if (input.kind !== 'merge' && own) text = await this.dispatchText(id, pr, findingIds, text, !!input.newSession, input.shown);
     if (input.attachments?.length) text = withFiles(text, input.attachments);
     let target: SessionLite | null = null;
     if (input.newSession) {
@@ -2106,7 +2181,7 @@ export class ReviewService {
     }
     if (sent.queueId) d = await this.db.reviewDispatch.update({ where: { id: d.id }, data: { queueId: sent.queueId } });
     // The revision the findings were written against is the checkpoint the fix is compared with.
-    if (input.kind !== 'merge') await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId ?? l.reviewedRevId } });
+    if (input.kind !== 'merge') await this.checkpoint(l, input.by, input.shown);
     if (findingIds.length) {
       // Sent to this layer, they're its to fix: a follow-up from a merged layer moves here.
       await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: findingIds } }, data: { state: 'sent', ownerPr: pr, dispatchId: d.id, stateBy: await this.raisedBy(input.by), stateRevId: l.currentRevId, updatedAt: now() } });
@@ -2127,17 +2202,20 @@ export class ReviewService {
    * arrives. An approval marks the layer reviewed here too. GitHub refuses Approve and
    * Request changes on your own PR: those are refused before anything is posted.
    */
-  async reviewOnGitHub(id: string, pr: number, input: { event: ReviewEvent; body: string; findingIds: number[]; head?: string }): Promise<{ github: GitHubPost; stack: StackView }> {
+  async reviewOnGitHub(id: string, pr: number, input: { event: ReviewEvent; body: string; findingIds: number[]; head?: string; /** Who posts it (`callerTag`): a comment may be a session's. */ by: string }): Promise<{ github: GitHubPost; stack: StackView }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
     if (l.state !== 'open') throw new ReviewError(409, `#${pr} is ${l.state}`);
     if (!l.currentRevId || !validSha(l.headSha)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
     // Your verdict is on the head you were shown (`head`), never on one pushed since.
-    if (input.head && input.event !== 'COMMENT' && input.head !== l.headSha) throw new ReviewError(409, `#${pr} moved on (${l.headSha.slice(0, 7)}) — refresh and review it first`);
+    if (input.head && input.event !== 'COMMENT' && input.head !== l.headSha) throw new ReviewError(409, `#${pr} moved on (${l.headSha.slice(0, 7)}) — refresh and review it first`, 'layer_moved_on', { head: l.headSha });
     const viewer = input.event === 'COMMENT' ? null : await ghViewer(s.repoRoot);
     if (viewer && l.author && viewer.toLowerCase() === l.author.toLowerCase())
       throw new ReviewError(409, `GitHub doesn't let you ${input.event === 'APPROVE' ? 'approve' : 'request changes on'} your own pull request: post it as a comment`);
+    if (input.event === 'APPROVE' && !input.head) throw notNamed(pr);
     if (input.event === 'REQUEST_CHANGES' && !input.findingIds.length && !input.body.trim()) throw new ReviewError(400, 'Say what to change: pick findings or write it');
+    // Before anything is posted: what follows the post must not fail, or the findings stay open and go out twice.
+    if (input.head) await this.heldRevision(id, pr, { head: input.head });
     const ids = input.findingIds.length ? (await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: input.findingIds } }, select: { id: true } })).map((f) => f.id) : [];
     const github = await this.postFindings(s, l, ids, input.body, input.event);
     if (!github.posted) return { github, stack: await this.view(id) };
@@ -2148,15 +2226,17 @@ export class ReviewService {
       const d = await this.db.reviewDispatch.create({ data: { stackId: id, pr, targetUid: '', targetKey: '', kind: 'github', text: input.body.slice(0, 20_000), fromRevId: l.currentRevId, fromHead: l.headSha, state: 'sent', sentAt: now() } });
       dispatchId = d.id;
     }
-    await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
-    if (ids.length) await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: ids } }, data: { state: 'sent', ownerPr: pr, dispatchId, stateBy: 'you', stateRevId: l.currentRevId, updatedAt: now() } });
+    await this.checkpoint(l, input.by, { head: input.head });
+    if (ids.length) await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: ids } }, data: { state: 'sent', ownerPr: pr, dispatchId, stateBy: await this.raisedBy(input.by), stateRevId: l.currentRevId, updatedAt: now() } });
     await this.refreshState();
     return { github, stack: await this.view(id) };
   }
 
   /**
    * What was sent, on the PR as a review at the reviewed head: each finding with a line on
-   * it, the rest and your own words in the review's body. Where GitHub can't place the lines
+   * it, the rest and your own words in the review's body. A line is of the commit it was written on:
+   * where the posted head has another change, or the line can't be followed there, it's in the body
+   * with that commit. Where GitHub can't place the lines
    * (they're outside its diff), all of it goes in the body. The threads it made are the
    * findings' own from then on, so importing GitHub's threads doesn't bring them back.
    * Findings that came from GitHub aren't posted again.
@@ -2165,8 +2245,9 @@ export class ReviewService {
     const found = ids.length ? await this.db.reviewFinding.findMany({ where: { stackId: s.id, id: { in: ids }, ghThread: null }, orderBy: { id: 'asc' } }) : [];
     if (!found.length && !own.trim() && event === 'COMMENT') return { posted: false, url: null, inline: 0, error: null };
     if (!validSha(l.headSha)) return { posted: false, url: null, inline: 0, error: `#${l.pr} has not been fetched yet` };
+    const wrote = await this.headsOf(found);
     const text = (f: ReviewFinding) => f.body.split(/\n---\n|<!-- ah:reply /)[0].trim();
-    const where = (f: ReviewFinding) => (f.path ? ` (\`${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}\`)` : '');
+    const where = (f: ReviewFinding) => (f.path ? ` (\`${f.path}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}` : ''}\`${f.lineStart ? older(f, wrote, l) : ''})` : '');
     const comment = (f: ReviewFinding) => [`**${f.title}**`, text(f), `<sub>${SEVERITY_WORD[f.severity] ?? f.severity} · from the review in Agent House</sub>`].filter(Boolean).join('\n\n');
     const body = (loose: ReviewFinding[]) =>
       [
@@ -2181,14 +2262,19 @@ export class ReviewService {
         .filter(Boolean)
         .join('\n\n')
         .slice(0, 60_000);
-    const placed = found.filter((f) => f.path && (f.lineEnd ?? f.lineStart));
-    const line = (f: ReviewFinding) => (f.lineEnd ?? f.lineStart)!;
+    const at = new Map<number, { start: number; end: number }>();
+    for (const f of found) {
+      const place = await this.placeAtHead(s, l, f).catch(() => null);
+      if (place) at.set(f.id, place);
+    }
+    const placed = found.filter((f) => at.has(f.id));
+    const line = (f: ReviewFinding) => at.get(f.id)!.end;
     try {
       let r = await postReview(s.repoRoot, s.repo, l.pr, {
         commitId: l.headSha,
         event,
         body: body(found.filter((f) => !placed.includes(f))),
-        comments: placed.map((f) => ({ path: f.path!, line: line(f), startLine: f.lineStart, body: comment(f) })),
+        comments: placed.map((f) => ({ path: f.path!, line: line(f), startLine: f.lineStart === null ? null : at.get(f.id)!.start, body: comment(f) })),
       });
       let inline = placed.length;
       if ('refused' in r) {
@@ -2211,6 +2297,24 @@ export class ReviewService {
     } catch (err) {
       return { posted: false, url: null, inline: 0, error: (err as Error).message };
     }
+  }
+
+  /** The commits findings were written on, by their revision. */
+  private async headsOf(found: ReviewFinding[]): Promise<Map<number, string>> {
+    const ids = found.map((f) => f.revisionId).filter((x): x is number => x !== null);
+    return new Map((ids.length ? await this.db.reviewRevision.findMany({ where: { id: { in: ids } }, select: { id: true, headSha: true } }) : []).map((r) => [r.id, r.headSha]));
+  }
+
+  /** A finding's lines as they are at the layer's head; null when it has none, or they can't be told there. */
+  private async placeAtHead(s: ReviewStack, l: ReviewLayer, f: ReviewFinding): Promise<{ start: number; end: number } | null> {
+    const end = f.lineEnd ?? f.lineStart;
+    if (!f.path || !end) return null;
+    const start = f.lineStart ?? end;
+    const [wrote, cur] = await Promise.all([f.revisionId, l.currentRevId].map((id) => (id ? this.db.reviewRevision.findUnique({ where: { id } }) : null)));
+    if (!wrote || wrote.headSha === l.headSha) return { start, end };
+    const at = await lineAt(s.repoRoot, wrote.headSha, l.headSha, f.path, start, end);
+    // Another change: its lines are only taken for these where the file is the very same.
+    return at && (at.same || (!!cur && sameChangeAs(wrote, cur))) ? at : null;
   }
 
   /** Dispatches in flight: did the agent work, finish, and push? Runs every few seconds. */
@@ -2885,7 +2989,7 @@ export class ReviewService {
     const rows = await this.threadRows(id);
     const ids = rows.map((r) => r.id);
     const proposed = ids.length ? await this.db.reviewFinding.findMany({ where: { stackId: id, messageId: { in: ids } }, orderBy: { id: 'asc' } }) : [];
-    return { messages: rows.map(threadMessage), findings: proposed.map((f) => findingView(f)), subscriptionId: await this.chat.picked(threadKey(id, null)) };
+    return { messages: rows.map(threadMessage), findings: await this.findingViews(proposed), subscriptionId: await this.chat.picked(threadKey(id, null)) };
   }
 
   /** Pick the subscription the stack's reviewer answers with, before asking it anything. */
@@ -3056,9 +3160,16 @@ export class ReviewService {
     }
   }
 
-  /** Apply a re-check's verdicts: addressed findings close; the rest go back to open. */
-  async acceptVerdict(id: string, pr: number, overrides: Record<number, 'addressed' | 'open'> = {}): Promise<StackView> {
-    const cur = await this.currentRev(id, pr);
+  /**
+   * Apply a re-check's verdicts: addressed findings close; the rest go back to open. It reviews the
+   * revision they're about too, when you say that's the one you were shown (`shown.head`); any other is
+   * refused. An app that names none (every one before `reviewShownCommit`) settles the findings, and
+   * leaves the revision to be marked reviewed on its own.
+   */
+  async acceptVerdict(id: string, pr: number, overrides: Record<number, 'addressed' | 'open'> = {}, shown: Shown = {}): Promise<StackView> {
+    const l = await this.layer(id, pr);
+    if (shown.head) await this.holdToShown(l, shown);
+    const cur = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
     const verdict = verdictOf(cur);
     // A verdict that's there but unreadable decides nothing: every finding would reopen.
     if (cur?.verdictJson && !verdict) throw new ReviewError(409, "the re-check's verdict can't be read; run the re-check again");
@@ -3068,9 +3179,8 @@ export class ReviewService {
       const state = overrides[f.id] ?? (v?.verdict === 'addressed' ? 'addressed' : 'open');
       await this.db.reviewFinding.update({ where: { id: f.id }, data: { state, note: v?.evidence || f.note, stateBy: overrides[f.id] ? 'you' : 'reviewer', stateRevId: cur?.id ?? null, updatedAt: now() } });
     }
-    // Accepting the fixes reviews the new revision.
-    const l = await this.layer(id, pr);
-    await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
+    // Accepting the fixes reviews the new revision, the one named: a sync meanwhile may have read a newer.
+    if (shown.head) await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
     await this.refreshState();
     return this.view(id);
   }

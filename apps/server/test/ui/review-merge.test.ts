@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { pr, world } from '../reviewWorld.ts';
+import { markReviewed } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -205,7 +206,7 @@ for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', 
     await dialog.getByRole('button', { name: 'Merging…' }).waitFor();
     // The page has the marked stack once it asked for it and got it.
     const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(api) && r.ok());
-    assert.equal((await http(ah, 'POST', `${api}/layers/2/approve`, { body: {} })).status, 200);
+    assert.equal(await markReviewed(ah, stackId, 2), 200);
     await (await reread).finished();
     await page.waitForTimeout(500);
     try {
@@ -292,7 +293,7 @@ test('another client puts a pull request into the stack while the merge dialog i
   const api = `/api/review/stacks/${stackId}`;
   assert.equal((await http(ah, 'POST', `${api}/sync`, { body: {} })).status, 200);
   assert.equal((await http(ah, 'PATCH', api, { body: { order: [1, 2, 5, 3] } })).status, 200);
-  assert.equal((await http(ah, 'POST', `${api}/layers/5/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(ah, stackId, 5), 200);
   const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`${api}/merge`));
   await dialog.getByRole('button', { name: /^Mark reviewed & merge all 2/ }).click();
   assert.deepEqual((await sent).postDataJSON().plan.map((x: { pr: number; head: string }) => [x.pr, x.head.length]), [[2, 40], [3, 40]], 'it sends what it listed');
@@ -331,7 +332,7 @@ test('the tick names what it marks, also once the next layer is reviewed and the
   assert.equal(await words(), 'Mark #2 reviewed at the version shown, and merge it');
   // The merge marks #2, then GitHub refuses it: #2 is reviewed, #3 isn't, and "Just #2" was the choice.
   await page.route(`**${api}/merge`, async (r) => {
-    assert.equal((await http(ah, 'POST', `${api}/layers/2/approve`, { body: {} })).status, 200);
+    assert.equal(await markReviewed(ah, stackId, 2), 200);
     await r.fulfill({ json: { merged: [], restack: [], waiting: null, stopped: { pr: 2, why: 'GitHub says a check is required.' }, next: 2 } });
   });
   await press(/^Mark reviewed & merge #2/);
@@ -355,7 +356,7 @@ test('the tick names what it marks, also once the next layer is reviewed and the
   await ctx.close();
 });
 
-test('a push while you write a verdict for GitHub: it is refused, not given to the new commit', { skip, timeout: 120_000 }, async () => {
+test('a push while you write a verdict for GitHub: refused if the page has not heard of it, off with the reason once it has, never given to the new commit', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);
   await page.getByRole('button', { name: 'Review on GitHub', exact: true }).click();
@@ -368,14 +369,23 @@ test('a push while you write a verdict for GitHub: it is refused, not given to t
   const now = JSON.parse(readFileSync(w.stateFile, 'utf8'));
   now.prs.find((p: { number: number }) => p.number === 3).headRefOid = pushed;
   writeFileSync(w.stateFile, JSON.stringify(now));
-  // The page under the dialog reads the new commit.
-  const read = page.waitForResponse(async (r) => r.request().method() === 'GET' && r.url().endsWith(`/stacks/${stackId}`) && (await r.text()).includes(pushed), { timeout: 40_000 });
+  // The page hasn't heard of the push: until the verdict is sent it goes on being told of the old commit.
+  const old = (await http(ah, 'GET', `/api/review/stacks/${stackId}`)).json();
+  let deaf = true;
+  await page.route(`**/api/review/stacks/${stackId}`, (route) => (deaf && route.request().method() === 'GET' ? route.fulfill({ json: old }) : route.fallback()));
+  await page.route(`**/api/review/stacks/${stackId}/layers/3/github-review`, (route) => ((deaf = false), route.fallback()));
   assert.equal((await http(ah, 'POST', `/api/review/stacks/${stackId}/sync`, { body: {} })).status, 200);
-  await read;
-  await page.waitForTimeout(300);
+  await dialog.locator('textarea').fill('What I read is right.');
   assert.match(await dialog.innerText(), new RegExp(`at ${opened}`), 'still about the commit it was opened on');
   await dialog.getByRole('button', { name: /^Approve/ }).click();
   await dialog.getByRole('alert').filter({ hasText: `#3 moved on (${pushed.slice(0, 7)})` }).waitFor({ timeout: 20_000 });
+  // From then on it's off and says why, on the same commit, with your words kept.
+  const why = 'A new push came after the code you see. Show it first.';
+  await dialog.locator('.verdict.off', { hasText: why }).first().waitFor({ timeout: 20_000 });
+  assert.equal(await dialog.getByRole('button', { name: /^Approve/ }).isDisabled(), true);
+  assert.equal(await dialog.getByRole('button', { name: /^Approve/ }).getAttribute('title'), why);
+  assert.match(await dialog.innerText(), new RegExp(`at ${opened}`), 'still about the commit it was opened on');
+  assert.equal(await dialog.locator('textarea').inputValue(), 'What I read is right.');
   assert.equal((JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
   assert.deepEqual(errors, []);
   await ctx.close();

@@ -196,6 +196,27 @@ export async function sameChange(root: string, from: Range, to: Range): Promise<
 export const readable = (root: string): Promise<boolean> => git(root, ['rev-parse', '--git-dir']).then(() => true, () => false);
 
 /**
+ * Where lines `start` to `end` of a file at one commit are at another. `same`: the file is the same at
+ * both. Null when they aren't there any more, or something was put between them.
+ */
+export async function lineAt(root: string, from: string, to: string, path: string, start: number, end = start): Promise<{ start: number; end: number; same: boolean } | null> {
+  if (!validSha(from) || !validSha(to)) return null;
+  const out = await git(root, ['diff', ...PLAIN, '--no-renames', '-U0', '--inter-hunk-context=0', from, to, '--', `:(literal)${path}`]);
+  if (!out) return { start, end, same: true };
+  const hunks = [...out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)];
+  if (!hunks.length) return null; // a binary file
+  let moved = 0;
+  for (const [, at, was = '1', is = '1'] of hunks) {
+    // Lines `at` on, `was` of them, became `is` lines; with none of them, `is` lines came in after `at`.
+    const first = Number(at) + (Number(was) ? 0 : 1);
+    if (first > end) break;
+    if (first + Number(was) > start && (Number(was) || first > start)) return null;
+    moved += Number(is) - Number(was);
+  }
+  return { start: start + moved, end: end + moved, same: false };
+}
+
+/**
  * What changed in a layer between two revisions. Same base: the plain diff of
  * the heads, exact. Rebased: `git range-diff`, which pairs the commits and shows
  * how each one's patch changed, so the upstream moving doesn't read as the
