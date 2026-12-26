@@ -235,7 +235,8 @@ What you've written and the host doesn't have yet (drafts, a message on its way)
 `localStorage` (`ah.words.*`), as notes are, and **not encrypted**: it has to be there in the step
 that wrote it, and still be there if the sign-in runs out first. ah removes it as soon as the host has it.
 "Lock now" hands it to the host if it can, then removes it, asking first about what the host doesn't
-have; a sign-in revoked from elsewhere, or expired, leaves it on that device.
+have; a sign-in revoked from elsewhere, or expired, leaves it on that device. Never sent, it goes when it's 30 days old
+and pages opened on 30 different days have found it so.
 
 **Removed means ah no longer has it, not that it's wiped from the disk.** A browser may keep what a page
 stored and deleted readable in its own files for a while (measured in Chromium), out of ah's reach:

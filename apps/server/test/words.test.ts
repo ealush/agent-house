@@ -109,10 +109,62 @@ test('what youâ€™re writing here stays in its box, however new a closed windowâ€
   assert.deepEqual(stored().filter((w) => w.kind === 'answer').map((w) => [w.text, w.page === words.WINDOW]), [['mine', true], ['another', false]]);
 });
 
-test('words nobody touched for 30 days go', async () => {
-  page({ text: 'long ago', at: Date.now() - 31 * 86400_000, page: 'a' });
-  page({ uid: 'u2', text: 'a while ago', at: Date.now() - 29 * 86400_000, page: 'a' });
-  assert.deepEqual((await words.takeOver()).map((w) => w.text), ['a while ago']);
+const DAY = 86400_000;
+/** The device's clock says it's `days` from now; each page that opens finds what the one before left. */
+async function opened(days: number) {
+  const now = Date.now;
+  Date.now = () => now() + days * DAY;
+  try {
+    // A new page has nothing in memory.
+    const left = [...cells];
+    words.clearWords();
+    for (const [k, v] of left) cells.set(k, JSON.stringify({ ...JSON.parse(v), page: `before ${days} ${Math.random()}` }));
+    return (await words.takeOver()).map((w) => w.text);
+  } finally {
+    Date.now = now;
+  }
+}
+
+test('one look at the clock erases nothing: written while it was years back, or found by a page while it is years ahead', async () => {
+  page({ text: 'written on a flat battery', at: Date.now() - 730 * DAY, page: 'a' });
+  page({ kind: 'send', uid: 'u2', id: 'out-1', text: 'never went', at: Date.now() - 40 * DAY, page: 'a' });
+  assert.deepEqual((await opened(0)).sort(), ['never went', 'written on a flat battery'], 'both are back');
+  assert.equal(cells.size, 2);
+  assert.equal((await opened(3650)).length, 2, 'ten years ahead');
+  assert.equal((await opened(0)).length, 2, 'and right again');
+});
+
+test('where the browser can\'t say which windows are open: a minute after their last key they come, written by a clock ahead at once', async () => {
+  const locks = navigator.locks as unknown as { query: () => Promise<unknown> };
+  const query = locks.query;
+  locks.query = () => Promise.reject(new Error('no locks'));
+  try {
+    page({ text: 'just now', at: Date.now() - 5000, page: 'a' });
+    page({ uid: 'u2', text: 'by a clock two years ahead', at: Date.now() + 730 * DAY, page: 'a' });
+    assert.deepEqual((await words.takeOver()).map((w) => w.text), ['by a clock two years ahead']);
+  } finally {
+    locks.query = query;
+  }
+});
+
+test('words found too old on 30 different days go; many pages on one day are one', async () => {
+  page({ text: 'long ago', at: Date.now() - 31 * DAY, page: 'a' });
+  for (let i = 0; i < 40; i++) assert.deepEqual(await opened(0), ['long ago'], `page ${i + 1} of one day`);
+  for (let d = 1; d < 30; d++) assert.deepEqual(await opened(d), ['long ago'], `day ${d + 1}`);
+  assert.deepEqual(await opened(30), []);
+  assert.equal(cells.size, 0);
+});
+
+test('words touched again are new, and an open window is never too old', async () => {
+  page({ text: 'long ago', at: Date.now() - 31 * DAY, page: 'a' });
+  for (let d = 0; d < 29; d++) await opened(d);
+  words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'long ago, and today' });
+  assert.deepEqual(await opened(29.5), ['long ago, and today']);
+  assert.deepEqual(await opened(32), ['long ago, and today'], 'its days begin again');
+  cells.clear();
+  page({ text: 'in an open window', at: Date.now() - 400 * DAY, page: 'alive' });
+  held = ['ah-page-alive'];
+  await words.takeOver();
   assert.equal(cells.size, 1);
 });
 

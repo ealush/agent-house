@@ -3,7 +3,8 @@
 // same step as the key: a page thrown away a moment later (a phone's memory, a crash, a reload) loses nothing.
 //
 // A record is let go only when the host has its words, or you empty or dismiss them, sign out, or remove its
-// machine; or nobody touched it for 30 days.
+// machine; or it's 30 days old and was found so on 30 different days: one look at a clock proves nothing, it may
+// be years off, now or as the words were written.
 //
 // Each window keeps its own. One that closed leaves them to the next window that looks (`takeOver`); an open
 // one's are never taken: it holds a lock by its name for as long as it lives, however it ends.
@@ -45,12 +46,15 @@ export type Words = {
   maybe?: boolean;
   /** What else a box keeps with its words. */
   data?: unknown;
+  /** The days, by this device's clock, on which a page found it older than `KEEP_MS`. */
+  old?: number[];
 };
 type Box = Pick<Words, 'kind' | 'base' | 'uid'> & { id?: string };
 
 const PRE = 'ah.words.';
 const HOLDS = 'ah-page-';
-const KEEP_MS = 30 * 86400_000;
+const DAY_MS = 86400_000;
+const KEEP_MS = 30 * DAY_MS;
 /** This window, for as long as it's loaded: the name the host has its drafts under, too. */
 export const WINDOW = CLIENT_ID;
 
@@ -190,16 +194,30 @@ export async function takeOver(): Promise<Words[]> {
       try {
         w = JSON.parse(localStorage.getItem(key) ?? 'null') as Words | null;
       } catch {}
-      if (!w || typeof w.text !== 'string' || Date.now() - w.at > KEEP_MS) {
+      if (!w || typeof w.text !== 'string') {
         if (!mine.has(key)) erase(key);
         continue;
       }
       // Who can't say who's open leaves a window's words a minute after their last key.
       if (w.page === WINDOW) continue;
-      if (alive ? alive.has(w.page) : Date.now() - w.at < 60_000) {
+      const age = Date.now() - w.at;
+      if (alive ? alive.has(w.page) : age >= 0 && age < 60_000) {
         if (alive) waitFor(w.page);
         continue;
       }
+      if (age > KEEP_MS) {
+        const today = Math.floor(Date.now() / DAY_MS);
+        if (!w.old?.includes(today)) {
+          if (w.old && w.old.length >= 30) {
+            if (!mine.has(key)) erase(key);
+            continue;
+          }
+          w.old = [...(w.old ?? []), today];
+          try {
+            localStorage.setItem(key, JSON.stringify(w));
+          } catch {}
+        }
+      } else delete w.old;
       const taken = { ...w, page: WINDOW };
       const at = w.other || w.kind === 'send' ? undefined : keyOf(w);
       const here = at && mine.get(at);

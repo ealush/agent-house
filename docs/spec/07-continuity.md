@@ -39,7 +39,9 @@ What you write is never lost with its page (web; the app keeps the same rules on
 
 - Every change to a message box is on the device in the step that made it, before the network; a
   message is there, with its id, before its box empties. They go only when the host has them, or you
-  empty or dismiss them, sign out, or remove their machine; untouched for 30 days, they're dropped.
+  empty or dismiss them, sign out, or remove their machine. Untouched for 30 days, they're
+  dropped once pages opened on 30 different days have found them so: a device's clock may be years off for a moment, and
+  one look at it erases nothing.
 - A page that comes back finds them: the box as it was, and the draft on the host once it can be
   reached, its session open or not.
 - Both sides have words: the newer is in the box, but never swapped under your hands: with the caret in
