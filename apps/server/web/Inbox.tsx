@@ -10,7 +10,7 @@ import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { landing, mayAnswer, useSettling, useMayAnswer } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
-import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
+import { AskPanel, AskSummary, DenyOnly, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
@@ -797,7 +797,8 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
       {ask && !form && <AskSummary w={w} />}
       {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded />}
-      {!inline && (
+      {!inline && w.denies && <DenyOnly unseen={w.ask?.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} />}
+      {!inline && !w.denies && (
         <div className="card-foot">
           {w.answerable ? (
             <>

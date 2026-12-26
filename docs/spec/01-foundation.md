@@ -148,10 +148,44 @@ screen; for an idle shell, the command it last ran) and, when waiting, an
 | `question` | an elicitation | the question, Reply |
 | `screen` | anything else read off the screen | the screen text, unwrapped |
 
-`answerable` is true when one-tap Approve/Deny applies (a permission prompt
-with known keys). Approve that presses Enter goes through only when the
-highlighted row says yes; on any other row (a trust prompt's "No, exit") it's
-refused (`not_a_yes`) and nothing is typed. On a list picked with the arrows,
+`answerable` is true when one-tap Approve/Deny applies: a permission prompt whose
+Approve is a plain yes. One rule (`approves` in `server/choices.ts`) offers it and
+sends it, so what's offered isn't refused on a screen that stands still. The answer's
+row that the agent's keys pick has to be in sight and say a plain yes and nothing more
+("Yes" for Claude Code, never "No, exit" or "Yes, and don't ask again"). With no rows
+at all ("Allow? (y/n)") nothing shows what a key does, and there's no Approve. Where it
+isn't offered, `denies` says that Deny can still be given, and the page says that the yes
+is given in the terminal. An Approve that comes too late is refused (`not_a_yes`)
+and nothing is typed.
+
+A request gets a yes only where its beginning is proved to be in sight, never because
+nothing speaks against it. Each agent shows that its own way (`BEGINS` in
+`server/choices.ts`): Claude Code and Antigravity by the line they draw over a dialog, as
+wide as the window from its very left; Codex by its heading, with an empty row over it
+(for a command, permissions and input to a terminal; its question about edits leaves the edit out);
+Grok by the bar its dialog stands on. A preset of your own that runs Claude Code,
+Codex or Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
+the top, in the middle or at the end, it isn't whole either (`ask.cut`), whatever a hook
+told of the command, which may be another agent's. Without that proof `ask.unseen` is set:
+its rows that say yes aren't given, Deny is, and the page says that the yes is given in the
+terminal.
+
+Two requests that are cut off and show the same rows are one to ah: a Deny given for the
+first can reach the second, which then asks again. A yes can't: neither has one.
+
+Nothing inside a request is ever taken for something that moves: only a spinner over it or
+under it, and the countdown under the line that ends Claude Code's command. Right before
+the key goes in, every row of the request is compared with the one the answer was given for.
+
+An answer goes only to the request it was given for. Right before its key the
+screen and the hook's report are read once more, in one answer from tmux, and
+the request's `askId` is worked out from them again; tmux itself looks, in the
+same step as it types, that the request's rows still stand where they were read,
+every sign and accent to the letter, and that the hook has reported nothing since
+(`sendKeysWhile`). An answer of several keys (ticks, words of your own, Enter) looks
+again before each: the question's own rows must still stand there, and before the
+last Enter the words typed too. With no question on the screen, no further key goes in. Another request by then: `prompt_changed`, and nothing is
+typed. What can't be seen is an agent that has moved on and not drawn it yet. On a list picked with the arrows,
 `ah answer yes` takes the one row that says yes.
 
 ## FND-10 · Agents (harnesses and presets) — shipped

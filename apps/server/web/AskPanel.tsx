@@ -116,7 +116,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {parts.cut && (
+      {/* Where that's why no yes is offered, DenyOnly says it. */}
+      {parts.cut && !(w.denies && w.ask?.unseen) && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
@@ -205,7 +206,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const asking = nameOf(w);
   useLayoutEffect(() => asksAnew(root.current), [asking]);
   if (!ask) return null;
-  const options = ask.options ?? [];
+  // Its No is Deny's, where a yes is for the terminal.
+  const options = ask.unseen && w.denies ? [] : (ask.options ?? []);
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
   // Declines the question; the conversation goes on in words, so the box gets the keyboard.
   const asks = dialog?.question ?? ask.questions?.[0]?.question;
@@ -248,7 +250,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         if ((e.key === 'Enter' || e.key === ' ') && plain) {
           e.preventDefault();
           // Nothing to approve without words: Enter is Reply, as in the app.
-          if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
+          if (!form && !options.length && !ask.gate && !w.answerable && !w.denies) onReply?.();
           return;
         }
         // Not by a digit, after a press: the arrows go to a choice first.
@@ -286,6 +288,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           ) : ask.gate ? null : w.answerable ? (
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
+          ) : w.denies ? (
+            <DenyOnly key={w.askId ?? ask.text} unseen={ask.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} />
           ) : (
             onReply && (
               <div className="actions">
@@ -306,6 +310,28 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
     </div>
   );
 });
+
+/** Where a yes can only be given in the terminal: which answer Enter would pick, or all of what's asked (`unseen`), isn't in sight. Deny's key only says no. */
+export function DenyOnly({ unseen, may, onDeny }: { unseen?: true; may: May; onDeny: () => void }) {
+  return (
+    <>
+      <p className="ask-asked">{unseen ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here."}</p>
+      <div className="actions">
+        <Pressable
+          className="btn"
+          title={shortcutTitle('Deny', 'deny')}
+          onClick={() => {
+            if (!may()) return;
+            haptic('threshold');
+            onDeny();
+          }}
+        >
+          Deny
+        </Pressable>
+      </div>
+    </>
+  );
+}
 
 /** Approve / Deny. With the keyboard, ←/↑ go to Approve and →/↓ to Deny, from the panel too; Enter presses the one you're on. */
 function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May; onApprove: () => void; onDeny: () => void }) {

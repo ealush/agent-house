@@ -224,7 +224,8 @@ test('a request stays while its dialog is up, moving or still, whole or not', as
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   // Claude counts down in the dialog itself, in an unattended session.
   const ticking = join(dir, 'ticking.txt');
-  writeFileSync(ticking, readFileSync(path('../server/fixtures/countdown/claude-auto-deny-49x37-0m30.txt'), 'utf8').replace('0:30', '{t}:30'));
+  const top = `${'─'.repeat(49)}\n Bash command\n Clear the old pictures\n${'╌'.repeat(49)}\n rm -rf /home/me/.cache/ws5/shots/l7-*/*\n`;
+  writeFileSync(ticking, top + readFileSync(path('../server/fixtures/countdown/claude-auto-deny-49x37-0m30.txt'), 'utf8').replace('0:30', '{t}:30'));
   // One that ah can't read: Claude Code's words another day.
   const other = join(dir, 'other.txt');
   writeFileSync(other, readFileSync(screen('subagent-49x37'), 'utf8').replace(/ [❯ ] \d\. /g, '   ').replace('Do you want to proceed?', 'Shall it?'));
@@ -235,7 +236,7 @@ test('a request stays while its dialog is up, moving or still, whole or not', as
     const then = await Promise.all(beds.map((s) => s.window()));
     assert.deepEqual(then.map((w) => w.status), ['waiting', 'waiting', 'waiting']);
     assert.deepEqual(then.map((w) => w.askId), first.map((w) => w.askId), 'the same requests');
-    assert.deepEqual(then.map((w) => w.answerable), [true, true, false], 'one that was not read is answered in the terminal');
+    assert.deepEqual(then.map((w) => [w.answerable, !!w.denies]), [[true, false], [false, true], [false, false]], 'one cut off can be denied; one that was not read is answered in the terminal');
     const late = await http(beds[2].ah, 'POST', `/api/sessions/${beds[2].uid}/answer`, { body: { answer: 'approve' } });
     assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], late.body);
     assert.equal(keys(beds[2].log), '');

@@ -145,3 +145,20 @@ test('the same words from another agent are another request', () => {
   assert.equal(askFingerprint(ask, undefined, 1000), askFingerprint(ask, undefined, 1000));
   assert.notEqual(askFingerprint(ask, undefined, 1000), askFingerprint(ask, undefined, 1009));
 });
+
+test('a command whose agent left lines of it out, to fit its window, isn’t whole: Codex keeps the heading, and drops the middle', () => {
+  const codex = (name: string) => readFileSync(new URL(`./fixtures/permission/codex-0.180.0-long-${name}.txt`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter(Boolean);
+  for (const size of ['49x13', 'inline-49x13']) {
+    const { ask, command } = readPermission(codex(size), null);
+    assert.equal(ask.cut, true, size);
+    assert.equal(command, null, size);
+    assert.match(ask.text, /^Would you like to run the following command\?[^]*\[… 29 lines\] \^a view all$/, `${size}: its own words, and none that say it's the beginning that is missing`);
+  }
+  const whole = readPermission(codex('150x42'), null).ask;
+  assert.equal(whole.cut, false, 'the same request, where it fits');
+  assert.match(whole.text, /orbit-01[^]*orbit-45/);
+  const rows = ['› 1. Yes, proceed (y)', '  2. No (esc)'];
+  const asks = (row: string) => readPermission(['  Would you like to run the following command?', '  $ make &&', row, ...rows], null).ask.cut;
+  for (const row of ['  [… 1 line] ^a view all', ' │ … +28 lines (ctrl+o to expand)', '  ... first 9 lines hidden ...', '  ↑ 27 more lines', '  ... 4 hidden lines ...']) assert.equal(asks(row), true, row);
+  for (const row of ['  head -n 5 lines.txt', '  echo "... and 3 lines"', '  … done', '  12 lines']) assert.equal(asks(row), false, row);
+});

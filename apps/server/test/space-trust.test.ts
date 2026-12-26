@@ -14,7 +14,7 @@ import { DEFAULT_PRESETS } from '../server/config.ts';
 
 const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
 const FIXTURE = fileURLToPath(new URL('./fixtures/added-folder.js', import.meta.url));
-const adder = { id: 'adder', name: 'Adder', command: `${process.execPath} ${FIXTURE}`, resume: `${process.execPath} ${FIXTURE} --continue`, match: '^node$', trust: claude.trust, spaceContext: { addDirArgs: claude.spaceContext!.addDirArgs } };
+const adder = { id: 'adder', name: 'Adder', command: `${process.execPath} ${FIXTURE}`, resume: `${process.execPath} ${FIXTURE} --continue`, match: '^node$', questions: 'claude', trust: claude.trust, spaceContext: { addDirArgs: claude.spaceContext!.addDirArgs } };
 
 const bed = bedDir();
 const files = join(bed.dir, 'files');
