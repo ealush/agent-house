@@ -71,9 +71,8 @@ enum ShortcutCatalog {
         let words = text.lowercased().split(whereSeparator: \.isWhitespace).filter { !fillers.contains(String($0)) }.joined(separator: " ")
         guard !words.isEmpty else { return sessions }
         return sessions
-            .compactMap { s -> (ShortcutSession, Double)? in
-                let score = CommandMatcher.fuzzy(words, "\(s.title) \(s.project) \(s.agent ?? "") \(s.host ?? "")")
-                return score > 0 ? (s, score) : nil
+            .compactMap { s -> (ShortcutSession, CommandMatcher.Rating)? in
+                CommandMatcher.Rating(words, name: s.title, all: "\(s.title) \(s.project) \(s.agent ?? "") \(s.host ?? "")").map { (s, $0) }
             }
             .sorted { $0.1 > $1.1 }
             .map(\.0)

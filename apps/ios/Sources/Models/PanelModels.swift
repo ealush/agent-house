@@ -438,11 +438,14 @@ enum HistoryFilter {
         matches([row.title, row.dto.project, row.dto.agent ?? "shell", row.dto.cwd, row.host, row.dto.host?.name ?? "", row.dto.model ?? "", row.dto.branch ?? ""], query)
     }
 
-    /// Live sessions for Search: the latest active first (pins on top), as the query narrows them.
+    /// Live sessions for Search, as the query narrows them: with every word in the name first, then
+    /// elsewhere; in each the latest active first (pins on top).
     static func live(_ rows: [SessionRow], _ query: SearchQuery, statuses: Set<SessionStatusFilter> = []) -> [SessionRow] {
-        SessionOrdering.byRecency(rows.filter { row in
+        let found = SessionOrdering.byRecency(rows.filter { row in
             (statuses.isEmpty || statuses.contains(.of(row))) && matches(row, query.q) && (query.host == nil || row.host == query.host) && (query.from.map { max(row.lastActive, row.dto.createdAt) * 1000 >= $0 } ?? true)
         })
+        func named(_ row: SessionRow) -> Bool { CommandMatcher.closeness(query.q, name: row.title) == 2 }
+        return found.filter(named) + found.filter { !named($0) }
     }
 
     /// Past conversations for Search, in the host's order (pinned, then newest), as the query narrows them.

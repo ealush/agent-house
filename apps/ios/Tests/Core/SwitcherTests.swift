@@ -8,11 +8,12 @@ import Testing
 
 // The switcher's search (`apps/server/web/Switcher.tsx` parseQuery, filters and ranking).
 
-private func session(_ uid: String, title: String, agent: String? = "claude", status: String = "idle", project: String = "ah", branch: String? = nil, model: String? = nil, host: String = "desk") throws -> SessionRow {
+private func session(_ uid: String, title: String, agent: String? = "claude", status: String = "idle", project: String = "ah", branch: String? = nil, model: String? = nil, host: String = "desk", activity: Double? = nil) throws -> SessionRow {
     var object: [String: Any] = ["id": "%\(uid)", "uid": uid, "name": title, "title": title, "statusSource": "hook", "project": project, "projectPath": "/p/\(project)", "status": status, "command": agent == nil ? "zsh" : "node"]
     if let agent { object["agent"] = agent }
     if let branch { object["branch"] = branch }
     if let model { object["model"] = model }
+    if let activity { object["activity"] = activity }
     let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
     return SessionRow(key: uid, host: host, isLocal: true, dto: dto)
 }
@@ -46,6 +47,19 @@ private func past(_ ref: String, title: String, harness: String = "claude", proj
     #expect(keys("p:vest tests") == ["b"])
     #expect(keys("auth") == ["a"], "the branch counts")
     #expect(keys("m:opus").isEmpty)
+}
+
+@Test func whatYouTypedIsInTheNameFirst() throws {
+    // The web's test/searchFilter.test.ts has the same case. Of two alike, the sidebar's or the latest comes first.
+    let chief = try session("chief", title: "Launch chief", project: "launch", activity: 100), elsewhere = try session("elsewhere", title: "Sort the harbour list", project: "chief-notes", activity: 200)
+    let letters = try session("letters", title: "Cache headers in the edge function", project: "launch"), none = try session("none", title: "Write the docs", project: "launch")
+    let rows = [none, letters, elsewhere, chief]
+    #expect(CommandMatcher.fuzzy("chief", letters.title) > CommandMatcher.fuzzy("chief", chief.title), "letters alone say the opposite: hence the order")
+    #expect(SwitcherSearch.live(rows, order: rows.map(\.key), SwitcherSearch.parse("chief")).map(\.key) == ["chief", "elsewhere", "letters"], "in its name, elsewhere, its letters alone")
+    #expect(SwitcherSearch.live(rows, order: [], SwitcherSearch.parse("Chief LAUNCH")).first?.key == "chief", "every word, in any order and case")
+    #expect(HistoryFilter.live(rows, SearchQuery(q: "chief")).map(\.key) == ["chief", "elsewhere"], "Search's list too, though the other is the latest")
+    let history = [try past("claude:1", title: "Cache headers in the edge function", at: 20), try past("claude:2", title: "Launch chief", at: 10)]
+    #expect(SwitcherSearch.past(history, SwitcherSearch.parse("chief")).map(\.dto.ref) == ["claude:2", "claude:1"])
 }
 
 @Test func historyJoinsOnlyOnceYouTypeAndRanksNewestAmongEquals() throws {
