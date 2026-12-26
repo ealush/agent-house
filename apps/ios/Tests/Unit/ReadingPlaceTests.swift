@@ -536,6 +536,51 @@ func aPageGoingInAboveAConversationAsTallAsTheScreenMovesNothing(_ finger: Trans
     #expect(moved.back == 1 && abs(moved.most - 22) < 0.5, "\(moved)")
 }
 
+/// A page that's in and not laid out yet is on no frame: one look at it is skipped, and counted as that. Words that
+/// aren't there at the next look are lost, whether the page is laid out by then or still isn't.
+@MainActor
+@Test(arguments: [nil, false, true]) func theWatcherSkipsOneLookAtAPageNotLaidOut(_ goneLaidOut: Bool?) async throws {
+    let rest = (21...26).map { said($0, paragraphs: 2) }
+    let reader = try Reader(rest)
+    let controller = try await reader.open(), list = try reader.view(controller)
+    list.contentOffset.y = -list.contentInset.top
+    list.layoutIfNeeded()
+    controller.seeWords()
+    controller.seeWords()
+    func saw(_ frames: Int, skipped: Int, lost: Int, _ when: String) {
+        let seen = controller.rest
+        #expect(seen?.frames == frames && seen?.skipped == skipped && seen?.lost == lost && seen?.back == 0, "\(when): \(seen.map { "\($0)" } ?? "nothing seen")")
+    }
+    saw(1, skipped: 0, lost: 0, "at rest")
+    controller.update(TranscriptContent(blocks: (7...20).map { said($0, paragraphs: 3) } + rest))
+    try #require(list.layer.needsLayout(), "the page was laid out at once: this says nothing")
+    controller.seeWords()
+    saw(1, skipped: 1, lost: 0, "a page in, not laid out")
+    switch goneLaidOut {
+    case nil:
+        list.layoutIfNeeded()
+        controller.seeWords()
+        saw(2, skipped: 1, lost: 0, "laid out")
+        // Later gone from a list that is laid out, a layout due again or not.
+        for cell in list.visibleCells { cell.isHidden = true }
+        controller.seeWords()
+        saw(2, skipped: 1, lost: 1, "gone")
+        list.setNeedsLayout()
+        controller.seeWords()
+        saw(2, skipped: 1, lost: 2, "gone, a layout due")
+    case false?:
+        controller.seeWords()
+        saw(1, skipped: 1, lost: 1, "still not laid out")
+        controller.seeWords()
+        saw(1, skipped: 1, lost: 2, "and again")
+    case true?:
+        list.layoutIfNeeded()
+        for cell in list.visibleCells { cell.isHidden = true }
+        controller.seeWords()
+        saw(1, skipped: 1, lost: 1, "laid out without them")
+    }
+}
+
 /// The button over the oldest message is as tall in every state, and at the usual text size a line, as ever.
 @MainActor
 @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func theButtonForEarlierMessagesKeepsItsHeight(_ size: DynamicTypeSize) {

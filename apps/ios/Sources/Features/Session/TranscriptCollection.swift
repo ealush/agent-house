@@ -445,6 +445,10 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     private(set) var rest: Watched?
     private var wordsWatch: (frames: CADisplayLink, drawn: CFRunLoopObserver)?
     private var wordsDue = false
+    /// How often the list had laid out when content last went in.
+    private var passesAtUpdate = -1
+    /// The last look was left out (`Watched.skipped`).
+    private var skippedLast = false
     private var wordsLast: (words: String, y: CGFloat, finger: CGFloat?)?
     #endif
 
@@ -835,6 +839,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             endBrowsing()
         }
         place()
+        #if DEBUG
+        passesAtUpdate = collectionView.passes
+        #endif
         if let landed, let path = dataSource.indexPath(for: landed) {
             collectionView.layoutIfNeeded()
             if let cell = collectionView.cellForItem(at: path), scroll.onOutgoingLanded?(cell) != true, !reduceMotion {
@@ -2342,14 +2349,17 @@ extension TranscriptController {
         var most: CGFloat = 0
         /// How often it wasn't there to be seen: nothing is known of those frames.
         var lost = 0
+        /// How often it wasn't there in a page that was in and not laid out yet, which no frame shows. Once at a time:
+        /// if it isn't there at the next look either, that one is lost, laid out or not.
+        var skipped = 0
     }
 
     private func watchWords() {
         guard LayoutProbe.enabled, wordsWatch == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(wordsAreDue))
         link.add(to: .main, forMode: .common)
-        // Once a frame, right after what it shows is handed to the screen (Core Animation does that at 2,000,000).
-        // As the frame begins, a page can be in and not laid out yet: the words aren't there then, and nobody sees it.
+        // Once a frame, after what it shows is handed to the screen (Core Animation does that at 2,000,000), mostly: the
+        // run loop can come by here with a page in and not laid out yet, and `seeWords` skips that one look.
         let drawn = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { [weak self] _, _ in
             MainActor.assumeIsolated {
                 guard let self, self.wordsDue else { return }
@@ -2372,6 +2382,7 @@ extension TranscriptController {
         let finger = collectionView.isTracking ? collectionView.panGestureRecognizer.location(in: view).y : nil
         if wordsLast == nil || (wordsLast?.finger == nil) != (finger == nil) {
             wordsLast = nil
+            skippedLast = false
             if finger == nil { rest = Watched() } else { pull = Watched() }
         }
         let shown = prose(in: collectionView).map { (words: $0.text ?? "", y: $0.convert(CGPoint.zero, to: view).y) }
@@ -2385,6 +2396,10 @@ extension TranscriptController {
                     seen.most = max(seen.most, abs(moved))
                 }
                 wordsLast = (last.words, now.y, finger)
+                skippedLast = false
+            } else if !skippedLast, collectionView.passes == passesAtUpdate, collectionView.layer.needsLayout() {
+                seen.skipped += 1
+                skippedLast = true
             } else {
                 seen.lost += 1
             }
@@ -2395,7 +2410,7 @@ extension TranscriptController {
         }
         if finger == nil { rest = seen } else { pull = seen }
         // Told now and then: at rest nothing else tells it.
-        if (seen.frames + seen.lost) % 20 == 1 { placed?() }
+        if (seen.frames + seen.lost + seen.skipped) % 20 == 1 { placed?() }
     }
 
     private func prose(in view: UIView) -> [ProseTextView] {
