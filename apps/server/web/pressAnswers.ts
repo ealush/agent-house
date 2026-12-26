@@ -46,10 +46,12 @@ const isOn = (card: Element | null, el: Element | null) => {
   return all.contains(el);
 };
 
-type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; stays: boolean; /** It was a pointer that had brought it there. */ quiet: boolean };
+type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; stays: boolean; /** It was a pointer that had brought it there. */ quiet: boolean; /** Where the keyboard was as the first key came after it. */ keyed?: Element | null };
 /** The mouse's press on a card: on which of its controls, if any, and where the keyboard was. */
 let press: Press | null = null;
 let down = false;
+/** The press just let go of, until it has given the keyboard back for the last time. */
+let released: Press | null = null;
 /** The button is down on a card's words, which takes the keyboard from what you write in: it comes back as you let go. */
 export const pressingWords = (): boolean => down;
 
@@ -128,6 +130,7 @@ export function installPressAnswers(): void {
     }
   }, true);
   window.addEventListener('keydown', (e) => {
+    if (released && released.keyed === undefined) released.keyed = document.activeElement;
     if (!/^(Tab|Arrow)/.test(e.key)) return;
     pointed = false;
     // On a panel they go to a choice, which ends it; on a title they may have nowhere to go.
@@ -143,7 +146,12 @@ export function installPressAnswers(): void {
     if (e.button === 1) e.preventDefault();
     // At once, for a key right behind it, and after its click, which a label passes on to its box.
     if (!p.on) giveBack(p);
-    setTimeout(() => giveBack(p));
+    released = p;
+    setTimeout(() => {
+      if (released === p) released = null;
+      // Not from where a key has taken it since (Tab, on a busy page).
+      if (p.keyed === undefined || p.keyed === document.activeElement) giveBack(p);
+    });
   }, true);
   window.addEventListener('blur', () => (down = false));
 }
