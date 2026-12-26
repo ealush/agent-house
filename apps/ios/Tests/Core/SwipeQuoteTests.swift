@@ -36,7 +36,7 @@ private func makeComposer() -> ComposerModel {
 
     composer.updateSnippet(quote!.id, body: "   \n  ")
     #expect(composer.snippets.isEmpty)
-    #expect(composer.draftText.trimmingCharacters(in: .newlines) == "Please simplify this part")
+    #expect(composer.draftText == "Please simplify this part")
 }
 
 @MainActor

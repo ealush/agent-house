@@ -1884,7 +1884,7 @@ final class ComposerModel {
             return
         }
         var box = quoted
-        let at = box.remove(index, caret: caretIsKnown ? caret : text.utf16.count)
+        guard let at = box.remove(index) else { return }
         update(box.text, snippets: snippets.filter { $0.id != id })
         caret = at
         placeCaret = at

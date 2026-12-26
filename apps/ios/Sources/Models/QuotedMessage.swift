@@ -65,10 +65,11 @@ struct QuotedMessage: Equatable, Sendable {
         var quotes: [String] = []
         /// The words since the last quote.
         var words: [String] = []
+        let code = Self.fences(in: lines[...])
         var i = 0
         while i < lines.count {
             var end = i
-            while end < lines.count, Self.isQuoted(lines[end]) { end += 1 }
+            if !code.contains(where: { $0.contains(i) }) { while end < lines.count, Self.isQuoted(lines[end]) { end += 1 } }
             guard end > i else {
                 words.append(lines[i])
                 i += 1
@@ -85,6 +86,8 @@ struct QuotedMessage: Equatable, Sendable {
             }
             // The empty line before it is the message's, not the words'.
             if i > 0, words.last?.isEmpty == true { words.removeLast() }
+            // Between two quotes, a line to write on.
+            if words.isEmpty, !quotes.isEmpty { words = [""] }
             shown += words + [String(Self.mark)]
             words = []
             quotes.append(quote)
@@ -100,19 +103,21 @@ struct QuotedMessage: Equatable, Sendable {
     // MARK: Changes
 
     /// Puts a quote in where you write, and says where the caret goes: the empty line under it.
-    /// On an empty line it takes that line; in a line of words, or on a quote, it goes under it.
-    /// Quoted twice with nothing between, it's the quote already there.
+    /// On an empty line it takes that line; at the start of one it goes over it, further in under
+    /// it, and from anywhere in a fence of code under the fence. Two quotes keep an empty line
+    /// between them. Quoted twice with nothing between, it's the quote already there.
     mutating func insert(_ body: String, at caret: Int) -> Int {
         let quote = body.trimmingCharacters(in: .whitespacesAndNewlines)
         var units = Array(text.utf16)
         let caret = min(max(0, caret), units.count)
         guard !quote.isEmpty else { return caret }
-        let start = (units[..<caret].lastIndex(of: Self.newline) ?? -1) + 1
-        let end = units[caret...].firstIndex(of: Self.newline) ?? units.count
-        let line = units[start..<end]
-        let isEmptyLine = Self.isBlank(line)
-        /// Where the mark goes, and what of the text it takes the place of.
-        let place = isEmptyLine ? start : end
+        var start = (units[..<caret].lastIndex(of: Self.newline) ?? -1) + 1
+        var end = units[caret...].firstIndex(of: Self.newline) ?? units.count
+        let fence = Self.endOfFence(around: caret, in: units)
+        if let fence { (start, end) = (fence, fence) }
+        let takes = fence == nil && Self.isBlank(units[start..<end])
+        let over = fence == nil && !takes && caret == start
+        let place = takes || over ? start : end
         let before = units[..<place].count { $0 == Self.markUnit }
         if before > 0, quotes[before - 1] == quote, let mark = units[..<place].lastIndex(of: Self.markUnit), Self.isBlank(units[(mark + 1)..<place]) {
             return under(mark, in: &units)
@@ -121,15 +126,37 @@ struct QuotedMessage: Equatable, Sendable {
             return under(mark, in: &units)
         }
         let mark: Int
-        if isEmptyLine {
-            units.replaceSubrange(start..<end, with: [Self.markUnit])
-            mark = start
+        if takes || over {
+            let follows = start >= 2 && units[start - 2] == Self.markUnit
+            units.replaceSubrange(start..<(takes ? end : start), with: (follows ? [Self.newline] : []) + [Self.markUnit] + (over ? [Self.newline] : []))
+            mark = follows ? start + 1 : start
         } else {
-            units.insert(contentsOf: [Self.newline, Self.markUnit], at: end)
-            mark = end + 1
+            let follows = end > 0 && units[end - 1] == Self.markUnit
+            units.insert(contentsOf: (follows ? [Self.newline] : []) + [Self.newline, Self.markUnit], at: end)
+            mark = end + (follows ? 2 : 1)
         }
         quotes.insert(quote, at: before)
         return under(mark, in: &units)
+    }
+
+    /// Where the fence of code the caret is in ends, or the words it's in when nothing closes it;
+    /// nil: it's in none. The very start of its first line is before it.
+    private static func endOfFence(around caret: Int, in units: [UInt16]) -> Int? {
+        let from = units[..<caret].lastIndex(of: markUnit).map { $0 + 1 } ?? 0
+        // The next quote's own line isn't these words'.
+        let to = units[caret...].firstIndex(of: markUnit).map { max(caret, $0 - 1) } ?? units.count
+        var lines: [(range: Range<Int>, text: String)] = []
+        var at = from
+        while at <= to {
+            let end = units[at..<to].firstIndex(of: newline) ?? to
+            lines.append((at..<end, String(decoding: units[at..<end], as: UTF16.self)))
+            at = end + 1
+        }
+        for fence in fences(in: lines.map(\.text)[...], open: true) {
+            let first = lines[fence.lowerBound].range.lowerBound, last = lines[fence.upperBound].range.upperBound
+            if caret > first, caret <= last { return last }
+        }
+        return nil
     }
 
     /// The empty line under a mark, made if there's none; `units` become the text.
@@ -141,22 +168,21 @@ struct QuotedMessage: Equatable, Sendable {
         return next
     }
 
-    /// Takes a quote out with its line, and says where the caret goes: it stays where it was in
-    /// the words. Words on both sides of it are then a line apart.
-    mutating func remove(_ index: Int, caret: Int) -> Int {
-        var units = Array(text.utf16)
-        guard let mark = Self.offset(of: index, in: units) else { return caret }
-        var gone = mark..<(mark + 1)
-        if gone.upperBound < units.count, units[gone.upperBound] == Self.newline, mark == 0 || units[mark - 1] == Self.newline {
-            gone = mark..<(mark + 2)
-        } else if gone.upperBound == units.count, mark > 0, units[mark - 1] == Self.newline {
-            gone = (mark - 1)..<(mark + 1)
-        }
-        units.removeSubrange(gone)
-        text = String(decoding: units, as: UTF16.self)
+    /// Takes a quote out with its line, and says where the caret goes: where the words over it end.
+    /// Words on both sides of it are then a line break apart.
+    mutating func remove(_ index: Int) -> Int? {
+        let units = Array(text.utf16)
+        guard let mark = Self.offset(of: index, in: units) else { return nil }
+        var before = Array(units[..<mark]), after = Array(units[(mark + 1)...])
+        if before.last == Self.newline { before.removeLast() }
+        if after.first == Self.newline { after.removeFirst() }
+        // Nothing written on a side: another quote is there, or the message's start or end.
+        let noneOver = before.isEmpty || before.suffix(2) == [Self.markUnit, Self.newline]
+        let noneUnder = after.isEmpty || after.prefix(2) == [Self.newline, Self.markUnit]
+        if before.isEmpty, noneUnder, !after.isEmpty { after.removeFirst() }
+        text = String(decoding: before + (noneOver || noneUnder ? [] : [Self.newline]) + after, as: UTF16.self)
         quotes.remove(at: index)
-        let caret = caret <= gone.lowerBound ? caret : max(gone.lowerBound, caret - gone.count)
-        return min(max(0, caret), units.count)
+        return before.count
     }
 
     /// The quote a Backspace at `caret` is about: the one whose line ends right before it.
@@ -186,6 +212,27 @@ struct QuotedMessage: Equatable, Sendable {
     }
 
     // MARK: Lines
+
+    /// Fences of code, first line to last; `open`: also one that nothing closes, to the end.
+    private static func fences(in lines: ArraySlice<String>, open: Bool = false) -> [ClosedRange<Int>] {
+        var out: [ClosedRange<Int>] = []
+        var begun: (line: Int, mark: Character, length: Int)?
+        for (i, line) in zip(lines.indices, lines) {
+            let line = line.trimmingCharacters(in: .whitespaces)
+            guard let mark = line.first, mark == "`" || mark == "~" else { continue }
+            let length = line.prefix { $0 == mark }.count
+            if let from = begun {
+                if mark == from.mark, length >= from.length, length == line.count {
+                    out.append(from.line...i)
+                    begun = nil
+                }
+            } else if length >= 3 {
+                begun = (i, mark, length)
+            }
+        }
+        if open, let begun { out.append(begun.line...(lines.endIndex - 1)) }
+        return out
+    }
 
     private static func isQuoted(_ line: String) -> Bool { line == ">" || line.hasPrefix("> ") }
     private static func isBlank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
