@@ -148,13 +148,14 @@ const PLACES: Array<[what: string, state: Change, at: string, answer: string, wr
   ['the side chat’s own “Send to session”', { sessions: { A: 'busy' }, chat: true }, '#bbe90020', '.sidechat-msg.assistant .msg-actions .btn:last-child', '.sidechat-field textarea'],
 ];
 /**
- * One press of the mouse on an answer that has stood still. Not `click()`: when that has to try again it scrolls the page and
+ * One press of the mouse, or of a finger, on an answer that has stood still. Not `click()` or `tap()`: when that has to try again it scrolls the page and
  * presses at once, on what has just moved, which gives no answer (web/still.ts).
  */
-const clicks = async (page: Page, answer: Locator) => {
+const clicks = async (page: Page, answer: Locator, finger = false) => {
   await stood(answer);
   const r = (await answer.boundingBox())!;
-  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+  const at = [r.x + r.width / 2, r.y + r.height / 2] as const;
+  await (finger ? page.touchscreen.tap(...at) : page.mouse.click(...at));
 };
 
 /** For an answer that must come: a busy machine may take longer over it than the short wait before this. (None at all, or one too many, is for the line after it to say.) */
@@ -944,7 +945,7 @@ const writes = async (page: Page) => {
 for (const [name, , path] of ENGINES) for (const by of ['mouse', 'finger']) test(`${name}: the last pick of a form by the ${by}: what you write next doesn't send it, ${by === 'finger' ? 'a press on Submit' : 'Ctrl+Enter'} does`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
   const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option', 'gui', false, by === 'finger');
   await shows(page, asking(TWO_QUESTIONS, 'ask-two'), 'Which door?');
-  const press = async (sel: string) => { const e = page.locator(sel); await e.scrollIntoViewIfNeeded(); await page.waitForTimeout(500); await (by === 'finger' ? e.tap() : e.click()); await page.waitForTimeout(300); };
+  const press = async (sel: string) => { const e = page.locator(sel); await e.scrollIntoViewIfNeeded(); await clicks(page, e, by === 'finger'); await page.waitForTimeout(300); };
   await press('.gui [data-q="0"] .ask-row >> nth=0');
   await press('.gui [data-q="1"] .ask-row >> nth=1');
   await writes(page);
@@ -995,7 +996,7 @@ for (const [name, , path] of ENGINES) test(`${name}: by Reply, then Show all by 
 
 for (const [name, , path] of ENGINES) test(`${name}: a finger's pick, then the next request: what you write is no answer to it`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
   const { ctx, page, sent } = await open(name, { pick: true }, '#bbe90020', '.gui .approval .ask-row', 'gui', false, true);
-  await page.locator('.gui .ask-row').first().tap();
+  await clicks(page, page.locator('.gui .ask-row').first(), true);
   await page.waitForTimeout(400);
   await shows(page, asking(NEXT, 'ask-next'), 'publish');
   await writes(page);
