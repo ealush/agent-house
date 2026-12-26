@@ -3,7 +3,8 @@ import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win 
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
-import { landing, mayAnswer, useAskShown } from './askGuard.ts';
+import { landing, mayAnswer, nameOf, useAskShown } from './askGuard.ts';
+import { asksAnew, leftByPress, quiet, takesBack } from './pressAnswers.ts';
 import { Coded } from './Coded.tsx';
 import { uncoded } from './codeSpans.ts';
 import { haptic } from './haptic.ts';
@@ -199,9 +200,13 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
     // In a card that takes no press yet, the keyboard is the card's to give back (Inbox.tsx OpenNeed). Kept here too,
     // whichever of the two came first would have it.
     if (root.current?.closest('[inert]')) inside.current = false;
-    if (inside.current && adrift()) root.current?.focus({ preventScroll: true });
+    if (!inside.current || !adrift()) return;
+    root.current?.focus({ preventScroll: true });
+    takesBack(root.current);
   }, [inside]);
   useLayoutEffect(hold);
+  const asking = nameOf(w);
+  useLayoutEffect(() => asksAnew(root.current), [asking]);
   if (!ask) return null;
   const options = ask.options ?? [];
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
@@ -226,7 +231,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         landed.current = landing();
         if (!e.currentTarget.contains(e.relatedTarget)) came.current = landed.current;
       }}
-      onBlurCapture={({ target }) => {
+      onBlurCapture={({ target, relatedTarget }) => {
+        if (leftByPress() && !root.current?.contains(relatedTarget)) inside.current = false;
         // Left by you, not because the choice it was on went, or can't be pressed while the answer is on its way.
         requestAnimationFrame(() => {
           if (target.isConnected && !target.matches(':disabled') && !root.current?.contains(document.activeElement)) inside.current = false;
@@ -248,6 +254,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
           return;
         }
+        // Not by a digit, after a press: the arrows go to a choice first.
+        if (quiet(target) && !/^Arrow/.test(e.key)) return;
         keys.current?.(e);
       }}
     >
