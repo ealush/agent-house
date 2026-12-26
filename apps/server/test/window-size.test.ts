@@ -49,6 +49,23 @@ test('while a terminal is still open on it, or opens again at once, a window kee
   await is(id, '150x42 latest');
 });
 
+test('a phone away for two seconds comes back to the window as it left it: never wide in between', { timeout: 60_000 }, async () => {
+  const id = await shell();
+  const phone = await opens(id, 49, 37);
+  const sizes = new Set<string>();
+  let looking = true;
+  const look = (async () => { while (looking) { sizes.add(size(id)); await sleep(40); } })();
+  phone.terminate();
+  await sleep(2000);
+  const back = await opens(id, 49, 37);
+  await sleep(4500);
+  looking = false;
+  await look;
+  assert.deepEqual([...sizes], ['49x37 latest']);
+  back.close();
+  await is(id, '150x42 latest');
+});
+
 test('what a program draws again for its size is not news: the session stays read', { timeout: 60_000 }, async () => {
   const id = await shell();
   ah.tmux('send-keys', '-t', id, "trap 'echo drawn again' WINCH; while :; do sleep 0.1; done", 'Enter');
