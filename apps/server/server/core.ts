@@ -1779,17 +1779,21 @@ export class Core {
     return queuedForGood(this.registry, target.uid, out);
   }
 
+  /** Every record of `ref`'s conversation here: a relaunch goes on with it under a new uid. One elsewhere keeps its own account of what went in. */
+  private recordsOf(ref: string): SessionRecord[] {
+    const known = this.registry.uidOf(ref);
+    const rec = known ? this.registry.get(known) : undefined;
+    if (!rec || !this.registry.isLocal(rec)) return [];
+    return rec.harnessId ? this.registry.all().filter((r) => r.harness === rec.harness && r.harnessId === rec.harnessId) : [rec];
+  }
+
   /**
    * A named message asked for again: already typed into the conversation (under any of
    * its records — a relaunch moves it to a new uid), or still queued where it runs now.
    * A queued one on a stopped record is left to the send, whose resume delivers it.
    */
   private namedAgain(ref: string, id: string): SendResult | null {
-    const known = this.registry.uidOf(ref);
-    const rec = known ? this.registry.get(known) : undefined;
-    // One elsewhere keeps its own account of what went in.
-    if (!rec || !this.registry.isLocal(rec)) return null;
-    const records = rec.harnessId ? this.registry.all().filter((r) => r.harness === rec.harness && r.harnessId === rec.harnessId) : [rec];
+    const records = this.recordsOf(ref);
     const answer = (r: SessionRecord, outcome: SendResult['outcome']): SendResult => {
       const queued = this.queues.items(r.id);
       return { outcome, windowId: r.tmux?.windowId ?? '', resumed: false, queued: queued.length, ...(outcome === 'queued' ? { queueId: id } : {}) };
@@ -1798,6 +1802,15 @@ export class Core {
     if (typed) return answer(typed, 'delivered');
     const waiting = records.find((r) => (r.lifecycle === 'live' || r.lifecycle === 'starting') && this.queues.items(r.id).some((q) => q.id === id));
     return waiting ? answer(waiting, 'queued') : null;
+  }
+
+  /** What became of the message its sender named `id`: waiting; being typed in, or watched for; in the conversation; or not here (never arrived, or taken out). A session that isn't this host's, it can't say that of. */
+  messageNamed(ref: string, id: string): 'queued' | 'delivering' | 'delivered' | null {
+    const records = this.recordsOf(ref);
+    if (!records.length) throw new CoreError(404, 'session not found', 'session_not_found');
+    if (records.some((r) => this.queues.inHand(r.id, id))) return 'delivering';
+    const known = this.namedAgain(ref, id);
+    return known && (known.outcome === 'queued' ? 'queued' : 'delivered');
   }
 
   private applyLaunchChange(uid: string, change: LaunchChange) {

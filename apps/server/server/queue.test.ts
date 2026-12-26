@@ -1295,3 +1295,11 @@ test('a message is seen on a screen by its end, whatever frame it stands in', ()
   assert.equal(showsEnd('│ and all of the forty-two long notes to merge by noon │', `${'x'.repeat(9000)} and all of the forty-two long notes to merge by noon`), true, 'its last forty are there');
   assert.equal(showsEnd(screen, 'and now the tests'), false);
 });
+
+test('each message watched for is in hand, not only the first', async () => {
+  const { q } = await setup(async () => {});
+  const item = (id: string): QueueItem => ({ id, text: `say ${id}`, enter: true, at: 0 });
+  const mark = { adapter: 'claude', file: '/tmp/c1.jsonl', size: 0, seq: 0, at: 0 } as Parameters<typeof q.join>[2];
+  for (const id of ['a', 'b', 'c']) q.join('u1', item(id), mark);
+  assert.deepEqual(['a', 'b', 'c', 'd'].map((id) => q.inHand('u1', id)), [true, true, true, false]);
+});

@@ -68,6 +68,7 @@ PUT    ^\/api\/sessions\/([\w-]{1,40})\/draft$
 GET    ^\/api\/prompts$
 DELETE ^\/api\/prompts$
 GET    ^\/api\/sessions\/([\w-]{1,40})\/queue$
+GET    ^\/api\/sessions\/([\w-]{1,40})\/sent\/([\w-]{1,40})$
 DELETE ^\/api\/sessions\/([\w-]{1,40})\/queue(?:\/([\w-]{1,40}))?$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/restore$
 POST   ^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/move$
