@@ -108,9 +108,9 @@ struct JobsView: View {
             Image(systemName: "questionmark.circle").foregroundStyle(theme.limited).accessibilityHidden(true)
             Text(run.name).font(.ah(.callout)).frame(maxWidth: .infinity, alignment: .leading)
             Button("Send Again") { Task { _ = await model.resolve(run: run.runId, resend: true) } }
-                .buttonStyle(.bordered).controlSize(.small)
+                .buttonStyle(.bordered).controlSize(.small).takesSteadyTaps()
             Button("Leave It") { Task { _ = await model.resolve(run: run.runId, resend: false) } }
-                .buttonStyle(.borderless).controlSize(.small)
+                .buttonStyle(.borderless).controlSize(.small).takesSteadyTaps()
         }
         .disabled(model.busy.contains(run.runId))
     }
@@ -335,9 +335,9 @@ struct JobDecisionCard: View {
         }
         .accessibilityHint("Closes it without answering")
         if MacCheck.on {
-            button.buttonStyle(.plain).font(.ah(.caption)).foregroundStyle(theme.muted)
+            button.buttonStyle(.plain).font(.ah(.caption)).foregroundStyle(theme.muted).takesSteadyTaps()
         } else {
-            button.modifier(AskSecondaryAction())
+            button.modifier(AskSecondaryAction()).takesSteadyTaps()
         }
     }
 
@@ -350,7 +350,7 @@ struct JobDecisionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(AnswerStyle())
+                .answer()
             }
             if decision.freeText == true {
                 HStack(alignment: .bottom, spacing: AnswerLayout.apart) {
@@ -363,7 +363,7 @@ struct JobDecisionCard: View {
                     }
                     if !said.isEmpty {
                         Button { answer(.text(said)) } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
-                            .buttonStyle(AnswerStyle(look: .filled, centered: true))
+                            .answer(look: .filled, centered: true)
                             .transition(.moves(.opacity))
                     }
                 }
@@ -384,9 +384,9 @@ struct JobDecisionCard: View {
 
     @ViewBuilder private var yesAndNo: some View {
         Button { answer(.approve(true)) } label: { Text("Go Ahead").fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity) }
-            .buttonStyle(AnswerStyle(look: .filled, centered: true))
+            .answer(look: .filled, centered: true)
         Button { answer(.approve(false)) } label: { Text("Stop Here").lineLimit(1).frame(maxWidth: .infinity) }
-            .buttonStyle(AnswerStyle(centered: true))
+            .answer(centered: true)
     }
 }
 

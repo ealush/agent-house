@@ -89,7 +89,7 @@ struct WidgetView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: option.description != nil), alignment: .leading)
                         }
-                        .buttonStyle(AnswerStyle())
+                        .answer()
                     }
                 }
                 .frame(maxWidth: AnswerLayout.column, alignment: .leading)

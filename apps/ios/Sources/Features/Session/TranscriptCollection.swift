@@ -190,6 +190,8 @@ struct TranscriptCollection: View {
                                 .touchTarget()
                         }
                         .buttonStyle(.ahPress)
+                        // It goes once you've scrolled to the question, whose answers are under it.
+                        .liesOverAnswers()
                         .padding(.bottom, 10)
                         .transition(.moves(.scale(scale: 0.6).combined(with: .opacity)))
                         .accessibilityIdentifier(waiting ? "jump-to-ask" : "jump-to-latest")

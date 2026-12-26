@@ -393,7 +393,7 @@ struct AskPanelView: View {
             }
             if ask.gate?.back == true || onUseTerminal != nil {
                 HStack(spacing: 16) {
-                    if ask.gate?.back == true { GateBackButton(target: target).modifier(AskSecondaryAction()) }
+                    if ask.gate?.back == true { GateBackButton(target: target).modifier(AskSecondaryAction()).takesSteadyTaps() }
                     if let onUseTerminal { MoreWaysToAnswer(terminal: onUseTerminal) }
                 }
             }
@@ -702,7 +702,7 @@ struct ApproveDenyView: View {
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(AnswerStyle(look: .filled, ring: keys.focused && cursor.index == 0, centered: true))
+                .answer(look: .filled, ring: keys.focused && cursor.index == 0, centered: true)
                 .modifier(StepsBack(on: sent != nil && sent != "approve"))
                 Button(role: .destructive) {
                     answer(false)
@@ -713,10 +713,10 @@ struct ApproveDenyView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(AnswerStyle(ring: keys.focused && cursor.index == 1, centered: true))
+                .answer(ring: keys.focused && cursor.index == 1, centered: true)
                 .modifier(StepsBack(on: sent != nil && sent != "deny"))
             } else if let onReply {
-                Button("Reply", action: onReply).buttonStyle(AnswerStyle(look: .filled, centered: true))
+                Button("Reply", action: onReply).answer(look: .filled, centered: true)
             }
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)
@@ -876,7 +876,7 @@ private struct ScreenChoicesView: View {
                         sending: sent == option.key
                     )
                 }
-                .buttonStyle(AnswerStyle(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index))
+                .answer(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index)
                 .disabled(sent != nil)
                 .modifier(StepsBack(on: sent != nil && sent != option.key))
             }
@@ -1094,7 +1094,7 @@ struct QuestionFormView: View {
                             } label: {
                                 Text(model.phase == .sending ? "Sending…" : "Answer").fontWeight(.semibold).lineLimit(1)
                             }
-                            .buttonStyle(AnswerStyle(look: model.form.complete ? .filled : .waiting, ring: keys.focused && model.cursor == .submit, centered: true))
+                            .answer(look: model.form.complete ? .filled : .waiting, ring: keys.focused && model.cursor == .submit, centered: true)
                             .disabled(!model.form.complete || model.phase == .sending)
                             // ⌘Return, from a typed answer too, is a key: held back as the card's
                             // others are (`AnswerGate`). It has no size: hidden from accessibility, a
@@ -1168,7 +1168,7 @@ struct QuestionFormView: View {
                 digit(oi + 1)
             }
         }
-        .buttonStyle(AnswerStyle(look: on ? .picked : .plain, ring: keys.focused && model.cursor == .option(qi, oi)))
+        .answer(look: on ? .picked : .plain, ring: keys.focused && model.cursor == .option(qi, oi))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -1219,7 +1219,7 @@ struct QuestionFormView: View {
                 // A form with more to it has its own Answer under everything.
                 if model.form.instant, model.form.complete {
                     Button { model.tapAnswer() } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
-                        .buttonStyle(AnswerStyle(look: .filled, centered: true))
+                        .answer(look: .filled, centered: true)
                         .disabled(model.phase == .sending)
                         .transition(.moves(.opacity))
                 }
@@ -1234,7 +1234,7 @@ struct QuestionFormView: View {
                     digit(model.form.questions[qi].options.count + 1)
                 }
             }
-            .buttonStyle(AnswerStyle(ring: keys.focused && model.cursor == .other(qi)))
+            .answer(ring: keys.focused && model.cursor == .other(qi))
         }
     }
 }

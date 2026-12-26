@@ -1452,6 +1452,15 @@ struct ConnectionBanner: View {
     var cached = false
     let retry: () -> Void
 
+    /// Whether it says anything.
+    static func shows(_ phase: ConnectionPhase, cached: Bool) -> Bool {
+        switch phase {
+        case .connecting: cached
+        case .live, .signedOut: false
+        case .polling, .offline: true
+        }
+    }
+
     var body: some View {
         switch phase {
         case .connecting where cached:

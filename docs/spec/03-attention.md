@@ -106,7 +106,13 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
   comes back if the host still shows the same request 10 s later; another request shows at once. While
   an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
-  another device first, it goes with one quiet line, never as a failure. A card: agent mark, title (the
+  another device first, it goes with one quiet line, never as a failure. **In the app an answer stays under
+  the finger**: while an open request is in sight, nothing goes in or out over it (DS-11), and an answer
+  takes a finger or a click only where it has already covered that point for 400 ms, as it comes down, and
+  was the thing on top there: a toast, an undo, a menu or a sheet that has just gone leaves it no tap. The
+  finger's own scroll doesn't count, nor does movement that leaves it on the same answer; one refused
+  shows nothing and sends nothing. Keys and VoiceOver press as ever. The same in a session, where a
+  queue that grows or empties moves the card. A card: agent mark, title (the
   link to the session), its place and agent quietly beside the time; the ask's summary
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from
