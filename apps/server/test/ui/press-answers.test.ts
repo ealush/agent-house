@@ -148,13 +148,14 @@ const PLACES: Array<[what: string, state: Change, at: string, answer: string, wr
   ['the side chat’s own “Send to session”', { sessions: { A: 'busy' }, chat: true }, '#bbe90020', '.sidechat-msg.assistant .msg-actions .btn:last-child', '.sidechat-field textarea'],
 ];
 /**
- * One press of the mouse on an answer that has stood still. Not `click()`: when that has to try again it scrolls the page and
+ * One press of the mouse, or of a finger, on an answer that has stood still. Not `click()` or `tap()`: when that has to try again it scrolls the page and
  * presses at once, on what has just moved, which gives no answer (web/still.ts).
  */
-const clicks = async (page: Page, answer: Locator) => {
+const clicks = async (page: Page, answer: Locator, finger = false) => {
   await stood(answer);
   const r = (await answer.boundingBox())!;
-  await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+  const at = [r.x + r.width / 2, r.y + r.height / 2] as const;
+  await (finger ? page.touchscreen.tap(...at) : page.mouse.click(...at));
 };
 
 /** For an answer that must come: a busy machine may take longer over it than the short wait before this. (None at all, or one too many, is for the line after it to say.) */
@@ -916,4 +917,89 @@ for (const [name, , path] of ENGINES) test(`${name}: Tab to an answer, then a fi
     assert.deepEqual(sent, gives, on);
     await ctx.close();
   }
+});
+
+// What a form's pick, the menu of other ways and "Show all" do with the keyboard is the page's doing: none of it leaves
+// it where what you write next is an answer.
+const asking = (ask: unknown, askId: string) => {
+  const state = stateOf({});
+  Object.assign(state.windows[0], { askId, ask });
+  return state;
+};
+const TWO_QUESTIONS = { kind: 'choice', text: 'Which?', questions: [{ question: 'Which key?', multiSelect: false, options: OPTIONS }, { question: 'Which door?', multiSelect: false, options: OPTIONS }] };
+const LONG = { kind: 'command', text: `Bash command\n\n  ${Array.from({ length: 14 }, (_, i) => `./keys/rotate-${i}.sh`).join('\n  ')}\n\nDo you want to proceed?`, options: ANSWERS };
+const NEXT = { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Publish the keys\n\nDo you want to proceed?', options: ANSWERS };
+const shows = async (page: Page, state: unknown, words: string | RegExp) => {
+  await page.evaluate((next) => (window as any).says(next), state);
+  await page.locator('.gui .approval', { hasText: words }).waitFor();
+  await page.waitForTimeout(900);
+};
+const writes = async (page: Page) => {
+  await page.keyboard.type('Take 2 of them', { delay: 25 });
+  await page.waitForTimeout(700);
+  await page.keyboard.type(' 2 ', { delay: 25 });
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+};
+
+for (const [name, , path] of ENGINES) for (const by of ['mouse', 'finger']) test(`${name}: the last pick of a form by the ${by}: what you write next doesn't send it, ${by === 'finger' ? 'a press on Submit' : 'Ctrl+Enter'} does`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option', 'gui', false, by === 'finger');
+  await shows(page, asking(TWO_QUESTIONS, 'ask-two'), 'Which door?');
+  const press = async (sel: string) => { const e = page.locator(sel); await e.scrollIntoViewIfNeeded(); await clicks(page, e, by === 'finger'); await page.waitForTimeout(300); };
+  await press('.gui [data-q="0"] .ask-row >> nth=0');
+  await press('.gui [data-q="1"] .ask-row >> nth=1');
+  await writes(page);
+  assert.deepEqual(sent, []);
+  if (by === 'finger') await press('.gui .ask-submit');
+  else await page.keyboard.press('Control+Enter');
+  await page.waitForTimeout(150);
+  assert.equal(sent.length, 1);
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) for (const how of ['the button again', 'Escape', 'the ground']) test(`${name}: by Reply, then More ways to answer opened by the mouse and closed by ${how}: what you write next is no answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { one: true }, '#bbe90020', '.gui .approval .ask-row');
+  await page.keyboard.press('Control+Alt+r');
+  await page.waitForTimeout(500);
+  const more = page.locator('.gui .ask-way-out');
+  await more.click();
+  await page.getByRole('menuitem').first().waitFor();
+  await page.waitForTimeout(400);
+  const b = (await more.boundingBox())!;
+  if (how === 'Escape') await page.keyboard.press('Escape');
+  else await page.mouse.click(how === 'the ground' ? 700 : b.x + b.width / 2, how === 'the ground' ? 120 : b.y + b.height / 2);
+  await page.getByRole('menuitem').first().waitFor({ state: 'detached' });
+  await page.waitForTimeout(500);
+  await page.keyboard.type('2', { delay: 25 });
+  await page.waitForTimeout(150);
+  assert.deepEqual(sent, []);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('2');
+  await page.waitForTimeout(150);
+  assert.equal(sent.length, 1, 'after an arrow a digit answers');
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: by Reply, then Show all by the mouse: what you write as the next request comes is no answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+  await shows(page, asking(LONG, 'ask-long'), 'rotate-3');
+  await page.keyboard.press('Control+Alt+r');
+  await page.waitForTimeout(500);
+  await page.locator('.gui .ask-all').click();
+  await page.waitForTimeout(300);
+  await shows(page, asking(NEXT, 'ask-next'), 'publish');
+  await writes(page);
+  assert.deepEqual(sent, []);
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a finger's pick, then the next request: what you write is no answer to it`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { pick: true }, '#bbe90020', '.gui .approval .ask-row', 'gui', false, true);
+  await clicks(page, page.locator('.gui .ask-row').first(), true);
+  await page.waitForTimeout(400);
+  await shows(page, asking(NEXT, 'ask-next'), 'publish');
+  await writes(page);
+  assert.deepEqual(sent, []);
+  await ctx.close();
 });
