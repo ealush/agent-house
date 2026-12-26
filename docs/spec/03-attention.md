@@ -226,7 +226,10 @@ agent mark, project · detail), then history, then content matches. Filters:
 `h:` host or agent, `s:` status, `p:` project, `m:` model, `in:chats`,
 `role:`, time ranges. Enter opens or resumes; ⌃↵ opens as a new pane (WS-4);
 open-at-message for content hits. Works while a text field or another dialog
-is open.
+is open. While it's open the rows keep their places as sessions work and move, and
+the choice is a session, not a row number: if that one ends, nothing is chosen and
+Enter does nothing until you pick again. The pane chooser, @, # and / lists and New
+session's agents hold your choice the same way.
 
 ## ATT-7 · Handoff mark — shipped
 

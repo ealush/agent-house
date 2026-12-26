@@ -13,6 +13,7 @@ import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { StatusDot } from './states.tsx';
 import { useCombobox } from './combobox.ts';
+import { useHeldPick, useStand } from './heldPick.ts';
 import { Icon } from './icons.tsx';
 import { noteTitle, type Note } from './notes.ts';
 import { useNotes } from './useNotes.ts';
@@ -61,6 +62,8 @@ export function parseQuery(q: string): { text: string; f: Filters } {
 const has = (v: string | null | undefined, want?: string) => !want || (v ?? '').toLowerCase().includes(want);
 
 type Row = { kind: 'win'; w: Win; s: number } | { kind: 'note'; n: Note; s: number } | { kind: 'hist'; h: HistoryItem; s: number };
+const rowKey = (r: Row) => (r.kind === 'win' ? `win:${r.w.key}` : r.kind === 'note' ? `note:${r.n.id}` : `hist:${r.h.host}:${r.h.ref}`);
+const hitKey = (hit: SearchHit) => `${hit.host}:${hit.kind}:${hit.ref ?? hit.uid}`;
 
 /** Renders a server snippet as plain prose, turning its highlight markers into <mark>. */
 export function Highlighted({ snippet }: { snippet: string }) {
@@ -93,7 +96,6 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
   const ref = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(ref, onClose, true);
   const [q, setQ] = useState('');
-  const [i, setI] = useState(0);
   const [content, setContent] = useState<SearchHit[]>([]);
   const [contentNote, setContentNote] = useState<string | null>(null);
   const runId = useRef(0);
@@ -104,7 +106,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
   const sort = useSessionSort();
   const order = useSessionOrder();
   const book = useNotes();
-  const results = useMemo(() => {
+  const found = useMemo(() => {
     const { text, f } = parseQuery(q);
     const rank = new Map(sidebarOrder(windows, hosts.length > 1, savedGroups, sort, order).map((w, i) => [w.key, i]));
     const live: Row[] = windows
@@ -123,8 +125,10 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
         : [];
     // Notes by their words, after the live sessions, as the app's switcher has them (never when tiling a pane).
     const notes: Row[] = onNote && !tile ? searchNotes(book.list(), text, 4).map((n) => ({ kind: 'note' as const, n, s: 0 })) : [];
-    return [...live, ...notes, ...past].slice(0, 14);
+    return { live, notes, past };
   }, [windows, history, hosts, q, savedGroups, book.version, onNote, tile, sort, order]);
+  // Sessions work, ask and finish while this is open: a row stays where you saw it until you type.
+  const results = [useStand(found.live, rowKey, q), useStand(found.notes, rowKey, q), useStand(found.past, rowKey, q)].flat().slice(0, 14);
 
   // Content search (issue #9): debounced, one query per host, merged below
   // the metadata results under their own heading.
@@ -180,7 +184,8 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
     else if (content[n - results.length]) onContent(content[n - results.length].host, content[n - results.length]);
   };
 
-  const cb = useCombobox(Math.min(i, navCount - 1), navCount, { label: 'Results' });
+  const { index: i, pick, step } = useHeldPick([...results.map(rowKey), ...content.map(hitKey)], q);
+  const cb = useCombobox(i, navCount, { label: 'Results' });
   return (
     <dialog ref={ref} className="dialog switcher" aria-label="Search or jump" {...dialogProps}>
       <SheetBar onClose={dismiss} />
@@ -193,14 +198,11 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
         enterKeyHint="go"
         autoCapitalize="off"
         autoCorrect="off"
-        onChange={(e) => {
-          setQ(e.target.value);
-          setI(0);
-        }}
+        onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') setI((i) => Math.max(0, Math.min(navCount - 1, i + 1)));
-          else if (e.key === 'ArrowUp') setI((i) => Math.max(0, i - 1));
-          else if (e.key === 'Enter' && navCount > 0) chooseNav(Math.min(i, navCount - 1), tile || e.metaKey || e.ctrlKey);
+          if (e.key === 'ArrowDown') step(1);
+          else if (e.key === 'ArrowUp') step(-1);
+          else if (e.key === 'Enter' && navCount > 0) chooseNav(i, tile || e.metaKey || e.ctrlKey);
           else return;
           e.preventDefault();
         }}
@@ -217,7 +219,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
               const { color } = look(r.w.agent);
               return (
                 <li key={r.w.key} role="presentation">
-                  <button {...cb.option(j)} className={`switch-item ${j === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseEnter={() => setI(j)} onClick={() => choose(r)}>
+                  <button {...cb.option(j)} className={`switch-item ${j === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseMove={() => j !== i && pick(j)} onClick={() => choose(r)}>
                     <span className="chip">
                       <AgentLogo id={r.w.agent} />
                     </span>
@@ -245,7 +247,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
               const idx = liveRows.length + j;
               return (
                 <li key={r.n.id} role="presentation">
-                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} onMouseEnter={() => setI(idx)} onClick={() => choose(r)}>
+                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} onMouseMove={() => idx !== i && pick(idx)} onClick={() => choose(r)}>
                     <span className="chip">
                       <Icon name="note" size={16} />
                     </span>
@@ -270,7 +272,7 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
               const { color } = look(r.h.harness);
               return (
                 <li key={`${r.h.host}:${r.h.ref}`} role="presentation">
-                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseEnter={() => setI(idx)} onClick={() => choose(r)}>
+                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} style={{ '--agent': color } as React.CSSProperties} onMouseMove={() => idx !== i && pick(idx)} onClick={() => choose(r)}>
                     <span className="chip">
                       <AgentLogo id={r.h.harness} />
                     </span>
@@ -299,8 +301,8 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
               const idx = results.length + j;
               const first = hit.excerpts[0];
               return (
-                <li key={`${hit.host}:${hit.kind}:${hit.ref ?? hit.uid}`} role="presentation">
-                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} onMouseEnter={() => setI(idx)} onClick={() => onContent(hit.host, hit)}>
+                <li key={hitKey(hit)} role="presentation">
+                  <button {...cb.option(idx)} className={`switch-item ${idx === i ? 'on' : ''}`} onMouseMove={() => idx !== i && pick(idx)} onClick={() => onContent(hit.host, hit)}>
                     <span className="chip">
                       <AgentLogo id={hit.harness} />
                     </span>

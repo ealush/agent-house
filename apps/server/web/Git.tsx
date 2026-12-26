@@ -306,7 +306,7 @@ export function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi
             const held = !b.current && !!b.worktree;
             return (
             <div key={b.name} className={`picker-row ${i === at ? 'on' : ''}`}>
-              <button type="button" className="picker-name" disabled={!!busy || held} onMouseEnter={() => setActive(i)} onClick={() => choose(b.name)}
+              <button type="button" className="picker-name" disabled={!!busy || held} onMouseMove={() => i !== at && setActive(i)} onClick={() => choose(b.name)}
                 title={held ? `Already checked out in worktree at ${b.worktree} — open that worktree or remove it (the branch is kept)` : b.remote ? 'Remote branch — checks out with tracking' : b.current ? ((list?.dirty ?? 0) > 0 ? `Current branch · ${list!.dirty.toLocaleString()} uncommitted change${list!.dirty === 1 ? '' : 's'}` : 'Current branch') : `Switch to ${b.name}`}>
                 <Icon name="branch" size={13} />
                 <span className="branch-name">{b.name}{b.current && (list?.dirty ?? 0) > 0 && <span className="dirty-marker" aria-hidden="true">*</span>}</span>
@@ -320,7 +320,7 @@ export function BranchMenu({ client, uid, close, onSwitched }: { client: HostApi
           })}
           {create && (
             <div className={`picker-row ${rows.length === at ? 'on' : ''}`}>
-              <button type="button" className="picker-name" disabled={!!busy} onMouseEnter={() => setActive(rows.length)} onClick={() => choose(create)}
+              <button type="button" className="picker-name" disabled={!!busy} onMouseMove={() => rows.length !== at && setActive(rows.length)} onClick={() => choose(create)}
                 title={`Create a new branch ${create}`}>
                 <Icon name="plus" size={13} />
                 <span className="branch-name">Create “{create}”</span>

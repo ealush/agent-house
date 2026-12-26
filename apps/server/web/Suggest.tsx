@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { HostApi, SlashCommand, Win } from './api.ts';
 import { rankSessions } from './sessionRank.ts';
 import { rankReviews } from './reviewLinks.ts';
+import { stand } from './heldPick.ts';
 import type { ReviewState } from './api.ts';
 
 // Composer autocomplete. "/" at the start of a message lists the agent's slash
@@ -56,6 +57,8 @@ export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | 
   const [items, setItems] = useState<Item[]>([]);
   const seq = useRef(0);
   const lastAsked = useRef(0);
+  /** The # whose sessions are listed now. */
+  const listed = useRef<string | null>(null);
   const sessionsRef = useRef(sessions);
   sessionsRef.current = sessions;
   const reviewsRef = useRef(reviews);
@@ -64,13 +67,17 @@ export function useSuggestions(client: HostApi, uid: string, trigger: Trigger | 
   const reviewTriggerTick = trigger?.kind === 'session' ? reviews?.state : undefined;
   useEffect(() => {
     const mine = ++seq.current;
+    const again = trigger?.kind === 'session' && listed.current === trigger.query;
+    listed.current = trigger?.kind === 'session' ? trigger.query : null;
     if (!trigger) return setItems([]);
     if (trigger.kind === 'session') {
       const people = rankSessions(sessionsRef.current ?? [], trigger.query, uid, currentSpace);
       const r = reviewsRef.current;
       const stacks = r ? rankReviews(r.state, trigger.query, r.origin) : [];
       // "#1355" is a layer's number far more often than a session's id.
-      setItems(/^\d/.test(trigger.query) ? [...stacks, ...people] : [...people, ...stacks]);
+      const now = /^\d/.test(trigger.query) ? [...stacks, ...people] : [...people, ...stacks];
+      // They work and finish while you choose: each stays where it was listed.
+      setItems((shown) => (again ? stand(shown.map((it) => it.value), now, (it) => it.value) : now));
       return;
     }
     if (trigger.kind === 'slash') {
