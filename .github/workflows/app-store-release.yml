@@ -1,0 +1,124 @@
+name: app-store-release
+
+# Publish to the App Store about every three days, hands off. The script
+# decides: submit the latest TestFlight build of the repo version when
+# nothing is in review and three days have passed since the last
+# submission, then bump the patch version in the repo so TestFlight keeps
+# flowing. See apps/ios/docs/app-store-auto-release.md.
+#
+# Needs three repository secrets, from an App Store Connect API key with
+# the App Manager role: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8.
+# Until they exist every run skips with a notice instead of failing.
+# The automation is opt-in: scheduled runs also skip until the
+# repository variable AH_AUTO_RELEASE is set to 1, so merging this
+# workflow arms nothing. Manual dry runs work regardless.
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Read only: print the decision, submit and bump nothing'
+        type: boolean
+        default: true
+      force:
+        description: 'Submit now, skipping the three day interval (never skips an in-review version)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: app-store-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Manual dispatch can target any branch; production secrets and the
+    # bump push to main must only ever run from main itself.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Test the release script
+        run: node --test apps/ios/scripts/app-store-release.test.mjs
+      - name: Decide, submit and bump
+        id: release
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          AH_AUTO_RELEASE: ${{ vars.AH_AUTO_RELEASE }}
+          AH_FORCE: ${{ inputs.force && '1' || '' }}
+        run: |
+          if [ -z "$ASC_KEY_ID" ] || [ -z "$ASC_ISSUER_ID" ] || [ -z "$ASC_KEY_P8" ]; then
+            echo "::notice::ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8 secrets are not set yet; skipping. See apps/ios/docs/app-store-auto-release.md"
+            echo "action=skip" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            node apps/ios/scripts/app-store-release.mjs --dry-run
+          else
+            node apps/ios/scripts/app-store-release.mjs
+          fi
+      - name: Commit the version bump
+        if: steps.release.outputs.next_version != '' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.release.outputs.version }}
+          NEXT_VERSION: ${{ steps.release.outputs.next_version }}
+        run: |
+          if git diff --quiet -- apps/ios/project.yml; then
+            echo "no bump to commit"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add apps/ios/project.yml
+          git commit -m "Bump store version to $NEXT_VERSION after submitting $VERSION"
+          git fetch origin main
+          if ! git rebase origin/main; then
+            echo "::error::the bump does not rebase onto current main; a human needs to bump project.yml to $NEXT_VERSION"
+            exit 1
+          fi
+          if git push origin HEAD:main; then
+            echo "bump pushed to main; the next TestFlight build carries $NEXT_VERSION"
+            exit 0
+          fi
+          echo "::warning::direct push to main was refused; using a bump pull request instead"
+          branch="bump-store-version-$NEXT_VERSION"
+          existing=$(gh pr list --base main --head "$branch" --state open --json number --jq '.[].number')
+          if [ -z "$existing" ]; then
+            git push --force-with-lease origin "HEAD:$branch"
+            gh pr create --base main --head "$branch" \
+              --title "Bump store version to $NEXT_VERSION" \
+              --body "$VERSION was submitted to the App Store by the app-store-release workflow. This bump keeps TestFlight builds flowing while it is in review and after it goes live."
+          else
+            # Leave the pending commit and its check approvals intact on retry.
+            git fetch origin "refs/heads/$branch"
+            if ! git diff --quiet HEAD FETCH_HEAD --; then
+              echo "::error::pending bump PR #$existing differs from the current bump; review it before merging"
+              exit 1
+            fi
+          fi
+          expected=$(git rev-parse HEAD)
+          if [ -n "$existing" ]; then expected=$(git rev-parse FETCH_HEAD); fi
+          if ! gh pr merge "$branch" --auto --merge --match-head-commit "$expected"; then
+            echo "::error::bump pull request for $NEXT_VERSION could not enable auto-merge; merge it by hand or TestFlight builds will bounce once $VERSION is approved"
+            exit 1
+          fi
+          if [ "$(gh pr view "$branch" --json state --jq .state)" != MERGED ]; then
+            echo "::error::bump PR pending; GITHUB_TOKEN-created PRs may need workflow approval. Check the PR before the next build."
+            exit 1
+          fi
+          echo "bump pull request for $NEXT_VERSION merged"

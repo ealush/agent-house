@@ -56,6 +56,7 @@ jobs:
       - run: scripts/check-mise.sh
       # The rule ci-ok gates merges with, against every result a job can have.
       - run: node --test scripts/ci-ok.test.mjs
+      - run: node --test apps/ios/scripts/app-store-release.test.mjs
       - run: node packages/protocol/check-app.mjs
       - run: node apps/ios/scripts/backend-coverage.mjs
       - run: apps/ios/scripts/verify.sh --static
