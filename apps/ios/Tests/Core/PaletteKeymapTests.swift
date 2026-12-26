@@ -243,6 +243,7 @@ private let ctrlK = Chord("k", ctrl: true)
     #expect(!scene.handle(down, scope: .field))
     #expect(!scene.handle(KeyPress(hidUsage: 0x51, characters: "", modifiers: [.shift]), scope: .app))
     scene.sheet = .settings(nil)
+    scene.modalWillPresent()
     #expect(scene.handle(escape, scope: .app) && scene.sheet == nil)
     #expect(took.count == 2)
 }
