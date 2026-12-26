@@ -174,6 +174,14 @@ answer, the host's or the worker's, and `/api` never asks it. So ah opens in a n
 tab right after one of its tabs crashed, while the browser still waits for the
 worker that went with it (Chrome and others with static routes; elsewhere as before).
 
+A browser keeps six connections to a plain-http address, all its tabs and panes
+together, and each open conversation and linked machine holds one. With all taken a
+request waits as it would for a host that's gone, so ah never says the host is away on
+that ground: the tabs count together what they hold and hear (`web/otherTabs.ts`, tab to
+tab, no connection needed). A tab that can't open says "No connection left for this tab"
+and opens once another closes; an open page says nothing can be sent, and what to close:
+a pane when its own panes hold them all, else a pane or another tab.
+
 **Installing.** The manifest names the app (`id`), gives Android and Chrome a
 maskable icon and a 192 px one, and the icon's menu New session, Search, Inbox
 and Review (`/#new` opens New session). Launched while it's already open, the

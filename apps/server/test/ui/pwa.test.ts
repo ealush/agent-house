@@ -271,6 +271,79 @@ test('a launch with the host out of reach opens ah’s own screen, and ah itself
   }
 });
 
+/** Every connection this browser may have to the host, held: as tabs of an ah from before do, one stream each. */
+async function hold(page: Page, n: number) {
+  await page.goto(`http://localhost:${linkPort}/icon.svg`);
+  await page.evaluate(async (n) => {
+    const held = ((window as any).held = Array.from({ length: n }, () => new EventSource('/api/events')));
+    await Promise.all(held.map((es) => new Promise((r) => (es.onopen = r))));
+  }, n);
+}
+
+test('a tab the browser has no connection left for says that, not that the host is away', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await installed();
+  try {
+    // The page in front has its state stream and its conversation's; these take the rest of the six.
+    const holder = await ctx.newPage();
+    await hold(holder, 4);
+    const late = await ctx.newPage();
+    await late.goto(`http://localhost:${linkPort}/`, { waitUntil: 'commit', timeout: 20_000 });
+    await late.getByRole('heading', { name: 'No connection left for this tab' }).waitFor({ timeout: 25_000 });
+    assert.equal(await late.getByText(/Can.t reach/).count(), 0);
+    // One closed: this one opens by itself.
+    await holder.close();
+    await late.locator('.sidebar').waitFor({ timeout: 25_000 });
+    // The host really gone, with another tab open: that's what it says.
+    reachable(false);
+    await late.reload({ waitUntil: 'commit' });
+    await late.getByRole('heading', { name: /Can.t reach/ }).waitFor({ timeout: 25_000 });
+    assert.equal(await late.getByText('No connection left').count(), 0);
+    await page.getByRole('status').getByText("Can't reach").waitFor({ timeout: 15_000 });
+  } finally {
+    reachable(true);
+    await ctx.close();
+  }
+});
+
+/** Sessions side by side in one window, as the layout is kept for a tab. */
+const beside = (uids: string[], direction = 'horizontal'): object => {
+  if (uids.length === 1) return { type: 'session', sessionKey: uids[0] };
+  const half = Math.ceil(uids.length / 2);
+  const across = direction === 'horizontal' ? 'vertical' : 'horizontal';
+  return { type: 'split', direction, ratio: 0.5, first: beside(uids.slice(0, half), across), second: beside(uids.slice(half), across) };
+};
+
+test('one tab whose own panes hold every connection says nothing can be sent, and to close a pane', { skip, timeout: 120_000 }, async () => {
+  const made = await Promise.all([1, 2, 3, 4].map((n) => http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files`, label: `Pane ${n}` } })));
+  const uids = [uid, ...made.map((r) => r.json().uid)];
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.filter((w: any) => uids.includes(w.uid) && w.harnessId).length === 5, 30_000, 'five sessions');
+  for (const previous of browser.contexts()) await previous.close();
+  const ctx = await browser.newContext({ viewport: { width: 2200, height: 1300 } });
+  await ctx.addInitScript((layout) => {
+    localStorage.setItem('ah.view', 'gui');
+    if (!sessionStorage.getItem('ah.layout.v1')) sessionStorage.setItem('ah.layout.v1', layout);
+  }, JSON.stringify(beside(uids)));
+  const page = await ctx.newPage();
+  try {
+    // On a slow device the panes take every connection before the page is idle: the menu's code has to be asked for ahead of them.
+    await (await ctx.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: 8 });
+    await page.goto(`http://localhost:${linkPort}/#${uids[0]}`, { waitUntil: 'commit' });
+    const said = page.getByRole('status').locator('.reach').filter({ hasText: 'Nothing can be sent' });
+    await said.waitFor({ timeout: 20_000 });
+    assert.match(await said.innerText(), /Close a pane$/, 'there is no other tab to close');
+    assert.equal(await page.getByText(/Can.t reach/).count(), 0);
+    if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, 'five-panes.png'), clip: { x: 264, y: 0, width: 1936, height: 215 } });
+    await page.locator('.ws-root > .pane[data-pane]').last().getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Split', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^Close pane/ }).click();
+    await said.waitFor({ state: 'detached', timeout: 15_000 });
+    assert.ok(await page.evaluate(() => fetch('/api/hello', { signal: AbortSignal.timeout(3000) }).then((r) => r.ok)), 'and a request is answered again');
+  } finally {
+    await ctx.close();
+    for (const r of made) ah.tmux('kill-window', '-t', r.json().id);
+  }
+});
+
 test('an open page that loses the host says so over what it last showed, and stops saying it once back', { skip, timeout: 90_000 }, async () => {
   for (const options of [{ viewport: { width: 1280, height: 900 } }, devices['iPhone 15 Pro']]) {
     const { ctx, page, loads } = await open(options);
@@ -684,7 +757,7 @@ test('a session’s link goes to the device’s share sheet, beside Copy Link', 
     await refused.ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
     await refused.row.click({ button: 'right' });
     await refused.page.getByRole('menuitem', { name: 'Share…' }).click();
-    await refused.page.getByText("Couldn't share, so the link is copied").waitFor({ timeout: 5000 });
+    await refused.page.locator('.toast-text', { hasText: "Couldn't share, so the link is copied" }).waitFor({ timeout: 5000 });
     assert.equal(await refused.page.evaluate(() => navigator.clipboard.readText()), `http://localhost:${linkPort}/#${uid}`);
   } finally {
     await refused.ctx.close();
