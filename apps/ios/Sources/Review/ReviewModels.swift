@@ -247,7 +247,12 @@ struct StackOwner: Codable, Equatable, Sendable, Hashable {
 
 struct ReviewStack: Codable, Equatable, Sendable, Identifiable {
     struct LinkState: Codable, Equatable, Sendable { let ok: Bool; let prs: [Int]; let onto: Int?; let why: String? }
-    struct Decision: Codable, Equatable, Sendable, Hashable, Identifiable { let id: Int; let text: String; let fromPr: Int?; let at: Double }
+    struct Decision: Codable, Equatable, Sendable, Hashable, Identifiable {
+        let id: Int; let text: String; let fromPr: Int?; let at: Double
+        /// Who put it there when it wasn't you: a note, which holds nobody.
+        var from: String? = nil
+        var origin: String? { from.map { "\($0.prefix(1).uppercased() + $0.dropFirst()). Not a rule until you pin it yourself." } }
+    }
     let id: String
     let title: String
     let repo: String
