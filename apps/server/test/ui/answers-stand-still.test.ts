@@ -38,7 +38,7 @@ type Change = {
   sessions?: Record<string, Status>;
   /** The machines there are, and whether each is reached. */
   hosts?: Record<string, boolean>;
-  command?: string; title?: string; decision?: string; notices?: string[]; pinned?: string;
+  command?: string; title?: string; decision?: string; review?: string; notices?: string[]; pinned?: string;
   /** Messages waiting in the first session's queue; its box's words, written on another device. */
   queue?: string[]; draft?: string;
   /** The first session's request, by name; or which part of one question it's at, of three. */
@@ -63,6 +63,7 @@ function stateOf(c: Change) {
   const state = fixture('state');
   const one = state.windows[0];
   Object.assign(state, { review: null, interruptions: c.interrupted ? { count: 2, midTurn: 1, incidents: [{ id: 'i', cause: 'reboot', at: now, count: 2, midTurn: 1 }] } : null, history: [] });
+  if (c.review) state.review = { fixing: [], branches: [], sessions: [], alerts: [{ kind: 'ready', stackId: 's', stackTitle: c.review, pr: 1, role: '', title: c.review, at: now }] };
   if (c.cut) {
     state.interruptions = { count: c.cut.length, midTurn: 0, incidents: [{ id: 'i', cause: 'tmux_server', at: now, count: c.cut.length, midTurn: 0 }] };
     state.history = c.cut.map((title, i) => ({ ref: title, host: state.hostname, runsOn: null, kind: 'saved', harness: 'claude', harnessId: null, title, cwd: '/w/atlas', project: 'atlas', space: null, model: null, at: now - i, pinned: false, worktree: null, fork: null, interrupted: { cause: 'tmux_server', at: now, lastSeenAt: now, incident: 'i', lastStatus: 'idle', midTurn: false } }));
@@ -821,18 +822,165 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: only li
   await ctx.close();
 });
 
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the only request ends elsewhere as another session asks: that one opens at once, and no press right then answers it`, { skip, timeout: 60_000 }, () => inTime(async () => {
+// What the open one leaves is given to nobody, also not to one that wasn't there yet: it comes under that place, at once or
+// soon after, and where the gone one's answers were nothing answers it at any time.
+const ENGINES = [['Chromium', null, ''], ['Firefox', firefox, process.env.AH_FIREFOX], ['Safari', webkit, process.env.AH_WEBKIT]] as const;
+/** What comes after A, each so long after the one before; the one that opens, with what its first answer sends; what the room says. */
+const COMES: Array<[what: string, steps: Array<[wait: number, to: Change]>, opens: string, gives: string, says: string]> = [
+  ['another session asks in the same moment', [[0, waits('D')]], 'D', 'bbe90023 1', 'A · no longer needs you'],
+  ...[100, 600, 2000].map((ms): (typeof COMES)[number] => [`another session asks ${ms} ms later`, [[0, waits('')], [ms, waits('D')]], 'D', 'bbe90023 1', 'A · no longer needs you']),
+  ['three ask in the same moment', [[0, waits('DEF')]], 'D', 'bbe90023 1', 'A · no longer needs you'],
+  ['its own session asks something else in the same moment', [[0, { ...waits('A'), asks: '-next', command: LONGER }]], 'A', 'bbe90020 1', 'A · asks something else now'],
+  ['its own session asks something else 300 ms later', [[0, waits('')], [300, { ...waits('A'), asks: '-next', command: LONGER }]], 'A', 'bbe90020 1', 'A · asks something else now'],
+  ['a job asks in the same moment', [[0, { ...waits(''), decision: 'Deploy?' }]], 'Deploy?', '', 'A · no longer needs you'],
+  ['a review comes in the same moment', [[0, { ...waits(''), review: 'Sign in twice' }]], 'Sign in twice', '', 'A · no longer needs you'],
+  ['another session asks, ends too, and a third asks', [[0, waits('D')], [700, waits('E')]], 'E', 'bbe90024 1', 'D · no longer needs you'],
+];
+for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefox' ? [false] : [true, false]) for (const [what, steps, opens, gives, says] of COMES) if (!engine || COMES[0]![0] === what) test(`${phone ? 'phone' : 'desktop'}, ${name}: the only request ends elsewhere, ${what}: it opens under the gone one's place, which stays bare`, { skip: skip || (engine && !existsSync(path || engine.executablePath()) ? `no ${name}` : false), timeout: 60_000 }, async (t) => {
+  const by = engine ? withoutWorker(await engine.launch(path ? { executablePath: path } : {})) : browser;
+  if (engine) t.after(() => by.close());
+  const { ctx, page, errors, sent, go } = await open(phone, false, waits('A'), undefined, by);
+  await touched(page, phone);
+  await rest(page);
+  const were = await answers(page);
+  const yes = were.find((a) => a.says === 'bbe90020 1')!;
+  const place = (await page.locator('.need-open').boundingBox())!;
+  const asked = await page.locator('.need-open').getAttribute('data-asks');
+  for (const [wait, to] of steps) {
+    await page.waitForTimeout(wait);
+    go(to);
+    await change(page, to);
+  }
+  await page.waitForFunction(({ opens, asked }) => [...document.querySelectorAll<HTMLElement>('.need-open')].some((e) => e.dataset.asks !== asked && e.querySelector<HTMLElement>('.card-title')?.innerText === opens), { opens, asked });
+  // At any time, not only while a new request takes no press anyway.
+  for (const wait of [100, 500, 800]) {
+    await page.waitForTimeout(wait);
+    await pressAt(page, phone, yes.x + 60, yes.y + yes.h / 2);
+  }
+  await page.waitForTimeout(150);
+  assert.deepEqual(sent, [], 'nothing answers where the gone one was');
+  assert.equal(await page.locator('.need-open').count(), 1);
+  const on = page.locator('.need-open');
+  const head = (await on.locator('.card-title').boundingBox())!;
+  assert.ok(head.y + head.height <= 900 && head.y >= 0, `its title is on the screen: ${head.y}`);
+  if (steps.length < 2 || steps[0]![1].sessions!.D !== 'waiting') assert.ok(head.y >= place.y + place.height, `under the gone card's end: ${head.y}, ${place.y + place.height}`);
+  assert.deepEqual(await roomSays(page), [says]);
+  if (process.env.AH_UI_SHOTS && !engine) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/bare-${phone ? 'phone' : 'desktop'}-${what.replace(/\W+/g, '-')}.png` });
+  // The new one is answered where it is, and stays there until then.
+  if (gives) {
+    // A phone's tabs lie over the page's end.
+    await on.locator('.ask-option').first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await rest(page);
+    const mine = (await answers(page)).find((a) => a.says === gives)!;
+    await pressAt(page, phone, mine.x + 60, mine.y + mine.h / 2);
+    await until(() => sent.length === 1, 'its own answer is taken');
+    assert.deepEqual(sent, [gives]);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room over one that came as the open one went goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
+  const many = Object.fromEntries('EFGHIJKLMNOPQRSTUVWXYZ'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
+  const to: Change = { sessions: { A: 'busy', B: 'busy', C: 'busy', D: 'waiting', ...many } };
+  const { ctx, page, go } = await open(phone, false, { sessions: { ...to.sessions, A: 'waiting', D: 'busy' } });
+  await touched(page, phone);
+  await rest(page);
+  go(to);
+  await change(page, to);
+  const card = page.locator('.need-open', { hasText: 'D' });
+  await card.waitFor();
+  await page.waitForTimeout(1000);
+  const room = () => page.evaluate(() => parseFloat(document.querySelector<HTMLElement>('.need-open')!.style.getPropertyValue('--stay-over')) || 0);
+  assert.ok((await room()) > 100, 'room over it');
+  const y = async () => Math.round((await card.locator('.ask-option').first().boundingBox())!.y);
+  const before = await y();
+  const by = await page.evaluate(() => {
+    const e = document.querySelector<HTMLElement>('.need-open')!;
+    let box = e.parentElement!;
+    while (!(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement!;
+    const need = Math.ceil(e.getBoundingClientRect().top - box.getBoundingClientRect().top) + 8;
+    const from = box.scrollTop;
+    box.scrollTop += need;
+    return box.scrollTop - from;
+  });
+  assert.equal(await y(), before - by, 'it moved with the scroll');
+  await page.waitForTimeout(500);
+  assert.equal(await room(), 0, 'the room has gone');
+  assert.ok(Math.abs((await y()) - (before - by)) <= 1, 'and nothing you see moved for it');
+  await ctx.close();
+});
+
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two open, and the upper one's session asks something else in the same moment: a line, and the lower one stays where it is`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, sent, go } = await open(phone, false, waits('AC'));
+  await page.locator('.need-line').click();
+  await touched(page, phone);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  const lower = await need(page, 'C');
+  const to: Change = { ...waits('AC'), asks: '-next', command: LONGER };
+  go(to);
+  await change(page, to);
+  for (const wait of [150, 500, 800]) {
+    await page.waitForTimeout(wait);
+    await pressAt(page, phone, yes.x + 60, yes.y + yes.h / 2);
+  }
+  await page.waitForTimeout(150);
+  assert.deepEqual(sent, [], 'nothing answers where the gone one was');
+  assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['A', false], ['C', true]]);
+  assert.ok(Math.abs((await need(page, 'C')).y - lower.y) <= 1, 'the lower one has not moved');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// Your own answers: the next part of your question comes back where it was, and another session's request, however soon after, waits its second.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: between two parts of a question you're answering the card goes and comes back: in its own place`, { skip, timeout: 60_000 }, async () => {
+  const first: Change = { ...waits('A'), part: 0 };
+  const { ctx, page, go } = await open(phone, false, first, { at: '', for: '.need-open .ask-row' });
+  await touched(page, phone);
+  await rest(page);
+  const title = page.locator('.need-open .card-title');
+  const y = (await title.boundingBox())!.y;
+  await page.locator('.need-open .ask-row').first().click();
+  for (const [wait, to] of [[200, { ...waits(''), part: 0 }], [500, { ...waits('A'), part: 1 }]] as Array<[number, Change]>) {
+    await page.waitForTimeout(wait);
+    go(to);
+    await change(page, to);
+  }
+  await page.locator('.need-open', { hasText: 'Part 2' }).waitFor();
+  await page.waitForTimeout(300);
+  assert.ok(Math.abs((await title.boundingBox())!.y - y) <= 1, 'where part 1 was');
+  assert.deepEqual(await roomSays(page), []);
+  await ctx.close();
+});
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: you answer the only one, and another asks 300 ms after it went: a second press there isn't sent for a second, and it says so`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent, go } = await open(phone, false, waits('A'));
   await touched(page, phone);
   await rest(page);
   const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
-  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === 'A')`);
+  const press = () => pressAt(page, phone, yes.x + 60, yes.y + yes.h / 2);
+  await press();
+  await until(() => sent.length === 1, 'answered');
+  go(waits(''));
+  await change(page, waits(''));
+  await page.waitForTimeout(300);
+  await sees(page, `!document.querySelector('.need-open')`);
   go(waits('D'));
   await change(page, waits('D'));
-  await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'D', null, { timeout: 2000 });
-  await pressAt(page, phone, yes.x + 60, yes.y + yes.h / 2);
-  await page.waitForTimeout(100);
-  await givesNone(page, () => sent);
+  await page.waitForFunction(() => performance.now() - (window as unknown as Times).last >= 600, null, { polling: 'raf' });
+  await press();
+  await page.waitForTimeout(150);
+  const ms = await pressedAfter(page);
+  if (ms >= 1000) {
+    await ctx.close();
+    throw new Late(String(ms));
+  }
+  assert.deepEqual(sent.slice(1), [], `pressed ${ms} ms after`);
+  assert.deepEqual((await line(page)).heard, [NOT_SENT]);
+  await page.waitForTimeout(1100);
+  await press();
+  await until(() => sent.length === 2, 'taken after a second');
+  assert.equal(sent[1], 'bbe90023 1');
   await ctx.close();
 }));
 
@@ -1619,7 +1767,6 @@ test('phone: a finger that scrolls from an answer that only just moved is told n
 
 // A press that gives no answer changes nothing: the keyboard stays where it was, and the next space or Enter is the
 // message's, however much later. (Safari gives a pressed button no focus, but takes it from the message.)
-const ENGINES = [['Chromium', null, ''], ['Firefox', firefox, process.env.AH_FIREFOX], ['Safari', webkit, process.env.AH_WEBKIT]] as const;
 for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefox' ? [false] : [true, false]) test(`${phone ? 'phone' : 'desktop'}, ${name}: typing on after a press that gave nothing goes on in the message, and answers nothing`, { skip: skip || (engine && !existsSync(path || engine.executablePath()) ? `no ${name}` : false), timeout: 60_000 }, () => inTime(async () => {
   const by = engine ? withoutWorker(await engine.launch(path ? { executablePath: path } : {})) : browser;
   const { ctx, page, sent } = await open(phone, true, {}, undefined, by);

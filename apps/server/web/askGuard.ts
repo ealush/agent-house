@@ -140,6 +140,9 @@ export const nextPart = (was?: Win, now?: Win): boolean => {
   return !!a && !!b && was!.uid === now!.uid && !!now!.turnSince && was!.turnSince === now!.turnSince && b.total === a.total && b.answered === a.answered + 1;
 };
 
+/** That next part, of a question you were answering yourself: `before` is what it asked last. */
+export const yourNextPart = (before?: Win, now?: Win): boolean => wasUsed(before) && nextPart(before, now);
+
 /**
  * That rule for one card, made `inert` while `held`; tell it with `used` when you press something in it.
  * `itself`: it opened by itself. `before`: what it asked when it last stood here.
@@ -151,11 +154,11 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win, a
   const asked = useAskShown(w);
   // Counted, so one that changes again while it waits waits from then.
   const [wait, setWait] = useState(itself ? 1 : 0);
-  const [was, setWas] = useState({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w) });
+  const [was, setWas] = useState({ at: asked, by: w, part: yourNextPart(before, w) });
   const now = useRef(w);
   now.current = w;
   if (asked !== was.at) {
-    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w) });
+    setWas({ at: asked, by: w, part: yourNextPart(was.by, w) });
     // The host's name for a request stays when its screen is only drawn again. An older host has none, and there
     // the words may change under your eyes: only once you used it.
     if (w?.askId || wasUsed(was.by)) setWait(wait + 1);

@@ -108,6 +108,10 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   answer does. One that goes by itself (answered on another device, in a terminal, or by its agent) may have a finger on
   its way to it: the next one opens where its own line stood, down from there, and the room over it says whose it was. Its title and question are in sight: from the very bottom the page scrolls
   just as far as they need. Lines over the card that went stay lines.
+  The place it leaves is given to nobody: one that wasn't there yet, coming with that or up to 5 s after, opens under it
+  (several: the first of them, the others are lines below), and so does what the same session asks next, but for the next part of
+  a question you're answering. With another card open, it's a line. The room stays until you've scrolled it off the top, and
+  nothing on the screen moves as it goes.
   In the iPhone, iPad and Mac app a request is over as soon as the host
   took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It

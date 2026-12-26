@@ -6,7 +6,7 @@ import { SETTLE_MS } from './askGuard.ts';
 // The room goes with the request. One that has only just come finds its place first: until it has stood somewhere for as
 // long as it takes no press anyway (askGuard.ts), the page puts it where it belongs. What you do yourself (scroll, type, open, turn the phone) moves them as ever.
 // Room as high as a card says whose it was (Inbox.tsx), and room you've scrolled off the top goes, with as much scroll.
-// A line that opens by itself opens where it stood, down from there (`data-in-place`, Inbox.tsx).
+// A line that opens by itself opens where it stood, down from there; what came only now, under the place of the card that went (`data-in-place`, Inbox.tsx).
 // A press on its way is guarded besides (still.ts): this is so there's nothing to guard.
 
 /** What moves this soon after your own press, key or scroll is your doing. */
@@ -44,10 +44,11 @@ export class Stay {
   private room = 0;
   private over = new WeakMap<HTMLElement, number>();
   private lines?: string;
-  /** Where the closed lines stand in the page, however far it's scrolled, and how far it is. */
+  /** Where the closed lines stand in the page, however far it's scrolled, where the open cards end (also those that last went), and how far it is. */
   private lay = new Map<string, number>();
+  private ends = new Map<string, number>();
   private at = 0;
-  private placed = new WeakSet<HTMLElement>();
+  private placed = new WeakMap<HTMLElement, string>();
 
   /** `lines`: finds the closed ones, each with its card's name in `data-line`. */
   constructor(box: HTMLElement, cards: string, lines?: string) {
@@ -75,6 +76,7 @@ export class Stay {
     }));
     this.top = this.at = this.box.scrollTop;
     if (this.lines && this.box.clientHeight) this.lay = new Map([...this.box.querySelectorAll<HTMLElement>(this.lines)].map((e) => [e.dataset.line!, laidOut(e) + this.top]));
+    if (this.lines && this.was.size) this.ends = new Map([...this.was.keys()].map((card) => [card.dataset.need!, laidOut(card) + card.offsetHeight + this.top]));
     this.window = `${innerWidth} ${innerHeight} ${window.visualViewport?.height}`;
     if (!this.was.size) this.under(0);
   }
@@ -95,16 +97,18 @@ export class Stay {
     this.remember();
     return true;
   }
-  /** A line that opened by itself stands where it stood. If that leaves its title or its question out of sight, the page scrolls
+  /** A line that opened by itself stands where it stood, and one that wasn't there under the card that went. If that leaves its title or its question out of sight, the page scrolls
    *  until they're in it, and no further: its answers come into sight only when you scroll to them. */
   private inPlace(): void {
-    const card = this.lines && this.box.querySelector<HTMLElement>('[data-in-place]');
-    if (!card || this.placed.has(card)) return;
-    this.placed.add(card);
-    const y = this.lay.get(card.dataset.need!);
+    const card = this.lines ? this.box.querySelector<HTMLElement>('[data-in-place]') : null;
+    const place = card?.dataset.inPlace;
+    if (!card || !place || this.placed.get(card) === place) return;
+    this.placed.set(card, place);
+    const [, how, key] = /^\d+ (line|under) (.*)$/s.exec(place)!;
+    const y = (how === 'line' ? this.lay : this.ends).get(key!);
     if (y === undefined || !this.box.clientHeight) return;
     const room = y - laidOut(card) - this.box.scrollTop;
-    if (room >= 1) this.above(card, room);
+    if (room >= 1) this.above(card, (this.over.get(card) ?? 0) + room);
     // The page was shorter for a moment, and took the scroll with it.
     if (this.box.scrollTop < this.at) this.box.scrollTop = this.at;
     const top = laidOut(this.box) + this.box.clientTop;
