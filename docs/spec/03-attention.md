@@ -102,6 +102,10 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
   one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).
+  On the web that's for a card you pressed an answer in, there. One that goes by itself (answered on another device, in a
+  terminal, or by its agent) may have a finger on its way to it: the next one opens where its own line stood, down from
+  there, and the room over it says whose it was. Its title and question are in sight: from the very bottom the page scrolls
+  just as far as they need. Lines over the card that went stay lines.
   In the iPhone, iPad and Mac app a request is over as soon as the host
   took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It

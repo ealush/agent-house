@@ -597,6 +597,117 @@ for (const phone of [true, false]) for (const after of [900, 2000]) test(`${phon
   await ctx.close();
 });
 
+/** The requests as they stand: open or a line, where its title is, and where its answers begin. */
+const needs = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.need-open, .need-line')].map((e) => {
+  const title = e.querySelector<HTMLElement>('.card-title, .need-title')!;
+  const r = title.getBoundingClientRect();
+  return { title: title.innerText, open: e.matches('.need-open'), y: r.y + r.height / 2, answers: e.querySelector('.ask-options')?.getBoundingClientRect().y ?? null };
+}));
+const need = async (page: Page, title: string) => (await needs(page)).find((n) => n.title === title)!;
+/** All eight in their order, so none changes its name: those named wait, the others work. */
+const waits = (names: string): Change => ({ sessions: Object.fromEntries('ABCDEFGH'.split('').map((n) => [n, names.includes(n) ? 'waiting' : 'busy'])) });
+
+// The upper one is answered elsewhere, and the one below was only a line: it opened in the upper one's place, its Yes under the finger.
+for (const phone of [true, false]) for (const names of ['AC', 'ACDE']) for (const [at, meanwhile] of [[0], [430], [900], [430, 'wheel'], [430, 'key']] as Array<[number, string?]>) test(`${phone ? 'phone' : 'desktop'}: the open one of ${names.length} ends elsewhere${meanwhile ? `, a ${meanwhile} as it goes` : ''}: a press where its Yes was, ${at} ms later, answers no other, and the next one opens where its line stood`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent, go } = await open(phone, false, waits(names));
+  await touched(page, phone);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  const press = (a: Answer) => (phone ? page.touchscreen.tap(a.x + a.w / 2, a.y + a.h / 2) : page.mouse.click(a.x + a.w / 2, a.y + a.h / 2));
+  const stood = await need(page, 'C');
+  assert.equal(stood.open, false, 'a line until then');
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/next-${phone ? 'phone' : 'desktop'}-${names}-1.png` });
+  if (meanwhile) await page.evaluate((what) => void document.body.dispatchEvent(what === 'wheel' ? new WheelEvent('wheel', { bubbles: true }) : new KeyboardEvent('keydown', { key: 'Shift', bubbles: true })), meanwhile);
+  const to = waits(names.slice(1));
+  go(to);
+  await change(page, to);
+  await page.waitForFunction(() => ![...document.querySelectorAll('.need-open .card-title')].some((e) => (e as HTMLElement).innerText === 'A'));
+  await page.waitForTimeout(at);
+  await press(yes);
+  await page.waitForTimeout(700);
+  assert.deepEqual(sent, [], 'the other one is answered');
+  const now = await need(page, 'C');
+  assert.equal(now.open, true, 'opened by itself');
+  // A card's title stands a little lower in it than a line's.
+  assert.ok(Math.abs(now.y - stood.y) <= 10, `its title is at ${now.y}, its line's was at ${stood.y}`);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/next-${phone ? 'phone' : 'desktop'}-${names}-2.png` });
+  await press((await answers(page)).find((a) => a.says === 'bbe90022 1')!);
+  await until(() => sent.length === 1, 'a press on its own answer is taken');
+  assert.deepEqual(sent, ['bbe90022 1']);
+  await ctx.close();
+});
+
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a line at the very bottom opens there: as much scroll as its question needs, and its answers are still out of reach`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, go } = await open(phone, false, waits('ACDE'));
+  await touched(page, phone);
+  const end = () => page.evaluate(() => document.querySelector('.tabdock')?.getBoundingClientRect().y ?? innerHeight);
+  await page.evaluate((end) => {
+    dispatchEvent(new WheelEvent('wheel'));
+    const line = document.querySelector<HTMLElement>('.need-line')!;
+    line.closest('.page')!.prepend(Object.assign(document.createElement('div'), { style: `flex: none; height: ${end - 2 - line.getBoundingClientRect().bottom}px` }));
+  }, await end());
+  await rest(page);
+  await page.waitForTimeout(700);
+  assert.ok((await need(page, 'C')).y > (await end()) - 60, 'at the bottom');
+  go(waits('CDE'));
+  await change(page, waits('CDE'));
+  await page.waitForTimeout(700);
+  const now = await need(page, 'C');
+  assert.ok(now.open && now.y > 0, 'open, its title in sight');
+  assert.ok(Math.abs(now.answers! - (await end())) <= 14, `its answers begin at ${now.answers}, what's seen ends at ${await end()}`);
+  await ctx.close();
+});
+
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: answered by you, the next one comes up into its place, and a second press there gives none`, { skip, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent, go } = await open(phone, false, waits('ACD'));
+  await touched(page, phone);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  const press = () => (phone ? page.touchscreen.tap(yes.x + yes.w / 2, yes.y + yes.h / 2) : page.mouse.click(yes.x + yes.w / 2, yes.y + yes.h / 2));
+  const stood = await need(page, 'A');
+  await press();
+  await until(() => sent.length === 1, 'answered');
+  await page.waitForTimeout(900);
+  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === 'A')`);
+  go(waits('CD'));
+  await change(page, waits('CD'));
+  await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'C');
+  await press();
+  await page.waitForTimeout(100);
+  await givesNone(page, () => sent.slice(1));
+  await page.waitForTimeout(500);
+  const now = await need(page, 'C');
+  assert.ok(now.open && Math.abs(now.y - stood.y) <= 2, `its title is at ${now.y}, the answered one's was at ${stood.y}`);
+  assert.deepEqual(await roomSays(page), []);
+  await ctx.close();
+}));
+
+// Opened, it would reach down to where the one that went had its answers.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: only lines over the open one that ends elsewhere: they stay lines till you open one`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent, go } = await open(phone, false, waits('ACD'));
+  await page.locator('.need-line').nth(1).click();
+  await touched(page, phone);
+  await rest(page);
+  for (const names of ['CD', 'C']) {
+    go(waits(names));
+    await change(page, waits(names));
+    await page.waitForTimeout(700);
+  }
+  assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['C', false]]);
+  // Whatever is drawn next, and whoever else asks.
+  go(waits('CE'));
+  await change(page, waits('CE'));
+  await page.waitForFunction(() => document.querySelectorAll('.need-line, .need-open').length === 2);
+  await page.waitForTimeout(300);
+  assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['C', false], ['E', false]]);
+  await page.locator('.need-line').first().click();
+  await page.waitForTimeout(500);
+  assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['C', true], ['E', false]]);
+  assert.deepEqual(sent, []);
+  await ctx.close();
+});
+
 // The room goes once you've scrolled it away, and nothing you see moves for that.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room a card left goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
   const many = Object.fromEntries('EFGHIJKLMNOPQRST'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
