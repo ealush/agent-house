@@ -307,6 +307,10 @@ test('desktop: a workspace that holds a split isn’t gone to before its panes c
     // A conversation, where it's to be written in.
     if (writes.includes('box')) await say(ah, parser.uid, 'Read the grammar');
     const { ctx, page, errors, come } = await without({ storageState });
+    if (writes.includes('box')) {
+      await page.evaluate(() => localStorage.setItem('ah.view', 'gui'));
+      await page.reload();
+    }
     await page.locator('.side-session', { hasText: 'Ship the parser' }).click();
     await until(async () => /Ship the parser/.test(await shows(page)), 10_000, 'the session');
     await page.waitForTimeout(600);
