@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
 import { cleanup, until } from '../helpers.ts';
 import { launch, say, startBed, windows } from '../fake-agents.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -38,7 +39,7 @@ before(async () => {
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
   ah = await startBed({}, { AH_DIST: dist });
-  browser = await chromium.launch({ executablePath: CHROME });
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 });
 
