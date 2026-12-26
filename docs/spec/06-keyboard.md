@@ -35,8 +35,8 @@ in, projects. ↑↓ move, → or Enter opens, ← or Backspace goes back, typin
 searches everything below where you are; chords sit on their rows; rows
 carry agent marks. The palette only offers what can run now.
 What you choose there has the keyboard: until it's done, the session you were in doesn't get it back (an Enter
-would send what's begun there). A command that goes nowhere gives the keyboard back. Search or jump leads the
-same way. Nor does the Enter that goes on with it send a message begun where you arrive: not until you've written,
+would send what's begun there), and a letter has it done at once and is in the message it leads to. A command that
+goes nowhere gives the keyboard back. Search or jump leads the same way. Nor does the Enter that goes on with it send a message begun where you arrive: not until you've written, moved the caret,
 clicked or paused.
 
 ## KEY-3 · Session chords — shipped

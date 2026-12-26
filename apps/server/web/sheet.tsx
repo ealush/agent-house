@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { calm, DUR, EASE_SHEET as EASE, GO_MS, onComputer, SPRINGS } from './motion.ts';
 import { Drag, project, settle } from './gesture.ts';
 import { left } from './askGuard.ts';
-import { onTheWay } from './pageChange.ts';
+import { onTheWay, pastes, writes } from './pageChange.ts';
 import { letGo } from './letGo.ts';
 import { Icon } from './icons.tsx';
 
@@ -63,7 +63,7 @@ function stop(el: HTMLElement) {
  * don't use this. On a desktop the page is yours again at once, focus and clicks both (letGo.ts);
  * `escape` is it for the key, and does so on a phone too. `goes`: it takes you somewhere, and leaves as quickly (motion.ts GO_MS).
  * `choose`: with something chosen in it, which `onClose` does. Until then the keyboard isn't given back: an Enter
- * would send the message you were in, or a letter land there.
+ * would send the message you were in, or a letter land there. A letter has it done at once, and goes where that leads.
  */
 export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void, goes = false) {
   const close = useRef(onClose);
@@ -72,6 +72,9 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   const free = useRef<ReturnType<typeof letGo>>(null);
   /** The way out it's on, while a finger can still take it back. */
   const exit = useRef<Animation | null>(null);
+  /** What a letter does while something chosen is still to be done. */
+  const hurry = useRef<((e: KeyboardEvent) => unknown) | null>(null);
+  const calmDown = () => hurry.current && window.removeEventListener('keydown', hurry.current, true);
 
   /**
    * Down and away, then `onClose`; `speed` (px/ms, down) is a released drag's, which it goes on
@@ -82,6 +85,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     if (leaving.current) return;
     if (!el?.isConnected) return close.current();
     leaving.current = true;
+    calmDown();
     const from = seen(el);
     const away = off(el, from.y);
     // After where it stands was read, before its motion: the dim that fades is a new one.
@@ -90,6 +94,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
       left();
       free.current = letGo(el, chosen ? null : opener.current);
     }
+    if (chosen) window.addEventListener('keydown', (hurry.current = (e) => exit.current && (writes(e) || pastes(e)) && done(el)), true);
     if (!phone() || calm()) {
       const ms = goes && onComputer() ? GO_MS : DUR.fade;
       const { opacity, transform } = from;
@@ -113,6 +118,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
   /** Gone: `onClose`. Still here a moment later (its owner kept it: a question first), it comes back. */
   const done = (el: HTMLElement) => {
     exit.current = null;
+    calmDown();
     close.current();
     window.setTimeout(() => {
       const held = free.current;
@@ -142,6 +148,7 @@ export function useSheet(ref: RefObject<HTMLElement | null>, onClose: () => void
     return () => {
       // Its motion may still end: that's no news of the one opened in its place.
       exit.current = null;
+      calmDown();
       free.current?.gone();
       const now = document.activeElement;
       const lost = !now || now === document.body || !now.isConnected || !!ref.current?.contains(now);

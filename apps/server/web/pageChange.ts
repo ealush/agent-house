@@ -8,7 +8,12 @@
  * A second press on the spot that started the change is a double tap: never the next page's, with
  * the change shown or not (Reduce Motion). On a control that's still there under the finger (the next
  * layer's button), it's pressed again.
+ *
+ * What's typed meanwhile is for the page you're going to: a letter puts it in place and goes in its box
+ * (`typedGoesTo`), not to the row that was clicked, nor in the box of the session you left.
  */
+
+import { hasShortcut, isMac } from './shortcuts.ts';
 
 type Point = { x: number; y: number; t: number; on: Element | null };
 type Change = {
@@ -18,6 +23,10 @@ type Change = {
   land: () => void;
   /** Ends what's shown of it; null when nothing is. */
   end: (() => void) | null;
+  /** A key of the list it started from (an arrow, Tab, Enter) came meanwhile. */
+  steered?: boolean;
+  /** The Enter that went there: no staying in the list. */
+  by?: KeyboardEvent | null;
 };
 
 /** How far from the first press, and how soon after a page came without a change shown, one is the second of a double tap. */
@@ -31,6 +40,8 @@ const CONTROL = 'button, a[href], input, textarea, select, [role=button], [role=
 let change: Change | null = null;
 let changedAt = 0;
 let last: Point | null = null;
+/** The Enter pressed last, a click by it still to come. */
+let enter: KeyboardEvent | null = null;
 /** What the press going on now was handed to, or 'nobody'. Only its own click is kept for it, and it may
  *  have none: dragged off, scrolled, held for a menu. */
 let given: { to: Element | 'nobody'; id: number } | null = null;
@@ -48,12 +59,17 @@ export const onTheWay = () => !!change?.end;
 /** A change begins; the function returned is for its end. */
 export function changing(land: () => void, end: (() => void) | null): () => void {
   const now = performance.now();
-  const mine: Change = { from: last && now - last.t < 500 ? last : null, land, end };
+  const mine: Change = { from: last && now - last.t < 500 ? last : null, land, end, by: enter };
   change = mine;
   changedAt = now;
   return () => {
     if (change === mine) change = null;
   };
+}
+
+/** On to another page while one is still coming in. By an Enter it's that page's keyboard, whatever was pressed in the list before. */
+export function further() {
+  if (change && enter) Object.assign(change, { steered: false, by: enter });
 }
 
 function down(e: PointerEvent) {
@@ -120,6 +136,49 @@ export function aimedAt(target: Element): Element | null {
   return !given ? target : given.to === 'nobody' ? null : given.to;
 }
 
+/** What Space presses. On a link (a row in the list) it presses nothing. */
+const PRESSED_BY_SPACE = 'button, summary, select, input:is([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [role="button"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role^="menuitem"]';
+const prints = (e: KeyboardEvent) => (e.key.length === 1 && (e.code !== 'Space' || !document.activeElement?.matches(PRESSED_BY_SPACE))) || e.key === 'Dead' || e.key === 'Process';
+/** Option on a Mac writes (é, @, ß), and never says AltGraph; what ah has a shortcut on (Option+1) isn't writing. */
+const optionWrites = (e: KeyboardEvent) => e.altKey && isMac() && !hasShortcut(e);
+/** A key that writes: not a shortcut, nor one a list or a button takes (arrows, Enter, Space on a button). */
+export const writes = (e: KeyboardEvent) => prints(e) && !e.metaKey && ((!e.ctrlKey && (!e.altKey || optionWrites(e))) || e.getModifierState('AltGraph'));
+
+const HELD = new Set(['Shift', 'Control', 'Alt', 'Meta', 'AltGraph', 'CapsLock']);
+/** Shift, Control and the like by itself: the start of a capital or a shortcut, nothing done yet. */
+export const onlyHeld = (e: KeyboardEvent) => HELD.has(e.key);
+
+const LISTS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown', 'Tab', 'Enter', ' ']);
+const chord = (e: KeyboardEvent) => e.metaKey || e.ctrlKey || e.altKey;
+/** Ctrl or Command with C or X: takes a copy, and moves nothing. */
+export const copies = (e: KeyboardEvent) => e.ctrlKey !== e.metaKey && !e.altKey && /^[cx]$/i.test(e.key);
+/** Ctrl or Command with V: the words come in a moment, wherever focus is then. */
+export const pastes = (e: KeyboardEvent) => e.ctrlKey !== e.metaKey && !e.altKey && /^v$/i.test(e.key);
+
+let taker: ((paste: boolean) => void) | null = null;
+/** A session opening puts its box in focus for the letter being typed, or the paste, until it calls what's returned. */
+export function typedGoesTo(take: (paste: boolean) => void): () => void {
+  taker = take;
+  return () => {
+    if (taker === take) taker = null;
+  };
+}
+
+/** You moved on in the list while the page changed: the keyboard stays there. */
+export const steered = () => !!change?.steered;
+
+/** After every other listener: a letter something else took (a two-key shortcut's second) isn't writing. */
+function letter(e: KeyboardEvent) {
+  if (!writes(e) && !pastes(e)) {
+    if (change?.end && LISTS.has(e.key) && !chord(e) && change.by !== e) change.steered = true;
+    return;
+  }
+  if (e.defaultPrevented) return;
+  change?.land();
+  // The browser writes it wherever focus is once this returns.
+  taker?.(!writes(e));
+}
+
 const drop = () => void (given = null);
 function up(e: PointerEvent) {
   const mine = given;
@@ -131,5 +190,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('click', click, true);
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', drop, true);
-  window.addEventListener('keydown', drop, true);
+  window.addEventListener('keydown', (e) => (drop(), (enter = e.key === 'Enter' ? e : null)), true);
+  window.addEventListener('keydown', letter);
 }

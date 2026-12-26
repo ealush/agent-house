@@ -2045,7 +2045,7 @@ export function App({ onLock }: { onLock: () => void }) {
           onClose={() => setPalette(false)}
           onRun={(node) => {
             // Drawn at once, then done: the dialog has let go of focus, so Reply and the other focus actions land, and the
-            // keyboard is never back where you were first.
+            // keyboard is never back where you were first. What it opens has the letter that hurried it (sheet.tsx).
             flushSync(() => setPalette(false));
             flushSync(() => void (node.command ? runCommand(node.command) : node.run?.()));
           }}
