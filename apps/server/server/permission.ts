@@ -92,12 +92,17 @@ export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && reco
 const overRequest = (row: string, width: number) => row.length === width && /^[─━]+$|^╭[─━]+╮$/.test(row);
 /** And the two of dashes round its command. What the agent says of it is set in, dashes too. */
 const roundCommand = (row: string, width: number) => row.length === width && RULE.test(row) && !row.startsWith(' ');
+const topOf = (rows: string[], width: number) => rows.findLastIndex((l, i) => overRequest(l, width) && i < rows.findLastIndex((q) => QUESTION.test(q)));
 const bare = (text: string) => text.replace(/[ \t\n]+/g, '');
 /** A command's heading, of whatever tool ("Bash command"). */
 const RUNS = /\bcommand\b/i;
-const CALL = /^(?:[Mm]ain|[Ss]ub(?:-[0-9a-f]{8})?):\d+:[0-9a-f]{64}:\d+$/;
+const CALL = /^(?:main|Main|MAIN|(?:sub|Sub|SUB)(?:-[0-9a-f]{8})?):(?:\d+|x):[0-9a-f]{64}:\d+$/;
 /** The longest a command of Claude Code's runs, in seconds: one that begun before that was ended without a word. */
 const LONGEST = 600;
+/** Asked, and the same agent went on since: whether it's over nobody told (a no in the terminal), so it may still wait, for as long as you like. */
+const BEFORE = /^(?:MAIN|SUB)/;
+/** Told with a capital, and may still be drawn. */
+const open = (t: string) => BEFORE.test(t) || (/^[MS]/.test(t) && Date.now() / 1000 - Number(t.split(':')[3]) < LONGEST);
 /** The most requests that wait at once that ah tells apart. */
 const MOST = 4;
 
@@ -108,7 +113,7 @@ const MOST = 4;
  */
 function drawnCommand(rows: string[], width: number): { text: string; sub: boolean; signed: boolean; count: number } | null {
   const question = rows.findLastIndex((l) => QUESTION.test(l));
-  const top = rows.findLastIndex((l, i) => i < question && overRequest(l, width));
+  const top = topOf(rows, width);
   const head = top < 0 ? null : heading(rows.slice(top + 1));
   if (!head) return null;
   const body = rows.slice(top + 1 + head.rows, question);
@@ -121,21 +126,20 @@ function drawnCommand(rows: string[], width: number): { text: string; sub: boole
 }
 
 /**
- * Whether what's drawn may be a command that has only begun (told with a capital). Lines left out make one shorter, so not one that is no longer than what's
+ * Whether what's drawn may be a command that has only begun, or one that asked before (told with a capital). Lines left out make one shorter, so not one that is no longer than what's
  * drawn, unless a sign for them stands there: that has letters too. Nor one of the main agent's where the heading names a subagent; one that names nobody
- * may be anyone's. Length 0: it isn't known.
+ * may be anyone's. "x" for its length: it isn't known.
  */
 const mayBe = (t: string, drawn: { text: string; sub: boolean; signed: boolean }) => {
-  const [whose, length, , at] = t.split(':');
-  if (!/^[MS]/.test(whose!) || Date.now() / 1000 - Number(at) >= LONGEST) return false;
-  return drawn.signed || length === '0' || (Number(length) > drawn.text.length && !(drawn.sub && whose === 'Main'));
+  const [whose, length] = t.split(':');
+  return open(t) && (drawn.signed || length === 'x' || (Number(length) > drawn.text.length && !(drawn.sub && /^main$/i.test(whose!))));
 };
 
 /**
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
  * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,
- * the last one first: whose each is, how long its command is without spaces, that command's digest, and when. With a capital, a command that has
- * begun and may ask yet: Claude Code draws before its hook has told, so what's drawn may be that (`mayBe`). What's judged is `ask`'s text, so the command has to stand in it.
+ * the last one first: whose each is, how long its command is without spaces, that command's digest, and when. All in capitals, one that asked before the
+ * same agent went on. With a capital, a command that has begun and may ask yet: Claude Code draws before its hook has told, so what's drawn may be that (`mayBe`). What's judged is `ask`'s text, so the command has to stand in it.
  *
  * Several may wait at once. They're drawn one after another, not always as they were told, so then the last one told may not be the
  * one that's drawn: nobody but the owner may say yes, and for the owner any that waits counts, where no sign for lines left out stands there.
@@ -147,14 +151,19 @@ export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null
   const tells = said.startsWith('tells');
   if (!command && !tells) return ask;
   const text = ask.text ?? '';
-  const drawn = told.length ? drawnCommand(rows, width) : null;
+  // One that asked before may be the one that's drawn: with more than one waiting, or as long as nothing asked since.
+  const waits = all.filter((t) => /^[ms]/.test(t) || BEFORE.test(t)).slice(0, MOST);
+  const drawn = waits.length ? drawnCommand(rows, width) : null;
   const digest = drawn && bare(text).includes(drawn.text) ? createHash('sha256').update(drawn.text).digest('hex') : null;
-  const is = (t: string) => !!digest && !!drawn!.text && t.startsWith(drawn!.sub ? 'sub' : 'main') && t.includes(`:${drawn!.text.length}:${digest}:`);
+  const is = (t: string) => !!digest && !!drawn!.text && t.toLowerCase().startsWith(drawn!.sub ? 'sub' : 'main') && t.includes(`:${drawn!.text.length}:${digest}:`);
   const proven = told.length === 1 && is(told[0]!) && drawn!.count < 2 && !all.some((t) => mayBe(t, drawn!));
-  const entry = told.slice(0, drawn?.count || MOST).find(is);
+  const entry = waits.slice(0, drawn?.count || MOST).find(is)?.toLowerCase();
   const shown = proven || (!!entry && !leftOut(text));
   const heading = bare(text.split('\n')[0]!);
-  const headed = !!heading && rows.some((l, i) => overRequest(l, width) && bare(rows[i + 1] ?? '') === heading);
+  // A command with a hidden sign may have drawn any heading.
+  const forged = all.some((t) => t.split(':')[1] === 'x' && (/^[ms]/.test(t) || open(t)));
+  const top = topOf(rows, width);
+  const headed = !!heading && !forged && top >= 0 && bare(rows[top + 1] ?? '') === heading;
   // Not to be found there, though these hooks tell. Another tool's request has a heading of its own; a command that lost its top may have such a row too.
   const warn = tells && !shown && !ask.cut && (RUNS.test(text.split('\n')[0]!) || (!headed && (told.length > 0 || asksLeave(hook))));
   const now: Ask = warn ? { ...ask, kind: ask.kind === 'command' ? 'tool' : ask.kind, text: `${PART_NOTE}\n${text}`, cut: true } : ask;

@@ -579,10 +579,12 @@ test("an agent's own words that it left something out, each as it stands in the 
     '[… 29 lines] ^a view all', '[… 14 lines] ctrl + a view all', '… +12 lines (ctrl + t to view transcript)', '12 earlier lines hidden', '… 120 bytes omitted …', '… 300 chars truncated…', '[... 12 lines omitted ...]', // Codex
     '... [12 more lines truncated]', '... 12 lines not shown ...', '(12 more lines)', '[... 12 bytes omitted ...]', '+12 more lines', '  12 more lines', '1 more line', // Grok
     '… +12 lines (ctrl+o to expand)', '... 12 lines omitted ...', '(12 lines hidden)', '… 12 lines hidden …', '[12 lines truncated]', '... (12 more characters)', '⎿ … +12 lines', // Claude Code
+    '↓ 3 more', '     ↓ 4 more', '↑ 2 more', '+2 more options', // Claude Code, over and under a question's options
+    '+12 lines', '(12 lines)', '… 12 more', '… rest hidden', '... the rest is not shown',
     '… 16 command rows omitted']; // Muse
   assert.deepEqual(signs.filter((l) => !leftOut(`Bash command\n │ ${l}\nls`)), []);
   // A command's own words, which name a number of lines but don't say that some are missing.
   const commands = ['go test ./...', 'cat log | head -20', 'grep "[truncated]" log | wc -l'.replace('[truncated]', 'truncated'), 'git log --oneline -12', 'sed -n 1,12p file', 'head -n 12 lines.txt', 'split -l 100 rows.csv', "awk 'NR > 12' rows", 'echo "12 lines"', 'dd bs=1024 count=12 # 12288 bytes',
-    'less +12 file', 'find . -size +12c', 'echo "wait..."', '# keep the 12 rows we need', 'printf "%d rows\\n" 12', 'git diff --stat | tail -3', 'ls --hide=12 rows'];
+    'less +12 file', 'find . -size +12c', 'echo "wait..."', '# keep the 12 rows we need', 'printf "%d rows\\n" 12', 'git diff --stat | tail -3', 'ls --hide=12 rows', 'echo "(12 lines)" > x', 'git diff | grep "+12 lines"', 'tail +3 more.txt', 'echo … rest', '(12 lines) || true'];
   assert.deepEqual(commands.filter((l) => leftOut(` ${l}`)), []);
 });
