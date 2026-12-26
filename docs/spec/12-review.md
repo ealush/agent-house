@@ -211,8 +211,10 @@ its code and its button both; when something is pushed it says so (*New push: +1
 goes to it, starting on what the push changed. *Mark reviewed*, *Accept fixes* and an approval posted to
 GitHub name that commit, and the host refuses them for any other. A client that names none can't approve;
 its *Accept fixes* settles the findings and leaves the layer to be marked reviewed. Words sent to the
-agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. On a clean
-rebase, the same change, the page goes along by itself.
+agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. Words of
+anyone else's (a session's, a caller ah can't name's) leave what you reviewed as it was; where you have
+reviewed nothing, they set what the fix is compared with. On a clean rebase, the same change, the page
+goes along by itself.
 
 While a newer push waits, *Mark reviewed*, *Accept fixes*, merging and a verdict on GitHub are off, in
 place, and say why: *A new push came after the code you see. Show it first.* The host's refusal is for a

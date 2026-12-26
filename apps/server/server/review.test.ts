@@ -241,7 +241,7 @@ test('review: merging the stack marks and lands the heads you were shown, never 
     assert.equal(await merges(), 0, 'and nothing merged');
     // The same for one layer marked reviewed, or approved on GitHub, from that page.
     await assert.rejects(t.svc.approve(v.id, 4, true, heads[4]), /#4 moved on/);
-    await assert.rejects(t.svc.reviewOnGitHub(v.id, 4, { event: 'APPROVE', body: '', findingIds: [], head: heads[4] }), /#4 moved on/);
+    await assert.rejects(t.svc.reviewOnGitHub(v.id, 4, { by: 'device:Mac', event: 'APPROVE', body: '', findingIds: [], head: heads[4] }), /#4 moved on/);
     assert.equal((JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
     // Shown the new head, it goes.
     const out = await t.svc.mergeStack(v.id, { markReviewed: true, upTo: 4, heads: shown(v) });
@@ -740,7 +740,7 @@ test('review: a PR no agent here is fixing gets its review on GitHub: changes re
     const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return 2', body: 'c should return 2.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
 
     // Changes requested from the author: posted as REQUEST_CHANGES, the finding is theirs now, the layer waits on them.
-    const asked = await t.svc.reviewOnGitHub(v.id, 2, { event: 'REQUEST_CHANGES', body: 'Two things.', findingIds: [f.id] });
+    const asked = await t.svc.reviewOnGitHub(v.id, 2, { by: 'device:Mac', event: 'REQUEST_CHANGES', body: 'Two things.', findingIds: [f.id] });
     assert.equal(asked.github.posted, true);
     const st = JSON.parse(await readFile(t.w.stateFile, 'utf8')) as { reviews: { n: number; event: string; body: string; comments: unknown[] }[] };
     const posted = st.reviews.at(-1)!;
@@ -767,7 +767,7 @@ test('review: a PR no agent here is fixing gets its review on GitHub: changes re
     assert.equal(back.status, 'rereview');
 
     // An approval, on someone else's PR: posted as APPROVE and reviewed here too.
-    const ok = await t.svc.reviewOnGitHub(v.id, 2, { event: 'APPROVE', body: '', findingIds: [], head: h });
+    const ok = await t.svc.reviewOnGitHub(v.id, 2, { by: 'device:Mac', event: 'APPROVE', body: '', findingIds: [], head: h });
     assert.equal(ok.github.posted, true);
     assert.equal(JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews.at(-1).event, 'APPROVE');
     assert.equal(ok.stack.layers.find((l) => l.pr === 2)!.status, 'approved');
@@ -800,11 +800,11 @@ test('review: on your own PR GitHub takes only comments, so Approve and Request 
   await withGh(t.w, async () => {
     const v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id);
-    await assert.rejects(t.svc.reviewOnGitHub(v.id, 3, { event: 'REQUEST_CHANGES', body: 'x', findingIds: [] }), /your own pull request/);
-    await assert.rejects(t.svc.reviewOnGitHub(v.id, 3, { event: 'APPROVE', body: '', findingIds: [] }), /your own pull request/);
+    await assert.rejects(t.svc.reviewOnGitHub(v.id, 3, { by: 'device:Mac', event: 'REQUEST_CHANGES', body: 'x', findingIds: [] }), /your own pull request/);
+    await assert.rejects(t.svc.reviewOnGitHub(v.id, 3, { by: 'device:Mac', event: 'APPROVE', body: '', findingIds: [] }), /your own pull request/);
     assert.equal((JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews ?? []).length, 0, 'nothing posted');
     assert.equal((await t.svc.context(v.id, 3)).viewer, 'me', 'the page knows, and offers a comment instead');
-    const said = await t.svc.reviewOnGitHub(v.id, 3, { event: 'COMMENT', body: 'Looks right.', findingIds: [] });
+    const said = await t.svc.reviewOnGitHub(v.id, 3, { by: 'device:Mac', event: 'COMMENT', body: 'Looks right.', findingIds: [] });
     assert.equal(said.github.posted, true);
   });
 });
@@ -825,7 +825,7 @@ test("review: threads GitHub couldn't be asked for are a failure with its reason
       assert.equal((await t.svc.findings(v.id, 2)).length, 0);
       // Sent, then its threads can't be looked up: it went out, and saying it hadn't would have you send it twice.
       const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Say what c returns', severity: 'should', path: 'c.ts', lineStart: 1, lineEnd: 1 });
-      const said = await t.svc.reviewOnGitHub(v.id, 2, { event: 'COMMENT', body: 'One thing.', findingIds: [f.id] });
+      const said = await t.svc.reviewOnGitHub(v.id, 2, { by: 'device:Mac', event: 'COMMENT', body: 'One thing.', findingIds: [f.id] });
       assert.deepEqual([said.github.posted, said.github.error], [true, null]);
       assert.equal(JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews.length, 1);
       // GitHub answers again: its threads come in.

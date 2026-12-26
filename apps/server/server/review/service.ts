@@ -1761,9 +1761,11 @@ export class ReviewService {
   /**
    * What you sent words about is the checkpoint a fix is compared with: the revision you were shown,
    * or the current one for a client that doesn't say. Moving it reviews nothing: a layer marked
-   * reviewed at another change loses the mark.
+   * reviewed at another change loses the mark. Somebody else's words (`by`) leave yours where it is,
+   * mark and all; where you have none, they set the first, so that the fix is still compared.
    */
-  private async checkpoint(l: ReviewLayer, shown: Shown = {}): Promise<void> {
+  private async checkpoint(l: ReviewLayer, by: string, shown: Shown = {}): Promise<void> {
+    if (l.reviewedRevId && saysOf(by) !== 'owner') return;
     const rev = shown.head ? await this.heldRevision(l.stackId, l.pr, shown) : (l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null);
     if (!rev) return;
     const was = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
@@ -2177,7 +2179,7 @@ export class ReviewService {
     }
     if (sent.queueId) d = await this.db.reviewDispatch.update({ where: { id: d.id }, data: { queueId: sent.queueId } });
     // The revision the findings were written against is the checkpoint the fix is compared with.
-    if (input.kind !== 'merge') await this.checkpoint(l, input.shown);
+    if (input.kind !== 'merge') await this.checkpoint(l, input.by, input.shown);
     if (findingIds.length) {
       // Sent to this layer, they're its to fix: a follow-up from a merged layer moves here.
       await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: findingIds } }, data: { state: 'sent', ownerPr: pr, dispatchId: d.id, stateBy: await this.raisedBy(input.by), stateRevId: l.currentRevId, updatedAt: now() } });
@@ -2198,7 +2200,7 @@ export class ReviewService {
    * arrives. An approval marks the layer reviewed here too. GitHub refuses Approve and
    * Request changes on your own PR: those are refused before anything is posted.
    */
-  async reviewOnGitHub(id: string, pr: number, input: { event: ReviewEvent; body: string; findingIds: number[]; head?: string }): Promise<{ github: GitHubPost; stack: StackView }> {
+  async reviewOnGitHub(id: string, pr: number, input: { event: ReviewEvent; body: string; findingIds: number[]; head?: string; /** Who posts it (`callerTag`): a comment may be a session's. */ by: string }): Promise<{ github: GitHubPost; stack: StackView }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
     if (l.state !== 'open') throw new ReviewError(409, `#${pr} is ${l.state}`);
@@ -2222,8 +2224,8 @@ export class ReviewService {
       const d = await this.db.reviewDispatch.create({ data: { stackId: id, pr, targetUid: '', targetKey: '', kind: 'github', text: input.body.slice(0, 20_000), fromRevId: l.currentRevId, fromHead: l.headSha, state: 'sent', sentAt: now() } });
       dispatchId = d.id;
     }
-    await this.checkpoint(l, { head: input.head });
-    if (ids.length) await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: ids } }, data: { state: 'sent', ownerPr: pr, dispatchId, stateBy: 'you', stateRevId: l.currentRevId, updatedAt: now() } });
+    await this.checkpoint(l, input.by, { head: input.head });
+    if (ids.length) await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: ids } }, data: { state: 'sent', ownerPr: pr, dispatchId, stateBy: await this.raisedBy(input.by), stateRevId: l.currentRevId, updatedAt: now() } });
     await this.refreshState();
     return { github, stack: await this.view(id) };
   }

@@ -224,7 +224,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     // Under your name on GitHub.
     if (event !== 'COMMENT') assertOwner(req, event === 'APPROVE' ? 'approve on GitHub' : 'ask for changes on GitHub');
     const ids = Array.isArray(body.findingIds) ? body.findingIds.filter((x): x is number => Number.isInteger(x)).slice(0, 200) : [];
-    const out = await svc.reviewOnGitHub(m[1], Number(m[2]), { event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) });
+    const out = await svc.reviewOnGitHub(m[1], Number(m[2]), { by: callerTag(req), event, body: typeof body.body === 'string' ? body.body.slice(0, 20_000) : '', findingIds: ids, head: opt(body.head, (x) => str(x, 'head', 64)) });
     audit(req, 'review.github', { stack: m[1], pr: Number(m[2]), event });
     return send(res, 200, out);
   }

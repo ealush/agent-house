@@ -134,7 +134,7 @@ test('the right commit doesn’t make a person: naming the one shown, nobody els
   const kept = async () => {
     const l = await at();
     const mine = (await ok('GET', `${S}/findings`, you())).find((x: any) => x.id === f.id);
-    return { approved: l.approved, status: l.status, reviewed: l.reviewed?.headSha, finding: [mine.state, mine.stateBy], posted: gh().reviews?.length ?? 0 };
+    return { approved: l.approved, current: l.gates.find((g: any) => g.key === 'reviewed').ok, reviewed: l.reviewed?.headSha, finding: [mine.state, mine.stateBy], posted: gh().reviews?.length ?? 0 };
   };
   const script = { token: (await ok('POST', '/api/auth/tokens', you(), { name: 'script' })).token };
   const others: Array<[string, Call]> = [['nobody named', unnamed()], ['a session', as(one)], ['its Chief', as(chief)], ['an API token', script]];
@@ -166,14 +166,24 @@ test('the right commit doesn’t make a person: naming the one shown, nobody els
   const next = await at();
   assert.notEqual(next.current.headSha, first.current.headSha);
   const shown = await all(next);
+  const before = await kept();
+  assert.deepEqual([before.approved, before.current, before.reviewed], [true, false, first.current.headSha], 'changed since your review');
   await ok('POST', `${layer()}/dispatch`, unnamed(), { text: 'About the newest push', targetUid: chief.uid, ...shown });
-  assert.equal((await kept()).approved, false, 'not reviewed by their words');
+  assert.deepEqual(await kept(), before, 'not reviewed by their words');
+  // Nor by a job's, whoever made it: they go to the session as any message does.
+  for (const [who, c] of [['yours', you()], ['a session’s', as(chief)]] as const) {
+    const text = `Look at #1 again, ${who} job`;
+    const job = await ok('POST', '/api/jobs', c, { name: text, action: { kind: 'send', target: chief.uid, text }, ...manual });
+    await ok('POST', `/api/jobs/${job.id}/run`, c, {});
+    await from(chief.uid, text);
+    assert.deepEqual(await kept(), before, `${who} job`);
+  }
   // The same calls from you are taken.
   await ok('POST', `${layer()}/accept`, you(), { overrides: { [f.id]: 'addressed' }, ...shown });
   await ok('POST', `${layer()}/approve`, you(), { approved: true, ...shown });
   await ok('POST', `${layer()}/github-review`, you(), { event: 'APPROVE', body: 'Fine', findingIds: [], ...shown });
   const yours = await kept();
-  assert.deepEqual([yours.approved, yours.finding, yours.posted], [true, ['addressed', 'you'], 1]);
+  assert.deepEqual([yours.approved, yours.current, yours.finding, yours.posted], [true, true, ['addressed', 'you'], 1]);
 });
 
 test('what a job does is changed by whoever made it, or by you; and its words are whoever’s wrote them last', async () => {

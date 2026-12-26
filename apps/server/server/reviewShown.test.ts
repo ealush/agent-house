@@ -72,7 +72,7 @@ test('review: an approval posted to GitHub names the commit too, and nothing is 
     await unread(t);
     // Someone else's pull request: your own can't be approved at all, and that is said first.
     putState(t.w.stateFile, { ...JSON.parse(readFileSync(t.w.stateFile, 'utf8')), viewer: 'someone' });
-    assert.deepEqual(await refusal(t.svc.reviewOnGitHub(id, 1, { event: 'APPROVE', body: '', findingIds: [] })), { status: 409, code: 'commit_not_named' });
+    assert.deepEqual(await refusal(t.svc.reviewOnGitHub(id, 1, { by: 'device:Mac', event: 'APPROVE', body: '', findingIds: [] })), { status: 409, code: 'commit_not_named' });
     assert.equal((await t.at()).status, 'rereview');
     assert.doesNotMatch(readFileSync(`${t.w.stateFile}.log`, 'utf8'), /pulls\/1\/reviews/);
   });
@@ -83,7 +83,7 @@ test('review: a comment for GitHub that names a commit never here is refused bef
   await withGh(t.w, async () => {
     const id = await t.open();
     const f = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Name the unit' });
-    const say = (head?: string) => t.svc.reviewOnGitHub(id, 1, { event: 'COMMENT', body: 'One thing.', findingIds: [f.id], ...(head ? { head } : {}) });
+    const say = (head?: string) => t.svc.reviewOnGitHub(id, 1, { by: 'device:Mac', event: 'COMMENT', body: 'One thing.', findingIds: [f.id], ...(head ? { head } : {}) });
     const posts = () => (readFileSync(`${t.w.stateFile}.log`, 'utf8').match(/pulls\/1\/reviews/g) ?? []).length;
     const before = posts();
     assert.deepEqual(await refusal(say('b'.repeat(40))), { status: 404, code: 'revision_not_found' });
@@ -126,6 +126,51 @@ test('review: words sent about the very commit you reviewed keep it reviewed', a
     const id = await t.open();
     await t.svc.dispatch(id, 1, { by: 'device:Mac', targetUid: 'u-agent', findingIds: [], text: 'Thanks' });
     assert.equal((await t.at()).gates[0].ok, true);
+  });
+});
+
+test('review: somebody else’s words about a layer, and its own reviewer’s, leave what you reviewed as it was', async () => {
+  const t = await layer(null, 'LIMIT = 100\n');
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    const was = (await t.at()).current!;
+    const yours = async () => { const l = await t.at(); return [l.approved, l.reviewed!.headSha, l.gates[0].ok]; };
+    const f = await t.svc.addFinding(id, { by: 'device:Mac', ownerPr: 1, title: 'Name the unit' });
+    await t.svc.dispatch(id, 1, { by: 'device:Mac', targetUid: 'u-agent', findingIds: [f.id], text: 'Please fix' });
+    const now = (await unread(t)).current!;
+    const others = ['local', 'session:u-chief', 'token:script', 'unknown'];
+    const shown = { head: now.headSha, base: now.baseSha };
+    for (const by of others) {
+      await t.svc.dispatch(id, 1, { by, targetUid: 'u-agent', findingIds: [], text: 'The build fails' });
+      await t.svc.dispatch(id, 1, { by, targetUid: 'u-agent', findingIds: [], text: 'The build fails', shown });
+      await t.svc.reviewOnGitHub(id, 1, { by, event: 'COMMENT', body: 'Looks fine', findingIds: [], head: now.headSha });
+      assert.deepEqual(await yours(), [true, was.headSha, false], `${by}: reviewed by you as it was, and not at the push since`);
+    }
+    assert.match((await t.svc.layerDiff(id, 1, 'since')).text, /^\+ADMIN_BYPASS = True$/m, 'what you have not read is still told');
+    // Its own reviewer: a finding it proposes, and what it makes of the fix.
+    Object.assign((t.svc as unknown as { chat: object }).chat, { defaultId: async () => 'any', subscription: async () => ({}), converse: async () => JSON.stringify({ items: [{ id: f.id, verdict: 'addressed', evidence: 'close.py:1' }], unrequested: [], summary: 'Done' }) });
+    await t.svc.addFinding(id, { by: 'reviewer', ownerPr: 1, title: 'Who may bypass?', state: 'proposed' });
+    await t.svc.recheck(id, 1);
+    assert.equal((await t.at()).current!.verdict?.summary, 'Done', 'it had its say');
+    assert.deepEqual(await yours(), [true, was.headSha, false], 'the reviewer');
+    // Reviewed at the newest: words about an older commit don't take that back either.
+    await t.svc.approve(id, 1, true, now.headSha, now.baseSha);
+    for (const by of others) await t.svc.dispatch(id, 1, { by, targetUid: 'u-agent', findingIds: [], text: 'And this', shown: { head: was.headSha, base: was.baseSha } });
+    assert.deepEqual(await yours(), [true, now.headSha, true]);
+  });
+});
+
+test('review: where you have reviewed nothing, a Chief’s words are what its fix is compared with, and mark nothing', async () => {
+  const t = await layer(null, 'LIMIT = 100\n');
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    await t.db.reviewLayer.updateMany({ where: { stackId: id }, data: { approved: false, reviewedRevId: null } });
+    assert.equal((await t.at()).status, 'unreviewed');
+    const was = (await t.at()).current!;
+    await t.svc.dispatch(id, 1, { by: 'session:u-chief', targetUid: 'u-agent', findingIds: [], text: 'Name the unit' });
+    await t.w.commit('close.py', 'LIMIT_PER_MINUTE = 100\n', 'Name the unit');
+    const l = await t.push();
+    assert.deepEqual([l.status, l.approved, l.gates[0].ok, l.reviewed!.headSha], ['rereview', false, false, was.headSha]);
   });
 });
 
