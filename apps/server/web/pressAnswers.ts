@@ -31,8 +31,8 @@ export const quiet = (el: EventTarget | null): boolean => !!el && el === quietly
 let pointed = false;
 /** The panel asks something else now. */
 export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && hush(null));
-/** The panel takes the keyboard back from a choice that went. */
-export const takesBack = (panel: Element | null): void => void (pointed && panel === document.activeElement && hush(panel));
+/** The page puts the keyboard back on a card by itself: on its panel, from a choice that went, or on its title (rove.ts handTo). */
+export const takesBack = (el: Element | null): void => void (pointed && el === document.activeElement && cardOf(el) && hush(el));
 /** A press is taking the keyboard somewhere, this very moment. */
 let taking = false;
 export const leftByPress = (): boolean => taking;
@@ -127,7 +127,12 @@ export function installPressAnswers(): void {
       pointed = !live;
     }
   }, true);
-  window.addEventListener('keydown', (e) => /^(Tab|Arrow)/.test(e.key) && (pointed = false), true);
+  window.addEventListener('keydown', (e) => {
+    if (!/^(Tab|Arrow)/.test(e.key)) return;
+    pointed = false;
+    // On a panel they go to a choice, which ends it; on a title they may have nowhere to go.
+    if (quietly?.matches('.card-title')) hush(null);
+  }, true);
   window.addEventListener('focusin', (e) => !cardOf(e.target as Element) && (pointed = false), true);
   window.addEventListener('focusout', (e) => void (e.target === quietly && hush(null)), true);
   window.addEventListener('mouseup', (e) => {

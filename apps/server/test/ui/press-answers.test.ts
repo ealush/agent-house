@@ -621,3 +621,43 @@ for (const [name, , path] of ENGINES) for (const [way, state, at, go] of OPENING
   assert.equal(inBox, true, 'the message box had the keyboard once it was open');
   await ctx.close();
 });
+
+for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed gets the next question's title, on a busy page too, and no digit there until a Tab or an arrow`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const next = stateOf({ sessions: { A: 'waiting' } });
+  Object.assign(next.windows[0], { askId: 'ask-publish', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Next\n\nDo you want to proceed?', options: ANSWERS.slice(0, 2) } });
+  for (const busy of [false, true]) for (const key of ['Tab', 'ArrowDown']) {
+    const why = `${busy ? 'busy' : 'calm'}, ${key}`;
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting' } }, '', '.need-open .ask-option');
+    // Whatever waits as long as a card does runs in one go, as on a page that was busy when it came due.
+    if (busy) await page.evaluate(() => {
+      const real = window.setTimeout;
+      let due: Array<() => void> = [];
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => {
+        if (ms <= 300 || ms > 400) return real(f, ms, ...rest);
+        if (due.push(f) === 1) real(() => due.splice(0).forEach((g) => g()), ms + 20);
+        return 0;
+      }) as typeof window.setTimeout;
+    });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.locator('.need-open .ask-option').first().click();
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], why);
+    await page.evaluate((next) => (window as any).says(next), next);
+    await page.locator('.need-open:not([inert])', { hasText: 'publish.sh' }).waitFor();
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => document.activeElement!.className), 'card-title', why);
+    await page.keyboard.type('Take 2 of them', { delay: 15 });
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], `${why}: words and a digit`);
+    const digit = () => page.locator('.need-open .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await digit(), '0', `${why}: no digit shows that would answer nothing`);
+    await page.keyboard.press(key);
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose', 'choose'], `${why}: asked for by a key`);
+    await ctx.close();
+  }
+});

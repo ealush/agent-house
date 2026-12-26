@@ -9282,7 +9282,7 @@ ul.queue-items {
 }
 
 /* After a mouse's press they answer nothing (pressAnswers.ts). */
-.ask-panel[data-quiet] :is(.ask-row, .ask-option) kbd {
+:is(.ask-panel[data-quiet], .need-open:has(.card-title[data-quiet])) :is(.ask-row, .ask-option) kbd {
   opacity: 0;
 }
 
