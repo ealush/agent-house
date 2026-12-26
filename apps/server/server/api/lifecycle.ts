@@ -324,8 +324,8 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       };
       if (hostId && hostId !== core.registry.hostId) return await started(await startElsewhere(req, hostId, requestId ?? randomUUID(), body, log));
       const uid = named ?? core.registry.freshId();
-      if (!requestId) return await started(await start(req, body, uid, log));
-      return await started(await launches.once({ requestId, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, () => start(req, body, uid, log), settleHere));
+      // One without a name of its own gets one: a stop finishes what's under way, its worktree too.
+      return await started(await launches.once({ requestId: requestId ?? randomUUID(), uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, () => start(req, body, uid, log), settleHere));
     }),
     // Sessions are addressed by registry id, or `harness:harnessId` for discovered history.
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/resume$/, async ({ req, res, m }) => {
@@ -358,10 +358,9 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
         audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
         return out;
       };
-      if (!requestId) return send(res, 201, await fork());
       // Refused, nothing was made: asking again is a first time.
       const once = () => fork().catch((err) => { throw err instanceof DomainError ? new NotAsked(err.status, err.message, err.code) : err; });
-      return send(res, 201, await launches.once({ requestId: `fork:${m[1]}:${requestId}`, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, once, settleHere));
+      return send(res, 201, await launches.once({ requestId: `fork:${m[1]}:${requestId ?? randomUUID()}`, uid, hostId: core.registry.hostId ?? '', fingerprint: fingerprint(body) }, once, settleHere));
     }),
     // To another host of this House, under its own uid (server/hosts/move.ts).
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/move$/, async ({ req, res, m, caller }) => {

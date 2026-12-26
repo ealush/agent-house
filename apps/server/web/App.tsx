@@ -470,6 +470,8 @@ export function App({ onLock }: { onLock: () => void }) {
    * already moved the URL.
    */
   const going = useRef({ page, selected });
+  const creatingNow = useRef(creating);
+  creatingNow.current = creating;
   /** New session gives way to where you go. What was typed and chosen in it is there when it opens again (NewDialog.tsx). */
   const leaveNew = (open: typeof creating) => setCreating((now) => (now === open ? null : now));
   function go(next: { page?: Page; selected?: string | null }, how: { still?: boolean; history?: 'push' | 'replace' | 'none'; path?: string; /** Whether it leaves New session, which stands over the page: going somewhere does (even to the page under it), setting the address right doesn't. */ leaves?: boolean } = {}) {
@@ -1760,7 +1762,8 @@ export function App({ onLock }: { onLock: () => void }) {
                   spaces={madeSpaces.lists}
                   onClose={onCancel}
                   onSent={sent}
-                  onCreated={async (host, id, uid) => {
+                  onCreated={async (host, id, uid, here) => {
+                    if (!here) return;
                     await waitForWindow(() => refresh(host), { id, uid });
                     fillPane(path, keyFor(host, uid));
                   }}
@@ -1862,14 +1865,17 @@ export function App({ onLock }: { onLock: () => void }) {
           spaces={madeSpaces.lists}
           onClose={() => setCreating(null)}
           onSent={sent}
-          onCreated={async (host, id, uid) => {
+          onCreated={async (host, id, uid, here) => {
             const noteId = creating.noteId;
-            setCreating(null);
+            // Gone elsewhere since Start, you stay there, and a New session opened since stays open.
+            const stayed = here && sameRoute(going.current, { page, selected });
+            if (stayed) setCreating(null);
+            const at = going.current;
             // The new window can miss the next tick; opening immediately
             // selects a key nothing matches and the missing-selection
             // fallback bounces to the inbox. Wait until state lists it.
             await waitForWindow(() => refresh(host), { id, uid });
-            open(keyFor(host, uid));
+            if (stayed && going.current === at && (!creatingNow.current || creatingNow.current === creating)) open(keyFor(host, uid));
             if (noteId) noteStarted(noteId, host, uid);
           }}
         />
