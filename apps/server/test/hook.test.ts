@@ -269,6 +269,7 @@ test('what needs permission is told as a digest, and says nothing about the turn
     told('c', { agent_id: 'a1' });
     told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } });
     told('d');
+    assert.equal(digests(event({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/x' } })).length, 4, 'one that only reads may run beside it');
     assert.equal(digests(event({ hook_event_name: 'PostToolUse', ...call({ command: 'c' }) })).length, 4, "a main agent's call isn't the subagent's of the same words");
     assert.equal(digests(event({ hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } })).length, 3);
     assert.deepEqual(digests(event({ hook_event_name: 'PostToolUseFailure', ...call({ command: 'a b' }) })), [sha('d'), sha('c')]);
@@ -278,6 +279,10 @@ test('what needs permission is told as a digest, and says nothing about the turn
     // Until another agent starts here; not at a /clear or a compaction, which are the same one.
     for (const [p, keeps] of [[{ hook_event_name: 'SessionEnd', reason: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'compact' }, true], [{ hook_event_name: 'SessionStart', source: 'startup' }, false]] as const)
       assert.equal(event(p).startsWith('tells'), keeps, JSON.stringify(p));
+    told('e');
+    told('f', { agent_id: 'a1' });
+    // The next command: the one before is over, though nothing said so. A subagent's stays.
+    assert.deepEqual(digests(event({ hook_event_name: 'PreToolUse', ...call({ command: 'g' }) })), [sha('f')]);
     told('e');
     assert.equal(event({ hook_event_name: 'SessionEnd', reason: 'other' }), '');
   } finally {
