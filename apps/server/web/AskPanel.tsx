@@ -257,7 +257,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       ) : dialog ? (
         <QuestionForm
           // As above: the same words with other rows are another request, and a pick is a row's number.
-          key={[w.askId, dialog.question].join('\n')}
+          // Nor is it the form above gone on: this one starts from what's ticked in the terminal.
+          key={['begun', w.askId, dialog.question].join('\n')}
           keys={keys}
           may={may}
           onState={hold}
