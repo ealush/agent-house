@@ -488,6 +488,14 @@ export class Registry {
     return moved;
   }
 
+  /** Where a session goes on: itself, or once it has ended, the running one of its conversation (a relaunch gives it a new id). */
+  goesOnAs(id: string): string {
+    const runs = (r: SessionRecord) => r.lifecycle === 'live' || r.lifecycle === 'starting';
+    const r = this.records.get(id);
+    if (!r?.harnessId || runs(r)) return id;
+    return this.everywhere().find((o) => runs(o) && o.hostId === r.hostId && o.harness === r.harness && o.harnessId === r.harnessId)?.id ?? id;
+  }
+
   /** Direct forks of a session, oldest first (F36). */
   forksOf(id: string): SessionRecord[] {
     return this.all()

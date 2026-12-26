@@ -320,7 +320,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // the box that takes it back has the files again, not chips naming files it doesn't have.
   // Its chips too, first: as the host's `parts` where it keeps them (draftParts), else as words.
   const keepsParts = !!w && (features(w.host)?.draftParts ?? 0) > 0;
-  const draftSync = useDraftSync(hub, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at);
+  const draftSync = useDraftSync(hub, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at, w?.agent && w.harnessId ? `${w.agent}:${w.harnessId}` : undefined);
   /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
   function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1], lost?: string[]) {
     const { snippets: chips, words: all } = fromDraft(draft, parts);
@@ -336,10 +336,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
     if (others.length) void findAttachments(client, back, others, (edit) => editFiles(target, edit));
   }
-  /** Words kept beside the box put in it, and what was there kept in their place. */
-  function takeOther(o: Words) {
+  /** What's in the box, kept beside it: other words are about to be put there. */
+  function aside() {
     const here = combine(snippets, withAttachments(files.filter((f) => f.path), text));
     if (here.trim()) keepOther({ kind: 'draft', base: hub.base, uid: target, text: here, parts: toParts(snippets) });
+  }
+  /** Words kept beside the box put in it, and what was there kept in their place. */
+  function takeOther(o: Words) {
+    aside();
     dropOther(o);
     restoreDraft(o.text, o.parts, o.lost);
     requestAnimationFrame(() => area.current?.focus());
@@ -354,8 +358,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     dismissFailed(f);
     offerUndo('Unsent message deleted', async () => back());
   }
-  /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. */
+  /** A message coming back to the box (Edit on a queued one): its uploads as tiles again. What was in the box stands over it. */
   function compose(message: string, before?: string) {
+    aside();
+    editSnippets(target, () => []);
+    editFiles(target, (l) => l.filter((f) => !f.path));
     // Each upload back where it was in the text, as its chip.
     const { uploads, text: rest } = placeUploads(message, new Set((attachments.get(target) ?? []).flatMap((f) => (f.token ? [f.token] : []))));
     if (before) requeueBefore.set(target, before);
@@ -473,7 +480,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const onCompose = (e: Event) => {
       const d = (e as CustomEvent<{ uid: string; text: string; before?: string }>).detail;
       if (d.uid !== target) return;
-      compose(d.text, d.before);
+      latest.current.compose(d.text, d.before);
     };
     window.addEventListener('ah:compose', onCompose);
     return () => window.removeEventListener('ah:compose', onCompose);
@@ -648,7 +655,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             setText(typed);
             editFiles(target, (list) => (list.length ? list : (attachments.get(target) ?? []).concat(made)));
             editSnippets(target, () => sentSnippets);
-          } else if (drafts.get(target)?.trim() || !leaveDraft(hub, target, whole, toParts(sentSnippets))) keepOther({ kind: 'draft', base: hub.base, uid: target, text: whole, parts: toParts(sentSnippets) });
+          } else if (!leaveDraft(hub, target, whole, toParts(sentSnippets))) keepOther({ kind: 'draft', base: hub.base, uid: target, text: whole, parts: toParts(sentSnippets) });
           removeOutgoing([id]);
           showError(e, "Couldn't send");
           return;
