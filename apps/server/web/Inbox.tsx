@@ -737,7 +737,8 @@ function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: strin
       onFocusCapture={() => void (landed.current = landing())}
       onKeyDownCapture={used}
       onClickCapture={(e) => {
-        used();
+        // A link opens its page, and is no press on the request.
+        if (!(e.target as Element).closest('a[href]')) used();
         if (mayAnswer(Math.max(opened, asked), landed.current)) return;
         e.preventDefault();
         e.stopPropagation();

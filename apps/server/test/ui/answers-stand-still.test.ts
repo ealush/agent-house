@@ -32,7 +32,7 @@ after(async () => {
   if (dist && !process.env.AH_UI_DIST) rmSync(dist, { recursive: true, force: true });
 });
 
-type Times = { moved: number; down: number; /** When the finger came down, by its own clock. */ came: number; buzzes: number };
+type Times = { moved: number; down: number; /** When the finger came down, by its own clock. */ came: number; buzzes: number; /** When what lay there was last seen (`sees`). */ last: number; looks: unknown };
 type Status = 'waiting' | 'busy' | 'idle';
 type Change = {
   sessions?: Record<string, Status>;
@@ -180,6 +180,51 @@ const SESSION: Mover[] = [
   ['the bar about an older server comes', {}, { old: true }],
 ];
 
+/** How long the guard refuses an answer that has only just come under the finger (SETTLE_MS in web/askGuard.ts). */
+const SETTLE = 400;
+/** From now on the page remembers when it last saw `there` (an expression): at every change and in every frame. */
+const sees = (page: Page, there: string) => page.evaluate((there) => {
+  const t = window as unknown as Times;
+  const is = (0, eval)(`() => ${there}`) as () => boolean;
+  const look = () => { if (t.looks === look && is()) t.last = performance.now(); };
+  t.looks = look;
+  new MutationObserver(look).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+  const frame = () => t.looks === look && (look(), requestAnimationFrame(frame));
+  frame();
+}, there);
+/**
+ * How long after that the last press came down, both by the page's own clock. Under SETTLE it must give nothing, whatever the
+ * machine was busy with. Later it says nothing about the guard, given or not: it's made again, and a test in which none came
+ * in time is red.
+ */
+const pressedAfter = (page: Page) => page.evaluate(() => { const t = window as unknown as Times; return Math.round(t.came - t.last); });
+const TRIES = 6;
+/** What a body throws to be done again: its press came too late to say anything. */
+class Late extends Error {}
+/** `once` on a page of its own, again as long as it says it came too late. Red if none ever came in time. */
+const inTime = async (once: () => Promise<void>) => {
+  const late: string[] = [];
+  while (late.length < TRIES) {
+    try {
+      return await once();
+    } catch (e) {
+      if (!(e instanceof Late)) throw e;
+      late.push(e.message);
+    }
+  }
+  assert.fail(`never pressed in time: ${late.join(', ')} ms after`);
+};
+/** For a press that must give nothing: `given`, unless it came too late, by the page's clock. `ms`: how late, if not counted from `sees`. */
+const givesNone = async (page: Page, given: () => unknown[], ms?: number) => {
+  ms ??= await pressedAfter(page);
+  if (process.env.AH_UI_SAYS) console.log(`TIME ${ms} ms, ${given().length} given`);
+  if (ms >= SETTLE) {
+    await page.context().close();
+    throw new Late(String(ms));
+  }
+  assert.deepEqual(given(), [], `pressed ${ms} ms after`);
+};
+
 /** Nothing on its way any more, and what's there has been there a while. */
 const rest = async (page: Page) => {
   await page.waitForFunction(() => performance.now() - Math.max((window as unknown as Times).moved, (window as unknown as Times).down) > 700, null, { polling: 100 });
@@ -297,8 +342,11 @@ for (const phone of [true, false]) for (const [where, movers] of [['the Inbox', 
         const t = await at();
         await page.waitForTimeout(150);
         // A busy machine pressed too late: by then it had stood there long enough.
-        if (t.down - t.moved > 380 && tries < 4) continue;
-        assert.deepEqual(sent, [], `${wait} ms after, pressed where ${p.was} was, over ${p.is}`);
+        if (t.down - t.moved > 380) {
+          assert.ok(tries < TRIES, `never pressed in time: ${Math.round(t.down - t.moved)} ms after it came there`);
+          continue;
+        }
+        assert.deepEqual(sent, [], `${Math.round(t.down - t.moved)} ms after, pressed where ${p.was} was, over ${p.is}`);
         assert.equal(t.buzzes, 0, 'and nothing is felt');
         break;
       }
@@ -409,27 +457,27 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: what do
   })));
 });
 
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: whatever pushes the answers, a press on its way gives none, and the next one is taken`, { skip, timeout: 60_000 }, async () => {
-  for (const wait of [0, 150, 300]) {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: whatever pushes the answers, a press on its way gives none, and the next one is taken`, { skip, timeout: 90_000 }, async () => {
+  for (const wait of [0, 150, 300]) await inTime(async () => {
     const { ctx, page, sent } = await open(phone, false, {});
     await rest(page);
     const list = await answers(page);
     const [x, y] = await middle(page, 2);
     const press = () => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    // (Last seen at its old place, the second answer.)
+    await sees(page, `!!document.elementFromPoint(${x}, ${y})?.closest('.ask-option')?.innerText.includes('No,')`);
     await push(page, list[2].y - list[1].y);
     await page.waitForTimeout(wait);
     await press();
     await page.waitForTimeout(150);
-    const t = await page.evaluate(() => ({ ...(window as unknown as Times) }));
-    if (t.down - t.moved < 380) assert.deepEqual([sent, t.buzzes], [[], 0], `${wait} ms after`);
-    if (!sent.length) {
-      await rest(page);
-      await press();
-      await until(() => sent.length > 0, 'the next press is taken');
-    }
+    await givesNone(page, () => sent);
+    assert.equal(await page.evaluate(() => (window as unknown as Times).buzzes), 0, 'and nothing is felt');
+    await rest(page);
+    await press();
+    await until(() => sent.length > 0, 'the next press is taken');
     assert.deepEqual(sent, ['bbe90020 2']);
     await ctx.close();
-  }
+  });
 });
 
 test('it is judged as the press comes down: moved under a held button it still answers, and what slid there does not', { skip, timeout: 60_000 }, async () => {
@@ -548,12 +596,10 @@ for (const phone of [true, false]) for (const [what, from, to, sees, waits] of [
   await touched(page, phone);
   await rest(page);
   const first = page.locator('.gui .approval').locator('.ask-option, .ask-row').first();
-  await first.waitFor({ timeout: 4000 }).catch(async (e) => {
-    console.log('LATE-DUMP', page.url(), await page.evaluate(() => JSON.stringify([...document.querySelectorAll('.approval, .ask-option, .ask-row, .session-head, .page')].map((x) => x.className)) + document.body.innerText.slice(0, 500)));
-    throw e;
-  });
-  if (phone) await first.tap();
-  else await first.click();
+  await first.waitFor();
+  // Once, and by its place: `tap()` and `click()` may scroll the page and try again at once, on what has just moved.
+  const r = (await first.boundingBox())!;
+  await (phone ? page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2) : page.mouse.click(r.x + r.width / 2, r.y + r.height / 2));
   await until(() => sent.length === 1, 'the first press answers');
   await page.waitForTimeout(900);
   go(to);
@@ -671,7 +717,7 @@ for (const phone of [true, false]) for (const [what, from, to] of [['a message i
   });
 
 // Two answers that say the same are still two: each session cut off has its own Restore.
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: another session's Restore comes where one's was: a press there restores neither`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: another session's Restore comes where one's was: a press there restores neither`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const [from, to]: Change[] = [{ sessions: { A: 'busy' }, cut: ['Orbit', 'Atlas', 'Studio'] }, { sessions: { A: 'busy' }, cut: ['Atlas', 'Studio'] }];
   const { ctx, page, go } = await open(phone, false, from, { at: '', for: '.interrupted-list .btn' });
   const back: string[] = [];
@@ -681,19 +727,20 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: another
   const b = (await page.locator('.interrupted-list .btn').first().boundingBox())!;
   const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
   const press = () => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  await sees(page, `!!document.elementFromPoint(${x}, ${y})?.closest('li')?.textContent.includes('Orbit')`);
   go(to);
   await change(page, to);
   await page.waitForFunction(() => document.querySelectorAll('.interrupted-list .btn').length === 2);
   assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.closest('li')?.textContent?.includes('Atlas'), [x, y] as const), true, 'the next one stands there');
   await press();
   await page.waitForTimeout(150);
-  assert.deepEqual(back, []);
+  await givesNone(page, () => back);
   await page.waitForTimeout(600);
   await press();
   await until(() => back.length === 1, 'the next press');
   assert.deepEqual(back, ['Atlas']);
   await ctx.close();
-});
+}));
 
 // What lies over an answer and goes by itself leaves the finger on its way to it the answer below, which never moved.
 const COVERS: Array<[string, (page: Page, at: { x: number; y: number }) => Promise<() => Promise<unknown>>]> = [
@@ -738,7 +785,7 @@ const COVERS: Array<[string, (page: Page, at: { x: number; y: number }) => Promi
     return () => page.evaluate(() => document.querySelector<HTMLDialogElement>('.still-over')!.close());
   }],
 ];
-for (const phone of [true, false]) for (const [what, lay] of COVERS) test(`${phone ? 'phone' : 'desktop'}: ${what} goes as the finger comes down: the answer under it isn't given`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) for (const [what, lay] of COVERS) test(`${phone ? 'phone' : 'desktop'}: ${what} goes as the finger comes down: the answer under it isn't given`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(phone, false, {});
   await touched(page, phone);
   await rest(page);
@@ -749,16 +796,17 @@ for (const phone of [true, false]) for (const [what, lay] of COVERS) test(`${pho
   const go = await lay(page, at);
   await page.waitForTimeout(900);
   assert.equal(await there(), 0, 'it lies over the answer');
+  await sees(page, `!document.elementFromPoint(${at.x}, ${at.y})?.closest('.ask-option')`);
   await go();
   assert.equal(await there(), 1, 'the answer is under the finger now');
   await press();
   await page.waitForTimeout(200);
-  assert.deepEqual(sent, []);
+  await givesNone(page, () => sent);
   await page.waitForTimeout(500);
   await press();
   await until(() => sent.length === 1, 'the next press');
   await ctx.close();
-});
+}));
 
 // Two presses in a row on something over an answer: the first puts it away, whatever it is and however it goes, and the second is no answer.
 const own = (how: 'at once' | 'fades' | 'slides') => (page: Page, at: { x: number; y: number }) => page.evaluate(({ x, y, how }) => {
@@ -770,7 +818,7 @@ const own = (how: 'at once' | 'fades' | 'slides') => (page: Page, at: { x: numbe
   document.body.append(e);
 }, { ...at, how });
 for (const phone of [true, false]) for (const [how, gap, again] of [['at once', 120, true], ['at once', 300, true], ['fades', 330, true], ['slides', 200, true], ['at once', 60, false]] as Array<['at once' | 'fades' | 'slides', number, boolean]>)
-  test(`${phone ? 'phone' : 'desktop'}: something over an answer goes ${how} by your press, ${again ? `the next one ${gap} ms later there gives none, nor a third` : 'and another answer you press right after is given'}`, { skip, timeout: 60_000 }, async () => {
+  test(`${phone ? 'phone' : 'desktop'}: something over an answer goes ${how} by your press, ${again ? `the next one ${gap} ms later there gives none, nor a third` : 'and another answer you press right after is given'}`, { skip, timeout: 60_000 }, () => inTime(async () => {
     const { ctx, page, sent } = await open(phone, false, {});
     await touched(page, phone);
     await rest(page);
@@ -780,22 +828,25 @@ for (const phone of [true, false]) for (const [how, gap, again] of [['at once', 
     const press = (p: typeof at) => (phone ? page.touchscreen.tap(p.x, p.y) : page.mouse.click(p.x, p.y));
     await own(how)(page, at);
     await page.waitForTimeout(700);
+    await sees(page, `!!document.elementFromPoint(${at.x}, ${at.y})?.closest('.still-own')`);
     const began = Date.now();
     await press(at);
+    const first = await page.evaluate(() => (window as unknown as Times).came);
     await page.waitForTimeout(Math.max(0, gap - (Date.now() - began)));
     await press(then);
     if (!again) return void (await until(() => sent.length === 1, 'the other answer'), assert.deepEqual(sent, [three.says]), await ctx.close());
     if (how === 'at once') await press(at);
     await page.waitForTimeout(150);
-    assert.deepEqual(sent, []);
+    // (One that slid off is still on the page: since when it's gone isn't known, so it counts from that press.)
+    await givesNone(page, () => sent, how === 'slides' ? Math.round((await page.evaluate(() => (window as unknown as Times).came)) - first) : undefined);
     await page.waitForTimeout(500);
     await press(at);
     await until(() => sent.length === 1, 'the next press');
     await ctx.close();
-  });
+  }));
 
 // Another session's card lies over the answers where there's little room, and goes when that one is answered elsewhere.
-for (const wait of [0, 150, 300]) test(`phone, the keyboard up: another session's card over an answer goes, a press meant for it ${wait} ms later gives none`, { skip, timeout: 60_000 }, async () => {
+for (const wait of [0, 150, 300]) test(`phone, the keyboard up: another session's card over an answer goes, a press meant for it ${wait} ms later gives none`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const queue = ['Then tag it', 'And tell support'];
   const [from, asks, to]: Change[] = [{ sessions: { A: 'waiting', C: 'busy' }, queue }, { sessions: { A: 'waiting', C: 'waiting' }, queue }, { sessions: { A: 'waiting', C: 'busy' }, queue }];
   const { ctx, page, sent, go } = await open(true, true, from);
@@ -816,21 +867,22 @@ for (const wait of [0, 150, 300]) test(`phone, the keyboard up: another session'
     return null;
   });
   assert.ok(at, 'the card lies over an answer');
+  await sees(page, `!document.elementFromPoint(${at.x}, ${at.y})?.closest('.ask-option')`);
   go(to);
   await change(page, to);
   await page.waitForFunction(({ x, y }) => document.elementFromPoint(x, y)?.closest('.ask-option'), at, { polling: 'raf' });
   await page.waitForTimeout(wait);
   await page.touchscreen.tap(at.x, at.y);
   await page.waitForTimeout(200);
-  assert.deepEqual(sent, []);
+  await givesNone(page, () => sent);
   await page.waitForTimeout(500);
   await page.touchscreen.tap(at.x, at.y);
   await until(() => sent.length === 1, 'the next press');
   await ctx.close();
-});
+}));
 
 // The same with what's really there: the list of sessions over the message box.
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a suggestion pressed twice puts it in the message once, and answers nothing`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a suggestion pressed twice puts it in the message once, and answers nothing`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(phone, true, { sessions: { A: 'waiting', B: 'busy', C: 'idle', D: 'idle', E: 'idle', F: 'idle' } });
   await touched(page, phone);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -851,6 +903,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a sugge
   });
   assert.ok(at, 'a suggestion lies over an answer');
   const press = () => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+  await sees(page, `!!document.querySelector('.suggest')`);
   await press();
   await page.waitForTimeout(100);
   assert.equal(await page.locator('.suggest').count(), 0, 'the first puts it away');
@@ -858,9 +911,9 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a sugge
   await press();
   await page.waitForTimeout(200);
   if (process.env.AH_UI_SAYS) console.log(`SUGGEST ${phone ? 'phone' : 'desktop'}: an answer under the second press: ${there}`);
-  assert.deepEqual(sent, []);
+  await givesNone(page, () => sent);
   await ctx.close();
-});
+}));
 
 // Whatever can lie over a request, by every way out it has: a press where it was, once it's out of sight, answers nothing.
 // (One that covers nothing but itself has no ground beside it: there you press the answer you see.)
@@ -904,7 +957,7 @@ for (const [what, on, phones, opens, ways] of LIES) for (const phone of phones) 
   let last = { x: 0, y: 0 };
   let n = 0;
   // Counted from when no trace of it is left, a copy that slides off included.
-  for (const wait of how === 'Back' ? [150] : [0, 150, 300]) {
+  for (const wait of how === 'Back' ? [150] : [0, 150, 300]) for (let tries = 1; ; tries++) {
     await rest(page);
     await opens(page, phone, n++);
     await page.locator(on).first().waitFor();
@@ -922,6 +975,7 @@ for (const [what, on, phones, opens, ways] of LIES) for (const phone of phones) 
     }, { on, how });
     assert.ok(at, 'it lies over an answer');
     last = at;
+    await sees(page, `[...document.querySelectorAll(${JSON.stringify(on)})].some((e) => { const r = e.getBoundingClientRect(); return r.width * r.height > 0; })`);
     if (how === 'Escape') await page.keyboard.press('Escape');
     else if (how === 'Back') await page.goBack();
     else if (how === 'typing on') await page.keyboard.type('zzz');
@@ -938,8 +992,18 @@ for (const [what, on, phones, opens, ways] of LIES) for (const phone of phones) 
     seen.push(await page.evaluate(({ x, y }) => (document.elementFromPoint(x, y)?.closest('.ask-option') ? 'answer' : 'other'), at));
     await press(at);
     await page.waitForTimeout(200);
-    assert.deepEqual(sent, [], `${wait} ms after it had gone`);
-    await page.waitForTimeout(500);
+    const ms = await pressedAfter(page);
+    if (process.env.AH_UI_SAYS) console.log(`TIME ${phone ? 'phone' : 'desktop'} | ${what} | ${way} | asked ${wait}, came ${ms} ms after it was last seen, ${sent.length} sent`);
+    if (ms < SETTLE) {
+      assert.deepEqual(sent, [], `pressed ${ms} ms after it was last seen there`);
+      await page.waitForTimeout(500);
+      break;
+    }
+    assert.ok(tries < TRIES, `never pressed in time: ${ms} ms after it was last seen there, asked for ${wait}`);
+    seen.pop();
+    // (Given, its card takes no other for 4 s.)
+    await page.waitForTimeout(sent.length ? 4300 : 500);
+    sent.length = 0;
   }
   if (process.env.AH_UI_SAYS) console.log(`LIES ${phone ? 'phone' : 'desktop'} | ${what} | ${way} | under the press: ${seen.join(', ')}`);
   if (how !== 'Back') {
@@ -951,7 +1015,7 @@ for (const [what, on, phones, opens, ways] of LIES) for (const phone of phones) 
 });
 
 // What fades slowly is still seen, though a press goes through it: what's under it isn't what you aim at.
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: something over an answer fades for a second: a press meanwhile gives none, nor one right after`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: something over an answer fades for a second: a press meanwhile gives none, nor one right after`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, sent } = await open(phone, true, {});
   await touched(page, phone);
   await rest(page);
@@ -962,6 +1026,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: somethi
     document.body.append(e);
   }, at);
   await page.waitForTimeout(700);
+  await sees(page, `!!document.querySelector('.still-over')`);
   await page.evaluate(() => {
     const e = document.querySelector<HTMLElement>('.still-over')!;
     e.inert = true;
@@ -972,16 +1037,17 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: somethi
   await page.waitForTimeout(600);
   assert.equal(await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('.ask-option') && !!document.querySelector('.still-over'), at), true, 'the press goes through it to the answer');
   await press();
+  await givesNone(page, () => sent);
   await page.waitForFunction(() => !document.querySelector('.still-over'), null, { polling: 'raf' });
   await page.waitForTimeout(200);
   await press();
   await page.waitForTimeout(200);
-  assert.deepEqual(sent, []);
+  await givesNone(page, () => sent);
   await page.waitForTimeout(500);
   await press();
   await until(() => sent.length === 1, 'the next press');
   await ctx.close();
-});
+}));
 
 // A press that isn't taken says so in its card: for a while, or until the next press.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a refused press says so, moves nothing, and goes by itself or with the next press`, { skip, timeout: 60_000 }, async () => {
@@ -1113,7 +1179,7 @@ test('phone: a finger that scrolls from an answer that only just moved is told n
 // A press that gives no answer changes nothing: the keyboard stays where it was, and the next space or Enter is the
 // message's, however much later. (Safari gives a pressed button no focus, but takes it from the message.)
 const ENGINES = [['Chromium', null, ''], ['Firefox', firefox, process.env.AH_FIREFOX], ['Safari', webkit, process.env.AH_WEBKIT]] as const;
-for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefox' ? [false] : [true, false]) test(`${phone ? 'phone' : 'desktop'}, ${name}: typing on after a press that gave nothing goes on in the message, and answers nothing`, { skip: skip || (engine && !existsSync(path || engine.executablePath()) ? `no ${name}` : false), timeout: 60_000 }, async () => {
+for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefox' ? [false] : [true, false]) test(`${phone ? 'phone' : 'desktop'}, ${name}: typing on after a press that gave nothing goes on in the message, and answers nothing`, { skip: skip || (engine && !existsSync(path || engine.executablePath()) ? `no ${name}` : false), timeout: 60_000 }, () => inTime(async () => {
   const by = engine ? withoutWorker(await engine.launch(path ? { executablePath: path } : {})) : browser;
   const { ctx, page, sent } = await open(phone, true, {}, undefined, by);
   await touched(page, phone);
@@ -1141,9 +1207,11 @@ for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefo
       document.body.append(e);
     }, at);
     await page.waitForTimeout(600);
+    await sees(page, `!!document.querySelector('.still-over')`);
     await page.evaluate(() => document.querySelector('.still-over')!.remove());
     await page.waitForTimeout(50);
     await press();
+    await givesNone(page, () => sent).catch(async (e) => { if (engine) await by.close(); throw e; });
     await goesOn(' so', wait, 'refused');
   }
   await rest(page);
@@ -1166,10 +1234,10 @@ for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefo
   await until(() => sent.length === 1, 'the key on it');
   await ctx.close();
   if (engine) await by.close();
-});
+}));
 
 // With the keyboard on an answer, a press that isn't taken still takes the ring away: the keyboard goes with it.
-for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefox' ? [false] : [true, false]) for (const where of ['a session', 'the Inbox']) test(`${phone ? 'phone' : 'desktop'}, ${name}, ${where}: with the keyboard on an answer, a press that wasn't taken leaves no key to give it`, { skip: skip || (engine && !existsSync(path || engine.executablePath()) ? `no ${name}` : false), timeout: 60_000 }, async (t) => {
+for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefox' ? [false] : [true, false]) for (const where of ['a session', 'the Inbox']) test(`${phone ? 'phone' : 'desktop'}, ${name}, ${where}: with the keyboard on an answer, a press that wasn't taken leaves no key to give it`, { skip: skip || (engine && !existsSync(path || engine.executablePath()) ? `no ${name}` : false), timeout: 60_000 }, (t) => inTime(async () => {
   const by = engine ? withoutWorker(await engine.launch(path ? { executablePath: path } : {})) : browser;
   if (engine) t.after(() => by.close());
   const { ctx, page, sent } = await open(phone, where === 'a session', {}, undefined, by);
@@ -1189,9 +1257,11 @@ for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefo
       document.body.append(e);
     }, at);
     await page.waitForTimeout(600);
+    await sees(page, `!!document.querySelector('.still-over')`);
     await page.evaluate(() => document.querySelector('.still-over')!.remove());
     await page.waitForTimeout(50);
     await (phone ? page.touchscreen.tap(at.x + 80, at.y + at.height / 2) : page.mouse.click(at.x + 80, at.y + at.height / 2));
+    await givesNone(page, () => sent);
     await page.waitForTimeout(wait);
     assert.equal(await page.evaluate(() => document.activeElement!.closest('.ask-option')?.textContent ?? null), null, 'the keyboard is on no answer');
     await page.keyboard.type(' 2 so', { delay: 15 });
@@ -1206,7 +1276,7 @@ for (const [name, engine, path] of ENGINES) for (const phone of name === 'Firefo
   await page.keyboard.press('Space');
   await until(() => sent.length === 1, 'the key on it');
   await ctx.close();
-});
+}));
 
 // Putting things away asks for no care: one after another, as fast as you press, each time where the first one's × was.
 for (const phone of [true, false]) for (const gap of [150, 250]) test(`${phone ? 'phone' : 'desktop'}: five notices dismissed one after another, ${gap} ms apart, all go`, { skip, timeout: 60_000 }, async () => {
@@ -1288,7 +1358,7 @@ const PLACES: Array<[what: string, state: Change, at: string, on: string, view?:
   ['the bar under the terminal', {}, '#bbe90020', '.ask-banner .ask-option', 'terminal'],
   ['the trust checkbox', { sessions: { A: 'busy' } }, '#new', '.ns-trust input'],
 ];
-for (const phone of [true, false]) for (const [what, state, at, on, view, then] of PLACES) test(`${phone ? 'phone' : 'desktop'}, ${what}: only a press meant for it`, { skip, timeout: 60_000 }, async () => {
+for (const phone of [true, false]) for (const [what, state, at, on, view, then] of PLACES) test(`${phone ? 'phone' : 'desktop'}, ${what}: only a press meant for it`, { skip, timeout: 60_000 }, () => inTime(async () => {
   const { ctx, page, go } = await open(phone, false, state, { at, for: then ? '.gui .gui-feed .msg.agent' : on, view });
   await page.waitForTimeout(500);
   if (then) {
@@ -1317,6 +1387,8 @@ for (const phone of [true, false]) for (const [what, state, at, on, view, then] 
     over.style.cssText = `flex:none;height:${el.offsetHeight + 24}px`;
     // The bar under the terminal stands on the foot of the page: what comes under it lifts it.
     const lies = el.getBoundingClientRect().y;
+    // (It's last seen at its old place right here.)
+    (window as unknown as Times).last = performance.now();
     card.before(over);
     if (Math.abs(el.getBoundingClientRect().y - lies) < 2) card.after(over);
     const was = el.getBoundingClientRect();
@@ -1328,7 +1400,8 @@ for (const phone of [true, false]) for (const [what, state, at, on, view, then] 
   assert.ok(await page.evaluate(({ p, on }) => { const there = document.elementFromPoint(p.x, p.y); return !!there && (!!there.closest(on) || !!there.closest('label')?.querySelector(on)); }, { p, on }), 'it is there to press');
   const stood = await stands(page);
   await press();
-  assert.equal(await hits(), 0, 'it only just came there');
+  const given = await hits();
+  await givesNone(page, () => Array(given).fill('hit'));
   // It says so, over no answer, and nothing moves for it.
   await page.waitForTimeout(150);
   const told = await line(page);
@@ -1340,4 +1413,4 @@ for (const phone of [true, false]) for (const [what, state, at, on, view, then] 
   await press();
   assert.equal(await hits(), 1, 'it has stood there');
   await ctx.close();
-});
+}));
