@@ -85,13 +85,60 @@ const covers = () => {
 /** Whose answer: the session and its request (or which part of it) by name, or else the very box it stands in. */
 type Whose = string | Watch;
 /** The press that's down, or was last, wherever that was: which answer of whose it came down on, if any, and whether it may give it. `over`: when it was lifted. */
-type Press = { on: HTMLElement | null; says: string; row: string; whose: Set<Whose>; ok: boolean; over: number; /** What it came down on, whatever that is, and where; whether that has gone since; the boxes that hold it. */ at: Element; x: number; y: number; came: number; went: boolean; boxes: Set<Watch>; };
+type Press = { on: HTMLElement | null; says: string; row: string; whose: Set<Whose>; ok: boolean; over: number; /** What it came down on, whatever that is, and where; whether that has gone since; the boxes that hold it. */ at: Element; x: number; y: number; came: number; went: boolean; boxes: Set<Watch>; /** Where it wasn't taken, until that's said. */ missed: HTMLElement | null };
 let press: Press | null = null;
 /** What you pressed is gone, by that press or not: another one there, meant for it as well, isn't for what's under it. */
 const went = (p: Press, until: number) => {
   if (p.went) return;
   p.went = true;
   gone.push({ el: p.at, until, r: new DOMRect(p.x - AGAIN_PX, p.y - AGAIN_PX, 2 * AGAIN_PX, 2 * AGAIN_PX), boxes: p.boxes });
+};
+/** What a press that wasn't taken says. The fact comes first: half a glance is enough. */
+const NOT_SENT = 'Not sent: the page had just changed there.';
+/** At a tick, which sends nothing. (Ticked or not, it's still what it was.) */
+const NOT_CHANGED = 'Not changed: the page had just moved.';
+/** Until the next press, or this long. */
+const SAID_MS = 4000;
+/** Takes it back: whatever it says, or only what this box says. */
+let hush: (whose?: HTMLElement) => void = () => {};
+/** Where it's said: over the first of these the card shows, none of them a question, a command or an answer (what the
+ *  command is for, how far the questions are, what kind of request it is, who asks) … */
+const OVER_LINES = ['.ask-summary > .ask-desc', '.ask-progress', '.ask-summary > .card-kind', '.card-interrupted .decision-body', '.narrow .card-decision .card-from', '.ns-trust-once', '.card-needs:not(.card-decision) > .card-head', '.ask-more'];
+/** … or after the last button of these; in the gap under Review's next step; or else in the card's own upper edge. */
+const BESIDE = ['.card-decision .card-foot', '.section-label'];
+/** Says it, by an attribute (styles.css): nothing moves for it. */
+const say = (box: HTMLElement) => {
+  hush();
+  const card = box.closest<HTMLElement>('.ask-banner, .approval') ?? box;
+  const first = (all: string[]) => {
+    for (const s of all) for (const el of [card, ...card.querySelectorAll<HTMLElement>('*')]) if (el.matches(s) && el.offsetHeight > 8 && el.offsetWidth > 8 && el.checkVisibility()) return el;
+    return null;
+  };
+  const line = first(OVER_LINES);
+  const beside = line ? null : first(BESIDE);
+  const at = line ?? beside ?? card;
+  const says = card.matches('label') ? NOT_CHANGED : NOT_SENT;
+  at.style.setProperty('--not-sent', `'${says}'`);
+  at.setAttribute('data-not-sent', line ? 'over' : beside ? 'beside' : card.matches('.up-next') ? 'under' : 'edge');
+  // Where its words begin (beside the agent's mark), and how far they may go.
+  const [own, words, all] = [at, at.querySelector('.card-title') ?? at, card.matches('label') ? card.parentElement! : card].map((e) => e.getBoundingClientRect());
+  at.style.setProperty('--not-sent-from', `${words.left - own.left}px`);
+  at.style.setProperty('--not-sent-room', `${all.right - words.left - 8}px`);
+  // Beside a modal nothing is read aloud.
+  const heard = Object.assign(document.createElement('p'), { className: 'sr-only' });
+  heard.setAttribute('role', 'status');
+  (box.closest('dialog') ?? document.body).append(heard);
+  const read = setTimeout(() => (heard.textContent = says), 50);
+  const end = setTimeout(() => hush(), SAID_MS);
+  hush = (whose = box) => {
+    if (whose !== box) return;
+    clearTimeout(read);
+    clearTimeout(end);
+    heard.remove();
+    at.removeAttribute('data-not-sent');
+    for (const v of ['', '-from', '-room']) at.style.removeProperty(`--not-sent${v}`);
+    hush = () => {};
+  };
 };
 const pressable = (target: EventTarget | null): HTMLElement | null => {
   const on = target instanceof Element ? target.closest<HTMLElement>(`${PRESSES}, label`) : null;
@@ -168,6 +215,7 @@ class Watch {
   }
   /** Another request, or its next part: it waits by its own rule (askGuard.ts), and that's all it waits. Where it stands is known once it's drawn, its list scrolled to it. */
   asks(whose?: string): void {
+    hush(this.box);
     this.whose = whose ?? this;
     this.born = performance.now();
     this.arriving = true;
@@ -206,6 +254,7 @@ class Watch {
     if (when(e) >= this.born && this.stood(on, e.clientX, e.clientY, when(e))) return;
     p.ok = false;
     unpointed();
+    p.missed = this.box;
     // It mustn't look or feel taken either: no control hears of it (Pressable.tsx), and it isn't drawn held (styles.css).
     e.stopPropagation();
     on.setAttribute('data-missed', '');
@@ -223,6 +272,7 @@ class Watch {
     return press && performance.now() - press.over < 50 ? this.meant(on, press) : this.stood(on, e.clientX, e.clientY, when(e));
   }
   stop(): void {
+    hush(this.box);
     cancelAnimationFrame(this.frame);
     clearTimeout(this.drawn);
     this.sizes.disconnect();
@@ -236,10 +286,11 @@ if (typeof window !== 'undefined') {
   window.addEventListener('toggle', covers, all);
   window.addEventListener('scroll', (e) => watched.forEach((w) => e.target instanceof Node && e.target.contains(w.box) && w.look()), all);
   window.addEventListener('pointerdown', (e) => {
+    hush();
     const on = pressable(e.target);
     // Still on the page, but no longer there (a sidebar that slid out): since when isn't known, so at the latest since that press.
     if (press && press.at.isConnected && !press.at.contains(document.elementFromPoint(press.x, press.y))) went(press, press.came);
-    press = { on, says: on ? saysOf(on) : '', row: on ? rowOf(on) : '', whose: new Set(), ok: true, over: Infinity, at: on ?? (e.target as Element), x: e.clientX, y: e.clientY, came: when(e), went: false, boxes: new Set() };
+    press = { on, says: on ? saysOf(on) : '', row: on ? rowOf(on) : '', whose: new Set(), ok: true, over: Infinity, at: on ?? (e.target as Element), x: e.clientX, y: e.clientY, came: when(e), went: false, boxes: new Set(), missed: null };
     for (const w of watched) w.down(e, press);
   }, all);
   // Nor does a finger's take the keyboard, as a mouse's never does (pressAnswers.ts): the space you go on typing would press that answer.
@@ -249,7 +300,12 @@ if (typeof window !== 'undefined') {
   window.addEventListener('click', (e) => {
     // A key's, a screen reader's.
     if (e.detail === 0) return;
-    const goes = [...watched].map((w) => w.click(e)).every(Boolean);
+    const no = [...watched].filter((w) => !w.click(e));
+    const goes = !no.length;
+    // Lifted beside it, or a finger that scrolled: the click is somewhere else's, or there is none.
+    const at = press?.missed ?? no[0]?.box;
+    if (press) press.missed = null;
+    if (at) say(at);
     if (press) press.over = Math.min(press.over, performance.now());
     if (goes) return;
     e.preventDefault();
