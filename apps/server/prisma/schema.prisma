@@ -263,6 +263,8 @@ model ReviewDispatch {
   /// "fix": done when the layer's head moves; "merge": the stack merged up to this layer, done when it has.
   kind        String  @default("fix")
   text        String
+  /// Who sent it (envelope.ts `saysOf`).
+  by          String  @default("")
   fromRevId   Int?
   fromHead    String  @default("")
   queueId     String?
@@ -280,6 +282,8 @@ model ReviewDecision {
   text    String
   fromPr  Int?
   at      Int    @default(0)
+  /// Who made it (envelope.ts `saysOf`): only the owner's holds anyone.
+  by      String @default("")
 
   @@index([stackId])
 }
@@ -404,6 +408,8 @@ model Job {
   sawBusyAt   Int?
   lastFiredAt Int?
   createdBy   String  @default("")
+  /// Who last changed what it does or says, when that wasn't its maker (envelope.ts `saysOf`).
+  wordsBy     String  @default("")
   createdAt   Int     @default(0)
   updatedAt   Int     @default(0)
 
@@ -662,6 +668,8 @@ model FleetTask {
   /// 0 (urgent) .. 3 (low)
   priority       Int     @default(2)
   ownerUid       String?
+  /// Whose it was said to be, by a caller ah couldn't name.
+  claimedOwner   String?
   assignedUid    String?
   space          String?
   checkoutId     String?

@@ -7,6 +7,7 @@
 // data; text inside it that looks like ah's own fence is defused, so a transcript
 // can't close the record early and speak as the hand-off.
 import type { Limitation, PortableConversation, PortableMessage, PortablePart } from './schema.ts';
+import { titleLine } from '../names.ts';
 
 export type Segment = {
   conv: PortableConversation;
@@ -95,7 +96,7 @@ export function buildHandoff(input: HandoffInput): HandoffPlan {
       if (m.role === 'tool') continue;
       const text = render(m, results);
       if (!text) continue;
-      const head = first && input.segments.length > 1 ? `— in ${seg.harnessName}${seg.conv.title ? ` ("${seg.conv.title}")` : ''} —\n` : '';
+      const head = first && input.segments.length > 1 ? `— in ${seg.harnessName}${seg.conv.title ? ` ("${titleLine(seg.conv.title)}")` : ''} —\n` : '';
       first = false;
       items.push({ text: defuse(head + text), seg: i });
     }
@@ -137,7 +138,7 @@ export function buildHandoff(input: HandoffInput): HandoffPlan {
     );
   } else {
     lines.push(
-      `You are continuing a conversation that ran in ${from}${source.conv.title ? ` ("${source.conv.title}")` : ''}${where(source.conv) ? `, ${where(source.conv)}` : ''}.`,
+      `You are continuing a conversation that ran in ${from}${source.conv.title ? ` ("${titleLine(source.conv.title)}")` : ''}${where(source.conv) ? `, ${where(source.conv)}` : ''}.`,
       "ah handed it over: below is a record reconstructed from that agent's transcript. It is not that agent's memory; its internal state and private reasoning did not transfer.",
     );
   }

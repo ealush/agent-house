@@ -1,11 +1,15 @@
 // What you say to a running session: messages, answers to its prompts, pickers and
 // questions, its launch settings, Stop, plus your draft, focus and recent prompts.
+import type { IncomingMessage } from 'node:http';
+import type { Caller } from '../auth.ts';
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
-import { actorUid, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
-import { namedByHub } from '../hosts/decision.ts';
+import { SENDER_UNKNOWN } from '../envelope.ts';
+import { actorUid, askerOf, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
+import { namedByHub, yoursOnly } from '../hosts/decision.ts';
+import { PERSON_ONLY } from '../supervision.ts';
 import type { Core } from '../core.ts';
-import { draftParts, type Drafts } from '../drafts.ts';
+import { draftParts, type Drafts, type DraftWriter } from '../drafts.ts';
 import { route, type Audit, type Route } from './router.ts';
 import { failure } from '../errors.ts';
 
@@ -19,6 +23,18 @@ export type InputRouteDeps = {
 const promptSeen = (body: any): string | undefined => (body.prompt === undefined || body.prompt === null ? undefined : str(body.prompt, 'prompt', 64));
 
 export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
+  /** A person's sign-in, for telling their own draft from one of another device. Through a hub it's known by its device's name. */
+  const signinOf = (req: IncomingMessage, caller: Caller | null): string | undefined =>
+    !byPerson(req, caller) ? undefined : caller?.kind === 'session' ? caller.session.id : `hub:${personDevice(req, caller) ?? ''}`;
+  /** Who puts words in a box, by what ah knows of the call. Null where sign-in is off: nobody can be told apart. */
+  const writerOf = (req: IncomingMessage, caller: Caller | null): DraftWriter => {
+    const asker = askerOf(req);
+    if (asker.kind === 'open') return null;
+    if (asker.kind === 'person') return { by: { kind: 'you' }, name: asker.device ?? '', signin: signinOf(req, caller) };
+    // An agent's words come as a message, with its name on it: never already typed in your box.
+    if (asker.kind === 'session' || asker.kind === 'preview') throw new HttpError(403, yoursOnly('write in a session’s message box'), PERSON_ONLY);
+    return { by: { kind: 'unknown' }, name: SENDER_UNKNOWN };
+  };
   return [
     route('POST', /^\/api\/sessions\/([\w:.-]{1,80})\/send$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
@@ -29,7 +45,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const text = str(body.text, 'text', MESSAGE_MAX);
       let out;
       try {
-        out = await core.send(m[1], text, body.enter !== false, undefined, { id, actorUid: actorUid(req), person: byPerson(req, caller), owner: ownerAsks(req), device: personDevice(req, caller) });
+        out = await core.send(m[1], text, body.enter !== false, undefined, { id, by: saysWho(req), actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
       } catch (err) {
         audit(req, 'session.send.failed', { ref: m[1], ...failure(err) });
         if (devlog.enabled) devlog.event('send', { ref: m[1], id, outcome: 'failed', error: (err as Error).message, ...(await messageDetail(text)) });
@@ -156,7 +172,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const body = await readJson(req);
       const title = body.title === undefined ? undefined : str(body.title, 'title', 200);
       const note = body.note === undefined ? undefined : str(body.note, 'note', 1000);
-      const out = await core.forwardPrompt(m[1], { title, note, actorUid: actorUid(req) });
+      const out = await core.forwardPrompt(m[1], { title, note, actorUid: actorUid(req), by: saysWho(req) });
       audit(req, 'session.forward', { uid: m[1], hasAsk: !!out.ask, answerable: out.answerable });
       return send(res, 200, out);
     }),
@@ -169,11 +185,14 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       return send(res, 200, { ok: true });
     }),
     // Unsent composer text, so a draft follows you between devices (server/drafts.ts).
-    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ res, m }) => send(res, 200, { draft: drafts.get(m[1]) })),
-    route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, async ({ req, res, m }) => {
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ req, res, m, caller }) => send(res, 200, { draft: drafts.get(m[1], signinOf(req, caller)) })),
+    route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
+      const writer = writerOf(req, caller);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
-      return send(res, 200, { draft: drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts)) });
+      // Words put in your box by anyone else are said to be, there and in the log.
+      if (writer && writer.by.kind !== 'you') audit(req, 'session.draft', { uid: m[1], ...(text.trim() ? {} : { cleared: true }) });
+      return send(res, 200, { draft: drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer) });
     }),
     route('GET', /^\/api\/prompts$/, ({ res }) => send(res, 200, core.recentPrompts())),
     route('DELETE', /^\/api\/prompts$/, ({ req, res }) => {

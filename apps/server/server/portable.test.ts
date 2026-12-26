@@ -297,12 +297,12 @@ test('continuing when a worktree was removed falls back to its repo root instead
   assert.ok(plan.limitations.some((l) => l.code === 'cwd_fallback'));
   assert.ok(!plan.limitations.some((l) => l.code === 'same_checkout'), 'not sharing the removed worktree');
 
-  const { link } = await f.svc.continue('u1', { to: 'codex' });
+  const { link } = await f.svc.continue('u1', { by: 'owner', to: 'codex' });
   assert.equal(link.state, 'delivering');
   assert.equal(f.launched[0].cwd, '/repo');
 
   // With worktree: true, branches a new worktree from the repo root.
-  await f.svc.continue('u1', { to: 'codex', worktree: true });
+  await f.svc.continue('u1', { by: 'owner', to: 'codex', worktree: true });
   assert.deepEqual(f.worktrees[0], { cwd: '/repo', name: 'Debug', fromRef: undefined });
 });
 
@@ -318,7 +318,7 @@ test('continuing when a reclaimed worktree still has its branch recreates it or 
   assert.equal(plan.destination.cwd, wt);
   assert.equal(f.recreated.length, 0, 'preview never mutates disk');
 
-  await f.svc.continue('u1', { to: 'codex' });
+  await f.svc.continue('u1', { by: 'owner', to: 'codex' });
   assert.deepEqual(f.recreated, [{ repoRoot: '/repo', targetPath: wt, branch: 'ah/old-wt' }]);
   assert.equal(f.launched[0].cwd, wt);
 
@@ -329,7 +329,7 @@ test('continuing when a reclaimed worktree still has its branch recreates it or 
     fallback: { mode: 'recreate', repoRoot: '/repo', worktreePath: wt, cwd: wt, branch: 'ah/old-wt', fallbackCwd: '/repo' },
     recreateOk: false,
   });
-  await f2.svc.continue('u1', { to: 'codex' });
+  await f2.svc.continue('u1', { by: 'owner', to: 'codex' });
   assert.equal(f2.launched[0].cwd, '/repo');
 
   // With worktree: true, branches a fresh worktree off the preserved branch.
@@ -338,7 +338,7 @@ test('continuing when a reclaimed worktree still has its branch recreates it or 
     existingDirs: new Set(['/repo']),
     fallback: { mode: 'recreate', repoRoot: '/repo', worktreePath: wt, cwd: wt, branch: 'ah/old-wt', fallbackCwd: '/repo' },
   });
-  await f3.svc.continue('u1', { to: 'codex', worktree: true });
+  await f3.svc.continue('u1', { by: 'owner', to: 'codex', worktree: true });
   assert.deepEqual(f3.worktrees[0], { cwd: '/repo', name: 'Debug', fromRef: 'ah/old-wt' });
 });
 
@@ -346,7 +346,7 @@ test('continuing from a truly gone folder blocks in preview and refuses before c
   const f = portableFixture({ sourceCwd: '/tmp/deleted-folder', existingDirs: new Set() });
   const plan = await f.svc.preview('u1', { to: 'codex' });
   assert.equal(plan.blocked?.code, 'cwd_missing');
-  await assert.rejects(f.svc.continue('u1', { to: 'codex' }), (e: PortableError) => e.status === 409 && e.code === 'cwd_missing');
+  await assert.rejects(f.svc.continue('u1', { by: 'owner', to: 'codex' }), (e: PortableError) => e.status === 409 && e.code === 'cwd_missing');
   assert.equal(f.links.size, 0, 'blocked before writing any link');
 });
 
@@ -361,11 +361,11 @@ test('retrying a failed continuation preserves an explicit worktree choice', asy
     }
     return origWorktree(cwd, name, fromRef);
   };
-  await assert.rejects(f.svc.continue('u1', { to: 'codex', intent: 'continue', worktree: true }), /git lock busy/);
+  await assert.rejects(f.svc.continue('u1', { by: 'owner', to: 'codex', intent: 'continue', worktree: true }), /git lock busy/);
   const failed = [...f.links.values()][0];
   assert.equal(failed.state, 'failed');
   assert.equal(failed.detail.worktree, true);
-  const retried = await f.svc.retry(failed.id);
+  const retried = await f.svc.retry(failed.id, 'owner');
   assert.equal(retried.state, 'delivering');
   assert.equal(f.worktrees.length, 1, 'retry kept worktree: true');
 });

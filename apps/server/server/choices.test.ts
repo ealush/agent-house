@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { AGY_COMMAND_NARROW, AGY_RSYNC_NARROW } from '../test/agy.ts';
-import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, lastingYes, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
+import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
 
 // Screens captured from Claude Code 2.1.288 and Codex.
 const CLAUDE_PERMISSION = `
@@ -508,7 +508,7 @@ test('a heading inside the command is not the beginning of the prompt', () => {
 });
 
 test('a yes that lasts is told from a yes to this one, on every permission screen kept here', () => {
-  const lasts = lastingYes;
+  const lasts = saysMore;
   for (const label of [
     "Yes, and don't ask again for mkdir commands in /home/me/code/billing",
     'Yes, and don’t ask again this session',
@@ -542,7 +542,20 @@ test('a yes that lasts is told from a yes to this one, on every permission scree
     'Yep, everything',
     'Let it run freely',
   ]) assert.equal(lasts(label), true, label);
-  for (const label of ['Yes', 'Yes, proceed', 'Allow once', 'Approve', 'No', "No, and don't ask again", 'Yes, manually approve edits', 'Allow this command', 'Trust and continue', 'Yes, proceed (y)', 'Yes, just this once', 'Yes, run command', 'Run (once)', 'Yes, I trust this folder', 'Trust folder (garden)', 'Yes, add it', 'Yes.', 'Skip until next version', 'Permit', 'Sure', 'Confirm', 'Go ahead', 'Tell Claude what to do differently', 'Add feedback', 'Edit command', 'Let me type it']) assert.equal(lasts(label), false, label);
+  for (const label of ['Yes', 'Yes, proceed', 'Allow once', 'Approve', 'No', "No, and don't ask again", 'Yes, manually approve edits', 'Allow this command', 'Trust and continue', 'Yes, proceed (y)', 'Yes, just this once', 'Yes, run command', 'Run (once)', 'Yes, I trust this folder', 'Yes, add it', 'Yes.', 'Skip until next version', 'Permit', 'Sure', 'Confirm', 'Go ahead', 'Tell Claude what to do differently', 'Add feedback', 'Edit command', 'Let me type it']) assert.equal(lasts(label), false, label);
+  // In brackets, only the folder of the session it's asked in, on a trust question.
+  assert.deepEqual([lasts('Trust folder (garden)', 'garden'), lasts('Trust folder (garden)', 'orbit'), lasts('Trust folder (garden)')], [false, true, true]);
+  for (const label of ['Allow command (always)', 'Trust folder (permanently)', 'Yes, allow this tool (forever)', 'Allow tool (session)']) assert.equal(lasts(label, 'garden'), true, label);
+  const menu = (...labels: string[]) => labels.map((label, i) => ({ key: `${i}`, label }));
+  assert.equal(onlyYours(menu('Small', 'Large'), 'Large', false), false, 'a menu asks for no leave');
+  assert.equal(onlyYours(menu('Until I quit', 'Deny'), 'Until I quit', false), true, 'a no beside it: a request');
+  assert.equal(onlyYours(menu('Until I quit', 'For one hour'), 'Until I quit', true), true, 'said to be one');
+  assert.equal(onlyYours(menu('Ask me', 'Always allow'), 'Always allow', false), true);
+  // Neither a plain yes nor a no ah knows.
+  for (const label of ['Accept edits', 'Yes, accept edits', 'Allow edits', 'Authorize permanently', 'Unlock for good', 'Permanently', 'Until I quit', 'Use auto', 'Turn on auto-accept', 'Set to allow', 'Save this rule', 'Whenever it asks',
+    'Ja, immer', 'Oui, toujours', 'Yes…', 'Yes, and al…', 'Allow…', 'No, ask me never again', 'No limits', 'Not now, but allow later', 'Got it, allow everything', 'I trust this folder and all below', 'Yes, once and for all',
+    'Allow once per session', 'Yes this time and next', 'Yes, continue anyway', '']) assert.equal(lasts(label), true, label);
+  for (const label of ['Yes, make this edit', 'Yes, create the file', 'Yes, go ahead', 'No, and tell Claude what to do differently (esc)', 'No, keep planning', 'No, exit', 'Skip', 'Cancel', 'Deny', "Don't allow", 'Not now']) assert.equal(lasts(label), false, label);
   const dir = new URL('./fixtures/permission/', import.meta.url);
   let seen = 0;
   for (const f of readdirSync(dir)) {
@@ -553,4 +566,10 @@ test('a yes that lasts is told from a yes to this one, on every permission scree
     }
   }
   assert.ok(seen > 10, `${seen} rows read`);
+});
+
+test('on a menu with no yes and no no, a row that lasts, lets everything or merges is yours', () => {
+  const rows = ['Always', 'Permanently', 'Never prompt', 'Unrestricted', 'Merge pull request', 'Merge', 'Small', 'With GitHub', 'Workspace write'];
+  const options = rows.map((label, i) => ({ key: String(i + 1), label })) as Parameters<typeof onlyYours>[0];
+  assert.deepEqual(rows.filter((r) => !onlyYours(options, r, false)), ['Small', 'With GitHub', 'Workspace write']);
 });

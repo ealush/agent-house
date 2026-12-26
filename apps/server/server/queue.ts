@@ -283,7 +283,7 @@ export class QueueManager {
   /** In hand: out of the queue and being typed in, or typed in and being settled (`recover`). */
   private typing = new Map<string, QueueItem>();
   /** Taken out by you, each with the ids it stood behind, for an Undo (`uid/id`). */
-  private removed = new Removed<{ item: QueueItem; before: string[] }>();
+  private removed = new Removed<{ item: QueueItem; before: string[]; by: string }>();
   /**
    * Per session: what the agent never took, and ah couldn't take back to type again. Kept in
    * the session's record too (`ah.unsent`), so ah restarting still shows it as not sent.
@@ -409,8 +409,8 @@ export class QueueManager {
     this.store(uid, [item, ...this.items(uid).filter((q) => q.id !== item.id)]);
   }
 
-  /** Drop one item or the whole queue; returns what was removed. */
-  clear(uid: string, itemId?: string): QueueItem[] {
+  /** Drop one item or the whole queue; returns what was removed. `by`: who asked (`callerTag`), for an Undo. */
+  clear(uid: string, itemId?: string, by = ''): QueueItem[] {
     const shown = this.notSentOf(uid);
     const kept = itemId ? shown.filter((u) => u.item.id !== itemId) : [];
     if (kept.length !== shown.length) this.setNotSent(uid, kept);
@@ -421,9 +421,14 @@ export class QueueManager {
     if (removed.length) devlog.event('queue', { action: 'removed', uid, items: removed.map((q) => q.id) });
     if (itemId && removed.length) {
       const at = before.findIndex((q) => q.id === itemId);
-      this.removed.keep(`${uid}/${itemId}`, { item: removed[0], before: before.slice(0, at).map((q) => q.id) });
+      this.removed.keep(`${uid}/${itemId}`, { item: removed[0], before: before.slice(0, at).map((q) => q.id), by });
     }
     return removed;
+  }
+
+  /** Who took this one out, while it can still be put back. */
+  removedBy(uid: string, itemId: string): string | null {
+    return this.removed.peek(`${uid}/${itemId}`)?.by ?? null;
   }
 
   /**

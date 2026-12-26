@@ -9,6 +9,7 @@
 // with the same idempotency key returns the same edge instead of a second session.
 // The source conversation is only ever read.
 import type { HouseRole } from '../supervision.ts';
+import type { Says } from '../envelope.ts';
 import type { Preset } from '../config.ts';
 import type { SessionRecord } from '../registry.ts';
 import type { Transcript } from '../discovery.ts';
@@ -20,6 +21,7 @@ import { buildHandoff, DEFAULT_BUDGET, type Segment } from './handoff.ts';
 import { conversationId, extract, prefixSha, PortableError } from './extract.ts';
 import { PortableStore, type Link } from './store.ts';
 import type { Limitation, LineageRef, LinkKind, PortableConversation, Strategy } from './schema.ts';
+import { titleLine } from '../names.ts';
 
 /** A conversation ah can find on this host: a session record, or a transcript on disk. */
 export type Resolved = {
@@ -57,11 +59,11 @@ export type PortableDeps = {
   record: (uid: string) => SessionRecord | undefined;
   freshUid: () => string;
   /** Starts the destination: a new conversation, or (`resume`) one whose transcript is already there. */
-  launch: (o: { preset: string; cwd: string; name: string; uid: string; resume?: string; session: string | null; meta: Record<string, unknown>; sel: LaunchChoice }) => Promise<{ uid: string; windowId: string }>;
+  launch: (o: { preset: string; cwd: string; name: string; uid: string; resume?: string; session: string | null; meta: Record<string, unknown>; sel: LaunchChoice; /** Who starts it (`Says`). */ by: Says }) => Promise<{ uid: string; windowId: string }>;
   /** Checks a model/effort/mode choice against the agent's catalog (launch.ts), throwing with why it can't. */
   checkLaunch: (preset: string, sel: LaunchChoice) => Promise<void>;
   /** Types (or queues) the hand-off; `id` makes a second call with the same id a no-op. */
-  send: (uid: string, text: string, id: string) => Promise<{ outcome: string }>;
+  send: (uid: string, text: string, id: string, by: Says) => Promise<{ outcome: string }>;
   /** Whether `needle` is in the session's own transcript yet (the hand-off arrived). */
   transcriptHas: (uid: string, needle: string, fromBytes: number) => Promise<boolean>;
   /** Copies a transcript under a new id homed at `cwd`, cut at `uptoBytes` (server/fork.ts). */
@@ -69,7 +71,7 @@ export type PortableDeps = {
   removeCopy: (file: string) => Promise<void>;
   worktree: (cwd: string, name: string, fromRef?: string) => Promise<{ path: string; branch: string }>;
   /** Same-harness forks go through the existing fork (worktree, wait for the turn to end). */
-  fork: (ref: string, o: { name?: string; uid?: string; house?: HouseRole; owner?: boolean } & LaunchChoice) => Promise<{ uid: string; harnessId: string }>;
+  fork: (ref: string, o: { name?: string; uid?: string; house?: HouseRole; owner?: boolean; by: Says } & LaunchChoice) => Promise<{ uid: string; harnessId: string }>;
   isDir: (p: string) => Promise<boolean>;
   /** Read-only fallback when the source conversation's folder is gone (e.g. a reclaimed/removed worktree). */
   fallbackCwd?: (cwd: string, uid: string | null) => Promise<MissingCwdFallback | null>;
@@ -372,7 +374,7 @@ export class PortableService {
     limitations.push(...plan.limitations);
     if (!worktree && r.live && destCwd === r.cwd && !recreate) limitations.push({ code: 'same_checkout', message: `The ${this.name(r.harness)} session is still running in this checkout; don't let both edit at once.` });
     const transfers = ancestor
-      ? [`Your earlier ${dest.name} conversation ("${ancestor.title}"), copied natively as it was when it branched off: ${dest.name} re-reads all of it.`, `What happened since, in ${segments.map((s) => s.harnessName).join(', ')}, as a reconstructed record (${plan.messagesIncluded} messages).`, 'The originals stay as they are.']
+      ? [`Your earlier ${dest.name} conversation ("${titleLine(ancestor.title)}"), copied natively as it was when it branched off: ${dest.name} re-reads all of it.`, `What happened since, in ${segments.map((s) => s.harnessName).join(', ')}, as a reconstructed record (${plan.messagesIncluded} messages).`, 'The originals stay as they are.']
       : [`A new ${dest.name} session primed with a record of the conversation (${plan.messagesIncluded} messages${plan.messagesOmitted ? `, ${plan.messagesOmitted} older ones left out` : ''}), reconstructed from ${this.name(r.harness)}'s transcript.`, `${this.name(r.harness)}'s own memory of it does not transfer: ${dest.name} starts from the record.`, 'The original conversation stays as it is.'];
     return {
       ...base,
@@ -400,7 +402,7 @@ export class PortableService {
    * Continues `ref` in another agent (or forks it), per the plan preview() shows.
    * Returns the edge; the destination is launching or already delivered to.
    */
-  async continue(ref: string, o: ContinueOptions): Promise<{ link: Link; existed: boolean }> {
+  async continue(ref: string, o: ContinueOptions & { by: Says }): Promise<{ link: Link; existed: boolean }> {
     if (o.idempotencyKey) {
       const prior = await this.store.linkByKey(o.idempotencyKey);
       if (prior) return { link: prior, existed: true };
@@ -435,11 +437,11 @@ export class PortableService {
     if (existed) return { link, existed };
     // The hand-off names its own edge (the preview's placeholder id is never typed).
     const plan = buildHandoff({ linkId: link.id, segments: draft.segments!, destName: this.name(o.to), mode: draft.ancestor ? 'delta' : 'handoff', docPaths: draft.docPaths ?? [], budget: o.budget ?? DEFAULT_BUDGET });
-    return { link: await this.run(link, r, draft, plan.text), existed: false };
+    return { link: await this.run(link, r, draft, plan.text, o.by), existed: false };
   }
 
   /** Launch, deliver, and leave the edge for the tick to link once the destination has its conversation. */
-  private async run(link: Link, r: Resolved, draft: Awaited<ReturnType<PortableService['plan']>>, text: string): Promise<Link> {
+  private async run(link: Link, r: Resolved, draft: Awaited<ReturnType<PortableService['plan']>>, text: string, by: Says): Promise<Link> {
     let cwd = draft.destination.cwd;
     const meta: Record<string, unknown> = {
       'ah.continued': { linkId: link.id, fromUid: r.uid, fromHarness: r.harness, fromTitle: r.title, kind: link.kind, strategy: link.strategy, at: now() },
@@ -468,9 +470,9 @@ export class PortableService {
         copied = await this.deps.copyTranscript(link.toHarness, draft.ancestorFile, cwd, draft.ancestorBytes);
       }
       link = await this.store.updateLink(link.id, { state: 'launching', detail: { ...link.detail, cwd, ...(copied ? { copiedId: copied.harnessId, copiedFile: copied.file, copiedBytes: draft.ancestorBytes ?? 0 } : {}) } });
-      await this.deps.launch({ preset: link.toHarness, cwd, name: draft.destination.name, uid: link.childUid!, resume: copied?.harnessId, session: r.session, meta, sel: launchChoice(draft.destination) });
+      await this.deps.launch({ preset: link.toHarness, cwd, name: draft.destination.name, uid: link.childUid!, resume: copied?.harnessId, session: r.session, meta, sel: launchChoice(draft.destination), by });
       link = await this.store.updateLink(link.id, { state: 'delivering', ...(copied ? { childId: conversationId(link.toHarness, copied.harnessId) } : {}) });
-      await this.deps.send(link.childUid!, text, link.id);
+      await this.deps.send(link.childUid!, text, link.id, by);
     } catch (err) {
       if (copied && link.state !== 'delivering') await this.deps.removeCopy(copied.file).catch(() => {});
       const message = (err as Error).message;
@@ -484,11 +486,11 @@ export class PortableService {
   }
 
   /** Same agent: resume it (no new conversation), or fork it natively (the existing fork). */
-  private async nativeSameHarness(ref: string, r: Resolved, o: ContinueOptions): Promise<{ link: Link; existed: boolean }> {
+  private async nativeSameHarness(ref: string, r: Resolved, o: ContinueOptions & { by: Says }): Promise<{ link: Link; existed: boolean }> {
     if ((o.intent ?? 'continue') === 'continue') throw new PortableError(409, 'use_resume', `it's already a ${this.name(r.harness)} conversation: resume it instead (POST /api/sessions/${ref}/resume)`);
     if (!r.harnessId) throw new PortableError(422, 'no_conversation', 'this session has no conversation id yet');
     const parentId = conversationId(r.harness, r.harnessId);
-    const out = await this.deps.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house });
+    const out = await this.deps.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });
     // A fork whose agent makes a conversation of its own (Muse) has none to name yet: linked by
     // the tick once it has (nothing to hand over, so it counts as delivered).
     const pending = !out.harnessId;
@@ -570,7 +572,7 @@ export class PortableService {
   }
 
   /** Re-runs a failed edge: same source, same destination, same edge id (and a fresh destination uid). */
-  async retry(id: string): Promise<Link> {
+  async retry(id: string, by: Says): Promise<Link> {
     const link = await this.store.link(id);
     if (!link) throw new PortableError(404, 'not_found', 'no such continuation');
     if (link.state !== 'failed') throw new PortableError(409, 'not_failed', `it is ${link.state}, not failed`);
@@ -582,7 +584,7 @@ export class PortableService {
     if (draft.blocked) throw new PortableError(409, draft.blocked.code, draft.blocked.message);
     const fresh = await this.store.updateLink(id, { state: 'preparing', error: null, childUid: this.deps.freshUid(), detail: { ...link.detail, parentDoc: draft.sourcePath, ...(draft.ancestor ? { ancestor: draft.ancestor, ancestorBytes: draft.ancestorBytes } : {}) } });
     const plan = buildHandoff({ linkId: id, segments: draft.segments!, destName: this.name(link.toHarness), mode: draft.ancestor ? 'delta' : 'handoff', docPaths: draft.docPaths ?? [], budget: DEFAULT_BUDGET });
-    return this.run(fresh, r, draft, plan.text);
+    return this.run(fresh, r, draft, plan.text, by);
   }
 
   async cancel(id: string): Promise<Link> {

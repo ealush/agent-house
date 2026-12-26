@@ -73,6 +73,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'session.supervision': 'Changed who manages a session',
   'session.supervise': 'Changed who manages a session',
   'session.forward': 'Sent a question to your devices',
+  'session.draft': 'Wrote in a session’s message box',
   'queue.move': 'Reordered queued messages',
   'queue.remove': 'Removed a queued message',
   'queue.restore': 'Put a message back in the queue',

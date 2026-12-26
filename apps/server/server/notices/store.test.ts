@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { ensureMigrated, getDb } from '../db.ts';
 import type { Alert } from '../heldAlerts.ts';
 import { HOURLY_MAX, NoticesStore, OPEN_MAX, SHOWN, type NoticeDeps } from './store.ts';
+import { titleAsSender } from '../names.ts';
 
 async function bed() {
   const path = join(mkdtempSync(join(tmpdir(), 'ah-notices-')), 'ah.db');
@@ -28,7 +29,13 @@ test('a notice is in the Inbox until dismissed, through a restart; only one wort
   b.now++;
   await store.add({ text: 'Fine', fromUid: 'w1' });
   await store.add({ text: 'Yours', level: 'attention', fromUid: null });
-  assert.deepEqual(b.alerts.map((a) => [a.title, a.body]), [['T w1', 'Red'], ['Agent House', 'Yours']]);
+  assert.deepEqual(b.alerts.map((a) => [a.title, a.body]), [['Session T w1', 'Red'], ['Sender unknown', 'Yours']]);
+  // One with no title to give is told by its id, and called a session once.
+  const untitled = new NoticesStore(db, { ...deps, session: (uid) => ({ title: titleAsSender('You', uid), agent: null }), told: () => {} });
+  await untitled.load();
+  await untitled.add({ text: 'Red again', level: 'attention', fromUid: 'w3' });
+  assert.equal(b.alerts.pop()?.title, 'Session w3');
+  await untitled.dismiss([untitled.state().open.find((n) => n.text === 'Red again')!.id]);
   assert.deepEqual(b.told, ['w1 attention', 'w1 info']);
   const later = new NoticesStore(db, { ...deps, session: () => null });
   await later.load();

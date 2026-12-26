@@ -3,7 +3,8 @@
 // main.ts to the window the session has now).
 import type { Core } from '../core.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
-import { actorUid, HttpError, readJson, send, str } from '../http.ts';
+import { actorUid, callerTag, HttpError, ownerAsks, readJson, send } from '../http.ts';
+import { sessionName } from '../names.ts';
 import * as t from '../tmux.ts';
 import { route, type Audit, type Route } from './router.ts';
 
@@ -31,7 +32,7 @@ export function windowsRoutes({ audit, core, terminals }: WindowsRouteDeps): Rou
       const id = await existing(m[1]);
       const target = (await core.current()).windows.find((w) => w.id === id);
       if (target) core.assertControl(actorUid(req), target.uid, 'rename');
-      const name = str((await readJson(req)).name, 'name', 80).trim();
+      const name = sessionName((await readJson(req)).name, 'name');
       if (!name) throw new HttpError(400, 'name required');
       await t.renameWindow(id, name);
       audit(req, 'session.rename', { window: id });
@@ -40,10 +41,10 @@ export function windowsRoutes({ audit, core, terminals }: WindowsRouteDeps): Rou
     }),
     route('DELETE', /^\/api\/windows\/(@\d+)$/, async ({ req, res, m }) => {
       const id = await existing(m[1]);
-      // You ended it: recovery (server/recovery) must not take this for a crash.
+      // Ended on purpose, by whoever asked: recovery (server/recovery) must not take this for a crash.
       const ending = (await core.current()).windows.find((w) => w.id === id);
       if (ending) core.assertControl(actorUid(req), ending.uid, 'terminate');
-      if (ending) core.registry.setMeta(ending.uid, 'ah.endedBy', 'you');
+      if (ending) core.registry.setMeta(ending.uid, 'ah.endedBy', ownerAsks(req) ? 'you' : callerTag(req));
       if (ending) await terminals.close(ending.uid);
       await t.killWindow(id);
       audit(req, 'session.kill', { window: id });

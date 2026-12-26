@@ -159,8 +159,8 @@ export const HELP = `usage: ah <command>
   hooks install|uninstall|status              wire Claude Code / Codex status hooks
   auth code                                   one-time code to set up a new device (10 min)
   auth password [--remove]                    set the optional master password
-  auth token <name>                           made in Settings → Security, signed in: this says so
-  auth status                                 passkeys, signed-in devices, recent activity
+  auth token <name>                           Settings → Security, signed in: a token for another host (from here only where sign-in is off)
+  auth status                                 Settings → Security, signed in: passkeys, devices, activity (from here only where sign-in is off)
   trust [--json]                              folders you've trusted for agents on this machine
   trust forget <path> [--project|--space]     take that back: agents there ask you again
   peers trust <peer> <token>                  use a token issued by <peer> (on the hub)
@@ -181,13 +181,16 @@ export const HELP = `usage: ah <command>
   space new <name> [--project FOLDER]… [--prefs "…" | --file FILE] | space rename <name> <new name>
   space remove|restore|prefs|memory|projects|move|context|artifacts|chief … [--json]
                                               Spaces: sessions with shared AGENTS.md preferences and memory
+                                              You start a Chief (chief) and change its rules (prefs) and memory on the Space's page, signed in;
+                                              from here, a Chief does
   notes [--json] | note show|new|edit|handoff|export|delete … [--json]
                                               Scratchpad notes synced across devices and handed off to agents
   search <query> [--all] [--host H] [--space P] [--role R] [--in transcripts|chats] [--lineage REF] [-n N] [--json]
                                               full-text search across sessions and chats
   supervise <target> [--role chief|worker|reviewer|none] [--managed-by TARGET|none] [--mute|--unmute]
             [--escalate-after SECS] [--tag T] [--clear-tags] [--json]
-                                              configure session role, supervisor ownership, fail-open alert muting & tags
+                                              Who supervises whom: the Space's page or New session, signed in; from here, a
+                                              supervisor for its own workers. Muting, escalation and tags: from here too
   audit [--session TARGET] [--event PREFIX] [-n LIMIT] [--json]
                                               inspect the host's audit log (including cross-session actor attribution)
   mail send <target|siblings|*> <body…|-> [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
@@ -2308,7 +2311,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return console.log('master password set');
       }
       if (sub === 'token') {
-        const name = args[0] || fail('usage: ah auth token <name-of-the-host-that-will-use-it>');
+        const name = args[0] || fail('usage: ah auth token <name-of-the-host-that-will-use-it>  (made in Settings → Security, signed in; from here only where sign-in is off)');
         const { token } = await call('POST', '/api/auth/tokens', { name });
         return console.log(`\n  ${token}\n\n  On ${name}, run:  node bin/ah.js peers trust ${hostnameGuess()} ${token}\n  Shown once; revoke it from Security in the app.\n`);
       }
@@ -2625,7 +2628,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (sub === 'chief') {
         const requestId = requestIdOf(args);
         const asked = [...args];
-        const spaceName = args.shift() || fail('usage: ah space chief <space> [--agent A] [--name N] [--adopt] [--global] [--on HOST --cwd DIR] [--mode M] [--model M] [--prompt "…"] [--request-id ID] [--json]');
+        const spaceName = args.shift() || fail('usage: ah space chief <space>  (yours to start on the Space’s page, signed in; from here, only a Chief starts one)  [--agent A] [--name N] [--adopt] [--global] [--on HOST --cwd DIR] [--mode M] [--model M] [--prompt "…"] [--request-id ID] [--json]');
         const placed = await hostFor(opt(args, '--on', undefined));
         const cwdOn = opt(args, '--cwd', undefined);
         const agent = opt(args, '--agent', undefined);
@@ -3078,7 +3081,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         if (!messages.length) return console.log('inbox empty');
         table([
           ['ID', 'KIND', 'FROM', 'SUBJECT', 'BODY'],
-          ...messages.map((m) => [m.id, m.kind, m.fromUid ?? 'user', m.subject, m.body.split('\n')[0].slice(0, 70)]),
+          ...messages.map((m) => [m.id, m.kind, m.fromUid ?? (m.sender === 'you' ? 'user' : 'unknown'), m.subject, m.body.split('\n')[0].slice(0, 70)]),
         ]);
         return;
       }
@@ -3086,7 +3089,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const id = args[0] || fail('usage: ah mail show <id>');
         const m = await call('GET', `/api/fleet/mailbox/${encodeURIComponent(id)}`);
         if (json) return console.log(JSON.stringify(m, null, 2));
-        console.log(`${m.id}  [${m.kind}]  from=${m.fromUid ?? 'user'}  to=${m.toUid}${m.subject ? `  subject=${m.subject}` : ''}${m.ackedAt ? '  (acked)' : ''}`);
+        console.log(`${m.id}  [${m.kind}]  from=${m.fromUid ?? (m.sender === 'you' ? 'user' : `unknown (sent without a session${m.claimedFrom ? `; it says it's from ${m.claimedFrom}` : ''})`)}  to=${m.toUid}${m.subject ? `  subject=${m.subject}` : ''}${m.ackedAt ? '  (acked)' : ''}`);
         console.log(m.body);
         return;
       }

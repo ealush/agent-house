@@ -2,10 +2,15 @@
 // words: shared by the conversation's cards (gui/) and the queue tray, which loads without them.
 import type { MessageFrom } from '../server/feed/schema.ts';
 
+/** Sent without a session and by no one signed in (server/envelope.ts `unknownSender`). The same words everywhere. */
+export const SENDER_UNKNOWN = 'Sender unknown';
+export const isUnknown = (from: MessageFrom): boolean => from.kind === 'message' && from.event === 'unknown';
+
 /** Who a message from another session is, as a line says it: "Mail from Chips padding · Tests". */
 export function fromLine(from: MessageFrom): string {
   const who = from.title || from.session;
   if (from.kind === 'answer') return `User, answering “${from.question ?? ''}”`;
+  if (isUnknown(from)) return SENDER_UNKNOWN;
   if (from.by) return `${who}: ${ahLabel(from)}`;
   if (from.kind === 'event') return `${who} ${eventLabel(from.event)}`;
   if (from.kind === 'mail') return `Mail from ${who}${from.subject ? ` · ${from.subject}` : ''}`;
@@ -37,6 +42,7 @@ export function ahLabel(from: MessageFrom): string {
 
 /** What it is, after the session's name: "finished its turn", "mail · Tests", "message". */
 export function fromWhat(from: MessageFrom): string {
+  if (isUnknown(from)) return '';
   if (from.kind === 'event') return eventLabel(from.event);
   if (from.kind === 'mail') return `mail${from.subject ? ` · ${from.subject}` : ''}`;
   return 'message';
