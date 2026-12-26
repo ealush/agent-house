@@ -34,7 +34,9 @@ jobs:
           fetch-depth: 0
       - id: paths
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          # What's checked out for a pull request is it merged into its base as that is now: HEAD^1. The event's
+          # base.sha is older, and everything main has taken in since would count as the pull request's.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: scripts/ci-changes.sh "$BASE"
 
   # Cheap and always: the contract's app side, every route reachable from the app, and the
@@ -96,10 +98,10 @@ jobs:
         env:
           TEST_SHARD: ${{ matrix.shard }}/3
 
-  # The real page in Playwright's matching browser, against a throwaway ah. Three shards in
+  # The real page in Playwright's matching browser, against a throwaway ah. Four shards in
   # parallel, each file in exactly one, balanced by what each file took here
-  # (scripts/ui-shards.mjs, apps/server/test/ui/durations.json): the whole suite took 18 of
-  # one job's 20 minutes. ci-ok fails if any shard does.
+  # (scripts/ui-shards.mjs, apps/server/test/ui/durations.json): in three, one came to 29 of
+  # a job's 30 minutes. ci-ok fails if any shard does.
   server-ui:
     needs: changes
     if: needs.changes.outputs.server == 'true'
@@ -108,8 +110,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
-    name: server-ui (${{ matrix.shard }}/3)
+        shard: [1, 2, 3, 4]
+    name: server-ui (${{ matrix.shard }}/4)
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -128,8 +130,8 @@ jobs:
         timeout-minutes: 12
       - run: pnpm build
       # Every file in exactly one shard (and which, in the log); then this shard's files.
-      - run: node scripts/ui-shards.mjs --check 3
-      - run: pnpm --dir apps/server exec node --import ./test/scratch.ts --test --test-concurrency=1 $(node scripts/ui-shards.mjs ${{ matrix.shard }} 3)
+      - run: node scripts/ui-shards.mjs --check 4
+      - run: pnpm --dir apps/server exec node --import ./test/scratch.ts --test --test-concurrency=1 $(node scripts/ui-shards.mjs ${{ matrix.shard }} 4)
         env:
           AH_UI_DIST: dist
           AH_COMPOSER_SHOTS: ${{ runner.temp }}/ui-shots/composer

@@ -855,8 +855,11 @@ struct RequestMark: View {
     }
 
     static let symbol = "questionmark.circle.fill"
-    /// The same, running in with a question's words.
-    @MainActor static func among(_ theme: Theme) -> Text { Text(Image(systemName: symbol)).foregroundStyle(theme.request(\.mark)) + Text("  ") }
+    /// The same, running in with a question's words, for the eyes alone. Its own label says so: one on the whole
+    /// text would hide the links in it. A space, as long as the mark is: with none, a link's words are read a letter off.
+    @MainActor static func among(_ theme: Theme) -> Text {
+        Text(Image(systemName: symbol)).foregroundStyle(theme.request(\.mark)).accessibilityLabel(Text(verbatim: " ")) + Text("  ")
+    }
 }
 
 /// The room over and under a decision's card in its list.
