@@ -354,15 +354,7 @@ struct MacInbox: View {
 
     /// A row, not the list's own header: those stick over what scrolls under them, off the measure.
     private func heading(_ title: String, _ count: Int?) -> some View {
-        HStack(spacing: 6) {
-            Text(title).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
-            if let count { Text("\(count)").font(.ah(.caption)).foregroundStyle(theme.muted).monospacedDigit() }
-        }
-        .padding(.leading, MacInboxRow.edge)
-        .padding(.bottom, MacSpace.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .modifier(Plain())
+        MacInboxHeading(title: title, count: count)
     }
 
     // MARK: Behavior
@@ -399,6 +391,25 @@ struct MacInbox: View {
                 .listRowBackground(Color.clear)
                 .listRowSeparator(.hidden)
         }
+    }
+}
+
+/// A section's heading in the Mac's Inbox, over its rows' words.
+struct MacInboxHeading: View {
+    let title: String
+    let count: Int?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
+            if let count { Text("\(count)").font(.ah(.caption)).foregroundStyle(theme.muted).monospacedDigit() }
+        }
+        .padding(.leading, MacInboxRow.edge)
+        .padding(.bottom, MacSpace.s)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .modifier(MacSearchPlace())
     }
 }
 
