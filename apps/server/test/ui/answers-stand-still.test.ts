@@ -1030,6 +1030,29 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: you ans
   await ctx.close();
 }));
 
+// Your answer counts for the card that went by it, not for what comes there after.
+for (const phone of [true, false]) for (const after of [500, 900]) test(`${phone ? 'phone' : 'desktop'}: you answered, it asked on, and 2 s later asks something else by itself: a press ${after} ms after where its answer was gives none`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, sent, go } = await open(phone, false, waits('A'));
+  await touched(page, phone);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  const press = () => pressAt(page, phone, yes.x + 60, yes.y + yes.h / 2);
+  await press();
+  await until(() => sent.length === 1, 'answered');
+  for (const asks of ['-second', '-third']) {
+    const to = { ...waits('A'), asks };
+    go(to);
+    await change(page, to);
+    if (asks === '-second') await page.waitForTimeout(2000);
+  }
+  await page.waitForTimeout(after);
+  await press();
+  await page.waitForTimeout(200);
+  assert.deepEqual(sent.slice(1), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 // The room goes once you've scrolled it away, and nothing you see moves for that.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room a card left goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
   const many = Object.fromEntries('EFGHIJKLMNOPQRST'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
