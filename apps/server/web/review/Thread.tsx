@@ -127,6 +127,9 @@ export function Thread({
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const gen = useRef(0);
   const sending = useRef(false);
+  // Which messages came by an answer here, and when (a count): a list read before that hasn't got them.
+  const clock = useRef(0);
+  const answered = useRef(new Map<number, number>());
   // The layer you're on is the question's scope until you take its chip off; a new layer puts it back.
   const [scoped, setScoped] = useState(true);
   useEffect(() => setScoped(true), [pr]);
@@ -137,17 +140,26 @@ export function Thread({
     areaRef.current?.scrollIntoView({ block: 'nearest' });
   }, [focus.n]);
 
-  const load = () =>
-    api
+  const load = () => {
+    // One for the stack you left, or read before Clear, is not this conversation any more.
+    const mine = gen.current;
+    const since = clock.current;
+    return api
       .thread(stackId)
       .then((t) => {
-        setRows(t.messages.map((m) => ({ ...m, key: `m${m.id}` })));
-        setCards(t.findings);
+        if (mine !== gen.current) return;
+        // What you asked while this was read isn't in it: it stays, below, with its Retry if it failed,
+        // and with its answer and findings if they came first. Anything else it lacks is gone.
+        const has = new Set(t.messages.map((m) => m.id));
+        const came = (id: number | null | undefined) => id != null && (answered.current.get(id) ?? 0) > since;
+        setRows((r) => [...t.messages.map((m) => ({ ...m, key: `m${m.id}` })), ...r.filter((x) => x.id < 0 || (!has.has(x.id) && came(x.id)))]);
+        setCards((c) => [...t.findings, ...c.filter((f) => came(f.messageId) && !t.findings.some((x) => x.id === f.id))]);
         setRead(true);
         // This thread's own pick, else the active subscription.
         setSubId(t.subscriptionId ?? undefined);
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => void (mine === gen.current && setError(e.message)));
+  };
 
   useEffect(() => {
     gen.current++;
@@ -195,8 +207,12 @@ export function Thread({
     try {
       const out = await api.ask(stackId, q.pr, q.text, subId, q.attached.map((a) => a.ctx));
       if (mine !== gen.current) return;
-      setRows((r) => [...r.filter((x) => !x.pending).map((x) => (x.key === key ? { ...out.asked, key: `m${out.asked.id}` } : x)), { ...out.message, key: `m${out.message.id}`, followups: out.followups }]);
-      setCards((c) => [...c, ...out.findings]);
+      // By id: a list read meanwhile may have them already.
+      const pair = [out.asked.id, out.message.id];
+      clock.current++;
+      for (const id of pair) answered.current.set(id, clock.current);
+      setRows((r) => [...r.filter((x) => !x.pending && x.key !== key && !pair.includes(x.id)), { ...out.asked, key: `m${out.asked.id}` }, { ...out.message, key: `m${out.message.id}`, followups: out.followups }]);
+      setCards((c) => [...c.filter((f) => !out.findings.some((x) => x.id === f.id)), ...out.findings]);
     } catch (e) {
       if (mine !== gen.current) return;
       setRows((r) => r.filter((x) => !x.pending).map((x) => (x.key === key ? { ...x, failed: (e as Error).message } : x)));
@@ -215,9 +231,12 @@ export function Thread({
       setRows([]);
       setSubId(undefined);
       setCards([]);
+      setRead(true);
       onChanged();
     } catch (e) {
       showError(e, "Couldn't clear the thread");
+      // A list on its way was turned away for it: read it again.
+      void load();
     }
   }
 
