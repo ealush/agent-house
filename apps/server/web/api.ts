@@ -481,12 +481,12 @@ export type JobTrigger =
   | { kind: 'manual' };
 export type JobRun = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Record<string, unknown>; outcome: { reply?: string; body?: string; decision?: string; skippedBecause?: string }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
 export type Job = { id: string; name: string; state: string; action: JobAction; trigger: JobTrigger; policy: Record<string, unknown>; nextRunAt: number | null; runCount: number; createdBy?: string; createdAt: number; updatedAt: number; lastRun: JobRun | null };
-export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; /** A question (`features.jobs` 3): the labels to choose from, whether it takes your own words, and when it stops waiting. */ options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null } }>; uncertain: Array<{ id: string; name: string; runId: string }> };
+export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; /** A question (`features.jobs` 3): the labels to choose from, whether it takes your own words, and when it stops waiting. */ options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null }; unknown?: true }>; uncertain: Array<{ id: string; name: string; runId: string }> };
 
 /** Your answer to a decision: go ahead or not, one of its options, or your own words. */
 export type DecisionAnswer = { approve: boolean } | { choice: string } | { text: string };
 /** What agents want you to know (server/notices, `features.notices`): the newest, and how many there are. */
-export type NoticesState = { count: number; open: Array<{ id: string; level: 'info' | 'attention'; text: string; at: number; from?: { uid: string; title: string; agent: string | null } }> };
+export type NoticesState = { count: number; open: Array<{ id: string; level: 'info' | 'attention'; text: string; at: number; from?: { uid: string; title: string; agent: string | null }; unknown?: true }> };
 
 /** Usage (server/usage): one grouped row; tokens are local telemetry, cost an estimate. */
 export type UsageRow = {
@@ -617,7 +617,7 @@ export type QueueItem = { id: string; text: string; enter: boolean; at: number; 
 
 /** A session's browser preview (server/preview.ts): its dev server's port, and ah's proxy port for it. */
 export type Preview = { uid: string; target: number; port: number; published: boolean };
-export type Draft = { text: string; at: number; device: string; client: string; parts?: DraftPart[] };
+export type Draft = { text: string; at: number; device: string; client: string; parts?: DraftPart[]; /** Who wrote it, as the host knows (server/drafts.ts). */ by?: { kind: 'you'; here?: true } | { kind: 'unknown' } };
 
 /** This page load. A draft saved under it is our own, not one from another device. */
 export const CLIENT_ID = Math.random().toString(36).slice(2, 12);

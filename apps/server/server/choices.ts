@@ -397,12 +397,12 @@ export function readsAsYes(label: string): boolean {
  * more. Claude Code's; Codex's and Muse Code's; Antigravity's. Never one that only begins with a yes
  * ("Yes, and don't ask again …", "Yes, and switch to auto mode").
  */
-const PLAIN_YES = new Set(['Yes', 'Yes, proceed', 'Yes, run command']);
+const APPROVES = new Set(['Yes', 'Yes, proceed', 'Yes, run command']);
 
 /** The row an agent's approve keys pick: the highlighted one for Enter, else the one with that key (Muse Code highlights another). */
 export function approveRow(picker: { options: ScreenOption[]; cursor?: number } | null, keys: string[]): { label: string; plain: boolean } | null {
   const row = keys[0] === 'Enter' ? picker?.options[picker.cursor ?? -1] : picker?.options.find((o) => o.key === keys[0]);
-  return row ? { label: row.label, plain: keys.length === 1 && PLAIN_YES.has(row.label.trim()) } : null;
+  return row ? { label: row.label, plain: keys.length === 1 && APPROVES.has(row.label.trim()) } : null;
 }
 
 /** `row`: what Approve would pick instead of a plain yes, where that can be read. */
@@ -430,6 +430,50 @@ export const readsAsNo = (label: string) => /^(no|cancel|deny|decline|reject|qui
 
 /** Whether an agent's deny keys can only say no, whatever its screen has highlighted: Esc, or a letter. Never Enter. */
 export const onlyDenies = (keys: string[] | undefined) => keys?.length === 1 && /^(?:Escape|[a-z])$/i.test(keys[0]);
+/** A no to what's asked, and nothing else with it: "No", "No, and tell Claude what to do differently", "Keep planning", "Don't trust". */
+const PLAIN_NO = new RegExp(
+  "^(?:no|n|nope|cancel|deny|decline|reject|quit|exit|skip|not now|back|go back|keep planning|don't (?:allow|trust|run|proceed|approve))" +
+    "(?:[,.:;]? ?(?:and |then )?(?:tell \\S+ (?:what to (?:do|change)(?: differently| instead)?|why)|keep planning|exit|quit|cancel|skip(?: it)?|go back|stop|suggest changes|provide feedback|thanks" +
+    "|don't ask again|continue without running it|(?:(?:this|the) )?(?:command|request|change|edit|tool|action|plan|file|folder)|it)){0,3}$" +
+    // Rows that let nothing through: they go on asking, or let words be typed.
+    "|^(?:skip until next version|tell \\S+ what to (?:do|change)(?: differently| instead)?|add feedback|edit command|let me type it)$",
+  'i',
+);
+/** Rows that let it though `readsAsYes` (which finds the row Approve picks, so it stays strict) doesn’t know them: "Grant access", "Turn off prompts". */
+const LETS = /^(?:y|yep|yeah|sure|okay|confirm|go ahead|permit|grant|enable|whitelist|turn off|let it|give|add (?:[^\s]+ )*(?:to|rule|exception)\b)(?![\w'])/i;
+/** A row's words for more than what's asked now, in one that doesn't open as a yes ("Always allow", "Don't ask again", "Switch to auto mode"). */
+const LASTS = /\b(?:(?:don['’]?t|do not|never|stop|without) ask(?:ing)?|always|permanent(?:ly)?|never|unrestricted|merge|remember|from now on|(?:all|any|every) (?:edits?|commands?|tools?|requests?|actions?|future)|(?:for|during|in) (?:[\w-]+ ){0,5}(?:session|conversation|project|workspace)|allow-?list|auto(?:matically)?[- ]?(?:accept|approve|run)|switch to|auto[- ]mode|bypass|yolo|full access|skip (?:all|permissions?))\b/i;
+/** A yes to what's asked, and to nothing else: "Yes", "Yes, proceed", "Allow once", "Run this command", "Yes, I trust this folder". */
+const PLAIN_YES = new RegExp(
+  '^(?:(?:yes|y|yep|yeah|sure|ok|okay|confirm|go ahead)\\b[,.:]? ?)?(?:(?:i |and )?(?:allow|permit|approve|accept|proceed|continue|run|trust|add|make|create|go ahead|manually approve edits)(?: and (?:run|continue|proceed))?' +
+    '(?: (?:it|(?:this |the )?(?:command|tool|tool call|request|action|edit|change|plan|file|folder|directory|workspace|repository|project)))?)?' +
+    ',? ?(?:(?:only |just )?(?:once|this once|(?:for )?this time)(?: only)?)?$',
+  'i',
+);
+/** Without its key's name ("(y)", "(shift+tab)") and what trails it. */
+const wordsOf = (label: string) => label.replace(/[’]/g, "'").replace(/\s*\((?:[a-z]|enter|return|esc|tab|(?:shift|ctrl|alt)\+\w+)\)/gi, '').replace(/\((once)\)/gi, '$1').replace(/\s+/g, ' ').replace(/[\s.!]+$/, '').trim();
+
+/**
+ * Whether a prompt's row is only its owner's to pick: neither a plain yes nor a plain no to what's asked
+ * now ("Yes, and don't ask again for …", "Allow command (always)", "Until I quit"). Known by what the
+ * plain ones say, not by a list of the ways to say more: an agent's next version words one ah has never
+ * seen. `folder`: on a trust question, the session's own folder, which its row may name in brackets.
+ */
+export function saysMore(label: string, folder: string | null = null): boolean {
+  let words = wordsOf(label);
+  if (folder && words.endsWith(` (${folder})`)) words = words.slice(0, -folder.length - 3);
+  return !words || (!PLAIN_YES.test(words) && !PLAIN_NO.test(words));
+}
+
+/**
+ * The same on any list of rows. One that offers no yes and no no is a menu, not a request (a sign-in's
+ * ways, a size): anyone who may answer picks from it, but for a row that says it lets, or lasts.
+ */
+export function onlyYours(options: readonly ScreenOption[], label: string, asksLeave: boolean, folder: string | null = null): boolean {
+  if (asksLeave || options.some((o) => readsAsYes(o.label) || PLAIN_NO.test(wordsOf(o.label)))) return saysMore(label, folder);
+  const words = wordsOf(label);
+  return LETS.test(words) || LASTS.test(words);
+}
 
 /** Whether one of a list's answers lets the agent go ahead. */
 export const approving = (options: ScreenOption[]) => options.some((o) => readsAsYes(o.label));

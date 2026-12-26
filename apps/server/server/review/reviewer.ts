@@ -310,7 +310,7 @@ async function contextBlock(env: ReviewEnv, scope: Scope, extra: { summary?: str
   if (decisions.length) parts.push(`Decisions the human accepted (hold the code to these):\n${decisions.map((d) => `- ${d}`).join('\n')}`);
   if (plan) parts.push(`Plan (first part; the plan tool has the rest):\n${plan.slice(0, PLAN_EXCERPT)}${plan.length > PLAN_EXCERPT ? '\n...' : ''}`);
   if (unread) parts.push(`No plan could be read: it would be the root PR's description, and GitHub didn't give it (${unread}). The plan tool asks again.`);
-  if (env.originTitle) parts.push(`The stack was made in the agent session "${env.originTitle}". The origin tool reads what the human asked it, and searches its transcript.`);
+  if (env.originTitle) parts.push(`The stack was made in an agent’s ${env.originTitle}. The origin tool reads what the human asked it, and searches its transcript.`);
   const l = scope.pr === null ? null : env.layers.find((x) => x.pr === scope.pr);
   if (l) {
     parts.push(`You are reviewing ${label(l)} "${l.title}" (${l.headRef} on ${l.baseRef}). Default scope is this layer's own change; widen only when the question needs it.`);

@@ -7,7 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, http, until } from './helpers.ts';
+import { cleanup, http, signIn, until } from './helpers.ts';
 import { fakePresets, bedDir, launch, startBed, transcriptOf } from './fake-agents.ts';
 import { ahAs, identityOf, startHouse, state, tool } from './hosts-bed.ts';
 
@@ -17,8 +17,9 @@ const waits = (ah: Parameters<typeof state>[0], n: number) => until(async () => 
 const idIn = (text: string) => /jr-[0-9a-f]{8}/.exec(text)![0];
 
 test('a worker asks through its own tools; you answer once; it hears it, its Chief hears of it, and nobody else may answer', async () => {
-  const ah = await startBed();
+  const ah = await startBed({ auth: {} });
   try {
+    ah.you = await signIn(ah);
     const chief = await launch(ah, 'claude', ah.project, 'chief');
     const worker = await launch(ah, 'codex', ah.project, 'worker');
     const other = await launch(ah, 'claude', ah.project, 'other');
@@ -141,6 +142,9 @@ async function answeredWhileUnsaved(hub: Parameters<typeof state>[0], host: type
   const said = `run=\\"${id}\\"`;
   await until(async () => (await transcriptOf(host, uid))?.includes(said), 30_000, 'heard');
   assert.equal((await transcriptOf(host, uid))!.split('\n').filter((l) => l.includes(said) && l.includes('"user"')).length, 1, 'once');
+  // Sign-in is off here: it hears it was answered, never whose word it is.
+  assert.match((await transcriptOf(host, uid))!, /<ah-message kind=\\"event\\"[^\n]*event=\\"answered\\"[^\n]*but who answered isn't known/);
+  assert.doesNotMatch((await transcriptOf(host, uid))!, /your user's own answer/);
 }
 
 test('an answer counts as told only once its session’s queue is on disk', async () => {
@@ -165,9 +169,10 @@ test('…and on another machine, once it is on that one’s', async () => {
 });
 
 test('a session on another machine asks, and hears back there', async () => {
-  const house = await startHouse();
+  const house = await startHouse({ auth: true });
   try {
     const { hub, far, farId, farProject } = house;
+    hub.you = await signIn(hub);
     const { uid } = (await http(hub, 'POST', '/api/windows', { body: { preset: 'claude', cwd: farProject, placement: { hostId: farId } } })).json();
     await until(async () => (await state(hub)).windows.find((w: any) => w.uid === uid)?.harnessId, 20_000, 'up there');
     const asked = await tool(far, uid, 'ask_user', { question: 'From afar?' });

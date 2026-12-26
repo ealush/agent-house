@@ -18,7 +18,8 @@ export const shellLine = (words: string[]): string => words.map((w) => (/^[\w@%+
  * The commands that answer a decision, by what it takes. An option is an agent's words, for you
  * to paste into a shell: quoted so nothing in it runs.
  */
-export function howToDecide({ runId, options, freeText }: { runId: string; options?: string[]; freeText?: boolean }): string {
+export function howToDecide({ runId, options, freeText, signIn = false }: { runId: string; options?: string[]; freeText?: boolean; /** Sign-in is on: only a person signed in decides, so no command does. */ signIn?: boolean }): string {
+  if (signIn) return ['answer it in ah, in your browser or the app', ...(options ?? []).map((o) => `· ${o.replace(/\s+/g, ' ')}`)].join('\n  ');
   if (!options?.length && !freeText) return `ah job decide ${runId} yes|no`;
   return [...(options ?? []).map((o) => shellLine(['ah', 'job', 'decide', runId, '--choice', o])), ...(freeText ? [`ah job decide ${runId} --text "…"`] : []), `ah job decide ${runId} no`].join('\n  ');
 }
@@ -267,7 +268,7 @@ export function formatFeedEntries(entries: Array<Pick<Entry, 'role' | 'at' | 'pa
     // One ah typed for another session isn't the user's: it names that session.
     const sender = e.from ? `${e.from.title ? `"${e.from.title}" ` : ''}(${e.from.session})` : '';
     const who = e.from
-      ? e.from.kind === 'answer' ? `USER, ANSWERING "${e.from.question ?? ''}"` : e.from.by ? 'AGENT HOUSE' : e.from.kind === 'event' ? `HOST EVENT ABOUT ${sender}` : `${e.from.kind === 'mail' ? 'MAIL' : 'MESSAGE'} FROM ${sender}`
+      ? e.from.kind === 'answer' ? `USER, ANSWERING "${e.from.question ?? ''}"` : e.from.kind === 'message' && e.from.event === 'unknown' ? 'SENDER UNKNOWN' : e.from.by ? 'AGENT HOUSE' : e.from.kind === 'event' ? `HOST EVENT ABOUT ${sender}` : `${e.from.kind === 'mail' ? 'MAIL' : 'MESSAGE'} FROM ${sender}`
       : e.role === 'user' ? 'USER' : e.role === 'assistant' ? 'ASSISTANT' : String(e.role ?? 'ENTRY').toUpperCase();
     const when = e.at ? ` (${new Date(e.at).toLocaleTimeString()})` : '';
     const chunks: string[] = [];
