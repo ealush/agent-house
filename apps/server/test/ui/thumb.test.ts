@@ -53,7 +53,15 @@ async function small(page: Page) {
         const on = at(px, py);
         return !!on && (e.contains(on) || !!on.closest('label')?.contains(e));
       };
-      if (r.width < 2 || r.height < 2 || !mine(x, y)) continue;
+      if (r.width < 2 || r.height < 2) continue;
+      if (!mine(x, y)) {
+        // Something drawn over it (a header, a sheet) is there to be seen. A neighbour's reach isn't: it takes every tap.
+        const over = at(x, y)?.closest<HTMLElement>(pressable);
+        const layer = over?.closest('[data-screen], dialog');
+        const o = over && (!layer || layer.contains(e)) && !over.contains(e) && !over.closest('.list-row-acts, .job-acts') && over.getBoundingClientRect();
+        if (o && (x < o.left || x > o.right || y < o.top || y > o.bottom)) wrong.push(`${e.tagName.toLowerCase()}.${e.className} "${(e.ariaLabel || e.innerText || '').slice(0, 40)}" can't be pressed: it lies under the reach of ${over.tagName.toLowerCase()}.${over.className}`);
+        continue;
+      }
       seen++;
       const reach = (dx: number, dy: number) => {
         let i = 0;

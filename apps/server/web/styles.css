@@ -10918,6 +10918,12 @@ li:first-child > .palette-section {
   view-transition-name: ah-tabround;
 }
 
+/* A session has no tab bar: the bar goes with the page it's on, under the one pushed over it. Named, its glass
+   stayed behind on its own and blurred the message box until the push was over. */
+:root[data-vt='push'] .narrow .main > .tabdock > :is(.tabbar, .tabdock-round) {
+  view-transition-name: none;
+}
+
 /* Search's tab on the Inbox: the title's word turns from Inbox to Search in place (App.tsx). */
 :root[data-vt-search] .narrow .main > .page .page-title {
   view-transition-name: ah-title;
