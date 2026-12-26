@@ -210,12 +210,28 @@ private func feed(_ host: SlowHost) async throws -> FeedStream {
     return feed
 }
 
-@Test func whoeverAsksForThePageBeforeMeanwhileWaitsForTheSameOne() async throws {
+private final class Asking: @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked = 0
+    var count: Int { lock.withLock { asked } }
+    func one() { lock.withLock { asked += 1 } }
+}
+
+private extension FeedStream {
+    /// Says it asks and asks, in one turn of the feed's own: a page that comes after the word finds it waiting.
+    func loadOlder(saying asking: Asking) async throws -> OlderPages.Answer {
+        asking.one()
+        return try await loadOlder()
+    }
+}
+
+/// The limit: a second page asked for would wait for a host that has let go already.
+@Test(.timeLimit(.minutes(1))) func whoeverAsksForThePageBeforeMeanwhileWaitsForTheSameOne() async throws {
     let host = SlowHost(), feed = try await feed(host)
-    async let one = feed.loadOlder()
-    async let two = feed.loadOlder()
-    try await until { host.asked > 0 }
-    try await Task.sleep(for: .milliseconds(100))
+    let asking = Asking()
+    async let one = feed.loadOlder(saying: asking)
+    async let two = feed.loadOlder(saying: asking)
+    try await comes("both asked, and the host heard") { asking.count == 2 && host.asked > 0 }
     host.letGo()
     let answers = try await [one, two]
     #expect(answers == [.added, .added] && host.asked == 1)

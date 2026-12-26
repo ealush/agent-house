@@ -462,7 +462,7 @@ private func client(_ host: MovingHost) -> APIClient {
 
     #expect(!move.canMove, "the second of two quick taps")
     #expect(await move.move() == nil && host.bodies.count == 3)
-    while move.settling { try await Task.sleep(for: .milliseconds(10)) }
+    try await comes("the list has been up for its moment") { !move.settling }
     #expect(await move.move()?.uid == "u1")
     #expect(host.bodies[3]["accepted"] as? [String] == ["uncommitted_changes:aa", "commit_differs:bb"])
     #expect(!move.asksAgain && move.moveError == nil)
@@ -540,7 +540,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
     #expect(move.canMove)
     host.turnsUp = ["code": "work_shared", "blocking": false, "message": "b works in the same folder.", "state": "work_shared:bb"]
     #expect(await move.move() == nil && move.asksAgain)
-    while move.settling { try await Task.sleep(for: .milliseconds(5)) }
+    try await comes("the list has been up for its moment") { !move.settling }
     #expect(!move.agreed && !move.canMove, "another plan: asked anew")
     move.agreed = true
     #expect(await move.move()?.uid == "u1")
