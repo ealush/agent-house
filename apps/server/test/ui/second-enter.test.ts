@@ -62,8 +62,11 @@ async function open() {
   page.setDefaultTimeout(15_000);
   await page.addInitScript(() => {
     localStorage.setItem('ah.view', 'gui');
-    const w = window as unknown as { hold: number; still: boolean; late: number; slow: boolean };
+    const w = window as unknown as { hold: number; still: boolean; slow: boolean; stands?: number; ahead?: number };
     w.hold = 0;
+    // Its clock stands while `stands`, and goes on from there, `ahead` of the real one.
+    const time = performance.now.bind(performance);
+    performance.now = () => (w.stands ||= 0) || time() + (w.ahead ||= 0);
     // No frame comes while `still`, as on a crowded machine; those asked for come after the Enter that ends it.
     const [ask, drop] = [window.requestAnimationFrame.bind(window), window.cancelAnimationFrame.bind(window)];
     const kept = new Map<number, FrameRequestCallback>();
@@ -76,9 +79,10 @@ async function open() {
     window.addEventListener('keydown', (e) => {
       if (!w.still || e.key !== 'Enter') return;
       w.still = false;
-      w.late = kept.size;
       for (const [id, cb] of [...kept]) (kept.delete(id), later(id, cb));
     }, true);
+    // Those of the session, seeing to its keyboard.
+    (w as unknown as { own: () => number }).own = () => [...kept.values()].filter((cb) => cb.toString().includes('[data-focus-owner]')).length;
     const start = document.startViewTransition?.bind(document);
     if (start) document.startViewTransition = ((cb: () => void) => start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb)) as typeof document.startViewTransition;
   });
@@ -87,6 +91,8 @@ async function open() {
   await page.waitForTimeout(1800); // past the session's own claim on the keyboard
   return { ctx, page };
 }
+/** The page's own clock (`open`). */
+type Clock = { stands?: number; ahead?: number };
 const hold = (page: Page, ms: number) => page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), ms);
 /** The dialog, with the row for `name` the one Enter takes. */
 async function find(page: Page, keys: string, words: string, name = words) {
@@ -150,14 +156,22 @@ for (const [how, keys] of DIALOGS)
         await page.locator('a.side-session', { hasText: NAMES[0] }).click();
         await until(async () => (await shown(page)) === uids[0], 5000, 'the first one again');
         await page.waitForTimeout(1000);
+        // However slow the machine, its time isn't up before it's left.
+        await page.evaluate(() => void ((window as unknown as Clock).stands = performance.now()));
         await page.locator('a.side-session', { hasText: NAMES[1] }).click();
         await until(async () => (await box(page).inputValue()) === words, 5000, 'its message shown');
+        await until(() => page.evaluate(() => !!document.activeElement?.closest('.session-body')), 5000, 'it has the keyboard');
         await hold(page, held);
         await page.evaluate(() => void ((window as unknown as { still: boolean }).still = true));
+        await until(() => page.evaluate(() => (window as unknown as { own: () => number }).own() > 0), 5000, 'a frame of its own is kept back');
+        await page.evaluate((on) => {
+          const w = window as unknown as Clock;
+          const stood = w.stands!;
+          w.stands = 0;
+          w.ahead = (w.ahead ?? 0) + stood + on - performance.now();
+        }, past ? 1600 : 0);
         await find(page, keys, NAMES[2]);
-        if (past) await page.waitForTimeout(1600);
         await page.keyboard.press('Enter');
-        assert.ok(await page.evaluate(() => (window as unknown as { late: number }).late), 'frames were kept back');
         await page.waitForTimeout(wait);
         await page.keyboard.press('x');
         await until(async () => (await shown(page)) === uids[2], 5000, 'the third opened');
