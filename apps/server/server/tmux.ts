@@ -644,10 +644,10 @@ export async function captureWithCursor(target: string): Promise<{ lines: string
 }
 const CURSOR = '#{cursor_x}.#{cursor_y}';
 
-/** What of a screen must still stand: how one row begins, if one can be named (it shows in `ps`: never one with a secret in it), and its cursor's place. */
-export type There = { row?: string; cursor: string };
+/** What of a screen must still stand: how one row begins, if one can be named, and its cursor's place. It goes to tmux in a file, not on a command line: it may be a one-time code. */
+export type There = { row?: string; cursor?: string };
 const isThere = ({ row, cursor }: There) => {
-  const still = `#{==:${CURSOR},${cursor}}`;
+  const still = cursor ? `#{==:${CURSOR},${cursor}}` : '1';
   return row ? `#{&&:#{C/r:${`^ *${row.trim().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`.replace(/[#,}]/g, '#$&')}},${still}}` : still;
 };
 
@@ -656,13 +656,13 @@ const isThere = ({ row, cursor }: There) => {
  * the key, neither in its place nor under it. False: it moved, and nothing was typed.
  */
 export async function sendKeyWhileThere(target: string, key: string, there: There): Promise<boolean> {
-  return (await tmux('if-shell', '-F', '-t', target, isThere(there), `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${q(key)} ; display-message -p typed`, 'display-message -p gone')).trim() === 'typed';
+  return (await tmuxPrivately('if-shell', '-F', '-t', target, isThere(there), `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${q(key)} ; display-message -p typed`, 'display-message -p gone')).trim() === 'typed';
 }
 
-/** The same for `text`, without an Enter. */
-export async function pasteWhileThere(target: string, text: string, there: There): Promise<boolean> {
+/** The same for `text`, without an Enter. `clear`: Ctrl+U before it, in that same step. */
+export async function pasteWhileThere(target: string, text: string, there: There, clear = false): Promise<boolean> {
   await leaveCopyMode(target);
-  return pasteOnce(target, text, { there }).then(() => true, (err) => {
+  return pasteOnce(target, text, { there, clear }).then(() => true, (err) => {
     if (err instanceof PasteError && !err.typed) return false;
     throw err;
   });
@@ -1008,7 +1008,7 @@ export const typeable = (text: string): string => text.replace(/\r\n?/g, '\n').r
  * the buffer says which. Still there to be taken away, nothing was typed, nor will be by a paste that comes
  * late; gone, the text is in. Typed again on a lost answer, it went in twice, as one message.
  */
-async function pasteOnce(target: string, text: string, { agent = false, shell = false, there }: { agent?: boolean; shell?: boolean; there?: There } = {}): Promise<void> {
+async function pasteOnce(target: string, text: string, { agent = false, shell = false, there, clear = false }: { agent?: boolean; shell?: boolean; there?: There; clear?: boolean } = {}): Promise<void> {
   const buffer = `ah-${process.pid}-${randomUUID()}`;
   const drop = () => tmux('delete-buffer', '-b', buffer).then(() => 'was there', (err) => (/\b(?:unknown|no) buffer\b/.test(String(err?.stderr ?? err)) ? 'gone' : 'no answer'));
   await new Promise<void>((resolve, reject) => {
@@ -1023,7 +1023,7 @@ async function pasteOnce(target: string, text: string, { agent = false, shell = 
     throw err;
   });
   const paste = `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`;
-  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : there ? tmux('if-shell', '-F', '-t', target, isThere(there), paste) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
+  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : there ? tmuxPrivately('if-shell', '-F', '-t', target, isThere(there), `${clear ? `send-keys -t ${q(target)} C-u ; ` : ''}${paste}`) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
   const left = await drop();
   if (failed instanceof ShellBehind || failed instanceof NotItsShell) throw failed;
   if (left === 'gone') return void (failed && console.warn(`${target}: tmux's answer to a paste was lost (${failed.message.trim().split('\n')[0]}); the text is in, so it isn't typed again`));
