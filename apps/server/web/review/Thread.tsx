@@ -1,4 +1,5 @@
 import { withCaret } from '../withCaret.ts';
+import { alsoUnsent } from '../unsent.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import type { Attachment, Finding, Followup, Layer, ReviewApi, ThreadMsg } from '../reviewApi.ts';
@@ -55,6 +56,15 @@ const STARTERS_LAYER = ['Should I merge this?', 'What could break here?', 'Summa
 const STARTERS_STACK = ['Should I merge this stack?', 'What are the biggest risks across layers?', 'Walk me through how the layers fit together', 'What should I look at first?'];
 
 /**
+ * A question you were writing, by stack: the panel folded away, the page left, or the phone's layout in place of
+ * the desktop's, you find it as you left it. Until it's asked, or the page is loaded again (which waits for it).
+ */
+const kept = new Map<string, { draft: string; snippets: Snippet[] }>();
+alsoUnsent(() => kept.size > 0);
+/** Notes already in the field: drawn again, it doesn't take them twice. */
+const brought = new WeakSet<object>();
+
+/**
  * The stack's one conversation with the reviewer, beside whatever you're
  * looking at. The layer you're on rides along as a chip (take it off to ask
  * about the whole stack), with anything you attached: findings, diff lines,
@@ -105,9 +115,13 @@ export function Thread({
   const [read, setRead] = useState(false);
   const [subs, setSubs] = useState<Subscription[] | null>(null);
   const [subId, setSubId] = useState<string | undefined>(undefined);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(() => kept.get(stackId)?.draft ?? '');
   // The box's chips (a long paste) and its mic: the same box as a session's (CMP-05, the app's ComposerBox).
-  const [snippets, setSnippets] = useState<Snippet[]>([]);
+  const [snippets, setSnippets] = useState<Snippet[]>(() => kept.get(stackId)?.snippets ?? []);
+  useEffect(() => {
+    if (draft.trim() || snippets.length) kept.set(stackId, { draft, snippets });
+    else kept.delete(stackId);
+  }, [stackId, draft, snippets]);
   // Heard by the review host's speech subscription when it has one (D10, the app's reviewer box): the
   // session box's dictation whole, its ✓ in an empty box asking what's said once it's written.
   const mic = useComposerMic(
@@ -132,7 +146,8 @@ export function Thread({
   useEffect(() => setScoped(true), [pr]);
   useEffect(() => {
     if (!focus.n) return;
-    if (focus.text) setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${focus.text}` : focus.text));
+    if (focus.text && !brought.has(focus)) setDraft((d) => (d.trim() ? `${d.trimEnd()}\n${focus.text}` : focus.text));
+    brought.add(focus);
     areaRef.current?.focus({ preventScroll: true });
     areaRef.current?.scrollIntoView({ block: 'nearest' });
   }, [focus.n]);
