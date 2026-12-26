@@ -355,7 +355,7 @@ export class Moves {
     if (this.bound.delete(uid)) this.d.onItsWay?.();
     const back = this.later.get(uid);
     this.later.delete(uid);
-    for (const host of back ?? []) void this.tidy(uid, host);
+    for (const host of back ?? []) void (this.d.record(uid)?.meta[HALTED] && this.already(uid, host) ? this.halted(uid) : this.tidy(uid, host));
   }
 
   private async stopped(uid: string): Promise<void> {
@@ -439,8 +439,10 @@ export class Moves {
     for (const r of this.d.leaving()) {
       // A move of it from there was cut off with this ah, before it was the other machine's: what was packed for it goes.
       if (this.arriving(r.id).length && !this.active.has(r.id) && this.already(r.id, hostId)) await this.drop(r.id);
-      if (r.meta[HALTED] && !this.active.has(r.id) && this.already(r.id, hostId)) await this.halted(r.id);
-      if (!this.left(r.id).some((l) => l.hostId === hostId) && !this.arriving(r.id).some((a) => a.hostId === hostId)) continue;
+      const stopped = !!r.meta[HALTED] && this.already(r.id, hostId);
+      if (stopped && !this.active.has(r.id)) await this.halted(r.id);
+      // Back while the move it was stopped for still winds up: started again once that has let go of it.
+      if (!stopped && !this.left(r.id).some((l) => l.hostId === hostId) && !this.arriving(r.id).some((a) => a.hostId === hostId)) continue;
       if (this.active.has(r.id)) this.later.set(r.id, (this.later.get(r.id) ?? new Set()).add(hostId));
       else await this.tidy(r.id, hostId);
     }
