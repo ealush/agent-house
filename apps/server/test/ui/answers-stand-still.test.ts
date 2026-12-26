@@ -11,6 +11,7 @@ import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-c
 import { build } from 'vite';
 import { stood } from './stood.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
@@ -92,6 +93,7 @@ async function open(phone: boolean, inSession: boolean, first: Change, other?: {
   page.on('pageerror', (e) => errors.push(e.message));
   let at = first;
   const sent: string[] = [];
+  await overHttp(page);
   await page.addInitScript(({ feed, view }) => {
     localStorage.setItem('ah.view', view);
     // When the answers last changed their places, when a press last came down, and what was felt.

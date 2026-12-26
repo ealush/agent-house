@@ -12,6 +12,7 @@ import { chromium, devices, type Browser, type Page, type Route } from 'playwrig
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -87,6 +88,7 @@ async function asking(name: string, { gate = '', view = 'gui', plain = false, on
   ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' '${plain ? 'plain' : ''}' '${once ? 'once' : then}'`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
+  await overHttp(page);
   await page.addInitScript(deaf);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   await page.locator('.side-session', { hasText: name }).first().click({ timeout: 30_000 });
@@ -343,6 +345,7 @@ for (const [how, where, plain] of [
       writeFileSync(log, '');
       ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' '${plain ? 'plain' : ''}'`);
       page = await (await browser.newContext(how === 'tap' ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+      await overHttp(page);
       await page.addInitScript(deaf);
       await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
     } else ({ page, answers } = await asking(name, { plain, view: where === 'terminal' ? 'terminal' : 'gui' }));
