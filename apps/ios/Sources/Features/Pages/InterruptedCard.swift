@@ -28,9 +28,11 @@ struct InterruptedCard: View {
                     Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }
                         .ahFilled()
                         .lineLimit(1).fixedSize()
+                        .takesSteadyTaps()
                     Button("Dismiss") { Task { await model.dismiss(incident.id) } }
                         .ahQuiet()
                         .lineLimit(1).fixedSize()
+                        .takesSteadyTaps()
                 }
                 #if targetEnvironment(macCatalyst)
                 .buttonBorderShape(.roundedRectangle(radius: Corner.button))
@@ -71,6 +73,7 @@ struct InterruptedSessions: View {
                     Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { Task { await model.restore(row, of: incident.id) } }
                         .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                         .accessibilityLabel("Restore \(row.dto.title)")
+                        .takesSteadyTaps()
                 }
             }
         }

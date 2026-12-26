@@ -22,6 +22,8 @@ final class AnswerUITests: XCTestCase {
     private static let session = "Rotate API keys"
     /// The run of a job's question this test put.
     private var asked: String?
+    /// The other sessions this test had ask.
+    private var others: Set<String> = []
 
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
@@ -37,7 +39,7 @@ final class AnswerUITests: XCTestCase {
 
     override func tearDown() async throws {
         // No request is left over for the next test, or for another suite's Inbox.
-        if let host { try? await host.reset(Self.session) }
+        if let host { for session in others.union([Self.session]) { try? await host.reset(session) } }
         if let host, let asked, try await host.decision(asked) == nil { try? await host.dismiss(asked) }
     }
 
@@ -372,6 +374,134 @@ final class AnswerUITests: XCTestCase {
         try await answered("3 in the empty box", .declined)
     }
 
+    // MARK: Under the finger
+
+    /// Sorts before `lower` in the Inbox, whatever was asked first.
+    private static let upper = "Morning triage"
+    private static let lower = "Welcome flow"
+
+    /// A request that sorts before the open one goes in under it: a finger on its way to No meets No.
+    func testARequestThatComesLeavesTheOpenOneWhereItIs() async throws {
+        try await askIn(Self.lower)
+        try launch(touch: true)
+        let point = try middle(of: answer("No, and tell"))
+        try await askIn(Self.upper)
+        try inTheInbox(Self.upper)
+        try press(point)
+        try await answered("a press where No stood, one asking since", .declined, in: Self.lower)
+        try await host.reset(Self.upper)
+    }
+
+    /// One over the open request that ends leaves its room: a finger on its way to Yes meets Yes.
+    func testARequestThatEndsLeavesTheOpenOneWhereItIs() async throws {
+        try await askIn(Self.upper)
+        try await askIn(Self.lower)
+        try launch(touch: true)
+        guard card(Self.lower).waitForExistence(timeout: 15) else { throw Failure("\(Self.lower) isn't in the Inbox") }
+        card(Self.lower).tap()
+        try await Task.sleep(for: .seconds(1))
+        let point = try middle(of: answer("Yes"))
+        try await host.reset(Self.upper)
+        guard try await host.waits(Self.upper, false) else { throw Failure("\(Self.upper) still waits") }
+        try await Task.sleep(for: .seconds(2))
+        try press(point)
+        try await answered("a press where Yes stood, the one over it gone", .once, in: Self.lower)
+    }
+
+    /// The same for a job's question, which stands under every session that asks.
+    func testARequestThatComesLeavesAJobsQuestionWhereItIs() async throws {
+        let run = try await host.question("Deploy now?", options: ["Deploy", "Deploy and tag", "Wait"])
+        asked = run
+        try launch(touch: true)
+        let point = try middle(of: app.buttons["Wait"].firstMatch)
+        try await askIn(Self.upper)
+        try inTheInbox(Self.upper)
+        try press(point)
+        for _ in 0..<40 {
+            if let got = try await host.decision(run) {
+                guard got.values.contains("Wait") else { throw Failure("a press where Wait stood answered \(got)") }
+                try await host.reset(Self.upper)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw Failure("a press where Wait stood answered nothing")
+    }
+
+    /// In a session the card hangs on the message box, and what's queued stands in the box: the answers move,
+    /// and one that has just come under the finger takes no tap.
+    func testAnAnswerThatHasJustMovedTakesNoTap() async throws {
+        app.launchArguments += ["-AHAnswerMoment", "6"]
+        try launch(touch: true)
+        try await ask("/rotate")
+        try open()
+        let yes = answer("Yes"), always = answer("Yes, and don"), id = try await host.uid(Self.session)
+        let stood = try middle(of: yes)
+        // Where one message in the queue puts "don't ask again".
+        try await host.send(Self.session, ["Later: check the audit log"])
+        try await moved(yes, from: stood)
+        let point = try middle(of: always)
+        try await host.emptyQueue(id)
+        try await moved(always, from: point)
+        try await Task.sleep(for: .seconds(8))
+        try await host.send(Self.session, ["Later: check the audit log"])
+        try await moved(yes, from: stood)
+        guard always.frame.contains(point) else { throw Failure("don't ask again is at \(always.frame), not at \(point)") }
+        try press(point)
+        try await Task.sleep(for: .seconds(1))
+        guard try await host.isWaiting(Self.session) else { throw Failure("it answered, with an answer that had just come there") }
+        try await host.emptyQueue(id)
+        // Where it has stood, it's an answer like any other.
+        try await Task.sleep(for: .seconds(9))
+        try press(try middle(of: yes))
+        try await answered("Yes, once it stood", .once)
+    }
+
+    private func askIn(_ session: String) async throws {
+        // The one left waiting by a test that failed says nothing of this one.
+        try await host.reset(session)
+        guard try await host.waits(session, false) else { throw Failure("\(session) still waits before the test") }
+        others.insert(session)
+        try await host.send(session, ["/rotate"])
+        guard try await host.waits(session, true) else { throw Failure("\(session) asked nothing") }
+    }
+
+    /// A session's request in the Inbox, its card's title or its row.
+    private func card(_ session: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", session)).firstMatch
+    }
+
+    private func inTheInbox(_ session: String) throws {
+        guard card(session).waitForExistence(timeout: 15) else { throw Failure("\(session) isn't in the Inbox") }
+        // Wherever it goes in, it's there by now.
+        usleep(1_500_000)
+    }
+
+    /// Where a finger would go for it, once it has stood a moment.
+    private func middle(of element: XCUIElement) throws -> CGPoint {
+        guard element.waitForExistence(timeout: 15) else { throw Failure("not on screen: \(element)") }
+        var frame = element.frame
+        for _ in 0..<10 {
+            usleep(500_000)
+            if element.frame == frame { break }
+            frame = element.frame
+        }
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    private func moved(_ element: XCUIElement, from point: CGPoint) async throws {
+        for _ in 0..<50 {
+            if !element.frame.contains(point) { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        throw Failure("nothing moved: \(element) at \(element.frame)")
+    }
+
+    /// The point, not the answer: a finger doesn't follow what moves.
+    private func press(_ point: CGPoint) throws {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+    }
+
     // MARK: Helpers
 
     private func askWithKeyboard() async throws {
@@ -410,11 +540,11 @@ final class AnswerUITests: XCTestCase {
         }
     }
 
-    private func answered(_ what: String, _ expected: Got) async throws {
-        guard try await host.waits(Self.session, false) else { throw Failure("\(what): the agent still waits") }
+    private func answered(_ what: String, _ expected: Got, in session: String = AnswerUITests.session) async throws {
+        guard try await host.waits(session, false) else { throw Failure("\(what): the agent still waits") }
         var screen = ""
         for _ in 0..<20 {
-            screen = try await host.screen(Self.session)
+            screen = try await host.screen(session)
             if let got = Got(screen) {
                 guard got == expected else { throw Failure("\(what): the agent got \(got), not \(expected)") }
                 return

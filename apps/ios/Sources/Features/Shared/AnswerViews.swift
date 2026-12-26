@@ -87,7 +87,15 @@ struct AnswerGround: ViewModifier {
     }
 }
 
-/// An answer you press. Its words start 16 points in, or stand in the middle of one that hugs them.
+extension View {
+    /// One of the answers to a request: how it's drawn, and that it takes no tap while it's on the move.
+    func answer(look: AnswerGround.Look = .plain, ring: Bool = false, centered: Bool = false) -> some View {
+        buttonStyle(AnswerStyle(look: look, ring: ring, centered: centered)).takesSteadyTaps()
+    }
+}
+
+/// An answer you press, as drawn. Its words start 16 points in, or stand in the middle of one that hugs them.
+/// On a request use `.answer(…)`: without it, it takes a tap while it's on the move.
 struct AnswerStyle: ButtonStyle {
     var look: AnswerGround.Look = .plain
     var ring = false

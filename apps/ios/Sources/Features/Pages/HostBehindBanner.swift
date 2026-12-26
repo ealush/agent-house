@@ -9,11 +9,13 @@ struct HostBehindBanner: View {
     @State private var confirming = false
     @State private var explaining = false
 
+    /// Only while the host is live: an offline host's last state may be older than it is.
+    static func shows(_ hub: HubStore) -> Bool { !hub.hostBehind.isEmpty && hub.phase == .live }
+
     var body: some View {
         let missing = hub.hostBehind
         let updater = hub.hostUpdate
-        // Only while the host is live: an offline host's last state may be older than it is.
-        if !missing.isEmpty, hub.phase == .live {
+        if Self.shows(hub) {
             banner(missing: missing, updater: updater)
                 .alert("Update your host?", isPresented: $confirming) {
                     Button("Cancel", role: .cancel) {}

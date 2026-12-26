@@ -21,6 +21,7 @@ struct InboxView: View {
     @State private var jobs: JobsModel?
     /// The interrupted cards' Restore and Dismiss (`interruptions`).
     @State private var interruptions: InterruptionsModel?
+    @State private var standing = InboxStanding()
     /// The notes instead of the sessions: a tap apart, so a note isn't under every session.
     private var showsNotes: Bool { scene.inboxShowsNotes }
     /// Space Portal state (Chief adoption, its wakes, promoting a note).
@@ -227,7 +228,7 @@ struct InboxView: View {
                 #if !targetEnvironment(macCatalyst)
                 // Sessions or notes on the title's line.
                 HStack(spacing: 12) {
-                    InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
+                    InboxTitle(scene: scene, hub: hub, project: project, held: standing.holds, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
                         .modifier(InboxTextEdge())
                     if switches && !searching {
                         InboxListSwitch(showsNotes: $scene.inboxShowsNotes)
@@ -243,12 +244,7 @@ struct InboxView: View {
                 .onAppear { scene.inboxTopShown = true }
                 .onDisappear { scene.inboxTopShown = false }
                 #endif
-                ConnectionBanner(phase: hub.phase, lastUpdated: hub.lastUpdated, cached: hub.showingCached) { hub.resync() }
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-                HostBehindBanner(hub: hub)
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
+                InboxLines(hub: hub, standing: standing, under: false)
             }
             if searching {
                 SearchResults(scene: scene, model: search, project: project)
@@ -269,7 +265,12 @@ struct InboxView: View {
                 }
                 let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews)
                 if !needs.isEmpty {
-                    NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions)
+                    NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions, standing: standing)
+                }
+                if InboxLines.under(hub, standing) {
+                    // A step from the requests' card, as the line has from the title.
+                    Section { InboxLines(hub: hub, standing: standing, under: true).padding(.top, cards ? InboxView.cardStep : 0) }
+                        .listSectionSeparator(.hidden)
                 }
                 if let notices = hub.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
@@ -359,6 +360,7 @@ struct InboxView: View {
             }
         }
         .modifier(FlatListStyle())
+        .modifier(InboxLeaves(standing: standing))
         .modifier(AsksAgain(scene: scene, model: search, on: searching))
         #if targetEnvironment(macCatalyst)
         .modifier(MacListColumn())
@@ -519,7 +521,10 @@ struct InboxTitle: View {
     let hub: HubStore
     /// The project shown, when one is (and still is one to show).
     let project: InboxProject?
+    /// An open request stands under it: the count stays on the line it's on, so nothing moves for a digit more.
+    var held = false
     let summary: String
+    @State private var beside = true
     @Environment(\.theme) private var theme
 
     /// Only hosts that work out each session's Space (`spaces` 3) are listed; an older one keeps
@@ -607,12 +612,18 @@ struct InboxTitle: View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 title
-                if !summary.isEmpty { said.lineLimit(1) }
+                if !summary.isEmpty {
+                    // What fits is asked of its ideal width: held, that says where it was.
+                    said.lineLimit(1).minimumScaleFactor(held ? 0.7 : 1)
+                        .frame(idealWidth: held ? (beside ? 1 : 5000) : nil, maxWidth: held ? .infinity : nil, alignment: .leading)
+                }
             }
+            .onAppear { beside = true }
             VStack(alignment: .leading, spacing: 2) {
                 title
                 if !summary.isEmpty { said }
             }
+            .onAppear { beside = false }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.top, 2)
@@ -777,7 +788,7 @@ private struct NeedsYouSection: View {
     let hub: HubStore
     let jobs: JobsModel?
     let interruptions: InterruptionsModel?
-    @State private var held = OpenNeed()
+    let standing: InboxStanding
     @Environment(\.inboxCards) private var cards
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -786,17 +797,23 @@ private struct NeedsYouSection: View {
 
     var body: some View {
         let ids = needs.map(\.id)
-        let open = held.open(among: ids, first: first)
-        let at = needs.firstIndex { $0.id == open }
+        let open = standing.open(among: ids, first: first)
+        let shown = standing.shown(needs, open: open, hub: hub)
+        let at = shown.firstIndex { $0.id == open }
         AhSection {
-            ForEach(needs) { need in
-                let index = needs.firstIndex { $0.id == need.id } ?? 0
+            ForEach(shown) { need in
+                let index = shown.firstIndex { $0.id == need.id } ?? 0
                 if need.id == open {
-                    card(need).environment(\.decisionRoom, room(index))
+                    card(need).environment(\.decisionRoom, room(index, of: shown.count))
+                        .onAppear { standing.card(need.id, inSight: true) }
+                        .onDisappear { standing.card(need.id, inSight: false) }
                 } else {
+                    let ended = !ids.contains(need.id)
                     // The row over the open card ends at the card: its own ground parts the two.
                     row(need)
-                        .inboxRow(CardPlace.waiting(index, of: needs.count, open: at, on: "needs"))
+                        // It ended over the open one: its room stays, so no answer moves under the finger.
+                        .opacity(ended ? 0.4 : 1).disabled(ended).accessibilityHidden(ended)
+                        .inboxRow(CardPlace.waiting(index, of: shown.count, open: at, on: "needs"))
                         .listRowSeparator(cards || index + 1 == at ? .hidden : .automatic, edges: .bottom)
                 }
             }
@@ -805,13 +822,15 @@ private struct NeedsYouSection: View {
         }
         .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.
-        .onChange(of: ids, initial: true) { _, ids in held.follow(ids, first: first) }
+        .onChange(of: ids, initial: true) { standing.follow(needs, first: first, hub: hub) }
+        .onChange(of: hub.showingCached) { standing.follow(needs, first: first, hub: hub) }
+        .onChange(of: standing.inSight) { standing.follow(needs, first: first, hub: hub) }
     }
 
     /// Among cards the open one stands as far from those over and under it as they do from each other.
-    private func room(_ index: Int) -> DecisionRoom {
+    private func room(_ index: Int, of count: Int) -> DecisionRoom {
         guard cards else { return DecisionRoom() }
-        return DecisionRoom(top: index == 0 ? 0 : InboxView.cardStep, bottom: index == needs.count - 1 ? 0 : InboxView.cardStep)
+        return DecisionRoom(top: index == 0 ? 0 : InboxView.cardStep, bottom: index == count - 1 ? 0 : InboxView.cardStep)
     }
 
     @ViewBuilder private func card(_ need: NeedsYou) -> some View {
@@ -851,7 +870,7 @@ private struct NeedsYouSection: View {
 
     private func choose(_ need: NeedsYou) {
         Haptics.selection()
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { held.choose(need.id) }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { standing.choose(need.id, of: needs, hub: hub) }
     }
 }
 
