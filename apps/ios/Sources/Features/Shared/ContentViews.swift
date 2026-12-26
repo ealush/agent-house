@@ -1,6 +1,7 @@
 import ImageIO
 import SwiftUI
 import UIKit
+import os
 
 /// Loads a file from the host through the authenticated file API (images in messages and
 /// widgets, previews). Absent outside a signed-in session.
@@ -985,6 +986,40 @@ private struct SnippetTypeMenu: ViewModifier {
     }
 }
 
+/// Where each line of a diff begins in it, as it was last laid out. Written by the layout, on whatever thread that is.
+final class LineTops: Sendable {
+    private let kept = OSAllocatedUnfairLock(initialState: [CGFloat]())
+    var all: [CGFloat] {
+        get { kept.withLock { $0 } }
+        set { kept.withLock { $0 = newValue } }
+    }
+}
+
+/// The lines one under another, noting where each begins. Asked of the lines themselves, every one would answer again
+/// at each step of a scroll; the layout knows, and is only asked when they move in it.
+private struct LineStack: Layout {
+    let tops: LineTops
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.init(width: proposal.width, height: nil)) }
+        return CGSize(width: proposal.width ?? sizes.map(\.width).max() ?? 0, height: sizes.reduce(0) { $0 + $1.height })
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y: CGFloat = 0
+        var tops: [CGFloat] = []
+        for view in subviews {
+            let size = view.sizeThatFits(.init(width: bounds.width, height: nil))
+            view.place(at: CGPoint(x: bounds.minX, y: bounds.minY + y), anchor: .topLeading, proposal: .init(width: bounds.width, height: size.height))
+            if view[IsLine.self] { tops.append(y) }
+            y += size.height
+        }
+        self.tops.all = tops
+    }
+
+    struct IsLine: LayoutValueKey { static let defaultValue = false }
+}
+
 /// Numbered diff lines: additions and removals tinted, long lines scroll sideways together.
 struct DiffLinesView: View {
     let lines: [DiffLine]
@@ -1002,6 +1037,8 @@ struct DiffLinesView: View {
     var marks: [Int: Color] = [:]
     /// What's said about a line, drawn right under it.
     var below: [Int: AnyView] = [:]
+    /// Where the lines' tops are noted, for a page that goes back to one.
+    var tops: LineTops? = nil
     @Environment(\.theme) private var theme
     @State private var showAll = false
 
@@ -1010,7 +1047,8 @@ struct DiffLinesView: View {
         VStack(alignment: .leading, spacing: 0) {
             // Long lines wrap under their own text (numbers and signs stay put): a side panel
             // or a phone is narrow, and sideways scrolling hides half of every change.
-            VStack(alignment: .leading, spacing: 0) {
+            let stack = tops.map { AnyLayout(LineStack(tops: $0)) } ?? AnyLayout(VStackLayout(alignment: .leading, spacing: 0))
+            stack {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, line in
                     DiffLineRow(line: line, selected: selected.contains(index))
                         .overlay { if cursor == index { Rectangle().strokeBorder(theme.accentStrong, lineWidth: 1.5) } }
@@ -1021,6 +1059,7 @@ struct DiffLinesView: View {
                             onLineAt?(index, line)
                         }
                         .id(idPrefix.map { "\($0):\(index)" } ?? "\(index)")
+                        .layoutValue(key: LineStack.IsLine.self, value: true)
                     if let note = below[index] { note }
                 }
             }
