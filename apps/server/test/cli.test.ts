@@ -166,7 +166,7 @@ test('a list whose beginning nothing shows takes no yes from here, only its "No"
     assert.deepEqual(w.ask.options.map((o: any) => o.label), ['No, keep this one']);
     const r = await ahCli('answer', uid, 'yes');
     assert.notEqual(r.code, 0, r.out);
-    assert.match(ah.tmux('capture-pane', '-p', '-t', id), /❯ No, keep this one\n+Yes, proceed/, 'nothing typed');
+    assert.match(ah.tmux('capture-pane', '-p', '-t', id), /❯ No, keep this one\n +Yes, proceed/, 'nothing typed');
     await ahCli('terminate', uid);
   } finally {
     for (const f of ['list-mode', 'bare']) rmSync(join(bin, f), { force: true });
