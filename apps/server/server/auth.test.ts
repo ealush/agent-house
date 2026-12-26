@@ -67,6 +67,28 @@ test('sessions: idle expiry, revocation closes live connections', async () => {
   assert.equal(auth.identify(req({ cookie: cookieOf(again.cookie) })), null);
 });
 
+test('holds: whether one let in earlier still would be, without its looking counting as use', async () => {
+  const auth = new Auth(cfg);
+  await auth.setPassword('correct horse battery');
+  const { cookie, session } = await auth.passwordLogin(req(), 'correct horse battery', 'left open');
+  const caller = auth.identify(req({ cookie: cookieOf(cookie) }))!;
+  // Used two hours ago: asked as often as you like, that stays so.
+  const used = (session.lastSeenAt = Date.now() - 2 * 3600_000);
+  for (let i = 0; i < 3; i++) assert.equal(auth.holds(caller), true);
+  assert.equal(session.lastSeenAt, used);
+  session.lastSeenAt = Date.now() - 25 * 3600_000;
+  assert.equal(auth.holds(caller), false, 'idle too long');
+  session.lastSeenAt = Date.now();
+  session.expiresAt = Date.now() - 1;
+  assert.equal(auth.holds(caller), false, 'past its last day');
+  const token = auth.createToken('peer');
+  const peer = auth.identify(req({ authorization: `Bearer ${token}` }))!;
+  assert.equal(auth.holds(peer), true);
+  auth.removeToken(peer.kind === 'token' ? peer.token.id : '');
+  assert.equal(auth.holds(peer), false);
+  assert.equal(auth.holds(auth.identify(req({ authorization: `Bearer ${auth.localToken}` }))!), true);
+});
+
 test('the last way in cannot be removed', async () => {
   const auth = new Auth(cfg);
   (auth as any).store.password = undefined; // state file is shared across tests

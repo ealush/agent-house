@@ -254,6 +254,18 @@ export class Auth {
     return { kind: 'session', session: s };
   }
 
+  /**
+   * Whether `caller`, let in earlier, still would be. It only looks: a sign-in counts as used when its
+   * device asks for something, not because a page of it was left open.
+   */
+  holds(caller: Caller): boolean {
+    if (caller.kind === 'open') return !this.enabled;
+    if (caller.kind === 'token') return caller.token.id === 'local' || this.store.tokens.some((t) => t.id === caller.token.id);
+    const s = this.store.sessions.find((x) => x.id === caller.session.id);
+    const t = now();
+    return !!s && t <= s.expiresAt && t - s.lastSeenAt <= this.config.idleHours * 3600_000;
+  }
+
   /** Registers something to close if the session is revoked (WebSocket, event stream). */
   track(caller: Caller, conn: { close: () => void }): () => void {
     if (caller.kind !== 'session') return () => {};
