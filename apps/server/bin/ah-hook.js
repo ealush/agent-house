@@ -111,27 +111,43 @@ function callOf(p) {
   const command = p.tool_name === 'Bash' && typeof p.tool_input?.command === 'string' ? p.tool_input.command : '';
   const bare = command.replace(/\r\n/g, '\n').replace(/[ \t\n]+/g, '');
   const known = !!bare && !/\p{C}/u.test(bare);
-  return [p.agent_id ? 'sub' : 'main', known ? bare.length : 0, createHash('sha256').update(known ? bare : JSON.stringify([p.tool_name, p.tool_input])).digest('hex')];
+  // Of another tool only what stays the same from its request to its end.
+  const other = [p.tool_name, command || (p.tool_input?.file_path ?? p.tool_input?.notebook_path ?? p.tool_input?.url ?? '')];
+  return [known ? bare.length : 0, digest(known ? bare : JSON.stringify(other))];
 }
+const digest = (words) => createHash('sha256').update(words).digest('hex');
+/** Whose call it is, and with a capital, one that has only begun: it may yet ask, or it runs. */
+const whose = (p) => (p.agent_id ? `sub-${digest(String(p.agent_id)).slice(0, 8)}` : 'main');
+const begun = (p) => whose(p).replace(/^./, (c) => c.toUpperCase());
 
 const tmux = (args) => new Promise((done) => execFile('tmux', args, { timeout: 2000 }, done));
 /** What is told, changed by tmux itself (`to`, a format): two hooks at once undo nothing of each other's. */
 const retell = (to) => ['set-option', '-w', '-q', '-F', '-t', pane, '@ah-told', to];
+/** `@ah-told` without what `pattern` finds. In it dots stand for colons, which end a pattern of tmux's. */
+const without = (pattern, of = '@ah-told') => `#{s/${pattern} ?//:${of}}`;
+/** With one more in front, after the word that this agent's hooks tell at all (`tells`): from then on a request nothing was told of isn't taken for an older hook's. */
+const before = (name, p, rest) => `tells ${[name, ...callOf(p), Math.floor(Date.now() / 1000)].join(':')} #{=900:#{s/^tells ?//:${rest}}}`;
 
-/**
- * What Claude asks permission for, before what it asked last: several may wait at once, and the first of them is drawn. In front of
- * all, that this agent's hooks tell at all (`tells`): from then on a request nothing was told of isn't taken for an older hook's.
- */
+/** What Claude asks permission for, before what it asked last: several may wait at once, and the first of them is drawn. */
 async function tellRequest(p) {
-  await tmux(retell(`tells ${[...callOf(p), Math.floor(Date.now() / 1000)].join(':')} #{=350:#{s/^tells ?//:@ah-told}}`));
+  await tmux(retell(before(whose(p), p, without(`${begun(p)}.${callOf(p).join('.')}.[0-9]+`))));
   process.exit(0);
 }
 
-/** Once a call has ended, or the main agent's turn, what was told of it is over; so is what its command before this one asked (a no in the terminal tells no hook), since it asks for one after the other; once another agent starts here, all of it. The dots stand for colons, which end a pattern of tmux's. */
+/**
+ * Changes what was told as the turn goes on. Claude Code waits for this before a call, and draws a request while the hook that
+ * tells it still runs: so a command is told of as it begins, and until that one is over the request on the screen may be its. What
+ * the same agent asked before is over then (a no in the terminal tells no hook). A call that ended takes its own along, the main
+ * agent's turn all of that one's, and another agent that starts here everything.
+ */
 function untell(p) {
-  const over = /^PostToolUse/.test(p.hook_event_name) ? (p.tool_input ? callOf(p).join('.') : `${p.agent_id ? 'sub' : 'main'}.[^ ]*`) : !p.agent_id && (/^(?:Stop|UserPromptSubmit)$/.test(p.hook_event_name) || (p.hook_event_name === 'PreToolUse' && p.tool_name === 'Bash')) ? 'main.[^ ]*' : null;
-  if (over) return retell(`#{s/${over}${over.endsWith('*') ? '' : '.[0-9]+'} ?//:@ah-told}`);
-  return !p.agent_id && ((p.hook_event_name === 'SessionEnd' && p.reason !== 'clear') || (p.hook_event_name === 'SessionStart' && !['compact', 'clear'].includes(p.source))) ? ['set-option', '-w', '-q', '-u', '-t', pane, '@ah-told'] : null;
+  const event = p.hook_event_name;
+  // Hooks that never told of a request don't tell now: whether they can is what `tells` says.
+  if (event === 'PreToolUse' && p.tool_name === 'Bash') return retell(`#{?@ah-told,${before(begun(p), p, without(`${whose(p)}.[^ ]*`))},}`);
+  const any = `[${whose(p)[0].toUpperCase()}${whose(p)[0]}]${whose(p).slice(1)}`;
+  if (/^PostToolUse/.test(event)) return retell(without(p.tool_input ? `${any}.${callOf(p).join('.')}.[0-9]+` : `${any}.[^ ]*`));
+  if (!p.agent_id && /^(?:Stop|UserPromptSubmit)$/.test(event)) return retell(without(`${any}.[^ ]*`));
+  return !p.agent_id && ((event === 'SessionEnd' && p.reason !== 'clear') || (event === 'SessionStart' && !['compact', 'clear'].includes(p.source))) ? ['set-option', '-w', '-q', '-u', '-t', pane, '@ah-told'] : null;
 }
 
 /** One line describing a tool call, relative to the session's directory. */

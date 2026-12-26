@@ -80,10 +80,10 @@ export type Permission = {
 
 /**
  * What's known of the command a request asks about: on no wire, and never shown as what is asked. `command`: the main agent's last
- * one, as its hook told it. `tells`: this agent's hooks say what it asks. `proven`: they
+ * one, as its hook told it. `tells`: this agent's hooks say what it asks. `headed`: Claude Code's own rule stands over its heading, so that is one, and no row of a command. `proven`: they
  * told this one alone, and all of that very command stands on the screen. `shown`: that, or all of another that waits does.
  */
-export type Told = { command: string; tells: boolean; proven: boolean; shown: boolean; /** What was told, and the one that's drawn: forgotten when it's answered. */ said: string; entry?: string };
+export type Told = { command: string; tells: boolean; headed: boolean; proven: boolean; shown: boolean; /** What was told, and the one that's drawn: forgotten when it's answered. */ said: string; entry?: string };
 const records = new WeakMap<Ask, Told>();
 /** By the request as it was read, so what was told of one before it never speaks for this one. */
 export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && records.get(ask)) || null;
@@ -93,6 +93,9 @@ const overRequest = (row: string, width: number) => row.length === width && /^[â
 const bare = (text: string) => text.replace(/[ \t\n]+/g, '');
 /** A command's heading, of whatever tool ("Bash command"). */
 const RUNS = /\bcommand\b/i;
+const CALL = /^(?:[Mm]ain|[Ss]ub(?:-[0-9a-f]{8})?):\d+:[0-9a-f]{64}:\d+$/;
+/** The longest a command of Claude Code's runs, in seconds: one that begun before that was ended without a word. */
+const LONGEST = 600;
 /** The most requests that wait at once that ah tells apart. */
 const MOST = 4;
 
@@ -118,28 +121,32 @@ function drawnCommand(rows: string[], width: number): { text: string; sub: boole
 /**
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
  * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,
- * the last one first: whose each is, how long its command is without spaces, and that command's digest. What's judged is `ask`'s text, so the command has to stand in it.
+ * the last one first: whose each is, how long its command is without spaces, that command's digest, and when. With a capital, a command that has
+ * begun and may ask yet: Claude Code draws before its hook has told, so while there is one, what's drawn may be that. What's judged is `ask`'s text, so the command has to stand in it.
  *
  * Several may wait at once. They're drawn one after another, not always as they were told, so then the last one told may not be the
  * one that's drawn: nobody but the owner may say yes, and for the owner any that waits counts, where no sign for lines left out stands there.
  */
 export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null, said: string): Ask {
   const command = hook?.kind === 'command' ? hook.text.trim() : '';
-  const told = said.split(' ').filter((t) => /^(?:main|sub):\d+:[0-9a-f]{64}:\d+$/.test(t)).slice(0, MOST);
+  const all = said.split(' ').filter((t) => CALL.test(t));
+  const told = all.filter((t) => /^[ms]/.test(t)).slice(0, MOST);
+  const began = all.some((t) => /^[MS]/.test(t) && Date.now() / 1000 - Number(t.split(':')[3]) < LONGEST);
   const tells = said.startsWith('tells');
   if (!command && !tells) return ask;
   const text = ask.text ?? '';
   const drawn = told.length ? drawnCommand(rows, width) : null;
   const digest = drawn && bare(text).includes(drawn.text) ? createHash('sha256').update(drawn.text).digest('hex') : null;
-  const is = (t: string) => !!digest && !!drawn!.text && t.startsWith(`${drawn!.sub ? 'sub' : 'main'}:${drawn!.text.length}:${digest}:`);
-  const known = (t: string) => t.split(':')[1] !== '0';
-  const proven = told.length === 1 && is(told[0]!) && drawn!.count < 2;
+  const is = (t: string) => !!digest && !!drawn!.text && t.startsWith(drawn!.sub ? 'sub' : 'main') && t.includes(`:${drawn!.text.length}:${digest}:`);
+  const proven = told.length === 1 && !began && is(told[0]!) && drawn!.count < 2;
   const entry = told.slice(0, drawn?.count || MOST).find(is);
   const shown = proven || (!!entry && !leftOut(text));
-  // Not to be found there, though these hooks tell. An edit is told as one without a command, under a heading of its own.
-  const warn = tells && !shown && !ask.cut && (RUNS.test(text.split('\n')[0]!) || (told.length > 0 && told.every(known)));
+  const heading = bare(text.split('\n')[0]!);
+  const headed = !!heading && rows.some((l, i) => overRequest(l, width) && bare(rows[i + 1] ?? '') === heading);
+  // Not to be found there, though these hooks tell. Another tool's request has a heading of its own; a command that lost its top may have such a row too.
+  const warn = tells && !shown && !ask.cut && (RUNS.test(text.split('\n')[0]!) || (!headed && (told.length > 0 || asksLeave(hook))));
   const now: Ask = warn ? { ...ask, kind: ask.kind === 'command' ? 'tool' : ask.kind, text: `${PART_NOTE}\n${text}`, cut: true } : ask;
-  records.set(now, { command, tells, proven, shown, said, ...(entry ? { entry } : {}) });
+  records.set(now, { command, tells, headed, proven, shown, said, ...(entry ? { entry } : {}) });
   return now;
 }
 

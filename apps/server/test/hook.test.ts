@@ -246,7 +246,7 @@ test('what needs permission is told as a digest, and says nothing about the turn
     };
     const sha = (bare: string) => createHash('sha256').update(bare).digest('hex');
     assert.ok(told('sleep 1 &&\n\techo "a  b"').startsWith(`tells main:16:${sha('sleep1&&echo"ab"')}:`), 'without its spaces and line breaks');
-    assert.ok(told('ls', { agent_id: 'a1', agent_type: 'general-purpose' }).startsWith(`tells sub:2:${sha('ls')}:`), 'and whose it is');
+    assert.ok(told('ls', { agent_id: 'a1', agent_type: 'general-purpose' }).startsWith(`tells sub-${sha('a1').slice(0, 8)}:2:${sha('ls')}:`), 'and whose it is');
     assert.equal(tmux('show-options', '-w', '-t', pane).includes('@ah-state'), false, "a subagent's says nothing about the turn, nor does the main agent's");
     const long = `echo ${'x '.repeat(200_000)}`;
     assert.ok(told(long).startsWith(`tells main:200004:${sha(long.replaceAll(' ', ''))}:`), 'however long it is');
@@ -259,7 +259,9 @@ test('what needs permission is told as a digest, and says nothing about the turn
     assert.equal(told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } }).split(' ')[1]!.replace(/[0-9a-f]{64}:\d+/, ''), 'main:0:');
     // Those told before it stay, since several may wait at once, up to more than ah looks at.
     for (const c of ['one', 'two', 'three', 'four', 'five']) told(c);
-    const digests = (said: string) => said.split(' ').filter((t) => /^(?:main|sub):\d+:[0-9a-f]{64}:\d+$/.test(t)).map((t) => t.split(':')[2]);
+    const digests = (said: string) => said.split(' ').filter((t) => /^(?:main|sub-[0-9a-f]{8}):\d+:[0-9a-f]{64}:\d+$/.test(t)).map((t) => t.split(':')[2]);
+    /** Those that have begun and may ask yet. */
+    const begun = (said: string) => said.split(' ').filter((t) => /^(?:Main|Sub-[0-9a-f]{8}):/.test(t)).map((t) => t.split(':')[2]);
     assert.deepEqual(digests(told('six')).slice(0, 4), ['six', 'five', 'four', 'three'].map(sha));
     // A new turn ends the main agent's; a call that ended, done or failed, its own; a subagent's stays.
     assert.equal(event({ hook_event_name: 'UserPromptSubmit', prompt: 'go' }).startsWith('tells'), true);
@@ -279,11 +281,25 @@ test('what needs permission is told as a digest, and says nothing about the turn
     // Until another agent starts here; not at a /clear or a compaction, which are the same one.
     for (const [p, keeps] of [[{ hook_event_name: 'SessionEnd', reason: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'compact' }, true], [{ hook_event_name: 'SessionStart', source: 'startup' }, false]] as const)
       assert.equal(event(p).startsWith('tells'), keeps, JSON.stringify(p));
+    // Hooks that never told of a request don't begin to with a call: an older set has that one too.
+    assert.equal(event({ hook_event_name: 'PreToolUse', ...call({ command: 'x' }) }), '');
     told('e');
     told('f', { agent_id: 'a1' });
-    // The next command: the one before is over, though nothing said so. A subagent's stays.
-    assert.deepEqual(digests(event({ hook_event_name: 'PreToolUse', ...call({ command: 'g' }) })), [sha('f')]);
-    told('e');
+    // The next command, said before Claude Code goes on with it: what that agent asked before is over, though nothing said so. Another's stays.
+    const next = event({ hook_event_name: 'PreToolUse', ...call({ command: 'g' }) });
+    assert.deepEqual([digests(next), begun(next)], [[sha('f')], [sha('g')]]);
+    const asks = told('g');
+    assert.deepEqual([digests(asks), begun(asks)], [[sha('g'), sha('f')], []], 'it asks');
+    const two = event({ hook_event_name: 'PreToolUse', ...call({ command: 'h' }, { agent_id: 'a2' }) });
+    assert.deepEqual([digests(two), begun(two)], [[sha('g'), sha('f')], [sha('h')]]);
+    const ran = event({ hook_event_name: 'PostToolUse', ...call({ command: 'h' }, { agent_id: 'a2' }) });
+    assert.deepEqual([digests(ran), begun(ran)], [[sha('g'), sha('f')], []], 'or it ran without asking');
+    // Two subagents with the same command: the end of one is its own.
+    told('f', { agent_id: 'a2' });
+    assert.deepEqual(digests(event({ hook_event_name: 'PostToolUse', ...call({ command: 'f' }, { agent_id: 'a2' }) })), [sha('g'), sha('f')]);
+    // An edit's end may say more of it than its request did.
+    told(undefined, { tool_name: 'Edit', tool_input: { file_path: '/x', old_string: 'a', new_string: 'b' } });
+    assert.equal(digests(event({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/x', old_string: 'a', new_string: 'b', replace_all: false } })).length, 2);
     assert.equal(event({ hook_event_name: 'SessionEnd', reason: 'other' }), '');
   } finally {
     tmux('kill-server');
