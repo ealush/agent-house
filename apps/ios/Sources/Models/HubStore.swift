@@ -652,6 +652,14 @@ final class HubStore {
         return index[key]
     }
 
+    /// The key of a session named only by its uid (or, ended, its history ref), wherever it runs. `near`: the
+    /// host of whoever names it, whose own sessions come first and where one not heard of yet is.
+    func sessionKey(uid: String, near host: String? = nil) -> String {
+        let there = host.flatMap { $0.isEmpty || $0 == hostname ? nil : "\($0)/\(uid)" } ?? uid
+        if row(there) != nil { return there }
+        return rows.first { $0.uid == uid }?.key ?? history.first { $0.id == there }?.id ?? history.first { $0.dto.ref == uid }?.id ?? there
+    }
+
     /// The API for a host: the hub's for itself, `/h/<peer>` for a peer.
     func client(host: String?) -> APIClient {
         guard let host, host != hostname else { return api }

@@ -195,11 +195,10 @@ final class SessionModel: Identifiable {
         hub.sessionChipAgents(forHost: host)
     }
 
-    /// Resolves a session UID on this host to its navigation key (`uid` on local hub, `host/uid` on peer).
+    /// Resolves a session UID, this host’s first, to its navigation key (`uid` on local hub, `host/uid` on peer).
     func sessionKey(for uid: String) -> String {
         if let found = sameHostSessions.first(where: { $0.uid == uid }) { return found.key }
-        if let host, !host.isEmpty { return "\(host)/\(uid)" }
-        return uid
+        return hub.sessionKey(uid: uid, near: host)
     }
 
     /// Which "@path"s in its messages and its box name a file there (`Mentions`).
@@ -249,6 +248,13 @@ final class SessionModel: Identifiable {
     var onItsWay: String? { row == nil ? history?.dto.moving?.words : nil }
     /// A window of its own runs it. A subagent never has one: its parent's agent runs it.
     var isLive: Bool { row != nil }
+    /// Its host has said something of it. Until then (just started, a link to one not listed yet)
+    /// nothing is said here of how it stands.
+    var isKnown: Bool { child != nil || row != nil || history != nil }
+    /// It has ended, by its host's word: having no window yet isn't that.
+    var hasEnded: Bool { row == nil && history != nil }
+    /// Its name at the top of its page: none until there's one to say.
+    var shownTitle: String { isKnown ? title : "" }
     var title: String { row?.title ?? history?.dto.title ?? subagentNode?.name ?? (child != nil ? "Subagent" : "Session") }
     var isShell: Bool { row != nil ? hold.agent == nil : child == nil && history?.dto.harness == "shell" }
     /// Live: whether the host reads a transcript for it (held through a scan that missed the

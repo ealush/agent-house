@@ -193,7 +193,7 @@ struct ReviewHomeView: View {
         }
         if let linked = stack.linkedSession {
             Button("Open Session “\(linked.title)”", systemImage: "terminal") {
-                scene.open(linked.key)
+                scene.open(linked)
             }
         }
         if canMerge(stack) {
@@ -675,13 +675,13 @@ struct StackCockpitView: View {
                     if let origin = stack.origin {
                         SessionLinkChip(prefix: "Session", owner: origin) {
                             Haptics.selection()
-                            scene.open(origin.key)
+                            scene.open(origin)
                         }
                     }
                     if let owner = stack.owner, owner.uid != stack.origin?.uid {
                         SessionLinkChip(prefix: "Fixes", owner: owner) {
                             Haptics.selection()
-                            scene.open(owner.key)
+                            scene.open(owner)
                         }
                     }
                     if let syncError = stack.syncError { Text(syncError).font(.ah(.caption)).foregroundStyle(theme.danger) }
@@ -1414,7 +1414,7 @@ struct LayerView: View {
             if let linked = model.linkedSession {
                 SessionLinkChip(prefix: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes" : "Session", owner: linked) {
                     Haptics.selection()
-                    scene.open(linked.key)
+                    scene.open(linked)
                 }
             }
 
@@ -2699,7 +2699,7 @@ extension LayerView {
                 if let order = confidence.order, !gates.contains(where: { $0.key == "below" || $0.key == "base" }) { fact(order.detail ?? order.label, .quiet) }
             }
             if let linked = model.linkedSession {
-                MacSessionLink(words: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes go to" : "Made in", owner: linked) { scene.open(linked.key) }.frame(height: 20)
+                MacSessionLink(words: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes go to" : "Made in", owner: linked) { scene.open(linked) }.frame(height: 20)
             }
         }
         .padding(.vertical, MacSpace.xs)

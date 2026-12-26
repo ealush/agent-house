@@ -561,7 +561,7 @@ struct JobDetailView: View {
 
     private func open(_ uid: String) {
         scene.sheet = nil
-        scene.open(uid)
+        scene.open(scene.hub?.sessionKey(uid: uid) ?? uid)
     }
 }
 

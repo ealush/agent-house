@@ -17,7 +17,7 @@ struct MacPaneHeader: View {
             HStack(spacing: MacSpace.s) {
                 AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 18, bare: true)
                     .modifier(PaneDragHandle(pane: pane))
-                Text(session.title)
+                Text(session.shownTitle)
                     .font(.ah(.body).weight(.semibold))
                     .foregroundStyle(focused ? theme.text : theme.text2)
                     .lineLimit(1)

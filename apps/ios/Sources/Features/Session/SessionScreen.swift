@@ -580,7 +580,7 @@ private struct SessionHeader: View {
                 }
                 .onAppear { renameFocused = true }
         } else {
-            Text(session.title)
+            Text(session.shownTitle)
                 .font(compact ? .ah(.subheadline).weight(.semibold) : .ah(.headline))
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .layoutPriority(1)
@@ -962,7 +962,7 @@ struct SessionAction: Identifiable {
                 }
             }()
             return [[
-                session.onItsWay != nil ? nil : SessionAction(title: "Resume", symbol: "play") { Task { if let key = await session.resume() { scene.open(key) } } },
+                session.onItsWay != nil || !session.hasEnded ? nil : SessionAction(title: "Resume", symbol: "play") { Task { if let key = await session.resume() { scene.open(key) } } },
                 endedReview,
                 session.isShell || !session.reach.actions ? nil : SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) },
                 session.isShell || !session.reach.actions ? nil : SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) },

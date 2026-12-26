@@ -384,6 +384,11 @@ conversation's "Working" line say so.
 An ended session stays in place: its conversation (GUI) or last screen, and
 **Resume** (⌘↵). Typing a message resumes it (SES-5).
 
+It has ended when its host says so. Until a page has heard anything of its session (it's just been
+started, or a link named one this device hasn't been told of) the app says nothing of how it stands: no
+name, no *Ended*, no *Resume*, and the box doesn't say a message resumes it. Everywhere that names a
+session names it by its uid, and opens it where it runs: a review's **Made in** and **Fixes** too.
+
 ## Side panels
 
 One panel at a time beside the session (desktop: resizable, ⌃⌥1–7; phone: a

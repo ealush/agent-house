@@ -438,7 +438,7 @@ struct MacStackDetails: View {
     }
 
     private func session(_ words: String, _ owner: StackOwner) -> some View {
-        MacSessionLink(words: words, owner: owner) { scene.open(owner.key) }
+        MacSessionLink(words: words, owner: owner) { scene.open(owner) }
     }
 
     private func part<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
