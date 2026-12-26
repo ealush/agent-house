@@ -1,10 +1,13 @@
 import SwiftUI
 
 extension View {
-    /// Takes a finger or a click only where it has stood for a moment (`AnswerStanding`): a request that comes
-    /// in over the card, a banner, a queue that empties under it put another answer where the finger was
-    /// going. Goes on the button, not on its label. Keys and VoiceOver press as ever.
+    /// Takes a finger or a click only where it has stood for a moment, with nothing over it (`AnswerStanding`):
+    /// a request that comes in over the card, a banner, a queue that empties under it put another answer where
+    /// the finger was going. Goes on the button, not on its label. Keys and VoiceOver press as ever.
     func takesSteadyTaps() -> some View { overlay { SteadyGround().accessibilityHidden(true) } }
+
+    /// Lies over a page, takes its own touches and may go away by itself: an answer it uncovers takes none for a moment.
+    func liesOverAnswers() -> some View { background { Cover().accessibilityHidden(true) } }
 }
 
 /// Over an answer: it takes the touch itself while the answer is on the move, so nothing is pressed, and
@@ -14,10 +17,12 @@ private struct SteadyGround: UIViewRepresentable {
     func updateUIView(_ view: SteadyGroundView, context: Context) {}
 }
 
-private final class SteadyGroundView: UIView {
-    /// Often enough: the finger's own moment is looked at too.
-    private static let looks = CAFrameRateRange(minimum: 8, maximum: 15, preferred: 10)
+private struct Cover: UIViewRepresentable {
+    func makeUIView(context: Context) -> CoverView { CoverView() }
+    func updateUIView(_ view: CoverView, context: Context) {}
+}
 
+final class SteadyGroundView: UIView {
     /// `-AHAnswerMoment 5`: a UI test's tap takes longer to land than the moment lasts.
     private static let moment: TimeInterval = {
         #if DEBUG
@@ -28,10 +33,11 @@ private final class SteadyGroundView: UIView {
     }()
 
     private var standing = AnswerStanding(moment: SteadyGroundView.moment)
-    private var link: CADisplayLink?
     /// How far the finger has scrolled what the answer is in, and where each scroll view was at the last look.
     private var scrolled = CGPoint.zero
     private var offsets: [ObjectIdentifier: (at: CGPoint, byFinger: Bool)] = [:]
+    /// Where it and what lies over it are laid out: Core Animation takes them there without waking the app.
+    private var laidOut: [CGRect] = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -43,24 +49,27 @@ private final class SteadyGroundView: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        link?.invalidate()
-        link = nil
         standing = AnswerStanding(moment: Self.moment)
         offsets = [:]
-        guard window != nil else { return }
-        let link = CADisplayLink(target: Look(self), selector: #selector(Look.fire))
-        link.preferredFrameRateRange = Self.looks
-        link.add(to: .main, forMode: .common)
-        self.link = link
-        look()
+        AnswerWatch.shared.watch(self, window != nil)
     }
 
-    /// Where it's seen now, which on its way to a new place isn't where it's laid out.
-    private func look() {
-        guard let window else { return }
+    /// Where it's seen now, which on its way to a new place isn't where it's laid out. Whether that's news.
+    @discardableResult
+    fileprivate func look(at now: TimeInterval) -> Bool {
+        guard let window else { return false }
         followScrolls()
-        let layer = layer.presentation() ?? layer
-        standing.saw(layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer), scrolled: scrolled, at: CACurrentMediaTime())
+        let settingOff = isLaidOutAnew
+        laidOut = whereLaidOut(in: window)
+        let covers = AnswerWatch.shared.covers(of: self, in: window) { $0.onScreen(in: $1) }
+        return standing.saw(onScreen(in: window), under: covers, scrolled: scrolled, at: now) || settingOff
+    }
+
+    /// Asked at rest, so without a layer's `presentation()`: that wakes the run loop each time, and nothing slept.
+    fileprivate var isLaidOutAnew: Bool { window.map { whereLaidOut(in: $0) != laidOut } ?? false }
+
+    private func whereLaidOut(in window: UIWindow) -> [CGRect] {
+        [convert(bounds, to: window)] + AnswerWatch.shared.covers(of: self, in: window) { $0.convert($0.bounds, to: $1) }
     }
 
     private func followScrolls() {
@@ -82,16 +91,154 @@ private final class SteadyGroundView: UIView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let window, bounds.contains(point) else { return nil }
-        // The pointer passing over it isn't a press, nor is a wheel.
-        if let event, event.type != .touches { return nil }
-        look()
-        return standing.takes(convert(point, to: window)) ? nil : self
+        // Passing over it isn't a press, nor is a wheel. Anything else is judged, whatever a pointer's click is called.
+        if let type = event?.type, type == .hover || type == .scroll || type == .transform { return nil }
+        let now = CACurrentMediaTime()
+        // News to the finger too: this look has seen it set off, so the watch wouldn't, and nobody saw it arrive.
+        if look(at: now) { AnswerWatch.shared.follow(at: now) }
+        return standing.takes(convert(point, to: window), at: now) ? nil : self
+    }
+}
+
+/// Behind a toast, a nudge, a pill: says where it lies.
+private final class CoverView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
     }
 
-    /// The link holds its target: not the view, which would never go.
-    @MainActor private final class Look {
-        private weak var view: SteadyGroundView?
-        init(_ view: SteadyGroundView) { self.view = view }
-        @objc func fire() { view?.look() }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:)") }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        AnswerWatch.shared.cover(self, window != nil)
     }
+}
+
+private extension UIView {
+    /// Its frame in a window as it's seen now, on its way or there.
+    func onScreen(in window: UIWindow) -> CGRect {
+        let layer = layer.presentation() ?? layer
+        return layer.convert(layer.bounds, to: window.layer.presentation() ?? window.layer)
+    }
+}
+
+/// Looks where the answers are, for all of them at once: right after the run loop has handed a frame to the screen,
+/// and frame by frame while one is on its way. At rest it wakes nothing; a Mac's Inbox stands open all day.
+@MainActor
+final class AnswerWatch: NSObject {
+    static let shared = AnswerWatch()
+
+    private let answers = NSHashTable<SteadyGroundView>.weakObjects()
+    private let covering = NSHashTable<UIView>.weakObjects()
+    /// The keyboard, on screen; until it has gone all the way.
+    private var keyboard: CGRect?
+    private var drawn: CFRunLoopObserver?
+    /// Only while something moves: Core Animation moves what's on screen without waking the app.
+    private var frames: CADisplayLink?
+    var isFollowing: Bool { frames != nil }
+    private var lastLook: TimeInterval = 0
+    private var lastNews: TimeInterval = 0
+
+    private override init() {
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(keyboardCame(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
+        center.addObserver(self, selector: #selector(keyboardWent), name: UIResponder.keyboardDidHideNotification, object: nil)
+    }
+
+    func watch(_ answer: SteadyGroundView, _ on: Bool) {
+        if on {
+            answers.add(answer)
+            start()
+            look()
+        } else {
+            answers.remove(answer)
+            if answers.allObjects.isEmpty { stop() }
+        }
+    }
+
+    func cover(_ view: UIView, _ on: Bool) {
+        if on { covering.add(view) } else { covering.remove(view) }
+    }
+
+    /// What lies over an answer and takes the touches there, in its window; `frame`: where each is, in its own.
+    func covers(of answer: UIView, in window: UIWindow, frame: (UIView, UIWindow) -> CGRect) -> [CGRect] {
+        if isCovered(answer, in: window) { return [window.bounds] }
+        var covers = covering.allObjects.compactMap { view -> CGRect? in
+            guard let over = view.window, over.windowScene === window.windowScene else { return nil }
+            return window.convert(frame(view, over), from: over)
+        }
+        if let keyboard { covers.append(window.convert(keyboard, from: window.screen.coordinateSpace)) }
+        return covers
+    }
+
+    /// Under something of the system's that no tap passes.
+    private func isCovered(_ answer: UIView, in window: UIWindow) -> Bool {
+        // Presented, and the answer isn't in it: a sheet, a dialog, a popover, until it has gone all the way.
+        var presented = window.rootViewController?.presentedViewController
+        while let up = presented {
+            if up.viewIfLoaded.map(answer.isDescendant(of:)) != true { return true }
+            presented = up.presentedViewController
+        }
+        // Beside the page, in the window itself: a menu.
+        guard let page = window.subviews.lastIndex(where: answer.isDescendant(of:)) else { return false }
+        return window.subviews[(page + 1)...].contains { view in
+            view.hitTest(view.convert(CGPoint(x: answer.bounds.midX, y: answer.bounds.midY), from: answer), with: nil) != nil
+        }
+    }
+
+    @objc private func keyboardCame(_ note: Notification) {
+        keyboard = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
+    }
+
+    @objc private func keyboardWent() { keyboard = nil }
+
+    private func start() {
+        guard drawn == nil else { return }
+        // After Core Animation's own turn (2,000,000): what it shows is laid out by then.
+        drawn = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 2_000_001) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.look() }
+        }
+        if let drawn { CFRunLoopAddObserver(CFRunLoopGetMain(), drawn, .commonModes) }
+    }
+
+    private func stop() {
+        if let drawn { CFRunLoopRemoveObserver(CFRunLoopGetMain(), drawn, .commonModes) }
+        drawn = nil
+        frames?.invalidate()
+        frames = nil
+    }
+
+    private func look() {
+        let now = CACurrentMediaTime()
+        if frames == nil {
+            guard answers.allObjects.contains(where: \.isLaidOutAnew) else { return }
+        } else {
+            // The run loop goes round several times a frame.
+            guard now - lastLook >= 0.03 else { return }
+        }
+        lastLook = now
+        var news = false
+        for answer in answers.allObjects where answer.look(at: now) { news = true }
+        // Longer than the list's own moves: where it comes to rest is seen when it does, not when it's pressed.
+        if news { follow(at: now) } else if now - lastNews >= 0.6 {
+            frames?.invalidate()
+            frames = nil
+        }
+    }
+
+    /// Something was seen to move: look frame by frame until it has come to rest.
+    fileprivate func follow(at now: TimeInterval) {
+        lastNews = now
+        guard frames == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(woken))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+        link.add(to: .main, forMode: .common)
+        frames = link
+    }
+
+    /// Being awake is enough: the look comes as the run loop goes back to sleep.
+    @objc private func woken() {}
 }

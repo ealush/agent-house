@@ -108,7 +108,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
   another device first, it goes with one quiet line, never as a failure. **In the app an answer stays under
   the finger**: while an open request is in sight, nothing goes in or out over it (DS-11), and an answer
-  takes a finger or a click only where it has already covered that point for 400 ms, as it comes down. The
+  takes a finger or a click only where it has already covered that point for 400 ms, as it comes down, and
+  was the thing on top there: a toast, an undo, a menu or a sheet that has just gone leaves it no tap. The
   finger's own scroll doesn't count, nor does movement that leaves it on the same answer; one refused
   shows nothing and sends nothing. Keys and VoiceOver press as ever. The same in a session, where a
   queue that grows or empties moves the card. A card: agent mark, title (the

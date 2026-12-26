@@ -92,56 +92,78 @@ private func drawn(_ steps: [[String]], open: Set<String>) -> [[String]] {
 private let no = CGRect(x: 16, y: 400, width: 300, height: 50)
 private let onNo = CGPoint(x: 100, y: 425)
 
-/// An answer looked at ten times a second: where it was from each time on.
-private func stood(_ places: [(TimeInterval, CGRect)], until end: TimeInterval, scrolled: (TimeInterval) -> CGPoint = { _ in .zero }) -> AnswerStanding {
+/// An answer looked at ten times a second: where it was, and what lay over it, from each time on.
+private struct Stood {
     var standing = AnswerStanding()
-    for step in 0...Int((end * 10).rounded()) {
-        let now = Double(step) / 10
-        guard let place = places.last(where: { $0.0 <= now }) else { continue }
-        standing.saw(place.1, scrolled: scrolled(now), at: now)
+    let end: TimeInterval
+
+    init(_ places: [(TimeInterval, CGRect)], until end: TimeInterval, covers: [(TimeInterval, [CGRect])] = [], scrolled: (TimeInterval) -> CGPoint = { _ in .zero }) {
+        self.end = end
+        for step in 0...Int((end * 10).rounded()) {
+            let now = Double(step) / 10
+            guard let place = places.last(where: { $0.0 <= now }) else { continue }
+            standing.saw(place.1, under: covers.last { $0.0 <= now }?.1 ?? [], scrolled: scrolled(now), at: now)
+        }
     }
-    return standing
+
+    func takes(_ point: CGPoint) -> Bool { standing.takes(point, at: end) }
 }
 
 @Test func anAnswerThatHasStoodTakesTheFinger() {
-    #expect(stood([(0, no)], until: 1).takes(onNo))
-    #expect(!stood([(0, no)], until: 1).takes(CGPoint(x: 100, y: 500)))
+    #expect(Stood([(0, no)], until: 1).takes(onNo))
+    #expect(!Stood([(0, no)], until: 1).takes(CGPoint(x: 100, y: 500)))
 }
 
 @Test func anAnswerThatHasJustComeTakesNone() {
-    #expect(!stood([(0, no)], until: 0.3).takes(onNo))
-    #expect(!AnswerStanding().takes(onNo))
+    #expect(!Stood([(0, no)], until: 0.3).takes(onNo))
+    #expect(!AnswerStanding().takes(onNo, at: 1))
 }
 
 @Test func anAnswerThatMovedUnderThePointWaitsAMoment() {
     // "Yes, and don't ask again" comes down 72 to where "No" was.
     let places = [(0.0, no.offsetBy(dx: 0, dy: -72)), (2.0, no)]
-    #expect(!stood(places, until: 2).takes(onNo))
-    #expect(!stood(places, until: 2.3).takes(onNo))
-    #expect(stood(places, until: 2.5).takes(onNo))
+    #expect(!Stood(places, until: 2).takes(onNo))
+    #expect(!Stood(places, until: 2.3).takes(onNo))
+    #expect(Stood(places, until: 2.5).takes(onNo))
     // There and back again: it wasn't there all along.
-    #expect(!stood([(0, no), (2, no.offsetBy(dx: 0, dy: 72)), (2.1, no)], until: 2.2).takes(onNo))
+    #expect(!Stood([(0, no), (2, no.offsetBy(dx: 0, dy: 72)), (2.1, no)], until: 2.2).takes(onNo))
 }
 
 @Test func movementThatLeavesTheFingerOnTheSameAnswerCostsNothing() {
     let places = (0...30).map { (Double($0) / 10, no.offsetBy(dx: 0, dy: CGFloat($0 % 2) * 12)) }
-    #expect(stood(places, until: 3).takes(onNo))
-    #expect(!stood(places, until: 3).takes(CGPoint(x: 100, y: 405)))
+    #expect(Stood(places, until: 3).takes(onNo))
+    #expect(!Stood(places, until: 3).takes(CGPoint(x: 100, y: 405)))
 }
 
 @Test func theFingersOwnScrollCostsNothing() {
     // It scrolls 200 up in the last tenth, and the answer comes with it.
     let places = [(0.0, no.offsetBy(dx: 0, dy: 200)), (1.0, no)]
-    #expect(stood(places, until: 1, scrolled: { $0 < 1 ? .zero : CGPoint(x: 0, y: 200) }).takes(onNo))
+    #expect(Stood(places, until: 1, scrolled: { $0 < 1 ? .zero : CGPoint(x: 0, y: 200) }).takes(onNo))
     // Something that goes in over it meanwhile does.
-    #expect(!stood(places, until: 1, scrolled: { $0 < 1 ? .zero : CGPoint(x: 0, y: 128) }).takes(onNo))
+    #expect(!Stood(places, until: 1, scrolled: { $0 < 1 ? .zero : CGPoint(x: 0, y: 128) }).takes(onNo))
 }
 
-@Test func anAppThatWasAwayOrStoodStillTakesTheFingerOnlyWhereTheAnswerStillIs() {
-    var standing = stood([(0, no)], until: 1)
-    standing.saw(no, at: 60)
-    #expect(standing.takes(onNo))
+/// At rest nothing looks: one look says where it has been since.
+@Test func atRestOneLookIsEnough() {
+    var standing = AnswerStanding()
+    let first = standing.saw(no, at: 0), again = standing.saw(no, at: 60)
+    #expect(first && !again)
+    #expect(standing.takes(onNo, at: 60))
+    // Away, or stood still, and it's somewhere else since.
     standing.saw(no.offsetBy(dx: 0, dy: 72), at: 120)
-    #expect(!standing.takes(onNo))
-    #expect(!standing.takes(CGPoint(x: 100, y: 497)))
+    #expect(!standing.takes(onNo, at: 120))
+    #expect(!standing.takes(CGPoint(x: 100, y: 497), at: 120))
+    #expect(standing.takes(CGPoint(x: 100, y: 497), at: 120.5))
+}
+
+/// A toast that goes by itself as the finger comes down: the answer under it hasn't moved for ages.
+@Test func whatLayOverTheAnswerCountsWhereItLay() {
+    let toast = CGRect(x: 16, y: 380, width: 200, height: 60), beside = CGPoint(x: 280, y: 425)
+    let covers = [(0.0, [toast]), (2.0, [])]
+    #expect(!Stood([(0, no)], until: 1, covers: covers).takes(onNo))
+    #expect(!Stood([(0, no)], until: 2.2, covers: covers).takes(onNo))
+    #expect(Stood([(0, no)], until: 2.5, covers: covers).takes(onNo))
+    #expect(Stood([(0, no)], until: 2.2, covers: covers).takes(beside), "the toast wasn't there")
+    // One that only came by meanwhile.
+    #expect(!Stood([(0, no)], until: 2.2, covers: [(0, []), (2, [toast]), (2.1, [])]).takes(onNo))
 }

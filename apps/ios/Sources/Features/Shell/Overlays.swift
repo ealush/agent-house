@@ -868,6 +868,7 @@ extension View {
     func overlayTarget(_ id: String, in targets: OverlayTargets) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { targets.set(id, $0) }
             .onDisappear { targets.set(id, nil) }
+            .liesOverAnswers()
     }
 }
 

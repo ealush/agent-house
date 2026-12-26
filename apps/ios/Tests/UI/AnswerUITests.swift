@@ -376,14 +376,20 @@ final class AnswerUITests: XCTestCase {
 
     // MARK: Under the finger
 
-    /// Sorts before `lower` in the Inbox, whatever was asked first.
-    private static let upper = "Morning triage"
-    private static let lower = "Welcome flow"
+    /// Stands before `lower` in the Inbox, whatever was asked first: the host's own order, its oldest first. Both
+    /// are there on every demo host.
+    private static let upper = "Welcome flow"
+    private static let lower = "Users latency"
 
     /// A request that sorts before the open one goes in under it: a finger on its way to No meets No.
     func testARequestThatComesLeavesTheOpenOneWhereItIs() async throws {
         try await askIn(Self.lower)
         try launch(touch: true)
+        // Under the demo's own question, open since the launch, it's a row, and a tap opens its card.
+        if !answer("No, and tell").waitForExistence(timeout: 10) {
+            attach("comes-1-a-row")
+            try tap(card(Self.lower))
+        }
         let point = try middle(of: answer("No, and tell"))
         try await askIn(Self.upper)
         try inTheInbox(Self.upper)
@@ -400,10 +406,14 @@ final class AnswerUITests: XCTestCase {
         guard card(Self.lower).waitForExistence(timeout: 15) else { throw Failure("\(Self.lower) isn't in the Inbox") }
         card(Self.lower).tap()
         try await Task.sleep(for: .seconds(1))
+        guard app.navigationBars["Inbox"].exists else { throw Failure("the Inbox isn't in front") }
         let point = try middle(of: answer("Yes"))
         try await host.reset(Self.upper)
         guard try await host.waits(Self.upper, false) else { throw Failure("\(Self.upper) still waits") }
-        try await Task.sleep(for: .seconds(2))
+        // The app has heard too, however busy the machine: its card has gone, or stays as one that asks nothing any more.
+        for _ in 0..<80 where card(Self.upper).exists && card(Self.upper).isEnabled { try await Task.sleep(for: .milliseconds(250)) }
+        if card(Self.upper).exists, card(Self.upper).isEnabled { throw Failure("\(Self.upper) still asks in the Inbox") }
+        try await Task.sleep(for: .seconds(1.5))
         try press(point)
         try await answered("a press where Yes stood, the one over it gone", .once, in: Self.lower)
     }
@@ -413,6 +423,11 @@ final class AnswerUITests: XCTestCase {
         let run = try await host.question("Deploy now?", options: ["Deploy", "Deploy and tag", "Wait"])
         asked = run
         try launch(touch: true)
+        // Under the demo's own question it's a row, and a tap opens its card.
+        if !app.buttons["Wait"].waitForExistence(timeout: 10) {
+            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Deploy now?'")).firstMatch)
+            try await Task.sleep(for: .seconds(1))
+        }
         let point = try middle(of: app.buttons["Wait"].firstMatch)
         try await askIn(Self.upper)
         try inTheInbox(Self.upper)
@@ -466,9 +481,10 @@ final class AnswerUITests: XCTestCase {
         guard try await host.waits(session, true) else { throw Failure("\(session) asked nothing") }
     }
 
-    /// A session's request in the Inbox, its card's title or its row.
+    /// A session's request in the Inbox, its card's title or its row. Not the sidebar's row beside it on an
+    /// iPad, which opens the session and stays when the request ends.
     private func card(_ session: String) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", session)).firstMatch
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND NOT identifier BEGINSWITH 'session:'", session)).firstMatch
     }
 
     private func inTheInbox(_ session: String) throws {
