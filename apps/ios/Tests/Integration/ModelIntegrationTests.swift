@@ -194,7 +194,7 @@ struct ModelIntegrationTests {
         try await Task.sleep(for: .milliseconds(300))
         await onPad.foreground()
         #expect(onPad.text == "started on the phone")
-        #expect(onPad.drafts.from == "iPhone")
+        #expect(onPad.drafts.from == "Phone", "by the name it was paired under")
         // Typing on the pad that hasn't synced yet wins over what the phone saved meanwhile.
         onPhone.text = "phone again"
         try await Task.sleep(for: .milliseconds(300))
