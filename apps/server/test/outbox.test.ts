@@ -9,7 +9,7 @@ import { landed, sendAgain, adopt, allOutgoing, arrived, asSaid, isDelivering, m
 const SENT = 1_800_000_000_000;
 const turn = (text: string, at: number, from?: unknown) => ({ seq: 1, id: '1', role: 'user', step: 'message', at, parts: [{ type: 'text', text }], ...(from ? { from } : {}) });
 const host = (o: { queue?: Array<{ id: string; text: string; at: number }>; feed?: unknown[] }) =>
-  ({ queue: async () => o.queue ?? [], feedPage: async () => ({ entries: o.feed ?? [], hasOlder: false }) }) as unknown as HostApi;
+  ({ queueAndUnsent: async () => o.queue ?? [], state: async () => ({ windows: [] }), feedPage: async () => ({ entries: o.feed ?? [], hasOlder: false }) }) as unknown as HostApi;
 const ask = (h: HostApi) => landed(h, 'u1', { text: 'yes, go ahead', at: SENT }, 1, 0);
 
 test('without sendId: a turn written after the send with these words is proof', async () => {

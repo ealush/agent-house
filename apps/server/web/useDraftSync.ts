@@ -40,8 +40,9 @@ async function read(client: HostApi, target: string): Promise<{ d: Draft | null;
   const d = await client.draft(target);
   return { d, saw: () => void seenAt.set(target, Math.max(d?.at ?? 0, asked)) };
 }
-/** The windows whose drafts are this one's: itself, and those that closed and left it theirs. */
-const ours = new Set([CLIENT_ID]);
+/** By session: the windows whose drafts are earlier copies of the words this page has there: itself, once it saved some, or the closed one they came from. */
+const ours = new Map<string, Set<string>>();
+const earlier = (target: string, d: Draft) => !!ours.get(target)?.has(d.client);
 /** Words a closed window left, not in their box yet. */
 const left = new Set<Words>();
 const isLeft = (base: string, target: string) => {
@@ -49,12 +50,14 @@ const isLeft = (base: string, target: string) => {
   return !!w && left.has(w);
 };
 /** The boxes on the page, by session. */
-type OpenBox = { text: () => string; writing: () => boolean; show: (text: string, parts?: DraftPart[], from?: string | null) => void; bring: () => void };
+type OpenBox = { text: () => string; writing: () => boolean; show: (text: string, parts?: DraftPart[], from?: string | null) => void; meets: (w: Words) => string | null; bring: () => void };
 const open = new Map<string, OpenBox>();
 /** The host's words that won while their box was closed: in it when it opens. */
 const theirs = new Map<string, Draft>();
 /** Sessions written to on this page since the host's copy last filled their box. */
 const typed = new Set<string>();
+/** When the words in a box were written, where that isn't when its host's draft was. */
+const writtenAt = new Map<string, number>();
 /** This device lets go of a draft, unless it was typed on since. */
 const letGo = (base: string, target: string, text: string) => wordsOf('draft', base, target)?.text === text && dropWords('draft', base, target);
 
@@ -75,7 +78,7 @@ function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'ta
   theirs.delete(target);
   const box = open.get(target);
   // An earlier copy of these same words, saved by the window that wrote them.
-  const known = d && ours.has(d.client) ? d.text : (synced.get(target) ?? '');
+  const known = d && earlier(target, d) ? d.text : (synced.get(target) ?? '');
   const v = meet(mine, d, { known, typing: typed.has(target) && !!box?.writing() });
   const at = { kind: 'draft' as const, base: client.base, uid: target };
   if (v.other === 'host') keepOther({ ...at, text: d!.text, parts: d!.parts, at: d!.at, from: d!.device });
@@ -126,6 +129,7 @@ function save(next: Save) {
             }
             if (now !== s || newer(s.target)) continue;
           }
+          ours.set(s.target, (ours.get(s.target) ?? new Set()).add(CLIENT_ID));
           const kept = (await s.client.saveDraft(s.target, s.text, s.parts)).draft;
           if (kept) seenAt.set(s.target, kept.at);
         } catch (e) {
@@ -188,7 +192,23 @@ onCleared(() => {
   left.clear();
   typed.clear();
   theirs.clear();
+  ours.clear();
+  writtenAt.clear();
 });
+
+/** Words this page didn't write, for a box: in it if it's open. False where what's there stays, and they're over it. */
+function arrive(w: Words): boolean {
+  const box = open.get(w.uid);
+  const known = box ? box.meets(w) : (w.over ?? '');
+  if (known === null) return false;
+  // From here on they're this page's there. What it saved before isn't a copy of them.
+  ours.set(w.uid, new Set([w.by]));
+  left.add(w);
+  synced.set(w.uid, known);
+  looked.delete(w.uid);
+  box?.bring();
+  return true;
+}
 
 /**
  * What closed windows left on this device (words.ts), back where it was: a draft in its box and on the host,
@@ -200,13 +220,7 @@ export async function bringBack() {
   for (const w of got) if (w.kind === 'send') takeBack(w, (draft) => got.push(draft), !open.has(w.uid));
   for (const w of got) {
     if (w.kind !== 'draft') continue;
-    ours.add(w.by);
-    left.add(w);
-    synced.set(w.uid, w.over ?? '');
-    looked.delete(w.uid);
-    const box = open.get(w.uid);
-    if (box) box.bring();
-    else save({ client: hostApi(w.base), target: w.uid, text: w.text, parts: w.parts, at: w.at, again: true });
+    if (arrive(w) && !open.has(w.uid)) save({ client: hostApi(w.base), target: w.uid, text: w.text, parts: w.parts, at: w.at, again: true });
   }
 }
 
@@ -317,8 +331,28 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         pending.current = null;
         brought.current = null;
         typed.delete(target);
+        writtenAt.delete(target);
         put.current(t, p);
         setFrom(device && device !== deviceName() ? device : null);
+      },
+      // Never swapped for others while they're yours and not sent: a closed window's words can come late, when yours
+      // are on the host and no longer kept here. Else the newer is in it. The other is over it. Says what the host's
+      // copy is known to be where the late ones go in; null where what's there stays.
+      meets: (w) => {
+        const here = brought.current?.text ?? textRef.current;
+        const mine = typed.has(target);
+        if (!here.trim() || (here === w.over && !mine)) return w.over ?? '';
+        const known = synced.get(target) ?? '';
+        if (here === w.text) return known;
+        const at = writtenAt.get(target) ?? seenAt.get(target) ?? 0;
+        const box = { kind: 'draft' as const, base: client.base, uid: target };
+        if (!mine && !inBox() && at < w.at) {
+          if (!holds(w.text, here)) keepOther({ ...box, text: here, parts: partsRef.current, at });
+          return known;
+        }
+        dropWords('draft', client.base, target);
+        if (!holds(here, w.text)) keepOther({ ...box, text: w.text, parts: w.parts, at: w.at, lost: w.lost });
+        return null;
       },
       bring: () => {
         const d = theirs.get(target);
@@ -332,6 +366,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         if (here !== w.text) {
           const b = { before: here, text: w.text, at: w.at, acts: acts.current };
           brought.current = b;
+          writtenAt.set(target, w.at);
           put.current(w.text, w.parts, w.lost);
           // Nothing to draw after all (only a file that's gone was in it).
           setTimeout(() => brought.current === b && (brought.current = null), 1000);
@@ -371,7 +406,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
             return;
           }
           // You're in the box: the host's words don't land in it. They're read again before yours go over them.
-          if (acts.current !== since || inBox()) return void (d && !ours.has(d.client) && d.text !== here ? looked.delete(target) : looked.add(target));
+          if (acts.current !== since || inBox()) return void (d && !earlier(target, d) && d.text !== here ? looked.delete(target) : looked.add(target));
           looked.add(target);
           // No draft there means it was sent or cleared elsewhere: an untouched box follows.
           const there = !d ? '' : d.client === CLIENT_ID ? null : d.text;
@@ -380,6 +415,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           if (there && typed.has(target) && !related(here, there)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current });
           synced.set(target, there);
           typed.delete(target);
+          writtenAt.delete(target);
           setText(there, d?.parts);
           setFrom(d ? draftLine(d) : null);
         })
@@ -421,6 +457,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     const asLeft = !!b && acts.current === b.acts;
     if (!asLeft) typed.add(target);
     const at = asLeft ? b.at : Date.now();
+    writtenAt.set(target, at);
     pending.current = { client, target, text, parts: partsRef.current, at };
     keep(text, at, known);
     const t = setTimeout(flush, SAVE_AFTER_MS);
@@ -438,6 +475,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
     const at = Date.now();
     brought.current = null;
     typed.delete(target);
+    writtenAt.delete(target);
     keep(next, at, synced.get(target) ?? '');
     pending.current = { client, target, text: next, at };
     flush();

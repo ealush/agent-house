@@ -447,6 +447,81 @@ test('two tabs: one never takes what the other is writing, nor brings back what 
   assert.equal(await draft(), '');
 });
 
+/** Two tabs on one session, the host out of reach, other words in each; the later ones in the second. */
+async function twoTabs(ctx: BrowserContext, back: () => Promise<void>) {
+  const one = await visit(ctx);
+  await box(one).fill('written in the first tab');
+  const two = await visit(ctx);
+  await box(two).fill('written in the second');
+  await two.waitForTimeout(400);
+  return { one, two, back: async () => { await back(); for (const p of ctx.pages()) await p.evaluate(() => window.dispatchEvent(new Event('online'))).catch(() => {}); } };
+}
+const both = (page: Page) => until(async () => (await box(page).inputValue()) === 'written in the second' && (await other(page).allInnerTexts()).some((t) => t.includes('written in the first tab')), 15_000, 'the newer in the box, the other over it');
+/** Behind other windows, or in front again: it looks for what closed ones left only there. */
+const look = (page: Page, at: 'hidden' | 'visible') => page.evaluate((v) => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, at);
+/** The first tab gone while the second is behind; the host back, and the second's words on it. */
+async function savedBehind(ctx: BrowserContext) {
+  const { one, two, back } = await twoTabs(ctx, await away(ctx));
+  await look(two, 'hidden');
+  await gone(one);
+  await two.waitForTimeout(500);
+  await back();
+  await until(async () => (await draft()) === 'written in the second', 15_000, 'saved');
+  await two.waitForTimeout(500);
+  return two;
+}
+
+for (const caret of [true, false])
+  test(`a tab that's gone leaves older words: yours, saved by now, stay in the box ${caret ? 'you write in' : 'you left'}, on the host too, and the others are over it`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await fresh();
+    const two = await savedBehind(ctx);
+    if (!caret) await box(two).blur();
+    await two.evaluate(() => {
+      const el = document.querySelector<HTMLTextAreaElement>('.composer textarea')!;
+      const seen: string[] = ((window as any).seen = [el.value]);
+      setInterval(() => el.value !== seen.at(-1) && seen.push(el.value), 5);
+    });
+    await look(two, 'visible');
+    await until(async () => (await other(two).count()) > 0 || (await box(two).inputValue()) !== 'written in the second', 10_000, 'the first tab’s words found');
+    await two.waitForTimeout(2000);
+    assert.deepEqual(await two.evaluate(() => (window as any).seen), ['written in the second'], 'never swapped');
+    assert.equal(await draft(), 'written in the second');
+    await both(two);
+    await two.reload();
+    await box(two).waitFor();
+    await both(two);
+  });
+
+test('two tabs with other words in each, both gone at once: both are there again', { skip, timeout: 60_000 }, async () => {
+  for (const how of ['crashed', 'closed']) {
+    const ctx = await fresh();
+    const { one, two, back } = await twoTabs(ctx, await away(ctx));
+    for (const p of [one, two]) await (how === 'closed' ? p.close() : gone(p));
+    await back();
+    const page = await visit(ctx);
+    await both(page).catch(async (e) => assert.fail(`${how}: ${e.message}; box "${await box(page).inputValue()}", over it ${JSON.stringify(await other(page).allInnerTexts())}`));
+    await until(async () => (await draft()) === 'written in the second', 10_000, `${how}: on the host`);
+    await box(page).fill('');
+  }
+});
+
+test('words a closed tab left for a session you went on from: yours there are newer, and stay', { skip, timeout: 60_000 }, async () => {
+  const elsewhere = (await http(ah, 'POST', '/api/windows', { body: { preset: 'starter', cwd: `${ah.dir}/files`, label: 'Elsewhere' } })).json().uid;
+  const ctx = await fresh();
+  const two = await savedBehind(ctx);
+  await two.evaluate((u) => void (location.hash = u), elsewhere);
+  await two.waitForTimeout(800);
+  await look(two, 'visible');
+  await two.waitForTimeout(2500);
+  assert.equal(await draft(), 'written in the second');
+  await two.evaluate((u) => void (location.hash = u), uid);
+  await box(two).waitFor();
+  await both(two);
+});
+
 test("a file still uploading can't be kept: the words come back, and it says which file to attach again", { skip, timeout: 60_000 }, async () => {
   const ctx = await fresh();
   await ctx.route('**/api/upload*', () => {/* never done */});
