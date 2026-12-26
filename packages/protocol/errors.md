@@ -62,7 +62,7 @@ Hosts of this House (`/api/hosts`, `docs/spec/20-one-house.md`):
 | `not_on_host` | 400 | That host said it doesn't have the agent, model, mode or effort asked for. It wasn't asked, and nothing was started. | Show the message: it names the machine, what it lacks and what to do. Offer that host's `presets`. |
 | `outside_roots` | 403 | The folder isn't one sessions may start in on that host. | Show the host's `roots`. |
 | `placement_unsupported` | 400 | A constraint on where it runs that this ah can't keep (`requires`, `source`). Nothing was started. | Leave it out, or pick a host. |
-| `never_started` | 503 | The start was lost on the way: the host has no record of it. | Start it again, as a new request. |
+| `never_started` | 503 | Nothing was started: it was lost on the way, or ah stopped before its agent ran, or is stopping now. | Start it again, as a new request. |
 | `launch_uncertain` | 504 | The host was asked to start it and the answer was lost. ah settles it when the host is back, and never starts it again. | Ask again with the same `requestId`. |
 | `request_reused` | 409 | That `requestId` was used for a different session. | Make a new one. |
 | `session_busy` | 409 | It's working, waiting for an answer, or has messages queued, so it can't be moved. | Say so; move it once it's idle. |

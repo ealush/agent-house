@@ -98,6 +98,7 @@ import { Elsewhere } from './hosts/elsewhere.ts';
 import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
 import { fingerprint, Launches, type LaunchRow } from './hosts/launches.ts';
+import { settledWithin } from './stopping.ts';
 import { decidedBy, fromHeader, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
@@ -1069,13 +1070,19 @@ hostLinks.connected = (id) => {
   void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
   houseUpdate?.connected(id);
 };
+const CUT_SHORT = { error: 'ah stopped before this started', code: 'never_started' };
+async function neverStarted(row: LaunchRow): Promise<void> {
+  await launches.mark(row.requestId, 'failed', 503, CUT_SHORT);
+  // The next start may write where this one was to.
+  await checkouts.releaseOwner(row.uid).catch((err) => console.error('checkout of a start cut short:', err));
+}
 /** A start this ah wrote down and stopped in the middle of: its window is here, or it never came to be. */
 async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
   const w = (await core.tick()).windows.find((x) => x.uid === row.uid);
   const rec = core.registry.get(row.uid);
   if (!w && !rec) {
-    await launches.mark(row.requestId, 'failed', 500, { error: 'ah stopped before this started' });
-    throw new HttpError(500, 'ah stopped before this started');
+    await neverStarted(row);
+    throw new HttpError(503, CUT_SHORT.error, CUT_SHORT.code);
   }
   // Going on from another conversation: that's an operation of its own.
   const link = await portable.store.linkIntoUid(row.uid);
@@ -1699,6 +1706,13 @@ try {
   updateFailedAtStartup(STATE_DIR, `can't read the session registry: ${(err as Error).message}`);
   process.exit(1);
 }
+// Before the first pass, which would take what the last ah left half started for sessions.
+try {
+  const never = await core.undoStartsCutShort();
+  if (never.length) for (const row of await launches.open(core.registry.hostId ?? '')) if (never.includes(row.uid)) await neverStarted(row);
+} catch (err) {
+  console.error('starts the last ah was stopped in:', err);
+}
 await hosts.load();
 // Unread, no project is known: agents' trust questions are yours until it can be.
 await knownProjects
@@ -1881,6 +1895,12 @@ function hostOffers(state: State): HostPreset[] {
   return offersOf(state.presets, (p) => harnesses.probe(p.id, p.command)?.version ?? null);
 }
 
+/**
+ * How long a stop waits for a start: most take under a second, one that makes a worktree a few. What
+ * comes after it takes 15 s at most (answers 1, typing 6, previews 3, writing down 5). systemd allows 90
+ * in all; launchd 20, then it kills.
+ */
+const START_MS = process.platform === 'darwin' ? 3_000 : 15_000;
 let stopping = false;
 // Graceful shutdown is part of crash persistence: session records are written
 // fire-and-forget during ticks, so exiting in 200ms could truncate the very
@@ -1890,10 +1910,17 @@ async function shutdown(sig: string) {
   stopping = true;
   console.log(`ah shutting down (${sig})`);
   devlog.stopping(sig);
+  server.close();
+  // A start under way is finished and answered: stopped halfway, its agent never comes. While every
+  // part still runs, and before the hub's link goes: it may be the one that asked.
+  launches.stop();
+  core.stopStarting();
+  scheduler.stop();
+  await settledWithin(() => [...launches.underway(), ...core.starts], START_MS);
+  await unanswered.quiet(1000);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');
   runner?.stop();
   hostLinks.close();
-  server.close();
   core.stop();
   // A message halfway into an agent's box is finished first: a paste and its Enter, pressed again
   // when it didn't take, need less than this.
