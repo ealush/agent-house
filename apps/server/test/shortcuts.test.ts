@@ -303,3 +303,29 @@ test('an open menu keeps the keys to itself, as a dialog does', () => {
   assert.equal(shortcutContext(null, root('[role="menu"]')), 'dialog');
   assert.equal(shortcutContext(null, root('none')), 'app');
 });
+
+test('on a Mac whose layout writes [ ] | { } with Option and a digit, they write; ™ and the like leave it a shortcut', () => {
+  const was = Object.getOwnPropertyDescriptor(navigator, 'platform');
+  const on = (platform: string) => Object.defineProperty(navigator, 'platform', { value: platform, configurable: true });
+  const option = (key: string, digit: number, scope: Scope, more = {}) => matchShortcut({ key, code: `Digit${digit}`, metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, ...more }, scope);
+  try {
+    on('MacIntel');
+    for (const scope of ['field', 'terminal'] as Scope[]) {
+      for (const [i, key] of [...'[]|{}'].entries()) assert.equal(option(key, i + 5, scope), null, `German ${key}`);
+      assert.equal(option('{', 5, scope), null, 'French {');
+      assert.equal(option('[', 5, scope, { shiftKey: true }), null, 'French [');
+      assert.equal(option('™', 2, scope), 'workspace-2');
+      assert.equal(option('5', 5, scope), 'workspace-5', 'a layout that gives the digit itself');
+      assert.equal(option('ﬁ', 5, scope, { shiftKey: true }), 'to-workspace-5');
+    }
+    assert.equal(option('#', 3, 'field'), null, 'British #');
+    assert.equal(option('[', 5, 'app'), 'workspace-5', 'nothing to write in');
+    const german5 = { key: '[', code: 'Digit5', metaKey: false, ctrlKey: false, altKey: true, shiftKey: false };
+    assert.equal(matchShortcut(german5, 'field', { 'go-inbox': [{ key: '5', alt: true }] }), 'go-inbox', 'chosen by hand');
+    on('Linux x86_64');
+    assert.equal(option('[', 5, 'field'), 'workspace-5');
+  } finally {
+    if (was) Object.defineProperty(navigator, 'platform', was);
+    else delete (navigator as { platform?: string }).platform;
+  }
+});

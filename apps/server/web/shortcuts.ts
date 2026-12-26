@@ -852,6 +852,13 @@ export function resolveChords(id: CommandId, overrides: Overrides = {}): Chord[]
   return BY_ID.get(id)?.chords ?? [];
 }
 
+/**
+ * Whether Option and a digit write a character of their own: on a German Mac they are [ ] | { }, on a French one
+ * { and [, and # is Option+3 on a British one. What a US one gives (™, £) is seldom meant, so those stay shortcuts.
+ */
+export const optionWrites = (e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }) =>
+  e.altKey && !e.ctrlKey && !e.metaKey && /^Digit\d$/.test(e.code) && /^[!-~]$/.test(e.key) && e.key !== eventKey(e) && isMac();
+
 export function matchShortcut(
   e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean },
   scope: Scope,
@@ -861,8 +868,11 @@ export function matchShortcut(
   if (scope === 'ask') return null;
   const chord = chordFromEvent(e);
   if (!chord || !chordUsable(chord)) return null;
+  const writes = (scope === 'field' || scope === 'terminal') && optionWrites(e);
   for (const cmd of COMMANDS) {
     if (!cmd.scopes.includes(scope)) continue;
+    // A key of your own choosing still does what you chose.
+    if (writes && !Object.hasOwn(overrides, cmd.id)) continue;
     if (scope === 'field' && cmd.field && !field[cmd.field]) continue;
     if (resolveChords(cmd.id, overrides).some((c) => chordsEqual(c, chord))) return cmd.id;
   }
