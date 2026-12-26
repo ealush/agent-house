@@ -353,8 +353,10 @@ struct FeatureIntegrationTests {
         // Asked to carry on, once it's back. (The fixture starts a new transcript on a resume, so
         // what it took in is read from its screen.)
         let deadline = Date().addingTimeInterval(40)
-        while try await !account.api.capture(relaunched).contains("RECEIVED:I restarted you in Run anything mode") {
-            guard Date() < deadline else { throw Timeout(what: "the agent asked to carry on") }
+        while true {
+            let screen = try await account.api.capture(relaunched)
+            if screen.contains("RECEIVED:I restarted you in Run anything mode") { break }
+            guard Date() < deadline else { throw Timeout(what: "the agent asked to carry on; on its screen: \(screen)") }
             try await Task.sleep(for: .milliseconds(300))
         }
         session.close()
