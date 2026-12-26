@@ -195,7 +195,7 @@ It works with ah down and never fails loudly. Any CLI can report:
   others under `/h/<host>/`; the browser talks to one origin.
 - `peers`: `[]`, a list of `{ name, url }` (https only), or `"auto"` (your own
   online tailnet machines running ah).
-- Peers trust with revocable tokens: `ah auth token <hub>` on the peer,
+- Peers trust with revocable tokens: made in Settings → Security on the peer, by a person signed in;
   `ah peers trust <peer> <token>` on the hub.
 - The Inbox, sidebar, switcher and History merge every host; keys are
   `host/uid` for peers.
