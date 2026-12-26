@@ -849,10 +849,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
-  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign });
-  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign };
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign, takeOther });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign, takeOther };
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
+  const onUseOther = useCallback((o: Words) => latest.current.takeOther(o), []);
   const onOpenFile = useCallback((id: number) => latest.current.openFile(id), []);
   const onSnippets = useCallback((edit: (list: Snippet[]) => Snippet[]) => latest.current.editSnippets(latest.current.target, edit), []);
   useLaunchPalette(launch, active && !!w);
@@ -1017,7 +1018,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           <button type="button" className="icon-btn" aria-label="Delete unsent message" onClick={() => pressAway(f)}><Icon name="close" size={14} /></button>
         </div>
       ))}
-      <OtherWords others={others} onUse={takeOther} />
+      <OtherWords others={others} onUse={onUseOther} />
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
       {whose && (
         <div className="composer-from" role="status">
