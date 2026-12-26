@@ -233,6 +233,30 @@ struct Layer: Codable, Equatable, Sendable, Hashable, Identifiable {
     let ghPos: Int?
 
     var name: String { role.isEmpty ? "#\(pr)" : role }
+
+    /// What changed since you read it is what there is to read. Not only after Mark Reviewed: asking for fixes
+    /// takes that mark off, and it's their push you come back to.
+    var opensOnSince: Bool { reviewed != nil && (status == .rereview || LayerConfidence(layer: self).review == .changedSinceReview) }
+
+    /// This layer as it was at the commit `opened` shows: that one's counts, checks and state, whatever
+    /// has been pushed since. What isn't about the commit (its title, its findings, who works on it),
+    /// and what you've done yourself, is as it is now.
+    func asOpened(_ opened: Layer) -> Layer {
+        // Merged or closed meanwhile: that's how it stands, whichever commit is on screen.
+        let same = opened.state == state
+        return Layer(pr: pr, role: role, position: position, title: title, url: url, author: author, state: state, draft: draft, headRef: headRef, baseRef: baseRef,
+                     headSha: opened.headSha, mergeable: mergeable, checks: same ? opened.checks : checks, needs: needs, status: same ? opened.status : status,
+                     approved: opened.approved && approved, samePatch: opened.samePatch, rebased: opened.rebased, current: opened.current, reviewed: opened.reviewed,
+                     open: open, followups: followups, blocking: blocking, dispatch: opened.dispatch?.id == dispatch?.id ? opened.dispatch : dispatch,
+                     gates: same ? opened.gates : gates, ownerUid: ownerUid, ghStack: ghStack, ghPos: ghPos)
+    }
+}
+
+/// The commit a page shows, and what it was compared with: what you say of a layer is about this one.
+struct ShownCommit: Codable, Equatable, Sendable {
+    let head: String
+    /// nil when the host didn't say.
+    let base: String?
 }
 
 struct StackOwner: Codable, Equatable, Sendable, Hashable {
@@ -623,16 +647,22 @@ struct DiffOut: Codable, Equatable, Sendable {
     let to: String
 }
 
-enum DiffScope: String, Sendable, CaseIterable, Codable {
+enum DiffScope: String, Sendable, Codable {
     /// This PR against its base, at the reviewed or current head.
     case this
     /// What changed since you reviewed it (`git range-diff` when it was rebased).
     case since
     /// Everything from trunk up to this layer.
     case cumulative
+    /// What a push changed, from the commit you were on (`reviewShownCommit`): offered once you've asked to see one.
+    case push
+
+    /// The ones there always are to pick from.
+    static let always: [DiffScope] = [.this, .since, .cumulative]
 
     var label: String {
         switch self {
+        case .push: return "New push"
         case .this: return "This PR"
         case .since: return "Since review"
         case .cumulative: return "From trunk"

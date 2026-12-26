@@ -163,11 +163,14 @@ private final class ApprovingHost: HTTPTransport, @unchecked Sendable {
     let host = ApprovingHost()
     let api = APIClient(origin: URL(string: "https://box.tail.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let review = ReviewAPI(api: api)
-    await #expect(throws: APIError.self) { _ = try await review.approve("s1", pr: 102, approved: true, head: "3cac305") }
+    await #expect(throws: APIError.self) { _ = try await review.approve("s1", pr: 102, approved: true, shown: ShownCommit(head: "3cac305", base: "b0b0b0b")) }
     #expect(host.bodies.last?["head"] as? String == "3cac305")
     #expect(host.bodies.last?["approved"] as? Bool == true)
     await #expect(throws: APIError.self) { _ = try await review.approve("s1", pr: 102, approved: false) }
     #expect(host.bodies.last?["head"] == nil, "a withdrawal names none")
+    await #expect(throws: APIError.self) { _ = try await review.accept("s1", pr: 102, overrides: [3: "open"], shown: ShownCommit(head: "3cac305", base: "b0b0b0b")) }
+    #expect(host.bodies.last?["head"] as? String == "3cac305" && host.bodies.last?["base"] as? String == "b0b0b0b")
+    #expect(host.bodies.last?["overrides"] as? [String: String] == ["3": "open"])
 }
 
 @Test func generatedAndTextFilesAreNeverFlaggedAsUntestedInArchitecture() {

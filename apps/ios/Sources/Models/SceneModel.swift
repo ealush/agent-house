@@ -895,7 +895,7 @@ final class SceneModel {
     @ObservationIgnored private var reviewModel: (hub: ObjectIdentifier, model: ReviewModel)?
     func review(for hub: HubStore) -> ReviewModel {
         if let kept = reviewModel, kept.hub == ObjectIdentifier(hub) { return kept.model }
-        let model = ReviewModel(api: hub.api)
+        let model = ReviewModel(hub: hub)
         reviewModel = (ObjectIdentifier(hub), model)
         return model
     }
