@@ -93,8 +93,7 @@ private func node(_ id: String, parent: String? = nil, _ state: SubagentNodeDTO.
     // 2 000 subagents, eight levels deep in places.
     var nodes: [SubagentNodeDTO] = []
     for i in 0..<2000 { nodes.append(node("n\(i)", parent: i == 0 ? nil : "n\(i < 8 ? i - 1 : i % 8)", i % 3 == 0 ? .running : .completed)) }
-    let clock = ContinuousClock()
-    let took = clock.measure { _ = SubagentTree.rows(nodes) }
+    let took = processorTime { _ = SubagentTree.rows(nodes) }
     #expect(SubagentTree.rows(nodes).count == 2000)
     #expect(took < .milliseconds(500))
     #expect(SubagentTree.summary(of: nil, in: nodes).total == 2000)

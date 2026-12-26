@@ -105,7 +105,7 @@ private func cut(_ text: String, _ limit: Int) -> [String] { AskParts.codeSpans(
 @Test func aTextFullOfAddressesIsReadInOneGo() {
     for text in [String(repeating: "https://orbit.example/a ", count: 5_000), "https://orbit.example/" + String(repeating: "(", count: 100_000) + String(repeating: ")", count: 100_000),
                  String(repeating: "https://", count: 20_000), String(repeating: "https://a.example)", count: 10_000), "https://orbit.example/a" + String(repeating: ".", count: 200_000)] {
-        let took = ContinuousClock().measure { _ = WordLinks.pieces(text) }
+        let took = processorTime { _ = WordLinks.pieces(text) }
         print("WordLinks: \(text.count) letters in \(took)")
         #expect(took < .seconds(2), "\(took)")
     }
