@@ -61,6 +61,7 @@ struct TranscriptContent: Equatable {
     /// A new copy from the host (or a rotated transcript): laid out afresh, held where it was.
     var epoch = 0
     var linked: String?
+    var linkedPlace: CGRect?
     var highlightNonce = 0
     var highlightLight = false
     /// The host's copy is in: near the top, the page before can be read.
@@ -129,6 +130,8 @@ final class TranscriptScroll {
     var browsing = false
     /// The message a link, search hit, or rail jump opened, marked for a moment.
     var linked: String?
+    /// The part of that message which is meant (a quoted paragraph), in its row; nil for all of it.
+    var linkedPlace: CGRect?
     /// Monotonic trigger so repeated jumps to the same target replay the highlight cleanly.
     var highlightNonce = 0
     /// Lighter pulse for MessageRail / turn jumps vs deep links and search results.
@@ -176,6 +179,7 @@ struct TranscriptCollection: View {
             pictureLook: scene.app.preferences.pictureLook,
             epoch: session.feed.epoch,
             linked: scroll.linked,
+            linkedPlace: scroll.linkedPlace,
             highlightNonce: scroll.highlightNonce,
             highlightLight: scroll.highlightLight,
             live: session.feed.status == .live,
@@ -632,6 +636,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// settings, selected words, a message's menu): a tap that does that does only that.
     private var tapPoint: CGPoint?
     private var dismissedAt: Date?
+    /// As `dismissedAt`, but for the keyboard: a tap on a quote goes there though it puts that away too.
+    private var letGoAt: Date?
     private var menuScheduled = false
 
     // MARK: Rows
@@ -671,7 +677,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                         BlockRow(block: block, session: session, scene: scene, stepsHidden: content.stepsHidden, isLast: index == content.blocks.count - 1,
                                  answer: content.blocks.indices.contains(index + 1) && content.blocks[index + 1].isUser ? content.blocks[index + 1].text : nil)
                             .padding(.horizontal, 2)
-                            .modifier(JumpHighlight(blockID: block.id, active: content.linked == block.id, nonce: content.highlightNonce, light: content.highlightLight, browsing: browsing == index))
+                            .modifier(JumpHighlight(blockID: block.id, active: content.linked == block.id, place: content.linkedPlace, nonce: content.highlightNonce, light: content.highlightLight, browsing: browsing == index))
                             .accessibilityActions {
                                 if session.isLive && block.hasText {
                                     let session = self.session, scene = self.scene
@@ -699,6 +705,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .coordinateSpace(.named(JumpHighlight.row))
                 }
             case .outgoing(let id):
                 if let item = content.outgoing.first(where: { $0.id == id }) {
@@ -750,6 +757,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         .environment(\.pictureLook, content.pictureLook)
         .environment(\.rowWillResize) { [weak self] in self?.willResize(item) }
         .environment(\.messageTapped) { [weak self] in self?.messageTapped(item) }
+        .environment(\.goesToQuoted) { [weak self] quote in self?.goToQuoted(quote, from: item) }
         .environment(\.openSubagent, subagentOpener)
         .tint(theme.accent)
         .font(.ah(.body))
@@ -1223,6 +1231,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     }
 
     func toEnd(animated: Bool) {
+        giveUpQuoted()
         returning = nil
         anchor = .end
         scroll.tell { $0.unseen = false; $0.askOffscreen = false }
@@ -1249,6 +1258,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     /// Jumps directly to the active Ask row; safely no-ops if the Ask was resolved right before tap.
     func toAsk(animated: Bool) {
+        giveUpQuoted()
         scroll.tell { $0.askOffscreen = false }
         guard let card = cardBelow() ?? content.cards.last else { return }
         returning = nil
@@ -1264,14 +1274,23 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     /// The block holding `seq` near the top, marked with a two-beat highlight pulse when jumping to it.
     func show(seq: Int, mark: Bool, light: Bool = false) {
         guard let block = content.blocks.first(where: { $0.seq == seq }) ?? content.blocks.last(where: { $0.seq <= seq }) else { return }
+        giveUpQuoted()
         returning = nil
-        anchor = .row(item(block.id), 12)
+        anchor = .row(item(block.id), Self.fromTop)
         go(animated: true)
-        guard mark else { return }
+        if mark { self.mark(block.id, light: light) }
+    }
+
+    /// How far under the top edge a jump puts what it's to.
+    private static let fromTop: CGFloat = 12
+
+    /// Marks a message for a moment, or the part of it at `place` in its row.
+    private func mark(_ id: String, at place: CGRect? = nil, light: Bool) {
         Haptics.tap()
         scroll.highlightLight = light
         scroll.highlightNonce += 1
-        scroll.linked = block.id
+        scroll.linkedPlace = place
+        scroll.linked = id
         let activeNonce = scroll.highlightNonce
         let hold: Double = light ? 1.05 : 1.7
         Task { [scroll] in
@@ -1281,17 +1300,106 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         }
     }
 
+    // MARK: To what was quoted
+
+    /// On the way to what a quote is from: read in from the host, or scrolled to.
+    private var quoted: Task<Void, Never>?
+
+    /// A finger on the transcript, another tap or another jump: it stays where it is.
+    private func giveUpQuoted() {
+        quoted?.cancel()
+        quoted = nil
+    }
+
+    /// To the block a quote in your message is from, marked a moment as a search's hit is. The quote is only words,
+    /// looked for in the messages before that one (`QuotedWords`), and in earlier ones read in from the host while
+    /// it isn't found. A tap that let go of a selection or closed a menu did that and no more.
+    private func goToQuoted(_ quote: [MarkdownBlock], from item: TranscriptItem) {
+        if quoted != nil { return giveUpQuoted() }
+        // Once the transcript's own handler of this tap has run: it says what the tap put away.
+        quoted = Task { [weak self] in
+            await Task.yield()
+            guard let self, !Task.isCancelled else { return }
+            if Date.now.timeIntervalSince(letGoAt ?? .distantPast) < 0.4 { return quoted = nil }
+            await findQuoted(quote, from: item)
+            if !Task.isCancelled { quoted = nil }
+        }
+    }
+
+    private func findQuoted(_ quote: [MarkdownBlock], from item: TranscriptItem) async {
+        var read: [String: QuotedMessage] = [:]
+        // As far back as a link to a message goes.
+        for page in 0...20 {
+            let before = blocks(before: item).filter { $0.block.isAgent || $0.block.isYours }
+            let texts = before.map { (key: ($0.block.isYours ? "you " : "agent ") + $0.block.text, parts: $0.block.texts, yours: $0.block.isYours) }
+            let known = read
+            let looked = await Task.detached(priority: .userInitiated) { () -> (messages: [String: QuotedMessage], place: QuotedPlace?) in
+                var messages = known
+                for text in texts where messages[text.key] == nil { messages[text.key] = QuotedMessage(text.parts, yours: text.yours) }
+                return (messages, QuotedWords.place(of: quote, in: texts.compactMap { messages[$0.key] }))
+            }.value
+            guard !Task.isCancelled else { return }
+            read = looked.messages
+            if let place = looked.place { return await arrive(at: place, in: before[place.message].block) }
+            guard page < 20, session.feed.hasOlder else { break }
+            if page == 0 { scene.toast("Looking through earlier messages…") }
+            guard await session.loadOlder() == .added else { break }
+            // The page is in the rows once SwiftUI has handed it over.
+            for _ in 0..<20 where content.blocks.first?.seq != session.blocks.first?.seq { try? await Task.sleep(for: .milliseconds(25)) }
+            guard !Task.isCancelled else { return }
+        }
+        // Further back than was looked, or the host didn't answer: that isn't "not there".
+        scene.toast(session.feed.hasOlder ? "Not found in the messages loaded so far" : "Not found in this conversation")
+    }
+
+    private func blocks(before item: TranscriptItem) -> [(offset: Int, block: FeedBlock)] {
+        let all = Array(content.blocks.enumerated()).map { (offset: $0.offset, block: $0.element) }
+        guard case .block(let id) = item, let own = all.first(where: { $0.block.id == id }) else { return all }
+        return Array(all.prefix(own.offset))
+    }
+
+    /// Its message first when that isn't drawn, whose height nobody knows yet; then the block in it.
+    private func arrive(at place: QuotedPlace, in block: FeedBlock) async {
+        let item = item(block.id)
+        returning = nil
+        if quotedRect(place, in: item) == nil {
+            anchor = .row(item, Self.fromTop)
+            go(animated: true)
+            for _ in 0..<80 where scrolling != nil || block.isAgent && quotedRect(place, in: item) == nil {
+                try? await Task.sleep(for: .milliseconds(25))
+                guard !Task.isCancelled else { return }
+            }
+        }
+        let rect = quotedRect(place, in: item)
+        if let rect {
+            anchor = .row(item, Self.fromTop - rect.minY)
+            go(animated: true)
+        }
+        mark(block.id, at: rect, light: false)
+    }
+
+    /// Where the quoted block stands in its row, while that's drawn.
+    private func quotedRect(_ place: QuotedPlace, in item: TranscriptItem) -> CGRect? {
+        guard let path = dataSource.indexPath(for: item), let cell = collectionView.cellForItem(at: path) as? TranscriptCell else { return nil }
+        return cell.rect(of: place)
+    }
+
     // MARK: Reading message by message
 
     /// The keyboard onto the newest message, to read back from (↑↓ or k/j, c copies, r restores
-    /// the code to before it, Esc goes back to the composer).
+    /// the code to before it, Return goes to what it quotes, Esc goes back to the composer).
     func browse() -> Bool {
         guard !content.blocks.isEmpty else { return false }
         move(to: content.blocks.count - 1)
         return true
     }
 
+    /// Which of a message's quotes Return goes to next.
+    private var quoteTurn = 0
+
     private func move(to index: Int) {
+        giveUpQuoted()
+        quoteTurn = 0
         let was = browsing
         browsing = index
         scroll.browsing = true
@@ -1344,6 +1452,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         case "r" where session.reach.actions:
             session.restoreRequest = content.blocks[current].text
             session.panel = .snapshots
+        case .return:
+            // The next of its quotes each time.
+            let block = content.blocks[current], quotes = block.isYours ? Markdown.quotes(block.text) : []
+            guard !quotes.isEmpty else { return false }
+            goToQuoted(quotes[quoteTurn % quotes.count], from: item(block.id))
+            quoteTurn += 1
         case .escape:
             endBrowsing()
             scene.requestFocus(.composer(session.key))
@@ -1394,6 +1508,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        giveUpQuoted()
         scrolling = nil
         returning = nil
         older.dragBegan()
@@ -1505,6 +1620,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         ProseTextView.dropped = false
         UIApplication.shared.sendAction(#selector(ProseTextView.dropSelection), to: nil, from: nil, for: nil)
         if ProseTextView.dropped { dismissed = true }
+        if dismissed { letGoAt = .now }
         if !scene.hardwareKeyboard, scene.composerFocused != nil {
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
             dismissed = true
@@ -1589,6 +1705,7 @@ extension TranscriptController: @preconcurrency UIEditMenuInteractionDelegate {
     /// (otherwise a tap on your bubble did nothing and a tap on the words moved the menu).
     func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration, animator: any UIEditMenuInteractionAnimating) {
         dismissedAt = .now
+        letGoAt = .now
     }
 }
 
@@ -1728,8 +1845,13 @@ final class TranscriptLayout: UICollectionViewLayout {
 /// Fires cleanly for offscreen cells (`.onAppear`), repeated jumps (`nonce`), and reused cells (`blockID`),
 /// with a static high-contrast highlight under Reduce Motion.
 private struct JumpHighlight: ViewModifier {
+    /// The row's own space, which `place` is in.
+    static let row = "transcript-row"
+
     let blockID: String
     let active: Bool
+    /// The part of the message that's meant; nil for all of it.
+    let place: CGRect?
     let nonce: Int
     let light: Bool
     let browsing: Bool
@@ -1741,22 +1863,15 @@ private struct JumpHighlight: ViewModifier {
         if active {
             if reduceMotion {
                 content
-                    .background(theme.accent.opacity(light ? 0.14 : 0.2), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(alignment: .leading) {
-                        Capsule().fill(theme.accent.opacity(0.85)).frame(width: 3).padding(.vertical, 4)
-                    }
+                    .background { there { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accent.opacity(light ? 0.14 : 0.2)) } }
+                    .overlay { there { bar(0.85) } }
             } else {
                 let peak = light ? 0.16 : 0.24
                 content
                     .keyframeAnimator(initialValue: 0.0, trigger: pulseTrigger) { view, phase in
                         view
-                            .background(theme.accent.opacity(phase), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(theme.accent.opacity(min(0.95, phase * 5.0)))
-                                    .frame(width: 3)
-                                    .padding(.vertical, 4)
-                            }
+                            .background { there { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.accent.opacity(phase)) } }
+                            .overlay { there { bar(min(0.95, phase * 5.0)) } }
                     } keyframes: { _ in
                         LinearKeyframe(peak, duration: 0.18, timingCurve: .easeOut)
                         LinearKeyframe(peak * 0.35, duration: 0.24, timingCurve: .easeInOut)
@@ -1771,6 +1886,27 @@ private struct JumpHighlight: ViewModifier {
             content.background(theme.accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         } else {
             content
+        }
+    }
+
+    private func bar(_ opacity: Double) -> some View {
+        Capsule().fill(theme.accent.opacity(opacity)).frame(width: 3).padding(.vertical, 4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// Over all of the message, or the part meant, a little wider than it. It takes no touch.
+    @ViewBuilder private func there(@ViewBuilder _ wash: () -> some View) -> some View {
+        let drawn = wash()
+        if let place {
+            GeometryReader { room in
+                let own = room.frame(in: .named(Self.row))
+                drawn
+                    .frame(width: own.width, height: place.height + 8)
+                    .offset(y: place.minY - 4 - own.minY)
+            }
+            .allowsHitTesting(false)
+        } else {
+            drawn.allowsHitTesting(false)
         }
     }
 }
@@ -2115,6 +2251,32 @@ final class TranscriptCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         if let under { return under }
         guard let near = found.min(by: { gap($0.rect) < gap($1.rect) }), gap(near.rect) <= 24 else { return nil }
         return near
+    }
+
+    /// Where a block, a list's item or a table's row of the message is drawn, in the cell; nil while it isn't.
+    func rect(of place: QuotedPlace) -> CGRect? {
+        guard !place.source.isEmpty else { return nil }
+        var found: [CGRect] = [], cells: [(row: Int, rect: CGRect)] = []
+        func walk(_ view: UIView) {
+            for sub in view.subviews where !sub.isHidden && sub.alpha > 0 {
+                if let text = sub as? ProseTextView {
+                    found += text.rects(of: place.source).map { convert($0, from: text) }
+                } else if let mark = sub as? QuoteMarkView, mark.source == place.source {
+                    found.append(convert(mark.bounds, from: mark))
+                } else if let cell = sub as? CellMarkView {
+                    cells.append((cell.row, convert(cell.bounds, from: cell)))
+                }
+                walk(sub)
+            }
+        }
+        walk(contentView)
+        let drawn = found.filter { $0.height > 1 }.sorted { $0.minY < $1.minY }
+        guard drawn.indices.contains(place.nth) else { return nil }
+        let block = drawn[place.nth]
+        guard let at = place.row, at > 0 else { return block }
+        // A table's row: its cells' height. From its header, all of it.
+        let row = cells.filter { $0.row == at && block.contains(CGPoint(x: block.midX, y: $0.rect.midY)) }.map(\.rect)
+        return row.isEmpty ? block : row.reduce(CGRect.null) { $0.union($1) }
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {

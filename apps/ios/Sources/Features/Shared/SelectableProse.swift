@@ -501,6 +501,19 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
         return (source, CGRect(x: 0, y: lines.minY, width: bounds.width, height: lines.height), range)
     }
 
+    /// Where the lines of each block or list item with this Markdown are, from the top.
+    func rects(of source: String) -> [CGRect] {
+        guard let text = attributedText, text.length > 0 else { return [] }
+        var found: [CGRect] = []
+        text.enumerateAttribute(.quoteSource, in: NSRange(location: 0, length: text.length)) { value, range, _ in
+            guard (value as? QuoteSource)?.text == source, let start = position(from: beginningOfDocument, offset: range.location),
+                  let end = position(from: start, offset: range.length), let span = textRange(from: start, to: end) else { return }
+            let lines = selectionRects(for: span).map(\.rect).filter { !$0.isEmpty && $0.minY.isFinite }.reduce(CGRect.null) { $0.union($1) }
+            if !lines.isNull { found.append(CGRect(x: 0, y: lines.minY, width: bounds.width, height: lines.height)) }
+        }
+        return found
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         // The row's selection too (`WideSelection`): the tap that lets it go opens no link.
         selectedAtTouch = selectedRange.length > 0 || WideSelection.current?.isActive == true
