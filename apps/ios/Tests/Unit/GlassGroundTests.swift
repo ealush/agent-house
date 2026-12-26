@@ -67,4 +67,36 @@ func aGroundLaidOnGlassWithNoSizeYetHasItsEdgeAllRound() throws {
         #expect(try #require(ground.subviews.first).frame == ground.bounds.insetBy(dx: 1, dy: 1))
     }
 }
+
+/// SwiftUI resolves a color off the main thread when it draws there: one tied to the main actor stopped the app.
+@MainActor
+@Test(arguments: [true, false])
+func theThemesColorsAreFoundOffTheMainThread(followsSystem: Bool) async throws {
+    let theme = Theme(palette: .dark, followsSystem: followsSystem)
+    var colors: [(name: String, color: UIColor)] = [
+        ("edge", theme.uiPlatterEdge), ("quiet edge", theme.platterEdge(quiet: true)), ("ground", theme.uiPlatter), ("accent", theme.uiAccent),
+        ("background", theme.uiBackground), ("danger", theme.uiDanger), ("page", UIColor(theme.page)), ("cards' page", UIColor(theme.page(cards: true))),
+        ("reading page", UIColor(theme.readingPage)), ("swipe", UIColor(theme.swipe(\.danger))),
+    ]
+    for (place, theme) in [("", theme), ("reading ", theme.forReading), ("table ", theme.inTable)] {
+        colors += [
+            ("link", theme.uiLink), ("text", UIColor(theme.text)), ("text2", UIColor(theme.text2)), ("muted", UIColor(theme.muted)),
+            ("faint", UIColor(theme.faint)), ("surface", UIColor(theme.surface)), ("raised", UIColor(theme.raised)), ("sunken", UIColor(theme.sunken)),
+            ("chip", UIColor(theme.chip)), ("bubble", UIColor(theme.bubble)), ("mark", UIColor(theme.mark)), ("accent ink", UIColor(theme.accentInk)),
+            ("mention", theme.mention.words), ("mention's fill", theme.mention.fill), ("mention's edge", theme.mention.edge),
+        ].map { (name: place + $0.0, color: $0.1) }
+    }
+    for place in [AnswerTones.Place.card, .asked, .surface, .reading] {
+        colors += [("answer", UIColor(theme.answer(\.ground, on: place))), ("code", UIColor(theme.codeFilm(on: place)))]
+    }
+    for (name, color) in colors {
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let here = color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+            let there = await withCheckedContinuation { done in
+                DispatchQueue.global().async { done.resume(returning: color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))) }
+            }
+            #expect(here == there, "\(name)")
+        }
+    }
+}
 #endif

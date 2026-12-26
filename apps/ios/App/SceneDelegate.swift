@@ -87,7 +87,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 let screen = windowScene.screen.bounds
                 let size = CGSize(width: min(1360, max(860, screen.width - 120)), height: min(880, max(560, screen.height - 120)))
                 let origin = CGPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)
-                windowScene.requestGeometryUpdate(.Mac(systemFrame: CGRect(origin: origin, size: size))) { _ in }
+                windowScene.requestGeometryUpdate(.Mac(systemFrame: CGRect(origin: origin, size: size))) { @Sendable _ in }
             }
         }
         #endif
@@ -299,7 +299,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         activity.userInfo = info
         let options = UIWindowScene.ActivationRequestOptions()
         options.preferredPresentationStyle = .standard
-        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { _ in }
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { @Sendable _ in }
     }
 
     /// From the app delegate (a notification tap): the foreground window, else the most recent.
@@ -312,7 +312,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             var info: [String: Any] = ["link": link.url.absoluteString]
             if let origin { info["origin"] = origin }
             activity.userInfo = info
-            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { _ in }
+            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { @Sendable _ in }
         }
     }
 }
