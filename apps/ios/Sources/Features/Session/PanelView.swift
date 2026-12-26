@@ -85,6 +85,8 @@ private struct DiffPanel: View {
     /// Where the line being commented on sits, so it stays lit while you write.
     @State private var commentingAt: (file: Int, line: Int)?
     @State private var comment = ""
+    /// The comment's box, in the window.
+    @State private var box: CGRect?
     /// The comment you left was looked for, once the changes were here.
     @State private var looked = false
     @State private var cursor = DiffCursor(files: [])
@@ -114,6 +116,7 @@ private struct DiffPanel: View {
                         AhSection {
                             DiffLinesView(lines: file.lines, maxLines: Self.maxLines, onLineAt: { index, line in open(file.path, line, at: (fileIndex, index)) },
                                           selected: commentingAt?.file == fileIndex ? [commentingAt!.line] : [],
+                                          inSightOver: box,
                                           cursor: cursor.current?.file == fileIndex ? cursor.current?.line : nil, idPrefix: "f\(fileIndex)")
                                 .listRowInsets(EdgeInsets())
                                 .id("file\(fileIndex)")
@@ -164,19 +167,13 @@ private struct DiffPanel: View {
                 if let at = cursor.current { withAnimation(.moves(.snappy(duration: 0.12))) { reveal(at.file, at.line, proxy) } }
                 return .handled
             }
-            // The line being commented on stays in sight above the box and the keyboard.
-            .onChange(of: commentingAt.map { "\($0.file):\($0.line)" }) {
-                guard let at = commentingAt else { return }
-                Task {
-                    // Once the box and the keyboard have taken their room.
-                    try? await Task.sleep(for: .milliseconds(350))
-                    withAnimation(.moves(.snappy(duration: 0.3))) { reveal(at.file, at.line, proxy) }
-                }
-            }
         }
         .safeAreaInset(edge: .bottom) {
             if let target = commenting {
                 commentBox(target)
+                    // The line being commented on stays in sight above it, as it comes and as it grows.
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { box = $0 }
+                    .onDisappear { box = nil }
                     .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
