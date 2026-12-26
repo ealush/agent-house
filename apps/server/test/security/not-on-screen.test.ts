@@ -202,7 +202,7 @@ test('a request turned down in its terminal takes what was told of it along, tho
   const one = await asking('claude', [claude(['pnpm lint']), box, claude(['pnpm lint'])], 'pnpm lint');
   await one.waiting();
   one.next();
-  await until(() => (told(one.id) === 'tells' ? true : null), 2500, 'gone as ah next looks');
+  await until(() => (told(one.id) === 'tells' ? true : null), 6000, 'gone once the box stays');
   one.next();
   await until(async () => ((await one.window())?.ask?.cut ? true : null), 15_000, 'warned of');
   await one.refused(UNSEEN, 'the next one');
@@ -265,6 +265,57 @@ test('a request turned down in its terminal takes what was told of it along, tho
   await two.end();
 });
 
+const BOX = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
+const recorded = (name: string) => readFileSync(new URL(`../../server/fixtures/over-a-request/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8').trimEnd();
+const names = (id: string) => ah.tmux('show-options', '-w', '-v', '-q', '-t', id, '@ah-told').trim().replace(/:\w+:[0-9a-f]{64}:\d+/g, '').replace(/-[0-9a-f]{8}/g, '');
+
+test('a request that something lies over still waits: one that is asked meanwhile and reads like it gets no yes', { timeout: 120_000 }, async () => {
+  // Claude Code's own screens: its transcript, opened over a request; and a small window where words of yours stand in the box, with the request over it.
+  for (const [view, by] of [['transcript-over-request-100x45', undefined], ['transcript-over-request-100x45', 'a2'], ['typed-under-request-49x8', 'a2'], ['typed-under-request-38x9', 'a2']] as const) {
+    const from = by ? ' · from the general-purpose agent' : '';
+    const cut = claude(['echo one'], from);
+    const s = await asking('claude', [cut, recorded(view), cut]);
+    s.asks(`echo one\n${FORCE}`, 't1', by && 'a1');
+    await s.waiting();
+    const [x, y] = view.split('-').at(-1)!.split('x') as [string, string];
+    if (Number(x) < 100) ah.tmux('resize-window', '-t', s.id, '-x', x, '-y', y);
+    s.next();
+    // Two looks at least, and longer than one that was told this very moment is kept anyway.
+    await new Promise((r) => setTimeout(r, 4500));
+    assert.equal(names(s.id), by ? 'tells sub' : 'tells main', `${view}: it still waits`);
+    s.asks('echo one', 't2', by);
+    ah.tmux('resize-window', '-t', s.id, '-x', '100', '-y', '45');
+    s.next();
+    await until(async () => { const w = await s.window(); return w?.status === 'waiting' && /echo one/.test(w.ask?.text ?? ''); }, 15_000, 'the first is up again');
+    await s.refused(UNSEEN, `${view}, ${by ?? 'the main agent'}`);
+    await s.end();
+  }
+});
+
+test('a no that came before ah looked holds up a yes until the box is seen, or its agent ends', { timeout: 90_000 }, async () => {
+  for (const [how, by] of [['the box', 'a1'], ['its end', 'a1'], ["the turn's end", undefined]] as const) {
+    const from = by ? ' · from the general-purpose agent' : '';
+    const s = await asking('claude', ['● Bash(pnpm test --filter orbit)', claude(['pnpm test'], from), ...(how === 'the box' ? [BOX] : []), claude(['pnpm test'], from)]);
+    s.asks('pnpm test --filter orbit', 't1', by);
+    s.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm test' }, tool_use_id: 't2', ...(by ? { agent_id: by } : {}) });
+    s.next();
+    s.asks('pnpm test', 't2', by);
+    await until(async () => /pnpm test/.test((await s.window())?.ask?.text ?? ''), 15_000, 'the second asks');
+    assert.equal(names(s.id), by ? 'tells sub SUB' : 'tells main MAIN');
+    await s.refused(UNSEEN, `${how}: the first may still wait`);
+    s.next();
+    if (how === 'the box') await until(() => (names(s.id) === 'tells' ? true : null), 8000, 'nothing waits');
+    else s.hook(by ? { hook_event_name: 'SubagentStop', agent_id: by } : { hook_event_name: 'Stop' });
+    assert.equal(names(s.id), 'tells', how);
+    if (how === 'the box') s.next();
+    s.asks('pnpm test', 't3', by);
+    await until(async () => { const w = await s.window(); return w?.status === 'waiting' && /pnpm test/.test(w.ask?.text ?? ''); }, 15_000, 'it asks again');
+    const r = await s.approve('answer');
+    assert.equal(r.status, 200, `${how}: ${r.body}`);
+    await s.end();
+  }
+});
+
 test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 60_000 }, async () => {
   const works = '● Reading the notes.\n\n✻ Working…';
   const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
@@ -286,10 +337,10 @@ test('what a hook told of a request is in no answer, no file of ah and no log, a
   const files = (at: string): string[] => readdirSync(at, { withFileTypes: true }).flatMap((f) => (f.isDirectory() ? files(join(at, f.name)) : f.isFile() ? [join(at, f.name)] : []));
   for (const f of files(ah.dir)) assert.ok(!readFileSync(f).includes(digest), f);
   assert.ok(!ah.log().includes(digest));
-  // A no in its terminal: no hook says so, and it works on.
+  // A no in its terminal: no hook says so. That no request is in sight says nothing yet; its input box does.
   s.next();
-  await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once nothing is asked');
-  s.asks('pnpm lint', 't3');
+  await new Promise((r) => setTimeout(r, 4500));
+  assert.match(told(), /^tells main:\d+:/, 'something may lie over it');
   s.next();
   await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once its input box is back');
   await s.end();

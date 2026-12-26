@@ -315,6 +315,24 @@ test('what needs permission is told as a digest, and says nothing about the turn
     told(undefined, { tool_name: 'Edit', tool_input: { file_path: '/x', old_string: 'a', new_string: 'b' } });
     assert.equal(digests(event({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/x', old_string: 'a', new_string: 'b', replace_all: false } })).length, 2);
     assert.equal(event({ hook_event_name: 'SessionEnd', reason: 'other' }), '');
+    // A subagent that ended asks nothing any more, whatever it asked before.
+    told('one', { agent_id: 'a1' });
+    event({ hook_event_name: 'PreToolUse', ...call({ command: 'two' }, { agent_id: 'a1' }) });
+    told('three', { agent_id: 'a2' });
+    const ended = event({ hook_event_name: 'SubagentStop', agent_id: 'a1' });
+    assert.deepEqual([digests(ended), begun(ended), asked(ended)], [[sha('three')], [], []]);
+    // More than is kept: the oldest are cut off, and that's said from then on, until nothing is left.
+    let many = '';
+    for (let i = 0; i < 25; i++) {
+      many = told(`echo ${i}`, { agent_id: `b${i}` });
+      if (many.length < 1900) assert.equal(many.includes('full'), false, `${many.length} characters`);
+    }
+    assert.match(many, /^tells full sub-/);
+    assert.ok(many.length < 2200 && !digests(many).includes(sha('three')), 'the first that asked is no longer in it');
+    for (let i = 0; i < 25; i++) many = event({ hook_event_name: 'PostToolUse', ...call({ command: `echo ${i}` }, { agent_id: `b${i}` }) });
+    assert.deepEqual(digests(many), []);
+    assert.match(told('last'), /^tells main:4:/, 'nothing was left of it');
+    assert.equal(event({ hook_event_name: 'SessionEnd', reason: 'other' }), '');
   } finally {
     tmux('kill-server');
     rmSync(dir, { recursive: true, force: true });
@@ -342,7 +360,7 @@ test("a request is never held up or failed by its hook: no ah, no tmux, one that
     }
     const said = readFileSync(calls, 'utf8');
     assert.match(said, /^@ah-told$/m);
-    assert.match(said, /^tells main:\d+:[0-9a-f]{64}:\d+ /m);
+    assert.match(said, /^tells #\{.*\}main:\d+:[0-9a-f]{64}:\d+ /m);
     assert.doesNotMatch(said, /deploy|orbit|secret|x x/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
