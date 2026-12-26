@@ -178,3 +178,300 @@ test('a project in no Space: nobody has it, and nothing about a Chief is said', 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: a session that is slow to start takes nobody to it who has gone elsewhere since, and closes no New session opened there', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
+  // The host has made it; the page hears of it when we say.
+  let answer = () => {};
+  const said = new Promise<void>((ok) => (answer = ok));
+  await page.route('**/api/windows', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    const made = await r.fetch();
+    await said;
+    await r.fulfill({ response: made });
+  });
+  await page.keyboard.press('Control+Shift+Enter');
+  await setting(page, 'Space').waitFor();
+  await pick(page, 'Space', 'Harbour');
+  await start(page);
+  const elsewhere = await sessionIn('orbit-web');
+  await page.evaluate((uid) => (location.hash = `#${uid}`), await sessionIn('orbit-site'));
+  await form(page).waitFor({ state: 'detached' });
+  await page.evaluate((uid) => (location.hash = `#${uid}`), elsewhere);
+  await page.locator('.session-head', { hasText: 'In orbit-web' }).waitFor();
+  await page.keyboard.press('Control+Shift+Enter');
+  await setting(page, 'Supervision').waitFor();
+  const heard = page.waitForResponse((r) => r.url().endsWith('/api/windows') && r.request().method() === 'POST');
+  answer();
+  await heard;
+  await page.waitForTimeout(2000);
+  assert.ok(new URL(page.url()).hash.includes(elsewhere), `still where you went: ${page.url()}`);
+  assert.equal(await form(page).count(), 1, 'and the New session opened there is still open');
+  assert.equal(await whose(page), 'Launch chief', 'for the folder it was opened from');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test("desktop: a session that couldn't start, left meanwhile, says so where you are; opened again it is as you left it", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
+  let answer = () => {};
+  const said = new Promise<void>((ok) => (answer = ok));
+  let asked = 0;
+  await page.route('**/api/windows', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    asked++;
+    await said;
+    await r.fulfill({ status: 500, json: { error: 'No room for another session' } });
+  });
+  const message = form(page).locator('.ns-prompt textarea');
+  await page.keyboard.press('Control+Shift+Enter');
+  await message.fill('Tidy the harbour notes');
+  await form(page).getByRole('button', { name: /^Start / }).click();
+  await until(async () => asked === 1, 5000, 'Start');
+  const elsewhere = await sessionIn('orbit-site');
+  await page.evaluate((uid) => (location.hash = `#${uid}`), elsewhere);
+  await form(page).waitFor({ state: 'detached' });
+  answer();
+  await page.getByText("Couldn't start the session").waitFor();
+  assert.ok(new URL(page.url()).hash.includes(elsewhere), 'where you went');
+  await page.keyboard.press('Control+Shift+Enter');
+  await message.waitFor();
+  assert.equal(await message.inputValue(), 'Tidy the harbour notes');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const other of ['', 'Paint the pier'])
+  test(`desktop: a session that couldn't start, with ${other ? 'other words' : 'an empty New session'} open by then: its message is there to copy until that's closed`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    let answer = () => {};
+    const said = new Promise<void>((ok) => (answer = ok));
+    let asked = 0;
+    await page.route('**/api/windows', async (r) => {
+      if (r.request().method() !== 'POST') return r.fallback();
+      asked++;
+      await said;
+      await r.fulfill({ status: 500, json: { error: 'No room for another session' } });
+    });
+    const message = form(page).locator('.ns-prompt textarea');
+    await page.keyboard.press('Control+Shift+Enter');
+    await message.fill('Tidy the harbour notes');
+    await form(page).getByRole('button', { name: /^Start / }).click();
+    await until(async () => asked === 1, 5000, 'Start');
+    const elsewhere = await sessionIn('orbit-site');
+    await page.evaluate((uid) => (location.hash = `#${uid}`), elsewhere);
+    await form(page).waitFor({ state: 'detached' });
+    await page.keyboard.press('Control+Shift+Enter');
+    await message.waitFor();
+    if (other) await message.fill(other);
+    await page.clock.install();
+    answer();
+    // Not the hidden line that says them to a screen reader.
+    const toasts = page.locator('.toast-stack');
+    const copy = toasts.getByRole('button', { name: 'Copy its message' });
+    await copy.waitFor();
+    if (!other) {
+      // A new build waits, and the page is put down: it loads itself again over nothing it alone has.
+      await page.route(`http://localhost:${ah.port}/`, async (r) => {
+        const res = await r.fetch();
+        await r.fulfill({ response: res, body: (await res.text()).replace(/<meta name="ah-build" content="[^"]*"/, '<meta name="ah-build" content="next-build"') });
+      });
+      const put = (state: string) =>
+        page.evaluate((state) => {
+          Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+          Object.defineProperty(document, 'hidden', { value: state === 'hidden', configurable: true });
+          document.dispatchEvent(new Event('visibilitychange'));
+        }, state);
+      let loads = 0;
+      page.on('framenavigated', () => loads++);
+      await page.clock.fastForward(60_000);
+      await put('visible');
+      await page.getByText('ah was updated').first().waitFor();
+      await put('hidden');
+      await new Promise((ok) => setTimeout(ok, 1500));
+      assert.equal(loads, 0, 'no reload over the message');
+      await put('visible');
+    }
+    // Longer than any other stays, and more of them than are shown at once.
+    for (let n = 0; n < 5; n++) await page.evaluate((n) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: `Something else ${n}` })), n);
+    await toasts.getByText('Something else 4').waitFor();
+    await page.clock.fastForward(60_000);
+    await toasts.getByText('Something else 4').waitFor({ state: 'detached' });
+    await page.clock.fastForward(60_000);
+    assert.equal(await message.inputValue(), other, 'what stands in the form stays');
+    await copy.click();
+    await toasts.getByText('Copied its message').waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Tidy the harbour notes');
+    assert.equal(await toasts.getByText("Couldn't start the session").count(), 0);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+test('desktop: a file up only after Start was pressed, before the answer: the session has it, and New session opens empty', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
+  let up = () => {};
+  const uploaded = new Promise<void>((ok) => (up = ok));
+  await page.route('**/api/upload?*', async (r) => {
+    await uploaded;
+    await r.continue();
+  });
+  let answer = () => {};
+  const said = new Promise<void>((ok) => (answer = ok));
+  let asked = 0;
+  await page.route('**/api/windows', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    asked++;
+    const res = await r.fetch();
+    await said;
+    await r.fulfill({ response: res });
+  });
+  const message = form(page).locator('.ns-prompt textarea');
+  await page.keyboard.press('Control+Shift+Enter');
+  await form(page).locator('.ns-prompt input[type=file]').setInputFiles({ name: 'tides.txt', mimeType: 'text/plain', buffer: Buffer.from('High at noon.') });
+  await form(page).locator('.composer-file.uploading').waitFor();
+  await message.fill('Read the tides');
+  const before = new URL(page.url()).hash;
+  await form(page).getByRole('button', { name: /^Start / }).click();
+  await until(async () => asked === 1, 5000, 'Start');
+  up();
+  await form(page).locator('.composer-file.uploading').waitFor({ state: 'detached' });
+  answer();
+  await form(page).waitFor({ state: 'detached' });
+  await page.waitForFunction((was) => location.hash !== was, before);
+  await page.keyboard.press('Control+Shift+Enter');
+  await message.waitFor();
+  assert.equal(await message.inputValue(), '', 'its words went with it');
+  assert.equal(await form(page).locator('.composer-file').count(), 0, 'and its file');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a start whose answer was lost comes back with its words and why, and Start pressed again is the same session, not a second', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
+  let lose = true;
+  await page.route('**/api/windows', async (r) => {
+    if (r.request().method() !== 'POST' || !lose) return r.fallback();
+    lose = false;
+    await r.fetch();
+    await r.abort();
+  });
+  const message = form(page).locator('.ns-prompt textarea');
+  await page.keyboard.press('Control+Shift+Enter');
+  await message.fill('Count the boats');
+  // In no Space, by hand: it is asked for again as it was.
+  await pick(page, 'Space', 'No Space');
+  const before = new Set((await windows(ah)).map((w) => w.uid));
+  const made = async () => (await windows(ah)).filter((w) => !before.has(w.uid)).map((w) => w.uid);
+  await form(page).getByRole('button', { name: /^Start / }).click();
+  await form(page).getByText('It may have started').waitFor();
+  await until(async () => (await made()).length === 1, 15_000, 'the host made it');
+  // Put away and opened again from elsewhere.
+  await page.evaluate((uid) => (location.hash = `#${uid}`), await sessionIn('orbit-site'));
+  await form(page).waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+Enter');
+  await message.waitFor();
+  assert.equal(await message.inputValue(), 'Count the boats');
+  // In sight beside Start wherever the form is scrolled, before it's pressed: anything chosen differently is another session.
+  await page.setViewportSize({ width: 393, height: 600 });
+  await page.evaluate(() => document.querySelectorAll('.ns-screen, .ns-screen *').forEach((e) => (e.scrollTop = 0)));
+  const seen = () =>
+    form(page).getByText('It may have started').evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return at && e.contains(at) ? 'in sight' : `${at ? `under ${at.tagName}.${at.className}` : 'outside the window'}, at ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)}`;
+    });
+  // Once the sheet it is there has come up: the same twice, a while apart.
+  let was = '';
+  await until(async () => {
+    const now = await form(page).getByText('It may have started').evaluate((e) => JSON.stringify(e.getBoundingClientRect()));
+    await new Promise((ok) => setTimeout(ok, 200));
+    const still = now === was;
+    was = now;
+    return still;
+  }, 10_000, 'the sheet stands still');
+  if (process.env.AH_SHOTS) await page.screenshot({ path: `${process.env.AH_SHOTS}/beside-start.png` });
+  assert.equal(await seen(), 'in sight', 'with the form at its top');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await form(page).getByRole('button', { name: /^Start / }).click();
+  await form(page).waitFor({ state: 'detached' });
+  const [one, ...more] = await made();
+  await page.waitForURL((url) => url.hash.includes(one));
+  assert.deepEqual(more, [], 'one session');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const { ended, unread } of [{ ended: false }, { ended: true }, { ended: false, unread: true }] as { ended: boolean; unread?: boolean }[])
+  test(`desktop: a start whose answer was lost, its message mended, then Start: ${ended ? 'the first has ended, so a new one has it' : `one session, and it has the message as mended${unread ? ", though the host's list can't be read just then" : ''}`}`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
+    let lose = true;
+    await page.route('**/api/windows', async (r) => {
+      if (r.request().method() !== 'POST' || !lose) return r.fallback();
+      lose = false;
+      await r.fetch();
+      await r.abort();
+    });
+    const sent: { uid: string; text: string }[] = [];
+    page.on('request', (r) => {
+      const uid = /\/api\/sessions\/([^/]+)\/send$/.exec(r.url())?.[1];
+      if (uid && r.method() === 'POST') sent.push({ uid, text: r.postDataJSON().text });
+    });
+    const before = new Set((await windows(ah)).map((w) => w.uid));
+    const made = async () => (await windows(ah)).filter((w) => !before.has(w.uid));
+    const message = form(page).locator('.ns-prompt textarea');
+    await page.keyboard.press('Control+Shift+Enter');
+    await message.fill('Count the baots');
+    await form(page).getByRole('button', { name: /^Start / }).click();
+    await form(page).getByText('It may have started').waitFor();
+    const [first] = await until(async () => {
+      const m = await made();
+      return m.length === 1 && m;
+    }, 15_000, 'the host made it');
+    assert.deepEqual(sent, [], 'the host has no message of it yet');
+    if (ended) {
+      ah.tmux('kill-window', '-t', first.id);
+      await until(async () => (await made()).length === 0, 15_000, 'it ended');
+    }
+    let refused = 0;
+    if (unread)
+      await page.route('**/api/state', async (r) => {
+        if (refused) return r.fallback();
+        refused++;
+        await r.fulfill({ status: 502, body: 'Bad Gateway' });
+      });
+    await message.fill('Count the boats');
+    await form(page).getByRole('button', { name: /^Start / }).click();
+    await form(page).waitFor({ state: 'detached' });
+    assert.equal(refused, unread ? 1 : 0);
+    const [one, ...more] = await until(async () => {
+      const m = await made();
+      return m.length > 0 && m;
+    }, 15_000, 'a session');
+    assert.deepEqual(more, [], 'one session');
+    assert.equal(one.uid === first.uid, !ended, ended ? 'a new one' : 'the one that had started');
+    await page.waitForURL((url) => url.hash.includes(one.uid));
+    await until(async () => sent.length > 0, 10_000, 'its message');
+    assert.deepEqual(sent, [{ uid: one.uid, text: 'Count the boats' }]);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+test('desktop: a session that is slow to start opens once it has, for whoever waited', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
+  await page.route('**/api/windows', async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    const made = await r.fetch();
+    await new Promise((ok) => setTimeout(ok, 1200));
+    await r.fulfill({ response: made });
+  });
+  await page.keyboard.press('Control+Shift+Enter');
+  await setting(page, 'Supervision').waitFor();
+  const before = new Set((await windows(ah)).map((w) => w.uid));
+  await start(page);
+  const made = (await windows(ah)).find((w) => !before.has(w.uid))!.uid;
+  await page.waitForURL((url) => url.hash.includes(made));
+  await form(page).waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

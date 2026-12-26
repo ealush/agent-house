@@ -31,6 +31,7 @@ import { Harnesses, adjust, suggestions } from './harnesses.ts';
 import { boxHolds } from './imagePaths.ts';
 import * as t from './tmux.ts';
 import { descendants, procTree } from './procs.ts';
+import { settledWithin, stoppingNow } from './stopping.ts';
 import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, listWorktrees, mainRepo, removeWorktree, removeWorktreesBulk, GitError, type Worktree } from './git.ts';
 import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
@@ -344,7 +345,7 @@ export class Core {
   private ticking: Promise<State> | null = null;
   /** The pass queued behind the one in flight, for callers that changed something during it. */
   private again: Promise<State> | null = null;
-  /** Windows launch() is still setting up, and the uid of each one tmux hasn't named yet: see buildWindows. */
+  /** Sessions launch() is opening a window for: see buildWindows. */
   private launching = new Set<string>();
   /** Sessions whose agent ah has seen running in their window (kept as ah.agentSeen too). */
   private agentSeen = new Set<string>();
@@ -546,8 +547,7 @@ export class Core {
    * already in an agent's box gets its Enter, and whoever sent it an answer.
    */
   async typingDone(ms: number): Promise<void> {
-    const until = Date.now() + ms;
-    while (this.inputs.size && Date.now() < until) await Promise.race([Promise.allSettled([...this.inputs.values()]), sleep(until - Date.now())]);
+    await settledWithin(() => this.inputs.values(), ms);
   }
 
   /** Current state, recomputed if nothing has been computed yet. */
@@ -919,7 +919,21 @@ export class Core {
 
   // ---------- launch / resume
 
-  async launch(o: {
+  /** Starts under way (shutdown finishes them). */
+  readonly starts = new Set<Promise<unknown>>();
+  private stopping = false;
+  /** ah is stopping: no session is brought back or restarted any more. */
+  stopStarting(): void {
+    this.stopping = true;
+  }
+
+  launch(o: Parameters<Core['launchNow']>[0]): Promise<{ uid: string; windowId: string }> {
+    const start = this.launchNow(o).finally(() => this.starts.delete(start));
+    this.starts.add(start);
+    return start;
+  }
+
+  private async launchNow(o: {
     preset: Preset;
     cwd: string;
     session: string;
@@ -990,29 +1004,30 @@ export class Core {
       ...(told?.role ? { AH_ROLE: told.role } : {}),
       ...(told?.managedBy ? { AH_MANAGED_BY: told.managedBy } : {}),
     };
-    // tmux has the window before ah knows which it is: until then it's kept out by its uid.
+    // tmux has the window before ah hears which it is: until its record is written, no pass lists it.
     this.launching.add(uid);
     let windowId: string;
-    try {
-      windowId = await t.createWindow({ session: o.session, cwd: o.cwd, name: o.name, env });
-    } catch (err) {
-      this.launching.delete(uid);
-      throw err;
-    }
-    // Until the fresh pass below: every pass that could have listed it before its
-    // options landed has finished by then (passes run one at a time, in order).
-    this.launching.add(windowId);
-    this.launching.delete(uid);
     let started: StartUndo | null = null;
     try {
       const ts = String(now());
-      await t.setWindowOptions(windowId, {
-        '@ah-uid': uid,
-        '@ah-agent': o.preset.id,
-        '@ah-created': ts,
-        '@ah-seen': ts,
-        ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
+      windowId = await t.createWindow({
+        session: o.session,
+        cwd: o.cwd,
+        name: o.name,
+        env,
+        options: {
+          '@ah-uid': uid,
+          '@ah-agent': o.preset.id,
+          '@ah-created': ts,
+          '@ah-seen': ts,
+          ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
+          ...(o.command ? { [t.STARTING]: uid } : {}),
+        },
       });
+    } finally {
+      this.launching.delete(uid);
+    }
+    try {
       this.sentAt.delete(uid);
       started = this.registry.starting(uid, {
         harness: o.preset.id,
@@ -1028,7 +1043,7 @@ export class Core {
       await o.beforeCommand?.();
       if (o.command) {
         this.launchLine.set(windowId, o.command);
-        await t.sendLine(windowId, o.command);
+        await t.sendStartLine(windowId, o.command);
       }
       // Answer with the window already in the state, so the page that asked shows it at once
       // instead of polling for the next scheduled pass.
@@ -1041,9 +1056,27 @@ export class Core {
       if (started) this.registry.abandonStart(started);
       else if (!o.uid) this.registry.remove(uid);
       throw err;
-    } finally {
-      this.launching.delete(windowId);
     }
+  }
+
+  /**
+   * Before this ah's first pass: the starts the last one was killed in the middle of. Their window has a
+   * shell and no agent, and none is coming. A shell nobody touched is closed, with the record made for it;
+   * any other is somebody's by now, and stays. Answers the uids whose agent never started.
+   */
+  async undoStartsCutShort(): Promise<string[]> {
+    const cut = await t.startsCutShort();
+    if (!cut.length) return [];
+    const procs = await procTree();
+    for (const w of cut) {
+      // Something runs in it: as good as printed on.
+      const went = await t.closeUntouched(procs.get(w.panePid)?.length ? { ...w, activity: Infinity } : w).catch((err) => console.error(`start cut short (${w.windowId}):`, err));
+      if (!went) continue;
+      // A session it was to resume has an older record: that one stays, ended, as it was.
+      const rec = this.registry.get(w.uid);
+      if (rec && rec.lifecycle === 'starting' && Math.abs(rec.createdAt - w.created) <= 2) this.registry.remove(w.uid);
+    }
+    return cut.map((w) => w.uid);
   }
 
   /**
@@ -1101,6 +1134,7 @@ export class Core {
   async resume(ref: string, o: { stillWanted?: () => void; inPlace?: boolean; /** By the move itself, which holds it until it runs. */ moved?: boolean } = {}): Promise<{ uid: string; windowId: string; resumed: boolean }> {
     // A Claude subagent runs inside its parent's process: there is nothing of its own to start.
     if (parseClaudeRef(ref)) throw new CoreError(409, "a subagent can't run on its own: its parent agent runs it", 'subagent_read_only');
+    if (this.stopping) throw stoppingNow();
     const rec = this.registry.get(ref);
     this.here(rec);
     if (rec && !o.moved && this.moving(rec.id)) throw new CoreError(409, 'it’s being moved to another machine', 'session_moving');
@@ -2835,6 +2869,7 @@ export class Core {
   async relaunch(uid: string, change: { model?: string; effort?: string; mode?: string }, actorUid?: string | null, opts: { interrupt?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<{ uid: string; id: string }> {
     // No change is a plain restart: same flags, a fresh process (new environment).
     if (Number(change.model !== undefined) + Number(change.effort !== undefined) + Number(change.mode !== undefined) > 1) throw new CoreError(400, 'choose one setting to relaunch with');
+    if (this.stopping) throw stoppingNow();
     const state = await this.current();
     const w = state.windows.find((w) => w.uid === uid);
     if (!w?.agent) throw new CoreError(404, 'no agent session', 'no_agent');

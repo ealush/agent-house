@@ -9,7 +9,7 @@ import { createServer, connect, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -303,6 +303,49 @@ test('an open page that loses the host says so over what it last showed, and sto
       await ctx.setOffline(false);
       await ctx.close();
     }
+  }
+});
+
+/** The process the service worker runs in: a page's own, the one that gets busy when the worker does. */
+async function workerProcess(ctx: BrowserContext): Promise<number> {
+  const worker = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker', { timeout: 10_000 }));
+  const cdp = await browser.newBrowserCDPSession();
+  const spent = async () => new Map((await cdp.send('SystemInfo.getProcessInfo')).processInfo.filter((p) => p.type === 'renderer').map((p) => [p.id, p.cpuTime]));
+  const before = await spent();
+  await worker.evaluate(() => {
+    for (const end = Date.now() + 1000; Date.now() < end; );
+  });
+  const busy = [...(await spent())].map(([pid, cpu]) => ({ pid, cpu: cpu - (before.get(pid) ?? 0) })).sort((x, y) => y.cpu - x.cpu);
+  await cdp.detach();
+  assert.ok(busy[0].cpu > 0.3 && busy[0].cpu > 3 * (busy[1]?.cpu ?? 0), `one process is the worker's: ${JSON.stringify(busy)}`);
+  return busy[0].pid;
+}
+
+test('ah opens in a new page while its service worker can’t answer, as after a crash of the tab it lives in', { skip, timeout: 90_000 }, async () => {
+  const { ctx } = await installed();
+  const pid = await workerProcess(ctx);
+  try {
+    // What a crashed tab leaves while its process is still being taken down: a worker that's there, and silent.
+    process.kill(pid, 'SIGSTOP');
+    const next = await ctx.newPage();
+    await next.goto(`http://localhost:${linkPort}/#${uid}`, { waitUntil: 'commit', timeout: 10_000 });
+    // The page, its scripts, and what the host says: none of them waits for the worker.
+    await next.getByRole('form', { name: 'Message composer' }).waitFor({ timeout: 15_000 });
+  } finally {
+    process.kill(pid, 'SIGCONT');
+    await ctx.close();
+  }
+});
+
+test('the kept page is the last one the host served, whoever answered first', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await installed();
+  try {
+    deploy('next-build');
+    await page.reload({ waitUntil: 'load' });
+    await until(() => page.evaluate(async () => (await (await caches.match('/'))!.text()).includes('content="next-build"')), 10_000, 'the new page kept');
+  } finally {
+    deploy();
+    await ctx.close();
   }
 });
 
