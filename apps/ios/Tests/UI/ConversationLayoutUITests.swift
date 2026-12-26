@@ -2172,6 +2172,11 @@ struct DemoHost {
         _ = try await call("POST", "/api/jobs/runs/\(run)/decide", ["approve": false])
     }
 
+    /// Answered with one of its options, as from another device.
+    func answer(_ run: String, _ choice: String) async throws {
+        _ = try await call("POST", "/api/jobs/runs/\(run)/decide", ["choice": choice])
+    }
+
     /// What an agent wants you to know; its id.
     func notice(_ text: String) async throws -> String {
         let answer = try await call("POST", "/api/notices", ["text": text]) as? [String: Any]

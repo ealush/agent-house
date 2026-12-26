@@ -331,6 +331,57 @@ final class AnswerUITests: XCTestCase {
         try await decided("Dismiss tapped", ["decision": "declined"])
     }
 
+    // What a session asks you itself, at the foot of its own conversation.
+
+    func testYourOwnWordsForAQuestionInItsConversation() async throws {
+        let field = try await askInItsConversation()
+        attach("asked-1-question")
+        try tap(field)
+        field.typeText("The yellow ones")
+        try tap(app.buttons["Answer"].firstMatch)
+        try await decided("words typed in the conversation", ["decision": "answered", "answer": "The yellow ones"])
+        guard field.waitForNonExistence(timeout: 5) else { throw Failure("the card is still there") }
+        guard app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'You answered'")).firstMatch.waitForExistence(timeout: 15) else { throw Failure("the conversation doesn't say you answered") }
+        try await Task.sleep(for: .seconds(1))
+        attach("asked-2-answered")
+        try boxIsLeftAlone()
+    }
+
+    /// Answered on another device while you write: your words stay on the card, and nothing else takes them or the keyboard.
+    func testWordsBegunForAQuestionAnsweredElsewhereStayOnItsCard() async throws {
+        let field = try await askInItsConversation()
+        try tap(field)
+        field.typeText("The yellow ones, if")
+        if let asked { try await host.answer(asked, "The green ones") }
+        for words in ["You answered it first, somewhere else:", "The green ones", "You had begun:", "The yellow ones, if"] {
+            guard app.staticTexts[words].firstMatch.waitForExistence(timeout: 10) else { throw Failure("the card doesn't say \(words)") }
+        }
+        try await Task.sleep(for: .seconds(1))
+        attach("asked-3-too-late")
+        try boxIsLeftAlone()
+        try tap(app.buttons["Close"].firstMatch)
+        guard app.staticTexts["You had begun:"].waitForNonExistence(timeout: 5) else { throw Failure("Close leaves the card there") }
+    }
+
+    /// The field on the card of a question the session has just asked, in its conversation.
+    private func askInItsConversation() async throws -> XCUIElement {
+        let question = "Which tomatoes first?"
+        try launch(touch: true)
+        asked = try await host.question(question, by: Self.session)
+        try open()
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Your answer to \(question)")).firstMatch
+        guard field.waitForExistence(timeout: 15) else { throw Failure("its conversation doesn't show the question") }
+        // A card that has just come up takes no answer for a moment (`AnswerGate`).
+        try await Task.sleep(for: .seconds(2))
+        return field
+    }
+
+    private func boxIsLeftAlone() throws {
+        let box = app.textViews["composer"]
+        guard box.value(forKey: "hasKeyboardFocus") as? Bool != true else { throw Failure("the box took the keyboard") }
+        guard (box.value as? String)?.contains("yellow") != true else { throw Failure("the box took the words") }
+    }
+
     // An address in what's asked opens its page, and that's all a tap on it does.
 
     func testALinkInAJobsQuestionOpensAndAnswersNothing() async throws {
