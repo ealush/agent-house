@@ -708,7 +708,9 @@ const contentClock = new Map<string, { text: string; at: number }>();
 const busyClock = new Map<string, number>();
 
 export function trackContent(prev: { text: string; at: number } | undefined, text: string, activity: number, now: number): { text: string; at: number } {
-  if (!prev) return { text, at: activity };
+  // tmux's whole seconds: from the end of that one, as in `outputQuiet`. From its start, an agent still
+  // drawing read as idle when a second turned, and its first message was typed into it before its prompt.
+  if (!prev) return { text, at: Math.min(activity + 1, now) };
   if (prev.text === text) return prev;
   return { text, at: now };
 }
