@@ -1,9 +1,9 @@
 // Unsent composer text, per session, kept on the host: start a message on the
 // phone and finish it at the desk, or reload without losing it. Drafts change
-// at typing speed, so they live in memory with a debounced owner-only file,
+// at typing speed, so they live in memory with a small owner-only file of their own,
 // not in the session registry (which rewrites every record per flush).
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MESSAGE_MAX } from './http.ts';
@@ -50,7 +50,8 @@ const KEEP_MS = 14 * 86400_000;
 
 export class Drafts {
   private map = new Map<string, Kept>();
-  private timer: NodeJS.Timeout | null = null;
+  private writing: Promise<unknown> = Promise.resolve(true);
+  private next: Promise<boolean> | null = null;
   private file: string;
 
   constructor(file = FILE) {
@@ -79,7 +80,7 @@ export class Drafts {
     return d && text ? { text, at: d.at } : null;
   }
 
-  /** Blank text clears the draft. Saved without `parts` (a client with no chips), it has none. */
+  /** In memory: `save` puts it on disk. Blank text clears the draft. Saved without `parts` (a client with no chips), it has none. */
   set(uid: string, text: string, device: string, client: string, parts?: DraftPart[], writer: DraftWriter = null): Draft | null {
     if (!text.trim()) this.map.delete(uid);
     else {
@@ -89,30 +90,35 @@ export class Drafts {
         ...(parts ? { parts } : {}), ...(writer ? { by: writer.by } : {}), ...(writer?.signin ? { said, signin: writer.signin } : {}),
       });
     }
-    this.schedule();
     return this.get(uid, writer?.signin);
   }
 
-  private schedule() {
-    if (this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      void this.save();
-    }, 2000);
-    this.timer.unref?.();
+  /**
+   * On disk, with every change made before this was asked: only then is a draft said to be saved, as the
+   * device that wrote it lets go of its own copy. False when the disk didn't take it. One write at a time;
+   * those asked meanwhile share the next one. Written beside the file, then put in its place, so a host
+   * that dies in the middle leaves the last whole one.
+   */
+  save(): Promise<boolean> {
+    this.next ??= this.writing.then(() => {
+      this.next = null;
+      return this.write();
+    });
+    this.writing = this.next;
+    return this.next;
   }
 
-  /** Written at once on shutdown; otherwise two seconds after the last change. */
-  async save() {
-    if (this.timer) {
-      clearTimeout(this.timer);
-      this.timer = null;
-    }
+  private async write(): Promise<boolean> {
+    const part = `${this.file}.${process.pid}.part`;
     try {
       await mkdir(dirname(this.file), { recursive: true, mode: 0o700 });
-      await writeFile(this.file, JSON.stringify(Object.fromEntries(this.map)), { mode: 0o600 });
+      await writeFile(part, JSON.stringify(Object.fromEntries(this.map)), { mode: 0o600, flush: true });
+      await rename(part, this.file);
+      return true;
     } catch (err) {
       console.error(`writing ${this.file} failed:`, err);
+      await rm(part, { force: true }).catch(() => {});
+      return false;
     }
   }
 }

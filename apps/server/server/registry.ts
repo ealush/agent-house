@@ -167,7 +167,10 @@ export class Registry {
   private dirty = false;
   /** Each row as last written (or read), so a flush upserts only the records that changed. */
   private saved = new Map<string, string>();
-  private writing: Promise<void> = Promise.resolve();
+  /** The latest write, done or not: whether it went through. */
+  private writing: Promise<boolean> = Promise.resolve(true);
+  /** A write is waiting for the one before it: what changes until it starts goes in with it. */
+  private waiting = false;
   private loaded: Promise<void> | null = null;
   private db: PrismaClient;
   private dbPath: string;
@@ -605,8 +608,24 @@ export class Registry {
   /** Writes failing since `at` (0: they aren't), last said in the log at `logged`. */
   private failingSince = { at: 0, logged: 0 };
 
+  /** Writes what changed. All that changes while one write is under way goes in the next, together. */
   flush() {
-    if (!this.dirty) return;
+    if (!this.dirty || this.waiting) return;
+    this.waiting = true;
+    // Capture the in-flight write first: reading this.writing inside the
+    // callback below would observe the reassigned (self) promise and deadlock.
+    const prev = this.writing;
+    this.writing = this.load()
+      .catch(() => {})
+      .then(() => prev)
+      .then(() => {
+        this.waiting = false;
+        return this.write();
+      });
+  }
+
+  /** One write of every row that isn't on disk as it is now. Whether it went through. */
+  private async write(): Promise<boolean> {
     this.dirty = false;
     // Only the rows that differ from what was last written: a queue change or a
     // pin used to rewrite every live session and 30 days of ended ones.
@@ -621,29 +640,24 @@ export class Registry {
     const removed = [...this.removed];
     this.removed.clear();
     for (const id of removed) this.saved.delete(id);
-    // Capture the in-flight write first: reading this.writing inside the
-    // callback below would observe the reassigned (self) promise and deadlock.
-    const prev = this.writing;
-    this.writing = this.load()
-      .catch(() => {})
-      .then(() => prev.catch(() => {}))
-      .then(() => this.persist(records, removed))
-      .then(() => {
-        if (this.failingSince.at) console.error(`registry writes recovered after ${Math.round((Date.now() - this.failingSince.at) / 1000)} s`);
-        this.failingSince = { at: 0, logged: 0 };
-      })
-      .catch((err) => {
-        // Not written: the next flush (the next pass, at the latest) tries again — the
-        // rows, and the deletions, which would otherwise come back after a restart.
-        for (const r of records) this.saved.delete(r.uid);
-        for (const id of removed) if (!this.records.has(id)) this.removed.add(id);
-        this.dirty = true;
-        // Said once, then at most once a minute while it keeps failing (every pass retries).
-        if (Date.now() - this.failingSince.logged > 60_000) {
-          console.error(this.failingSince.at ? 'registry writes still failing:' : 'registry write failed:', err);
-          this.failingSince = { at: this.failingSince.at || Date.now(), logged: Date.now() };
-        }
-      });
+    try {
+      await this.persist(records, removed);
+      if (this.failingSince.at) console.error(`registry writes recovered after ${Math.round((Date.now() - this.failingSince.at) / 1000)} s`);
+      this.failingSince = { at: 0, logged: 0 };
+      return true;
+    } catch (err) {
+      // Not written: the next flush (the next pass, at the latest) tries again — the
+      // rows, and the deletions, which would otherwise come back after a restart.
+      for (const r of records) this.saved.delete(r.uid);
+      for (const id of removed) if (!this.records.has(id)) this.removed.add(id);
+      this.dirty = true;
+      // Said once, then at most once a minute while it keeps failing (every pass retries).
+      if (Date.now() - this.failingSince.logged > 60_000) {
+        console.error(this.failingSince.at ? 'registry writes still failing:' : 'registry write failed:', err);
+        this.failingSince = { at: this.failingSince.at || Date.now(), logged: Date.now() };
+      }
+      return false;
+    }
   }
 
   /**
@@ -657,14 +671,13 @@ export class Registry {
     // A row an earlier write failed to keep is written again now, not at the next change.
     if (this.saved.get(id) !== JSON.stringify(toRow(r0))) this.dirty = true;
     this.flush();
-    // Writes run in order: once the latest settles, every one before it has.
-    let w: Promise<void>;
-    do {
-      w = this.writing;
-      await w;
-    } while (w !== this.writing);
-    const r = this.records.get(id);
-    if (r && this.saved.get(id) !== JSON.stringify(toRow(r))) throw new Error('the session could not be saved');
+    // Writes run in order, each with whatever the one before failed to keep: the latest one going
+    // through means this row did. What changes meanwhile is waited for by whoever changed it.
+    for (;;) {
+      const w = this.writing;
+      if (await w) return;
+      if (w === this.writing) throw new Error('the session could not be saved');
+    }
   }
 
   private async persist(records: ReturnType<typeof toRow>[], removed: string[]) {
