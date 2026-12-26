@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type Locator, type Page } from 'playwright-core';
 import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
@@ -551,6 +551,8 @@ for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui'
     const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
     await card.getByText(how === 'cutoff' ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here.").waitFor({ timeout: 30_000 });
     assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
+    const left = async (l: Locator) => (await l.boundingBox())!.x;
+    assert.ok(Math.abs(await left(card.getByRole('button', { name: 'Deny', exact: true })) - await left(card.locator('.ask-asked').last())) < 2, 'Deny begins where the words over it do');
     if (how === 'cutoff') assert.equal(await card.getByText('Part of this may be missing').count(), 0, 'said once');
     if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
       await page.setViewportSize(viewport);
