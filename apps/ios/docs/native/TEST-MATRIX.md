@@ -66,7 +66,7 @@ Environments: Arch Linux with the official Swift 6.2 toolchain in `~/.cache/ah-n
 No model, network or secret is involved.
 
 ```sh
-node scripts/demo/host.mjs --dir /tmp/ah-demo   # prints {port, localToken, dir}
+node scripts/demo/host.mjs --dir /tmp/ah-demo   # prints {port, localToken, you, dir}: you, the token of a device signed in to it
 node scripts/demo/code.mjs /tmp/ah-demo                          # a setup code, like `ah auth code`
 ```
 
