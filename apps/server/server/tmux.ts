@@ -509,9 +509,10 @@ const creating = new Map<string, Promise<string>>();
 export async function tmuxPrivately(...args: string[]): Promise<string> {
   const dir = await mkdtemp(join(process.env.XDG_RUNTIME_DIR || tmpdir(), 'ah-cmd-'));
   const file = join(dir, 'cmd');
-  // One command a line (";" between them); each argument quoted as tmux reads it, literally.
+  // One command a line (";" between them); each argument quoted as tmux reads it, literally. Within quotes it drops the
+  // blanks that begin a line, so each line break stands in quotes of its own.
   const lines: string[][] = [[]];
-  for (const a of args) a === ';' ? lines.push([]) : lines.at(-1)!.push(`'${a.replace(/'/g, `'"'"'`)}'`);
+  for (const a of args) a === ';' ? lines.push([]) : lines.at(-1)!.push(`'${a.replace(/'/g, `'"'"'`).replace(/\n/g, `'"\\n"'`)}'`);
   try {
     await writeFile(file, lines.map((l) => l.join(' ')).join('\n') + '\n', { mode: 0o600 });
     return await tmux('source-file', file);
@@ -689,11 +690,9 @@ export async function sendKeysWhile(target: string, seen: Seen, rows: Rows | str
     const [now, was] = [`@ah-now-${process.pid}-${++looks}`, `@ah-was-${process.pid}-${looks}`];
     const set = (flags: string, name: string, value: string) => ['set-option', flags, '-t', target, name, value];
     const unset = (name: string) => [';', 'set-option', '-pu', '-t', target, name];
-    // All of it as it was, each row ended: a tmux command holds 16 KB, so it goes in ahead, in parts.
+    // All of it as it was, each row ended. From a file: more than a command line of tmux holds, and nobody's to read in `ps`.
     const then = [...read, ...seen.report].map((row) => `${row}\n`).join('');
-    const parts = then.match(/[^]{1,2000}/gu)!.map((part, i) => set(i ? '-pa' : '-p', was, part.replace(/;$/, '\\;')));
-    for (const part of parts.slice(0, -1)) await tmux(...part);
-    const room = await tmux(...parts.at(-1)!, ';', 'display-message', '-p', '-t', target, '#{version} #{buffer-limit}', ';', 'list-buffers', '-F', '#{buffer_name}');
+    const room = await tmuxPrivately(...set('-p', was, then), ';', 'display-message', '-p', '-t', target, '#{version} #{buffer-limit}', ';', 'list-buffers', '-F', '#{buffer_name}');
     const same = (is: string) => ['if-shell', '-F', '-t', target, `#{==:${is},#{${was}}}`, type, 'display-message -p refused'];
     const report = REPORT.map((o) => `#{${o}}\n`).join('');
     if (readsAtOnce(room)) {

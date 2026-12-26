@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
@@ -41,8 +41,8 @@ import { confirms, conversationAnswered, findLanded, markConversation, type Conv
 import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
-import { asksLeave, isUnread } from './permission.ts';
-import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
+import { asksLeave, isUnread, toldOf } from './permission.ts';
+import { callbackFor, compileGates, readGate, takesStill, typedShows, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
@@ -56,7 +56,7 @@ import { renderRolePlaybook, type McpRole } from './mcp.ts';
 import { ensureMcpConfigFile } from './mcpConfig.ts';
 import {
   PERSON_ONLY,
-  checkApprovalGuardrail,
+  guarded,
   checkSessionControl,
   checkSupervisionMutation,
   chiefClaims,
@@ -397,6 +397,8 @@ export class Core {
   private stoppedAt = new Map<string, number>();
   /** Sessions whose trust prompt ah is answering right now. */
   private trusting = new Set<string>();
+  /** Text that stands typed in a sign-in's field, its Enter withheld (`typeAtGate`), by session: its digest, and the screen it went into. */
+  private unsentAtGate = new Map<string, { mark: string; before: string[] }>();
   private snapshots: TurnSnapshots;
   private lastPrune = 0;
   private peers: Peers | null = null;
@@ -2402,6 +2404,7 @@ export class Core {
       await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
         // The rule it was offered by (WindowView.answerable), on what stands there now.
         if (answer === 'approve') {
+          this.guard({ ask: asks, cwd: w.cwd }, actorUid, owner);
           const is = approves(lines, words, keys, asks);
           if (!is.yes) throw new CoreError(409, is.unseen ? unseen(asks) : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
         }
@@ -2414,8 +2417,8 @@ export class Core {
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
   private guard({ ask, cwd }: Pick<WindowView, 'ask' | 'cwd'>, actorUid: string | null | undefined, owner = false): void {
     if (ask?.kind === 'choice') this.toYou(actorUid, owner);
-    const blocked = owner ? null : checkApprovalGuardrail(ask, cwd || null, { home: homedir(), temp: tmpdir() });
-    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+    const blocked = owner ? null : guarded(ask, toldOf(ask), cwd || null, { home: homedir(), temp: tmpdir() });
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: part of it isn't on its screen" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
   }
 
   /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
@@ -2487,16 +2490,25 @@ export class Core {
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
-    if (!opt && w.ask?.unseen) throw new CoreError(409, unseen(w.ask), 'not_a_yes');
+    if (!opt && w.ask?.unseen) {
+      this.guard(w, actorUid, owner);
+      throw new CoreError(409, unseen(w.ask), 'not_a_yes');
+    }
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-    if (!readsAsNo(opt.label)) this.guard(w, actorUid, owner);
+    const yes = !readsAsNo(opt.label);
+    if (yes) this.guard(w, actorUid, owner);
     this.lasting(w, opt.label, owner);
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
     let added: SeenFolder | null = null;
     const option = await this.withInput(uid, async () => {
-      const { lines } = await this.asksStill(w);
+      // A yes from anyone but the owner is judged again by what stands there now.
+      const judged = (now: AskingNow) => {
+        if (yes) this.guard({ ask: now.ask, cwd: w.cwd }, actorUid, owner);
+        return now;
+      };
+      const { lines } = judged(await this.asksStill(w));
       const pickedIn = (l: string[]) => {
         const picker = parsePicker(l) ?? v2Review(l);
         const found = picker?.options.find((o) => o.key === key && o.label === opt.label);
@@ -2510,7 +2522,7 @@ export class Core {
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
       await this.answerOnce(uid, w.askId, async () => {
-        await this.whileAsking(w, (now) => pickKeys(pickedIn(now.lines).picker, key));
+        await this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key));
         if (w.ask?.gate) await this.pickMoved(w, picker, key);
       });
       // Answered, by anyone: ah's own yes doesn't follow it in.
@@ -2573,14 +2585,45 @@ export class Core {
         }
         return;
       }
-      // Not the prompt's paste: that one watches the agent's input box, which this isn't.
-      await t.pasteText(w.id, (o as { text: string }).text, false);
-      await new Promise((r) => setTimeout(r, 150));
-      if (!fits((await askingNow(w, this.config)).ask?.gate)) throw new CoreError(409, 'the screen has changed; look again', 'prompt_changed');
-      await t.sendKeys(w.id, 'Enter');
+      await this.typeAtGate(w, (o as { text: string }).text, compileGates(preset ?? {}));
     });
     this.tick().catch(() => {});
     return status === undefined ? {} : { status };
+  }
+
+  /**
+   * Types `text` into the field of a sign-in and sends it. In between, the agent may draw something else there, a request
+   * whose Yes is an Enter: so the screen is read once more after the text went in, and tmux compares it to the letter in the
+   * step that types the key (sendKeysWhile). Never the text in an error or a log: it's a code or a key.
+   */
+  private async typeAtGate(w: WindowView, text: string, gates: ReturnType<typeof compileGates>): Promise<void> {
+    const read = async () => {
+      const seen = await t.captureAsking(w.id);
+      return { ...seen, lines: seen.screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40) };
+    };
+    const { lines: before } = await read();
+    const mark = createHash('sha256').update(text).digest('hex');
+    const left = this.unsentAtGate.get(w.uid);
+    // Typed before and not sent: the same text in sight there only wants its Enter; anything else makes room first.
+    const stands = left?.mark === mark && typedShows(left.before, before, text) ? left : null;
+    if (!stands) {
+      if (left) await t.sendKeys(w.id, 'C-u');
+      // Not the prompt's paste: that one watches the agent's input box, which this isn't.
+      await t.pasteText(w.id, text, false);
+    }
+    const was = stands?.before ?? before;
+    this.unsentAtGate.set(w.uid, { mark, before: was });
+    for (const [tries, wait] of [150, 20, 20, 60, 60, 120].entries()) {
+      await new Promise((r) => setTimeout(r, wait));
+      const now = await read().catch(() => null);
+      if (!now || !takesStill(was, now.lines, text, gates)) continue;
+      // The whole screen; where a spinner or a clock never lets it stand still, the rows that were there before the text.
+      const rows = tries < 4 ? { from: 0, to: now.drawn.findLastIndex((l) => l.trim()) } : now.drawn.filter((l) => l.trim() && was.includes(l.trimEnd()));
+      if (!(await t.sendKeysWhile(w.id, now, rows, 'Enter'))) continue;
+      this.unsentAtGate.delete(w.uid);
+      return;
+    }
+    throw new CoreError(409, "typed, but not sent: its screen changed before the Enter. Look in its terminal. If the field is still there, send it again: it won't be typed twice");
   }
 
   /**

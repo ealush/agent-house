@@ -18,7 +18,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, isUnread, readPermission, type Permission } from './permission.ts';
+import { asksLeave, isUnread, readPermission, stillTold, toldOf, type Permission } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { beginsOn, screenLines, agyWriting, approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -683,8 +683,9 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
   // Not all of it is in sight, or ah can't tell: nobody can have read what a yes is for, whatever a hook tells of a
   // command that may be another agent's. Without answers in sight there's no yes either (`approves`).
   const yes = ask.options?.length ? approving(ask.options) : !!permission && !permission.unread;
-  const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!!ask.cut || !begins);
-  if (unseen) ask = { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) };
+  // Nor where its hook told of a command that isn't all there, whatever signs stand in its place.
+  const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!!ask.cut || !begins || toldOf(ask)?.shown === 'part');
+  if (unseen) ask = stillTold(ask, { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) });
   still ??= ask.text;
   return { ask, still, permission, askId: askFingerprint(ask, hook?.ask?.questions, permission ? hook!.at : undefined, still) };
 }

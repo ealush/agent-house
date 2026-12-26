@@ -37,7 +37,7 @@ export function measure(log, files) {
   let last = null;
   for (const line of log.split('\n')) {
     const at = Date.parse(line.slice(0, 28));
-    if (line.includes('node --test')) prev = at;
+    if (/\bnode .*--test /.test(line)) prev = at;
     const m = /\s(?:✔|✖|﹣) (.*?)(?: \([\d.]+ms\))?(?: # SKIP.*)?$/.exec(line.replace(/\x1b\[[0-9;]*m/g, ''));
     if (!m || prev === null || Number.isNaN(at)) continue;
     const file = files.find((f) => src[f].includes(m[1])) ?? files.find((f) => src[f].includes(m[1].slice(0, 40))) ?? last;

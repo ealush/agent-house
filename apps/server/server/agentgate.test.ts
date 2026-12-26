@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks } from './agentgate.ts';
+import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, takesStill, typedShows } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -241,7 +241,7 @@ Waiting for approval (polling every 1s)...`);
 // Every agent CLI on the developer's host, captured from a private tmux at 100x45:
 // signed out with an empty home, and in a folder it hasn't seen (server/fixtures/gates).
 const { DEFAULT_PRESETS } = await import('./config.ts');
-const { readFileSync } = await import('node:fs');
+const { readFileSync, readdirSync } = await import('node:fs');
 const screen = (name: string) => readFileSync(new URL(`./fixtures/gates/${name}.txt`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
 const read = (agent: string, name: string) => readGate(screen(name), compileGates(DEFAULT_PRESETS.find((p) => p.id === agent) ?? {}));
 
@@ -466,4 +466,34 @@ test("a path with sign-in in it, above a turn's own row, isn't a sign-in", () =>
   for (const way of ['  https://acme.test/device', '  JUC6-GKWC4']) assert.equal(readGate([HR, '> log me in', '  Finish signing in via your browser', way, HR, '  Press esc to cancel'], none)?.gate.kind, 'signin', way);
   // A turn that ended above it doesn't hide a sign-in that came after.
   assert.equal(readGate(['• Working (12s • esc to interrupt)', ...CODEX_DEVICE], none)?.gate.code, 'JUC6-GKWC4');
+});
+
+test('the Enter after a code goes to the screen it was typed into, and to nothing drawn in its place', () => {
+  const requests = readdirSync(new URL('./fixtures/permission/', import.meta.url)).filter((f) => !f.includes('answered'));
+  // Each agent's own screen with a field, and where what is typed stands in it: after its last ">", in place of its example, on the last row.
+  const fields: Array<[string, string, (rows: string[], typed: string) => string[]]> = [
+    ['claude', 'claude-3-subscription-url', (rows, typed) => rows.map((l) => l.replace(/(if prompted >).*/, `$1 ${typed}`))],
+    ['gemini', 'agy-2-google-url', (rows, typed) => [...rows.slice(0, -1), `${rows.at(-1)} ${typed}`]],
+    ['crush', 'crush-3-anthropic-apikey-paste', (rows, typed) => rows.map((l) => l.replace(/> Enter your API key\.\.\./, `> ${typed}`))],
+    ['hermes', 'hermes-1-no-provider', (rows, typed) => [...rows.slice(0, -1), `${rows.at(-1)} ${typed}`]],
+  ];
+  for (const [agent, name, into] of fields) {
+    const gates = compileGates(DEFAULT_PRESETS.find((p) => p.id === agent) ?? {});
+    const was = screen(name);
+    for (const [typed, shown] of [['k7-orbit-code', 'k7-orbit-code'], ['k7-orbit-code', '*************'], ['k7-orbit-code', '']]) {
+      const now = into(was, shown!);
+      if (shown) assert.notDeepEqual(now, was, `${name}: something is typed`);
+      assert.ok(takesStill(was, now, typed!, gates), `${name}, showing "${shown}"`);
+      if (shown) assert.ok(typedShows(was, now, typed!), `${name}: "${shown}" is seen standing in it`);
+      assert.ok(!typedShows(was, was, typed!), `${name}: an empty field shows nothing`);
+      for (const f of requests) {
+        const request = readFileSync(new URL(`./fixtures/permission/${f}`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+        assert.ok(!takesStill(was, request.slice(-40), typed!, gates), `${name}, then ${f}`);
+        // An agent that draws line by line leaves the sign-in standing above it.
+        assert.ok(!takesStill(was, [...now, ...request].slice(-40), typed!, gates), `${name}, then ${f} under it`);
+      }
+    }
+    assert.ok(!takesStill(was, [], 'k7-orbit-code', gates), 'a screen that could not be read');
+    assert.ok(!takesStill(was, [...was, ' Delete everything? [y/N]'], 'k7-orbit-code', gates), 'a question of one line under it');
+  }
 });

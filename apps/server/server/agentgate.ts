@@ -112,6 +112,41 @@ export function readGate(tail: string[], gates: CompiledGates, above: string[] =
   return readScreen(tail, gates, above, !o.hooked);
 }
 
+/** A row's letters: what moves in a screen that waits (a spinner, a clock) has none, or the same ones. */
+const letters = (row: string) => row.replace(/[^\p{L}]/gu, '');
+/** A row that asks something, or offers an answer. */
+const ASKING = /\?\s*(?:[[(][^\])]*[\])])?\s*:?\s*$|^[\s│┃]*[❯›>⟩]?\s*\d{1,2}[.)]\s/;
+
+/** Whether `row` shows some of `typed`, or the signs a field hides it behind, alone or after what stood there before (`were`, unboxed). */
+function showsTyped(row: string, typed: string, were: string[]): boolean {
+  const words = unbox(row);
+  const parts = [words, words.replace(/^[❯›>⟩]\s*/, ''), ...were.filter((w) => w && words.startsWith(w)).map((w) => words.slice(w.length))].map((x) => x.trim());
+  return parts.some((x) => x.length > 0 && (typed.replace(/\s+/g, '').includes(x.replace(/\s+/g, '')) || /^[*•●·]+$/.test(x)));
+}
+
+/** The text typed into a screen's field can be seen in it. */
+export const typedShows = (before: string[], now: string[], typed: string): boolean => {
+  const were = before.map(unbox);
+  return now.some((l) => !were.includes(unbox(l)) && showsTyped(l, typed, were));
+};
+
+/**
+ * After `typed` went into the field of the screen `before`: whether the Enter that sends it still goes to that screen.
+ * It does while the same field is there and nothing new asks anything, or while the screen is what it was but for the
+ * text in its field: some fields aren't known for one any more once something stands in them. What moves beside them
+ * (a spinner, a clock) doesn't count.
+ */
+export function takesStill(before: string[], now: string[], typed: string, gates: CompiledGates): boolean {
+  const filled = now.filter((l) => l.trim());
+  if (!filled.length || (parsePicker(filled) && !parsePicker(before.filter((l) => l.trim())))) return false;
+  const were = before.map(unbox);
+  const known = new Set(before.map(letters));
+  const strange = filled.filter((l) => !known.has(letters(l)) && !showsTyped(l, typed, were));
+  if (!strange.length) return true;
+  const [was, is] = [before, now].map((l) => readGate(l, gates)?.gate.input);
+  return !!was && !!is?.startsWith(was) && !strange.some((l) => ASKING.test(l));
+}
+
 const RULE = /^\s*[─━]{10,}\s*$/;
 /** An agent's prompt box under line `at`: its input line ("❯ …", "> …") between two rules. */
 function promptBoxBelow(lines: string[], at: number): boolean {
