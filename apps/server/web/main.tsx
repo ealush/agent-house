@@ -13,6 +13,7 @@ import { installEdges } from './edges.ts';
 import { installHardwareKeyboard } from './hardwareKeyboard.ts';
 import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
+import { installPressAnswers } from './pressAnswers.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
 import { fetchingAhead, lazyRetry } from './hostReach.ts';
@@ -31,6 +32,8 @@ installSlide();
 installEdges();
 installHardwareKeyboard();
 installWindowControls();
+// A mouse takes the keyboard to no answer it didn't give (pressAnswers.ts); before the next, which takes the ring away.
+installPressAnswers();
 // Hover is the trackpad's and the Pencil's, never a finger's tap left behind (pointer.ts).
 installPointer();
 installSwitch();
