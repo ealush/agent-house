@@ -260,6 +260,14 @@ class Watch {
     on.setAttribute('data-missed', '');
     setTimeout(() => on.removeAttribute('data-missed'), SETTLE_MS);
   }
+  /** A card that came up into the place of one you've just answered takes no press yet (askGuard.ts), and says so. */
+  held(e: PointerEvent, p: Press): void {
+    // (It lets the press through to what holds it; anything else there lies over it.)
+    if (!this.box.matches('[data-after][inert]') || !p.at.contains(this.box) || !this.read().some((s) => !s.el.hasAttribute('data-harmless') && e.clientX >= s.x && e.clientX <= s.x + s.w && e.clientY >= s.y && e.clientY <= s.y + s.h)) return;
+    p.ok = false;
+    p.missed = this.box;
+    unpointed();
+  }
   /** Whether the finger, lifted here, came down on this very answer: wherever that is by now, and drawn anew or not. */
   private meant(on: HTMLElement, p: Press): boolean {
     return p.ok && !!p.on && same1({ el: p.on, says: p.says, row: p.row }, { el: on, says: saysOf(on), row: rowOf(on) }) && p.whose.has(this.whose);
@@ -291,7 +299,7 @@ if (typeof window !== 'undefined') {
     // Still on the page, but no longer there (a sidebar that slid out): since when isn't known, so at the latest since that press.
     if (press && press.at.isConnected && !press.at.contains(document.elementFromPoint(press.x, press.y))) went(press, press.came);
     press = { on, says: on ? saysOf(on) : '', row: on ? rowOf(on) : '', whose: new Set(), ok: true, over: Infinity, at: on ?? (e.target as Element), x: e.clientX, y: e.clientY, came: when(e), went: false, boxes: new Set(), missed: null };
-    for (const w of watched) w.down(e, press);
+    for (const w of watched) w.down(e, press), w.held(e, press);
   }, all);
   // Nor does a finger's take the keyboard, as a mouse's never does (pressAnswers.ts): the space you go on typing would press that answer.
   window.addEventListener('mousedown', (e) => press && !press.ok && e.preventDefault(), true);
