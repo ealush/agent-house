@@ -12,16 +12,17 @@ import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
-import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
-import { buildLaunch, resolvePermissionMode } from '../launch.ts';
+import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, ownerAsks, readJson, saysWho, send, str } from '../http.ts';
+import { sessionName } from '../names.ts';
+import { buildLaunch, loosens, resolvePermissionMode, plainArgs } from '../launch.ts';
 import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
-import { houseRole, resolveSpawnSupervision } from '../supervision.ts';
+import { givesControl, houseRole, resolveSpawnSupervision, supervisionOf, PERSON_ONLY } from '../supervision.ts';
 import { spaceName } from '../spaces/model.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
 import type { Config, Preset } from '../config.ts';
 import type { Core } from '../core.ts';
 import type { SpacesService } from '../spaces/service.ts';
-import { decision, namedByHub } from '../hosts/decision.ts';
+import { decision, namedByHub, yoursOnly } from '../hosts/decision.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
 import type { Moves } from '../hosts/move.ts';
 import type { Places } from '../hosts/places.ts';
@@ -115,7 +116,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     const cwd = await resolveDir(asked);
     const session = t.sanitizeSessionName(str(body.session || config.defaultSession, 'session', 64));
     if (!session) throw new HttpError(400, 'invalid session');
-    const name = str(body.label ?? '', 'label', 80).trim() || defaultName(preset, cwd);
+    const name = sessionName(body.label ?? '', 'label', ownerAsks(req)) || defaultName(preset, cwd);
     // Structured launch options (F42): mode/model ids plus a free-form tail.
     const mode = body.mode === undefined ? undefined : str(body.mode, 'mode', 40);
     const model = body.model === undefined ? undefined : str(body.model, 'model', 80);
@@ -262,23 +263,23 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     });
   };
 
+  /** Who controls whom is a person's to say, or a session's among its own (supervision.ts): not a caller's nobody can name, which could make any session the one that answers another. */
+  const handsControl = (req: IncomingMessage, uid: string | null, patch: unknown) => {
+    const current = uid ? supervisionOf(core.registry.get(uid)?.meta as Record<string, unknown> | undefined) : null;
+    if (patch && typeof patch === 'object' && !actorUid(req) && !ownerAsks(req) && !decision.getStore() && givesControl(current, patch as Record<string, unknown>))
+      throw new HttpError(403, yoursOnly('say which session supervises another'), PERSON_ONLY);
+  };
+
   /** What a session may not give one it starts: permissions only you decide. */
   const refuseForAgent = (actor: string, preset: Preset | null, body: Record<string, unknown>, hostId: string | null) => {
     if (body.preset === 'shell' && !decision.getStore()) core.assertShellAt(actor, hostId);
     const mode = typeof body.mode === 'string' ? body.mode : undefined;
-    const extraArgs = typeof body.extraArgs === 'string' ? body.extraArgs : undefined;
     const resolvedMode = preset && resolvePermissionMode(preset, mode);
     if (resolvedMode?.dangerous) {
       throw new HttpError(403, 'only the human user may launch a session in a dangerous/bypass permission mode', 'upward_control_denied');
     }
-    if (
-      extraArgs &&
-      /dangerously-skip-permissions|dangerously-bypass-approvals|bypassPermissions|--yolo\b|(?:^|\s)-y(?:\s|$)|--approval-mode(?:=|\s+)yolo|--full-auto\b|--sandbox(?:=|\s+)danger-full-access/i.test(
-        extraArgs,
-      )
-    ) {
-      throw new HttpError(403, 'only the human user may pass permission-bypass flags in extraArgs', 'upward_control_denied');
-    }
+    // The folder's last conversation, whoever's it is: one it may take up, it resumes by its id.
+    if (body.resume) throw new HttpError(403, yoursOnly('go on with a folder’s last conversation'), PERSON_ONLY);
     const actorSup = core.supervisionGraph().get(actor);
     if (body.trust === true && actorSup?.managedBy && actorSup.role !== 'chief') {
       throw new HttpError(403, 'supervised worker sessions cannot auto-accept folder trust prompts', 'upward_control_denied');
@@ -306,6 +307,20 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     }),
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
+      handsControl(req, null, body.supervision);
+      // An agent takes its first message, a conversation, its settings as arguments: free ones are the owner's.
+      if (body.extraArgs !== undefined && !ownerAsks(req)) {
+        const preset = config.presets.find((p) => p.id === body.preset);
+        const plain = preset && plainArgs(preset, str(body.extraArgs, 'extraArgs', 2048));
+        if (!plain) throw new HttpError(403, yoursOnly('start an agent with arguments of your own'), PERSON_ONLY);
+        delete body.extraArgs;
+        Object.assign(body, plain);
+      }
+      // Going on with a conversation from here in a looser mode than its agent's own.
+      if (body.resume && typeof body.mode === 'string' && !ownerAsks(req)) {
+        const preset = config.presets.find((p) => p.id === body.preset);
+        if (loosens(preset ?? { id: String(body.preset), modes: [] }, null, (preset && resolvePermissionMode(preset, body.mode)?.id) ?? body.mode)) throw new HttpError(403, yoursOnly('let a session do more without asking'), PERSON_ONLY);
+      }
       let hostId = placementOf(body);
       // A session that names no host means its own machine, wherever this is answered.
       const by = hostId ? undefined : core.registry.get(actorUid(req) ?? '');
@@ -354,7 +369,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const requestId = requestIdOf(body);
       const uid = namedByHub(body).uid ?? core.registry.freshId();
       const fork = async () => {
-        const out = await core.fork(m[1], { name: opt('name', 80), prompt: opt('prompt', MESSAGE_MAX), model: opt('model', 80), effort: opt('effort', 20), mode, ...namedByHub(body), uid });
+        const out = await core.fork(m[1], { name: body.name === undefined ? undefined : sessionName(body.name, 'name', ownerAsks(req)) || undefined, prompt: opt('prompt', MESSAGE_MAX), by: saysWho(req), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
         audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
         return out;
       };
@@ -387,6 +402,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     // Supervision role, owner, alert muting & tags (server/supervision.ts).
     route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/supervision$/, async ({ req, res, m }) => {
       const body = await readJson(req);
+      handsControl(req, m[1], body);
       const supervision = core.setSupervision(m[1], body, actorUid(req));
       audit(req, 'session.supervision', { uid: m[1], role: supervision?.role ?? null, managedBy: supervision?.managedBy ?? null, muteAlerts: supervision?.muteAlerts ?? null });
       return send(res, 200, { uid: m[1], supervision });

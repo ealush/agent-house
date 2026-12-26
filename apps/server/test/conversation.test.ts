@@ -60,7 +60,7 @@ test("a session reads another's conversation by its link, and a link sent to an 
       const text = (await http(ah, 'GET', `/api/sessions/${reader}/capture?lines=200`)).body;
       return text.includes(`conversation ${source}]`) && text;
     }, 8000, 'the hint reached the agent');
-    assert.match(screen, new RegExp(`RECEIVED:\\[ah: ${link.replace(/[.?]/g, '\\$&')} is the ah session "Planning"\\. Print its conversation with: .*conversation ${source}\\]`));
+    assert.match(screen, new RegExp(`RECEIVED:\\[ah: ${link.replace(/[.?]/g, '\\$&')} is a session here\\. Print its conversation with: .*conversation ${source}\\]`));
   } finally {
     await cleanup(ah);
   }

@@ -5,6 +5,7 @@ import type { DecisionAnswer, HostApi, JobsState } from './api.ts';
 import { Coded } from './Coded.tsx';
 import { cutText, uncoded } from './codeSpans.ts';
 import { Icon } from './icons.tsx';
+import { SENDER_UNKNOWN } from './messageFrom.ts';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
 
@@ -37,7 +38,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
       setBusy(false);
     }
   };
-  const asker = d.from ? d.from.title || 'An agent' : null;
+  const asker = d.from ? d.from.title || 'An agent' : d.unknown ? SENDER_UNKNOWN : null;
   return (
     <article className="card card-needs card-decision" ref={card} data-flip={`decision:${d.runId}`}>
       <div className="card-head">
@@ -46,7 +47,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
             <Icon name="flag" size={14} />
           </span>
         </span>
-        <span className="card-title" tabIndex={-1}><Coded text={d.title} /></span>
+        <span className="card-title" tabIndex={-1}><Coded text={d.title} links /></span>
         <span className="meta card-from">
           {asker && onOpen ? (
             <button className="linkish" onClick={onOpen}>
@@ -58,7 +59,7 @@ export function DecisionCard({ d, client, onDone, onOpen }: { d: JobsState['wait
         </span>
         {d.askedAt ? <span className="card-age">{age(d.askedAt)}</span> : null}
       </div>
-      {d.body && <p className="decision-body"><Coded text={long && !all ? cutText(d.body, 600) : d.body} /></p>}
+      {d.body && <p className="decision-body"><Coded text={long && !all ? cutText(d.body, 600) : d.body} links /></p>}
       {long && (
         <button className="linkish decision-more" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? 'Show less' : 'Show all'}

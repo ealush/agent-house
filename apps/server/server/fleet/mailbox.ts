@@ -17,6 +17,10 @@ export class FleetError extends DomainError {
 export type MailView = {
   id: string;
   fromUid: string | null;
+  /** Who sent it, as ah knows: you, signed in; the session `fromUid`; or not known (it came without a session, or it's from before ah kept this). */
+  sender: MailSender;
+  /** The session a call that named none said it was from: its word, never a sender. */
+  claimedFrom?: string;
   toUid: string;
   threadId: string | null;
   kind: MailKind;
@@ -40,6 +44,10 @@ function parseMeta(raw: string): Record<string, unknown> {
   }
 }
 
+export type MailSender = 'you' | 'session' | 'unknown';
+/** Kept in the mail's `meta`, where a caller's own word for it is never taken. */
+const SENT_BY = 'ah.sender';
+
 function isBroadcast(toUid: string): boolean {
   return toUid === '*' || toUid.startsWith('siblings:');
 }
@@ -55,12 +63,14 @@ function ackedMap(meta: Record<string, unknown>): Record<string, number> {
 }
 
 function view(r: MessageRow, forUid?: string | null): MailView {
-  const meta = parseMeta(r.metaJson);
+  const { [SENT_BY]: sent, ...meta } = parseMeta(r.metaJson) as Record<string, unknown> & { [SENT_BY]?: { you?: boolean; claimed?: string } };
   const perRecipient = forUid && isBroadcast(r.toUid) ? ackedMap(meta)[forUid] ?? null : null;
   const effectiveAcked = isBroadcast(r.toUid) && forUid ? (perRecipient ?? r.ackedAt) : r.ackedAt;
   return {
     id: r.id,
     fromUid: r.fromUid,
+    sender: r.fromUid ? 'session' : sent?.you === true ? 'you' : 'unknown',
+    ...(!r.fromUid && typeof sent?.claimed === 'string' ? { claimedFrom: sent.claimed } : {}),
     toUid: r.toUid,
     threadId: r.threadId,
     kind: (MAIL_KINDS as readonly string[]).includes(r.kind) ? (r.kind as MailKind) : 'message',
@@ -84,6 +94,9 @@ export class MailboxStore {
 
   async send(input: {
     fromUid?: string | null;
+    /** With no `fromUid`: you sent it, signed in; or the session a call without one said it was. */
+    you?: boolean;
+    claimed?: string;
     toUid: string;
     threadId?: string | null;
     kind?: string;
@@ -109,7 +122,9 @@ export class MailboxStore {
     }
     const subject = typeof input.subject === 'string' ? input.subject.trim().slice(0, 200) : '';
     const threadId = input.threadId && typeof input.threadId === 'string' ? input.threadId.trim().slice(0, 64) : null;
-    const meta = input.meta && typeof input.meta === 'object' && !Array.isArray(input.meta) ? input.meta : {};
+    const meta = { ...(input.meta && typeof input.meta === 'object' && !Array.isArray(input.meta) ? input.meta : {}) };
+    delete meta[SENT_BY];
+    if (!fromUid && (input.you || input.claimed)) meta[SENT_BY] = input.you ? { you: true } : { claimed: input.claimed!.slice(0, 40) };
     const row = await this.db.mailboxMessage.create({
       data: {
         id: makeId('mb'),

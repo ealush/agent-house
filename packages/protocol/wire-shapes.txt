@@ -92,6 +92,7 @@ GET /api/fleet/mailbox.messages[].id: string
 GET /api/fleet/mailbox.messages[].kind: string
 GET /api/fleet/mailbox.messages[].meta: object
 GET /api/fleet/mailbox.messages[].readAt: null
+GET /api/fleet/mailbox.messages[].sender: string
 GET /api/fleet/mailbox.messages[].subject: string
 GET /api/fleet/mailbox.messages[].threadId: null
 GET /api/fleet/mailbox.messages[].toUid: string
@@ -942,6 +943,7 @@ POST /api/fleet/mailbox.id: string
 POST /api/fleet/mailbox.kind: string
 POST /api/fleet/mailbox.meta: object
 POST /api/fleet/mailbox.readAt: null
+POST /api/fleet/mailbox.sender: string
 POST /api/fleet/mailbox.subject: string
 POST /api/fleet/mailbox.threadId: null
 POST /api/fleet/mailbox.toUid: string
