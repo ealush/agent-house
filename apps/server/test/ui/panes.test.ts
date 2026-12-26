@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { cleanup, until } from '../helpers.ts';
+import { cleanup, http, startAh, until } from '../helpers.ts';
 import { launch, say, startBed } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -22,18 +22,20 @@ let ah: Awaited<ReturnType<typeof startBed>>;
 let browser: Browser;
 let scratch: string;
 let parser: { uid: string };
+let login: { uid: string };
+let dist: string | undefined;
 
 before(async () => {
   if (skip) return;
   scratch = mkdtempSync(join(tmpdir(), 'ah-ui-'));
-  let dist = process.env.AH_UI_DIST;
+  dist = process.env.AH_UI_DIST;
   if (!dist) {
     dist = join(scratch, 'dist');
     execFileSync(process.execPath, [join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js'), 'build', '--outDir', dist, '--emptyOutDir', '--logLevel', 'error'], { cwd: ROOT, stdio: 'inherit' });
   }
   ah = await startBed({}, { AH_DIST: dist });
   browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
-  await launch(ah, 'claude', ah.project, 'Fix the login redirect');
+  login = await launch(ah, 'claude', ah.project, 'Fix the login redirect');
   await launch(ah, 'codex', ah.project, 'Write the release notes');
   parser = await launch(ah, 'claude', ah.project, 'Ship the parser');
 });
@@ -220,8 +222,26 @@ test('desktop: a page that opens with a split shows its bar and its panes’ fra
   await ctx.close();
 });
 
+/** A host of its own whose one session asks this, more than one answer allowed. */
+async function question(text: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const picker = join(ROOT, 'test', 'fixtures', 'picker.js');
+  const presets = [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${picker} question ${dir}/keys.log`, match: '^node$', questions: 'claude', feed: 'claude' }];
+  const saved = process.env.AH_DIST;
+  process.env.AH_DIST = dist;
+  const host = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets }, dir).finally(() => (saved === undefined ? delete process.env.AH_DIST : (process.env.AH_DIST = saved)));
+  const { id, uid } = (await http(host, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${host.dir}/files` } })).json();
+  const window = async () => (await http(host, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+  await until(async () => (await window())?.agent === 'test-claude', 15_000, 'agent detected');
+  const questions = [{ question: text, header: 'Toppings', multiSelect: true, options: [{ label: 'Cheese' }, { label: 'Olives' }, { label: 'Basil' }] }];
+  const says = { '@ah-harness': 'test-claude', '@ah-state': 'waiting', '@ah-state-at': String(Math.floor(Date.now() / 1000)), '@ah-ask': JSON.stringify({ kind: 'choice', text, questions }) };
+  for (const [option, value] of Object.entries(says)) host.tmux('set-option', '-w', '-t', id, option, value);
+  await until(async () => (await window())?.status === 'waiting', 10_000, 'the question');
+  return { host, uid };
+}
+
 /** The page with the panes' code held back till `come()`, or gone (404) for as long as `gone()` says so. */
-async function without(o: { hash?: string; storageState?: Awaited<ReturnType<Awaited<ReturnType<typeof desktop>>['ctx']['storageState']>>; gone?: boolean } = {}) {
+async function without(o: { port?: number; storageState?: Awaited<ReturnType<Awaited<ReturnType<typeof desktop>>['ctx']['storageState']>>; gone?: boolean } = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: o.storageState });
   let come!: () => void;
   const here = new Promise<void>((r) => (come = r));
@@ -237,8 +257,8 @@ async function without(o: { hash?: string; storageState?: Awaited<ReturnType<Awa
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   let loads = 0;
   page.on('load', () => loads++);
-  await page.goto(`http://localhost:${ah.port}/`);
-  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).waitFor();
+  await page.goto(`http://localhost:${o.port ?? ah.port}/`);
+  await page.locator('.side-session').first().waitFor();
   return { ctx, page, errors, come, asked: () => asked, loads: () => loads };
 }
 const shows = (page: Page) => page.locator('main .session-head').first().innerText();
@@ -270,15 +290,13 @@ test('desktop: while a split waits for its code the page is as if you hadn’t a
   await ctx.close();
 });
 
-test('desktop: while it waits the page says so, and the same keys again don’t make a third pane; then the new pane has the keyboard', { skip, timeout: 60_000 }, async () => {
+test('desktop: while it waits the page says so, and the same keys twice in a hurry don’t make a third pane; then the new pane has the keyboard', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, come } = await without();
   await page.locator('.side-session', { hasText: 'Fix the login redirect' }).click();
   await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session');
-  await page.keyboard.press('Control+Shift+\\');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Shift+\\');
   await coming(page).waitFor({ timeout: 3000 });
   assert.match(await coming(page).innerText(), /Opening the split…/);
-  await page.keyboard.press('Control+Shift+\\');
-  await page.keyboard.press('Control+Shift+\\');
   assert.equal(await coming(page).count(), 1, 'said once');
   come();
   await page.locator('.ws-root > .pane').nth(1).waitFor();
@@ -288,6 +306,166 @@ test('desktop: while it waits the page says so, and the same keys again don’t 
   assert.equal(await page.locator('.pane-picker-filter').inputValue(), 'par');
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('desktop: a split that waits is called off by the same keys once the page has said that it’s coming, or by the notice’s ×; not by keys held down', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, come } = await without();
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).click();
+  await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session');
+  // Held: the same key again and again, and the split still waits.
+  await page.keyboard.down('Control');
+  await page.keyboard.down('Shift');
+  await page.keyboard.down('|');
+  await coming(page).waitFor({ timeout: 3000 });
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.down('|');
+    await page.waitForTimeout(60);
+  }
+  await page.waitForTimeout(300);
+  assert.equal(await coming(page).count(), 1, 'held down, it’s one ask');
+  for (const key of ['|', 'Shift', 'Control']) await page.keyboard.up(key);
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ state: 'detached', timeout: 3000 });
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ timeout: 3000 });
+  await coming(page).getByRole('button', { name: 'Dismiss' }).click();
+  await coming(page).waitFor({ state: 'detached', timeout: 3000 });
+  come();
+  await page.waitForTimeout(1200);
+  assert.equal(await onScreen(page), 0, 'called off');
+  await page.keyboard.press('Control+Shift+\\');
+  await page.locator('.ws-root > .pane').nth(1).waitFor();
+  assert.equal(await onScreen(page), 2, 'asked for again, it’s there');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: New session opened while a split waits keeps the keyboard when the panes come, before a word is typed', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, come } = await without();
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).click();
+  await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session');
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ timeout: 3000 });
+  await page.locator('.side-foot .new-btn').click();
+  const prompt = page.locator('#ns-prompt');
+  await prompt.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'ns-prompt');
+  come();
+  await page.locator('.ws-root > .pane').nth(1).waitFor({ state: 'attached' });
+  await page.waitForTimeout(1200);
+  await page.keyboard.type('Rename it');
+  assert.equal(await prompt.inputValue(), 'Rename it');
+  assert.equal(await page.locator('.pane-picker-filter').inputValue(), '', 'none of it in the pane behind');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a first message typed in New session and put away doesn’t hold a split back: it’s there however the sessions are drawn', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, come } = await without();
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).click();
+  await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session');
+  const prompt = page.locator('#ns-prompt');
+  const newSession = page.locator('.side-foot .new-btn');
+  await newSession.click();
+  await prompt.fill('Write the tests');
+  await page.locator('.ns-screen').getByRole('button', { name: 'Close' }).first().click();
+  await prompt.waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ timeout: 3000 });
+  come();
+  await page.locator('.ws-root > .pane').nth(1).waitFor({ timeout: 5000 });
+  await newSession.click();
+  assert.equal(await prompt.first().inputValue(), 'Write the tests');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: what you write on in a terminal as the split comes goes to that terminal, every key, and to no button', { skip, timeout: 60_000 }, async () => {
+  const shell = (await http(ah, 'POST', '/api/windows', { body: { preset: 'shell', cwd: ah.project, label: 'Build shell' } })).json();
+  const { ctx, page, errors, come } = await without();
+  await page.locator('.side-session', { hasText: 'Build shell' }).click();
+  await until(async () => /Build shell/.test(await shows(page)), 10_000, 'the shell');
+  const terminal = page.locator('main .xterm-helper-textarea').first();
+  await terminal.waitFor({ state: 'attached' });
+  await page.waitForTimeout(800);
+  await terminal.evaluate((el: HTMLElement) => el.focus());
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ timeout: 3000 });
+  const line = 'echo one two three four five six seven eight nine ten';
+  const typed = page.keyboard.type(line, { delay: 25 });
+  await page.waitForTimeout(500);
+  come();
+  // Where the keyboard is at every key from here on.
+  await page.evaluate(() => addEventListener('keydown', () => ((window as any).at ??= []).push(document.activeElement?.closest('.xterm') ? 'terminal' : (document.activeElement?.outerHTML ?? 'none').slice(0, 90)), true));
+  await typed;
+  await page.locator('.ws-root > .pane').nth(1).waitFor();
+  await page.waitForTimeout(1200);
+  assert.deepEqual([...new Set(await page.evaluate(() => (window as any).at as string[]))], ['terminal']);
+  assert.equal(await page.locator('.pane-picker-filter').inputValue(), '', 'none of it in the new pane');
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.pane .xterm')), true, 'the keyboard still in the terminal');
+  await until(() => ah.tmux('capture-pane', '-p', '-J', '-t', shell.id).includes(line), 5000, 'the whole line in the terminal').catch((e) => {
+    throw new Error(`${e.message}; it has: ${ah.tmux('capture-pane', '-p', '-J', '-t', shell.id).trim()}`);
+  });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+  ah.tmux('kill-window', '-t', shell.id);
+});
+
+test('desktop: a split that waits doesn’t take away what you began in the session since: words for another one, an answer half given', { skip, timeout: 120_000 }, async () => {
+  const session = (page: Page) => page.locator('.side-session', { hasText: 'Fix the login redirect' });
+  await say(ah, login.uid, 'Read the login code');
+  {
+    const { ctx, page, errors, come } = await without();
+    await page.evaluate(() => localStorage.setItem('ah.view', 'gui'));
+    await page.reload();
+    await session(page).click();
+    await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session');
+    await page.waitForTimeout(600);
+    await page.keyboard.press('Control+Shift+\\');
+    await coming(page).waitFor({ timeout: 3000 });
+    await page.getByRole('button', { name: 'More' }).first().click();
+    await page.getByRole('menuitem', { name: 'Send to…' }).click();
+    const words = page.getByPlaceholder('Write what to send.');
+    await words.fill('Look at the login code');
+    come();
+    await page.waitForTimeout(1500);
+    assert.equal(await words.inputValue().catch(() => 'gone'), 'Look at the login code');
+    assert.equal(await onScreen(page), 0);
+    assert.match(await coming(page).last().innerText(), /once what you began here is sent or closed/);
+    await words.fill('');
+    await page.locator('dialog[open]').getByRole('button', { name: 'Cancel' }).click();
+    await page.locator('.ws-root > .pane').nth(1).waitFor({ timeout: 5000 });
+    await coming(page).first().waitFor({ state: 'detached', timeout: 3000 });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+  {
+    const asking = await question('Pick toppings');
+    const { ctx, page, errors, come } = await without({ port: asking.host.port });
+    try {
+      await page.evaluate(() => localStorage.setItem('ah.view', 'gui'));
+      await page.reload();
+      await page.locator('.side-session').first().click();
+      const row = page.locator('.gui .ask-panel .ask-row', { hasText: 'Olives' });
+      await row.waitFor({ timeout: 20_000 });
+      await page.waitForTimeout(800);
+      await page.keyboard.press('Control+Shift+\\');
+      await coming(page).waitFor({ timeout: 3000 });
+      await row.click();
+      await page.locator('.ask-row.on', { hasText: 'Olives' }).waitFor({ timeout: 5000 });
+      come();
+      await page.waitForTimeout(1500);
+      assert.equal(await page.locator('.ask-row.on', { hasText: 'Olives' }).count(), 1, 'your pick');
+      assert.equal(await onScreen(page), 0);
+      // Taken back, nothing is lost any more.
+      await row.click();
+      await page.locator('.ws-root > .pane').nth(1).waitFor({ timeout: 5000 });
+      assert.deepEqual(errors, []);
+    } finally {
+      await ctx.close();
+      await cleanup(asking.host);
+    }
+  }
 });
 
 test('desktop: a workspace that holds a split isn’t gone to before its panes can be drawn, and not while you’ve gone on writing here', { skip, timeout: 90_000 }, async () => {

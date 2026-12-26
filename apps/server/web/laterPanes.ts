@@ -3,12 +3,15 @@
 import { useEffect, useRef } from 'react';
 import { showMissing } from './ask.tsx';
 import { dismissToast, toast } from './toast.tsx';
+import { unsent } from './unsent.ts';
 
 const SAY_MS = 400;
 const WRITES = 'textarea, input, [contenteditable]';
+/** What a session drawn anew as a pane would lose: a window of its own, an answer half given, words being said. */
+const begun = () => !!document.querySelector('dialog[open]') || unsent(true);
 
 interface Asked {
-  /** The same again while it waits is the same ask. */
+  /** The same again is the same ask; once the page has said that it's coming, it calls it off. */
   what: string;
   says: string;
   /** For what would take you away from the page you're on: said, with a way there, when you've gone on writing here. */
@@ -20,7 +23,7 @@ interface Asked {
 /** `here`: panes can be drawn now. `place`: where you are; an ask is dropped once you've gone elsewhere. */
 export function useLaterPanes(panes: { here: () => boolean; wait: () => Promise<void> }, open: boolean, place: string) {
   const drop = useRef(() => {});
-  const waits = useRef<string | null>(null);
+  const waits = useRef<{ what: string; again: () => void } | null>(null);
   useEffect(() => () => drop.current(), [place]);
 
   function ask({ what, says, ready, run }: Asked) {
@@ -28,21 +31,30 @@ export function useLaterPanes(panes: { here: () => boolean; wait: () => Promise<
       drop.current();
       return run(false);
     }
-    if (waits.current === what) return;
+    if (waits.current?.what === what) return waits.current.again();
     drop.current();
-    waits.current = what;
+    let released = false;
+    waits.current = { what, again: () => void (said && released && drop.current()) };
     let writing = false;
     let composing = false;
     let said = 0;
     const hears = (e: Event) => {
+      // Keys held down ask again and again: that's one ask.
+      if (e.type === 'keyup' || e.type === 'pointerdown') released = true;
+      if (e.type === 'keyup') return;
       if (e.type.startsWith('composition')) composing = e.type !== 'compositionend';
       const at = e.target instanceof Element ? e.target : null;
       // A terminal's keys never become text in its box: they're heard as they're pressed.
       if (e instanceof KeyboardEvent ? at?.closest('.xterm') && !e.ctrlKey && !e.altKey && !e.metaKey : at?.closest(WRITES)) writing = true;
     };
-    const heard = ['beforeinput', 'pointerdown', 'keydown', 'compositionstart', 'compositionend'];
+    const heard = ['beforeinput', 'pointerdown', 'keydown', 'keyup', 'compositionstart', 'compositionend'];
     heard.forEach((type) => addEventListener(type, hears, true));
-    const timer = setTimeout(() => (said = toast({ text: says, ms: 3_600_000 })), SAY_MS);
+    const say = (detail?: string) => {
+      if (said) dismissToast(said);
+      said = toast({ text: says, detail, ms: 3_600_000, onClose: () => drop.current === end && end() });
+    };
+    const timer = setTimeout(say, SAY_MS);
+    let held = false;
     const end = (drop.current = () => {
       drop.current = () => {};
       waits.current = null;
@@ -52,11 +64,22 @@ export function useLaterPanes(panes: { here: () => boolean; wait: () => Promise<
     });
     const arrive = () => {
       if (drop.current !== end) return;
-      // A word still being composed would be lost with its box.
-      if (composing) return addEventListener('compositionend', () => setTimeout(arrive), { once: true });
+      const yours = begun();
+      if (ready && (writing || yours)) {
+        end();
+        return void toast({ text: ready.says, action: { label: 'Open', run: ready.go } });
+      }
+      // A word still being composed would be lost with its box, and what's begun with its session.
+      if (composing || yours) {
+        if (yours && !held) {
+          held = true;
+          clearTimeout(timer);
+          say('It opens once what you began here is sent or closed.');
+        }
+        return void setTimeout(arrive, 200);
+      }
       end();
-      if (writing && ready) toast({ text: ready.says, action: { label: 'Open', run: ready.go } });
-      else run(writing);
+      run(writing);
     };
     panes.wait().then(arrive, () => {
       if (drop.current !== end) return;

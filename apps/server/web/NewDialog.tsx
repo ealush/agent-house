@@ -90,8 +90,8 @@ type Chosen = {
 };
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
-alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
-alsoUnsent(toastHolds);
+alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()), 'page');
+alsoUnsent(toastHolds, 'page');
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
 function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[]) {

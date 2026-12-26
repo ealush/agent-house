@@ -11,7 +11,7 @@ import { sidebarOrder } from './sessionOrder.ts';
 import { closeLeaf, dockLeaf, fits, isNoteKey, isPick, moveLeafTo, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
 import { glide, popIn } from './motion.ts';
 import { Glide } from './Glide.tsx';
-import { focusIn, stillWriting } from './paneFocus.ts';
+import { focusIn, screenOver, stillWriting } from './paneFocus.ts';
 import { WorkspaceBar, pct, place } from './paneFrames.tsx';
 import { foldLayout, type Fold, type ScreenBox } from './fold.ts';
 
@@ -126,8 +126,8 @@ export function Workspace(props: Props) {
     const claim = () => {
       const el = document.querySelector<HTMLElement>(`.pane[data-pane="${CSS.escape(keyboardId)}"]`);
       const a = document.activeElement as HTMLElement | null;
-      // Not from a dialog or a floating layer over the workspace (the scratchpad).
-      if (a?.closest('dialog[open], [role="dialog"]') || document.querySelector('.scratchpad')) return;
+      // Not from a dialog, a screen or a floating layer over the workspace (New session, the scratchpad).
+      if (a?.closest('dialog[open], [role="dialog"]') || document.querySelector('.scratchpad') || screenOver()) return;
       if (stillWriting(a)) return;
       if (el && a && a !== el && el.contains(a)) return;
       if (el) focusIn(el);

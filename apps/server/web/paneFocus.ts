@@ -29,6 +29,9 @@ export function focusPaneNow(paneId: string) {
   focusIn(el);
 }
 
+/** A screen over the panes (New session) has the keyboard. One in a pane is that pane's. */
+export const screenOver = () => [...document.querySelectorAll('[data-focus-owner]')].some((el) => !el.closest('.workspace'));
+
 let written: Element | null = null;
 /** You were writing here, outside the panes, as they came: the keyboard stays, till a pane is gone to. */
 export const stillWriting = (el: Element | null) => !!el && el === written;
