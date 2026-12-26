@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
@@ -42,7 +42,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
-import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
+import { callbackFor, compileGates, readGate, takesStill, typedShows, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
@@ -388,6 +388,8 @@ export class Core {
   private stoppedAt = new Map<string, number>();
   /** Sessions whose trust prompt ah is answering right now. */
   private trusting = new Set<string>();
+  /** Text that stands typed in a sign-in's field, its Enter withheld (`typeAtGate`), by session: its digest, and the screen it went into. */
+  private unsentAtGate = new Map<string, { mark: string; before: string[] }>();
   private snapshots: TurnSnapshots;
   private lastPrune = 0;
   private peers: Peers | null = null;
@@ -2551,13 +2553,42 @@ export class Core {
         }
         return;
       }
-      // Not the prompt's paste: that one watches the agent's input box, which this isn't.
-      await t.pasteText(w.id, (o as { text: string }).text, false);
-      await new Promise((r) => setTimeout(r, 150));
-      await t.sendKeys(w.id, 'Enter');
+      await this.typeAtGate(w, (o as { text: string }).text, lines.slice(-40), compileGates(preset ?? {}));
     });
     this.tick().catch(() => {});
     return status === undefined ? {} : { status };
+  }
+
+  /**
+   * Types `text` into the field of a sign-in and sends it. In between, the agent may draw something else there, a request
+   * whose Yes is an Enter: so the screen is read once more right before the key, and only the one typed into gets it.
+   * `before`: its lines as they were. Never the text in an error or a log: it's a code or a key.
+   */
+  private async typeAtGate(w: WindowView, text: string, before: string[], gates: ReturnType<typeof compileGates>): Promise<void> {
+    const read = async () => (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+    const mark = createHash('sha256').update(text).digest('hex');
+    const left = this.unsentAtGate.get(w.uid);
+    // Typed before and not sent: the same text in sight there only wants its Enter; anything else makes room first.
+    const stands = left?.mark === mark && typedShows(left.before, before, text) ? left : null;
+    if (!stands) {
+      if (left) await t.sendKeys(w.id, 'C-u');
+      // Not the prompt's paste: that one watches the agent's input box, which this isn't.
+      await t.pasteText(w.id, text, false);
+    }
+    const was = stands?.before ?? before;
+    this.unsentAtGate.set(w.uid, { mark, before: was });
+    for (const wait of [150, 60, 60, 120]) {
+      await new Promise((r) => setTimeout(r, wait));
+      const now = await read();
+      if (!takesStill(was, now, text, gates)) continue;
+      // tmux looks for a line of it once more as it types: how the lowest one began before the text went in, so none of the
+      // text is in it, and no more than a narrow window shows in one row.
+      const row = was.map((l) => l.trimEnd().slice(0, 36)).findLast((l) => /\p{L}{3}/u.test(l) && now.some((x) => x.startsWith(l)));
+      if (row ? !(await t.sendKeyWhileThere(w.id, 'Enter', row)) : await t.sendKeys(w.id, 'Enter')) continue;
+      this.unsentAtGate.delete(w.uid);
+      return;
+    }
+    throw new CoreError(409, "typed, but not sent: its screen changed before the Enter. Look in its terminal. If the field is still there, send it again: it won't be typed twice");
   }
 
   /**

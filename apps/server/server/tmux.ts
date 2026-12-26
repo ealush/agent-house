@@ -637,6 +637,16 @@ export async function sendKeys(target: string, ...keys: string[]): Promise<void>
   await tmux('send-keys', '-t', target, ...keys);
 }
 
+/**
+ * A key, only while `row` still stands on the screen: tmux looks and types in one step, so nothing drawn since the caller
+ * read it gets the key. False: it's gone, and nothing was typed. `row`: how that row begins. It shows in `ps`: never one
+ * with a secret in it.
+ */
+export async function sendKeyWhileThere(target: string, key: string, row: string): Promise<boolean> {
+  const pattern = `^ *${row.trim().replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}`.replace(/[#,}]/g, '#$&');
+  return (await tmux('if-shell', '-F', '-t', target, `#{C/r:${pattern}}`, `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${q(key)} ; display-message -p typed`, 'display-message -p gone')).trim() === 'typed';
+}
+
 async function leaveCopyMode(target: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{pane_in_mode}')).trim() === '1') await tmux('send-keys', '-t', target, '-X', 'cancel');
 }
