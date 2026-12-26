@@ -1,9 +1,9 @@
 // Review as its page changes width: the first whole line of code in sight stays the first, and a question
-// half written to the reviewer stays written, as the sidebar opens, the window is made half as wide (the
+// to the reviewer, half written or asked, stays with what goes with it, as the sidebar opens, the window is made half as wide (the
 // phone's layout) and back, and a device turns. Real page → disposable host → a stand-in GitHub.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright-core';
+import type { Page, Route } from 'playwright-core';
 import { chrome, reviewHost, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
@@ -161,3 +161,214 @@ test('a question half written to the reviewer stays through a change of layout, 
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+/**
+ * Layer #2 with the reviewer beside it, who has a model to ask. Each question waits for `answer`, then gets what
+ * the next of `answers` says: its words, or null for one that fails.
+ */
+async function reviewer(answers: (string | null)[]) {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, 'review');
+  page.setDefaultTimeout(10_000);
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
+  const asked: { text: string; pr: number | null; context: unknown[] }[] = [];
+  let answer = () => {};
+  await page.route(`**/stacks/${host.stackId}/chat`, async (route: Route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    const body = route.request().postDataJSON();
+    const says = answers[asked.length];
+    asked.push(body);
+    await new Promise<void>((ok) => (answer = ok));
+    if (says === null) return route.fulfill({ status: 502, json: { error: 'The model had trouble answering' } });
+    const msg = (id: number, role: string, text: string) => ({ id, role, text, at: 1, pr: body.pr, context: [] });
+    return route.fulfill({ json: { asked: msg(asked.length * 2, 'user', body.text), message: msg(asked.length * 2 + 1, 'assistant', says), followups: [], findings: [] } });
+  });
+  await page.evaluate((id) => {
+    localStorage.setItem('ah.review.panel', 'open');
+    location.hash = `#review/${id}/2`;
+  }, host.stackId);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const box = page.locator('.review-thread textarea');
+  await box.waitFor();
+  const bubbles = () => page.locator('.review-thread .sidechat-bubble').allTextContents();
+  const shows = async (want: (string | RegExp)[], when: string) => {
+    const is = (got: string[]) => got.length === want.length && want.every((w, i) => (typeof w === 'string' ? got[i].trim() === w : w.test(got[i])));
+    const end = Date.now() + 5000;
+    while (!is(await bubbles()) && Date.now() < end) await page.waitForTimeout(100);
+    assert.ok(is(await bubbles()), `${when}: ${JSON.stringify(await bubbles())}`);
+  };
+  return {
+    ctx, page, errors, box, asked, shows, answer: () => answer(),
+    ask: async (words: string) => {
+      const n = asked.length;
+      await box.fill(words);
+      await box.press('Enter');
+      const end = Date.now() + 5000;
+      while (asked.length === n && Date.now() < end) await page.waitForTimeout(50);
+      assert.equal(asked.length, n + 1, 'it was asked');
+    },
+    fold: async () => {
+      await page.getByRole('button', { name: 'Hide the reviewer' }).click();
+      await box.waitFor({ state: 'detached' });
+    },
+    unfold: async () => {
+      await page.locator('.reviewer-toggle').click();
+      await box.waitFor();
+    },
+    narrow: async () => {
+      await page.setViewportSize({ width: 720, height: 900 });
+      await page.getByRole('button', { name: /^Reviewer/ }).click();
+      await box.waitFor();
+    },
+    wide: async () => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByRole('button', { name: 'Hide the reviewer' }).waitFor();
+    },
+    elsewhere: async () => {
+      await page.evaluate(() => (location.hash = '#inbox'));
+      await box.waitFor({ state: 'detached' });
+    },
+    back: async () => {
+      await page.evaluate((id) => (location.hash = `#review/${id}/2`), host.stackId);
+      await page.locator('header.layer-head h2').waitFor();
+      if (!(await box.count())) await page.locator('.reviewer-toggle').click();
+      await box.waitFor();
+    },
+  };
+}
+
+/** A new build waits, and the page is put down: how often it loads itself again. */
+async function reloads(page: Page) {
+  const at = new URL(page.url()).origin;
+  await page.route(`${at}/`, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: (await res.text()).replace(/<meta name="ah-build" content="[^"]*"/, '<meta name="ah-build" content="next-build"') });
+  });
+  const put = (state: string) =>
+    page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      Object.defineProperty(document, 'hidden', { value: state === 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  let loads = 0;
+  const count = () => void loads++;
+  page.on('framenavigated', count);
+  // Brought back to it, the page asks which build there is; asked once and not answered, it asks the next time.
+  const word = page.getByText('ah was updated').first();
+  for (let n = 0; n < 5 && !(await word.isVisible()); n++) {
+    await page.clock.fastForward(60_000);
+    await put('visible');
+    await word.waitFor({ timeout: 2000 }).catch(() => {});
+  }
+  assert.ok(await word.isVisible(), 'a new build waits');
+  await put('hidden');
+  await new Promise((ok) => setTimeout(ok, 1500));
+  page.off('framenavigated', count);
+  if (!loads) await put('visible');
+  return loads;
+}
+
+const ASKED = 'Is the tide table read twice?';
+const READING = /^Reading the code/;
+
+for (const hold of ['on its way', 'failed'])
+  test(`a question to the reviewer ${hold}: ah doesn't load the page again over it`, { skip, timeout: 60_000 }, async () => {
+    const r = await reviewer([null]);
+    await r.page.clock.install();
+    await r.ask(ASKED);
+    if (hold === 'failed') {
+      r.answer();
+      await r.page.getByText("Couldn't ask: The model had trouble answering").waitFor();
+    }
+    assert.equal(await reloads(r.page), 0);
+    await r.shows(hold === 'failed' ? [ASKED] : [ASKED, READING], 'still there');
+    await r.ctx.close();
+  });
+
+test('a question asked and failing meanwhile is there to ask again, through a change of layout, the panel folded, and another page', { skip, timeout: 60_000 }, async () => {
+  const r = await reviewer([null, 'It is read once.']);
+  await r.ask(ASKED);
+  await r.narrow();
+  await r.shows([ASKED, READING], "in the phone's sheet");
+  assert.ok(await r.box.isDisabled(), 'one at a time');
+  await r.wide();
+  await r.shows([ASKED, READING], 'beside the layer again');
+  await r.fold();
+  r.answer();
+  await r.page.waitForTimeout(300);
+  await r.unfold();
+  await r.shows([ASKED], 'failed while it was folded');
+  await r.page.getByText("Couldn't ask: The model had trouble answering").waitFor();
+  await r.elsewhere();
+  await r.back();
+  await r.shows([ASKED], 'after another page');
+  await r.page.getByRole('button', { name: 'Retry' }).click();
+  await r.shows([ASKED, READING], 'asked again');
+  r.answer();
+  await r.shows([ASKED, 'It is read once.'], 'answered');
+  assert.deepEqual(r.asked[1], r.asked[0], 'the same question');
+  assert.equal(await r.page.getByText("Couldn't ask").count(), 0);
+  assert.deepEqual(r.errors, []);
+  await r.ctx.close();
+});
+
+test('an answer comes to the panel that is open by then, once', { skip, timeout: 60_000 }, async () => {
+  const r = await reviewer(['It is read once.']);
+  await r.ask(ASKED);
+  await r.fold();
+  await r.unfold();
+  await r.shows([ASKED, READING], 'folded and back');
+  r.answer();
+  await r.shows([ASKED, 'It is read once.'], 'answered');
+  assert.ok(await r.box.isEnabled());
+  assert.deepEqual(r.errors, []);
+  await r.ctx.close();
+});
+
+test('what goes with a question half written stays too: a file brought to it, and the layer taken off', { skip, timeout: 60_000 }, async () => {
+  const r = await reviewer(['It is read once.']);
+  await r.page.getByRole('button', { name: 'Discuss c.ts with the reviewer' }).click();
+  await r.box.fill(ASKED);
+  await r.page.getByRole('button', { name: /^Ask about the whole stack, not / }).click();
+  const chips = async () => (await r.page.locator('.review-thread .sidechat-compose .ctx-chip').allTextContents()).map((c) => c.trim());
+  const were = await chips();
+  assert.equal(were.length, 1, `the file alone: ${were}`);
+  await r.fold();
+  await r.unfold();
+  assert.deepEqual(await chips(), were, 'folded and back');
+  await r.elsewhere();
+  await r.back();
+  assert.deepEqual(await chips(), were, 'after another page');
+  assert.equal(await r.box.inputValue(), ASKED);
+  await r.box.press('Enter');
+  await r.shows([ASKED, READING], 'asked');
+  assert.deepEqual(r.asked[0], { text: ASKED, pr: null, context: [{ kind: 'file', pr: 2, path: 'c.ts' }] });
+  r.answer();
+  await r.shows([ASKED, 'It is read once.'], 'answered');
+  assert.deepEqual(await chips().then((c) => c.filter((x) => were.includes(x))), [], 'gone with the question');
+  assert.deepEqual(r.errors, []);
+  await r.ctx.close();
+});
+
+for (const from of ['its own menu', 'the list'])
+  test(`a stack removed from Review by ${from} takes a question half written about it along: the page can load itself again`, { skip, timeout: 60_000 }, async () => {
+    const r = await reviewer([]);
+    await r.page.clock.install();
+    await r.box.fill(ASKED);
+    // Not really: the other tests need it.
+    await r.page.route(`**/api/review/stacks/${host.stackId}`, (route) => (route.request().method() === 'DELETE' ? route.fulfill({ json: {} }) : route.fallback()));
+    if (from === 'the list') {
+      await r.page.evaluate(() => (location.hash = '#review'));
+      await r.box.waitFor({ state: 'detached' });
+      const row = r.page.locator('.stack-row').first();
+      await row.hover();
+      await row.locator('.list-row-more').click();
+    } else {
+      await r.page.evaluate((id) => (location.hash = `#review/${id}`), host.stackId);
+      await r.page.getByRole('button', { name: 'More for the stack' }).click();
+    }
+    await r.page.getByRole('menuitem', { name: /Remove .*from Review/ }).click();
+    await r.page.getByRole('dialog').getByRole('button', { name: 'Remove' }).click();
+    await r.page.locator('.toast-stack').getByText(/^Removed/).waitFor();
+    assert.ok((await reloads(r.page)) > 0, 'nothing of yours is left on it');
+    await r.ctx.close();
+  });

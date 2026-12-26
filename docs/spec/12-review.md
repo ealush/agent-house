@@ -124,8 +124,9 @@ touch, a tap picks a line and a second tap stretches the range to it; a bar
 above the tab bar says which lines and offers *Ask reviewer* and *Add finding*.
 On the web a comment you leave half-written, to look at something else, is on its line when you come back
 to the layer, until it's sent, queued or asked.
-So is a question half written to the reviewer, in its box: the panel folded, another page, or the phone's layout in
-place of the desktop's.
+So is a question half written to the reviewer, in its box, with what's attached to it and whether it's about the
+whole stack: the panel folded, another page, or the phone's layout in place of the desktop's. One you've asked is
+too, till its answer comes; one that couldn't be asked, till you ask it again or clear the conversation.
 One conversation per stack, which follows you between layers: each question
 records the layer it was asked on (or the whole stack) and what you attached
 to it (findings, lines of a diff, a file), and the reviewer gets those spelled
