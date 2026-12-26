@@ -77,7 +77,9 @@ func noAnswerTakesTheKeyboardFromTheBox(_ inbox: Bool) async throws {
     defer { window.isHidden = true }
     let views = all(in: card)
     try #require(views.count > 5, "the card is drawn")
-    #expect(views.filter(\.canBecomeFocused).map { String(describing: type(of: $0)) } == [])
+    // The command can be selected, and so is a stop: it answers nothing.
+    let stops = views.filter(\.canBecomeFocused).map { String(describing: type(of: $0)) }.filter { !$0.hasPrefix("TextSelection") }
+    #expect(stops == [])
     #expect(box.isFirstResponder)
 }
 #endif
