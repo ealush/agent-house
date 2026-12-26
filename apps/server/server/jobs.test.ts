@@ -51,8 +51,9 @@ import { recallPlain } from './envelope.ts';
 import { ADAPTERS } from './feed/feed.ts';
 import { linesFor } from './feed/landed.ts';
 import { Scheduler, type SchedulerDeps } from './jobs/scheduler.ts';
-import { askFingerprint, type WindowView } from './sessions.ts';
-import { parsePicker } from './choices.ts';
+import { readRequest, type WindowView } from './sessions.ts';
+import { beginsOn, screenLines } from './choices.ts';
+import type { GateRead } from './agentgate.ts';
 
 type FakeSession = { uid: string; status: WindowView['status']; queue: string[]; transcript: Array<{ role: 'user' | 'assistant'; text: string; at: number }>; ended?: boolean; box?: string };
 
@@ -673,20 +674,22 @@ test('scheduler: countdown ticks on the same parsed permission prompt wake the m
       trigger: { kind: 'session', uid, on: 'waiting', repeat: true },
       createdBy: 'device:Mac',
     });
-    const screen = (countdown: string, command = 'sleep 112') => [
-      'Bash command',
-      `  ${command}`,
-      `Claude Code will automatically deny this request in ${countdown} …`,
-      'Do you want to proceed?',
-      '❯ 1. Yes',
-      '  2. No',
-      'Esc to cancel',
+    const asks = (countdown: string, command = 'sleep 112') => [
+      '─'.repeat(60),
+      ' Bash command',
+      '╌'.repeat(60),
+      ` ${command}`,
+      '╌'.repeat(60),
+      ` Claude Code will automatically deny this request in ${countdown}, to avoid blocking progress`,
+      ' Do you want to proceed?',
+      ' ❯ 1. Yes',
+      '   2. No',
+      ' Esc to cancel',
     ];
     const show = async (lines: string[]) => {
-      const picker = parsePicker(lines)!;
-      assert.ok(picker);
-      const ask = { kind: 'screen' as const, text: picker.context, options: picker.options };
-      const askId = askFingerprint(ask);
+      const screen = screenLines(lines.join('\n'), 40, 60);
+      const { ask, askId } = readRequest({ screen, agent: 'claude', begins: beginsOn({ id: 'claude' }, screen), gate: null, hook: null, asked: null });
+      assert.equal(ask.options?.length, 2);
       const windows = b.windows().map((w) => w.uid === 'worker' ? { ...w, ask, askId } : w);
       for (let i = 0; i < 8; i++) {
         await b.sched.tick(windows);
@@ -694,11 +697,11 @@ test('scheduler: countdown ticks on the same parsed permission prompt wake the m
       }
       return askId;
     };
-    const first = await show(screen('1:52'));
-    assert.equal(await show(screen('1:48')), first, 'countdown does not identify a new prompt');
+    const first = await show(asks('1:52'));
+    assert.equal(await show(asks('1:48')), first, 'countdown does not identify a new prompt');
     assert.equal(b.sent.length, 1, `${uid}: one manager wake`);
     assert.equal((await b.sched.get(watch.id)).runs.length, 1, 'one waiting event recorded');
-    assert.notEqual(await show(screen('1:48', 'sleep 108')), first, 'another command is a new prompt');
+    assert.notEqual(await show(asks('1:48', 'sleep 108')), first, 'another command is a new prompt');
     assert.equal(b.sent.length, 2, 'the new prompt still wakes the manager');
   }
 });
@@ -868,8 +871,9 @@ test("scheduler: a sign-in screen's spinner turning wakes the manager once", asy
       createdBy: 'device:Mac',
     });
     const show = async (frame: string) => {
-      const ask = { kind: 'screen' as const, text: `Welcome to the Antigravity CLI. You are currently not signed in.\n${frame}  Signing in...` };
-      const askId = askFingerprint(ask);
+      const lines = ['Welcome to the Antigravity CLI. You are currently not signed in.', `${frame}  Signing in...`];
+      const gate: GateRead = { gate: { kind: 'signin' }, text: lines.join('\n') };
+      const { ask, askId } = readRequest({ screen: screenLines(lines.join('\n'), 40, 60), agent: 'gemini', begins: null, gate, hook: null, asked: null });
       const windows = b.windows().map((w) => (w.uid === 'worker' ? { ...w, agent: 'gemini', ask, askId } : w));
       for (let i = 0; i < 4; i++) {
         await b.sched.tick(windows);

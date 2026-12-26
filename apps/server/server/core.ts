@@ -18,7 +18,7 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
+import { agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type AskingNow, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -39,11 +39,12 @@ import { TurnSnapshots } from './turnSnapshots.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
-import { Push, askLine } from './push.ts';
+import { asks } from './askLine.ts';
+import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
-import { asksLeave, isUnread } from './permission.ts';
+import { asksLeave, isUnread, onlyAsked, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -56,7 +57,7 @@ import { renderRolePlaybook, type McpRole } from './mcp.ts';
 import { ensureMcpConfigFile } from './mcpConfig.ts';
 import {
   PERSON_ONLY,
-  checkApprovalGuardrail,
+  guarded,
   checkSessionControl,
   checkSupervisionMutation,
   chiefClaims,
@@ -352,8 +353,17 @@ function shownItem(q: QueueItem): QueueItem {
   return m ? { ...item, text: m.body, from: m.from } : item;
 }
 
+/** What picks a picker's option: its key, or for a cursor list the moves and Enter. */
+const pickKeys = (picker: { cursor?: number }, key: string) => (key.startsWith('nav:') ? cursorKeys(picker.cursor ?? 0, Number(key.slice(4))) : [key]);
+
+/** Why there's no yes from here to a request whose beginning is off its screen (Ask.unseen). */
+const unseen = (ask: WindowView['ask']) => `${ask?.cut ? 'only part of this request is on its screen' : "ah can't tell whether all of this request is on its screen"}: read all of it in its terminal, and approve it there`;
+
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
-type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; stale: string; tries?: number };
+type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; /** The question they go to, once `ready`. */ asks: () => Asked; stale: string; tries?: number };
+
+/** The last step of several questions, by the words of its rows. */
+const REVIEW: Asked = { question: 'Review your answers Ready to submit your answers? Submit answers', options: 2 };
 
 /** How much of a note goes on an alert, after what's asked. */
 const NOTE_ROOM = 140;
@@ -529,7 +539,7 @@ export class Core {
       holding: (windowId) => t.holding(windowId),
       still: (windowId) => screenSettles(windowId, 1200, 3000),
       clearInput: (windowId) => t.clearInput(windowId, 1000, this.boxReader(windowId)),
-      press: (windowId) => t.sendKeys(windowId, 'Enter'),
+      press: (w, text) => t.pressEnter(w.id, (tail) => takesEnter(tail, this.preset(w.agent!), text), { text }),
       agentGone: (w) => this.agentGone(w),
       // Typed into in its terminal, by hand: its conversation has begun since.
       comingUp: async (w) => {
@@ -2375,8 +2385,11 @@ export class Core {
     if (w.agent) await this.clearLeft(w);
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
-      await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell });
+      // A message, not an answer: what it asks by then isn't what this was written for.
+      const asks = w.agent && w.status !== 'waiting' ? (tail: string[], before?: string[]) => takesEnter(tail, this.preset(w.agent!), text, before) : undefined;
+      await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell, ...(asks ? { asks } : {}) });
     } catch (err) {
+      if (err instanceof t.EnterHeld) this.queues.mayBeLeft(w.uid, text);
       if ((err as { typed?: boolean }).typed !== false) this.askedAt.set(w.uid, now());
       throw err;
     }
@@ -2404,7 +2417,7 @@ export class Core {
       if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
       if (w.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
-      if (!w.answerable || !w.agent) throw new CoreError(400, 'this prompt needs a reply, not approve/deny');
+      if (!(w.answerable || w.denies) || !w.agent) throw new CoreError(400, 'this prompt needs a reply, not approve/deny');
       if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
       if (answer === 'approve') this.guard(w, actorUid, owner);
       return w;
@@ -2413,30 +2426,32 @@ export class Core {
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
     await this.withInput(uid, async () => {
-      // Nothing typed meanwhile (a send, another device's answer) changed what it asks.
-      // Read here, never through tick(): a pass in flight may be waiting for this very
-      // lock to deliver a queued follow-up, and waiting on that pass would hold both.
-      const now = check((await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid));
-      if (now.askId !== w.askId) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
-      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-      const picker = parsePicker(lines);
-      if (requestGone(now.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
-      // Enter takes the highlighted row: a yes only when that row says yes, never a trust prompt's "No, exit".
-      if (answer === 'approve' && keys.includes('Enter')) {
-        const on = picker?.cursor === undefined || picker.cursor < 0 ? null : picker.options[picker.cursor];
-        if (on && !readsAsYes(on.label)) throw new CoreError(409, `approving would pick "${on.label.slice(0, 60)}", the highlighted row: pick the one you mean`, 'not_a_yes');
-        if (on) this.lasting(w, on.label, owner);
-      }
-      await this.answerOnce(uid, w.askId, () => t.sendKeys(w.id, ...keys));
+      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
+        // The rule it was offered by (WindowView.answerable), on what stands there now.
+        if (answer === 'approve') {
+          this.guard({ ...w, ask: asks }, actorUid, owner);
+          const is = approves(lines, words, keys, asks);
+          if (!is.yes) throw new CoreError(409, is.unseen ? unseen(asks) : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
+        }
+        return keys;
+      }));
+      this.requestOver(w);
     });
     this.tick().catch(() => {});
   }
 
+  /** What was told of a request goes with its answer: the next one is proven by its own. Which one it was isn't known where several wait and none is all in sight: then they stay. */
+  private requestOver({ id, ask }: WindowView): void {
+    const told = toldOf(ask);
+    const over = told?.entry ?? onlyAsked(told?.said ?? '');
+    if (over) t.forgetTold(id, over).catch(() => {});
+  }
+
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
-  private guard({ ask, cwd }: Pick<WindowView, 'ask' | 'cwd'>, actorUid: string | null | undefined, owner = false): void {
+  private guard({ ask, cwd, uid, agent }: Pick<WindowView, 'ask' | 'cwd' | 'uid' | 'agent'>, actorUid: string | null | undefined, owner = false): void {
     if (ask?.kind === 'choice') this.toYou(actorUid, owner);
-    const blocked = owner ? null : checkApprovalGuardrail(ask, cwd || null, { home: homedir(), temp: tmpdir() });
-    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+    const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir() }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
   }
 
   /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
@@ -2451,16 +2466,33 @@ export class Core {
   }
 
   /**
-   * Inside the input lock: the prompt the caller saw is still the one on screen, whatever went
-   * in while this waited for the lock. Nothing to check for a caller that named none. Never
-   * through tick() (see `answer`).
+   * Inside the input lock, right before a key: the window still asks what `w` did, by the same id,
+   * whatever went in or was drawn meanwhile. Await nothing between this and the key. Looked at again
+   * for a moment first: a screen half drawn reads as another. Never through tick(): a pass in flight
+   * may be waiting for this very lock to deliver a queued follow-up.
    */
-  private async stillAsking(uid: string, prompt: string | undefined): Promise<void> {
-    if (!prompt) return;
-    const now = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((w) => w.uid === uid);
-    if (!now) throw new CoreError(404, 'session not found', 'session_not_found');
-    if (now.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
-    if (now.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
+  private async asksStill(w: WindowView): Promise<AskingNow> {
+    for (let tries = 0; ; tries++) {
+      const now = await askingNow(w, this.config).catch(() => null);
+      const gone = !now?.ask || requestGone(w.ask, now.lines);
+      if (now && !gone && now.askId === w.askId) return now;
+      if (tries === 4) throw gone ? new CoreError(409, 'it is no longer waiting', 'not_waiting') : new CoreError(409, 'it is asking something else now', 'prompt_changed');
+      await new Promise((r) => setTimeout(r, 60));
+    }
+  }
+
+  /**
+   * Types what `keys` makes of the request, while it's still the one `w` showed: tmux looks at its rows
+   * again as it types (sendKeysWhile). Refused for a redraw, it's read again; for another request, that's said.
+   */
+  private async whileAsking(w: WindowView, keys: (now: AskingNow) => string[]): Promise<AskingNow> {
+    for (let tries = 0; tries < 5; tries++) {
+      const now = await this.asksStill(w);
+      // Nothing of it to look at as the key goes in: any screen would do.
+      if (!now.rows) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
+      if (await t.sendKeysWhile(w.id, now, now.rows, ...keys(now))) return now;
+    }
+    throw new CoreError(409, 'its screen changed as the answer went in: look again', 'prompt_changed');
   }
 
   /** Types an answer to the prompt `askId` unless it was just answered (answers.ts). */
@@ -2491,28 +2523,42 @@ export class Core {
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
+    if (!opt && w.ask?.unseen) {
+      this.guard(w, actorUid, owner);
+      throw new CoreError(409, unseen(w.ask), 'not_a_yes');
+    }
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-    if (!/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) this.guard(w, actorUid, owner);
+    const yes = !readsAsNo(opt.label);
+    if (yes) this.guard(w, actorUid, owner);
     this.lasting(w, opt.label, owner);
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
     let added: SeenFolder | null = null;
     const option = await this.withInput(uid, async () => {
-      // Another session's yes is for the request its guardrail read, named or not.
-      await this.stillAsking(uid, prompt ?? (actorUid ? (w.askId ?? undefined) : undefined));
-      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-      const picker = parsePicker(lines);
-      if (requestGone(w.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
-      const found = picker?.options.find((o) => o.key === key);
-      if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-      this.lasting(w, found.label, owner);
+      // A yes from anyone but the owner is judged again by what stands there now.
+      const judged = (now: AskingNow) => {
+        if (yes) this.guard({ ...w, ask: now.ask }, actorUid, owner);
+        return now;
+      };
+      const { lines } = judged(await this.asksStill(w));
+      const pickedIn = (l: string[]) => {
+        const picker = parsePicker(l) ?? v2Review(l);
+        const found = picker?.options.find((o) => o.key === key && o.label === opt.label);
+        if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
+        return { picker, found };
+      };
+      const { picker, found } = pickedIn(lines);
       const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
       const folder = this.registry.get(uid)?.cwd;
       // The folder of its Space, as it was when you said yes to it.
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
-      await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
+      await this.answerOnce(uid, w.askId, async () => {
+        await this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key));
+        if (w.ask?.gate) await this.pickMoved(w, picker, key);
+      });
+      this.requestOver(w);
       // Answered, by anyone: ah's own yes doesn't follow it in.
       if (space) this.registry.setMeta(uid, 'ah.launch.space', undefined);
       if (person && !actorUid) added = seen;
@@ -2558,8 +2604,7 @@ export class Core {
     let status: number | undefined;
     await this.withInput(uid, async () => {
       // Read the screen again inside the lock: it must still be the one that asked.
-      const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
-      const gate = readGate(lines.slice(-40), compileGates(preset ?? {}))?.gate;
+      const gate = (await this.asksStill(w)).ask?.gate;
       if (!fits(gate)) throw new CoreError(409, 'the screen has changed; look again', 'prompt_changed');
       if (back) return void (await t.sendKeys(w.id, 'Escape'));
       if ('callback' in o) {
@@ -2574,7 +2619,7 @@ export class Core {
         }
         return;
       }
-      await this.typeAtGate(w, (o as { text: string }).text, lines.slice(-40));
+      await this.typeAtGate(w, (o as { text: string }).text);
     });
     this.tick().catch(() => {});
     return status === undefined ? {} : { status };
@@ -2582,14 +2627,16 @@ export class Core {
 
   /**
    * Types `text` into the field of a sign-in and sends it. In between, the agent may draw something else there, a request
-   * whose Yes is an Enter: so the screen is read once more right before the key, and only the one typed into gets it.
-   * `before`: its lines as they were. Never the text in an error or a log: it's a code or a key.
+   * whose Yes is an Enter: so the screen is read once more after the text went in, and tmux compares it to the letter in the
+   * step that types the key (sendKeysWhile). Never the text in an error or a log: it's a code or a key.
    */
-  private async typeAtGate(w: WindowView, text: string, before: string[]): Promise<void> {
+  private async typeAtGate(w: WindowView, text: string): Promise<void> {
+    const shown = (lines: string[]) => lines.map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
     const read = async () => {
       const { lines, cursor } = await t.captureWithCursor(w.id).catch(() => ({ lines: [], cursor: '' }));
-      return { lines: lines.map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40), cursor };
+      return { lines: shown(lines), cursor };
     };
+    const { lines: before } = await read();
     const left = this.unsentAtGate.get(w.uid);
     // What stands in the field is what ah typed there before, alone: the same text only wants its Enter, another takes its place.
     const ours = left && holdsOwn(left.before, before, left.text) ? left : null;
@@ -2618,8 +2665,17 @@ export class Core {
     const kept = { text, before: was };
     this.unsentAtGate.set(w.uid, kept);
     setTimeout(() => this.unsentAtGate.get(w.uid) === kept && this.unsentAtGate.delete(w.uid), 600_000).unref();
-    const sent = await steadily([150, 60, 60, 120], (lines) => takesStill(was, lines, text), (there) => t.sendKeyWhileThere(w.id, 'Enter', there));
-    if (sent) return void this.unsentAtGate.delete(w.uid);
+    for (const [tries, wait] of [150, 20, 20, 60, 60, 120].entries()) {
+      await new Promise((r) => setTimeout(r, wait));
+      const now = await t.captureAsking(w.id).catch(() => null);
+      if (!now || !takesStill(was, shown(now.screen.split('\n')), text)) continue;
+      // The whole screen; where a spinner or a clock never lets it stand still, the rows that were there before the text; and
+      // where none of them can be named, the look just made is enough, or a right code could never go in.
+      const rows = tries < 4 ? { from: 0, to: now.drawn.findLastIndex((l) => l.trim()) } : now.drawn.filter((l) => l.trim() && was.includes(l.trimEnd()));
+      if (tries < 5 ? !(await t.sendKeysWhile(w.id, now, rows, 'Enter')) : await t.sendKeys(w.id, 'Enter')) continue;
+      this.unsentAtGate.delete(w.uid);
+      return;
+    }
     throw new CoreError(409, 'typed, but not sent: its screen changed before the Enter. Look in its terminal. If the field is still there, send it again');
   }
 
@@ -2630,16 +2686,26 @@ export class Core {
    * Enter that picks it; read twice, so one still redrawing isn't. Not on an approval: two in a
    * row can look the same, and an Enter there would answer the second one unasked.
    */
-  private async pick(windowId: string, picker: NonNullable<ReturnType<typeof parsePicker>>, key: string, gate: boolean): Promise<void> {
-    if (key.startsWith('nav:')) return t.sendKeys(windowId, ...cursorKeys(picker.cursor ?? 0, Number(key.slice(4))));
-    await t.sendKeys(windowId, key);
-    if (!gate) return;
-    const read = async () => parsePicker((await t.capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40));
+  private async pick(w: WindowView, key: string, gate: boolean): Promise<void> {
+    let picker: ReturnType<typeof parsePicker> = null;
+    await this.whileAsking(w, ({ lines }) => {
+      picker = parsePicker(lines);
+      if (!picker) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
+      return pickKeys(picker, key);
+    });
+    if (gate && picker) await this.pickMoved(w, picker, key);
+  }
+
+  private async pickMoved(w: WindowView, picker: NonNullable<ReturnType<typeof parsePicker>>, key: string): Promise<void> {
+    if (key.startsWith('nav:')) return;
+    let now: AskingNow | null = null;
     for (const wait of [800, 800]) {
       await new Promise((r) => setTimeout(r, wait));
-      if (!movedOnly(picker, await read(), key)) return;
+      now = await askingNow(w, this.config).catch(() => null);
+      if (!now || !movedOnly(picker, parsePicker(now.lines), key)) return;
     }
-    await t.sendKeys(windowId, 'Enter');
+    // Its rows still stand there as the Enter goes in, the cursor on the one picked.
+    if (now?.rows) await t.sendKeysWhile(w.id, now, now.rows, 'Enter');
   }
 
   /**
@@ -2648,20 +2714,22 @@ export class Core {
    * the Enter goes in once the cursor is seen to stand on the row, twice, and once only: what comes next may be another
    * question. `still`: that's the question. Throws when it doesn't go; then it's yours.
    */
-  private async pickStarting(windowId: string, key: string, still: (lines: string[]) => boolean): Promise<void> {
+  private async pickStarting(w: WindowView, key: string, still: (lines: string[]) => boolean): Promise<void> {
     const read = async () => {
-      const lines = (await t.capturePane(windowId, 0)).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-      return still(lines) ? parsePicker(lines) : null;
+      const now = await askingNow(w, this.config);
+      return still(now.lines) ? { now, cursor: parsePicker(now.lines)?.cursor } : null;
     };
+    // Each key goes in only while the rows just read still stand there, the highlighted one as such.
+    const type = async ({ now }: NonNullable<Awaited<ReturnType<typeof read>>>, ...keys: string[]) => !!now.rows && (await t.sendKeysWhile(w.id, now, now.rows, ...keys));
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
     const row = Number(key.slice('nav:'.length));
     for (let i = 0; i < 12; i++) {
-      const at = (await read())?.cursor;
-      if (at === undefined) return;
-      if (at !== row) await t.sendKeys(windowId, ...cursorKeys(at, row).slice(0, -1));
-      await wait(at === row ? 120 : 500);
-      if (at !== row || (await read())?.cursor !== row) continue;
-      await t.sendKeys(windowId, 'Enter');
+      const at = await read();
+      if (at?.cursor === undefined) return;
+      if (at.cursor !== row) await type(at, ...cursorKeys(at.cursor, row).slice(0, -1));
+      await wait(at.cursor === row ? 120 : 500);
+      const on = await read();
+      if (at.cursor !== row || on?.cursor !== row || !(await type(on, 'Enter'))) continue;
       for (let n = 0; n < 20; n++) {
         await wait(250);
         if (!(await read())) return;
@@ -2686,14 +2754,13 @@ export class Core {
       const accept = w.ask.trust.accept;
       this.trusting.add(w.uid);
       void this.withInput(w.uid, async () => {
-        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
-        const picker = parsePicker(lines);
         const project = projectOfFolder(rec.cwd);
-        const label = picker?.options.find((o) => o.key === accept)?.label;
-        if (!picker || !label || !project || !this.projects.has(rec.cwd)) return;
+        const now = await askingNow(w, this.config);
+        const label = parsePicker(now.lines)?.options.find((o) => o.key === accept)?.label;
+        if (now.askId !== w.askId || !label || !project || !this.projects.has(rec.cwd)) return;
         this.registry.setMeta(w.uid, 'ah.launch.trust', 'used');
         await this.sayYes(w.uid, { kind: 'project', folder: rec.cwd, known: projectFolder(project) }, () =>
-          accept.startsWith('nav:') ? this.pickStarting(w.id, accept, (now) => parsePicker(now)?.options.find((o) => o.key === accept)?.label === label) : this.pick(w.id, picker, accept, true),
+          accept.startsWith('nav:') ? this.pickStarting(w, accept, (lines) => parsePicker(lines)?.options.find((o) => o.key === accept)?.label === label) : this.pick(w, accept, true),
         );
       })
         .catch((err) => console.error(`trusting the folder for ${w.id} failed:`, err))
@@ -2738,16 +2805,16 @@ export class Core {
       this.trusting.add(w.uid);
       let picked = false;
       void this.withInput(w.uid, async () => {
-        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+        const { lines, askId } = await askingNow(w, this.config);
         const space = this.askedSpace(w.uid, lines);
-        if (!space || !this.trustedSpaces.has(space)) return;
+        if (askId !== w.askId || !space || !this.trustedSpaces.has(space)) return;
         const picker = parsePicker(lines);
         const yes = picker?.options.find((o) => o.label === ADDS_FOLDER);
         if (!picker || !yes) return;
         this.registry.setMeta(w.uid, 'ah.launch.space', undefined);
         picked = true;
         await this.sayYes(w.uid, { kind: 'space', folder: space.dir, known: this.spaceOf(w.uid) ?? '' }, () =>
-          yes.key.startsWith('nav:') ? this.pickStarting(w.id, yes.key, (now) => this.askedAbout(now, space)) : this.pick(w.id, picker, yes.key, false),
+          yes.key.startsWith('nav:') ? this.pickStarting(w, yes.key, (now) => this.askedAbout(now, space)) : this.pick(w, yes.key, false),
         );
       })
         .catch((err) => console.error(`trusting the Space's folder for ${w.id} failed:`, err))
@@ -2785,9 +2852,9 @@ export class Core {
           if (i >= groups.length) return true;
           return dialogAt(screen, questions, i);
         },
+        asks: () => (questions[i] ? { question: questions[i].question, options: questions[i].options.length } : REVIEW),
         stale: i === 0 ? 'the question on screen has changed; answer it again' : `the dialog changed while answering (input from somewhere else?): stopped after ${i} of ${questions.length}; finish it in the terminal`,
       })),
-      prompt,
     );
   }
 
@@ -2805,6 +2872,7 @@ export class Core {
     // What names agy's question when a short pane has cut off its header.
     const asked = agy ? await this.agyAsked(w) : null;
     let steps: Step[] = [];
+    let options = 0;
     const groups: KeyGroup[] = [
       {
         steps: () => steps,
@@ -2812,6 +2880,7 @@ export class Core {
           const lines = screen.split('\n').map((l) => l.trimEnd());
           const dialog = agy ? parseAgyQuestion(lines, asked) : parseQuestionDialog(lines);
           if (!dialog || dialog.question !== question) return false;
+          options = dialog.options.length;
           steps = this.stepsOr400(() => (agy ? agyDialogSteps(dialog, answer) : dialogSteps(dialog, answer, dialogStyle(lines))));
           if (agy) {
             // One key at a time, the next once agy shows it took the last (agyTook).
@@ -2820,6 +2889,7 @@ export class Core {
             for (let i = 1; i < all.length; i++) {
               groups.push({
                 steps: [all[i]],
+                asks: () => ({ question, options }),
                 ready: (s) => agyTook(dialog, all, i, s.split('\n').map((l) => l.trimEnd()), asked),
                 tries: 45,
                 stale: 'agy did not take every key of the answer, so it was not sent; look at its question and answer it again',
@@ -2828,10 +2898,11 @@ export class Core {
           }
           return true;
         },
+        asks: () => ({ question, options }),
         stale: 'the question on screen has changed; answer it again',
       },
     ];
-    await this.typeChecked(w, groups, prompt);
+    await this.typeChecked(w, groups);
   }
 
   /**
@@ -2847,6 +2918,7 @@ export class Core {
     // What names agy's question when a short pane has cut off its header.
     const asked = agy ? await this.agyAsked(w) : null;
     let steps: Step[] = [];
+    let on: Asked = { question: '', options: 0 };
     await this.typeChecked(w, [
       {
         steps: () => steps,
@@ -2854,13 +2926,15 @@ export class Core {
           const lines = screen.split('\n').map((l) => l.trimEnd());
           const dialog = agy ? parseAgyQuestion(lines, asked) : parseQuestionDialog(lines);
           if (!dialog || (question !== undefined && dialog.question !== question)) return false;
+          on = { question: dialog.question, options: dialog.options.length };
           // agy has no chat row: Esc skips the question, and its turn goes on.
           steps = agy ? [{ keys: ['Escape'] }] : chatSteps(dialog, dialog.cursor, dialogStyle(lines));
           return true;
         },
+        asks: () => on,
         stale: 'the question on screen has changed; try again',
       },
-    ], prompt);
+    ]);
   }
 
   /**
@@ -2885,7 +2959,7 @@ export class Core {
     const w = state.windows.find((w) => w.uid === uid);
     if (!w?.agent) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting' || w.ask?.kind !== 'choice') throw new CoreError(409, 'it is no longer asking', 'not_waiting');
-    if (!this.preset(w.agent).questions) throw new CoreError(400, `answer ${w.agent} in its terminal`);
+    if (!['claude', 'agy'].includes(this.preset(w.agent).questions ?? '')) throw new CoreError(400, `answer ${w.agent} in its terminal`);
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'the question on screen has changed; answer it again', 'prompt_changed');
     return w;
   }
@@ -2903,22 +2977,55 @@ export class Core {
    * screen before each group: a group goes in only when `ready` holds (waiting
    * up to ~1s, or its `tries`, for the agent to redraw after the previous group), else the
    * answer stops with `stale`. tmux can't reserve a pane for one client (input
-   * off blocks send-keys too), so this keeps any mix-up to one group's keys.
+   * off blocks send-keys too), so each key goes in right after a look: the first ones while
+   * it asks what `w` did, the rest of a group while the same question is up.
    */
-  private async typeChecked(w: WindowView, groups: KeyGroup[], prompt?: string) {
+  private async typeChecked(w: WindowView, groups: KeyGroup[]) {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // `prompt_changed` says that nothing was typed. Once a key is in, the answer stopped half way: no code, and said.
+    let sent = false;
+    const stopped = (stale: string) => sent
+      ? new CoreError(409, stale === groups[0].stale ? 'the question changed as you answered: part of your answer went in; look at it in the terminal' : stale)
+      : new CoreError(409, stale, 'prompt_changed');
     await this.withInput(w.uid, async () => {
-      await this.stillAsking(w.uid, prompt);
-      for (const group of groups) {
-        let ok = false;
-        for (let tries = 0; tries < (group.tries ?? 12) && !ok; tries++) {
+      // The question the keys go to as its first one went in, and words typed into it: every further key looks for both.
+      let first: { now: AskingNow; asked: Asked } | null = null;
+      let typed: { text: string; before: string[] } | null = null;
+      /** The window with the rows the next key holds on to, once it shows them. */
+      const look = async (): Promise<{ now: AskingNow; rows: string[] } | null> => {
+        for (let tries = 0, gone = 0; tries < 30 && gone < 5; tries++) {
           if (tries) await sleep(90);
-          ok = group.ready(await t.capturePane(w.id, 0).catch(() => ''));
+          const now = await askingNow(w, this.config).catch(() => null);
+          const own = now && first && stillAsked(first.now, now, first.asked);
+          // A screen half drawn shows no question either: looked at again, as asksStill does.
+          if (!own) { gone++; continue; }
+          const words = typed ? typedRows(typed.before, now.drawn, typed.text) : [];
+          if (words) return { now, rows: [...own, ...words] };
         }
-        if (!ok) throw new CoreError(409, group.stale);
-        for (const step of typeof group.steps === 'function' ? group.steps() : group.steps) {
-          if ('text' in step) await t.sendKeys(w.id, '-l', t.typeable(step.text));
-          else await t.sendKeys(w.id, ...step.keys);
+        return null;
+      };
+      for (const group of groups) {
+        let now: AskingNow | null = null;
+        let asks = false;
+        for (let tries = 0; tries < (group.tries ?? 12) && !now; tries++) {
+          if (tries) await sleep(90);
+          const read = await askingNow(w, this.config).catch(() => null);
+          asks = !!read && (group !== groups[0] || [read.askId, read.unnamedId].includes(w.askId));
+          if (read && asks && group.ready(read.screen)) now = read;
+        }
+        if (!now) throw asks ? new CoreError(409, group.stale) : stopped(group.stale);
+        const asked = group.asks();
+        // The next question, or the review: nothing of the one before holds for it.
+        const next = first?.asked.question !== asked.question;
+        if (next) [first, typed] = [{ now, asked }, null];
+        const steps = typeof group.steps === 'function' ? group.steps() : group.steps;
+        for (const [i, step] of steps.entries()) {
+          // The first key looks for all of the request; one after it, for what its own keys leave standing.
+          let at: { now: AskingNow; rows: t.Rows | string[] } | null = next && !i ? { now, rows: now.rows ?? stillAsked(now, now, asked) ?? [] } : await look();
+          for (let tries = 0; at && !(await t.sendKeysWhile(w.id, at.now, at.rows, ...('text' in step ? ['-l', t.typeable(step.text)] : step.keys))); tries++) at = tries < 3 && !(next && !i) ? await look() : null;
+          if (!at) throw stopped(group.stale);
+          if ('text' in step) typed = { text: t.typeable(step.text), before: at.now.drawn };
+          sent = true;
           // Ink redraws between keys; a key that lands mid-render can be dropped.
           await sleep(90);
         }
@@ -3311,7 +3418,7 @@ export class Core {
     const by = opts.by;
     const whose = by === 'owner' ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `${namedSession(this.registry.get(by.session)?.title, by.session)}: `;
     // What's asked first, whole: others' words come after it, short, and can't push it out.
-    const all = [w.project, askLine(w.ask) || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean).join(' · ');
+    const all = [w.project, asks(w).line || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean).join(' · ');
     const asked = clipped(all, 300);
     const words = [opts.title?.trim(), opts.note?.trim()].filter(Boolean).join(': ').replace(/\s+/g, ' ');
     const room = Math.min(NOTE_ROOM, 300 - asked.length - 3 - whose.length);

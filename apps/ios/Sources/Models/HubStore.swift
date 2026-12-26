@@ -783,6 +783,14 @@ extension HubStore {
         }
     }
 
+    /// What a session asks right now, for an Approve pressed where the app isn't open: the row it has,
+    /// if that shows this very request, else asked of its host. Nil: the host has no such session.
+    func asked(_ key: String, prompt: String?) async throws -> SessionDTO? {
+        if let prompt, let dto = row(key)?.dto, dto.askId == prompt { return dto }
+        let uid = SessionKey(key)?.uid ?? key
+        return try await client(forKey: key).state().windows.first { $0.uid == uid }
+    }
+
     /// The answer on its way to the request `row` shows.
     func answering(_ row: SessionRow) -> String? {
         guard let given = answers[row.key], given.stage == .sending, Self.same(given.request, row.request) else { return nil }

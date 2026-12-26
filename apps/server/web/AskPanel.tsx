@@ -1,3 +1,4 @@
+import { PHONE } from './sheet.tsx';
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
@@ -116,7 +117,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {parts.cut && (
+      {/* Where no yes is offered, DenyOnly says where to give it. */}
+      {parts.cut && !w.denies && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
@@ -208,7 +210,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const asking = nameOf(w);
   useLayoutEffect(() => asksAnew(root.current), [asking]);
   if (!ask) return null;
-  const options = ask.options ?? [];
+  // Its No is Deny's, where a yes is for the terminal.
+  const options = ask.unseen && w.denies ? [] : (ask.options ?? []);
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
   // Declines the question; the conversation goes on in words, so the box gets the keyboard.
   const asks = dialog?.question ?? ask.questions?.[0]?.question;
@@ -251,7 +254,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         if ((e.key === 'Enter' || e.key === ' ') && plain) {
           e.preventDefault();
           // Nothing to approve without words: Enter is Reply, as in the app.
-          if (!form && !options.length && !ask.gate && !w.answerable) onReply?.();
+          if (!form && !options.length && !ask.gate && !w.answerable && !w.denies) onReply?.();
           return;
         }
         // Not by a digit, after a press: the arrows go to a choice first.
@@ -291,6 +294,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           ) : ask.gate ? null : w.answerable ? (
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
+          ) : w.denies ? (
+            <DenyOnly key={w.askId ?? ask.text} w={w} may={may} onDeny={() => onAnswer(w, 'deny')} onTerminal={onUseTerminal} />
           ) : (
             onReply && (
               <div className="actions">
@@ -300,10 +305,10 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
               </div>
             )
           )}
-          {ask.gate?.back || onUseTerminal || !compact ? (
+          {ask.gate?.back || (onUseTerminal && !w.denies) || !compact ? (
             <div className="actions">
               {ask.gate?.back && <GateBack w={w} client={client} />}
-              <MoreWays onUseTerminal={onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
+              <MoreWays onUseTerminal={w.denies ? undefined : onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
             </div>
           ) : null}
         </>
@@ -311,6 +316,46 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
     </div>
   );
 });
+
+const onAPhone = () => matchMedia(PHONE).matches && matchMedia('(pointer: coarse)').matches;
+
+/**
+ * Where a yes is given that can't be given here, and why; `button`: whether its terminal on this device is a way to it.
+ * A finger scrolls Claude Code's dialog up to its first line, seen with the real one. Codex's doesn't scroll, and others'
+ * aren't known to: on a phone, whose terminal can't be made wider, those are approved on a computer. Nor is wider said
+ * to be enough for any but Claude: Codex leaves the middle of a long command out of a wide terminal too.
+ */
+function whereToApprove({ agent, ask }: Pick<Win, 'agent' | 'ask'>): { words: string; button: boolean } {
+  if (!ask?.unseen) return { words: "Approve this one in its terminal: its answers aren't in sight here.", button: true };
+  const why = ask.cut ? 'only part of it is in sight here' : 'part of it may be missing here';
+  const claude = agent === 'claude';
+  if (onAPhone()) return claude ? { words: `Scroll up in its terminal to see the whole request, then approve it there: ${why}.`, button: true } : { words: `See the whole request and approve it on a computer: ${why}.`, button: false };
+  return { words: `${claude ? 'Open its terminal wider to see the whole request' : 'See the whole request in its terminal'}, then approve it there: ${why}.`, button: true };
+}
+
+/** Where a yes can only be given in the terminal: which answer Enter would pick, or all of what's asked (`unseen`), isn't in sight. Deny's key only says no. */
+export function DenyOnly({ w, may, onDeny, onTerminal }: { w: Pick<Win, 'agent' | 'ask'>; may: May; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
+  const { words, button } = whereToApprove(w);
+  return (
+    <>
+      <p className="ask-asked">{words}</p>
+      <div className="actions">
+        <Pressable
+          className="btn"
+          title={shortcutTitle('Deny', 'deny')}
+          onClick={() => {
+            if (!may()) return;
+            haptic('threshold');
+            onDeny();
+          }}
+        >
+          Deny
+        </Pressable>
+        {onTerminal && button && <Pressable className="btn" onClick={onTerminal}>Open terminal</Pressable>}
+      </div>
+    </>
+  );
+}
 
 /** Approve / Deny. With the keyboard, ←/↑ go to Approve and →/↓ to Deny, from the panel too; Enter presses the one you're on. */
 function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May; onApprove: () => void; onDeny: () => void }) {

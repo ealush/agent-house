@@ -10,15 +10,19 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Locator, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { ASKS } from './asks.ts';
 import { chrome, reviewHost } from './reviewHost.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
 const AGENT = `#!/bin/bash
-n=1
+${ASKS}n=1
+draw() {
+  printf '\\033[2J\\033[H'; edge
+  printf ' Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n' $n
+}
 while true; do
-  printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n' $n
-  IFS= read -rsn1 key
+  ask
   printf '%s:%s\\n' $n "$key" >> "$1"
   n=$((n+1))
 done

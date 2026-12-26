@@ -86,7 +86,7 @@ process.stdin.on('data', (chunk) => {
     if (prompt === 'ASK') {
       asking = `toolu_${++tool}`;
       write('assistant', [{ type: 'text', text: 'I need to clear the build folder first.' }, { type: 'tool_use', id: asking, name: 'Bash', input: { command: 'rm -rf build', description: 'Remove the build folder' } }]);
-      process.stdout.write(' Bash command\n\n   rm -rf build\n   Remove the build folder\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n');
+      process.stdout.write(`${'─'.repeat(process.stdout.columns)}\n Bash command\n\n   rm -rf build\n   Remove the build folder\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n`);
       continue;
     }
     const slowFor = prompt.match(/^SLOW (\d+)/);

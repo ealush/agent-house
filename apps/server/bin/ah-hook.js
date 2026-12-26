@@ -7,6 +7,7 @@
 //
 // Never fails loudly: a broken hook must not break the agent.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -48,6 +49,8 @@ function parse(text) {
 }
 
 let state = null;
+/** Forgets what was told of a call that is over (`untell`). */
+let over = null;
 let id = '';
 let model = '';
 /** Live Space context injected into Claude Code via SessionStart hookSpecificOutput.additionalContext. */
@@ -98,12 +101,74 @@ function toolWords(tool) {
   return w.charAt(0).toUpperCase() + w.slice(1);
 }
 
+/**
+ * A call as it's told to ah (`@ah-told`, server/permission.ts): whose it is, how long its command is without its spaces and line
+ * breaks, since the window makes its own, and a digest of that. Never its words: an option stands in `ps` and in tmux, and a
+ * command may hold a secret. Length 0: not a command. "x": one with a sign that shows as nothing, turns the writing round or goes
+ * back to the row's beginning, in it or in what's said of it, so its screen can't say what it is.
+ */
+function callOf(p) {
+  const command = p.tool_name === 'Bash' && typeof p.tool_input?.command === 'string' ? p.tool_input.command : '';
+  const bare = command.replace(/\r\n/g, '\n').replace(/[ \t\n]+/g, '');
+  const hidden = !!command && /\p{C}/u.test(`${bare}${p.tool_input.description ?? ''}`.replace(/\r\n|[\t\n]/g, ''));
+  const known = !!bare && !hidden;
+  // Of another tool only what stays the same from its request to its end.
+  const other = [p.tool_name, command || (p.tool_input?.file_path ?? p.tool_input?.notebook_path ?? p.tool_input?.url ?? '')];
+  return [known ? bare.length : hidden ? 'x' : 0, digest(known ? bare : JSON.stringify(other))];
+}
+const digest = (words) => createHash('sha256').update(words).digest('hex');
+/**
+ * Whose call it is. With a capital, one that has only begun: it may yet ask, or it runs. All in capitals, one that asked before
+ * the same agent went on: it may be over, or still wait.
+ */
+const whose = (p) => (p.agent_id ? `sub-${digest(String(p.agent_id)).slice(0, 8)}` : 'main');
+const begun = (p) => whose(p).replace(/^./, (c) => c.toUpperCase());
+const asked = (p) => whose(p).replace(/^[a-z]+/, (c) => c.toUpperCase());
+
+const tmux = (args) => new Promise((done) => execFile('tmux', args, { timeout: 2000 }, done));
+/** What is told, changed by tmux itself (`to`, a format): two hooks at once undo nothing of each other's. */
+const retell = (to) => ['set-option', '-w', '-q', '-F', '-t', pane, '@ah-told', to];
+/** `@ah-told` without what `pattern` finds. In it dots stand for colons, which end a pattern of tmux's. */
+const without = (pattern, of = '@ah-told') => `#{s/${pattern} ?//:${of}}`;
+/** The most that's kept of it. What's more is cut off its end, and "full" says so from then on, until nothing is left of it: what was lost may still wait. */
+const KEPT = 2000;
+const FULL = `#{?#{||:#{!=:#{=${KEPT}:@ah-told},#{@ah-told}},#{&&:#{m:tells full*,#{@ah-told}},#{m:*[0-9]*,#{@ah-told}}}},full ,}`;
+/** With one more in front, after the word that this agent's hooks tell at all (`tells`): from then on a request nothing was told of isn't taken for an older hook's. */
+const before = (name, p, rest) => `tells ${FULL}${[name, ...callOf(p), Math.floor(Date.now() / 1000)].join(':')} #{=${KEPT}:#{s/^tells ?(full ?)?//:${rest}}}`;
+
+/** What Claude asks permission for, before what it asked last: several may wait at once, and the first of them is drawn. */
+async function tellRequest(p) {
+  await tmux(retell(before(whose(p), p, without(`${begun(p)}.${callOf(p).join('.')}.[0-9]+`))));
+  process.exit(0);
+}
+
+/**
+ * Changes what was told as the turn goes on. Claude Code waits for this before a call, and draws a request while the hook that
+ * tells it still runs: so a command is told of as it begins, and until that one is over the request on the screen may be its. What
+ * the same agent asked before may be over then (a no in the terminal tells no hook), or still be drawn: it's kept as that (`asked`).
+ * A call that ended takes its own along, an agent's end or the main agent's turn all of that one's, and another agent that starts here everything.
+ */
+function untell(p) {
+  const event = p.hook_event_name;
+  // Hooks that never told of a request don't tell now: whether they can is what `tells` says.
+  if (event === 'PreToolUse' && p.tool_name === 'Bash') return retell(`#{?@ah-told,${before(begun(p), p, `#{s/${whose(p)}/${asked(p)}/:@ah-told}`)},}`);
+  const any = `(${[whose(p), begun(p), asked(p)].join('|')})`;
+  if (/^PostToolUse/.test(event)) return retell(without(p.tool_input ? `${any}.${callOf(p).join('.')}.[0-9]+` : `${any}.[^ ]*`));
+  if (p.agent_id ? event === 'SubagentStop' : /^(?:Stop|UserPromptSubmit)$/.test(event)) return retell(without(`${any}.[^ ]*`));
+  return !p.agent_id && ((event === 'SessionEnd' && p.reason !== 'clear') || (event === 'SessionStart' && !['compact', 'clear'].includes(p.source))) ? ['set-option', '-w', '-q', '-u', '-t', pane, '@ah-told'] : null;
+}
+
 /** One line describing a tool call, relative to the session's directory. */
 function describe(tool, input = {}, cwd = '') {
   const rel = (p) => (typeof p === 'string' && cwd && p.startsWith(cwd + '/') ? p.slice(cwd.length + 1) : p);
   switch (tool) {
-    case 'Bash':
-      return { kind: 'command', text: short(String(input.command ?? '').trim()) };
+    case 'Bash': {
+      const command = String(input.command ?? '');
+      const text = short(command.trim());
+      // To the letter, but for spaces and line breaks at its end, which run nothing: anything else that
+      // trim() takes off (a no-break space, a carriage return) the shell reads, and nobody is shown.
+      return { kind: 'command', text, exact: text === command.replace(/[ \n]+$/, '') };
+    }
     case 'Edit':
     case 'MultiEdit':
     case 'Write':
@@ -161,12 +226,19 @@ function ownThread(id) {
 
 if (harness === 'claude') {
   const p = parse(await readStdin());
+  // The very call Claude is about to ask permission for, whoever's it is: the one word that names it.
+  if (p.hook_event_name === 'PermissionRequest') await tellRequest(p);
+  over = untell(p);
   // A subagent's own events (`agent_id`): one started in the background goes on after the turn
   // that started it has stopped, and its tool calls said "working" over that finished turn. ah
   // then held every message behind it, Send Now waited for a stop that never came, and an
   // interrupt had no turn to stop. They say nothing about the session's turn; only a prompt one
   // of them blocks on (a permission, a question) is yours either way.
-  if (p.agent_id && p.hook_event_name !== 'Notification') process.exit(0);
+  // A call that failed says nothing of it either: its turn goes on, or you stopped it.
+  if ((p.agent_id && p.hook_event_name !== 'Notification') || p.hook_event_name === 'PostToolUseFailure') {
+    if (over) await tmux(over);
+    process.exit(0);
+  }
   state = CLAUDE_STATES[p.hook_event_name] ?? null;
   // Notification also fires for "idle for 60s" nags after a turn ended. Only a permission
   // or question prompt means the agent is blocked on you; anything else stays "done".
@@ -242,10 +314,11 @@ if (sessionStartContext) {
   );
 }
 
-if (!state && !detail) process.exit(0);
+if (!state && !detail && !over) process.exit(0);
 
 const now = String(Math.floor(Date.now() / 1000));
 const args = ['set-option', '-w', '-q', '-t', pane, '@ah-harness', harness];
+if (over) args.push(';', ...over);
 if (state) args.push(';', 'set-option', '-w', '-q', '-t', pane, '@ah-state', state, ';', 'set-option', '-w', '-q', '-t', pane, '@ah-state-at', now);
 // When a turn last ended, kept over what comes after it: a clear or a resume says "idle", and
 // an answer nobody has read is still there to read.

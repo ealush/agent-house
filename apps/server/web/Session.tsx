@@ -708,7 +708,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // The chord pressed twice doesn't answer the prompt that came in between.
   const shown = useAskShown(w);
   useCommand('approve', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'deny'); }, active && (w.answerable || !!w.denies) && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 

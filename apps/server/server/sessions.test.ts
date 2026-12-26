@@ -3,10 +3,10 @@ import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, takesEnter, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
-import { loadConfig } from './config.ts';
-import { parsePicker } from './choices.ts';
+import { DEFAULT_PRESETS, loadConfig } from './config.ts';
+import { beginsOn, parsePicker, screenLines } from './choices.ts';
 import { ownBoxUp } from './agentgate.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
 
@@ -204,7 +204,7 @@ test('a request is still seen: on every recorded screen that has one, under a bo
   const read = (f: string) => readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   const folder = (d: string) => readdirSync(new URL(`./fixtures/${d}`, import.meta.url)).filter((f) => f.endsWith('.txt')).map((f) => `${d}/${f}`);
   const asking: Array<[string, string]> = [
-    ...folder('permission').filter((f) => !/answered|prompt-/.test(f)).map((f): [string, string] => ['claude', f]),
+    ...folder('permission').filter((f) => !/answered|prompt-/.test(f)).map((f): [string, string] => [f.includes('/codex') ? 'codex' : 'claude', f]),
     ...[...folder('countdown'), 'gates/trust-claude-1.txt', 'gates/edit-claude-quotes-trust.txt'].map((f): [string, string] => ['claude', f]),
     // Grok keeps its box ("❯ Build anything") on screen under a plan to approve.
     ...folder('grok').map((f): [string, string] => ['grok', f]),
@@ -218,7 +218,7 @@ test('a request is still seen: on every recorded screen that has one, under a bo
   assert.ok(read('grok/plan-approval.txt').some((l) => l.includes('│ ❯ Build anything')));
 
   // What you said before it is drawn as the box is, between rules.
-  const agy = [HR, '> run it', '  On it.', HR, 'Requesting permission for:', '   echo done > out.txt', 'Run this command?', '> 1. Yes, run command', '  4. No, cancel', '  ↑/↓ Navigate · tab Amend', 'esc to cancel       Gemini 4 Neon · high'];
+  const agy = [HR, '> run it', '  On it.', HR, 'Requesting permission for:', '   echo done > out.txt', 'Run this command?', '> 1. Yes, run command', '  2. No, cancel', '  ↑/↓ Navigate · tab Amend', 'esc to cancel       Gemini 4 Neon · high'];
   const codex = ['› run it', '• On it', '  Would you like to run the following command?', '  $ make release', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '  Press enter to confirm or esc to cancel'];
   const muse = ['> run it', 'Would you like to allow this network access?', '  network: api.acme.test:443 https', '  1. Yes, proceed (y)', "> 2. Yes, don't ask again this session (p)", '  4. No, and tell Muse Code what to do differently (esc)'];
   for (const [agent, screen] of [['gemini', agy], ['codex', codex], ['codex', codex.slice(0, 4)], ['codex', codex.slice(0, -1)], ['muse', muse]] as const) assert.equal(screenAsks([...screen], rules(agent)), true, `${agent}: ${screen.at(-1)}`);
@@ -460,7 +460,7 @@ test("agy's footer names its mode, but not Ask; YOLO, a launch flag, is not left
   assert.equal(flagOnlyMode(DEFAULT_PRESETS.find((p) => p.id === 'claude')!, 'dangerous'), false);
   // A command it asks about waits for you, however long the command.
   const rules = agy.waitingPatterns!.map((r) => new RegExp(r, 'm'));
-  const asking = ['Requesting permission for:', ...Array.from({ length: 8 }, (_, i) => `   line ${i} of a long command`), 'Run this command?', '> 1. Yes, run command', '  4. No, cancel', '  ↑/↓ Navigate · tab Amend', 'esc to cancel'];
+  const asking = ['Requesting permission for:', ...Array.from({ length: 8 }, (_, i) => `   line ${i} of a long command`), 'Run this command?', '> 1. Yes, run command', '  2. No, cancel', '  ↑/↓ Navigate · tab Amend', 'esc to cancel'];
   assert.equal(screenAsks(asking, rules), true);
   assert.equal(screenAsks(footer('auto · '), rules), false);
   // On a phone its rows wrap, and the question sits above the last 12 lines.
@@ -564,96 +564,94 @@ test('a waiting prompt has a stable fingerprint that changes with what it asks',
   assert.notEqual(askFingerprint({ ...ask, kind: 'tool' }), askFingerprint(ask));
 });
 
-test('prompt fingerprints ignore countdown and progress rows, preserving command times and choices', async () => {
-  const { askFingerprint } = await import('./sessions.ts');
-  const ask = { kind: 'screen' as const, text: 'Bash command\n  sleep 112\nDo you want to proceed?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
-  const id = askFingerprint(ask);
-  for (const countdown of ['1:52', '1:48', '0:09']) {
-    for (const progress of ['✻ Thinking… (1m 2s · ↓ 123 tokens)', '✽ Thinking… (1m 6s · ↓ 127 tokens)', '· Thinking… (2s · ↑ 12 tokens)', '⠙ Thinking... (esc to interrupt · 9s)']) {
-      assert.equal(askFingerprint({ ...ask, text: `${ask.text}\nClaude Code will automatically deny this request in ${countdown} …\n${progress}` }), id);
-      assert.equal(askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in ${countdown}, to avoid blocking\n   progress on an unattended session\n${progress}` }), askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in 1:52, to avoid blocking\n   progress on an unattended session` }));
+/** What a screen asks, by its rows: its id, and what its wait is known by. */
+async function reading(rows: string[], o: { agent?: string; hook?: Ask; gate?: 'trust' | 'login'; cols?: number } = {}) {
+  const { readRequest, requestOf } = await import('./sessions.ts');
+  const screen = screenLines(rows.join('\n'), Infinity, o.cols ?? 100);
+  const read = readRequest({ screen, agent: o.agent ?? 'claude', begins: beginsOn({ id: o.agent ?? 'claude' }, screen), gate: o.gate ? { gate: { kind: o.gate }, text: rows.join('\n') } as any : null, hook: o.hook ? { ask: o.hook, at: 1000 } : null, asked: null });
+  return { ...read, clock: requestOf(read.ask, null, read.still).key };
+}
+const ruled = (command: string[], under: string[] = [], cols = 100) => ['─'.repeat(cols), ' Bash command', ' Runs it', '', '╌'.repeat(cols), ...command.map((l, i) => (i ? ` │ ${l}` : ` ${l}`)), '╌'.repeat(cols), ...under, ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'];
+const codexed = (command: string[]) => ['', '  Would you like to run the following command?', '', ...command.map((l, i) => `  ${i ? '' : '$ '}${l}`), '', '› 1. Yes, proceed (y)', '  2. No (esc)', '', '  Press enter to confirm or esc to cancel'];
+const agyed = (command: string[]) => ['─'.repeat(100), 'Requesting permission for:', ...command.map((l) => `   ${l}`), 'Run this command?', '> 1. Yes, run command', '  2. No, cancel', '  ↑/↓ Navigate · enter Confirm'];
+const HOOK: Ask = { kind: 'command', text: 'x' };
+
+test('nothing a request says is taken for something that moves, however its line looks: another number or sign is another request', async () => {
+  for (const [a, b] of [
+    [['cat > plan <<E', '✳ purge the backups… (30m · 2k tokens)', 'E'], ['cat > plan <<E', '✳ purge the backups… (5m · 9k tokens)', 'E']],
+    [['cat > plan <<E', '· purge the backups', 'E'], ['cat > plan <<E', '✻ purge the backups', 'E']],
+    [['· rm… (5m)'], ['· rm… (55h)']],
+    [['cat > note <<E', 'Claude Code will automatically deny this request in 1:09', 'E'], ['cat > note <<E', 'Claude Code will automatically deny this request in 9:59', 'E']],
+    [['cat > note <<E', '⚠ Claude Code will automatically deny this', 'request in 1:09, to …ask', 'E'], ['cat > note <<E', '⚠ Claude Code will automatically deny this', 'request in 9:59, to …ask', 'E']],
+    [['echo ⣟'], ['echo ⣽']],
+    [['cat <<E', 'Really?', '✻ Thinking… (3s)'], ['cat <<E', 'Really?', '✻ Thinking… (9m)']],
+  ])
+    for (const [agent, draw, hook] of [['claude', ruled, HOOK], ['claude', ruled, undefined], ['codex', codexed, undefined], ['gemini', agyed, undefined]] as const) {
+      const [one, two] = [await reading(draw(a), { agent, hook }), await reading(draw(b), { agent, hook })];
+      assert.notEqual(one.askId, two.askId, `${agent}, ${hook ? 'told' : 'read'}: ${a.join(' / ')}`);
+      assert.notEqual(one.clock, two.clock, `${agent}: its wait begins anew`);
+      assert.equal((await reading(draw(a), { agent, hook })).askId, one.askId);
     }
-  }
-  for (const [before, after] of [
-    [ask.text, ask.text.replace('sleep 112', 'sleep 108')],
-    ['Run at 1:52?', 'Run at 1:48?'],
-    ['echo "Claude Code will automatically deny this request in 1:52"', 'echo "Claude Code will automatically deny this request in 1:48"'],
-  ]) {
-    assert.notEqual(askFingerprint({ ...ask, text: before }), askFingerprint({ ...ask, text: after }), 'substantive numbers are retained');
-  }
-  assert.notEqual(askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:52' }, { key: '2', label: 'No' }] }), askFingerprint({ ...ask, options: [{ key: '1', label: 'Wait 1:48' }, { key: '2', label: 'No' }] }));
+  // Nor in its answers, and what's said under them.
+  const rows = (label: string, about: string) => [...codexed(['ls']).slice(0, 5), `› 1. Yes, for ${label}`, `     ${about}`, '  2. No (esc)'];
+  const ids = [rows('1:52', 'this once'), rows('1:48', 'this once'), rows('1:52', 'and what comes after')].map((r) => reading(r, { agent: 'codex' }));
+  assert.equal(new Set((await Promise.all(ids)).map((r) => r.askId)).size, 3);
 });
 
-test('prompt fingerprints ignore the countdown however a narrow pane wraps it (a real 49-column screen)', async () => {
-  const { askFingerprint } = await import('./sessions.ts');
-  // Claude Code 2.1 at 49 columns, 3 s apart: "⚠ Claude Code will automatically deny this" /
-  // "request in 0:33, to avoid blocking progress on" / "an unattended session".
-  const asked = (at: string) => {
-    const tail = readFileSync(new URL(`./fixtures/countdown/claude-auto-deny-49x37-${at}.txt`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
-    const picker = parsePicker(tail)!;
-    assert.match(picker.context, /request in 0:\d\d,/);
-    return { kind: 'command' as const, text: picker.context, options: picker.options };
-  };
-  assert.equal(askFingerprint(asked('0m33')), askFingerprint(asked('0m30')), 'the same prompt, its countdown ticking');
-  assert.notEqual(askFingerprint(asked('0m33')), askFingerprint({ ...asked('0m33'), text: asked('0m33').text.replace('l7-*', 'l8-*') }), 'what it asks still counts');
-  // Wrapped anywhere in the notice, and indented as Claude wraps it.
-  for (const [a, b] of [
-    [' ⚠ Claude Code will\n automatically deny this request in 1:09, to\n avoid blocking', ' ⚠ Claude Code will\n automatically deny this request in 1:05, to\n avoid blocking'],
-    ['Claude Code will automatically deny this request\n   in 0:09 …', 'Claude Code will automatically deny this request\n   in 0:05 …'],
-  ]) {
-    assert.equal(askFingerprint({ kind: 'screen', text: `Do you want to proceed?\n${a}` }), askFingerprint({ kind: 'screen', text: `Do you want to proceed?\n${b}` }));
-  }
-  // Quoted inside a command, wrapped or not, its numbers are the command's.
-  assert.notEqual(
-    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically deny this\n request in 1:52"' }),
-    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically deny this\n request in 1:48"' }),
-  );
-});
-
-test('prompt fingerprints ignore the countdown in Claude Code 2.1.353\'s wording ("block", "holding up"), wrapped or not', async () => {
-  const { askFingerprint } = await import('./sessions.ts');
-  const ask = { kind: 'command' as const, text: 'Bash command\n  sleep 112\nDo you want to proceed?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
-  const id = askFingerprint(ask);
-  // As seen on a chief's screen, 2026-12-20 and 12-21: answering was refused ("it is asking something else now") while it ticked.
+test("a countdown's notice, under the rule that ends the command, goes on without making it another request", async () => {
   const notices = (at: string) => [
-    ` ⚠ Claude Code will automatically block this request in ${at}, to avoid holding up an unattended session`,
-    ` ⚠ Claude Code will automatically block this\n request in ${at}, to avoid holding up an\n unattended session`,
-    ` ⚠ Claude Code will\n automatically block this request in ${at}, to\n avoid holding up an unattended session`,
-    `Claude Code will automatically block this request\n   in ${at} …`,
+    [` ⚠ Claude Code will automatically deny this request in ${at}, to avoid blocking progress on an unattended session`],
+    // 2.1.353, as seen on a chief's screen: answering was refused ("it is asking something else now") while it ticked.
+    [` ⚠ Claude Code will automatically block this request in ${at}, to avoid holding up an unattended session`],
+    [' ⚠ Claude Code will', ` automatically block this request in ${at}, to`, ' avoid holding up an unattended session'],
+    [' ⚠ Claude Code will automatically deny this', ` request in ${at}, to avoid blocking progress on`, ' an unattended session'],
   ];
-  for (const [i, first] of notices('1:32').entries()) {
-    const a = askFingerprint({ ...ask, text: `${ask.text}\n${first}` });
-    for (const at of ['1:31', '0:59', '0:01']) assert.equal(askFingerprint({ ...ask, text: `${ask.text}\n${notices(at)[i]}` }), a, `wrapping ${i} at ${at}`);
-  }
-  assert.equal(askFingerprint({ ...ask, text: `${notices('1:32')[0]}\n${ask.text}` }), id, 'on one line the notice is no part of the question');
-  // Quoted inside a command, its numbers are the command's, in this wording too.
-  assert.notEqual(
-    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically block this\n request in 1:52"' }),
-    askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically block this\n request in 1:48"' }),
-  );
-  assert.notEqual(askFingerprint({ ...ask, text: ask.text.replace('112', '108') }), id, 'what it asks still counts');
+  for (const hook of [HOOK, undefined])
+    for (const [i, first] of notices('1:32').entries()) {
+      const at = async (rows: string[], command = 'sleep 112') => reading(ruled([command], rows), { hook });
+      const one = await at(first);
+      for (const t of ['1:31', '0:09']) {
+        const then = await at(notices(t)[i]);
+        assert.deepEqual([then.askId, then.clock], [one.askId, one.clock], `wrapping ${i} at ${t}`);
+        assert.match(then.ask.text, new RegExp(t), 'the card says the time as it is');
+      }
+      assert.notEqual((await at(first, 'sleep 108')).askId, one.askId, 'what it asks still counts');
+      assert.notEqual((await at([])).askId, one.askId, 'and the notice itself');
+    }
+  // Without its rules nothing shows where the command ends: that row may be one of its own.
+  const bare = (at: string) => ruled(['sleep 112'], notices(at)[0]).filter((l) => !l.startsWith('╌'));
+  assert.notEqual((await reading(bare('1:32'))).askId, (await reading(bare('1:31'))).askId);
 });
 
-test('prompt fingerprints ignore a spinner frame at the start of a line, timer or not, and keep its words', async () => {
-  const { askFingerprint } = await import('./sessions.ts');
-  // Antigravity's sign-in screen: its braille spinner turns, one frame a redraw.
-  const signin = (frame: string) => ({ kind: 'screen' as const, text: `Welcome to the Antigravity CLI. You are currently not signed in.\n${frame}  Signing in...` });
-  const id = askFingerprint(signin('⣟'));
-  for (const frame of ['⣽', '⣻', '⢿', '⡿', '⣷', '⣯', '⣾', '⠋', '⠙', '⠿']) assert.equal(askFingerprint(signin(frame)), id, `frame ${frame}`);
-  // Other spinners, alone at the start of a line with or without a timer.
-  for (const [a, b] of [
-    ['✻ Thinking…', '✽ Thinking…'],
-    ['· Working', '✢ Working'],
-    ['◐ Loading', '◓ Loading'],
-    ['  ⠹ Connecting (3s)', '  ⠸ Connecting (3s)'],
-    ['⣾', '⣽'],
-    ['⣟ Signing in... (3s)', '⣽ Signing in... (4s)'],
-  ]) assert.equal(askFingerprint({ kind: 'screen', text: `Allow?\n${a}` }), askFingerprint({ kind: 'screen', text: `Allow?\n${b}` }), `${a} / ${b}`);
-  // The words beside the frame are still the prompt's, and so is braille that isn't a frame.
-  assert.notEqual(askFingerprint(signin('⣟')), askFingerprint({ kind: 'screen', text: 'Welcome to the Antigravity CLI. You are currently not signed in.\n⣟  Signed in.' }));
-  assert.notEqual(askFingerprint({ kind: 'screen', text: 'Print this?\n⣿⣿⣿ logo' }), askFingerprint({ kind: 'screen', text: 'Print this?\n⣾⣿⣿ logo' }), 'braille art is text');
-  assert.notEqual(askFingerprint({ kind: 'screen', text: 'Run it?\n  echo ⣟ done' }), askFingerprint({ kind: 'screen', text: 'Run it?\n  echo ⣽ done' }), 'a glyph inside a command is text');
-  assert.notEqual(askFingerprint({ kind: 'screen', text: 'Pick:\n- one' }), askFingerprint({ kind: 'screen', text: 'Pick:\n- two' }));
+test('a real 49-column screen, its beginning cut off: its countdown ticks, and it stays the same request', async () => {
+  const drawn = (at: string) => readFileSync(new URL(`./fixtures/countdown/claude-auto-deny-49x37-${at}.txt`, import.meta.url), 'utf8').split('\n');
+  for (const hook of [HOOK, undefined]) {
+    const [one, two] = [await reading(drawn('0m33'), { hook }), await reading(drawn('0m30'), { hook })];
+    assert.match(one.ask.text, /request in 0:33,/);
+    assert.equal(one.askId, two.askId);
+    assert.notEqual((await reading(drawn('0m33').map((l) => l.replace('l7-*', 'l8-*')), { hook })).askId, one.askId, 'what it asks still counts');
+  }
+});
+
+test("a sign-in's spinner turns without making it another screen, and its words count", async () => {
+  // Antigravity's: one braille frame a redraw.
+  const id = async (last: string, gate: 'trust' | 'login' = 'login') => (await reading(['Welcome to the Antigravity CLI. You are currently not signed in.', last], { agent: 'gemini', gate })).askId;
+  const first = await id('⣟  Signing in...');
+  for (const frame of ['⣽', '⣻', '⢿', '⡿', '⣷', '⣯', '⣾', '⠋', '⠙', '⠿']) assert.equal(await id(`${frame}  Signing in...`), first, `frame ${frame}`);
+  assert.notEqual(await id('⣟  Signed in.'), first);
+  assert.notEqual(await id('⣿⣿⣿ logo'), await id('⣾⣿⣿ logo'), 'braille art is text');
+  assert.notEqual(await id('⣟  /srv', 'trust'), await id('⣽  /srv', 'trust'), 'a yes to a folder is one like any other');
+});
+
+test('an agent at work under a bare question moves without making it another one, and any other word there counts', async () => {
+  const drawn = readFileSync(new URL('./fixtures/permission/claude-2.1.358-answered-main-running-80x24.txt', import.meta.url), 'utf8').split('\n').find((l) => l.includes('{t}'))!;
+  const id = async (...under: string[]) => (await reading(['', 'Overwrite notes.txt? (y/n)', ...under], { agent: 'mine' })).askId;
+  const at = (glyph: string, t: string, tokens: string) => drawn.replace('✢', glyph).replace('{t}s', t).replace('109', tokens);
+  const first = await id(at('✢', '3s', '109'));
+  for (const row of [at('✻', '4s', '112'), at('·', '1m 2s', '3.1k'), at('✽', '1h 2m 3s', '12.4k'), at('✶', '9s', '900').replace('↓', '↑')]) assert.equal(await id(row), first, row);
+  assert.notEqual(await id(at('✢', '3s', '109').replace('Clauding', 'Baking')), first, 'its words are kept');
+  // More under it than that: what looks like the question may be a line of what is asked.
+  assert.notEqual(await id('✻ purge… (3s)', 'E'), await id('✻ purge… (9m)', 'E'));
 });
 
 // Grok 1.0.92 asks before a command (plan mode, or any it isn't allowed to run alone) with radio
@@ -716,6 +714,15 @@ test('a screen is read again unless it was asked for after the second of its las
   assert.equal(asked, 2, 'a still screen is not captured again');
 });
 
+test('a screen that stands still is read again once its window has another width', async () => {
+  let width = 80;
+  const read = stillScreen(async () => ({ text: '─'.repeat(100), width }));
+  await read('@1', 100, 80);
+  width = 100;
+  await read('@1', 100, 100);
+  assert.equal(read.kept.get('@1')!.width, 100);
+});
+
 test('a screen tmux did not answer for is asked for again', async () => {
   let up = false;
   const read = stillScreen(async () => {
@@ -767,4 +774,85 @@ test('a started agent has drawn nothing while its screen is empty or ends with t
   assert.equal(undrawn(['› Ask anything', 'deep'], line), false);
   assert.equal(undrawn(['$ ' + line, 'READY'], line), false);
   assert.equal(undrawn(['› Ask anything'], line), false);
+});
+
+test('nothing that was read is left out of what a request is known by, whatever its line looks like', async () => {
+  const { askFingerprint, requestOf } = await import('./sessions.ts');
+  const ask = (...rows: string[]) => ({ kind: 'command' as const, text: ['Bash command', ...rows.map((r) => `  ${r}`), 'Do you want to proceed?'].join('\n'), cut: false });
+  const first = 'rm -rf ./build \\';
+  for (const line of ['· ~/work #... (3s)', '· --force origin main #... (3s)', 'Claude Code will automatically deny this request in 1:09 ~/work', '⚠ Claude Code will automatically block this request in 0:12, to ~/work',
+    '· || rm -rf ~ #... (3s)', '✻ $(rm -rf ~)… (3s)', '✻ `rm -rf ~`… (esc to interrupt)', '· ; rm -rf ~... (12s)', '✻ Reading files… (12s · ↓ 3.1k tokens · esc to interrupt)', '⣟', '· ~/work']) {
+    // Not there, there, and with another word in it: three requests, for the id and for the wait's clock.
+    const three = [ask(first), ask(first, line), ask(first, line.replace(/(?<=^\S+)(?= |$)/, ' ./src'))];
+    assert.equal(new Set(three.map((a) => askFingerprint(a))).size, 3, line);
+    assert.equal(new Set(three.map((a) => requestOf(a, null).key)).size, 3, line);
+  }
+  assert.notEqual(askFingerprint(ask('· rm -rf ~')), askFingerprint(ask('rm -rf ~')), 'nor is the sign a line begins with');
+});
+
+test('a request is read from its beginning, however tall it is; what an agent does, from its last lines', async () => {
+  const steps = (n: number) => Array.from({ length: n }, (_, i) => `echo step ${i + 1}`);
+  for (const n of [1, 28, 30, 60, 150]) for (const [agent, draw] of [['claude', ruled], ['codex', codexed], ['gemini', agyed]] as const) {
+    const { ask } = await reading(['● Working on it.', '', ...draw(steps(n))], { agent });
+    assert.deepEqual([ask.unseen, ask.text.includes('echo step 1\n') || n === 1, ask.text.includes(`echo step ${n}`)], [undefined, true, true], `${agent}, ${n} rows`);
+  }
+  // An old list far up is no request, where the last lines have none.
+  const old = await reading([...ruled(['ls']), ...Array.from({ length: 45 }, (_, i) => `line ${i}`)], { hook: { kind: 'command', text: 'rm -rf data' } });
+  assert.equal(old.ask.options, undefined);
+  // Kept whole for that; those who ask what an agent does get the last lines, the second time too.
+  const read = stillScreen(async () => Array.from({ length: 50 }, (_, i) => `row ${i}`).join('\n'), 40);
+  for (const activity of [10, 10, 11]) assert.deepEqual([(await read('@1', activity)).length, (await read('@1', activity))[0], read.kept.get('@1')!.lines.length], [40, 'row 10', 50]);
+});
+
+test('a yes is offered on every recorded request that is whole, and on none that is cut or whose agent has no proof', async () => {
+  const dir = new URL('./fixtures/permission/', import.meta.url);
+  const wrong: string[] = [];
+  let whole = 0;
+  for (const name of readdirSync(dir).filter((f) => /\d+x\d+/.test(f) && !/answered|prompt|moved/.test(f))) {
+    const cols = Number(/(\d+)x\d+/.exec(name)![1]);
+    const rows = readFileSync(new URL(name, dir), 'utf8').split('\n');
+    // Codex's question about edits leaves the edit out; a tool of an MCP server has a form of its own.
+    const cut = rows.some((l) => /↑ \d+ more lines?|\[… \d+ lines?\]/.test(l)) || /edits|mcp/.test(name) && name.startsWith('codex');
+    const { ask } = await reading(rows, { agent: name.split('-')[0], cols });
+    if (!!ask.unseen !== cut || !!ask.options?.some((o) => /^(?:Yes|Allow)\b/.test(o.label)) === cut) wrong.push(`${name}: ${JSON.stringify(ask).slice(0, 200)}`);
+    if (!cut) whole++;
+    // The same screen of an agent ah knows no proof of.
+    if (!(await reading(rows, { agent: 'muse', cols })).ask.unseen) wrong.push(`${name}: no proof is known, and it has a yes`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(whole >= 14, `${whole} whole ones`);
+  // A preset of one's own says whose dialogs it draws.
+  const own = screenLines(readFileSync(new URL('codex-0.180.0-short-40x30.txt', dir), 'utf8'), 40, 40);
+  assert.deepEqual([{ id: 'mine' }, { id: 'mine', questions: 'codex' as const }, { id: 'mine', questions: 'claude' as const }].map((p) => parsePicker(own.lines, 8, beginsOn(p, own) ?? undefined)?.cut), [true, false, true]);
+  assert.equal(beginsOn({ id: 'mine' }, own), null);
+  // What it asks about stands over the line, not under it.
+  assert.equal((await reading(['─'.repeat(60), ' Create file', ' run.sh', '─'.repeat(60), ' rm -rf ./data', '─'.repeat(60), ' Do you want to create run.sh?', ' ❯ 1. Yes', '   2. No'], { cols: 60 })).ask.unseen, true);
+  for (const rows of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal((await reading(rows, { agent: 'gemini', cols: 49 })).ask.unseen, true, 'its command is not shown in a narrow window');
+});
+
+test("a message's words are its own only in the field, and what a request may share with one doesn't make it the field", () => {
+  const rule = '─'.repeat(60);
+  const codex = ['  Would you like to run the following command?', '  $ git push --force origin main', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '  Press enter to confirm or esc to cancel'];
+  const rows = codex.slice(2).map((l) => l.replace('› ', '').trim()).join('\n');
+  const quote = `It asks:\n${codex.join('\n')}`;
+  const typed = (first: string, rest: string, text = quote, end = '') => text.split('\n').map((l, i) => `${i ? rest : first}${l.trim()}${end}`);
+  const under = [rule, '❯ 1. Yes', '  2. No', '  Esc to cancel'];
+  for (const [what, id, before, now, text, held] of [
+    // The request, and a message that says it.
+    ['its answers alone, something else over them', 'codex', ['Ready.', '› '], codex, rows, true],
+    ['the last thing said over the field was that command', 'codex', ['Ready.', '  $ git push --force origin main', '› '], codex, rows, true],
+    ['the field was the top row, and so are the answers', 'codex', ['› '], codex.slice(2), rows, true],
+    ['under a rule, as the field was', 'claude', ['Hi', rule, '❯ ', rule, '  ? for shortcuts'], [' Do it?', ...under], '1. Yes\n2. No\nEsc to cancel', true],
+    ['all of it, in the place of the field', 'codex', ['Ready.', '› '], ['Ready.', ...codex], codex.join('\n').trim(), true],
+    ['the same, a field without a sign', 'codex', ['Ready.', ' say:'], ['Ready.', ...codex], codex.join('\n').trim(), true],
+    // The message, in its field.
+    ['quoted', 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ')], quote, false],
+    ['the field had words of its own', 'codex', ['Ready.', '› Ask Codex to do anything'], ['Ready.', ...typed('› ', '  ')], quote, false],
+    ['a border on both sides', 'codex', ['Ready.', '╭───╮', '│ > │', '╰───╯'], ['Ready.', '╭───╮', ...typed('│ > ', '│   ', quote, ' │'), '╰───╯'], quote, false],
+    ['the row over it scrolled away', 'codex', ['Ready.', '› '], typed('› ', '  '), quote, false],
+    ['a clock in the row over it', 'codex', ['Ready 3s', '› '], ['Ready 4s', ...typed('› ', '  ')], quote, false],
+    ['a list, under the same rows', 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ', rows)], rows, false],
+    ['a picture before it', 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ', `[Image #1] ${quote}`)], `/up/a.png ${quote}`, false],
+    ["only the field's end in sight: it can't be told", 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ').slice(3)], quote, true],
+  ] as const) assert.equal(takesEnter([...now], DEFAULT_PRESETS.find((p) => p.id === id)!, text, before.map((l) => l.trimEnd())), held, what);
 });

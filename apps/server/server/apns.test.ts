@@ -9,7 +9,7 @@ import type { AddressInfo } from 'node:net';
 
 process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), 'ah-apns-'));
 const { Apns, activityState, apnsOrigin, apnsPayload, providerToken, resolvedPayload } = await import('./apns.ts');
-const { Push, askLine } = await import('./push.ts');
+const { Push } = await import('./push.ts');
 
 const dir = mkdtempSync(join(tmpdir(), 'ah-apns-key-'));
 const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -144,7 +144,7 @@ test('Push alerts go to APNs on the same transitions as Web Push, with the badge
   const push = new Push();
   const sent: Array<{ event: string; alert: any }> = [];
   push.apns = { send: async (event: string, alert: any) => void sent.push({ event, alert }), badge: () => {}, follow: () => {} } as never;
-  const win = (uid: string, status: string, answerable = false) => ({ uid, id: '@1', name: uid, title: uid, project: 'p', agent: 'claude', command: 'claude', status, answerable }) as any;
+  const win = (uid: string, status: string, answerable = false) => ({ uid, id: '@1', name: uid, title: uid, project: 'p', agent: 'claude', command: 'claude', status, answerable, ...(answerable ? { detail: '$ pnpm test', ask: { kind: 'command', text: 'pnpm test', cut: false, whole: 'Wants to run pnpm test' } } : {}) }) as any;
   push.observe([win('a', 'busy'), win('b', 'busy')]);
   push.observe([win('a', 'waiting', true), win('b', 'attention')]);
   // b's turn ended: told once it has stayed ended (server/finishes.ts).
@@ -183,31 +183,31 @@ const ACT = 'e'.repeat(64);
 const view = (uid: string, status: string, extra: Record<string, unknown> = {}) => ({ uid, status, detail: null, limit: null, ask: null, answerable: false, ...extra }) as any;
 
 test('a Live Activity says what the session is doing, asks or hit, in one short line', () => {
-  assert.deepEqual(activityState(view('u', 'busy', { detail: 'Editing server/apns.ts\nmore' }), askLine, 9), { phase: 'working', detail: 'Editing server/apns.ts', answerable: false, since: 9 });
-  const ask = { kind: 'command', text: 'Bash command\npnpm test' };
-  assert.deepEqual(activityState(view('u', 'waiting', { ask, answerable: true }), askLine, 9), { phase: 'waiting', detail: 'Wants to run pnpm test', answerable: true, since: 9 });
-  assert.equal(activityState(view('u', 'waiting', { ask: { kind: 'screen', text: 'Welcome to Codex', gate: { kind: 'signin' } } }), askLine, 9).detail, 'Needs you to sign in');
-  assert.equal(activityState(view('u', 'attention', { limit: 'Session limit · resets 12am' }), askLine, 9).phase, 'limited');
-  assert.equal(activityState(view('u', 'attention'), askLine, 9).phase, 'finished');
-  assert.equal(activityState(view('u', 'idle'), askLine, 9).phase, 'finished');
-  assert.equal(activityState(view('u', 'busy', { detail: 'x'.repeat(300) }), askLine, 9).detail!.length, 120);
+  assert.deepEqual(activityState(view('u', 'busy', { detail: 'Editing server/apns.ts\nmore' }), 9), { phase: 'working', detail: 'Editing server/apns.ts', answerable: false, since: 9 });
+  const ask = { kind: 'command', text: 'Bash command\npnpm test', cut: false, whole: 'Wants to run pnpm test' };
+  assert.deepEqual(activityState(view('u', 'waiting', { ask, detail: '$ pnpm test', answerable: true }), 9), { phase: 'waiting', detail: 'Wants to run pnpm test', answerable: false, whole: true, since: 9 });
+  assert.equal(activityState(view('u', 'waiting', { ask: { kind: 'screen', text: 'Welcome to Codex', gate: { kind: 'signin' } } }), 9).detail, 'Needs you to sign in');
+  assert.equal(activityState(view('u', 'attention', { limit: 'Session limit · resets 12am' }), 9).phase, 'limited');
+  assert.equal(activityState(view('u', 'attention'), 9).phase, 'finished');
+  assert.equal(activityState(view('u', 'idle'), 9).phase, 'finished');
+  assert.equal(activityState(view('u', 'busy', { detail: 'x'.repeat(300) }), 9).detail!.length, 120);
 });
 
 test('a Live Activity says what was said last, not the tool running; its answer once done', () => {
   const said = (role: 'assistant' | 'user', text: string) => ({ reply: { role, text, at: 1 } });
   // Working: what the agent said last, not the command it runs.
-  assert.equal(activityState(view('u', 'busy', { detail: '$ cd /tmp/claude-1000/x && ls', ...said('assistant', 'Pulling frames from\nyour recording.') }), askLine, 9).detail, 'Pulling frames from your recording.');
+  assert.equal(activityState(view('u', 'busy', { detail: '$ cd /tmp/claude-1000/x && ls', ...said('assistant', 'Pulling frames from\nyour recording.') }), 9).detail, 'Pulling frames from your recording.');
   // Your message, while it hasn't answered yet.
-  assert.equal(activityState(view('u', 'busy', { detail: '$ ls', ...said('user', 'Fix the queue') }), askLine, 9).detail, 'You: Fix the queue');
+  assert.equal(activityState(view('u', 'busy', { detail: '$ ls', ...said('user', 'Fix the queue') }), 9).detail, 'You: Fix the queue');
   // Done: its answer stays on the Lock Screen.
-  assert.equal(activityState(view('u', 'attention', said('assistant', 'Fixed it.')), askLine, 9).detail, 'Fixed it.');
-  assert.equal(activityState(view('u', 'attention', said('user', 'Fix it')), askLine, 9).detail, null);
+  assert.equal(activityState(view('u', 'attention', said('assistant', 'Fixed it.')), 9).detail, 'Fixed it.');
+  assert.equal(activityState(view('u', 'attention', said('user', 'Fix it')), 9).detail, null);
   // Needing you: what it asks, first.
-  const ask = { kind: 'command', text: 'Bash command\npnpm test' };
-  assert.equal(activityState(view('u', 'waiting', { ask, ...said('assistant', 'Running the tests.') }), askLine, 9).detail, 'Wants to run pnpm test');
+  const ask = { kind: 'command', text: 'Bash command\npnpm test', cut: false, whole: 'Wants to run pnpm test' };
+  assert.equal(activityState(view('u', 'waiting', { ask, ...said('assistant', 'Running the tests.') }), 9).detail, 'Wants to run pnpm test');
   // No transcript (a shell, an agent without one): the tool, as before.
-  assert.equal(activityState(view('u', 'busy', { detail: 'Editing server/apns.ts' }), askLine, 9).detail, 'Editing server/apns.ts');
-  assert.equal(activityState(view('u', 'busy', said('assistant', 'y'.repeat(300))), askLine, 9).detail!.length, 120);
+  assert.equal(activityState(view('u', 'busy', { detail: 'Editing server/apns.ts' }), 9).detail, 'Editing server/apns.ts');
+  assert.equal(activityState(view('u', 'busy', said('assistant', 'y'.repeat(300))), 9).detail!.length, 120);
 });
 
 test('activity registration needs configuration, a token and a session; one per session per sign-in', () => {
@@ -234,7 +234,7 @@ test('a Live Activity follows its session: working, needs you, then ends lingeri
     const apns = new Apns(config, { file });
     apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
     const sent = answered(apns);
-    const tick = async (w: any) => (apns.follow([w, view('other', 'busy')], askLine), await sent());
+    const tick = async (w: any) => (apns.follow([w, view('other', 'busy')]), await sent());
     await tick(view('u1', 'attention'));
     assert.equal(apple.seen.length, 0, 'the message has not reached it yet: nothing ends it');
     await tick(view('u1', 'busy', { detail: 'Reading files' }));
@@ -250,10 +250,10 @@ test('a Live Activity follows its session: working, needs you, then ends lingeri
     await tick(view('u1', 'busy', { detail: 'Reading files' }));
     await tick(view('u1', 'busy', { detail: 'Editing a file' }));
     assert.equal(apple.seen.length, 1, 'no change, then a new line within 15 s: nothing sent');
-    await tick(view('u1', 'waiting', { ask: { kind: 'command', text: 'rm -rf build' }, answerable: true }));
+    await tick(view('u1', 'waiting', { ask: { kind: 'command', text: 'rm -rf build', cut: false, whole: 'Wants to run rm -rf build' }, detail: '$ rm -rf build', answerable: true, askId: 'p1' }));
     assert.equal(apple.seen.length, 2, 'needing you goes out at once');
     assert.equal(apple.seen[1].headers['apns-priority'], '10');
-    assert.deepEqual(apple.seen[1].body.aps['content-state'], { phase: 'waiting', detail: 'Wants to run rm -rf build', answerable: true, since: apple.seen[1].body.aps['content-state'].since });
+    assert.deepEqual(apple.seen[1].body.aps['content-state'], { phase: 'waiting', detail: 'Wants to run rm -rf build', answerable: false, whole: true, prompt: 'p1', since: apple.seen[1].body.aps['content-state'].since });
     await tick(view('u1', 'attention'));
     assert.equal(apple.seen.length, 3);
     assert.equal(apple.seen[2].body.aps.event, 'end');
@@ -276,7 +276,7 @@ test('private previews keep what it is doing off the Lock Screen; dead activity 
     apns.register({ ...device(TOKEN, { waiting: true, done: true }, 'private'), sessionId: 's1' });
     apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
     const sent = answered(apns);
-    apns.follow([view('u1', 'busy', { detail: 'Editing secrets.ts' })], askLine);
+    apns.follow([view('u1', 'busy', { detail: 'Editing secrets.ts' })]);
     await sent();
     assert.equal(apple.seen[0].body.aps['content-state'].detail, null);
     assert.equal(apns.activityCount('s1'), 0, 'Apple said the activity is gone');
@@ -292,23 +292,23 @@ test('activities survive a host restart, and a session that is gone ends its act
   const file = join(dir, 'act-restart.json');
   const before = new Apns(config, { file, transport });
   before.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
-  before.follow([view('u1', 'busy')], askLine);
+  before.follow([view('u1', 'busy')]);
   await written(before);
   const after = new Apns(config, { file, transport });
   assert.equal(after.activityCount('s1'), 1);
-  after.follow([], askLine);
+  after.follow([]);
   assert.equal(sent.at(-1).body.aps.event, 'end');
   assert.equal(after.activityCount('s1'), 0);
 });
 
 test('recovery shows on the Lock Screen: carrying on after a limit, picking up again, failing, signing in', () => {
   const rec = (state: string, extra: Record<string, unknown> = {}) => ({ state, reason: 'rate_limit', evidence: 'Session limit · resets 5:20pm', attempts: 0, maxAttempts: 5, nextAttemptAt: 1800, resetsAt: 1790, auto: true, updatedAt: 1, ...extra });
-  assert.deepEqual(activityState(view('u', 'attention', { limit: 'Session limit · resets 5:20pm', recovery: rec('scheduled') }), askLine, 9), { phase: 'limited', detail: 'Going on after the reset (Session limit · resets 5:20pm)', answerable: false, since: 9, until: 1800 });
-  assert.deepEqual(activityState(view('u', 'attention', { limit: 'Session limit · resets 5:20pm', limitResetsAt: 1790 }), askLine, 9), { phase: 'limited', detail: 'Session limit · resets 5:20pm', answerable: false, since: 9, until: 1790 }, 'no plan: the reset, and it ends');
-  assert.equal(activityState(view('u', 'idle', { recovery: rec('resuming') }), askLine, 9).phase, 'starting');
-  assert.deepEqual(activityState(view('u', 'idle', { recovery: rec('failed', { reason: 'provider_error', evidence: 'API Error: 529 overloaded' }) }), askLine, 9), { phase: 'failed', detail: 'API Error: 529 overloaded', answerable: false, since: 9 });
-  assert.equal(activityState(view('u', 'idle', { recovery: rec('needs_user', { reason: 'credentials' }) }), askLine, 9).detail, 'Sign the agent in again');
-  assert.equal(activityState(view('u', 'busy', { detail: 'Reading', recovery: rec('resuming') }), askLine, 9).phase, 'working', 'working again: recovery is history');
+  assert.deepEqual(activityState(view('u', 'attention', { limit: 'Session limit · resets 5:20pm', recovery: rec('scheduled') }), 9), { phase: 'limited', detail: 'Going on after the reset (Session limit · resets 5:20pm)', answerable: false, since: 9, until: 1800 });
+  assert.deepEqual(activityState(view('u', 'attention', { limit: 'Session limit · resets 5:20pm', limitResetsAt: 1790 }), 9), { phase: 'limited', detail: 'Session limit · resets 5:20pm', answerable: false, since: 9, until: 1790 }, 'no plan: the reset, and it ends');
+  assert.equal(activityState(view('u', 'idle', { recovery: rec('resuming') }), 9).phase, 'starting');
+  assert.deepEqual(activityState(view('u', 'idle', { recovery: rec('failed', { reason: 'provider_error', evidence: 'API Error: 529 overloaded' }) }), 9), { phase: 'failed', detail: 'API Error: 529 overloaded', answerable: false, since: 9 });
+  assert.equal(activityState(view('u', 'idle', { recovery: rec('needs_user', { reason: 'credentials' }) }), 9).detail, 'Sign the agent in again');
+  assert.equal(activityState(view('u', 'busy', { detail: 'Reading', recovery: rec('resuming') }), 9).phase, 'working', 'working again: recovery is history');
 });
 
 test('a limit that ah will carry on from keeps the activity; it ends when the work does', async () => {
@@ -318,21 +318,21 @@ test('a limit that ah will carry on from keeps the activity; it ends when the wo
   apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
   const rec = (state: string) => ({ state, reason: 'rate_limit', evidence: 'limit', attempts: 0, maxAttempts: 5, nextAttemptAt: 1800, resetsAt: 1790, auto: true, updatedAt: 1 });
   const states = () => sent.map((s) => `${s.body.aps.event}:${s.body.aps['content-state'].phase}`);
-  apns.follow([view('u1', 'busy')], askLine);
-  apns.follow([view('u1', 'attention', { limit: 'limit', recovery: rec('scheduled') })], askLine);
+  apns.follow([view('u1', 'busy')]);
+  apns.follow([view('u1', 'attention', { limit: 'limit', recovery: rec('scheduled') })]);
   assert.deepEqual(states(), ['update:working', 'update:limited'], 'scheduled to go on: not ended');
   assert.equal(sent[1].body.aps['content-state'].until, 1800);
-  apns.follow([view('u1', 'idle', { recovery: rec('resuming') })], askLine);
-  apns.follow([view('u1', 'busy')], askLine);
-  apns.follow([view('u1', 'attention')], askLine);
+  apns.follow([view('u1', 'idle', { recovery: rec('resuming') })]);
+  apns.follow([view('u1', 'busy')]);
+  apns.follow([view('u1', 'attention')]);
   assert.deepEqual(states(), ['update:working', 'update:limited', 'update:starting', 'update:working', 'end:finished']);
   assert.equal(apns.activityCount('s1'), 0);
 
   // Without a plan to go on, a limit ends it, as before.
   sent.length = 0;
   apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
-  apns.follow([view('u1', 'busy')], askLine);
-  apns.follow([view('u1', 'attention', { limit: 'limit', recovery: rec('waiting_capacity') })], askLine);
+  apns.follow([view('u1', 'busy')]);
+  apns.follow([view('u1', 'attention', { limit: 'limit', recovery: rec('waiting_capacity') })]);
   assert.deepEqual(states(), ['update:working', 'end:limited']);
 });
 
@@ -342,12 +342,12 @@ test('a rotated activity token carries the activity on; a new activity starts ov
   const apns = new Apns(config, { file: join(dir, 'act-rotate.json'), transport });
   const NEXT = 'f'.repeat(64);
   apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
-  apns.follow([view('u1', 'busy', { detail: 'Reading' })], askLine);
+  apns.follow([view('u1', 'busy', { detail: 'Reading' })]);
   apns.registerActivity({ uid: 'u1', token: NEXT, environment: 'sandbox', sessionId: 's1', rotated: true });
   assert.equal(apns.activityCount('s1'), 1, 'the old token is gone');
-  apns.follow([view('u1', 'busy', { detail: 'Reading' })], askLine);
+  apns.follow([view('u1', 'busy', { detail: 'Reading' })]);
   assert.equal(sent.length, 1, 'nothing new to say: the device already shows it');
-  apns.follow([view('u1', 'attention')], askLine);
+  apns.follow([view('u1', 'attention')]);
   assert.equal(sent.length, 2);
   assert.equal(sent[1].path, `/3/device/${NEXT}`, 'updates go to the new token');
   assert.equal(sent[1].body.aps.event, 'end');
@@ -355,7 +355,7 @@ test('a rotated activity token carries the activity on; a new activity starts ov
   // A fresh registration (not rotated) waits for its message to reach the session.
   sent.length = 0;
   apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
-  apns.follow([view('u1', 'idle')], askLine);
+  apns.follow([view('u1', 'idle')]);
   assert.equal(sent.length, 0);
 });
 
@@ -366,8 +366,8 @@ test('a session cut off by a crash ends its activity as interrupted, saying what
   apns.goneAs = (uid) => (uid === 'u1' ? { phase: 'interrupted', detail: 'The tmux server stopped. Restore it in ah.' } : null);
   apns.registerActivity({ uid: 'u1', token: ACT, environment: 'sandbox', sessionId: 's1' });
   apns.registerActivity({ uid: 'u2', token: 'f'.repeat(64), environment: 'sandbox', sessionId: 's1' });
-  apns.follow([view('u1', 'busy', { detail: 'Reading' }), view('u2', 'busy')], askLine);
-  apns.follow([], askLine);
+  apns.follow([view('u1', 'busy', { detail: 'Reading' }), view('u2', 'busy')]);
+  apns.follow([]);
   const ends = sent.filter((s) => s.aps.event === 'end').map((s) => s.aps['content-state']);
   assert.deepEqual(ends.map((c) => [c.phase, c.detail]), [['interrupted', 'The tmux server stopped. Restore it in ah.'], ['finished', null]]);
 });
