@@ -11,6 +11,8 @@ import UIKit
 /// One row of the transcript.
 enum TranscriptItem: Hashable, Sendable {
     case older
+    /// Why there's no conversation, over a question that stands without one.
+    case unread
     case block(String)
     case outgoing(Int)
     case working
@@ -72,9 +74,16 @@ struct TranscriptContent: Equatable {
     var questions: [String] = []
     /// How those before ended.
     var over: [QuestionOver] = []
+    /// There's no conversation to show, and why.
+    var unavailable: String?
+
+    /// Said in a row of its own over a question, which may stand for days; the terminal's own request is
+    /// all there is to do, and stands alone.
+    var saysUnread: Bool { unavailable != nil && !ask && !(questions.isEmpty && over.isEmpty) }
 
     var items: [TranscriptItem] {
         var items: [TranscriptItem] = hasOlder ? [.older] : []
+        if saysUnread { items.append(.unread) }
         let places = over.isEmpty ? [:] : QuestionRows.places(over, starts: blocks.map(\.seq))
         func ended(after index: Int) { items += (places[index] ?? []).map { .over($0.id) } }
         ended(after: -1)
@@ -172,8 +181,9 @@ struct TranscriptCollection: View {
             live: session.feed.status == .live,
             losses: session.feed.losses,
             ask: AskRow.shows(session),
-            questions: session.questions.map(\.runId),
-            over: session.questionsOver
+            questions: session.questionCards.map(\.runId),
+            over: session.questionsOver,
+            unavailable: unavailable(blocks)
         )
         // The rows go under the bars and the dock (their insets keep them clear); what's laid over
         // them here keeps to the safe area, which reaches down to the dock's top.
@@ -238,10 +248,9 @@ struct TranscriptCollection: View {
             .overlay(alignment: .leading) {
                 TranscriptRail(session: session, scene: scene, scroll: scroll)
             }
-            // From the terminal's line: to the question, once the transcript has it.
-            .task(id: "\(session.goesToQuestion)/\(session.questions.isEmpty)") {
-                guard session.goesToQuestion, !session.questions.isEmpty else { return }
-                session.goesToQuestion = false
+            // From the terminal's line: to the question.
+            .task(id: session.goesToQuestion) {
+                guard session.takeJumpToQuestion() else { return }
                 await Task.yield()
                 scroll.controller?.toAsk(animated: false)
             }
@@ -291,6 +300,13 @@ struct TranscriptCollection: View {
                 if !browsing { browseFocused = false }
             }
             .background(theme.readingPage)
+    }
+
+    /// Why there's none to show; nil while one may still come.
+    private func unavailable(_ blocks: [FeedBlock]) -> String? {
+        guard session.feed.status == .unavailable, blocks.isEmpty, session.outgoing.isEmpty else { return nil }
+        if session.isLive, !session.isShell, session.feed.reason == "no-transcript" { return nil }
+        return session.feed.reason ?? ""
     }
 
     /// A fresh conversation, a transcript on its way or none to show.
@@ -635,6 +651,9 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             case .older:
                 EarlierMessagesButton(phase: content.older, live: content.live) { [weak self] in self?.loadOlder(pressed: true) }
                     .frame(maxWidth: .infinity)
+            case .unread:
+                UnavailableFeed(reason: content.unavailable) { [scene, session] in scene.setSurface(.terminal, for: session.key) }
+                    .fixedSize(horizontal: false, vertical: true)
             case .block(let id):
                 if let entry = blocksByID[id] {
                     let block = entry.block, index = entry.index

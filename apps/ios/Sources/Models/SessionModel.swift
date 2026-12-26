@@ -103,6 +103,7 @@ final class SessionModel: Identifiable {
         let row = hub.row(key)
         let isShell = row.map { $0.dto.agent == nil } ?? false
         composer = kept ?? ComposerModel(api: api, outbox: outbox, key: key, uid: ref, isShell: isShell)
+        if child == nil { hub.opened(composer, of: key) }
         let stateHost = parsed?.host
         dictation = DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak hub] in hub?.state(host: stateHost)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() })
         queue = QueueModel(
@@ -144,16 +145,36 @@ final class SessionModel: Identifiable {
     /// Its questions to you (`ask_user`), the oldest first. Not its terminal's request (`ask`), which stops it:
     /// these don't, and nothing written in its box answers one.
     var questions: [JobsStateDTO.Waiting] {
-        guard child == nil, !slot.asked.isEmpty else { return [] }
         let decided = hub.decisions.decided
-        return slot.asked.filter { decided[$0.runId] == nil }
+        return allAsked.filter { decided[$0.runId] == nil }
+    }
+    /// The cards at its conversation's foot: those, and one that's over but has words of yours that weren't sent.
+    var questionCards: [JobsStateDTO.Waiting] {
+        let decided = hub.decisions.decided, late = hub.decisions.late
+        return allAsked.filter { decided[$0.runId] == nil || late[$0.runId] != nil }
+    }
+    private var allAsked: [JobsStateDTO.Waiting] {
+        guard child == nil else { return [] }
+        let asked = slot.asked, kept = hub.decisions.kept.filter { mine in mine.from?.uid == key && !asked.contains { $0.runId == mine.runId } }
+        return kept.isEmpty ? asked : JobsStateDTO.oldestFirst(asked + kept)
     }
     private var ended: [QuestionOver] = []
     /// Those over since it was opened, until the conversation itself says so.
-    var questionsOver: [QuestionOver] { ended.isEmpty ? [] : ended.filter { !$0.isTold(in: feed.entries) } }
+    var questionsOver: [QuestionOver] {
+        guard !ended.isEmpty else { return [] }
+        // One whose card is still up says it there.
+        let late = hub.decisions.late
+        return ended.filter { late[$0.id] == nil && !$0.isTold(in: feed.entries) }
+    }
     @ObservationIgnored private var asked: [JobsStateDTO.Waiting] = []
-    /// Opened to answer: its conversation goes to the first question, then clears this.
+    /// Opened to answer: its conversation goes to the first question.
     var goesToQuestion = false
+    /// The conversation is here: whether it goes to a question. Asked once, whatever the answer: one that was
+    /// over by then took you away from what you read when the next question came, hours later.
+    func takeJumpToQuestion() -> Bool {
+        defer { goesToQuestion = false }
+        return goesToQuestion && !questions.isEmpty
+    }
 
     private func watchQuestions() {
         guard child == nil else { return }
@@ -174,7 +195,7 @@ final class SessionModel: Identifiable {
             if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
             run = try? await hub.api.jobRun(question.runId)
         }
-        guard let run, let over = QuestionOver(question, run: run, session: ref, newest: newest), !ended.contains(where: { $0.id == over.id }) else { return }
+        guard let run, let over = QuestionOver(question, run: run, session: ref, newest: newest, here: hub.decisions.answeredHere.contains(run.id)), !ended.contains(where: { $0.id == over.id }) else { return }
         ended.append(over)
     }
 

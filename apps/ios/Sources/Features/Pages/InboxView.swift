@@ -30,6 +30,8 @@ struct InboxView: View {
     /// nothing drawn. The fold itself is drawn as the list scrolls (`FoldingSearch`).
     @State private var fold = SearchFold()
     @State private var scrolled = InboxScrolled()
+    /// Which of what needs you is the open one.
+    @State private var openNeed = OpenNeed()
     @State private var searchRow: CGFloat = 52
     /// Where the bar ends over the list: the search folds as it goes under it.
     @State private var barEnd: CGFloat = 0
@@ -269,7 +271,7 @@ struct InboxView: View {
                 }
                 let needs = NeedsYou.list(interrupted: interruptions == nil ? [] : interrupted, asks: inbox.waiting, decisions: jobs == nil ? [] : decisions, reviews: inbox.reviews)
                 if !needs.isEmpty {
-                    NeedsYouSection(needs: needs, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions)
+                    NeedsYouSection(needs: needs, held: $openNeed, scene: scene, hub: hub, jobs: jobs, interruptions: interruptions)
                 }
                 if let notices = hub.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
@@ -409,6 +411,15 @@ struct InboxView: View {
         .onChange(of: project) { tuckPending = true }
         .focused($listFocused)
         .onChange(of: search.pick) { _, key in if searching, let key { proxy.scrollTo(key) } }
+        // From a terminal's line: at that question, open. Answered meanwhile, it's the Inbox as it is.
+        .task(id: scene.inboxGoesTo) {
+            guard let run = scene.inboxGoesTo else { return }
+            scene.inboxGoesTo = nil
+            guard decisions.contains(where: { $0.runId == run }) else { return }
+            openNeed.choose("decision:\(run)")
+            await Task.yield()
+            proxy.scrollTo("decision:\(run)")
+        }
         .onChange(of: scene.focusRequest) { _, request in
             if scene.narrow, request?.target == .sidebar { listFocused = true }
             if request?.target == .search, !phone, showsSearchField {
@@ -761,11 +772,11 @@ enum NeedsYou: Identifiable {
 /// while others come and go; answered, the next takes its place (`OpenNeed`).
 private struct NeedsYouSection: View {
     let needs: [NeedsYou]
+    @Binding var held: OpenNeed
     let scene: SceneModel
     let hub: HubStore
     let jobs: JobsModel?
     let interruptions: InterruptionsModel?
-    @State private var held = OpenNeed()
     @Environment(\.inboxCards) private var cards
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

@@ -81,6 +81,16 @@ struct MacInbox: View {
             .onContinuousHover { phase in
                 if case .active = phase { hold(order) } else { letGo() }
             }
+            // From a terminal's line: at that question, open. Answered meanwhile, it's the Inbox as it is.
+            .task(id: scene.inboxGoesTo) {
+                guard let run = scene.inboxGoesTo else { return }
+                scene.inboxGoesTo = nil
+                let id = "job:\(run)"
+                guard hub.jobDecisions.contains(where: { $0.runId == run }) else { return }
+                opened.insert(id)
+                await Task.yield()
+                proxy.scrollTo(id)
+            }
             .focusable()
             .focusEffectDisabled()
             .onKeyPress(keys: [.upArrow, .downArrow, .return, .delete, .deleteForward, .escape], phases: .down) { press in

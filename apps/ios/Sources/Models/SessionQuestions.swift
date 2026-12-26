@@ -16,7 +16,9 @@ struct QuestionOver: Equatable, Sendable, Identifiable {
     let after: Int?
 
     /// Nil while it still waits, whatever the state's list says (a host that has just started).
-    init?(_ asked: JobsStateDTO.Waiting, run: JobRunDTO, session: String, newest: Int) {
+    /// `here`: answered on this device. Otherwise who did isn't known (the host's own word of it says that),
+    /// and it isn't said to be you.
+    init?(_ asked: JobsStateDTO.Waiting, run: JobRunDTO, session: String, newest: Int, here: Bool = false) {
         let question = asked.title.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         func about(_ kind: String, _ event: String? = nil) -> MessageFrom {
             MessageFrom(kind: kind, session: session, title: "Agent House", event: event, by: "ah", question: question, run: run.id)
@@ -25,11 +27,11 @@ struct QuestionOver: Equatable, Sendable, Identifiable {
         id = asked.runId
         switch how.decision {
         case "answered":
-            from = about("answer")
+            from = here ? about("answer") : about("event", "answered")
             text = (how.answer ?? how.choice ?? "") + note
         case "approved":
-            from = about("event", "decided")
-            text = "You told it to go ahead." + note
+            from = about("event", here ? "decided" : "answered")
+            text = (here ? "You told it to go ahead." : "It was told to go ahead.") + note
         case "expired":
             from = about("event", "expired")
             text = "It got no answer in the time it had."
@@ -50,15 +52,21 @@ struct QuestionOver: Equatable, Sendable, Identifiable {
     func isTold(in entries: [FeedEntry]) -> Bool {
         entries.contains { entry in
             guard let told = entry.from, told.isAh else { return false }
-            return told.run.map { $0 == id } ?? (told.question == from.question && told.kind == from.kind && told.event == from.event)
+            return told.run.map { $0 == id } ?? (told.question == from.question && Self.answers(told) == Self.answers(from) && (Self.answers(told) || told.event == from.event))
         }
     }
+    /// It says what was answered, whoever did.
+    private static func answers(_ from: MessageFrom) -> Bool { from.kind == "answer" || from.event == "answered" }
 }
 
 extension JobsStateDTO {
     /// What a session asks you itself, the oldest first.
     func asked(by uid: String) -> [Waiting] {
-        waiting.enumerated().filter { $0.element.from?.uid == uid }
+        Self.oldestFirst(waiting.filter { $0.from?.uid == uid })
+    }
+
+    static func oldestFirst(_ questions: [Waiting]) -> [Waiting] {
+        questions.enumerated()
             .sorted { ($0.element.askedAt ?? 0, $0.offset) < ($1.element.askedAt ?? 0, $1.offset) }
             .map(\.element)
     }

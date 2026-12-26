@@ -51,7 +51,35 @@ final class HubStore {
     }
     /// The questions and go-aheads that wait on you, answered from the Inbox or from a session's conversation:
     /// one model for both, so what's written, on its way or answered in one is so in the other.
-    @ObservationIgnored private(set) lazy var decisions = JobsModel(api: api)
+    @ObservationIgnored private(set) lazy var decisions: JobsModel = {
+        let model = JobsModel(api: api)
+        model.putInBox = { [weak self] words, session in await self?.put(words, inBoxOf: session) ?? false }
+        return model
+    }()
+
+    /// The boxes open on this device, by session: each window has its own.
+    @ObservationIgnored private var boxes: [String: [Box]] = [:]
+    private struct Box { weak var composer: ComposerModel? }
+
+    func opened(_ composer: ComposerModel, of key: String) {
+        boxes[key] = (boxes[key] ?? []).filter { $0.composer != nil && $0.composer !== composer } + [Box(composer: composer)]
+    }
+
+    /// Words into a session's box, where nothing is, here or on the host. False: they went nowhere.
+    private func put(_ words: String, inBoxOf key: String) async -> Bool {
+        // One with a conversation: only there is the box always in sight.
+        guard let row = row(key), row.dto.feed != nil else { return false }
+        let open = (boxes[key] ?? []).compactMap(\.composer)
+        guard open.allSatisfy(\.isEmpty) else { return false }
+        if let box = open.last { return await box.takeIfEmpty(words) }
+        do {
+            guard try await api.draft(key)?.text.isEmpty ?? true else { return false }
+            _ = try await api.saveDraft(key, text: words)
+            return true
+        } catch {
+            return false
+        }
+    }
     @ObservationIgnored private var answerStamp = 0
     /// How long the host may go on showing a request it took the answer to.
     @ObservationIgnored var answerPatience: Duration = .seconds(10)
@@ -95,6 +123,7 @@ final class HubStore {
         if historyChanged { derived.history = nil }
         derived.inboxMenu = nil
         followAnswers()
+        if let waiting = jobs?.waiting { decisions.follow(waiting) }
         refreshSlots()
     }
 
@@ -426,11 +455,16 @@ final class HubStore {
     var reviewAlerts: [ReviewStateDTO.Alert] { shownState?.review?.alerts ?? [] }
     /// Scheduled work on this host (`features.jobs`): nil from a host without it.
     var jobs: JobsStateDTO? { shownState?.supports("jobs") == true ? shownState?.jobs ?? JobsStateDTO() : nil }
-    /// Runs waiting for your decision: the Inbox's decision cards.
+    /// Runs waiting for your decision: the Inbox's decision cards. One that's over stays among them while it
+    /// has words of yours that weren't sent.
     var jobDecisions: [JobsStateDTO.Waiting] {
-        guard let waiting = jobs?.waiting, !waiting.isEmpty else { return [] }
-        let decided = decisions.decided
-        return waiting.filter { decided[$0.runId] == nil }
+        guard let waiting = jobs?.waiting else { return [] }
+        return decisions.cards(waiting)
+    }
+    /// Those that can still be answered.
+    var openDecisions: [JobsStateDTO.Waiting] {
+        let late = decisions.late
+        return jobDecisions.filter { late[$0.runId] == nil }
     }
 
     /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and

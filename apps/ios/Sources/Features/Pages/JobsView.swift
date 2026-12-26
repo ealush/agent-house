@@ -14,6 +14,7 @@ struct JobsView: View {
 
     var body: some View {
         let state = hub.jobs ?? JobsStateDTO()
+        let decisions = hub.jobDecisions, open = hub.openDecisions
         NavigationStack {
             List {
                 Group {
@@ -21,11 +22,11 @@ struct JobsView: View {
                         Banner(text: error, tone: .error, action: model.loaded ? ("OK", { model.clearError() }) : ("Retry", { retry() }))
                             .formBanner()
                     }
-                    if !state.waiting.isEmpty {
+                    if !decisions.isEmpty {
                         AhSection {
-                            ForEach(state.waiting, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
+                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
                         } header: {
-                            AhSectionHeader(title: "Needs you", count: state.waiting.count)
+                            AhSectionHeader(title: "Needs you", count: decisions.count)
                         }
                     }
                     if !state.uncertain.isEmpty {
@@ -46,7 +47,7 @@ struct JobsView: View {
                     if !model.jobs.isEmpty {
                         AhSection {
                             ForEach(model.jobs) { job in
-                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? [], asked: state.waiting.contains { $0.id == job.id }) }
+                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? [], asked: open.contains { $0.id == job.id }) }
                                     // The whole row opens it, and says so under the pointer: no arrows on a Mac.
                                     .navigationLinkIndicatorVisibility(MacCheck.on ? .hidden : .automatic)
                                     .swipeActions(edge: .trailing) { swipes(job) }
@@ -76,7 +77,11 @@ struct JobsView: View {
                 }
                 .macFlat()
             }
-            .task { await model.load() }
+            .task {
+                // The model is the Inbox's too: what failed there isn't this page's to say.
+                model.clearError()
+                await model.load()
+            }
             // The stream carries the summary; the list follows it.
             .onChange(of: hub.jobs) { _, _ in Task { await model.load() } }
             .refreshable { await model.load() }
@@ -274,6 +279,7 @@ struct JobDecisionCard: View {
     /// On a request's card.
     private var theme: Theme { page.inRequest }
     @State private var expanded = false
+    @State private var copied = false
     @FocusState private var typing: Bool
 
     /// Kept by the question's run: a row scrolled away and back, or the Inbox's card, has them as they were.
@@ -319,7 +325,9 @@ struct JobDecisionCard: View {
                 if let refused = model.refused[decision.runId] {
                     Text(refused).font(.ah(.caption)).foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
                 }
-                if decision.isQuestion {
+                if let late = model.late[decision.runId] {
+                    tooLate(late)
+                } else if decision.isQuestion {
                     question
                     dismiss
                 } else {
@@ -331,9 +339,39 @@ struct JobDecisionCard: View {
             .padding(.leading, MacCheck.on ? 32 : 0)
         }
         .disabled(model.busy.contains(decision.runId))
-        .settles(as: decision.runId)
+        // Over with your words on it, other buttons stand where the answers were.
+        .settles(as: model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)")
         .decisionCard()
         .accessibilityElement(children: .contain)
+    }
+
+    /// It was over before your words came: what counted, and the words, which are nowhere else but in the box.
+    private func tooLate(_ late: JobsModel.Late) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(late.first).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                if let counted = late.counted {
+                    AskWords.text(counted, theme, style: .callout).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(late.inBox == true ? "You wrote this. It wasn’t sent, and is in the session’s box now:" : "You wrote this. It wasn’t sent:")
+                    .font(.ah(.caption)).foregroundStyle(theme.muted)
+                Text(late.words).font(.ah(.callout)).foregroundStyle(theme.text2).textSelection(.enabled)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: AnswerLayout.apart) {
+                if late.inBox == false {
+                    Button { UIPasteboard.general.string = late.words; copied = true } label: { Text(copied ? "Copied" : "Copy").lineLimit(1).frame(maxWidth: .infinity) }
+                        .buttonStyle(AnswerStyle(centered: true))
+                }
+                Button { model.letGo(decision.runId) } label: { Text("Done").lineLimit(1).frame(maxWidth: .infinity) }
+                    .buttonStyle(AnswerStyle(centered: true))
+                    .accessibilityHint("Puts this away")
+            }
+        }
+        .frame(maxWidth: AnswerLayout.column, alignment: .leading)
+        .accessibilityIdentifier("answer-too-late")
     }
 
     /// Not an answer: it closes the question. Small and quiet under the answers, as the other ways out are.

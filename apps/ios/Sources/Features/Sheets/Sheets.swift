@@ -20,7 +20,7 @@ struct SceneSheet: View {
         case .move(let key): sessionSheet(key) { MoveSheet(scene: scene, session: $0) }
         case .branch(let key): sessionSheet(key) { BranchSheet(scene: scene, session: $0) }
         case .worktrees: if let hub = scene.hub { WorktreesView(model: WorktreesModel(api: hub.api), scene: scene) }
-        case .jobs: if let hub = scene.hub { JobsView(model: JobsModel(api: hub.api), scene: scene, hub: hub) }
+        case .jobs: if let hub = scene.hub { JobsView(model: hub.decisions, scene: scene, hub: hub) }
         case .usage: if let hub = scene.hub { UsageView(model: UsageModel(api: hub.api), scene: scene, hub: hub) }
         case .sessionUsage(let key): sessionSheet(key) { SessionUsageSheet(scene: scene, session: $0) }
         case .settings(let section): SettingsView(scene: scene, section: section.flatMap(SettingsSection.init(rawValue:)))

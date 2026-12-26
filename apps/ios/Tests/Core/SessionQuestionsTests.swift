@@ -19,9 +19,17 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
     private var runs: [String: String] = [:]
     private var refusal: (Int, String, String)?
     private var decided: [String] = []
+    private var draft: String
+    private let chat: Bool
     private var feeds: [AsyncThrowingStream<Data, any Error>.Continuation] = []
 
-    init(_ listed: [String]) { self.listed = listed }
+    /// `draft`: what the host keeps for the session's box. `chat`: it has a conversation.
+    init(_ listed: [String], draft: String = "", chat: Bool = true) {
+        self.listed = listed
+        self.draft = draft
+        self.chat = chat
+    }
+    var kept: String { lock.withLock { draft } }
 
     static func question(_ run: String, by uid: String?, at: Int, title: String = "Which database?", options: String = #"["Postgres","SQLite"]"#) -> String {
         let from = uid.map { #","from":{"uid":"\#($0)","title":"Build","agent":"claude"}"# } ?? ""
@@ -38,13 +46,18 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
     var answers: [String] { lock.withLock { decided } }
 
     private var state: Data {
-        let window = #"{"id":"@1","uid":"s","name":"s","title":"Build","statusSource":"hook","project":"app","projectPath":"~/app","activity":1,"agent":"claude","feed":"claude","branch":"main","status":"busy","answerable":false}"#
+        let window = #"{"id":"@1","uid":"s","name":"s","title":"Build","statusSource":"hook","project":"app","projectPath":"~/app","activity":1,"agent":"claude",\#(chat ? #""feed":"claude","# : "")"branch":"main","status":"busy","answerable":false}"#
         let state = #"{"api":28,"hostname":"box","windows":[\#(window)],"history":[],"presets":[],"features":{"jobs":3,"askUser":1},"jobs":{"next":[],"running":[],"waiting":[\#(lock.withLock { listed }.joined(separator: ","))],"uncertain":[]}}"#
         return Data("event: state\ndata: \(state)\n\n".utf8)
     }
 
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let parts = (request.url?.path ?? "").split(separator: "/").map(String.init)
+        if parts.last == "draft" {
+            if request.httpMethod == "PUT", let said = try? JSONDecoder().decode([String: JSONValue].self, from: request.httpBody ?? Data())["text"]?.string { lock.withLock { draft = said } }
+            let text = lock.withLock { draft }
+            return respond(request, 200, text.isEmpty ? #"{"draft":null}"# : #"{"draft":{"text":"\#(text)","at":1,"device":"Mac","client":"m"}}"#)
+        }
         guard parts.starts(with: ["api", "jobs", "runs"]), parts.count > 3 else { return respond(request, 200, #"{"jobs":[]}"#) }
         let run = parts[3]
         if parts.last == "decide" {
@@ -129,7 +142,7 @@ private func watching(_ host: AskingHost, asks: Int = 1) async throws -> (HubSto
 /// How one ended somewhere else, as its conversation says it here.
 @MainActor
 @Test(arguments: [
-    ("eligible", #"{"decision":"answered","answer":"Neither, a file","note":"small one"}"#, "You answered", "Neither, a file\n\nNote: small one", false),
+    ("eligible", #"{"decision":"answered","answer":"Neither, a file","note":"small one"}"#, "Answered", "Neither, a file\n\nNote: small one", false),
     ("eligible", #"{"decision":"declined"}"#, "You closed a question", "You closed it without an answer.", false),
     ("eligible", #"{"decision":"expired"}"#, "Question expired", "It got no answer in the time it had.", false),
     // Told to nobody: it stays where the conversation was.
@@ -189,10 +202,144 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     try await soon("the answer that counted") { session.questionsOver.first?.text == "SQLite" }
 }
 
+/// Your own words, and somebody else was first: they go on in the session's box, and the card says what counted,
+/// in the conversation and in the Inbox, until you put it away.
+@MainActor
+@Test func wordsThatComeSecondGoIntoTheEmptyBox() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)])
+    host.refuses(409, "not_waiting", "it is eligible")
+    host.ends("jr-1", "eligible", #"{"decision":"answered","choice":"SQLite","answer":"SQLite"}"#)
+    let (hub, session) = try await watching(host)
+    defer { hub.stop() }
+    hub.decisions.drafts["jr-1"] = "Neither, a file"
+    #expect(await hub.decisions.decide(run: "jr-1", .text("Neither, a file")) == false)
+    let late = try #require(hub.decisions.late["jr-1"], "what you wrote is still somewhere")
+    #expect(late.words == "Neither, a file" && late.first == "Another answer came first" && late.counted == "SQLite")
+    #expect(session.questions.isEmpty && session.questionCards.map(\.runId) == ["jr-1"] && hub.jobDecisions.map(\.runId) == ["jr-1"])
+    try await soon("in the box, not sent") { session.composer.text == "Neither, a file" && hub.decisions.late["jr-1"]?.inBox == true }
+    #expect(host.kept == "Neither, a file")
+    // Off the host's list, the card is still there.
+    host.lists([])
+    try await soon("off the list") { hub.jobs?.waiting.isEmpty == true }
+    #expect(session.questionCards.count == 1 && hub.jobDecisions.count == 1 && hub.openDecisions.isEmpty && session.questionsOver.isEmpty)
+    hub.decisions.letGo("jr-1")
+    #expect(session.questionCards.isEmpty && hub.jobDecisions.isEmpty)
+    try await soon("then the line in the conversation") { session.questionsOver.map(\.text) == ["SQLite"] }
+}
+
+/// The box has something, here or as the host keeps it: that stays, and the words stay on the card.
+@MainActor
+@Test(arguments: [("typed here", "", true), ("", "from the Mac", true), ("", "", false)])
+func wordsThatComeSecondNeverTakeTheBoxesPlace(here: String, there: String, chat: Bool) async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)], draft: there, chat: chat)
+    host.refuses(409, "not_waiting", "it is eligible")
+    host.ends("jr-1", "eligible", #"{"decision":"declined"}"#)
+    let (hub, session) = try await watching(host)
+    defer { hub.stop() }
+    if !here.isEmpty { session.composer.text = here }
+    hub.decisions.drafts["jr-1"] = "Neither, a file"
+    #expect(await hub.decisions.decide(run: "jr-1", .text("Neither, a file")) == false)
+    try await soon("known") { hub.decisions.late["jr-1"]?.inBox != nil }
+    let late = try #require(hub.decisions.late["jr-1"])
+    #expect(late.inBox == false && late.words == "Neither, a file" && late.first == "It was closed before your answer" && late.counted == nil)
+    #expect(session.composer.text == here && !host.kept.contains("Neither"))
+}
+
+/// No window has the session open: the words wait for it on the host.
+@MainActor
+@Test func wordsThatComeSecondWaitOnTheHostForASessionThatIsNotOpen() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)])
+    host.refuses(409, "not_waiting", "it is eligible")
+    host.ends("jr-1", "eligible", #"{"decision":"expired"}"#)
+    let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
+    hub.start()
+    defer { hub.stop() }
+    try await soon("listed") { hub.jobDecisions.count == 1 }
+    hub.decisions.drafts["jr-1"] = "Neither, a file"
+    #expect(await hub.decisions.decide(run: "jr-1", .text("Neither, a file")) == false)
+    try await soon("kept") { host.kept == "Neither, a file" && hub.decisions.late["jr-1"]?.inBox == true }
+}
+
+/// Not pressed yet: a question that ends while you write keeps its card, as it is until the host says how.
+@MainActor
+@Test func aQuestionThatEndsWhileYouWriteKeepsYourWords() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10), AskingHost.question("jr-2", by: "s", at: 20)])
+    host.ends("jr-1", "waiting", "{}")
+    let (hub, session) = try await watching(host, asks: 2)
+    defer { hub.stop() }
+    hub.decisions.drafts["jr-1"] = "Neither"
+    host.lists([AskingHost.question("jr-2", by: "s", at: 20)])
+    try await soon("off the list") { hub.jobs?.waiting.count == 1 }
+    #expect(session.questions.map(\.runId) == ["jr-1", "jr-2"] && hub.jobDecisions.map(\.runId) == ["jr-1", "jr-2"], "where it stood")
+    #expect(hub.decisions.drafts["jr-1"] == "Neither" && hub.decisions.late.isEmpty)
+    host.ends("jr-1", "cancelled", #"{"skippedBecause":"withdrawn by the session that asked"}"#)
+    try await soon("how it ended") { hub.decisions.late["jr-1"]?.first == "It was taken back before your answer" }
+    #expect(hub.decisions.late["jr-1"]?.words == "Neither" && session.questions.map(\.runId) == ["jr-2"])
+}
+
+/// The host took the words, and the connection went before it said so: they're the answer.
+@MainActor
+@Test func wordsThatCountedAreNotLate() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)])
+    host.refuses(500, "internal", "gone")
+    host.ends("jr-1", "eligible", #"{"decision":"answered","answer":"Neither"}"#)
+    let (hub, session) = try await watching(host)
+    defer { hub.stop() }
+    hub.decisions.drafts["jr-1"] = "Neither"
+    #expect(await hub.decisions.decide(run: "jr-1", .text("Neither")) == false)
+    host.lists([])
+    try await soon("said") { session.questionsOver.first?.from.ahLabel == "You answered" }
+    #expect(hub.decisions.late.isEmpty && session.questionCards.isEmpty && hub.jobDecisions.isEmpty && session.composer.isEmpty)
+}
+
+@Test func aKeptCardStaysBetweenItsNeighbours() {
+    func asked(_ run: String) -> JobsStateDTO.Waiting { .init(id: run, name: "n", runId: run, title: run, body: "") }
+    func placed(_ kept: [String], _ waiting: [String], _ order: [String]) -> [String] { JobsModel.placed(kept.map(asked), in: waiting.map(asked), as: order).map(\.runId) }
+    #expect(placed(["b"], ["a", "c"], ["a", "b", "c"]) == ["a", "b", "c"])
+    #expect(placed(["c", "b"], ["a", "d"], ["a", "b", "c", "d"]) == ["a", "b", "c", "d"])
+    #expect(placed(["b"], ["c"], ["a", "b", "c"]) == ["b", "c"], "the one over it went")
+    #expect(placed([], ["a"], ["b", "a"]) == ["a"])
+}
+
+/// "It asks you something", and it was answered before the conversation was there: the next question, hours
+/// later, doesn't take you away from what you read.
+@MainActor
+@Test func aJumpToAQuestionIsNotKeptForTheNext() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10)])
+    host.ends("jr-1", "eligible", #"{"decision":"answered","answer":"SQLite"}"#)
+    let (hub, session) = try await watching(host)
+    defer { hub.stop() }
+    session.goesToQuestion = true
+    #expect(session.takeJumpToQuestion() && !session.takeJumpToQuestion(), "once")
+    session.goesToQuestion = true
+    host.lists([])
+    try await soon("over") { session.questions.isEmpty }
+    #expect(!session.takeJumpToQuestion())
+    host.lists([AskingHost.question("jr-2", by: "s", at: 20)])
+    try await soon("the next") { session.questions.count == 1 }
+    #expect(!session.takeJumpToQuestion() && !session.goesToQuestion)
+}
+
+/// From the terminal of a session with no conversation: the Inbox may show one Space, its notes or its search.
+@MainActor
+@Test func theInboxOpensAtAQuestionWithEverySpaceShown() throws {
+    let scene = SceneModel(sceneID: "asked", app: AppModel(services: AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: AskingHost([]),
+        device: DeviceDescriptor(name: "iPad", client: "c"), allowLoopback: true
+    )))
+    scene.inboxProject = .outside
+    scene.inboxShowsNotes = true
+    scene.searchOpen = true
+    scene.showInbox(at: "jr-1")
+    #expect(scene.inboxProject == nil && !scene.inboxShowsNotes && !scene.searchOpen && scene.route == .inbox && scene.inboxGoesTo == "jr-1")
+}
+
 @Test func theHostsOwnWordTakesThePlaceOfTheApps() throws {
     let asked = JobsStateDTO.Waiting(id: "jb-1", name: "n", runId: "jr-1", title: "Which\n database?", body: "", freeText: true)
     let run = JobRunDTO(id: "jr-1", jobId: "jb-1", state: "running", outcome: .init(decision: "answered", answer: "Postgres"))
     let over = try #require(QuestionOver(asked, run: run, session: "s", newest: 7))
+    #expect(over.from.ahLabel == "Answered", "nobody said it was you")
     #expect(over.from.question == "Which database?", "on one line, as the host has it")
     func entry(_ from: String?) throws -> FeedEntry {
         let from = from.map { #","from":\#($0)"# } ?? ""

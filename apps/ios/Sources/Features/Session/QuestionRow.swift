@@ -7,7 +7,7 @@ struct QuestionRow: View {
     let run: String
 
     var body: some View {
-        if let asked = session.questions.first(where: { $0.runId == run }) {
+        if let asked = session.questionCards.first(where: { $0.runId == run }) {
             JobDecisionCard(decision: asked, model: session.hub.decisions, inItsChat: true)
                 // Another one came or went, or the terminal asks: this one may have moved under a finger.
                 .settles(as: standing)
@@ -16,7 +16,7 @@ struct QuestionRow: View {
     }
 
     private var standing: String {
-        (session.questions.map(\.runId) + (AskRow.shows(session) ? ["ask"] : [])).joined(separator: " ")
+        (session.questionCards.map(\.runId) + (AskRow.shows(session) ? ["ask"] : [])).joined(separator: " ")
     }
 }
 
@@ -33,7 +33,7 @@ struct QuestionInTerminal: View {
                 scene.setSurface(.gui, for: session.key)
             } else {
                 // No conversation to stand in (an agent ah has no reader for).
-                scene.showInbox()
+                scene.showInbox(at: session.questions.first?.runId)
             }
         } label: {
             HStack(spacing: 8) {

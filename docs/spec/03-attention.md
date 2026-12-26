@@ -150,11 +150,18 @@ and nothing is said of what you answered meanwhile.
 Inbox's card without the line saying who asks. Several stand one under the other, the oldest first, over the
 terminal's own request, which stays next to the box and never moves for them. Answered in either place it's over
 in both at once, and your half-written words are in both. It takes no key of its own, and what you send from the
-box is a message, not an answer. Until ah's message about it is in the conversation, the app says how it ended in the same
-words ("You answered", "You closed a question", "Question expired"); one the session took back is told to nobody,
-so the app says "Question withdrawn" there until the conversation is opened anew. Another question goes under
-those in sight without moving them. Over the terminal there's one line, "It asks you something", above the
-terminal's own request, which leads to the card, and to the Inbox where the session has no conversation. A refused answer says why on the card.
+box is a message, not an answer. Until ah's message about it is in the conversation, the app says how it ended
+in the same words ("You answered", or "Answered" where it wasn't on this device, "You closed a question",
+"Question expired"); one the session took back is told to nobody, so the app says "Question withdrawn" there
+until the conversation is opened anew. Another question goes under those in sight without moving them. Over the
+terminal there's one line, "It asks you something", above the terminal's own request, which leads to the card;
+where the session has no conversation, to the question in the Inbox, with all Spaces shown. A refused answer
+says why on the card.
+
+What you wrote for a question is never dropped because it ended first, answered elsewhere, closed, expired or taken
+back. The card stays, in the conversation, the Inbox and Jobs, with how it ended, the answer that counted and your
+words, until Done. They also go into the session's box, unsent, if nothing is there on this device or the host; else
+the card has Copy. A question the host stops listing keeps its card and your words until the host says how it ended.
 
 A **link** in a question's words or a notice opens its page in a new tab, and does nothing else: no answer, no
 row opened, the keyboard where it was. Only `http` and `https`. It reads as its address, the real host whole

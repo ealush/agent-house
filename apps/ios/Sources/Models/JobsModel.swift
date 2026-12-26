@@ -23,8 +23,107 @@ final class JobsModel {
     private(set) var refused: [String: String] = [:]
     /// Runs that are decided, as the host answered: over here at once, though its list may show them a moment more.
     private(set) var decided: [String: JobRunDTO] = [:]
+    /// Of those, the ones whose answer was given here.
+    private(set) var answeredHere: Set<String> = []
+
+    /// Words of yours for a question that was over before they were its answer: they stay on its card, with
+    /// what counted instead, until you put it away (`letGo`).
+    struct Late: Equatable, Sendable {
+        let run: JobRunDTO
+        let words: String
+        /// They're in the session's box too; nil until that's known.
+        var inBox: Bool?
+
+        /// How it ended before your words came.
+        var first: String {
+            switch run.outcome.decision {
+            case "answered": "Another answer came first"
+            case "approved": "It was told to go ahead first"
+            case "declined": "It was closed before your answer"
+            case "expired": "Its time was up before your answer"
+            default: run.state == "cancelled" ? "It was taken back before your answer" : "It’s over; your host doesn’t say how"
+            }
+        }
+        /// The answer that counted.
+        var counted: String? { run.outcome.decision == "answered" ? run.outcome.answer ?? run.outcome.choice : nil }
+    }
+    private(set) var late: [String: Late] = [:]
+    /// Puts words in a session's box where nothing is there; says whether it did.
+    @ObservationIgnored var putInBox: @MainActor (_ words: String, _ session: String) async -> Bool = { _, _ in false }
+
+    /// Questions the host lists no more that have words of yours: their cards stay as they are until it says
+    /// how they ended (one that has just started lists none), and then for as long as the words do.
+    private(set) var kept: [JobsStateDTO.Waiting] = []
+    @ObservationIgnored private var listed: [JobsStateDTO.Waiting] = []
+    /// The cards' order as last shown, by run: one that's kept stays between its neighbours.
+    @ObservationIgnored private var order: [String] = []
 
     init(api: APIClient) { self.api = api }
+
+    /// The host's list is this now.
+    func follow(_ waiting: [JobsStateDTO.Waiting]) {
+        guard waiting != listed else { return }
+        let now = Set(waiting.map(\.runId))
+        if kept.contains(where: { now.contains($0.runId) }) { kept.removeAll { now.contains($0.runId) } }
+        for question in listed where !now.contains(question.runId) {
+            let run = question.runId, open = decided[run] == nil
+            guard open ? !written(run).isEmpty : late[run] != nil else { continue }
+            kept.append(question)
+            if open { find(run) }
+        }
+        listed = waiting
+        order = Self.placed(kept, in: waiting, as: order).map(\.runId)
+    }
+
+    /// The cards for what the host lists: without those that are over, but for the ones that hold words of yours.
+    func cards(_ waiting: [JobsStateDTO.Waiting]) -> [JobsStateDTO.Waiting] {
+        Self.placed(kept, in: waiting, as: order).filter { decided[$0.runId] == nil || late[$0.runId] != nil }
+    }
+
+    nonisolated static func placed(_ kept: [JobsStateDTO.Waiting], in waiting: [JobsStateDTO.Waiting], as order: [String]) -> [JobsStateDTO.Waiting] {
+        guard !kept.isEmpty else { return waiting }
+        var out = waiting
+        let places = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        for question in kept.sorted(by: { places[$0.runId] ?? .max < places[$1.runId] ?? .max }) where !out.contains(where: { $0.runId == question.runId }) {
+            let over = order.prefix { $0 != question.runId }.reversed()
+            let above = over.lazy.compactMap { run in out.firstIndex { $0.runId == run } }.first
+            out.insert(question, at: above.map { $0 + 1 } ?? 0)
+        }
+        return out
+    }
+
+    /// Asks how a question that's off the list ended, until the host says.
+    private func find(_ run: String) {
+        Task { [weak self] in
+            var wait = 1
+            while await self?.found(run) == false {
+                try? await Task.sleep(for: .seconds(wait))
+                wait = min(wait * 3, 60)
+            }
+        }
+    }
+
+    private func found(_ run: String) async -> Bool {
+        guard decided[run] == nil, kept.contains(where: { $0.runId == run }) else { return true }
+        do {
+            let now = try await api.jobRun(run)
+            guard now.state != "waiting" else { return false }
+            settle(now)
+        } catch {
+            // The host has let go of it.
+            guard case .notFound = APIError.wrap(error) else { return false }
+            settle(JobRunDTO(id: run, jobId: "", state: "gone"))
+        }
+        return true
+    }
+
+    /// You've read it: the card goes, and the words with it.
+    func letGo(_ run: String) {
+        late[run] = nil
+        kept.removeAll { $0.runId == run }
+    }
+
+    private func written(_ run: String) -> String { (drafts[run] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     func load() async {
         do {
@@ -69,7 +168,7 @@ final class JobsModel {
         defer { busy.remove(run) }
         refused[run] = nil
         do {
-            settle(try await api.decideRun(run, answer))
+            settle(try await api.decideRun(run, answer), here: true)
             error = nil
             await load()
             return true
@@ -78,14 +177,30 @@ final class JobsModel {
             if case .notWaiting = refusal, let over = try? await api.jobRun(run), over.state != "waiting" {
                 settle(over)
             } else {
-                self.error = refusal.message
+                // On its card: the Jobs page would say it a second time, whenever it's opened next.
                 refused[run] = refusal.message
             }
             return false
         }
     }
 
-    private func settle(_ run: JobRunDTO) {
+    /// `here`: with the answer just given on this device. Otherwise words written here stay, unless they're
+    /// the answer that counted (the host took them, and the connection went before it could say so).
+    private func settle(_ run: JobRunDTO, here: Bool = false) {
+        guard decided[run.id] == nil else { return }
+        let words = written(run.id), yours = here || (!words.isEmpty && run.outcome.answer == words)
+        if yours { answeredHere.insert(run.id) }
+        if !yours, !words.isEmpty {
+            late[run.id] = Late(run: run, words: words)
+            let session = (kept + listed).first { $0.runId == run.id }?.from?.uid
+            Task { [weak self] in
+                guard let self else { return }
+                let put = if let session { await putInBox(words, session) } else { false }
+                late[run.id]?.inBox = put
+            }
+        } else {
+            kept.removeAll { $0.runId == run.id }
+        }
         decided[run.id] = run
         drafts[run.id] = nil
     }
