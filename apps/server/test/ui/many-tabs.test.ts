@@ -292,7 +292,21 @@ test('a network that begins to refuse the connection and nothing else: a convers
     await until(() => live.size === 1, 5000, 'the connection');
     await says('on it again', 5000);
     assert.deepEqual(streams, [], 'no event stream since');
-    for (const text of ['before it', 'while it is refused', 'and on', 'on it again']) assert.equal(await page.locator('.gui .msg.user', { hasText: text }).count(), 1, `${text}: once`);
+
+    // Another tab holds every connection the browser keeps to the host: a plain request waits behind them for good.
+    await ready();
+    const other = await own.newPage();
+    await other.goto(`http://localhost:${port}/api/hello`);
+    await other.evaluate(() => Object.assign(window, { held: Array.from({ length: 6 }, () => new EventSource('/api/events')) }));
+    await until(async () => (await other.evaluate(() => (window as unknown as { held: EventSource[] }).held.filter((e) => e.readyState === 1).length)) === 6, 5000, 'six streams');
+    assert.equal(await ask(page), null, 'no plain request gets through');
+    for (const s of live) s.destroy();
+    const cut = Date.now();
+    await says('with every other connection taken', 8000);
+    if (process.env.AH_TELL) console.log(`every connection taken: right after ${Date.now() - cut} ms`);
+    assert.equal(live.size, 1);
+
+    for (const text of ['before it', 'while it is refused', 'and on', 'on it again', 'with every other connection taken']) assert.equal(await page.locator('.gui .msg.user', { hasText: text }).count(), 1, `${text}: once`);
   } finally {
     await own.close();
     for (const s of ends) s.destroy();
