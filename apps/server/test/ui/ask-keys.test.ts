@@ -18,9 +18,9 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
-// that file; with $3, it has no rows to pick: as "asker", whose own yes is a y, ah shows a plain Approve and Deny.
+// that file; with $3 "cut", its beginning is off the screen; with "plain", it has no rows to pick: as "asker", whose own yes is a y, ah shows a plain Approve and Deny.
 const AGENT = `#!/bin/bash
-log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ -n "$3" ] && rows='\\n'
+log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$3" = plain ] && rows='\\n'; [ "$3" = cut ] && rows="$rows ↑ 7 more lines\\n"
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
 while true; do
   printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
@@ -70,10 +70,10 @@ after(async () => {
 });
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false, agent = plain ? 'asker' : 'claude' } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, agent = plain ? 'asker' : 'claude' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' ${plain ? 'plain' : ''}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' ${plain ? 'plain' : cut ? 'cut' : ''}`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
@@ -536,18 +536,18 @@ test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboa
   await page.context().close();
 });
 
-for (const [where, view] of [['the Inbox', 'gui'], ['Chat', 'gui'], ['the Terminal view', 'terminal']] as const)
-  test(`a request whose answers aren't in sight, and whose yes is Enter, has no Approve in ${where}: it says where, and Deny denies`, { skip, timeout: 60_000 }, async () => {
-    const name = `zz-unseen-${where.split(' ').at(-1)!.toLowerCase()}`;
-    const { page, answers } = await asking(name, { view, plain: true, agent: 'claude' });
+for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui', 'unseen'], ['the Terminal view', 'terminal', 'unseen'], ['the Inbox', 'gui', 'cutoff'], ['Chat', 'gui', 'cutoff'], ['the Terminal view', 'terminal', 'cutoff']] as const)
+  test(`a request ${how === 'cutoff' ? 'cut off the screen' : "whose answers aren't in sight, and whose yes is Enter,"} has no Approve in ${where}: it says where, and Deny denies`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-${how}-${where.split(' ').at(-1)!.toLowerCase()}`;
+    const { page, answers } = await asking(name, { view, plain: how === 'unseen', cut: how === 'cutoff', agent: 'claude' });
     if (where === 'the Inbox') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
-    await card.getByText('Approve this one in its terminal').waitFor({ timeout: 30_000 });
-    assert.equal(await card.getByRole('button', { name: 'Approve', exact: true }).count(), 0, 'a button that is always refused');
+    await card.getByText(`Approve this one in its terminal: ${how === 'cutoff' ? 'only part of what it asks is' : "its answers aren't"} in sight here.`).waitFor({ timeout: 30_000 });
+    assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
     if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
       await page.setViewportSize(viewport);
       await page.waitForTimeout(700);
-      await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${name.slice(10)}-${size}.png`) });
+      await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${how === 'cutoff' ? 'cut-' : ''}${name.slice(10)}-${size}.png`) });
       await page.setViewportSize({ width: 1440, height: 900 });
     }
     await page.waitForTimeout(700);
