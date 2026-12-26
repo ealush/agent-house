@@ -943,6 +943,11 @@ export class QueueManager {
     return !!u && u.mark.file !== null && unseen(u).some((x) => !x.half) && Date.now() - lastTyped(u) < this.graceMs + SEEN_EVERY_MS;
   }
 
+  /** Whether message `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. */
+  waits(uid: string, id: string): boolean {
+    return this.items(uid).some((q) => q.id === id) || this.typing.get(uid)?.id === id || unseen(this.unconfirmed.get(uid)).some((u) => u.item.id === id);
+  }
+
   /** The delivery to the session still waiting to be seen in its conversation, as it was sent. */
   watched(uid: string): QueueItem | null {
     return this.unconfirmed.get(uid)?.item ?? null;

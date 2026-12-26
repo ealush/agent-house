@@ -742,6 +742,10 @@ test('a delivered follow-up its sender named is remembered by id, in the record;
   assert.equal(q.wasDelivered('u1', 'job-run-1'), true);
   assert.equal(q.wasDelivered('u1', 'r4nd0m01'), false, 'an id ah made up takes no room in the ledger');
   assert.equal(q.wasDelivered('u1', 'job-run-2'), false, 'still queued');
+  // Whether it's a turn yet: not while it's queued, nor typed in with its conversation not having it.
+  assert.deepEqual(['job-run-1', 'job-run-2', 'never'].map((id) => q.waits('u1', id)), [false, true, false]);
+  q.delivered('u1', { id: 'job-run-3', text: 'and this', enter: true, at: 0, named: true }, { file: '/c.jsonl', size: 0 } as never);
+  assert.deepEqual([q.wasDelivered('u1', 'job-run-3'), q.waits('u1', 'job-run-3')], [true, true]);
 });
 
 test('a queue that isn’t going in says why, and since when its oldest message has waited', async () => {
