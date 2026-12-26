@@ -166,6 +166,20 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(needs.counts == [orchard: 1, .outside: 1])
 }
 
+@Test func aReviewIsWhereTheHostSaysItsProjectIs() throws {
+    func alert(_ pr: Int, _ more: String) throws -> ReviewStateDTO.Alert {
+        try JSONDecoder().decode(ReviewStateDTO.Alert.self, from: Data(#"{"kind":"ready","stackId":"s","stackTitle":"s","pr":\#(pr),"role":"F1","title":"t","at":1\#(more)}"#.utf8))
+    }
+    let alerts = [try alert(1, #","project":"press","space":"Orchard""#), try alert(2, #","project":"shed""#), try alert(3, #","project":"shed","space":null"#), try alert(4, "")]
+    // The repository's place is for a host that doesn't say.
+    let branches = alerts.map { ReviewStateDTO.Branch(repo: "acme/press", branch: "b\($0.pr)", stackId: "s", pr: $0.pr, role: "F1", stackTitle: "s") }
+    let needs = SpaceNeeds(reviews: alerts, host: "desk", placing: true, branches: branches, repos: ["acme/press": garden])
+    #expect(needs.narrowed(to: orchard).reviews.map(\.pr) == [1])
+    #expect(needs.narrowed(to: .outside).reviews.map(\.pr) == [2, 3])
+    #expect(needs.narrowed(to: garden).reviews.map(\.pr) == [4])
+    #expect(needs.counts == [orchard: 1, .outside: 2, garden: 1])
+}
+
 @Test func aSessionIdMeansItsOwnHostsSessionOnly() throws {
     func row(_ host: String, local: Bool, _ space: String) throws -> SessionRow {
         SessionRow(key: local ? "same" : "\(host)/same", host: host, isLocal: local, dto: try JSONDecoder().decode(SessionDTO.self, from: Data(window("same", "idle", space: space).utf8)), hostPlacesSpaces: true)

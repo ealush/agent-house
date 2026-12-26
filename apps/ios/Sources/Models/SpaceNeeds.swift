@@ -14,6 +14,9 @@ struct SpaceNeeds: Equatable, Sendable {
     /// Where a session that asked or told is found: running now, else in History.
     var sessions: [SessionRow] = []
     var history: [HistoryRow] = []
+    /// The hub's name, and whether it works out the Space each session is in (`spaces` 3).
+    var host = ""
+    var placing = false
     /// Which repository a layer is in, and the Space sessions of each repository are in (`owner/name`, lowercased).
     var branches: [ReviewStateDTO.Branch] = []
     var repos: [String: InboxProject] = [:]
@@ -40,8 +43,11 @@ struct SpaceNeeds: Equatable, Sendable {
         return history.first { $0.isLocal && $0.dto.ref == uid }.flatMap { Self.place($0) }
     }
 
+    /// By what the host says of it; one that says nothing, by its layer's repository.
     func place(_ alert: ReviewStateDTO.Alert) -> InboxProject? {
-        branches.first { $0.stackId == alert.stackId && $0.pr == alert.pr }.flatMap { repos[$0.repo.lowercased()] }
+        if let space = alert.space, !space.isEmpty { return InboxProject(host: host, name: space) }
+        if let project = alert.project, !project.isEmpty { return placing ? .outside : InboxProject(host: host, name: project) }
+        return branches.first { $0.stackId == alert.stackId && $0.pr == alert.pr }.flatMap { repos[$0.repo.lowercased()] }
     }
 
     /// Where sessions of the project at `root` are: in the Space it's attached to, in none, or (a host older

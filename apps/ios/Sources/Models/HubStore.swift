@@ -427,7 +427,8 @@ final class HubStore {
     /// All of that, with the Space each belongs to: what a Space's Inbox shows, and its count.
     var needs: SpaceNeeds {
         SpaceNeeds(asks: rows.filter { $0.dto.status == .waiting }, decisions: jobDecisions, interrupted: interruptedIncidents, reviews: reviewAlerts, notices: notices,
-                   sessions: allRows, history: history, branches: review?.branches ?? [], repos: reviewAlerts.isEmpty ? [:] : repoPlaces)
+                   sessions: allRows, history: history, host: hostname ?? "", placing: placesSpaces(host: nil),
+                   branches: review?.branches ?? [], repos: reviewAlerts.contains { $0.project == nil && $0.space == nil } ? repoPlaces : [:])
     }
     /// The Space sessions of each reviewed repository are in, once the host has said where its checkouts are.
     private var repoPlaces: [String: InboxProject] {

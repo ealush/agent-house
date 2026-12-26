@@ -691,6 +691,9 @@ struct ReviewStateDTO: Codable, Equatable, Sendable {
         let at: Double
         /// `rereview`: you have reviewed nothing of the layer yet. Older hosts don't say.
         var firstReview: Bool?
+        /// The layer's project, and the Space sessions of that project are in (nil: in none). Older hosts say neither.
+        var project: String?
+        var space: String?
 
         enum Kind: String, Codable, Sendable { case rereview, nopush, ready, restack }
     }
