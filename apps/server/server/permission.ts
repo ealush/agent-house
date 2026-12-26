@@ -112,6 +112,15 @@ const LONGEST = 600;
 const BEFORE = /^(?:MAIN|SUB)/;
 /** Told with a capital, and may still be drawn. */
 const open = (t: string) => BEFORE.test(t) || (/^[MS]/.test(t) && Date.now() / 1000 - Number(t.split(':')[3]) < LONGEST);
+/** Whether anything told may be a request that waits, or one was cut off its end (bin/ah-hook.js). */
+export const someAsked = (said: string) => / (?:main|sub|MAIN|SUB)/.test(said) || said.startsWith('tells full');
+/** The one request that was told and may wait, or null where there are more. */
+export const onlyAsked = (said: string) => {
+  const waits = said.split(' ').filter((t) => CALL.test(t) && (/^[ms]/.test(t) || BEFORE.test(t)));
+  return waits.length === 1 && !said.startsWith('tells full') ? waits[0]!.toLowerCase() : null;
+};
+/** What stays told once nothing is asked on the screen: the commands that have begun and may ask yet. */
+export const onlyBegun = (said: string) => ['tells', ...said.split(' ').filter((t) => CALL.test(t) && !/^[ms]/.test(t) && !BEFORE.test(t) && open(t))].join(' ');
 /** The most requests that wait at once that ah tells apart. */
 const MOST = 4;
 
@@ -154,7 +163,7 @@ function toldHere(rows: string[], width: number, said: string): { told: string[]
   if (!drawn?.text) return { told, text: '', alone: false };
   const is = `:${drawn.text.length}:${createHash('sha256').update(drawn.text).digest('hex')}:`;
   const entry = waits.slice(0, drawn.count || MOST).find((t) => t.toLowerCase().startsWith(drawn.sub ? 'sub' : 'main') && t.includes(is))?.toLowerCase();
-  return { told, text: drawn.text, entry, alone: told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
+  return { told, text: drawn.text, entry, alone: !said.startsWith('tells full') && told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
 }
 
 /** Whether all of the command that's asked about stands on the screen, as its hook told it: then no words of its own stand for lines left out. */
@@ -168,6 +177,7 @@ export const drawnWhole = (rows: string[], width: number, said: string): boolean
  *
  * Several may wait at once. They're drawn one after another, not always as they were told, so then the last one told may not be the
  * one that's drawn: nobody but the owner may say yes, and for the owner any that waits counts, where no sign for lines left out stands there.
+ * So too while "full" says that more was told than is kept.
  */
 export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null, said: string): Ask {
   const command = hook?.kind === 'command' ? hook.text.trim() : '';

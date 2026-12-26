@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 const claudeSettings = () => join(process.env.CLAUDE_CONFIG_DIR ?? join(homedir(), '.claude'), 'settings.json');
 const codexConfig = () => join(process.env.CODEX_HOME ?? join(homedir(), '.codex'), 'config.toml');
-export const CLAUDE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SessionEnd'];
+export const CLAUDE_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'SubagentStop', 'SessionEnd'];
 const TOOL_EVENTS = new Set(['PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure']);
 const isOurs = (h: any) => typeof h?.command === 'string' && h.command.includes('ah-hook.js');
 

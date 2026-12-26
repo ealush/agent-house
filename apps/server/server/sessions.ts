@@ -11,7 +11,7 @@ import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -19,8 +19,8 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, drawnWhole, isUnread, readPermission, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
-import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
+import { asksNothing, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { beginsOn, screenLines, agyWriting, approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -965,6 +965,8 @@ const contentClock = new Map<string, { text: string; at: number }>();
 const busyClock = new Map<string, number>();
 /** By window: what was told (`RawWindow.told`) as a request was last seen drawn, and which of those told it was. */
 const drawnTold = new Map<string, { said: string; entry?: string }>();
+/** Since when its input box stands there with nothing over it. */
+const boxSince = new Map<string, number>();
 
 export function trackContent(prev: { text: string; at: number } | undefined, text: string, activity: number, now: number): { text: string; at: number } {
   if (!prev) return { text, at: activity };
@@ -1298,15 +1300,23 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins: beginsOn(config.presets.find((p) => p.id === agent), shown), gate, hook: hooked ? { ask: hookAsk, at: w.hookAt } : null, told: toldBy(config, agent, w.told), asked }) : null;
       const ask = request?.ask ?? null;
       const permission = request?.permission ?? null;
-      // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment, unless it was drawn already: it may not be yet.
-      if (/ (?:main|sub|MAIN|SUB)/.test(w.told) && tail.length) {
+      // Its input box is back with nothing over it, so what it asked is over (a no in the terminal tells no hook). No request in sight is no proof: a view may lie over it. Not one told this very moment, unless it was drawn already: it may not be yet.
+      // The box has to stand there without a break, told of or not: one seen, gone and back starts again.
+      if (!asksNothing(tail, w.width)) boxSince.delete(w.windowId);
+      if (someAsked(w.told) && tail.length) {
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
-          if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, w.told, was).catch(() => {});
+          if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
+          boxSince.delete(w.windowId);
+        } else if (asksNothing(tail, w.width)) {
+          // It may show for a moment between two requests, so it has to stay.
+          const since = boxSince.get(w.windowId) ?? Date.now();
+          boxSince.set(w.windowId, since);
+          const old = drawnTold.get(w.windowId)?.said === w.told || !(Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) <= 2);
+          if (old && Date.now() - since >= 1000) keepTold(w.windowId, w.told, onlyBegun(w.told)).catch(() => {});
         }
-        else if (drawnTold.get(w.windowId)?.said === w.told || Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) > 2) forgetTold(w.windowId, w.told).catch(() => {});
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a
@@ -1417,6 +1427,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of contentClock.keys()) if (!liveIds.has(id)) contentClock.delete(id);
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
   for (const id of drawnTold.keys()) if (!liveIds.has(id)) drawnTold.delete(id);
+  for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
   for (const id of promptScroll.kept.keys()) if (!liveIds.has(id)) promptScroll.kept.delete(id);
