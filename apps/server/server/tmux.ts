@@ -170,11 +170,12 @@ export function livePath(path: string): string {
 
 /**
  * The windows couldn't be read (a list cut short twice, tmux too slow to answer): `cause` says
- * why, for the log. It says nothing of what was done: a stop may have gone in before this look.
+ * why, for the log. `untyped`: this look came before any key, so nothing went in. Elsewhere
+ * nothing is said of that: a stop may have gone in before this look.
  */
 export class UnseenError extends DomainError {
-  constructor(why: unknown) {
-    super(503, "ah couldn't look at its sessions just now: try again", 'look_again');
+  constructor(why: unknown, untyped = false) {
+    super(503, untyped ? "its screen couldn't be read just now and nothing was typed: try again" : "ah couldn't look at its sessions just now: try again", 'look_again');
     this.cause = why;
   }
 }

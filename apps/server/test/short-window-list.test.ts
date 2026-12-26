@@ -231,7 +231,7 @@ test('an answer given while tmux cuts the list short is told to try again, and n
       said.push([route, r.status, r.json()]);
     }
     assert.ok(short.cuts() >= before + 2, 'the lists were short');
-    const again = { error: "ah couldn't look at its sessions just now: try again", code: 'look_again' };
+    const again = { error: "its screen couldn't be read just now and nothing was typed: try again", code: 'look_again' };
     assert.deepEqual(said, [['answer', 503, again], ['answer', 503, again], ['choose', 503, again]]);
     assert.deepEqual(typed(), [], 'nothing typed');
     assert.match(ah.log(), /tmux could not be read: tmux's window list came back cut short, twice/, 'the log says why');
