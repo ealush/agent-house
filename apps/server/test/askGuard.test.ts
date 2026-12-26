@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, bring, cameWith, chose, edited, goesOnFromChoice, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, bring, cameWith, chose, edited, goesOnFromChoice, landing, left, listen, mayAnswer, nameOf, pointed, pressed, refused, restsUntil, sawAll, PAUSE_MS, REST_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -252,4 +252,44 @@ test('a sign-in is the same one while its words move, and another with another c
   assert.equal(nameOf({ ask: { kind: 'permission', text: 'Run it?' }, askId: 'z' }), 'z');
   assert.equal(nameOf({ ask: { kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, askId: 't' }), 't');
   assert.equal(nameOf(undefined), null);
+});
+
+test('after a refused answer, what the session asks instead rests, from when it is first seen; nothing else does', () => {
+  const asks = (key: string, askId: string | undefined) => ({ key, askId, ask: askId ? { kind: 'command', text: 'Run it?' } : undefined }) as any;
+  assert.equal(restsUntil(asks('a', 'one'), 1000), -Infinity, 'nothing was refused');
+  refused(asks('a', 'one'), 1000);
+  assert.equal(restsUntil(asks('a', 'one'), 1050), -Infinity, 'the one refused, still there: pressed again, it is refused again');
+  assert.equal(restsUntil(asks('a', undefined), 1060), -Infinity, 'a card that just goes');
+  assert.equal(restsUntil(asks('b', 'two'), 1070), -Infinity, 'another session');
+  assert.equal(restsUntil(asks('a', 'two'), 1100), 1100 + REST_MS);
+  assert.equal(restsUntil(asks('a', 'two'), 1900), 1100 + REST_MS, 'looked at again, it rests no longer for it');
+  assert.equal(restsUntil(asks('a', 'three'), 2000), 1100 + REST_MS, 'nor one after it');
+  // A press that began while it rested is not for it either, however long it goes on.
+  pointed(2000);
+  assert.equal(mayAnswer(restsUntil(asks('a', 'two'))), false);
+  pointed(1100 + REST_MS + 1);
+  assert.equal(mayAnswer(restsUntil(asks('a', 'two'))), true);
+  refused(asks('c', 'one'), 1000);
+  assert.equal(restsUntil(asks('c', 'two'), 12_000), -Infinity, 'one the agent came to much later took nothing’s place');
+});
+
+test('a refusal is forgotten once its session was seen asking nothing, but not before an impatient second press is over', () => {
+  const asks = (key: string, askId: string | undefined) => ({ key, askId, ask: askId ? { kind: 'command', text: 'Run it?' } : undefined }) as any;
+  sawAll([asks('e', undefined)]);
+  refused(asks('e', 'one'), 1000);
+  sawAll([asks('e', undefined)]);
+  assert.equal(restsUntil(asks('e', 'two'), 1300), 1000 + REST_MS, 'right after: two seconds from the refusal');
+  assert.equal(restsUntil(asks('e', 'two'), 2900), 1000 + REST_MS);
+  refused(asks('e', 'two'), 10_000);
+  sawAll([asks('e', undefined)]);
+  assert.equal(restsUntil(asks('e', 'three'), 13_000), -Infinity, 'a new one, not one in its place');
+  refused(asks('e', 'three'), 20_000);
+  sawAll([]);
+  assert.equal(restsUntil(asks('e', 'four'), 23_000), -Infinity, 'a session that has gone asks nothing');
+  // Its card never left the screen: what takes its place rests, however late the page hears of it.
+  refused(asks('e', 'four'), 30_000);
+  sawAll([asks('e', 'four'), asks('f', undefined)]);
+  assert.equal(restsUntil(asks('e', 'five'), 33_000), 33_000 + REST_MS);
+  sawAll([asks('e', 'five')]);
+  assert.equal(restsUntil(asks('e', 'five'), 33_500), 33_000 + REST_MS);
 });

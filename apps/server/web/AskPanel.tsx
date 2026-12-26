@@ -1,15 +1,16 @@
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { createContext, forwardRef, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
 import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
-import { landing, mayAnswer, nameOf, useAskShown } from './askGuard.ts';
+import { landing, mayAnswer, nameOf, RESTS, useAskShown, useRests } from './askGuard.ts';
 import { asksAnew, byPointer, leftByPress, quiet, takesBack } from './pressAnswers.ts';
 import { Coded } from './Coded.tsx';
 import { uncoded } from './codeSpans.ts';
 import { haptic } from './haptic.ts';
 import { keyboardFirst } from './hardwareKeyboard.ts';
 import { Icon } from './icons.tsx';
+import { tellMovedOn } from './movedOn.ts';
 import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
 import { useStanding } from './standing.ts';
@@ -35,6 +36,9 @@ type AskKeys = { current: ((e: KeyboardEvent<HTMLElement>) => void) | null };
 
 /** Whether the press being handled may answer: `named` by its digit or in words, whatever the keyboard landed on. */
 type May = (named?: boolean) => boolean;
+
+/** What its answers carry while the request rests (askGuard.ts): nothing, or what says they take no press. */
+const Rests = createContext<Partial<typeof RESTS>>({});
 
 /** Hands the panel's keys to `handle` while this is mounted: the newest choices take them. */
 function useAskKeys(keys: AskKeys | undefined, handle: (e: KeyboardEvent<HTMLElement>) => void) {
@@ -192,6 +196,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   // (`guarded`: the card around it does this already.)
   const nowhere = useRef<HTMLDivElement>(null);
   useStill(guarded ? nowhere : root, w);
+  const rests = useRests(w);
   // When the keyboard came to the panel, and to the choice in it that it's on.
   const came = useRef(-Infinity);
   const landed = useRef(-Infinity);
@@ -230,6 +235,18 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       aria-label={`${w.title} needs you`}
       aria-describedby={asked}
       {...standing}
+      onClickCapture={(e) => {
+        // A finger never gets here (styles.css): a key's click, or a screen reader's.
+        if (rests && (e.target as Element).closest('[data-rests]')) {
+          e.preventDefault();
+          e.stopPropagation();
+        } else standing.onClickCapture?.(e);
+      }}
+      onSubmitCapture={(e) => {
+        if (!rests) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onFocusCapture={(e) => {
         inside.current = true;
         landed.current = landing();
@@ -263,12 +280,13 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
         keys.current?.(e);
       }}
     >
+      <Rests.Provider value={rests ? RESTS : {}}>
       {!compact && !form && <AskSummary w={w} id={`${id}-ask`} />}
       {/* The question says itself that it's asked: the only line over it is which of them this is. */}
       {head && progress && <span className="ask-progress">{progress}</span>}
       {ask.kind === 'choice' && ask.questions?.length ? (
         // Its picks are for this request: another one, however alike, starts afresh.
-        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
+        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => tellMovedOn(w, client.answerQuestions(w.uid, answers, w.askId))} onChat={chat} onUseTerminal={onUseTerminal} />
       ) : dialog ? (
         <QuestionForm
           // As above: the same words with other rows are another request, and a pick is a row's number.
@@ -282,7 +300,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           initial={[dialog.options.flatMap((o, i) => (o.checked ? [i] : []))]}
           progress={head ? undefined : progress}
           more={dialog.total > 1}
-          onSubmit={([answer]) => client.answerQuestion(w.uid, dialog.question, answer, w.askId)}
+          onSubmit={([answer]) => tellMovedOn(w, client.answerQuestion(w.uid, dialog.question, answer, w.askId))}
           onChat={chat}
           onUseTerminal={onUseTerminal}
         />
@@ -306,12 +324,13 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
           )}
           {ask.gate?.back || onUseTerminal || !compact ? (
             <div className="actions">
-              {ask.gate?.back && <GateBack w={w} client={client} />}
+              {ask.gate?.back && <GateBack w={w} client={client} rests={rests ? RESTS : {}} />}
               <MoreWays onUseTerminal={onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
             </div>
           ) : null}
         </>
       )}
+      </Rests.Provider>
     </div>
   );
 });
@@ -319,6 +338,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
 /** Approve / Deny. With the keyboard, ←/↑ go to Approve and →/↓ to Deny, from the panel too; Enter presses the one you're on. */
 function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May; onApprove: () => void; onDeny: () => void }) {
   const box = useRef<HTMLDivElement>(null);
+  const rests = useContext(Rests);
   const move = (e: KeyboardEvent<HTMLElement>) => {
     const to = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? 0 : e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
     if (to < 0 || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -330,6 +350,7 @@ function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May
     <div className="actions" ref={box} onKeyDown={move}>
       {/* Felt as pressed, not as taken: the host may still refuse it. Approve a tap, Deny a firm one. */}
       <Pressable
+        {...rests}
         className="btn primary"
         title={shortcutTitle('Approve', 'approve')}
         onClick={() => {
@@ -341,6 +362,7 @@ function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May
         Approve
       </Pressable>
       <Pressable
+        {...rests}
         className="btn"
         title={shortcutTitle('Deny', 'deny')}
         onClick={() => {
@@ -368,6 +390,7 @@ const AGREES = /^(yes|allow|approve|accept|proceed|continue|run|trust|submit)\b/
  */
 function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: May; w: Win; client: HostApi; options: Array<{ key: string; label: string; description?: string }> }) {
   const [sent, setSent] = useState<string | null>(null);
+  const rests = useContext(Rests);
   const group = useRef<HTMLDivElement>(null);
   // If the same prompt is still up a while later, the key didn't take: allow another try.
   useEffect(() => {
@@ -380,7 +403,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     haptic('selection');
     setSent(key);
     try {
-      await client.choose(w.uid, key, w.askId);
+      await tellMovedOn(w, client.choose(w.uid, key, w.askId));
     } catch (e) {
       setSent(null);
       if (!askMovedOn(e)) showError(e, "Couldn't answer");
@@ -405,7 +428,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
   return (
     <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
-        <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} onClick={() => void pick(o.key)}>
+        <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} {...rests} onClick={() => void pick(o.key)}>
           <kbd>{o.key.startsWith('nav:') ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
             <span className="ask-label" dir="auto"><Coded text={o.label.replace(TERMINAL_KEY, '')} /></span>
@@ -471,6 +494,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
   onChat?: () => void;
   onUseTerminal?: () => void;
 }) {
+  const rests = useContext(Rests);
   const fresh = () => questions.map((_, i) => ({ picked: initial?.[i] ?? [], text: '', other: false }));
   const [drafts, setDraftsState] = useState<Draft[]>(fresh);
   // Keys arrive faster than renders ("1" then "3"): every update reads the latest drafts.
@@ -610,6 +634,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
                     aria-checked={acts ? undefined : on}
                     className={`ask-row ${on ? 'on' : ''}`}
                     disabled={state !== 'idle'}
+                    {...rests}
                     onClick={() => choose(qi, oi)}
                   >
                     <kbd>{oi + 1}</kbd>
@@ -629,6 +654,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
                     className="ask-other-row"
                     aria-expanded={d.other}
                     disabled={state !== 'idle'}
+                    {...rests}
                     onClick={() => {
                       update(qi, (x) => ({ ...x, other: true, picked: q.multiSelect ? x.picked : [] }));
                       requestAnimationFrame(() => (form.current?.querySelector(`[data-q="${qi}"] input`) as HTMLInputElement | null)?.focus());
@@ -651,7 +677,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
                 </div>
                 {/* A lone question is sent by its answer: your own words have a button once there are any. */}
                 {acts && d.other && d.text.trim() && (
-                  <button type="submit" className="btn primary" disabled={state !== 'idle'}>
+                  <button type="submit" className="btn primary" disabled={state !== 'idle'} {...rests}>
                     Answer
                   </button>
                 )}
@@ -662,7 +688,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
       })}
       <div className="actions">
         {!instant && (
-          <button type="submit" className="btn primary ask-submit" disabled={!complete || state !== 'idle'} title="Submit (Ctrl+Enter)">
+          <button type="submit" className="btn primary ask-submit" disabled={!complete || state !== 'idle'} {...rests} title="Submit (Ctrl+Enter)">
             {state === 'sending' ? 'Sending…' : questions.length > 1 ? 'Submit answers' : 'Submit'}
           </button>
         )}

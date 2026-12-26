@@ -188,13 +188,14 @@ function GateInput({ w, client, prompt }: { w: Win; client: HostApi; prompt: str
 }
 
 /** Esc, where the screen says it goes back. */
-export function GateBack({ w, client }: { w: Win; client: HostApi }) {
+export function GateBack({ w, client, rests }: { w: Win; client: HostApi; /** What it carries while the request rests (askGuard.ts). */ rests?: object }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
       type="button"
       className="btn ghost small"
       disabled={busy}
+      {...rests}
       onClick={async () => {
         setBusy(true);
         try {

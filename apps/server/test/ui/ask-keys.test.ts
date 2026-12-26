@@ -8,7 +8,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type Page, type Route } from 'playwright-core';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -18,7 +18,8 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
-// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny.
+// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny; with $4, it asks once,
+// or, for a path there, goes on to its next question when that file comes.
 const AGENT = `#!/bin/bash
 log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ -n "$3" ] && rows='\\n'
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
@@ -26,6 +27,8 @@ while true; do
   printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
   IFS= read -rsn1 key
   printf '%s:%s\\n' $n "$key" >> "$log"
+  [ "$4" = once ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; exec sleep 600; }
+  [ -n "$4" ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; until [ -e "$4" ]; do sleep 0.05; done; rm -f "$4"; }
   n=$((n+1))
 done
 `;
@@ -67,13 +70,24 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
+/** In the page: once it's `dead`, its streams stay open and nothing they say arrives. */
+function deaf() {
+  window.EventSource = class extends EventSource {
+    constructor(url: string | URL, o?: EventSourceInit) {
+      super(url, o);
+      for (const name of ['state', 'patch', 'ping', 'snapshot', 'append']) this.addEventListener(name, (e) => (window as { dead?: boolean }).dead && e.stopImmediatePropagation());
+    }
+  };
+}
+
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, once = false, then = '' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' ${plain ? 'plain' : ''}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' '${plain ? 'plain' : ''}' '${once ? 'once' : then}'`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
+  await page.addInitScript(deaf);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   await page.locator('.side-session', { hasText: name }).first().click({ timeout: 30_000 });
   return { page, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
@@ -259,7 +273,31 @@ for (const [how, plain] of [['1 and Enter on the question after a click beside t
     await page.context().close();
   });
 
-test('an answer names the request it was drawn for; refused because that one has gone, it says nothing', { skip, timeout: 60_000 }, async () => {
+test('a yes refused because another request is up: the page asks what is so, and shows that one, though its stream is dead', { skip, timeout: 90_000 }, async () => {
+  const { page, answers } = await asking('zz-dead');
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
+  // Nothing more is heard, and nothing says so: a network that went away under an open connection.
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  // Answered from another device meanwhile.
+  const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-dead');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+  await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((x: any) => x.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
+  await page.waitForTimeout(1500);
+  assert.equal(await on(page, 1).count(), 1, 'the page has not heard');
+  const refused = page.waitForResponse((r) => r.url().endsWith('/choose'));
+  await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click();
+  assert.equal((await refused).status(), 409);
+  await on(page, 2).waitFor({ timeout: 4000 });
+  assert.equal(await on(page, 1).count(), 0);
+  await page.waitForTimeout(1500);
+  assert.deepEqual(await page.locator('.toast').allInnerTexts().then((t) => t.map((x) => x.trim())), ['It’s asking something else now. Your answer wasn’t sent.'], 'one line');
+  assert.deepEqual(answers(), ['1:1'], 'and the yes went to neither');
+  await page.context().close();
+  ah.tmux('kill-window', '-t', 'it:zz-dead');
+});
+
+test('an answer names the request it was drawn for; refused while that one is still there, it says so in a line', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-named');
   const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
   await yes.waitFor({ timeout: 30_000 });
@@ -274,12 +312,273 @@ test('an answer names the request it was drawn for; refused because that one has
   });
   await yes.click();
   await until(async () => sent.length > 0, 5000, 'the answer sent');
-  await page.waitForTimeout(500);
+  await page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' }).waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('.toast').count(), 1, 'once');
   assert.deepEqual(sent, [{ key: '1', prompt: askId }]);
-  assert.equal(await page.locator('.toast').count(), 0, 'no error');
   await page.unroute('**/choose');
   await yes.click();
   await until(async () => answers().length > 0, 10_000, 'and it can be answered still');
+  await page.context().close();
+});
+
+// Impatient: pressed again on the same spot, where the new request came a moment after the first press.
+for (const [how, where, plain] of [
+  ['mouse', 'chat', false],
+  ['digit', 'chat', false],
+  ['Enter', 'chat', false],
+  ['Enter', 'chat', true],
+  ['tap', 'inbox', false],
+  ['tap', 'inbox', true],
+  ['digit', 'inbox', false],
+  ['mouse', 'terminal', false],
+  ['mouse', 'terminal', true],
+  ['digit', 'terminal', false],
+] as const) {
+  test(`a yes refused, then ${how} again (${where}${plain ? ', Approve and Deny' : ''}): the request that took its place takes none for two seconds, looks so, and then does`, { skip, timeout: 90_000 }, async () => {
+    const name = `zz-again-${how}-${where}${plain ? '-plain' : ''}`;
+    const log = join(scratch, `${name}.log`);
+    let page: Page;
+    let answers = () => readFileSync(log, 'utf8').split('\n').filter(Boolean);
+    if (where === 'inbox') {
+      writeFileSync(log, '');
+      ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' '${plain ? 'plain' : ''}'`);
+      page = await (await browser.newContext(how === 'tap' ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+      await page.addInitScript(deaf);
+      await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+    } else ({ page, answers } = await asking(name, { plain, view: where === 'terminal' ? 'terminal' : 'gui' }));
+    const card = page.locator({ inbox: '.need-open', chat: '.approval', terminal: '.ask-banner' }[where], where === 'inbox' ? { has: page.locator('.card-title', { hasText: new RegExp(`${name}$`) }) } : {});
+    if (where === 'inbox') {
+      const line = page.locator('.need-line', { has: page.locator('.need-title', { hasText: new RegExp(`${name}$`) }) });
+      await card.or(line).first().waitFor({ timeout: 30_000 });
+      if (await line.count()) await line.click();
+    }
+    const yes = plain ? card.getByRole('button', { name: 'Approve', exact: true }) : card.locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD + PAUSE_MS);
+    const spot = async () => {
+      const b = (await yes.boundingBox())!;
+      return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)] as const;
+    };
+    const [x, y] = await spot();
+    const press = async () => {
+      if (how === 'mouse') return page.mouse.click(x, y);
+      if (how === 'tap') return page.touchscreen.tap(x, y);
+      if (how === 'digit') return page.keyboard.press('1');
+      // The keyboard is on the panel, on none of its answers: an arrow takes it to the first.
+      if (!(await yes.evaluate((el) => el === document.activeElement))) await page.keyboard.press(plain ? 'ArrowLeft' : 'ArrowDown');
+      return page.keyboard.press('Enter');
+    };
+    if (how === 'digit' || how === 'Enter') await (where === 'inbox' ? card.locator('.card-title') : card.locator('.ask-panel')).focus();
+    await page.waitForTimeout(PAUSE_MS + 200);
+    let sent = 0;
+    page.on('request', (r) => r.method() === 'POST' && /\/(choose|answer)$/.test(r.url()) && sent++);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
+    const elsewhere = plain ? ['answer', { answer: 'approve', prompt: askId }] as const : ['choose', { key: '1', prompt: askId }] as const;
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/${elsewhere[0]}`, { body: elsewhere[1] })).status, 200);
+    await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((q: any) => q.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
+    // Timed in the page: a busy machine tells the test late.
+    await page.evaluate(() => {
+      const w = Object.assign(window, { rested: [] as number[] });
+      const look = () => {
+        const on = !!document.querySelector('[data-rests]');
+        if (on !== (w.rested.length === 1)) w.rested.push(Date.now());
+        if (w.rested.length < 2) requestAnimationFrame(look);
+      };
+      look();
+    });
+    const rested = () => page.evaluate(() => (window as unknown as { rested: number[] }).rested);
+    await press();
+    await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 4000 });
+    const came = (await rested())[0] ?? Date.now();
+    const said = await page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' }).waitFor({ timeout: 300 }).then(() => true, () => false);
+    const looks = await yes.evaluate((el) => [el.getAttribute('aria-disabled'), getComputedStyle(el).opacity]);
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `rests-${how}-${where}${plain ? '-plain' : ''}.png`) });
+    const at = await spot();
+    let again = 0;
+    // A key right after another belongs to what that one was for (askGuard.ts): each of these comes after a pause.
+    for (const ms of how === 'digit' || how === 'Enter' ? [900, 1700] : [400, 700, 1000, 1500]) {
+      await page.waitForTimeout(Math.max(0, came + ms - Date.now()));
+      // A machine that has fallen behind presses too late to say anything.
+      if (Date.now() - came > 1850) break;
+      await press();
+      again++;
+    }
+    assert.ok(again, 'pressed again in time');
+    await page.waitForFunction(() => !document.querySelector('[data-rests]'), null, { timeout: 5000 });
+    assert.deepEqual([sent, answers().length], [1, 1], `${again} more presses: none sent`);
+    const [from, to] = await rested();
+    assert.ok(to - from >= 1900 && to - from < 2600, `it rested ${to - from} ms`);
+    assert.ok(said, 'one line says so at once');
+    assert.deepEqual(looks, ['true', '0.55'], 'it looks so');
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `rested-${how}-${where}${plain ? '-plain' : ''}.png`) });
+    assert.deepEqual(await spot(), at, 'nothing moved');
+    assert.equal(await yes.evaluate((el) => getComputedStyle(el).opacity), '1');
+    await page.waitForTimeout(Math.max(PAUSE_MS + 100, came + 2500 - Date.now()));
+    await press();
+    await until(async () => answers().length === 2, 5000, 'and then it answers');
+    assert.equal(sent, 2);
+    await page.context().close();
+    // Asking still, it would stand in every Inbox after this one.
+    ah.tmux('kill-window', '-t', `it:${name}`);
+  });
+}
+
+for (const [after, view, rests] of [[200, 'gui', true], [3000, 'gui', false], [3000, 'terminal', false]] as const) {
+  test(`a yes refused because its request had gone, and a new one ${after} ms after its card went (${view === 'gui' ? 'chat' : 'terminal'}): ${rests ? 'a second press meant for the old one answers nothing' : 'it answers at once'}`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-gone-${after}-${view}`;
+    const next = join(scratch, `${name}.next`);
+    const { page, answers } = await asking(name, { view, then: next });
+    const card = page.locator(view === 'gui' ? '.approval' : '.ask-banner');
+    const yes = card.locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD + PAUSE_MS);
+    let sent = 0;
+    page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/choose') && sent++);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    const asked = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
+    const { uid, askId } = await asked();
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+    await until(async () => !(await asked()).ask, 10_000, 'nothing asked');
+    // In the page's own time: when the refusal came, the new card, and whether it ever rested.
+    await page.evaluate((sel) => {
+      const w = Object.assign(window, { seen: { refused: 0, shown: 0, rested: false } });
+      const fetched = window.fetch;
+      window.fetch = async (...a) => { const r = await fetched(...a); if (r.status === 409) w.seen.refused = performance.now(); return r; };
+      const look = () => {
+        if (!w.seen.shown && document.querySelector(sel)?.textContent?.includes('build-2')) w.seen.shown = performance.now();
+        w.seen.rested ||= !!document.querySelector('[data-rests]');
+        requestAnimationFrame(look);
+      };
+      look();
+    }, view === 'gui' ? '.approval' : '.ask-banner');
+    const seen = () => page.evaluate(() => ({ ...(window as any).seen, now: performance.now() }) as { refused: number; shown: number; rested: boolean; now: number });
+    await yes.click();
+    await card.waitFor({ state: 'detached', timeout: 4000 });
+    await page.evaluate(() => Object.assign(window, { dead: false }));
+    await page.waitForTimeout(after);
+    writeFileSync(next, '');
+    await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 10_000 });
+    const b = (await yes.boundingBox())!;
+    const press = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    const { refused, shown } = await seen();
+    assert.ok(refused, 'it was refused');
+    if (rests) {
+      assert.ok(shown - refused < 1500, `it came in time: ${Math.round(shown - refused)} ms`);
+      await press();
+      const { now } = await seen();
+      assert.ok(now - refused < 1950, `pressed in time: ${Math.round(now - refused)} ms`);
+      await page.waitForTimeout(400);
+      assert.deepEqual([sent, answers().length], [1, 1], 'nothing sent');
+      assert.equal((await seen()).rested, true, 'and it looked so');
+      // Two seconds from the refusal, not from when it came.
+      await page.waitForTimeout(Math.max(0, refused + 2100 - (await seen()).now));
+      assert.equal(await page.locator('[data-rests]').count(), 0);
+    } else {
+      assert.ok(shown - refused > 2000, `well after: ${Math.round(shown - refused)} ms`);
+      await page.waitForTimeout(700);
+    }
+    await press();
+    await until(async () => answers().length === 2, 3000, 'it answers');
+    if (!rests) assert.equal((await seen()).rested, false, 'and never rested');
+    await page.context().close();
+    ah.tmux('kill-window', '-t', `it:${name}`);
+  });
+}
+
+test('a yes refused, then away to another session and straight back: a digit pressed as you land answers nothing yet', { skip, timeout: 90_000 }, async () => {
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-elsewhere', 'sleep 600');
+  const { page, answers } = await asking('zz-landing');
+  const side = (name: string) => page.locator('.side-session', { hasText: name }).first();
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD + PAUSE_MS);
+  let sent = 0;
+  page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/choose') && sent++);
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-landing');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+  await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((q: any) => q.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
+  await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click();
+  await on(page, 2).waitFor({ timeout: 4000 });
+  const came = Date.now();
+  await side('zz-elsewhere').click();
+  await on(page, 2).waitFor({ state: 'detached', timeout: 2000 });
+  await side('zz-landing').click();
+  await on(page, 2).waitFor({ timeout: 2000 });
+  await page.locator('.approval .ask-panel').focus();
+  await page.waitForTimeout(Math.max(0, PAUSE_MS + 100 - (Date.now() - came)));
+  assert.ok(Date.now() - came < 1850, `back in time: ${Date.now() - came} ms`);
+  await page.keyboard.press('1');
+  await page.waitForTimeout(500);
+  assert.deepEqual([sent, answers().length], [1, 1], 'nothing sent');
+  await page.waitForTimeout(Math.max(PAUSE_MS + 100, came + 2500 - Date.now()));
+  await page.keyboard.press('1');
+  await until(async () => answers().length === 2, 5000, 'and then it answers');
+  await page.context().close();
+  for (const name of ['zz-landing', 'zz-elsewhere']) ah.tmux('kill-window', '-t', `it:${name}`);
+});
+
+for (const [how, unheard] of [
+  ['turns the question away', (route) => route.abort()],
+  ['takes the question and never answers', () => {}],
+] as Array<[string, (route: Route) => unknown]>) {
+  test(`a yes refused, and the host ${how} when asked what is so: one line, and it isn't asked again and again`, { skip, timeout: 60_000 }, async () => {
+    const { page, answers } = await asking(`zz-${how.split(' ')[0]}`);
+    const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    let looks = 0;
+    await page.route('**/api/state', (route) => {
+      looks++;
+      return unheard(route);
+    });
+    await page.route('**/choose', (route) => route.fulfill({ status: 409, json: { error: 'it is asking something else now', code: 'prompt_changed' } }));
+    await yes.click();
+    const line = page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' });
+    await line.waitFor({ timeout: 8000 });
+    assert.equal(await page.locator('.toast').count(), 1, 'one line');
+    await line.waitFor({ state: 'detached', timeout: 10_000 });
+    await page.waitForTimeout(3000);
+    assert.equal(await page.locator('.toast').count(), 0, 'and not again');
+    assert.equal(looks, 2, 'asked twice, and no more');
+    assert.deepEqual(answers(), []);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.context().close();
+    ah.tmux('kill-window', '-t', `it:zz-${how.split(' ')[0]}`);
+  });
+}
+
+test("a yes to a request that ended in the terminal: its card goes; while the host's list still has it, one line says it's over", { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-ended', { once: true });
+  const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+  await yes.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  const old = (await http(ah, 'GET', '/api/state')).json();
+  const { uid, id } = old.windows.find((w: any) => w.name === 'zz-ended');
+  ah.tmux('send-keys', '-t', id, '2');
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid).status !== 'waiting', 10_000, 'the request over');
+  // The host's list a look behind, as it was while the request stood.
+  await page.route('**/api/state', (route) => route.fulfill({ json: old }));
+  const pressed = async () => {
+    const answer = page.waitForResponse((r) => r.url().endsWith('/choose'));
+    await yes.click();
+    const said = await answer;
+    assert.deepEqual([said.status(), (await said.json()).code], [409, 'not_waiting']);
+  };
+  await pressed();
+  const line = page.locator('.toast', { hasText: 'It’s no longer waiting on that.' });
+  await line.waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('.toast').count(), 1, 'one line');
+  await line.waitFor({ state: 'detached', timeout: 10_000 });
+  // The list as it is now: the card goes, and nothing more is said.
+  await page.unroute('**/api/state');
+  await pressed();
+  await on(page, 1).waitFor({ state: 'detached', timeout: 4000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('.toast').count(), 0);
+  assert.deepEqual(answers(), ['1:2'], 'only the answer given in the terminal');
   await page.context().close();
 });
 
@@ -454,10 +753,9 @@ for (const [how, mode, questions] of [
         });
         await card.locator('.ask-submit').click();
         await until(async () => sent.length > 0, 5000, 'the answers sent');
-        await page.waitForTimeout(500);
         assert.ok(askId);
         assert.equal(sent[0].prompt, askId);
-        assert.equal(await page.locator('.toast').count(), 0, 'no error');
+        await page.locator('.toast', { hasText: 'Your answer wasn’t sent.' }).waitFor({ timeout: 5000 });
       }
       assert.equal(await card.locator('.ask-row.on', { hasText: 'Olives' }).count(), 1);
       // A click from outside the card brings the keyboard to it and answers at once.

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Ask, Win } from './api.ts';
 import { lastPress } from './pointer.ts';
 
@@ -124,8 +124,71 @@ export const nameOf = (w: Pick<Win, 'ask' | 'askId'> | undefined): string | null
   return w.askId ?? JSON.stringify([ask.text, ask.options, ask.questions, ask.dialog?.question]);
 };
 
+/** After a refused answer another request may take the card's place in a tenth of a second, right under a second,
+ *  impatient press meant for the first. For this long nothing answers it, neither a pointer nor a key, and it looks so. */
+export const REST_MS = 2000;
+/** That's for the request that takes its place, not for one the agent comes to later: this long after, while the old card never left. */
+const TAKES_ITS_PLACE_MS = 10_000;
+type Asking = Pick<Win, 'ask' | 'askId'> & { key?: string };
+/** By session: what was answered when the host refused it, whether it was seen asking nothing since, and until when what came instead rests. */
+const refusals = new Map<string, { was: string | null; at: number; gone?: boolean; until?: number }>();
+const onRefusal = new Set<() => void>();
+
+/** The host refused an answer to what `w` asks: that request has gone. */
+export function refused(w: Asking, at = performance.now()): void {
+  if (!w.key) return;
+  refusals.set(w.key, { was: nameOf(w), at });
+  for (const heard of onRefusal) heard();
+}
+
+/** What every session asks now, by the page's newest word from the host. One that asks nothing has no card for the next to
+ *  slip under a finger: what it asks then is new, and rests no longer than a second press at the old one may still come. */
+export function sawAll(all: readonly Asking[]): void {
+  for (const [key, r] of refusals) if (nameOf(all.find((w) => w.key === key)) === null) r.gone = true;
+}
+
+/** Until when what this session asks takes no answer: from the first time it's looked at here, or from the refusal if it asked nothing in between. */
+export function restsUntil(w: Asking | undefined, now = performance.now()): number {
+  const r = w?.key ? refusals.get(w.key) : undefined;
+  const name = r ? nameOf(w) : null;
+  if (!r || name === null || name === r.was) return -Infinity;
+  if (r.until === undefined && now - r.at > (r.gone ? REST_MS : TAKES_ITS_PLACE_MS)) {
+    refusals.delete(w!.key!);
+    return -Infinity;
+  }
+  return (r.until ??= (r.gone ? r.at : now) + REST_MS);
+}
+
+/** Whether what this session asks rests; drawn again as that begins and ends. */
+export function useRests(w: Asking | undefined): boolean {
+  const [, again] = useState(0);
+  const until = restsUntil(w);
+  const rests = until > performance.now();
+  useEffect(() => {
+    const heard = () => again((n) => n + 1);
+    onRefusal.add(heard);
+    return () => void onRefusal.delete(heard);
+  }, []);
+  useEffect(() => {
+    if (!rests) return;
+    const t = setTimeout(() => again((n) => n + 1), until - performance.now() + 1);
+    return () => clearTimeout(t);
+  }, [rests, until]);
+  return rests;
+}
+
+/** On an answer while its request rests: said, faded and pressed by nothing (styles.css), and still there for the keyboard to stay on. */
+export const RESTS = { 'aria-disabled': true, 'data-rests': '' } as const;
+
+/** Since when an answer to what the session asks now may have been pressed: since it's been on show here, or has rested. */
+export function useAskShown(w: Asking | undefined): number {
+  const since = useAskSince(w);
+  useRests(w);
+  return Math.max(since, restsUntil(w));
+}
+
 /** Since when this part of the page has shown the question the session is at now; -Infinity with none. */
-export function useAskShown(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
+function useAskSince(w: Pick<Win, 'ask' | 'askId'> | undefined): number {
   const seen = useRef<{ ask: string | null; at: number }>({ ask: null, at: -Infinity });
   const ask = nameOf(w);
   if (seen.current.ask !== ask) seen.current = { ask, at: ask === null ? -Infinity : performance.now() };
@@ -164,7 +227,7 @@ export const yourNextPart = (before?: Win, now?: Win): boolean => wasUsed(before
  * `after`: it opened in the place of one you've just answered.
  */
 export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after = false): { asked: number; held: boolean; used: () => void } {
-  const asked = useAskShown(w);
+  const asked = useAskSince(w);
   // Counted, so one that changes again while it waits waits from then.
   const [wait, setWait] = useState(itself ? 1 : 0);
   const [was, setWas] = useState({ at: asked, by: w, part: yourNextPart(before, w) });
@@ -201,7 +264,7 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win, a
  *  new; a second Enter on that one would answer a prompt nobody read. Should a host ever go straight
  *  from one prompt to the next, the button would stay, and so would a key held on it. A dialog left by
  *  Escape may put the keyboard back on it (`left`). */
-export function useMayAnswer(w: Pick<Win, 'ask' | 'askId'> | undefined): () => boolean {
+export function useMayAnswer(w: Asking | undefined): () => boolean {
   const shown = useAskShown(w);
   return () => mayAnswerFromAfar(shown);
 }

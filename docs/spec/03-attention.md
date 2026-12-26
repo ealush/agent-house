@@ -117,7 +117,13 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
   comes back if the host still shows the same request 10 s later; another request shows at once. While
   an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
-  another device first, it goes with one quiet line, never as a failure. A card: agent mark, title (the
+  another device first, it goes with one quiet line, never as a failure. In the web client an answer refused
+  because its request has gone makes the page ask the host for the state at once, however live its
+  stream looks: what's there now takes the old card's place, one line says
+  the answer wasn't sent, and for 2 s that session's answers are faded and take no press, tap or key: a second,
+  impatient press on the same spot was meant for the old one. A card that just goes needs neither, and what the
+  agent asks after that is new: it's answered as ever, but for the 2 s from the refusal. The line shows
+  as well when the old card is still there a second later, or the host doesn't say. A card: agent mark, title (the
   link to the session), its place and agent quietly beside the time; the ask's summary
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from
