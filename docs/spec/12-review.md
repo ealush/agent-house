@@ -229,7 +229,9 @@ it comes, and a tap already on its way goes to what's under it. The page asks th
 seconds, as the web's does. Its answers are taken in the order they were asked for, so one from before a push
 that arrives late doesn't hide it; and a page opened again decides nothing until the host has answered.
 Opened again, the page starts on the newest commit (on *Since review*, where you've reviewed an older one or
-asked for its fixes); the same commit is where you left it: its tab, scope and folds, and as far down. A
+asked for its fixes); the same commit is where you left it: its tab, scope and folds, and as far down. A window that changes its
+layout (an iPad's made half as wide, a large phone turned) hasn't been opened again: it stays on the layer in
+front and the commit you were shown, and a push waits for *Show* as before. A
 comment left unfinished stays on its lines of the commit it was begun on, and other lines start an empty one: a
 line over the buttons goes back to it and names that commit once it isn't the one on screen, or says how many
 there are; sent, it's still about that commit. On its way it isn't unfinished; only a failure puts it back.
