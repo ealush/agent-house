@@ -1087,10 +1087,10 @@ final class ConversationLayoutUITests: XCTestCase {
             app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The schema says")).allElementsBoundByIndex
                 .last { $0.exists && $0.frame.minY > topEdge && $0.frame.minY < dock.frame.minY - 80 }
         }
+        // Dragged, never flicked: a flick goes on for about a screen, and took the quote from under the box to under the bar.
         var found = quote()
-        for _ in 0..<12 where found == nil {
-            transcript.swipeDown()
-            settle(0.6)
+        for _ in 0..<40 where found == nil {
+            dragDown()
             found = quote()
         }
         let words = try XCTUnwrap(found, "the quote never came on screen")
@@ -1109,6 +1109,15 @@ final class ConversationLayoutUITests: XCTestCase {
     private func shownWords(_ containing: String) -> XCUIElement? {
         app.textViews.matching(NSPredicate(format: "value CONTAINS %@", containing)).allElementsBoundByIndex
             .last { $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY }
+    }
+
+    /// Takes the conversation a third of what's seen of it towards its beginning, and holds before letting go, so
+    /// that it stops there: whatever is looked for on the way comes to stand on screen once.
+    private func dragDown() {
+        let top = topEdge, seen = dock.frame.minY - top, words = transcript.frame
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: words.midX, dy: top + seen * 0.3))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: seen / 3)), withVelocity: .default, thenHoldForDuration: 0.3)
+        settle(0.3)
     }
 
     private func keyboardDown() {
@@ -1395,6 +1404,42 @@ final class ConversationLayoutUITests: XCTestCase {
             composer.typeText(XCUIKeyboardKey.delete.rawValue)
             XCTAssertTrue(app.buttons["Attach"].firstMatch.waitForExistence(timeout: 5), "+ isn't back \(size)")
         }
+    }
+
+    /// 47. A session that finished before the newest three, behind the Inbox's "4 more", is found and opened as a
+    /// person would. The tests share a host, and leave more finished sessions the longer they run.
+    func test47ASessionBehindTheNewestFinishedOpens() async throws {
+        guard isPhone else { throw XCTSkip("A phone's: an iPad opens a session from its sidebar.") }
+        // Finished already on a new host; read by an earlier test, it finishes again, before the others do.
+        if try await !host.finished().contains(Self.other) { try await host.send(Self.other, ["Note this first"]) }
+        try await finishes([Self.other])
+        let titles = (1...5).map { "Finished \($0)" }
+        for title in titles {
+            let uid = try await host.start(title, beside: Self.other)
+            addTeardownBlock { [host] in try await host?.end(uid) }
+        }
+        for title in titles { try await host.send(title, ["Note this"]) }
+        try await finishes(titles)
+        let all = try await host.finished()
+        XCTAssertGreaterThanOrEqual(all.count, 7, "finished: \(all)")
+        let more = app.buttons["inbox-more-finished"].firstMatch
+        app.reach(more)
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "nothing is folded away with \(all.count) finished")
+        XCTAssertFalse(app.descendants(matching: .any)["session:\(Self.other)"].firstMatch.exists, "\(Self.other) isn't folded away: this says nothing")
+        keep("the older finished sessions folded away")
+        open(Self.other)
+        XCTAssertTrue(app.staticTexts[Self.other].firstMatch.exists, "the session opened isn't \(Self.other)")
+    }
+
+    /// Waits until each has finished, and nobody has read it.
+    private func finishes(_ titles: [String], line: UInt = #line) async throws {
+        let end = Date(timeIntervalSinceNow: 45)
+        while Date() < end {
+            if try await Set(titles).isSubset(of: host.finished()) { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        let finished = try await host.finished()
+        XCTFail("not finished in 45 s: \(titles.filter { !finished.contains($0) })", line: line)
     }
 
     private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
@@ -1806,6 +1851,29 @@ struct DemoHost {
         }
         return uid
     }
+
+    /// The sessions that finished and nobody has read since.
+    func finished() async throws -> [String] {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        return (state?["windows"] as? [[String: Any]] ?? []).filter { $0["status"] as? String == "attention" }.compactMap { $0["title"] as? String }
+    }
+
+    /// A new session of Claude Code in a worktree of `other`'s project, listed by the host; its uid.
+    func start(_ title: String, beside other: String) async throws -> String {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let cwd = (state?["windows"] as? [[String: Any]] ?? []).first { $0["title"] as? String == other }?["cwd"] as? String
+        let made = try await call("POST", "/api/windows", ["preset": "claude", "cwd": cwd ?? "", "session": "orbit", "label": title, "worktree": true]) as? [String: Any]
+        guard let uid = made?["uid"] as? String else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "\(title) wasn't started"])
+        }
+        for _ in 0..<40 {
+            if try await (try? self.uid(title)) == uid { break }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return uid
+    }
+
+    func end(_ uid: String) async throws { _ = try await call("POST", "/api/sessions/\(uid)/terminate", [:]) }
 
     /// Whether its agent waits on an answer.
     func isWaiting(_ title: String) async throws -> Bool {
