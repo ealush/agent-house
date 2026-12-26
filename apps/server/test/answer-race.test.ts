@@ -265,6 +265,7 @@ test('two requests cut off at the same end are two, once the hook has told of th
 
 // One rule offers Approve and sends it (`approves`): what's offered is never refused on a screen that stands still.
 const waits = (o: Parameters<typeof dialog>[1] = {}, command = 'pnpm test') => dialog(command, o);
+const BARE = ' Remove the folder build/old?\n Do you want to proceed? [y/N]';
 const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'none']> = [
   ['a plain yes highlighted', 'claude', waits(), 'approve'],
   ['more than a yes highlighted', 'claude', waits({ on: 2 }), 'deny'],
@@ -274,6 +275,10 @@ const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'none']> = [
   ['no rows, and its yes is Enter', 'claude', waits({ rows: [] }), 'deny'],
   ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'approve'],
   ['no rows, and its yes is a digit', 'asks-1', waits({ rows: [] }), 'deny'],
+  // As a plain tool asks: no box, no heading, and no way to tell where it begins.
+  ['a bare y or n', 'asks-y', BARE, 'approve'],
+  ['a bare y or n under what was there before', 'asks-y', `${Array.from({ length: 14 }, (_, i) => `step ${i + 1} of 14 done`).join('\n')}\n${BARE}`, 'approve'],
+  ['a bare y or n, and its yes is Enter', 'claude', BARE, 'deny'],
   ['rows, none of them its y', 'asks-y', waits(), 'deny'],
   ['one row left in sight, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n 2. No, and stop', 'deny'],
   ['a row drawn another way, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n ( ) Always', 'deny'],

@@ -693,7 +693,8 @@ function readRequest(o: { tail: string[]; agent: string | null; gate: ReturnType
     }
   }
   // Its beginning is off the screen: a yes is for what the hook told of it, or for nothing anyone could read.
-  const cut = !!ask.cut && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && !isUnread(ask) && (!ask.options?.length || approving(ask.options));
+  // A bare "Go on? [y/N]", with no rows and no hook, never shows where it begins: that says so (`cut`), and isn't one.
+  const cut = !!ask.cut && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && !isUnread(ask) && (ask.options?.length ? approving(ask.options) : !!permission);
   const told = cut ? toldWhole(ask.text, hook?.ask ?? null) : null;
   if (cut && !told) ask = { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) };
   return { ask, permission, askId: askFingerprint(ask, hook?.ask?.questions, permission ? `${hook!.at}${told ? `\u0000${told}` : ''}` : undefined) };
