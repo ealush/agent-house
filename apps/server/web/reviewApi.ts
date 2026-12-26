@@ -1,4 +1,5 @@
 // Stack review's client (server/review/api.ts). Types mirror server/review/service.ts.
+import type { PatchFile } from './patch.ts';
 import { request } from './api.ts';
 
 export type Checks = { pass: number; fail: number; pending: number; failing: string[] };
@@ -201,7 +202,7 @@ export type SavedContext = { kind: 'finding'; id: number; pr: number; label: str
 /** A message of the stack's one conversation: the layer it was asked on (null: the whole stack), and what was attached. */
 export type ThreadMsg = { role: 'user' | 'assistant'; text: string; at: number; id: number; pr: number | null; context: SavedContext[] };
 export type Followup = { title: string; kind: 'session' | 'chat'; text: string };
-export type DiffOut = { kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string };
+export type DiffOut = { kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[]; from: string; to: string };
 
 const enc = encodeURIComponent;
 
@@ -247,7 +248,7 @@ export function reviewApi(base = '') {
     imageUrl: (id: string, src: string) => `${base}/api/review${s(id)}/image?src=${enc(src)}`,
     setLayer: (id: string, pr: number, patch: { role?: string; skipped?: boolean; ownerUid?: string | null }) => r<Stack>('PATCH', l(id, pr), patch),
     /** The layer's diff as it was at `rev`, the revision a page shows; "push" is what came after the revision `from`. */
-    diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', rev?: RevView | null, from?: number) => r<DiffOut>('GET', `${l(id, pr)}/diff?${new URLSearchParams({ mode, ...shownAt(rev), ...(from ? { from: String(from) } : {}) })}`),
+    diff: (id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', rev?: RevView | null, from?: number, path?: string) => r<DiffOut>('GET', `${l(id, pr)}/diff?${new URLSearchParams({ mode, ...shownAt(rev), ...(from ? { from: String(from) } : {}), ...(path === undefined ? {} : { path }) })}`),
     /** Who opened it, when and why, what was said on it and what happened to it (reviewContext). */
     context: (id: string, pr: number) => r<LayerContext>('GET', `${l(id, pr)}/context`),
     checks: (id: string, pr: number) => r<LayerChecksDetail>('GET', `${l(id, pr)}/checks`),

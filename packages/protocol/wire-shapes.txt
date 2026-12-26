@@ -54,6 +54,7 @@ GET /api/capabilities.features.replyUserAt: number
 GET /api/capabilities.features.resumeInPlace: number
 GET /api/capabilities.features.reviewChecks: number
 GET /api/capabilities.features.reviewContext: number
+GET /api/capabilities.features.reviewDiffFiles: number
 GET /api/capabilities.features.reviewKnownPulls: number
 GET /api/capabilities.features.reviewLinks: number
 GET /api/capabilities.features.reviewMergePlan: number
@@ -156,6 +157,7 @@ GET /api/hello.features.replyUserAt: number
 GET /api/hello.features.resumeInPlace: number
 GET /api/hello.features.reviewChecks: number
 GET /api/hello.features.reviewContext: number
+GET /api/hello.features.reviewDiffFiles: number
 GET /api/hello.features.reviewKnownPulls: number
 GET /api/hello.features.reviewLinks: number
 GET /api/hello.features.reviewMergePlan: number
@@ -298,6 +300,7 @@ GET /api/state.features.replyUserAt: number
 GET /api/state.features.resumeInPlace: number
 GET /api/state.features.reviewChecks: number
 GET /api/state.features.reviewContext: number
+GET /api/state.features.reviewDiffFiles: number
 GET /api/state.features.reviewKnownPulls: number
 GET /api/state.features.reviewLinks: number
 GET /api/state.features.reviewMergePlan: number
@@ -654,6 +657,7 @@ House GET /api/state.features.replyUserAt: number
 House GET /api/state.features.resumeInPlace: number
 House GET /api/state.features.reviewChecks: number
 House GET /api/state.features.reviewContext: number
+House GET /api/state.features.reviewDiffFiles: number
 House GET /api/state.features.reviewKnownPulls: number
 House GET /api/state.features.reviewLinks: number
 House GET /api/state.features.reviewMergePlan: number
@@ -1094,6 +1098,7 @@ SSE /api/events state.features.replyUserAt: number
 SSE /api/events state.features.resumeInPlace: number
 SSE /api/events state.features.reviewChecks: number
 SSE /api/events state.features.reviewContext: number
+SSE /api/events state.features.reviewDiffFiles: number
 SSE /api/events state.features.reviewKnownPulls: number
 SSE /api/events state.features.reviewLinks: number
 SSE /api/events state.features.reviewMergePlan: number

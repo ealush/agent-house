@@ -97,6 +97,7 @@ Marking a layer in Review (`POST /api/review/stacks/:id/layers/:pr/approve`, `/a
 | `layer_moved_on` | 409 | It was about another commit than the layer's newest (`head`, beside the message). Nothing was marked, settled or posted. | Read the stack again, stay on the commit shown and say there's a new push; never send it again for the new one by itself. |
 | `commit_not_named` | 409 | An approval that doesn't say which commit was read. Nothing was marked or posted. | Send the `head` it showed; an app too old to asks to be updated. |
 | `revision_not_found` | 404 | A diff asked for, a comment written or words sent at a commit (or from a revision) this layer never had here. Nothing was stored or sent. | Read the stack again. |
+| `file_not_in_diff` | 404 | A diff asked for one file (`path`, feature `reviewDiffFiles`) it doesn't change. | Read the diff again. |
 
 Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`,
 `server/update.ts`):
