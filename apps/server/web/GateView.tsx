@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import type { Gate, HostApi, Win } from './api.ts';
 import { showError } from './ask.tsx';
+import { Linked } from './Coded.tsx';
+import { shortLink } from './links.ts';
 import { cleanScreen } from './screenText.ts';
 import { copyText } from './selection.ts';
 import { useBriefly } from './useBriefly.ts';
@@ -22,19 +24,6 @@ export const GATE_LABEL: Record<Gate['kind'], string> = {
  * "Enter the authorization code:" asks for something, so it stays.
  */
 const HINT = /^\(?(?:press (?:enter|esc|[a-z])\b|enter (?:to )?(?:continue|confirm|select|save|submit|choose|validate|copy)\b|esc(?:ape)?\b|ctrl\+|[↑↓]|[a-z] copy\b|use up\/down\b)/i;
-const LINK = /https?:\/\/[^\s<>"'`]+/g;
-
-/** A link as words: its host and the start of its path, never its whole query. */
-export function shortLink(url: string): string {
-  try {
-    const u = new URL(url);
-    const path = u.pathname === '/' ? '' : u.pathname;
-    const shown = u.host + path;
-    return shown.length > 40 || u.search ? `${shown.slice(0, 40)}…` : shown;
-  } catch {
-    return url.length > 40 ? `${url.slice(0, 40)}…` : url;
-  }
-}
 
 /** The screen's words, its links as links and its code where it stands. */
 export function GateText({ text, gate }: { text: string; gate: Gate }) {
@@ -48,27 +37,13 @@ export function GateText({ text, gate }: { text: string; gate: Gate }) {
         gate.code && l === gate.code ? (
           <CodeChip key={i} code={gate.code} />
         ) : (
-          <p key={i}>{linked(l)}</p>
+          <p key={i}>
+            <Linked text={l} />
+          </p>
         ),
       )}
     </div>
   );
-}
-
-function linked(line: string) {
-  const out: React.ReactNode[] = [];
-  let at = 0;
-  for (const m of line.matchAll(LINK)) {
-    const url = m[0].replace(/[.,;:]+$/, '');
-    out.push(line.slice(at, m.index), (
-      <a key={m.index} href={url} target="_blank" rel="noopener noreferrer">
-        {shortLink(url)}
-      </a>
-    ));
-    at = m.index + url.length;
-  }
-  out.push(line.slice(at));
-  return out;
 }
 
 function CodeChip({ code }: { code: string }) {
