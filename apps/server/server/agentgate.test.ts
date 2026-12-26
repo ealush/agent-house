@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks } from './agentgate.ts';
+import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, holdsOwn, holdsText, rowAbove, takesStill } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -241,7 +241,7 @@ Waiting for approval (polling every 1s)...`);
 // Every agent CLI on the developer's host, captured from a private tmux at 100x45:
 // signed out with an empty home, and in a folder it hasn't seen (server/fixtures/gates).
 const { DEFAULT_PRESETS } = await import('./config.ts');
-const { readFileSync } = await import('node:fs');
+const { readFileSync, readdirSync } = await import('node:fs');
 const screen = (name: string) => readFileSync(new URL(`./fixtures/gates/${name}.txt`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
 const read = (agent: string, name: string) => readGate(screen(name), compileGates(DEFAULT_PRESETS.find((p) => p.id === agent) ?? {}));
 
@@ -466,4 +466,83 @@ test("a path with sign-in in it, above a turn's own row, isn't a sign-in", () =>
   for (const way of ['  https://acme.test/device', '  JUC6-GKWC4']) assert.equal(readGate([HR, '> log me in', '  Finish signing in via your browser', way, HR, '  Press esc to cancel'], none)?.gate.kind, 'signin', way);
   // A turn that ended above it doesn't hide a sign-in that came after.
   assert.equal(readGate(['• Working (12s • esc to interrupt)', ...CODEX_DEVICE], none)?.gate.code, 'JUC6-GKWC4');
+});
+
+test('the Enter after a code goes to the screen it was typed into, and to nothing drawn in its place', () => {
+  const requests = readdirSync(new URL('./fixtures/permission/', import.meta.url)).filter((f) => !f.includes('answered'));
+  // Each agent's own screen with a field, and where what is typed stands in it: after its last ">", in place of its example, on the last row.
+  const fields: Array<[string, (rows: string[], typed: string) => string[]]> = [
+    ['claude-3-subscription-url', (rows, typed) => rows.map((l) => l.replace(/(if prompted >).*/, `$1 ${typed}`))],
+    ['agy-2-google-url', (rows, typed) => rows.map((l) => l.replace(/authorization code\.\.\./, typed))],
+    ['crush-3-anthropic-apikey-paste', (rows, typed) => rows.map((l) => l.replace(/> Enter your API key\.\.\./, `> ${typed}`))],
+    ['hermes-1-no-provider', (rows, typed) => [...rows.slice(0, -1), `${rows.at(-1)} ${typed}`]],
+  ];
+  for (const [name, into] of fields) {
+    const was = screen(name);
+    for (const [typed, shown] of [['k7-orbit-code', 'k7-orbit-code'], ['k7-orbit-code', '*************'], ['k7-orbit-code', '']]) {
+      const now = into(was, shown!);
+      if (shown) assert.notDeepEqual(now, was, `${name}: something is typed`);
+      assert.ok(takesStill(was, now, typed!), `${name}, showing "${shown}"`);
+      if (shown) assert.ok(holdsText(now) && holdsOwn(was, now, typed!), `${name}: "${shown}" is seen standing in it, and is what was typed`);
+      assert.ok(!holdsText(was), `${name}: an empty field, its example too, holds nothing`);
+      for (const f of requests) {
+        const request = readFileSync(new URL(`./fixtures/permission/${f}`, import.meta.url), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim());
+        assert.ok(!takesStill(was, request.slice(-40), typed!), `${name}, then ${f}`);
+        // An agent that draws line by line leaves the sign-in standing above it.
+        assert.ok(!takesStill(was, [...now, ...request].slice(-40), typed!), `${name}, then ${f} under it`);
+      }
+    }
+    assert.ok(!takesStill(was, [], 'k7-orbit-code'), 'a screen that could not be read');
+    assert.ok(!takesStill(was, ['k7-orbit-code'], 'k7-orbit-code'), 'nothing left but the text');
+    // A question of a line or two under it, with a "?" and rows or without.
+    for (const asks of [' Delete everything? [y/N]', ' [Y/n]', ' (y/N):', ' Press Enter to approve', ' hit enter to run it', ' Allow git push --force', ' Run rm -rf ~/data', ' proceed', ' $ git push --force origin main'])
+      for (const now of [was, into(was, 'k7-orbit-code'), into(was, '')]) assert.ok(!takesStill(was, [...now, asks], 'k7-orbit-code'), `${name}, "${asks}" under it`);
+    // The row that asks alone still stands: a long text pushed the rest out of a small window.
+    const asks = was.find((l) => /\b(?:paste|type|enter)\b.{0,40}\b(?:code|key|token)\b/i.test(l));
+    if (asks) assert.ok(takesStill(was, [asks, 'k7-orbit-code'], 'k7-orbit-code') && !takesStill(was, [asks, 'k7-orbit-code', 'Run it [Y/n]'], 'k7-orbit-code'), name);
+    // Whatever the words: nothing is at work before the code is sent.
+    for (const says of [' ✻ Checking…', ' Waiting for your approval to run git push --force origin main, press Enter', ' Connecting to origin (Enter to allow, Esc to deny)', ' Push to main…', ' Allow…']) assert.ok(!takesStill(was, [...into(was, 'k7-orbit-code'), says], 'k7-orbit-code'), `${name}, "${says}" under it`);
+    // Behind what stood there before it would be sent as one with it.
+    for (const old of ['k8-atlas', '12', '91-k7', '****']) assert.ok(!takesStill(was, into(was, `${old}${old === '****' ? '*************' : 'k7-orbit-code'}x`.replace(/(\*+)x$/, '$1y')), 'k7-orbit-code'), `${name}, behind "${old}"`);
+  }
+});
+
+const HEAD = ['Sign in to orbit', ' https://orbit.example/device'];
+const CODE = 'k7-orbit-code';
+/** Kinds of field, each with its words around `x`. */
+const KINDS: Array<[string, (x: string) => string[]]> = [
+  ['on the line that asks', (x) => [...HEAD, ` Paste code here if prompted > ${x}`]],
+  ['a hint behind it', (x) => [...HEAD, ` Paste code here if prompted > ${x}  (esc to cancel)`]],
+  ['a spinner behind it', (x) => [...HEAD, ` Paste code here if prompted > ${x}  ${x.length % 2 ? '✻' : '·'}`]],
+  ['on its own row', (x) => [...HEAD, ' Enter your key.', ` > ${x}`, ' enter submit • esc exit']],
+  ['on its own row, under a ":"', (x) => [...HEAD, ' Paste your token:', ` > ${x}`]],
+  ['on the line that asks, broken by the window', (x) => [...HEAD, ' Paste code here if prompte', `d > ${x}`]],
+  ['in a box with a hint', (x) => [...HEAD, ' Paste your token', ` ╭${'─'.repeat(36)}╮`, ` │ > ${x}   ⏎ send │`, ` ╰${'─'.repeat(36)}╯`, ' esc to cancel']],
+  ['in a box of nothing else', (x) => [...HEAD, '  Paste or type your API key below.', `╭API key${'─'.repeat(38)}╮`, `│${x}`.padEnd(46) + '│', `╰${'─'.repeat(45)}╯`, '  Press enter to save']],
+  ['a line that is all of the sign-in', (x) => [`Sign in to orbit, enter API key: ${x}`]],
+];
+
+test('a field holds the code alone, between its own words, or it is not sent', () => {
+  for (const [what, at] of KINDS) {
+    const was = at('');
+    assert.ok(!holdsText(was) && takesStill(was, was, '') && takesStill(was, was, CODE), `${what}: empty`);
+    for (const shown of [CODE, `${CODE}█`, '*************', '●●●●●●●●●●●●●', '• • • • • • • • • • • • •', '**********ode', 'k7-o…', '…rbit-code', '[13 characters]']) assert.ok(takesStill(was, at(shown), CODE), `${what}: "${shown}"`);
+    for (const shown of [`k8-atlas${CODE}`, `12${CODE}`, `${CODE}${CODE}`, `${CODE}91`, '*'.repeat(26), 'k8-atlas-code', '[26 characters]', 'Allow this? [Y/n]', `${CODE} Allow? [Y/n]`]) assert.ok(!takesStill(was, at(shown), CODE), `${what}: "${shown}"`);
+    assert.ok(!takesStill(was, at('1234'), '34') && takesStill(was, at('34'), '34'), `${what}: digits alone`);
+    assert.ok([CODE, 'ab', '12', '• • •', '**', '[13 characters]'].every((x) => holdsText(at(x))), `${what}: not empty`);
+    // Whose it is: more signs than ah typed letters are somebody's more.
+    assert.ok(holdsText(at('**************')) && holdsOwn(was, at('*************'), CODE) && !holdsOwn(was, at('**************'), CODE), what);
+  }
+  // Words behind it have to be the same ones, or cut where there's no room.
+  const hint = KINDS[1][1];
+  assert.ok(takesStill(hint(''), [...HEAD, ` Paste code here if prompted > ${CODE}  (esc to`], CODE) && takesStill(hint(''), [...HEAD, ` Paste code here if prompted > ${CODE}`, '(esc to cancel)'], CODE));
+  assert.ok(!takesStill(hint(''), [...HEAD, ` Paste code here if prompted > ${CODE}  (esc to deny)`], CODE));
+});
+
+test("what tmux looks for before the Enter: the row of the sign-in's own above its field, never the field's or one below it", () => {
+  const at = (...lines: string[]) => rowAbove(lines, lines.flatMap((l) => l.match(/.{1,28}/g) ?? ['']));
+  assert.equal(at('Sign in to orbit', ' Paste code here if prompted > sk-secret'), 'Sign in to orbit');
+  assert.equal(at('Sign in to orbit', ' Enter your key.', ' > sk-secret and more words', ' enter submit • esc exit'), ' Enter your key.');
+  assert.equal(at('Open the page in the browser of this machine, then come back', ' Enter API key: sk-secret'), 'Open the page in the browser', 'as the window breaks it');
+  for (const none of [['Enter API key: sk secret words'], ['sk secret words', ' enter submit • esc exit'], []]) assert.equal(at(...none), undefined);
 });
