@@ -5,7 +5,7 @@
 // `rm -rf`. So the screen says what is asked. The hook's call is used only where it is the same
 // command to the letter, for its line breaks (the screen has the window's); where the screen can't
 // be read whole, that is what's said, never another command.
-import { parsePicker } from './choices.ts';
+import { leftOut, parsePicker } from './choices.ts';
 import type { Ask } from './sessions.ts';
 
 /** Installed apps know no `cut`: the words themselves say it. The web client says it its own way, and leaves this line out. */
@@ -108,7 +108,8 @@ export function readPermission(tail: string[], hook: Ask | null): Permission {
   // Some of the rows only, the others a scroll away: none is offered, Approve and Deny answer it.
   const options = picker.clipped ? {} : { options: picker.options };
   const lines = picker.context.split('\n');
-  if (picker.cut) return { ask: { kind: 'tool', text: `${CUT_NOTE}\n${picker.context}`, cut: true, ...options }, command: null };
+  // Where the agent itself says that lines are left out, those are the words, and it may not be the beginning.
+  if (picker.cut) return { ask: { kind: 'tool', text: leftOut(picker.context) ? picker.context : `${CUT_NOTE}\n${picker.context}`, cut: true, ...options }, command: null };
   const head = heading(lines);
   if (!head) return { ask: { kind: 'tool', text: picker.context, cut: false, ...options }, command: null };
 

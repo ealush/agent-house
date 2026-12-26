@@ -233,6 +233,14 @@ const HEADING_IN = 2;
 const ASKS_LEAVE = /^do you want to (?:proceed|make this edit|create|overwrite|allow)\b/i;
 
 /**
+ * An agent's own word that it left lines out of what it asks, to fit its window: Codex's "[… 29 lines] ^a view all" in
+ * the middle of a command, whose heading is still there; Claude Code's "↑ 27 more lines"; Gemini's "... first 9 lines
+ * hidden". A command that has such a row of its own is taken for cut too: then it's Deny here, and the yes in the terminal.
+ */
+const LEFT_OUT = /^[\s│]*(?:\[?…|\.{3}|[↑↓])\s*(?:\+\s*|first |last )?\d+ (?:more |hidden )?(?:lines?|rows?)\b/im;
+export const leftOut = (text: string) => LEFT_OUT.test(text);
+
+/**
  * Lines above row `start`: what the picker is about, whole, from the rule or box edge at the screen's
  * left, else from its heading, down. An edge or a heading further in may be the command's own words,
  * so it ends nothing by itself. With no beginning on screen it's the last `max` lines, and `cut` says
@@ -260,7 +268,7 @@ function contextAbove(lines: string[], start: number, max: number, approves: boo
   const whole = edge || heading > 0;
   const kept = edge ? above.length : heading || Math.min(inner || max, max);
   const shown = kept ? above.slice(-kept) : [];
-  return { context: dedent(shown).join('\n'), cut: !whole && (approves || (!inner && above.length > max) || shown.some((l) => ASKS_LEAVE.test(l.trim()))) };
+  return { context: dedent(shown).join('\n'), cut: leftOut(shown.join('\n')) || (!whole && (approves || (!inner && above.length > max) || shown.some((l) => ASKS_LEAVE.test(l.trim())))) };
 }
 
 /**

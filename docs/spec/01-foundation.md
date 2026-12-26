@@ -160,7 +160,8 @@ offered, `denies` says that Deny can still be given, and the page says that the 
 is given in the terminal. An Approve that comes too late is refused (`not_a_yes`)
 and nothing is typed.
 
-A request whose beginning has scrolled off its screen (`ask.cut`) gets a yes only
+A request whose beginning has scrolled off its screen, or of which the agent itself says that
+it left lines out to fit its window (`ask.cut`), gets a yes only
 where the agent's hook told the whole command and the rows still in sight end as it
 does. Otherwise `ask.unseen` is set: its rows that say yes aren't given, Deny is, and
 the page says that only part of it is in sight. A bare "Go on? [y/N]", with neither
