@@ -155,7 +155,7 @@ test('a request over words in the box waits, and nothing of it is offered outsid
   for (const name of ['answered-main-running-80x24', 'prompt-49x10', 'command-80x24', 'subagent-49x8']) assert.equal(asksOverBox(screen(name)), false, name);
 });
 
-test('a plan has a yes where all of it is in sight, and only a no where it goes on past its window', () => {
+test('a plan has its yes, and says so where it goes on past its window; nothing else has one by looking like it', () => {
   const asked = (name: string, told?: string) => {
     const s = screenLines(readFileSync(new URL(`./fixtures/plan/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8'), Infinity, Number(/(\d+)x\d+$/.exec(name)![1]));
     return readRequest({ screen: s, agent: 'claude', begins: beginsOn({ id: 'claude' }, s), gate: null, hook: { ask: { kind: 'tool', text: 'Proposing a plan' }, at: 1 }, told, asked: null }).ask;
@@ -166,11 +166,21 @@ test('a plan has a yes where all of it is in sight, and only a no where it goes 
       assert.deepEqual([ask.cut, ask.unseen, ask.options?.map((o) => o.label.slice(0, 27).trim())], [false, undefined, ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']], name);
       assert.match(ask.text, /^ ?Ready to code\?\n[^]*Step 1 of the move[^]*Step 4 of the move/, 'with the plan itself');
     }
-    // An arrow down at its first rows, up at its last ones; in the smallest window not all its answers show either.
-    for (const name of ['long-100x45', 'long-49x24', 'long-end-49x24', 'long-38x24', 'long-49x13']) {
+    // An arrow down at its first rows, up at its last ones. Its yes is the owner's alone.
+    for (const name of ['long-100x45', 'long-49x24', 'long-end-49x24', 'long-38x24']) {
       const ask = asked(name, told);
-      assert.deepEqual([ask.cut, (ask.options ?? []).filter((o) => /^yes/i.test(o.label))], [true, []], name);
+      assert.deepEqual([ask.cut, ask.unseen, ask.options?.slice(0, 2).map((o) => o.label)], [true, undefined, ['Yes, and use auto mode', 'Yes, manually approve edits']], name);
+      assert.equal(guarded(ask, toldOf(ask))?.rule, 'not_seen_whole', name);
     }
+    // In the smallest window not all its answers show either.
+    assert.equal(asked('long-49x13', told).options, undefined);
+  }
+  // A command that says it, one whose beginning is gone, and a plan's words under a request's own edge.
+  const rows = ['   Ready to code?', `  ${'╌'.repeat(56)}`, '   1. Step                                                 ↓', `  ${'─'.repeat(56)}`, '   Would you like to proceed?', '   ❯ 1. Yes', '     2. No'];
+  for (const over of [['─'.repeat(60), ' Bash command', '   echo'], [`   ${'▔'.repeat(57)}`], ['▔'.repeat(59)], ['─'.repeat(60)], []]) {
+    const s = screenLines([...over, ...rows].join('\n'), Infinity, 60);
+    const { ask } = readRequest({ screen: s, agent: 'claude', begins: beginsOn({ id: 'claude' }, s), gate: null, hook: { ask: { kind: 'tool', text: 'Bash' }, at: 1 }, asked: null });
+    assert.deepEqual((ask.options ?? []).filter((o) => o.label === 'Yes' && ask.cut), [], JSON.stringify(over));
   }
 });
 

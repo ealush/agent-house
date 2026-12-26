@@ -700,7 +700,10 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
   const plain = ask;
   // Nor where its hooks tell, and what they told isn't all there, whatever signs stand in its place (`cut`, tellOf).
   if (!gate && ask.kind !== 'choice' && ask.kind !== 'question') ask = tellOf(ask, all, o.screen.width, hook?.ask ?? null, told);
-  const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!!ask.cut || !begins);
+  // A plan is seldom all on the screen: its yes stays, with a note that part of it may be missing. The owner's alone: anyone
+  // else's is refused for `cut` (supervision.ts).
+  const plan = !!ask.options?.length && !!begins?.plan?.(parsePicker(all)?.start ?? -1);
+  const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!begins || (!!ask.cut && !plan));
   if (unseen) ask = stillTold(ask, { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) });
   still ??= plain.text;
   return { ask, asks: plain, still, permission, askId: askFingerprint(plain, hook?.ask?.questions, permission ? hook!.at : undefined, still) };

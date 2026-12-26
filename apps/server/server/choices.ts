@@ -71,7 +71,7 @@ export function parsePicker(lines: string[], max = 8, begins?: Begins): Picker |
 export type Picker = { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; from?: number; start?: number; end: number; clipped?: true };
 
 /** The line a request to approve begins on, whose answers begin on line `start`. Null: nothing proves that its beginning is in sight. */
-export type Begins = (start: number) => number | null;
+export type Begins = ((start: number) => number | null) & { /** It's a plan to approve, all of it in sight or not. */ plan?: (start: number) => boolean };
 
 /** The request from its proven beginning, whatever in it looks like another; without one it's cut off. */
 function proven(lines: string[], picker: Picker, begins: Begins): Picker {
@@ -111,7 +111,7 @@ const planEdge = (line: string, width: number) => width > 0 && line.length === w
 const BEGINS: Record<string, (screen: Screen, start: number) => number | null> = {
   claude: ({ lines, width }, start) => {
     const top = lines.findLastIndex((l, i) => i < start && (fullEdge(l, width) || planEdge(l, width)));
-    if (top >= 0 && planEdge(lines[top], width)) return /^\s*Ready to code\?$/.test(lines[top + 1]) && !lines.slice(top, start).some((l) => /[↑↓]$/.test(l)) ? top : null;
+    if (top >= 0 && planEdge(lines[top], width)) return /^ {3}Ready to code\?$/.test(lines[top + 1]) && !lines.slice(top, start).some((l) => /[↑↓]$/.test(l)) ? top : null;
     return top >= 0 && top + 1 < start && !/^\s*(?:do|would) you (?:want|like) to\b/i.test(lines[top + 1]) ? top : null;
   },
   gemini: ({ lines, width }, start) => {
@@ -138,7 +138,16 @@ const BEGINS: Record<string, (screen: Screen, start: number) => number | null> =
 /** For a request on this screen of an agent's; null for one without a proof. `questions`: whose dialogs its preset says it draws. */
 export function beginsOn(preset: Pick<Preset, 'id' | 'questions'> | undefined, screen: Screen): Begins | null {
   const proof = preset && BEGINS[preset.questions === 'agy' ? 'gemini' : (preset.questions ?? preset.id)];
-  return proof ? (start) => proof(screen, start) : null;
+  return proof ? Object.assign((start: number) => proof(screen, start), proof === BEGINS.claude ? { plan: (start: number) => aPlan(screen, start) } : {}) : null;
+}
+
+/**
+ * Claude Code's plan (2.1.358), at its first rows or scrolled further: its own edge, under it its heading or a row with more
+ * over it, and its question between a rule and the answers. A request of any other kind stands under another edge.
+ */
+function aPlan({ lines, width }: Screen, start: number): boolean {
+  const top = lines.findLastIndex((l, i) => i < start && (fullEdge(l, width) || planEdge(l, width)));
+  return top >= 0 && top + 2 < start && planEdge(lines[top], width) && /^ {3}Ready to code\?$|↑$/.test(lines[top + 1]) && /^ {2}─+$/.test(lines[start - 2]) && /^ {3}Would you like to proceed\?$/.test(lines[start - 1]);
 }
 
 /** What Claude Code (2.1.358) says under a dialog taller than its pane: "↑ 9 more lines". */

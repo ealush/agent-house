@@ -117,8 +117,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {/* Where no yes is offered, DenyOnly says where to give it. */}
-      {parts.cut && !w.denies && (
+      {/* Where a yes is withheld, DenyOnly says where to give it. */}
+      {parts.cut && !(w.denies && w.ask.unseen) && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
