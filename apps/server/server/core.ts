@@ -9,7 +9,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
@@ -42,7 +42,7 @@ import { picked } from './feed/picked.ts';
 import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread, toldOf } from './permission.ts';
-import { callbackFor, compileGates, readGate, takesStill, standsInField, typedShows, wordsAbove, type Gate, type GateKind } from './agentgate.ts';
+import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
 import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
@@ -388,8 +388,8 @@ export class Core {
   private stoppedAt = new Map<string, number>();
   /** Sessions whose trust prompt ah is answering right now. */
   private trusting = new Set<string>();
-  /** Text that stands typed in a sign-in's field, its Enter withheld (`typeAtGate`), by session: its digest, and the screen it went into. */
-  private unsentAtGate = new Map<string, { mark: string; before: string[] }>();
+  /** Text that ah typed into a sign-in's field, its Enter withheld (`typeAtGate`), by session, and the screen it went into. In memory alone, for ten minutes: it's a code or a key. */
+  private unsentAtGate = new Map<string, { text: string; before: string[] }>();
   private snapshots: TurnSnapshots;
   private lastPrune = 0;
   private peers: Peers | null = null;
@@ -2572,42 +2572,35 @@ export class Core {
       const { lines, cursor } = await t.captureWithCursor(w.id).catch(() => ({ lines: [], cursor: '' }));
       return { lines: lines.map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40), cursor };
     };
-    const row = wordsAbove(before, await t.captureRows(w.id).catch(() => []));
+    const left = this.unsentAtGate.get(w.uid);
+    // What stands in the field is what ah typed there before, alone: the same text only wants its Enter, another takes its place.
+    const ours = left && holdsOwn(left.before, before, left.text) ? left : null;
+    const stands = holdsText(before);
+    if (stands && !ours) throw new CoreError(409, 'something already stands in its field: finish it in the terminal');
+    const was = ours?.before ?? before;
+    const row = rowAbove(before, await t.captureRows(w.id).catch(() => []));
     // `act` goes to a screen that was read right before and is still the sign-in's: tmux looks for a row of its words, and where
     // the cursor stood, in the step that types. Two misses on a screen that reads as it did are no change (a clock that carries
-    // the cursor along): the look just made is enough then (`there` null), or a right code could never go in.
-    const steadily = async (waits: number[], still: (lines: string[]) => boolean, act: (there: t.There | null) => Promise<boolean>) => {
+    // the cursor along): the look just made is enough then, or a right code could never go in.
+    const steadily = async (waits: number[], still: (lines: string[]) => boolean, act: (there: t.There) => Promise<boolean>) => {
       let gone = 0;
       for (const wait of waits) {
         await new Promise((r) => setTimeout(r, wait));
         const { lines, cursor } = await read();
         if (!still(lines)) continue;
-        if (await act(gone < 2 ? { row, cursor } : null)) return true;
+        if (await act(gone < 2 ? { row, cursor } : {})) return true;
         gone++;
       }
       return false;
     };
-    const mark = createHash('sha256').update(text).digest('hex');
-    const left = this.unsentAtGate.get(w.uid);
-    // Typed before and not sent: the same text in sight there only wants its Enter.
-    const stands = left?.mark === mark && typedShows(left.before, before, text) ? left : null;
-    let was = stands?.before ?? before;
-    if (!stands) {
-      // Whatever else stands in the field makes room first: an earlier code, from before ah restarted, too.
-      await t.sendKeys(w.id, 'C-u');
-      await new Promise((r) => setTimeout(r, 80));
-      const more = standsInField((await read()).lines);
-      if (more) await t.sendKeys(w.id, '-N', String(more), 'BSpace');
-      const typed = await steadily([more ? 80 : 0, 40, 60, 120], (lines) => (takesStill(before, lines, '') || (!!left && takesStill(left.before, lines, ''))) && !!(was = lines), async (there) => {
-        if (there) return t.pasteWhileThere(w.id, text, there);
-        // Not the prompt's paste: that one watches the agent's input box, which this isn't.
-        await t.pasteText(w.id, text, false);
-        return true;
-      });
+    if (!stands || ours?.text !== text) {
+      const typed = await steadily([0, 40, 60, 120], (lines) => (ours ? holdsOwn(was, lines, ours.text) : takesStill(was, lines, '') && !holdsText(lines)), (there) => t.pasteWhileThere(w.id, text, there, !!ours));
       if (!typed) throw new CoreError(409, 'not typed: its screen changed. Look in its terminal');
     }
-    this.unsentAtGate.set(w.uid, { mark, before: was });
-    const sent = await steadily([150, 60, 60, 120], (lines) => takesStill(was, lines, text), async (there) => (there ? t.sendKeyWhileThere(w.id, 'Enter', there) : (await t.sendKeys(w.id, 'Enter'), true)));
+    const kept = { text, before: was };
+    this.unsentAtGate.set(w.uid, kept);
+    setTimeout(() => this.unsentAtGate.get(w.uid) === kept && this.unsentAtGate.delete(w.uid), 600_000).unref();
+    const sent = await steadily([150, 60, 60, 120], (lines) => takesStill(was, lines, text), (there) => t.sendKeyWhileThere(w.id, 'Enter', there));
     if (sent) return void this.unsentAtGate.delete(w.uid);
     throw new CoreError(409, 'typed, but not sent: its screen changed before the Enter. Look in its terminal. If the field is still there, send it again');
   }

@@ -79,8 +79,7 @@ process.stdin.on('data', (buf) => {
   } else if (at === 'key') {
     if (s === '\x1b') (at = 'pick'), (typed = '');
     else if (s === '\r' && typed === 'sk-good') (at = 'prompt'), (typed = '');
-    // Codex's box knows no Ctrl+U; Backspace takes one letter (tui/src/onboarding/auth.rs).
-    else if (/^\x7f+$/.test(s)) typed = typed.slice(0, -s.length || undefined);
+    // Codex's box knows no Ctrl+U (tui/src/onboarding/auth.rs).
     else if (s !== '\r' && s !== '\x15') typed += s;
   } else if (s === '\r') {
     appendFileSync(log, `PROMPT:${typed}\n`);
