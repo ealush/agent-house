@@ -153,8 +153,8 @@ in both at once, and your half-written words are in both. It takes no key of its
 box is a message, not an answer. Until ah's message about it is in the conversation, the app says how it ended in the same
 words ("You answered", "You closed a question", "Question expired"); one the session took back is told to nobody,
 so the app says "Question withdrawn" there until the conversation is opened anew. Another question goes under
-those in sight without moving them. Over the terminal there's one line, "It asks you something", which leads to
-the card, and to the Inbox where the session has no conversation. A refused answer says why on the card.
+those in sight without moving them. Over the terminal there's one line, "It asks you something", above the
+terminal's own request, which leads to the card, and to the Inbox where the session has no conversation. A refused answer says why on the card.
 
 A **link** in a question's words or a notice opens its page in a new tab, and does nothing else: no answer, no
 row opened, the keyboard where it was. Only `http` and `https`. It reads as its address, the real host whole

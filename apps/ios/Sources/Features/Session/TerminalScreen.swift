@@ -40,12 +40,6 @@ struct TerminalScreen: View {
     @State private var attachment = 0
     @Environment(\.theme) private var theme
 
-    /// The card of the terminal's own request is up.
-    private var asksHere: Bool {
-        guard !attached, session.waiting, let ask = session.row?.dto.ask else { return false }
-        return setAside != (session.row?.dto.askId ?? ask.text)
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 0) {
@@ -77,13 +71,13 @@ struct TerminalScreen: View {
                     controller?.upload(providers)
                     return controller != nil
                 }
-                // The terminal's own request comes first: this waits until that's answered, or put aside.
-                if !attached, !session.questions.isEmpty, !asksHere {
+                // Over the terminal's own request, which stays where it is.
+                if !attached, !session.questions.isEmpty {
                     QuestionInTerminal(session: session, scene: scene)
                 }
                 // Over the terminal it answers in, the card can be put aside (a sign-in that wants its
                 // code pasted into the terminal, a screen it reads wrong): it's back for the next question.
-                if asksHere, let ask = session.row?.dto.ask {
+                if !attached, session.waiting, let ask = session.row?.dto.ask, setAside != (session.row?.dto.askId ?? ask.text) {
                     // As tall as what it asks, up to two thirds of the room: every row it takes is one less for the
                     // agent's own window, which the host reads the request off. Past that its words scroll. For the
                     // same reason they stop growing at an ordinary size, sooner with three answers or more: so the
