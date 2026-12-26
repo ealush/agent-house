@@ -99,7 +99,9 @@ export const nameOf = (w: Pick<Win, 'ask' | 'askId'> | undefined): string | null
   const ask = w?.ask;
   if (!ask) return null;
   if (ask.gate?.kind === 'signin') return JSON.stringify([ask.gate, ask.options?.map((o) => [o.key, o.label])]);
-  return w.askId ?? JSON.stringify([ask.text, ask.options, ask.questions, ask.dialog?.question]);
+  // The same request whose yes comes or goes, as more of it is in sight or less: a button that comes under a finger is as new as another request's.
+  if (w.askId) return ask.unseen ? `${w.askId} unseen` : w.askId;
+  return JSON.stringify([ask.text, ask.options, ask.questions, ask.dialog?.question]);
 };
 
 /** Since when this part of the page has shown the question the session is at now; -Infinity with none. */
