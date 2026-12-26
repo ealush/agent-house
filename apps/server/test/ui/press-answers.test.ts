@@ -1077,6 +1077,67 @@ for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session b
   }
 });
 
+// Two rules decide on the keys right behind the Enter that goes there: they aren't for the session you left, nor a message sent (askGuard.ts, `cameWith`), and answer nothing you can't have read.
+for (const [name, , path] of ENGINES) for (const [how, keys] of [['the command palette', 'Control+Shift+P'], ['Search or jump', 'Control+Shift+K']] as const) for (const seen of [false, true]) test(`${name}: gone to a waiting session through ${how}, a letter, a digit and Enter right behind it${seen ? ', once its request is in sight,' : ''} answer nothing, there or in the message left`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  // Held for 0.8 s, as a busy machine holds the change of page, the digit is no longer one burst with that Enter: only the 0.4 s keep it out.
+  const rows: Array<[behind: string[], held: number]> = [[['1'], 0], [['x', '1'], 0], [['Enter'], 0], [['Enter', '1'], 0]];
+  if (seen) rows.push([[], 0], [['1'], 800]);
+  for (const [behind, held] of rows) await inTime(async () => {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', Orbit: 'waiting' } }, '#bbe90020', '.composer textarea');
+    // This host keeps the messages begun, as the real one does.
+    const kept: Record<string, { text: string; at: number; device: string; client: string } | null> = {};
+    await page.route('**/draft', (route) => {
+      const uid = new URL(route.request().url()).pathname.split('/').at(-2)!;
+      if (route.request().method() === 'PUT') {
+        const { text, device, client } = route.request().postDataJSON();
+        kept[uid] = text ? { text, device, client, at: Date.now() } : null;
+      }
+      return route.fulfill({ json: { draft: kept[uid] ?? null } });
+    });
+    const box = page.locator('.composer textarea');
+    await box.fill('half a message');
+    await page.keyboard.press(keys);
+    const dialog = page.locator('dialog.switcher[open]:not([data-leaving])');
+    await dialog.locator('input').fill('Orbit');
+    await dialog.locator('[aria-selected="true"]', { hasText: 'Orbit' }).waitFor();
+    await page.waitForTimeout(700);
+    if (held) await page.evaluate((held) => {
+      const start = document.startViewTransition?.bind(document);
+      if (start) document.startViewTransition = ((cb: () => void) => start(() => new Promise<void>((r) => setTimeout(() => r(cb()), held)))) as typeof document.startViewTransition;
+    }, held);
+    await notes(page, ASKS);
+    await page.keyboard.press('Enter');
+    // `seen`: its request is there already, but hasn't been for 0.4 s.
+    // (Asked every frame: a locator looks only twice a second once it has waited a while.)
+    if (seen) await page.waitForFunction(ASKS);
+    for (const key of behind) await page.keyboard.press(key);
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(250);
+    const after = await page.evaluate(() => (window as any).keysAfter.at(-1) as number | null);
+    if (behind.length && after !== null && after > 380) {
+      await ctx.close();
+      throw new Late(`${after}`);
+    }
+    const what = `Enter${behind.map((k) => `, ${k}`).join('')}${seen ? ', the request in sight' : ''}${held ? `, held ${held} ms` : ''}`;
+    assert.deepEqual(sent, [], what);
+    // Nor later by itself; and after a pause a digit answers, once.
+    await page.waitForTimeout(700);
+    assert.deepEqual(sent, [], `${what}: nor later`);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(650);
+    await page.locator('.gui .approval .ask-panel').focus();
+    await page.keyboard.press('1');
+    await answered(sent, 1);
+    assert.deepEqual(sent, ['choose'], `${what}: then a digit answers`);
+    await page.keyboard.press('Alt+ArrowUp');
+    await page.waitForFunction(() => location.hash.includes('bbe90020'));
+    await page.locator('.gui .approval').waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
+    assert.deepEqual([await box.inputValue(), kept.bbe90020?.text], ['half a message', 'half a message'], `${what}: the message left is as it was`);
+    await ctx.close();
+  });
+});
+
 // The 0.4 s are the request's, not its drawing's: a spinner or a clock in it never keeps a key out.
 for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`${name}: a request ${named ? '' : 'an older host has no name for, '}drawn anew ten times a second still takes a digit once it has stood there`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
   const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
