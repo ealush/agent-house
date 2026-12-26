@@ -69,7 +69,7 @@ function stateOf(c: Change) {
   }
   if (c.old) state.api = 0;
   state.jobs = c.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'j', runId: 'r', name: 'Nightly', title: c.decision, body: 'It would go out.', askedAt: now, options: ['Deploy', 'Skip'], freeText: true }] } : null;
-  state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: null })), count: c.notices.length } : null;
+  state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: Math.floor(Date.now() / 1000) - i, from: null })), count: c.notices.length } : null;
   if (c.hosts) state.hosts = Object.entries(c.hosts).map(([name, online], i) => ({ ...state.hosts[0], name: i ? name : state.hosts[0].name, self: !i, online }));
   state.windows = Object.entries(c.sessions ?? ONE).map(([name, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name, title: (i === 0 && c.title) || name, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`, status, limit: null,
