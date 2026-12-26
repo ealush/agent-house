@@ -247,7 +247,12 @@ struct StackOwner: Codable, Equatable, Sendable, Hashable {
 
 struct ReviewStack: Codable, Equatable, Sendable, Identifiable {
     struct LinkState: Codable, Equatable, Sendable { let ok: Bool; let prs: [Int]; let onto: Int?; let why: String? }
-    struct Decision: Codable, Equatable, Sendable, Hashable, Identifiable { let id: Int; let text: String; let fromPr: Int?; let at: Double }
+    struct Decision: Codable, Equatable, Sendable, Hashable, Identifiable {
+        let id: Int; let text: String; let fromPr: Int?; let at: Double
+        /// Who put it there when it wasn't you: a note, which holds nobody.
+        var from: String? = nil
+        var origin: String? { from.map { "\($0.prefix(1).uppercased() + $0.dropFirst()). Not a rule until you pin it yourself." } }
+    }
     let id: String
     let title: String
     let repo: String
@@ -700,4 +705,21 @@ struct ReviewRoute: Equatable, Sendable, Codable, Hashable {
         guard let stack else { return "review" }
         return pr.map { "review/\(stack)/\($0)" } ?? "review/\(stack)"
     }
+}
+
+extension ReviewStateDTO.Alert {
+    /// Why it's in the Inbox.
+    var said: String {
+        switch kind {
+        case .rereview: return firstReview == true ? "Pushed fixes · you haven't reviewed this layer yet" : "Changed since your review"
+        case .nopush: return "The agent finished without pushing"
+        case .ready: return "Ready to merge"
+        case .restack: return "Needs a restack"
+        }
+    }
+}
+
+extension Layer {
+    /// What a layer that came back says of itself: nothing is since your review where there was none.
+    var cameBack: String { reviewed == nil ? "Pushed fixes, not reviewed yet" : "Changed since your review" }
 }

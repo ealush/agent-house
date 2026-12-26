@@ -395,10 +395,22 @@ export function Reasoning({ id = '', text, onOpen }: { id?: string; text: string
   );
 }
 
+/** An open step's details. They unfold when you open them (`pressed`) or as the step comes in while you watch (gui.css), once:
+ *  drawn again with the conversation, or shown again after its terminal, they're simply there. */
+function StepBody({ pressed, children }: { pressed: boolean; children: ReactNode }) {
+  const [done, setDone] = useState(false);
+  return (
+    <div className={`tool-body${done ? '' : pressed ? ' pressed' : ' arrives'}`} onAnimationEnd={(e) => e.target === e.currentTarget && setDone(true)}>
+      {children}
+    </div>
+  );
+}
+
 /** `onOpen`: a row someone opened stays where they opened it. `thoughts`: what came before it, first in its details. */
 export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { onOpen?: (id: string) => void; thoughts?: string[] }) {
   const view = TOOLS[call.name] ?? Default;
   const [open, setOpen] = useState(!!view.open);
+  const [pressed, setPressed] = useState(false);
   // A command that handed back what it had so far is still going.
   const running = !result || !!result.running;
   const awaiting = useContext(AwaitingTool) === call.id && running;
@@ -431,7 +443,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   if (awaiting && view === Shell) return null;
   return (
     <div className={`tool ${status} ${open ? 'open' : ''} ${folded ? 'folded' : ''}`}>
-      <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setOpen(!open); }} aria-expanded={open}>
+      <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setPressed(true); setOpen(!open); }} aria-expanded={open}>
         <Mark status={status} />
         <span className="tool-label">{testLabel || (answered && 'Asked:') || worded(status === 'running' ? view.now : awaiting || stopped || status === 'refused' ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
         <span className={`tool-summary ${answered ? 'answers' : view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
@@ -443,10 +455,10 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
         </span>
       </button>
       {open && (
-        <div className="tool-body">
+        <StepBody pressed={pressed}>
           {thoughts.map((t, i) => <div key={i} className="tool-thought"><Markdown text={t} /></div>)}
           <Body call={call} result={result} />
-        </div>
+        </StepBody>
       )}
     </div>
   );

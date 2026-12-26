@@ -1,5 +1,5 @@
 import { noFilesFor, REVIEW_THERE } from './machines.ts';
-import { answersAsk, mayAnswerFromAfar, useAskShown } from './askGuard.ts';
+import { answersAsk, cameWith, mayAnswerFromAfar, useAskShown } from './askGuard.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
@@ -911,7 +911,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
       {draftSync.from && (
         <div className="composer-from" role="status">
-          <Icon name="send" size={12} /> Continued from {draftSync.from}
+          <Icon name="send" size={12} /> {draftSync.from}
         </div>
       )}
       {!isShell && <SnippetChips snippets={snippets} onChange={onSnippets} />}
@@ -953,6 +953,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
               // The phone's Return is for paragraphs. Hardware keyboards retain Enter-to-send.
               if (touchOnly && e.key === 'Enter' && !e.metaKey && !e.ctrlKey) return;
+              if (e.key === 'Enter' && !e.shiftKey && cameWith(e.currentTarget)) return e.preventDefault();
               if (picker.onKey(e)) return;
               if (e.key === 'Escape' && !text && !files.length && !snippets.length && working && !isShell) {
                 // Like the agent's own Esc: an empty composer stops the turn.

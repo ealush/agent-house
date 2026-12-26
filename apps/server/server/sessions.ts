@@ -876,11 +876,8 @@ const clip = (s: string, n = 160) => (s.length > n ? s.slice(0, n - 1) + '…' :
 // ---------- windows
 
 /**
- * `launching`: windows ah is still setting up (core.launch). One listed before its
- * @ah-uid landed is left out of this pass, never stamped with a uid of its own:
- * that would replace the one launch chose, and the session would vanish under it.
- * A window tmux has made and not yet named to ah may be any new one: while there is one
- * (its session's uid stands in for it here), every window without a uid waits a pass.
+ * `launching`: sessions whose window tmux is opening (core.launch). It's theirs from its first
+ * moment, but has no record yet: it's left out of a pass until it has.
  * `launchLine`: the line ah typed to start each window's agent.
  */
 /**
@@ -1005,7 +1002,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
 
       // Register every window, shells included (F3).
       let uid = w.uid;
-      if (!uid && (launching.has(w.windowId) || [...launching].some((x) => !x.startsWith('@')))) return null;
+      if (uid && launching.has(uid)) return null;
       if (!uid) {
         // One a running session is in keeps that session's uid: a new one would end the session,
         // and its conversation and queue with it.

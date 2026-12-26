@@ -60,12 +60,11 @@ export function Glide({ match, className = '' }: { match: string; className?: st
   // or the list resizes; not on every render of a list that re-renders each tick, where
   // measuring the layout each time cost a forced layout per render.
   useLayoutEffect(() => {
-    placeRef.current();
-  }, [match]);
-  useLayoutEffect(() => {
     const box = ref.current?.parentElement;
     if (!box) return;
+    // Before the first place is read: the class is what makes the box the one its items' places count from.
     box.classList.add('glides');
+    placeRef.current();
     const again = () => placeRef.current();
     const ro = new ResizeObserver(again);
     ro.observe(box);

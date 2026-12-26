@@ -665,7 +665,7 @@ test('desktop: Ctrl+Enter sends now while the agent works, and Queue’s tooltip
   const uid = await session('Send now');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
-  await say(uid, 'SLOW refactor');
+  await say(uid, 'SLOW 120000 refactor');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
   await until(async () => (await box.getAttribute('placeholder')) === 'Add to the queue', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
   await box.fill('Stop that and do this instead');
@@ -725,7 +725,7 @@ test('desktop: a tile opens its file; ✕ takes it out and says so; the chosen s
 
 test('desktop: the queue tray says what is up next, shows two of five until asked, folds, and sends the next one now', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Queue');
-  await say(uid, 'SLOW long job');
+  await say(uid, 'SLOW 120000 long job');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
   for (let i = 1; i <= 5; i++) await say(uid, `Queued thing ${i}`);
   const { ctx, page, errors } = await open(desktop, uid);
@@ -1518,7 +1518,7 @@ test('desktop: a turn that ended says how long it took; a failed step is an ×; 
 
 test('desktop: while the agent works, Working shows what it is at, and the box keeps still', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Works');
-  await say(uid, 'SLOW long job');
+  await say(uid, 'SLOW 120000 long job');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
   for (const motion of ['no-preference', 'reduce'] as const) {
     const { ctx, page, errors } = await open(desktop, uid);
@@ -1614,6 +1614,9 @@ test('phone: a queued message has two lines for its words, its buttons beside th
     return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), beside: steer.left >= words.right && Math.abs(steer.top + steer.height / 2 - row.top - row.height / 2) < 2, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
   }));
   const [first, ok, last] = await rows();
+  // What stops the turn stands off from what only opens the message.
+  const off = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => el.querySelector('[aria-label=Edit]')!.getBoundingClientRect().left - el.querySelector('.queue-steer')!.getBoundingClientRect().right));
+  assert.deepEqual(off, [8, 8, 8], 'room between Send this now and Edit');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-rows.png') });
   assert.ok(first.share > 0.45 && first.lines === 2 && first.high < 60, `the long one: ${JSON.stringify(first)}`);
   assert.equal(ok.high, 44, `the short one: ${JSON.stringify(ok)}`);

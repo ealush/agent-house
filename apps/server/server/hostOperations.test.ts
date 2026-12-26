@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { FEATURES } from './features.ts';
 import { aliasOf, asked, has, hostRoute, isAlias, opArgs, OPERATIONS, routeOf, windowRoute } from './hosts/operations.ts';
 import { negotiate, parseHello, parseInventory } from './hosts/protocol.ts';
-import { within } from './hosts/execute.ts';
+import { operations, within } from './hosts/execute.ts';
+import { DomainError } from './errors.ts';
 import { fingerprint } from './hosts/launches.ts';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,6 +37,15 @@ test('a name becomes the host’s own route for that session, and nothing else',
   assert.equal(routeOf('queue.move', { uid: 'u', parts: [], query: '' }), null);
   assert.ok(opArgs(args({})));
   for (const bad of [{ uid: '../x' }, { uid: 1 }, { parts: ['../env'] }, { parts: 'x' }, { body: {} }, { actor: 'a b' }, { mode: 'root' }, { query: null }]) assert.equal(opArgs(args(bad)), null, JSON.stringify(bad));
+});
+
+test('a start a host was stopped in the middle of: it says why, with the code to act on', async () => {
+  const ops = operations({
+    launches: { get: async () => ({ requestId: 'req-00001', state: 'pending' }), inFlight: () => false },
+    settleLaunch: async () => { throw new DomainError(503, 'ah stopped before this started', 'never_started'); },
+  } as unknown as Parameters<typeof operations>[0]);
+  const { body } = (await ops.receipt({ requestId: 'req-00001' })) as { body: unknown };
+  assert.deepEqual(body, { state: 'failed', status: 503, result: { error: 'ah stopped before this started', code: 'never_started' } });
 });
 
 test('a window elsewhere has a number tmux never gives', () => {

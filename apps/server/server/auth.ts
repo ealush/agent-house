@@ -166,8 +166,12 @@ export class Auth {
     writeFileSync(FILE, JSON.stringify(this.store, null, 2), { mode: 0o600 });
   }
 
+  /** Who the request being answered is from (main.ts), for the entries written here. */
+  askedBy: () => object | undefined = () => undefined;
+
   audit(event: string, detail: Record<string, unknown> = {}) {
-    const line = JSON.stringify({ at: new Date().toISOString(), event, ...detail });
+    const asker = this.askedBy();
+    const line = JSON.stringify({ at: new Date().toISOString(), event, ...detail, ...(asker && !detail.asker ? { asker } : {}) });
     try {
       appendFileSync(AUDIT, line + '\n', { mode: 0o600 });
     } catch {}
@@ -286,7 +290,7 @@ export class Auth {
    * The host CLI has no cache; with auth off there is no sign-in to tie it to.
    */
   cacheKey(caller: Caller): string | null {
-    if (caller.kind === 'token') return null;
+    if (caller.kind === 'token' || (caller.kind === 'session' && !signedIn(caller))) return null;
     const subject = caller.kind === 'session' ? `session:${caller.session.hash}` : 'open';
     return createHmac('sha256', this.store.cacheSecret!).update(subject).digest('base64url');
   }
@@ -395,7 +399,7 @@ export class Auth {
   /** Step 1 of adding a passkey: either with a host-issued code, or from a signed-in device. */
   async registrationOptions(req: IncomingMessage, caller: Caller | null, code: string | undefined) {
     let enrollCode: string | undefined;
-    if (!caller || caller.kind !== 'session') {
+    if (!signedIn(caller)) {
       this.throttle('code', req);
       const c = code && this.takeCode(code, false);
       if (!c) this.fail('invalid or expired setup code', req, 'code');
@@ -520,7 +524,7 @@ export class Auth {
   /** Step 1 of enrolling a native app: a challenge for its new device key to sign. */
   nativeEnrollOptions(req: IncomingMessage, caller: Caller | null, code: string | undefined) {
     let enrollCode: string | undefined;
-    if (!caller || caller.kind !== 'session') {
+    if (!signedIn(caller)) {
       this.throttle('code', req);
       const c = code && this.takeCode(code, false);
       if (!c) this.fail('invalid or expired setup code', req, 'code');
@@ -738,6 +742,9 @@ function checkSignature(key: ReturnType<typeof createPublicKey>, message: Buffer
     return false;
   }
 }
+
+/** A person's own sign-in, null for anything else: the preview web view's is only derived from one. */
+export const signedIn = (caller: Caller | null) => (caller?.kind === 'session' && caller.session.via !== 'native-preview' ? caller.session : null);
 
 function who(req: IncomingMessage): string {
   return String(req.headers['tailscale-user-login'] ?? req.socket.remoteAddress ?? '?');

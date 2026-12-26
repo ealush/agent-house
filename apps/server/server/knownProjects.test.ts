@@ -164,6 +164,7 @@ test('only a person signed in is you: not a session, a token any session can rea
   assert.equal(byPerson({ headers: { 'x-ah-session': '?' } }, you), false, 'one it can’t read');
   assert.equal(byPerson(none, token), false);
   assert.equal(byPerson(none, { kind: 'open' }), false);
+  assert.equal(byPerson(none, { kind: 'session', session: { via: 'native-preview' } } as never), false, "the app's preview of an agent's own page");
   assert.equal(byPerson(none, null), false);
   // On a joined host the hub's word decides, and one that says nothing isn't yes.
   assert.equal(decision.run({ actor: null, mode: 'control', person: true }, () => byPerson(none, token)), true);
