@@ -73,6 +73,7 @@ actor FeedStream {
         loop?.cancel()
         loop = nil
         tailTask?.cancel()
+        apply(.disconnected)
     }
 
     /// Stopped, and never to start again: a start still on its way finds it closed.
@@ -181,6 +182,7 @@ actor FeedStream {
                     }
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 let failure = APIError.wrap(error)
                 if case .cancelled = failure { return }
                 if case .unauthorized = failure {
@@ -197,6 +199,9 @@ actor FeedStream {
                     }
                 }
             }
+            // Given up (`resync`, `stop`), its stream just ends, maybe once the next is up: that
+            // one is live, whatever became of this.
+            guard !Task.isCancelled else { return }
             // Only a stream that stayed up a while resets the wait: one that opens and then
             // fails (or sends its snapshot and closes) the same way mustn't come back every half
             // second. Each try re-renders the session, megabytes of snapshot and all.
