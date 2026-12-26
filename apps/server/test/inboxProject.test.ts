@@ -73,7 +73,7 @@ test("the menu's Spaces: an empty plain Space is one too, once, among the rest b
 });
 
 test('what Remove says, before it does it: hidden, not deleted, and what happens to the files', async () => {
-  const { removalText } = await import('../web/spaces.ts');
+  const { removalText } = await import('../web/spaceProjects.ts');
   assert.match(removalText({ kind: 'space', conversations: 3, path: '~/spaces/Trips' }), /^Takes its 3 conversations out of the Inbox and History\. Its folder moves to the Spaces archive/);
   assert.match(removalText({ kind: 'repo', conversations: 1, path: '~/code/ah' }), /its conversation .*The repository \(~\/code\/ah\) isn't touched\./);
   assert.match(removalText({ kind: 'folder', conversations: 0, path: null }), /^Takes it out .*The folder isn't touched\. Nothing is deleted/);
@@ -111,7 +111,7 @@ test("on a spaces 3 host the entries are its Spaces, then Not in a Space; a repo
 });
 
 test("New session's Space follows its folder: an attached project's (a worktree's is its repository's), the Space's own folder's, or none; it sends only a different choice", async () => {
-  const { attachedSpaceFor, spaceToSend, knownProjects } = await import('../web/spaces.ts');
+  const { attachedSpaceFor, spaceToSend, knownProjects } = await import('../web/spaceProjects.ts');
   const spaces = [
     { name: 'Agent House', path: '~/spaces/Agent House', projects: ['~/code/agent-house', '~/code/ah-native'] },
     { name: 'Trips', path: '~/spaces/Trips', projects: [] },

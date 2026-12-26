@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ExecutionHost, Preset } from '../web/api.ts';
-import { catalogOf, fitting } from '../web/presets.ts';
+import { catalogOf } from '../web/presets.ts';
+import { fitting } from '../web/presetFitting.ts';
 
 const claude: Preset = { id: 'claude', name: 'Claude Code', command: '/bin/claude', available: true, switchModel: '/model {model}', modelArgs: ['--model', '{model}'], models: [{ id: 'opus', name: 'Opus', args: ['--model', 'opus'] }, { id: 'fable', name: 'Fable', args: ['--model', 'fable'] }], effort: { levels: ['low', 'high', 'max'] }, modes: [{ id: 'default', name: 'Ask' }, { id: 'yolo', name: 'Skip permissions', dangerous: true }] };
 const muse: Preset = { id: 'muse', name: 'Muse', command: '/bin/muse', available: true };

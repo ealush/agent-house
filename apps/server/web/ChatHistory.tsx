@@ -7,7 +7,7 @@ import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { clock, day } from './dates.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 function fmtDate(at: number): string {
   const d = new Date(at * 1000);

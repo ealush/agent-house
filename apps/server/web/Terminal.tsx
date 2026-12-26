@@ -7,8 +7,9 @@ import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Unicode11Addon } from '@xterm/addon-unicode11';
 import { ClipboardAddon } from '@xterm/addon-clipboard';
 import '@xterm/xterm/css/xterm.css';
-import { autoCopySelection, copyText } from './selection.ts';
-import { terminalArrow } from './keyboard.ts';
+import { copyText } from './selection.ts';
+import { autoCopySelection } from './copyOnSelect.ts';
+import { terminalArrow } from './terminalKeys.ts';
 import { optionWrites } from './shortcuts.ts';
 import { subscribeTheme, terminalFont, terminalTheme } from './theme.ts';
 

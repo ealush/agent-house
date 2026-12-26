@@ -31,7 +31,7 @@ import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
 import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
-import { reviewApi } from './reviewApi.ts';
+import { reviewCalls } from './reviewCalls.ts';
 import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
 import { lazyRetry } from './hostReach.ts';
@@ -68,7 +68,7 @@ function useCommits(client: HostApi, uid: string | undefined, working: boolean):
     if (!uid) return setCount(0);
     if (working) return;
     let live = true;
-    reviewApi(client.base)
+    reviewCalls(client.base)
       .sessionCommits(uid)
       .then((c) => live && setCount(c.commits.length), () => live && setCount(0));
     return () => {

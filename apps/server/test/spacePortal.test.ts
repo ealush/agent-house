@@ -1,17 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  buildSpaceChiefBrief,
-  checkWords,
-  chiefsInSpace,
-  expandSpacePath,
-  notesInSpace,
-  sameSpacePath,
-  taskClosed,
-  tasksInOrder,
-  unmanagedInSpace,
-  workersOf,
-} from '../web/spacePortal.ts';
+import { buildSpaceChiefBrief, checkWords, expandSpacePath, notesInSpace, sameSpacePath, taskClosed, tasksInOrder, unmanagedInSpace } from '../web/spacePortal.ts';
+import { chiefsInSpace, workersOf } from '../web/spaceWins.ts';
 import { canonicalProjectPath, inboxProjects, projectFolder } from '../web/inboxProject.ts';
 import { rankSessions } from '../web/sessionRank.ts';
 import type { Win } from '../web/api.ts';

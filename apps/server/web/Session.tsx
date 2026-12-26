@@ -13,7 +13,7 @@ import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
 import { statusWord } from './status.ts';
-import { workersOf } from './spacePortal.ts';
+import { workersOf } from './spaceWins.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
@@ -28,7 +28,7 @@ import { useFileDrop } from './useFileDrop.ts';
 import { BranchPicker, BranchSheet, ChangesPanel, usePull } from './Branch.tsx';
 import { PullAnchor } from './PullAnchor.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
-import { reviewApi } from './reviewApi.ts';
+import { reviewCalls } from './reviewCalls.ts';
 // Side chat and past chats (with the markdown renderer) load when the Chat panel first opens.
 const SideChat = lazyRetry(() => import('./SideChat.tsx').then((m) => ({ default: m.SideChat })));
 const ChatHistory = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatHistory })));
@@ -989,7 +989,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     if (review.layer) return review.open(review.layer.stackId, review.layer.pr);
     setOpeningReview(true);
     try {
-      const out = await reviewApi().openForSession(w.uid);
+      const out = await reviewCalls().openForSession(w.uid);
       if (out.created) window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Started review for this session' }));
       review.open(out.stack.id, out.pr);
     } catch (e) {

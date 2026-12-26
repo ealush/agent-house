@@ -2,7 +2,8 @@
 // (docs/spec/15-scratchpads.md SCR-2..4): revisions, writeId retries, conflicts, tombstones.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { continueList, firstLine, NotesBook, noteTitle, type NoteDTO, type NotesApi, type Storage } from '../web/notes.ts';
+import { firstLine, NotesBook, noteTitle, type NoteDTO, type NotesApi, type Storage } from '../web/notes.ts';
+import { continueList } from '../web/noteLists.ts';
 
 class Refused extends Error {
   status: number;

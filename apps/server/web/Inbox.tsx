@@ -39,7 +39,7 @@ import { incidentIn, needsBy, reviewIn, saidIn } from './needsPlace.ts';
 import { canonicalProjectPath, chosenProject, inboxProjects, inProject, NOT_IN_A_SPACE, placedSpace, projectFolder, projectLabel, storedProject, type InboxProject } from './inboxProject.ts';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
 import type { SpaceTool } from './SpacePortal.tsx';
-import { chiefsInSpace, workersOf } from './spacePortal.ts';
+import { chiefsInSpace, workersOf } from './spaceWins.ts';
 import { newSpace, plainSpaces, spaceOn, useSpaces } from './spaces.ts';
 
 // A Space's page and its menu: a large part of the page that only a Space needs. Asked for at once when the Inbox

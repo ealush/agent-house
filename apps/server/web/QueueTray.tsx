@@ -3,7 +3,8 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useR
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, removeQueued, showError, takeQueued } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { pendingQueue, misplaced, removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
+import { removeOutgoing, useOutbox } from './outbox.ts';
+import { pendingQueue, misplaced, uploadWords } from './outboxQueue.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
@@ -12,7 +13,8 @@ import { ahLabel, fromPeek, fromWhat } from './messageFrom.ts';
 import { heldLine } from './queueHeld.ts';
 import { calm, DUR, EASE } from './motion.ts';
 import { yours } from './stay.ts';
-import { keepQueueFolded, keepRowHeights, QUEUE_SHOWN, queueFolded, QueueRoom, QueueTitle, queueTrimmed, roomStood, UnsentNote } from './QueueRoom.tsx';
+import { keepQueueFolded, QUEUE_SHOWN, queueFolded, QueueRoom, QueueTitle, queueTrimmed, roomStood, UnsentNote } from './QueueRoom.tsx';
+import { keepRowHeights } from './queueHeights.ts';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way

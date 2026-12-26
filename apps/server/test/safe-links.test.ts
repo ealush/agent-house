@@ -19,7 +19,8 @@ const draw = (C: unknown, props: object) => renderToStaticMarkup(createElement(C
 const HOSTILE = ['vscode://file/etc/passwd', 'javascript:alert(1)', 'data:text/html,hi', 'ssh://x', '//elsewhere.example/x', ' https://x.example'];
 
 test('a pull request links only to a page on the web', async () => {
-  const { PullAnchor, GitHubLink } = await vite.ssrLoadModule('/web/PullAnchor.tsx');
+  const { PullAnchor } = await vite.ssrLoadModule('/web/PullAnchor.tsx');
+  const { GitHubLink } = await vite.ssrLoadModule('/web/GitHubLink.tsx');
   const url = 'https://github.com/me/proj/pull/2';
   assert.match(draw(PullAnchor, { url, number: 2, children: '#2' }), /href="https:\/\/github\.com\/me\/proj\/pull\/2"/);
   assert.match(draw(GitHubLink, { url, number: 2 }), /href="https:/);

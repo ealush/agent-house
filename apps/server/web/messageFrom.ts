@@ -1,9 +1,8 @@
 // Who a message ah typed for another session or the host is from (server/envelope.ts), in
 // words: shared by the conversation's cards (gui/) and the queue tray, which loads without them.
 import type { MessageFrom } from '../server/feed/schema.ts';
+import { SENDER_UNKNOWN } from './senderUnknown.ts';
 
-/** Sent without a session and by no one signed in (server/envelope.ts `unknownSender`). The same words everywhere. */
-export const SENDER_UNKNOWN = 'Sender unknown';
 export const isUnknown = (from: MessageFrom): boolean => from.kind === 'message' && from.event === 'unknown';
 
 /** Who a message from another session is, as a line says it: "Mail from Chips padding · Tests". */
