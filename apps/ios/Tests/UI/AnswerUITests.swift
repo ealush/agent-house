@@ -310,7 +310,9 @@ final class AnswerUITests: XCTestCase {
         asked = try await host.question(question, body: body, options: ["Postgres", "SQLite"])
         // Under another request it's a row, and a tap opens its card.
         if !app.buttons["SQLite"].waitForExistence(timeout: 10) {
-            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", question)).firstMatch)
+            // An address in the row has marks in it that keep it on one line: by the words before it.
+            let words = question.components(separatedBy: "http")[0]
+            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch)
         }
         // A card that has just come up takes no answer for a moment (`AnswerGate`).
         try await Task.sleep(for: .seconds(2))

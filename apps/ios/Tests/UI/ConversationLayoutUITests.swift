@@ -1918,7 +1918,7 @@ struct DemoHost {
     /// What an agent wants you to know; its id.
     func notice(_ text: String) async throws -> String {
         let answer = try await call("POST", "/api/notices", ["text": text]) as? [String: Any]
-        guard let id = (answer?["notice"] as? [String: Any])?["id"] as? String else {
+        guard let id = answer?["id"] as? String else {
             throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the notice wasn't put"])
         }
         return id
