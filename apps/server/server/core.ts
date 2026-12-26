@@ -14,7 +14,7 @@ import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
 import { SourceControl, type ScmTarget } from './scm.ts';
 import { ahCommand, linkHints } from './sessionLinks.ts';
-import { TurnClocks } from './turnClock.ts';
+import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
@@ -1848,6 +1848,21 @@ export class Core {
     return file ? conversationAnswered(file, sought) : true;
   }
 
+  /**
+   * How far the turn for message `id` is, by what's kept and what the agent's own hook said, however
+   * short the turn was: it `waits` (queued, not in the conversation yet, or only just), it `ended`, or
+   * null where that can't be told: an agent with no such hook, another machine's, or one typed in
+   * before ah restarted.
+   */
+  async turnFor(uid: string, id: string): Promise<'waits' | 'ended' | null> {
+    const w = (await this.current()).windows.find((x) => x.uid === uid);
+    const raw = w && (await t.listWindows()).find((x) => x.windowId === w.id);
+    if (!raw?.doneAt) return null;
+    if (this.queues.waits(uid, id)) return 'waits';
+    const typed = this.queues.wasDelivered(uid, id) ? (this.sentAt.get(uid) ?? null) : null;
+    return turnSaid({ state: raw.hookState, at: raw.hookAt, doneAt: raw.doneAt }, typed, Date.now());
+  }
+
   private feedOf(uid: string, agent: string | null): string | undefined {
     const preset = agent ?? this.registry.get(uid)?.harness;
     return preset ? this.config.presets.find((p) => p.id === preset)?.feed : undefined;
@@ -2364,7 +2379,7 @@ export class Core {
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
       // A message, not an answer: what it asks by then isn't what this was written for.
-      const asks = w.agent && w.status !== 'waiting' ? (tail: string[]) => takesEnter(tail, this.preset(w.agent!), text) : undefined;
+      const asks = w.agent && w.status !== 'waiting' ? (tail: string[], before?: string[]) => takesEnter(tail, this.preset(w.agent!), text, before) : undefined;
       await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell, ...(asks ? { asks } : {}) });
     } catch (err) {
       if (err instanceof t.EnterHeld) this.queues.mayBeLeft(w.uid, text);
@@ -2413,15 +2428,22 @@ export class Core {
         }
         return keys;
       }));
+      this.requestOver(w);
     });
     this.tick().catch(() => {});
+  }
+
+  /** What was told of a request goes with its answer: the next one is proven by its own. */
+  private requestOver({ id, ask }: WindowView): void {
+    const told = toldOf(ask);
+    if (told?.said) t.forgetTold(id, told.said, told.entry).catch(() => {});
   }
 
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
   private guard({ ask, cwd, uid, agent }: Pick<WindowView, 'ask' | 'cwd' | 'uid' | 'agent'>, actorUid: string | null | undefined, owner = false): void {
     if (ask?.kind === 'choice') this.toYou(actorUid, owner);
     const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir() }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
-    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (`ah hooks install`)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
   }
 
   /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
@@ -2528,6 +2550,7 @@ export class Core {
         await this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key));
         if (w.ask?.gate) await this.pickMoved(w, picker, key);
       });
+      this.requestOver(w);
       // Answered, by anyone: ah's own yes doesn't follow it in.
       if (space) this.registry.setMeta(uid, 'ah.launch.space', undefined);
       if (person && !actorUid) added = seen;

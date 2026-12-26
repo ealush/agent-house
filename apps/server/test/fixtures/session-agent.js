@@ -2,7 +2,8 @@
 // transcript of FAKE_TURNS turns behind it, then each line typed in answered, as the real one.
 //
 //   ASK        a Bash call waiting on Claude's permission prompt, drawn on screen; any key answers it
-//   SLOW …     a turn that runs 20 s (the screen moving), then its reply; Escape stops it
+//   SLOW <ms>  a turn that runs that long (the screen moving), then its reply; Escape stops it
+//              (without a number it's a mistake in the test, and the stand-in ends)
 //   ERR        a step (Bash) that fails
 //   THINK      a reply with its reasoning before it
 //   anything   a reply that says what it got, 400 ms later (a turn with a length to it)
@@ -88,14 +89,16 @@ process.stdin.on('data', (chunk) => {
       process.stdout.write(`${'─'.repeat(process.stdout.columns)}\n Bash command\n\n   rm -rf build\n   Remove the build folder\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n`);
       continue;
     }
-    if (prompt.startsWith('SLOW')) {
+    const slowFor = prompt.match(/^SLOW (\d+)/);
+    if (!slowFor && /^SLOW\b/.test(prompt)) throw new Error(`SLOW takes how long, in ms: ${prompt}`);
+    if (slowFor) {
       const ticking = setInterval(() => process.stdout.write('.'), 200);
       const done = setTimeout(() => {
         clearInterval(ticking);
         slow = null;
         write('assistant', [{ type: 'text', text: `Done: ${prompt}` }]);
         console.log('\nDONE');
-      }, 20000);
+      }, Number(slowFor[1]));
       slow = { ticking, done };
       continue;
     }

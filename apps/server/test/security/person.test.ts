@@ -167,38 +167,41 @@ test('a session that names itself decides none of these either', async () => {
 
 test("a dangerous command, and a yes that lasts, are approved by a person; a plain one as before", async () => {
   const s = await launch('claude');
-  const prompted = async (drawn: RegExp) => {
+  const prompted = async (drawn: RegExp, command: string, again = true) => {
     s.hook({ hook_event_name: 'UserPromptSubmit' });
+    tellsOf(ah, s.id, command);
     s.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+    // Drawn once its hooks have run: a pass in between would name the new screen by the old report.
+    if (again) s.next();
     await until(() => drawn.test(ah.tmux('capture-pane', '-p', '-J', '-t', s.id)), 10_000, 'its prompt drawn');
     return until(async () => {
       const w = await s.w();
       return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null;
     }, 10_000, 'needs you');
   };
-  tellsOf(ah, s.id, 'mkdir -p build/x && cp README.md build/x/');
-  let w = await prompted(/mkdir -p/);
+  let w = await prompted(/mkdir -p/, 'mkdir -p build/x && cp README.md build/x/', false);
   const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
   for (const [who, call] of others()) {
     for (const key of ['2', '3']) refused(await http(ah, 'POST', at('choose'), { ...call, body: { key, prompt: w.askId } }), 'person_only', `${who}, row ${key}`);
     refused(await http(ah, 'POST', at('send'), { ...call, body: { text: '2' } }), 'person_only', `${who}, typed`);
   }
   assert.equal(s.keys(), '', 'nothing typed');
-  s.next();
   // Two rules, in this order (Core.answer, Core.choose): who may give a yes, then whether one can be given at all. Out of
   // sight in part, it can't be, so a person hears that; anyone else hears first that it isn't theirs to give.
-  w = await prompted(/&& git push --force/);
+  w = await prompted(/&& git push --force/, 'pnpm test && git push --force origin main');
   await until(async () => (await s.w())?.ask?.unseen, 10_000, 'known to be cut');
   w = await s.w();
-  for (const [who, call] of others()) refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', `${who}, cut off`);
+  for (const [who, call] of others()) {
+    const r = await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } });
+    assert.deepEqual([r.status, r.json().code], [403, 'guardrail_blocked'], `${who}, cut off: ${r.body}`);
+    assert.match(r.json().error, /^only you can approve this: it can't be checked that its screen shows all of it/, who);
+  }
   for (const [who, call] of people()) for (const [how, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) {
     const r = await http(ah, 'POST', at(how), { ...call, body: { ...body, prompt: w.askId } });
     assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], `${who}, cut off: ${r.body}`);
   }
   assert.equal(s.keys(), '', 'nothing typed');
-  tellsOf(ah, s.id, 'git push --force origin main');
-  s.next();
-  w = await prompted(/^(?![\s\S]*&& git push)[\s\S]*git push --force/);
+  w = await prompted(/^(?![\s\S]*&& git push)[\s\S]*git push --force/, 'git push --force origin main');
   for (const [who, call] of others()) {
     refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', who);
     refused(await http(ah, 'POST', at('choose'), { ...call, body: { key: '1', prompt: w.askId } }), 'guardrail_blocked', who);

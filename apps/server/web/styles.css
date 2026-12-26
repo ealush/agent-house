@@ -15433,6 +15433,19 @@ select.space-select {
   margin-inline-end: -10px;
   font-weight: 400;
 }
+.task-state.check-failed {
+  color: var(--danger);
+}
+.task-state.check-failed svg {
+  flex-shrink: 0;
+}
+/* Its words in two lines: the task's own name keeps the width. */
+.narrow .task-state.check-failed {
+  height: auto;
+  max-width: 9.5em;
+  white-space: normal;
+  text-align: end;
+}
 .space-memory-body {
   display: grid;
   gap: 8px;

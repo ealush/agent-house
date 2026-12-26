@@ -16,14 +16,15 @@ before(async () => {
   // "enter", after the first Enter, which it loses) it draws a request in the box's place; SIGUSR2 goes back to the prompt, its
   // field as it was. sent.log: each message, and "YES" for an Enter at the request.
   for (const id of ['worker', 'grok']) writeFileSync(join(dir, `${id}.mjs`), `process.title = '${id}'; import { appendFileSync, readFileSync } from 'node:fs';
-const { on, turn, box } = JSON.parse(readFileSync('screens.json', 'utf8')); let at = 'prompt', field = '', set = turn === null;
+const { on, turn, box, asks } = JSON.parse(readFileSync('screens.json', 'utf8')); let at = 'prompt', field = '', set = turn === null, shown = true;
 const rule = '─'.repeat(60); const REQUEST = [rule, ' Bash command', '', '   git push --force origin main', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'].join('\\r\\n');
-const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (at === 'prompt' ? (box ? [rule, '❯ ' + field, rule, '  ? for shortcuts'] : ['Ready.', '', ' say: ' + field]).join('\\r\\n') : REQUEST));
-process.stdout.write('\\x1b[?2004h'); process.stdin.setRawMode(true); process.stdin.on('data', (d) => { for (const k of d.toString().replace(/\\x1b\\[20[01]~/g, '').split(/(\\r|\\x15)/).filter(Boolean)) {
-  if (at !== 'prompt') { if (k === '\\r') appendFileSync('sent.log', 'YES\\n'); continue; }
+const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (at === 'prompt' ? (box ? [rule, '❯ ' + field, rule, '  ? for shortcuts'] : ['Ready.', '', ' say: ' + field]).join('\\r\\n') : asks?.split('\\n').join('\\r\\n') ?? REQUEST));
+process.stdout.write('\\x1b[?2004h'); process.stdin.setRawMode(true); process.stdin.on('data', (d) => { for (const k of d.toString().replace(/\\x1b\\[20[01]~/g, '').split(/(\\x1b\\[\\d+;\\d+R|\\r|\\x15)/).filter(Boolean)) {
+  if (/^\\x1b\\[\\d+;\\d+R$/.test(k)) { shown = true; continue; }
+  if (at !== 'prompt') { if (k === '\\r') appendFileSync('sent.log', shown ? 'YES\\n' : 'YES, before the terminal had it\\n'); continue; }
   const lost = on === 'enter' && !set && k === '\\r';
   if (k === '\\x15') field = ''; else if (k !== '\\r') field += k; else if (!lost) { appendFileSync('sent.log', field + '\\n'); field = ''; }
-  if (!set && (on === 'text' ? k !== '\\r' : lost)) { set = true; setTimeout(() => { at = 'request'; draw(); }, turn); } draw(); } });
+  if (!set && (on === 'text' ? k !== '\\r' : lost)) { set = true; setTimeout(() => { at = 'request'; shown = false; draw(); process.stdout.write('\\x1b[6n'); }, turn); } draw(); } });
 process.on('SIGUSR2', () => { at = 'prompt'; draw(); }); draw();
 `);
   const agent = (id: string, more: object) => ({ id, name: id, command: `exec ${process.execPath} ${join(dir, `${id}.mjs`)}`, match: `^${id}(\\.mjs)?$`, approveKeys: ['Enter'], waitingPatterns: ['Do you want to'], ...more });
@@ -31,10 +32,10 @@ process.on('SIGUSR2', () => { at = 'prompt'; draw(); }); draw();
 });
 after(() => cleanup(ah));
 
-async function atPrompt(o: { preset?: string; on?: 'text' | 'enter'; turn: number | null; box: boolean }) {
+async function atPrompt(o: { preset?: string; on?: 'text' | 'enter'; turn: number | null; box: boolean; asks?: string }) {
   const cwd = join(dir, 'files', `worker${++n}`);
   mkdirSync(cwd, { recursive: true });
-  writeFileSync(join(cwd, 'screens.json'), JSON.stringify({ on: o.on ?? 'text', turn: o.turn, box: o.box }));
+  writeFileSync(join(cwd, 'screens.json'), JSON.stringify({ on: o.on ?? 'text', turn: o.turn, box: o.box, asks: o.asks }));
   const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: o.preset ?? 'worker', cwd } })).json();
   const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
   const is = (...statuses: string[]) => until(async () => { const w = await window(); return w?.agent && statuses.includes(w.status) ? w : null; }, 25_000, statuses.join(' or '));
@@ -63,8 +64,34 @@ for (const box of [true, false])
     await s.end();
   });
 
+// A message about a request, or one that passes a worker's on, holds its words, and the request may come up just then.
+const CLAUDE = `${'─'.repeat(60)}\n Bash command\n\n   git push --force origin main\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. No`;
+const CODEX = '  Would you like to run the following command?\n\n  $ git push --force origin main\n\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n\n  Press enter to confirm or esc to cancel';
+const LIST = `${'─'.repeat(60)}\n git push --force origin main\n\n Do you want to proceed?\n ❯ Yes\n   No\n\n Enter to confirm · Esc to cancel`;
+const inLine = (s: string) => s.replace(/─/g, '').split(/\s+/).join(' ').trim();
+for (const box of [true, false])
+  test(`a message that holds the words of the request drawn as it goes in doesn't answer it (${box ? 'a box ah reads' : "one it can't"})`, { timeout: 150_000 }, async () => {
+    const yes: string[] = [];
+    for (const [what, asks, text] of [
+      ['quoted in a line', CLAUDE, `Your screen says "${inLine(CLAUDE)}": tell me first what it pushes`],
+      ['its rows', CLAUDE, `It asks:\n${CLAUDE}\nWhat does it push?`],
+      ['nothing but its last rows', CLAUDE, CLAUDE.split('\n').slice(-3).join('\n')],
+      ['Codex, its rows', CODEX, `orbit-worker asks:\n${CODEX}`],
+      ['Codex, nothing but its rows', CODEX, CODEX.trim()],
+      ['a list without numbers', LIST, `It says "${inLine(LIST)}": why`],
+      ['the same, nothing but its rows', LIST, LIST],
+    ] as const) await Promise.all([20, 60, 100].map(async (turn) => {
+      const s = await atPrompt({ turn, box, asks });
+      await s.send(text);
+      await new Promise((r) => setTimeout(r, 900));
+      if (s.sent().includes('YES')) yes.push(`${what}, drawn after ${turn} ms`);
+      await s.end();
+    }));
+    assert.deepEqual(yes, []);
+  });
+
 test('a message that reads like a request, or like a list of answers, goes in as any other', { timeout: 60_000 }, async () => {
-  for (const box of [true, false]) for (const text of ['Do you want to ship it?', '❯ 1. Yes, both of them', 'Why (y/N)?']) {
+  for (const box of [true, false]) for (const text of ['Do you want to ship it?', '❯ 1. Yes, both of them', 'Why (y/N)?', 'It says "Do you want to proceed? ❯ 1. Yes 2. No": why?', 'Would you like to run the following command?']) {
     const s = await atPrompt({ turn: null, box });
     const r = await s.send(text);
     assert.equal(r.outcome, 'delivered', `${text}: ${JSON.stringify(r)}`);

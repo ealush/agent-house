@@ -2,7 +2,7 @@
 // and external approval-guardrail policies for cross-session orchestration.
 // Zero I/O: tested directly with plain values.
 import { leftOut } from './choices.ts';
-import type { Told } from './permission.ts';
+import { PART_NOTE, type Told } from './permission.ts';
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
 import { titleAsSender } from './names.ts';
@@ -309,6 +309,9 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
 /** Claude Code's heading over a command, or over a subagent's request of any kind. */
 const CALLS = /^\s*bash command\b|\S\s+·\s+from\s/im;
 
+/** What Claude Code asks about that runs no command of its own: files, the web, a plan, a tool of a server it was given. Any other heading is one nobody but the owner says yes to. */
+const NO_COMMAND = /^\s*(?:(?:(?:edit|create|overwrite|write|read|delete) (?:files?|notebook)|fetch|web ?(?:search|fetch)|search|tool use|use skill)\b|approve the plan\b)/i;
+
 /** Its agent says that it left lines out; or it asks for a command, and it isn't proven that all of it stands there. */
 const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its screen shows all of what it asks: forward this prompt to the user instead" };
 
@@ -322,13 +325,14 @@ const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which
  * the agent's own signs for lines left out tell. An agent's question to its user isn't one to approve.
  */
 export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = null, places = NO_PLACES, tells = false }: { cwd?: string | null; places?: Places; tells?: boolean } = {}): { rule: string; reason: string } | null {
-  const drawn = checkApprovalGuardrail(ask, cwd, places);
+  // Warned of for want of a proof alone: what is there is judged all the same.
+  const drawn = checkApprovalGuardrail(ask?.text?.startsWith(PART_NOTE) ? { ...ask, cut: false } : ask, cwd, places);
   // Cut can be its beginning or, by its own signs, any part of it: said as what it is, below.
   if (!ask || told?.proven || (drawn && drawn.rule !== 'not_seen_whole')) return drawn;
   const said = told?.command && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
   if (said) return said;
-  const command = ask.kind === 'command' || CALLS.test(ask.text ?? '');
-  if (told?.command || (tells && command)) return tells && command && !told?.named ? UNTOLD : UNSEEN;
+  const command = ask.kind === 'command' || CALLS.test(ask.text ?? '') || (!!told?.tells && !NO_COMMAND.test(ask.text ?? ''));
+  if (told?.command || (tells && command)) return tells && command && !told?.tells ? UNTOLD : UNSEEN;
   return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : drawn;
 }
 
