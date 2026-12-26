@@ -16,7 +16,7 @@ const CASES: Case[] = JSON.parse(readFileSync(path('../../../../packages/protoco
 const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
 let ah: Ah, n = 0;
 before(async () => {
-  const command = `exec ${process.execPath} ${path('../fixtures/drawn-dialog.js')} keys.log one.txt one.txt`;
+  const command = `exec ${process.execPath} ${path('../fixtures/drawn-dialog.js')} --at=220 keys.log one.txt one.txt`;
   ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'], waitingPatterns: ['[Dd]o you want to'] }] }, dir);
 });
 after(() => cleanup(ah));
