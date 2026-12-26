@@ -274,7 +274,20 @@ test('while a command has begun that the request on the screen may be, only the 
   assert.equal(refused(own, `${late} ${tells('pnpm test')}`, 80), 'not_on_screen');
   assert.equal(owners(own, `${late} ${tells('pnpm test')}`, 80).warns, false);
   assert.equal(refused(own, `${tells('pnpm test')} ${late}`, 80), 'not_on_screen', 'whichever was first');
-  assert.equal(refused(own, `Main:0:${'0'.repeat(64)}:${now} ${tells('pnpm test')}`, 80), 'not_on_screen', 'one with a hidden sign: nobody knows how it is drawn');
+  assert.equal(refused(own, `Main:x:${'0'.repeat(64)}:${now} ${tells('pnpm test')}`, 80), 'not_on_screen', 'one with a hidden sign: nobody knows how it is drawn');
+  // The same agent's request from before, which may still be up: what is drawn may be that, however long it has waited, so nobody but the owner says yes.
+  const before = tells('pnpm test\ngit push --force', 'MAIN', now - 700);
+  assert.equal(refused(own, `${tells('pnpm test')} ${before}`, 80), 'not_on_screen', 'that one, with a line left out');
+  // Whole and still up as the next one begins, it is no reason to warn the owner; once the next has asked, and the heading says that one waits, that is it.
+  for (const [what, told, warns] of [
+    ['the next one begins', `${tells('ls', 'Main', now)} ${tells('pnpm test', 'MAIN', now - 700)}`, false],
+    ['a longer one begins', `${late} ${tells('pnpm test', 'MAIN', now)}`, false],
+    ['the next one asked, and it is another', `${tells('pnpm test\ngit push --force')} ${tells('pnpm test', 'MAIN', now)}`, true],
+    ['one that only runs has the same words', `${late} ${tells('pnpm test', 'Main', now)}`, true],
+  ] as const) {
+    assert.equal(owners(own, told, 80).warns, warns, what);
+    assert.equal(refused(own, told, 80), 'not_on_screen', `${what}: for anyone else`);
+  }
   assert.equal(refused(own, `${tells('pnpm lint', 'Main', now)} ${tells('pnpm test')}`, 80), null, 'no longer than what is drawn: with a line left out it would be shorter');
   // A heading that names nobody may be a subagent's all the same; one that names a subagent is never the main agent's.
   assert.equal(refused(own, `${tells('pnpm test\ngit push --force', 'Sub-0123abcd', now)} ${tells('pnpm test')}`, 80), 'not_on_screen', "a subagent's");
@@ -324,4 +337,22 @@ test("the command stands between Claude Code's own rules, never between dashes i
     const all = said.slice(4, said.findLastIndex((l) => /^╌/.test(l))).join('\n');
     assert.equal(refused(said, tells(all), 80), 'not_on_screen', `"${row}": nor is what follows it the command`);
   }
+});
+
+test("a heading is another tool's only right under the rule over this very request, and never while a command with a hidden sign may be drawn", () => {
+  const now = Math.floor(Date.now() / 1000);
+  const own = ['git push --force origin main', '─'.repeat(12), 'Edit file', 'ls'].join('\n');
+  const left = ['─'.repeat(80), ' Edit file', ' notes.md', ''];
+  const rows = [...left, ...drawn('', own, 80, ' · from the general-purpose agent')];
+  assert.equal(refused(rows, tells(own, 'sub-0123abcd'), 80), 'not_on_screen', 'the frame of an edit before it lends it nothing');
+  assert.equal(owners(rows, tells(own, 'sub-0123abcd'), 80).warns, true);
+  // A sign that shows as nothing, or takes the row back to its beginning, may have drawn that heading.
+  const edit = drawn('', 'x', 80).with(1, ' Edit file');
+  const [zero, some] = ['0'.repeat(64), 'a'.repeat(64)];
+  assert.equal(refused(edit, `main:0:${zero}:1`, 80), null, 'an edit');
+  for (const told of [`main:x:${some}:1`, `sub-0123abcd:x:${some}:1 main:0:${zero}:1`, `Main:x:${some}:${now} main:0:${zero}:1`, `MAIN:x:${some}:1 main:0:${zero}:1`]) {
+    assert.equal(refused(edit, told, 80), 'not_on_screen', told);
+    assert.equal(owners(edit, told, 80).warns, true, told);
+  }
+  assert.equal(refused(edit, `Main:x:${some}:${now - 700} main:0:${zero}:1`, 80), null, 'one that ended without a word');
 });
