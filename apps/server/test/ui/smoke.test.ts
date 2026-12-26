@@ -618,6 +618,8 @@ test('desktop: ↓ then a choice key answers a prompt from the inbox, and focus 
   const card = page.locator('.need-open:not([inert]) .card-needs', { hasText: 'zz-agent-keys' });
   await card.waitFor({ timeout: 30_000 });
   await card.locator('.card-title').focus();
+  // Nor a key: this one was here when the Inbox opened, and hasn't been for 0.4 s.
+  await stood(card.locator('.ask-option').first());
   // The keys drawn on the choices work from the card's title, where ↓ lands.
   await page.keyboard.press('1');
   assert.match(await focused(page), /button\.ask-option/, 'the answer keeps focus, not the page');
