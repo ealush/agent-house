@@ -54,7 +54,8 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    a resume, the palette, a search hit, the scratchpad, a split's new shell, a Space's Chief, a past
    conversation picked in a blank session, a fork, *Continue in*, a relaunch. A session, a fork or
    *Continue in* that couldn't start after its window was closed says so where you are, with the reason,
-   and with the message typed for it to copy when that's kept nowhere else.
+   and with the message typed for it to copy when that's kept nowhere else. A Chief of Staff does
+   too; one that started without its brief says that, and has the brief in its message box, to send.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and

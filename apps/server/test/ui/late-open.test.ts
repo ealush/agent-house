@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page, type Locator } from 'playwright-core';
+import { chromium, type Browser, type Page, type Locator, type Route } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -348,6 +348,114 @@ for (const fails of FAILS)
       assert.deepEqual(errors, []);
       await ctx.close();
     });
+
+/** A Space of its own, and Start Chief of Staff pressed in it; `answers` say what becomes of each request held. */
+async function startChief(space: string, asks: RegExp, answers: ((r: Route) => Promise<unknown>)[]) {
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: space, projects: [] } })).status, 201);
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  let answer = () => {};
+  const answered = new Promise<void>((ok) => (answer = ok));
+  const asked: { id?: string; text?: string }[] = [];
+  let creates = 0;
+  page.on('request', (r) => void (r.method() === 'POST' && START.test(new URL(r.url()).pathname) && creates++));
+  await page.route((url) => asks.test(url.pathname), async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback();
+    const say = answers[Math.min(asked.length, answers.length - 1)];
+    asked.push(r.request().postDataJSON());
+    await answered;
+    await say(r);
+  });
+  await page.goto(`http://localhost:${ah.port}/#${await sessionIn('orbit-web')}`, { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: space, exact: true }).click();
+  await page.getByRole('button', { name: `${space} Space` }).click();
+  await page.getByRole('menuitem', { name: 'Start Chief of Staff…' }).click();
+  const form = page.locator('dialog.space-dialog[open]');
+  await form.getByRole('textbox', { name: 'What it should do' }).fill('Keep the boats counted');
+  await form.getByRole('button', { name: 'Start Chief of Staff' }).click();
+  await until(async () => asked.length === 1, 15_000, 'it was asked');
+  const notices = page.locator('.toast-stack .toast-text');
+  return {
+    ctx, page, errors, form, asked, answer: () => answer(), creates: () => creates, notices,
+    /** Closes its window and goes elsewhere: where you are then. */
+    leave: async () => {
+      await page.keyboard.press('Escape');
+      await form.waitFor({ state: 'detached' });
+      await goTo(page, 'orbit-site');
+      await page.waitForTimeout(600);
+      return view(page);
+    },
+    says: async (words: string) => {
+      await notices.filter({ hasText: words }).waitFor().catch(async () => assert.fail(`not said: ${words}; said: ${JSON.stringify(await notices.allTextContents())}`));
+    },
+    copied: async () => {
+      await page.locator('.toast-stack').getByRole('button', { name: 'Copy its message' }).click();
+      await page.locator('.toast-stack').getByText('Copied its message').waitFor();
+      return page.evaluate(() => navigator.clipboard.readText());
+    },
+    chiefs: async () => (await windows(ah)).filter((w) => w.title === `Chief of Staff · ${space}`),
+  };
+}
+const BRIEF = /\/api\/sessions\/[^/]+\/send$/;
+const refuse = (error: string) => (r: Route) => r.fulfill({ status: 500, json: { error } });
+const chiefBox = (page: Page) => page.locator('.composer textarea').first();
+
+for (const lost of [false, true])
+  test(`desktop: a Chief of Staff ${lost ? 'whose answer was lost' : 'the host refused'} after its window was closed says so where you are, with what it should do to copy`, { skip, timeout: 60_000 }, async () => {
+    const c = await startChief(lost ? 'Quay' : 'Pier', START, [lost ? (r) => r.abort() : refuse('No room for another session')]);
+    const was = await c.leave();
+    c.answer();
+    await c.says("Couldn't start the Chief of Staff");
+    await c.says(lost ? 'It may have started: look for it in the list first.' : 'No room for another session.');
+    if (!lost) assert.equal(await c.notices.filter({ hasText: 'may have started' }).count(), 0);
+    assert.deepEqual(await view(c.page), was);
+    assert.equal(await c.copied(), 'Keep the boats counted');
+    assert.deepEqual(c.errors, []);
+    await c.ctx.close();
+  });
+
+for (const gone of [true, false])
+  test(`desktop: a Chief of Staff that couldn't get its brief ${gone ? 'says so where you are' : 'opens for whoever waited'}, with the brief in its box`, { skip, timeout: 60_000 }, async () => {
+    const c = await startChief(gone ? 'Mole' : 'Slip', BRIEF, [refuse('Its terminal is busy')]);
+    const was = gone ? await c.leave() : null;
+    c.answer();
+    await c.says('The Chief of Staff started without its brief');
+    await c.says('Its terminal is busy. The brief is in its message box, to send from there.');
+    const [chief, ...more] = await c.chiefs();
+    assert.ok(chief && !more.length, 'one Chief, in the list');
+    if (was) {
+      assert.deepEqual(await view(c.page), was);
+      await c.page.evaluate((uid) => (location.hash = `#${uid}`), chief.uid);
+    }
+    await isOpen(c.page, chief.uid);
+    const brief = c.asked[0].text!;
+    assert.match(brief, /Keep the boats counted/);
+    await until(async () => (await chiefBox(c.page).inputValue()).trim() === brief.trim(), 10_000, 'the brief is in its box');
+    assert.equal(await c.copied(), brief);
+    assert.equal(c.creates(), 1);
+    assert.deepEqual(c.errors, []);
+    await c.ctx.close();
+  });
+
+test("desktop: a Chief of Staff's brief whose answer was lost is asked again as the same one, and nothing is said", { skip, timeout: 60_000 }, async () => {
+  const c = await startChief('Weir', BRIEF, [async (r) => (await r.fetch(), await r.abort()), (r) => r.fallback()]);
+  c.answer();
+  const [chief] = await until(async () => {
+    const all = await c.chiefs();
+    return all.length === 1 && c.asked.length === 2 && all;
+  }, 15_000, 'asked again');
+  await isOpen(c.page, chief.uid);
+  assert.ok(c.asked[0].id && c.asked[0].id === c.asked[1].id, 'under one id');
+  assert.equal(await c.notices.count(), 0);
+  assert.equal(await chiefBox(c.page).inputValue(), '');
+  assert.deepEqual(c.errors, []);
+  await c.ctx.close();
+});
 
 test("desktop: a pane closed while a split's shell is on its way stays closed, and the shell goes into its chooser", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, came, settled } = await asked({ asks: START });
