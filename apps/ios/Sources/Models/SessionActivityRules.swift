@@ -19,8 +19,10 @@ enum SessionActivityRules {
         } else {
             switch dto.status {
             case .waiting:
-                let ask = AskParts.line(dto.ask, detail: dto.detail)
-                state = .init(phase: .waiting, detail: line(ask.isEmpty ? said : ask), answerable: dto.answerable, since: since, prompt: dto.answerable ? dto.askId : nil, queued: queued)
+                let ask = AskParts.said(dto.ask, detail: dto.detail)
+                // Its Approve answers from there: only beside a line that says all a yes would do.
+                let answerable = dto.answerable && ask.whole && !privatePreview
+                state = .init(phase: .waiting, detail: line(ask.line.isEmpty ? said : ask.line), answerable: answerable, whole: answerable ? true : nil, since: since, prompt: answerable ? dto.askId : nil, queued: queued)
             case .busy:
                 state = .init(phase: .working, detail: said ?? line(dto.detail), answerable: false, since: since, queued: queued)
             case .idle, .attention:

@@ -11,22 +11,19 @@ struct SessionLiveActivity: Widget {
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: SessionAttributes.self) { context in
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .center, spacing: 12) {
-                    AgentBadge(attributes: context.attributes, phase: Self.phase(context), size: 44)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(context.attributes.title).font(.headline).lineLimit(1)
-                            Spacer(minLength: 4)
-                            Status(state: context.state, phase: Self.phase(context)).font(.subheadline.weight(.semibold))
-                        }
-                        Text(Self.line(context)).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
-                        if let footer = Self.footer(context) {
-                            Text(footer).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
-                        }
+            // With Approve, all of the line is drawn, or Approve isn't: where text is too large for both,
+            // the buttons go and a tap opens the session.
+            Group {
+                if Self.answerable(context) {
+                    ViewThatFits(in: .vertical) {
+                        Self.card(context, approve: true, footer: true)
+                        Self.card(context, approve: true, footer: false)
+                        Self.card(context, approve: false, footer: true)
                     }
+                    .frame(maxHeight: Self.tallest - 2 * 16)
+                } else {
+                    Self.card(context, approve: false, footer: true)
                 }
-                if Self.answerable(context) { Answer(attributes: context.attributes, prompt: context.state.prompt) }
             }
             .padding(16)
             .activityBackgroundTint(nil)
@@ -47,11 +44,17 @@ struct SessionLiveActivity: Widget {
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(spacing: 10) {
-                        if let detail = Self.detail(context) {
-                            Text(detail).font(.subheadline).foregroundStyle(.secondary).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    Group {
+                        if Self.answerable(context) {
+                            ViewThatFits(in: .vertical) {
+                                Self.below(context, approve: true)
+                                Self.below(context, approve: false)
+                            }
+                            // Beside the camera, its badge and names take the rest.
+                            .frame(maxHeight: Self.tallest - 60)
+                        } else {
+                            Self.below(context, approve: false)
                         }
-                        if Self.answerable(context) { Answer(attributes: context.attributes, prompt: context.state.prompt) }
                     }
                     .padding(.horizontal, 4)
                 }
@@ -65,6 +68,42 @@ struct SessionLiveActivity: Widget {
             .keylineTint(Self.color(Self.phase(context)))
             .widgetURL(context.attributes.link)
         }
+    }
+
+    /// iOS draws no more of one than this, on the Lock Screen and in the Island, and cuts what's below.
+    static let tallest: CGFloat = 160
+
+    private static func card(_ context: ActivityViewContext<SessionAttributes>, approve: Bool, footer: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                AgentBadge(attributes: context.attributes, phase: phase(context), size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(context.attributes.title).font(.headline).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Status(state: context.state, phase: phase(context)).font(.subheadline.weight(.semibold))
+                    }
+                    words(line(context), whole: approve)
+                    if footer, let text = Self.footer(context) {
+                        Text(text).font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                }
+            }
+            if approve { Answer(attributes: context.attributes, prompt: context.state.prompt) }
+        }
+    }
+
+    /// The Island's lower part.
+    private static func below(_ context: ActivityViewContext<SessionAttributes>, approve: Bool) -> some View {
+        VStack(spacing: 10) {
+            if let detail = Self.detail(context) { words(detail, whole: approve).frame(maxWidth: .infinity, alignment: .leading) }
+            if approve { Answer(attributes: context.attributes, prompt: context.state.prompt) }
+        }
+    }
+
+    /// `whole`: as tall as it takes, never cut.
+    private static func words(_ text: String, whole: Bool) -> some View {
+        Text(text).font(.subheadline).foregroundStyle(.secondary).lineLimit(whole ? nil : 2).fixedSize(horizontal: false, vertical: whole)
     }
 
     /// Its phase as drawn: one out of date is not known, rather than still counting.
@@ -99,9 +138,9 @@ struct SessionLiveActivity: Widget {
         }
     }
 
-    /// Approve and Deny, for a plain permission prompt it's showing as it is now.
+    /// Approve and Deny, for a plain permission prompt it's showing as it is now, where all of it fits (`card`, `below`).
     static func answerable(_ context: ActivityViewContext<SessionAttributes>) -> Bool {
-        context.state.phase == .waiting && context.state.answerable && !context.isStale
+        context.state.approvable && !context.isStale
     }
 
     static func line(_ context: ActivityViewContext<SessionAttributes>) -> String {

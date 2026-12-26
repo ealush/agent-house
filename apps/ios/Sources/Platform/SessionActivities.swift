@@ -84,8 +84,21 @@ enum SessionActivities {
             throw LiveAnswer.Unavailable()
         }
         let key = host == account.hostname ? uid : "\(host)/\(uid)"
-        let outcome = await account.hub.answer(key, approve ? "approve" : "deny", prompt: prompt) {
-            try await account.hub.client(forKey: key).answer(uid, approve: approve, prompt: prompt)
+        // Held to the same as an alert's: read what it asks first, and send a yes to that alone.
+        var prompt = prompt
+        if approve {
+            let asks = try await account.hub.asked(key, prompt: prompt)
+            let shown = Activity<SessionAttributes>.activities.first { $0.attributes.uid == uid && $0.attributes.host == host }?.content.state.detail
+            switch NotificationResponses.doubt(asks, prompt: prompt, shown: shown, as: { AskParts.said($0.ask, detail: $0.detail) }) {
+            case nil: prompt = asks?.askId
+            case .changed: throw LiveAnswer.Refused(reason: "It’s asking something else now. Open it to see what.")
+            case .over: throw LiveAnswer.Refused(reason: AnswerOutcome.overWords)
+            case .partly, .unnamed, .unsealed: throw LiveAnswer.Refused(reason: "This may not show all of what’s asked. Open it to read all of it.")
+            }
+        }
+        let answered = prompt
+        let outcome = await account.hub.answer(key, approve ? "approve" : "deny", prompt: answered) {
+            try await account.hub.client(forKey: key).answer(uid, approve: approve, prompt: answered)
         }
         // Nothing was sent: the activity says where it is from the next look, not "Approved".
         switch outcome {
