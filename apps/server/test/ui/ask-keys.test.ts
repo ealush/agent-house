@@ -423,9 +423,9 @@ for (const [how, where, plain] of [
 }
 
 test('a yes refused, then away to another session and straight back: a digit pressed as you land answers nothing yet', { skip, timeout: 90_000 }, async () => {
-  ah.tmux('new-window', '-t', 'it', '-n', 'zz-landing-other', 'sleep 600');
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-elsewhere', 'sleep 600');
   const { page, answers } = await asking('zz-landing');
-  const side = (name: string) => page.locator('.side-session', { hasText: new RegExp(`${name}(?!-)`) }).first();
+  const side = (name: string) => page.locator('.side-session', { hasText: name }).first();
   await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(STOOD + PAUSE_MS);
   let sent = 0;
@@ -437,7 +437,7 @@ test('a yes refused, then away to another session and straight back: a digit pre
   await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click();
   await on(page, 2).waitFor({ timeout: 4000 });
   const came = Date.now();
-  await side('zz-landing-other').click();
+  await side('zz-elsewhere').click();
   await on(page, 2).waitFor({ state: 'detached', timeout: 2000 });
   await side('zz-landing').click();
   await on(page, 2).waitFor({ timeout: 2000 });
@@ -451,7 +451,7 @@ test('a yes refused, then away to another session and straight back: a digit pre
   await page.keyboard.press('1');
   await until(async () => answers().length === 2, 5000, 'and then it answers');
   await page.context().close();
-  for (const name of ['zz-landing', 'zz-landing-other']) ah.tmux('kill-window', '-t', `it:${name}`);
+  for (const name of ['zz-landing', 'zz-elsewhere']) ah.tmux('kill-window', '-t', `it:${name}`);
 });
 
 for (const [how, unheard] of [
