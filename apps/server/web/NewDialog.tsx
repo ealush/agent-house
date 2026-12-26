@@ -752,6 +752,10 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         if (mineNow()) kept.delete(draftKey);
       } else if (draft) kept.set(draftKey, { ...draft, sent: undefined });
     };
+    /** Closed by now: said where you are, with its words when they're kept nowhere else. */
+    const say = (why: string, keptHere: boolean) => {
+      if (!stillOpen.current) sayNotStarted(why, keptHere ? '' : withAttachments((asLeft?.files ?? []).filter((f) => f.path), prompt.trim()));
+    };
     try {
       // Pressed Start before the path was checked: if it means a new folder, say so first.
       let dirState = known;
@@ -760,7 +764,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         dirState = d?.state ?? null;
         if (dirState) setPlace({ host: where, cwd: path, state: dirState, git: d?.git, hasHead: d?.hasHead });
         if (dirState === 'new') {
-          back(mineNow());
+          const own = mineNow();
+          back(own);
+          say(`There’s no folder ${path} yet. New session asks before it makes one.`, !!own && !over());
           setBusy(false);
           return;
         }
@@ -857,10 +863,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       if (unsure) touched.current = true;
       const folder = { machine, cwd, origin: { ...origin.current }, hub: hubFolder };
       back(free && mine ? { ...mine, ...(mine.chosen ? { chosen: { ...mine.chosen, folder } } : {}), again: again.current } : undefined);
-      if (!stillOpen.current) {
-        const words = withAttachments((asLeft?.files ?? []).filter((f) => f.path), prompt.trim());
-        sayNotStarted(why, free ? '' : words);
-      }
+      say(why, free);
       setError(why);
       if ((err as { code?: string } | null)?.code === 'checkout_owned') setOwnershipConflict(true);
       setBusy(false);

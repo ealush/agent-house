@@ -425,6 +425,41 @@ test("desktop: one opened with words of its own over a message left in New sessi
   await ctx.close();
 });
 
+for (const given of [true, false])
+  test(`desktop: a start whose folder turns out to be new after New session was closed says so where you are${given ? ', with its words, and the message left in New session stays' : ', and its message is there again'}`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await withLeft(given ? 'Paint the buoys' : '');
+    await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+    let answer = () => {};
+    const answered = new Promise<void>((ok) => (answer = ok));
+    let starts = 0;
+    page.on('request', (r) => void (r.method() === 'POST' && START.test(new URL(r.url()).pathname) && starts++));
+    await page.route('**/api/dir?*', async (r) => (await answered, r.fulfill({ json: { state: 'new', root: at('') } })));
+    if (given) await sendTo(page);
+    else {
+      await newSession(page);
+      await words(page).fill('Look at the pier');
+    }
+    await page.locator('.ns-screen').getByRole('button', { name: /^Start / }).click();
+    await goTo(page, 'orbit-site');
+    await words(page).waitFor({ state: 'detached' });
+    answer();
+    const notice = page.locator('.toast', { hasText: "Couldn't start the session" });
+    await notice.getByText(/no folder .* yet/).waitFor();
+    const copy = notice.getByRole('button', { name: 'Copy its message' });
+    assert.equal(await copy.count(), given ? 1 : 0);
+    if (given) {
+      await copy.click();
+      await page.locator('.toast-stack').getByText('Copied its message').waitFor();
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Look at the pier');
+    }
+    await newSession(page);
+    await words(page).waitFor();
+    assert.equal(await words(page).inputValue(), given ? 'Paint the buoys' : 'Look at the pier');
+    assert.equal(starts, 0, 'and nothing was started');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('desktop: with nothing left in New session, one opened with words of its own and closed is there again', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await withLeft('');
   await sendTo(page);
