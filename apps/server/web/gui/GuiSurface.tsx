@@ -24,6 +24,7 @@ import { projector, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
 import { GroupView, PartView, UserParts, UserText, grouped, sameResults } from './router.tsx';
 import { AwaitingTool, TurnLive } from './tools.tsx';
+import { feedHeight, toFeedEnd } from './feedHeight.ts';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
 import { readAsk } from '../askView.ts';
@@ -679,7 +680,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       seq: Number(msgs[i].dataset.seq),
       at: at(msgs[i]),
       near: [...parts.slice(0, 3).map((e) => ({ part: `.msg .turn > [data-seq="${e.dataset.seq}"]`, at: at(e) })), ...msgs.slice(i + 1, i + 3).map((e) => ({ part: `.msg[data-seq="${e.dataset.seq}"]`, at: at(e) }))],
-      end: el.scrollHeight - el.scrollTop,
+      end: feedHeight(el) - el.scrollTop,
     };
   };
   const holdAnchor = () => {
@@ -687,7 +688,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const a = anchor.current;
     if (!el || !a || stick.current || jumping()) return;
     const top = room(el).top;
-    let moved = el.scrollHeight - el.scrollTop - a.end;
+    let moved = feedHeight(el) - el.scrollTop - a.end;
     for (const { part, at } of [{ part: `.msg[data-seq="${a.seq}"]`, at: a.at }, ...a.near]) {
       const found = el.querySelector<HTMLElement>(`.gui-feed > ${part}`);
       if (!found) continue;
@@ -695,7 +696,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       break;
     }
     if (Math.abs(moved) >= 1) el.scrollTop += moved;
-    a.end = el.scrollHeight - el.scrollTop;
+    a.end = feedHeight(el) - el.scrollTop;
   };
   // When you last scrolled it yourself: only that takes the feed off its end (SES-08).
   const intent = useRef(-Infinity);
@@ -723,7 +724,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const top = el.scrollTop;
     const yours = touching.current || performance.now() - intent.current < INTENT_MS;
     // On the end it was the feed that got shorter, not you.
-    if (yours && top < lastTop.current - 1 && top < el.scrollHeight - el.clientHeight - 1) leaving.current = performance.now();
+    if (yours && top < lastTop.current - 1 && toFeedEnd(el) > 1) leaving.current = performance.now();
     lastTop.current = top;
   };
   /** Onto the end, while the feed follows it and you aren't on your way up. */
@@ -737,7 +738,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       later.current = setTimeout(followEnd, LEAVING_MS);
       return;
     }
-    el.scrollTop = el.scrollHeight;
+    el.scrollTop = feedHeight(el) - el.clientHeight;
     lastTop.current = el.scrollTop;
   };
   // When the rail last sent you to a message. Its smooth scroll is yours and owns the feed while it
@@ -777,12 +778,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     // Mobile insets can resize as the writing field loses focus. Land at the
     // current end immediately instead of finishing a smooth scroll at a stale end.
     stopGlide();
-    if (el.closest('.mobile-chat') || calm()) return el.scrollTo({ top: el.scrollHeight, behavior: 'instant' });
+    if (el.closest('.mobile-chat') || calm()) return el.scrollTo({ top: feedHeight(el) - el.clientHeight, behavior: 'instant' });
     const from = el.scrollTop;
     const began = performance.now();
     const step = () => {
       const left = 1 - Math.min(1, (performance.now() - began) / GLIDE_MS);
-      const end = el.scrollHeight - el.clientHeight;
+      const end = feedHeight(el) - el.clientHeight;
       el.scrollTo({ top: end - (end - from) * left ** 3, behavior: 'instant' });
       glide.current = left ? requestAnimationFrame(step) : 0;
     };
@@ -998,12 +999,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     prevOut.current = yours;
     if (stick.current) followEnd();
     else if (anchor.current) holdAnchor();
-    else if (prevFirst.current !== undefined && first !== undefined && first < prevFirst.current) el.scrollTop += el.scrollHeight - prevHeight.current;
+    else if (prevFirst.current !== undefined && first !== undefined && first < prevFirst.current) el.scrollTop += feedHeight(el) - prevHeight.current;
     // New output while you read above.
     const last = blocks[blocks.length - 1];
     if (!stick.current && lastBlock.current && last !== lastBlock.current) setUnseen(true);
     lastBlock.current = last;
-    prevHeight.current = el.scrollHeight;
+    prevHeight.current = feedHeight(el);
     prevFirst.current = first;
   }, [shown, outgoing.length, w.status, turn.kind, hidden]);
 
@@ -1022,7 +1023,8 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       const to = bubble.getBoundingClientRect();
       bubble.parentElement?.classList.add('flown');
       const dx = from.left + 10 - to.left;
-      const dy = from.bottom - to.bottom;
+      // On a computer the feed ends above the box, and cuts what's under its edge: it comes in from there.
+      const dy = Math.min(from.bottom, el.getBoundingClientRect().bottom) - to.bottom;
       bubble.animate([{ translate: `${dx}px 0` }, { translate: '0 0' }], { ...spring({ duration: 0.28, bounce: 0.1 }), composite: 'add' });
       bubble.animate([{ transform: `translateY(${dy}px)` }, { transform: 'none' }], spring({ duration: 0.36, bounce: 0.2 }));
     }
@@ -1031,7 +1033,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const onScroll = () => {
     const el = scroller.current!;
     noteMove(el);
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    const atBottom = toFeedEnd(el) < 80;
     // Off the end only by your own hand: a script's or a focus's scroll leaves the feed following.
     if (atBottom && !jumping()) stick.current = true;
     else if (jumping() || touching.current || performance.now() - intent.current < INTENT_MS) stick.current = false;
