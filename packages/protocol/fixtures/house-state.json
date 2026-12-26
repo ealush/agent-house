@@ -20,7 +20,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "1d3e3ed1",
+      "uid": "8f1580b6",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -40,8 +40,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798262943,
-      "createdAt": 1798262948,
+      "activity": 1798320720,
+      "createdAt": 1798320725,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -56,7 +56,7 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1798262943,
+      "contentAt": 1798320721,
       "terminal": null,
       "reply": null,
       "draft": null,
@@ -75,15 +75,15 @@
       "statusSource": "activity",
       "projectPath": "~",
       "id": "@1000000001",
-      "uid": "a08b455b",
+      "uid": "7b460379",
       "title": "bash",
       "name": "bash",
       "cwd": "~",
       "project": "Home",
       "session": "_harness",
       "command": "bash",
-      "createdAt": 1798262954,
-      "activity": 1798262948,
+      "createdAt": 1798320732,
+      "activity": 1798320726,
       "status": "idle",
       "agent": null,
       "harnessId": null,
@@ -105,12 +105,12 @@
       "continued": null,
       "reply": null,
       "scm": null,
-      "contentAt": 1798262948,
+      "contentAt": 1798320727,
       "order": null,
       "terminal": null,
       "draft": null,
       "host": {
-        "id": "884c2897-5786-44f6-aac2-affa45c9fa14",
+        "id": "86f32859-47a6-4ee5-9fe6-a4ce311c5d83",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -129,18 +129,18 @@
       "statusSource": "hook",
       "projectPath": "/home/me/far-host/files/proj",
       "id": "@1000000002",
-      "uid": "016a6e58",
+      "uid": "dca601d1",
       "title": "stays",
       "name": "stays",
       "cwd": "/home/me/far-host/files/proj",
       "project": "proj",
       "session": "it",
       "command": "node",
-      "createdAt": 1798262955,
-      "activity": 1798262958,
+      "createdAt": 1798320732,
+      "activity": 1798320734,
       "status": "attention",
       "agent": "claude",
-      "harnessId": "3236c486-4d1d-4860-a227-aad1face33c4",
+      "harnessId": "ff9f820f-dd37-456d-8c30-0dee050848df",
       "model": null,
       "branch": "main",
       "detail": null,
@@ -161,7 +161,7 @@
       "reply": {
         "role": "assistant",
         "text": "Got: The number is forty one",
-        "at": 1798262958352
+        "at": 1798320734983
       },
       "subagents": {
         "total": 0,
@@ -175,12 +175,12 @@
         "pull": null
       },
       "turnSince": null,
-      "contentAt": 1798262959,
+      "contentAt": 1798320735,
       "order": 100,
       "terminal": null,
       "draft": null,
       "host": {
-        "id": "884c2897-5786-44f6-aac2-affa45c9fa14",
+        "id": "86f32859-47a6-4ee5-9fe6-a4ce311c5d83",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -199,18 +199,18 @@
       "statusSource": "hook",
       "projectPath": "/home/me/far-host/files/proj",
       "id": "@1000000004",
-      "uid": "c5720d2a",
+      "uid": "9c5da634",
       "title": "goes",
       "name": "goes",
       "cwd": "/home/me/far-host/files/proj",
       "project": "proj",
       "session": "it",
       "command": "node",
-      "createdAt": 1798262956,
-      "activity": 1798262958,
+      "createdAt": 1798320732,
+      "activity": 1798320735,
       "status": "attention",
       "agent": "claude",
-      "harnessId": "6527468a-bf50-4d20-b4c5-5fff5a1a4f64",
+      "harnessId": "f2e28fb4-ccc9-4e97-a1c4-bbb5f932d493",
       "model": null,
       "branch": "main",
       "detail": null,
@@ -231,7 +231,7 @@
       "reply": {
         "role": "assistant",
         "text": "Got: The number is forty one",
-        "at": 1798262958811
+        "at": 1798320735165
       },
       "subagents": {
         "total": 0,
@@ -245,12 +245,12 @@
         "pull": null
       },
       "turnSince": null,
-      "contentAt": 1798262959,
+      "contentAt": 1798320735,
       "order": 300,
       "terminal": null,
       "draft": null,
       "host": {
-        "id": "884c2897-5786-44f6-aac2-affa45c9fa14",
+        "id": "86f32859-47a6-4ee5-9fe6-a4ce311c5d83",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -259,21 +259,21 @@
   ],
   "history": [
     {
-      "ref": "3c9b4db6",
+      "ref": "f0e06e88",
       "kind": "ended",
       "harness": "claude",
-      "harnessId": "bcf85556-0685-4760-9e01-bd39b1805b50",
+      "harnessId": "0a04556f-7b14-46c1-a791-b119719db532",
       "title": "ended",
       "cwd": "/home/me/far-host/files/proj",
       "project": "proj",
       "model": null,
-      "at": 1798262961,
+      "at": 1798320737,
       "pinned": false,
       "worktree": null,
       "fork": null,
       "continued": null,
       "host": {
-        "id": "884c2897-5786-44f6-aac2-affa45c9fa14",
+        "id": "86f32859-47a6-4ee5-9fe6-a4ce311c5d83",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -410,7 +410,7 @@
   "jobs": {
     "next": [
       {
-        "id": "jb-03a2dc41",
+        "id": "jb-5cebc902",
         "name": "Nightly there",
         "at": 1798344000
       }
@@ -447,7 +447,7 @@
   },
   "executionHosts": [
     {
-      "id": "78209a00-ee2b-40ac-824d-b01021d3258a",
+      "id": "48a8318c-b349-4930-9f1b-800446809584",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -457,7 +457,7 @@
       "problem": null
     },
     {
-      "id": "884c2897-5786-44f6-aac2-affa45c9fa14",
+      "id": "86f32859-47a6-4ee5-9fe6-a4ce311c5d83",
       "name": "far",
       "kind": "runner",
       "os": "linux",

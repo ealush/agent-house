@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "6c10bd02",
+      "uid": "261e6361",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798262927,
-      "createdAt": 1798262938,
+      "activity": 1798320709,
+      "createdAt": 1798320715,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,7 +57,7 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1798262927,
+      "contentAt": 1798320710,
       "terminal": null,
       "reply": null,
       "draft": null,
@@ -69,7 +69,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "f88667e5",
+      "uid": "617defbb",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -81,7 +81,7 @@
       "branch": "main",
       "worktree": false,
       "status": "busy",
-      "detail": "$ while sleep 1; do echo .; done",
+      "detail": ".",
       "limit": null,
       "limitResetsAt": null,
       "ask": null,
@@ -89,8 +89,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798262941,
-      "createdAt": 1798262939,
+      "activity": 1798320718,
+      "createdAt": 1798320715,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -105,13 +105,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1798262939,
-      "contentAt": 1798262941,
+      "busySince": 1798320715,
+      "contentAt": 1798320718,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1798262941390
+        "at": 1798320716938
       },
       "scm": {
         "dirty": 0,
@@ -125,7 +125,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "1471a072",
+      "uid": "061ae464",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -163,8 +163,8 @@
       "askId": "91e328242b5c5fcc",
       "viewers": 0,
       "devices": [],
-      "activity": 1798262939,
-      "createdAt": 1798262939,
+      "activity": 1798320716,
+      "createdAt": 1798320715,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -172,7 +172,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1798262940
+        "since": 1798320716
       },
       "order": 200,
       "launch": null,
@@ -182,14 +182,14 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "waitingSince": 1798262940,
-      "lastAskAt": 1798262940,
-      "contentAt": 1798262940,
+      "waitingSince": 1798320716,
+      "lastAskAt": 1798320716,
+      "contentAt": 1798320716,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1798262939,
+      "turnSince": 1798320716,
       "recovery": null
     }
   ],
@@ -1782,9 +1782,9 @@
     "running": [],
     "waiting": [
       {
-        "id": "jb-bd0c8c18",
+        "id": "jb-7e53e402",
         "name": "Storage",
-        "runId": "jr-9e1763f3",
+        "runId": "jr-f3f030c3",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1792,13 +1792,13 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798349342,
-        "askedAt": 1798262941
+        "expiresAt": 1798407118,
+        "askedAt": 1798320718
       },
       {
-        "id": "jb-05540e3d",
+        "id": "jb-1770636f",
         "name": "Ship it today?",
-        "runId": "jr-3685d159",
+        "runId": "jr-79d73b16",
         "title": "Ship it today?",
         "body": "",
         "options": [
@@ -1806,10 +1806,10 @@
           "Tomorrow"
         ],
         "freeText": true,
-        "expiresAt": 1798349342,
-        "askedAt": 1798262942,
+        "expiresAt": 1798407118,
+        "askedAt": 1798320718,
         "from": {
-          "uid": "1471a072",
+          "uid": "061ae464",
           "title": "test-asker",
           "agent": "test-asker"
         }
