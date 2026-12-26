@@ -893,8 +893,8 @@ export function hostApi(base: string, machine = '') {
     files: (uid: string, q: string) => r<string[]>('GET', `/api/sessions/${enc(uid)}/files?q=${enc(q)}`),
     answerQuestions: (uid: string, answers: QuestionAnswer[], prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/questions`, { answers, ...(prompt ? { prompt } : {}) }),
     /** The dialog's "Chat about this": declines its questions and hands the conversation back. `question`: the one seen. */
-    chatAboutQuestions: (uid: string, question: string) => r('POST', `/api/sessions/${enc(uid)}/questions`, { chat: true, question }),
-    answerQuestion: (uid: string, question: string, answer: QuestionAnswer) => r('POST', `/api/sessions/${enc(uid)}/questions`, { current: { question, answer } }),
+    chatAboutQuestions: (uid: string, question: string, prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/questions`, { chat: true, question, ...(prompt ? { prompt } : {}) }),
+    answerQuestion: (uid: string, question: string, answer: QuestionAnswer, prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/questions`, { current: { question, answer }, ...(prompt ? { prompt } : {}) }),
     queue: (uid: string) => r<QueueItem[]>('GET', `/api/sessions/${enc(uid)}/queue`),
     /** The queue after what the agent never took (`unsent`); positions in it aren't the queue's. */
     queueAndUnsent: (uid: string) => r<QueueItem[]>('GET', `/api/sessions/${enc(uid)}/queue?unsent=1`),

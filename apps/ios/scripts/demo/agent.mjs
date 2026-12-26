@@ -783,6 +783,8 @@ const QUESTIONS = [
     ],
   },
 ];
+// `/ask link`: one question with an address in it.
+const LINKED = [{ ...QUESTIONS[0], question: 'After https://orbit.example/notes, where should sessions be stored?' }];
 // `/design`: a question whose options carry previews, as Claude Code 2.1.300 draws it (the
 // highlighted option's preview boxed beside the options, notes, no free-text row), then a
 // plain multi-choice one.
@@ -872,7 +874,7 @@ function pickerLines() {
 const drawPicker = () => process.stdout.write(`\x1b[2J\x1b[H${pickerLines().join('\r\n')}\r\n`);
 
 function openPicker(kind) {
-  picker = { kind, q: 0, cursor: 1, picked: new Set(), other: '', typing: false, notes: '', answers: [], notes_: [], qs: kind === 'ask' ? QUESTIONS : kind === 'design' ? DESIGN : null };
+  picker = { kind, q: 0, cursor: 1, picked: new Set(), other: '', typing: false, notes: '', answers: [], notes_: [], qs: kind === 'ask' ? QUESTIONS : kind === 'link' ? LINKED : kind === 'design' ? DESIGN : null };
   clock = Math.max(clock, Date.now());
   if (kind === 'design') {
     user('Redesign the settings page. Ask me about the layout first.', 1);
@@ -1069,7 +1071,7 @@ function keys(chunk) {
     const prompt = typed.trim();
     typed = '';
     if (!prompt) continue;
-    const opens = { '/ask': 'ask', '/design': 'design', '/plan': 'plan', '/trust': 'trust', '/folder': 'folder' }[prompt];
+    const opens = { '/ask': 'ask', '/ask link': 'link', '/design': 'design', '/plan': 'plan', '/trust': 'trust', '/folder': 'folder' }[prompt];
     if (opens && !busy) {
       openPicker(opens);
       return;
