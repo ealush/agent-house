@@ -23,6 +23,7 @@ export function GitHubReviewDialog({
   picked,
   own,
   behind,
+  whole,
   start,
   onRefused,
   onClose,
@@ -38,6 +39,8 @@ export function GitHubReviewDialog({
   own: boolean;
   /** Why there can be no verdict now (a newer push than the code shown): only a comment. */
   behind: string | null;
+  /** Every file of the diff could be read: without that there's nothing to approve yet. */
+  whole: boolean;
   start: Verdict;
   onRefused: () => void;
   onClose: () => void;
@@ -46,7 +49,7 @@ export function GitHubReviewDialog({
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   useEffect(() => dialog.current?.showModal(), []);
-  const [verdict, setVerdict] = useState<Verdict>(own || behind ? 'COMMENT' : start);
+  const [verdict, setVerdict] = useState<Verdict>(own || behind || (start === 'APPROVE' && !whole) ? 'COMMENT' : start);
   const [ids, setIds] = useState<Set<number>>(() => new Set(picked));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,7 +57,7 @@ export function GitHubReviewDialog({
   // The head you opened this on: one that arrives while you write isn't what your verdict is about.
   const [head] = useState(layer.current?.headSha ?? layer.headSha);
   const label = layer.role || `#${layer.pr}`;
-  const off = (v: Verdict) => (own || !!behind) && v !== 'COMMENT';
+  const off = (v: Verdict) => ((own || !!behind) && v !== 'COMMENT') || (!whole && v === 'APPROVE');
   const empty = verdict !== 'APPROVE' && !ids.size && !text.trim();
 
   async function submit(e: React.FormEvent) {
@@ -90,7 +93,7 @@ export function GitHubReviewDialog({
             <label key={v} className={`verdict ${verdict === v ? 'on' : ''} ${off(v) ? 'off' : ''}`}>
               <input type="radio" name="verdict" value={v} checked={verdict === v} disabled={off(v)} onChange={() => setVerdict(v)} />
               <span className="verdict-name">{WORDS[v].name}</span>
-              <span className="hint">{behind && !own && v !== 'COMMENT' ? behind : WORDS[v].hint}</span>
+              <span className="hint">{behind && !own && v !== 'COMMENT' ? behind : v === 'APPROVE' && !whole ? 'Once every file of the diff is loaded.' : WORDS[v].hint}</span>
             </label>
           ))}
         </div>
