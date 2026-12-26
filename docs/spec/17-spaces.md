@@ -211,6 +211,10 @@ Removals are kept in `spaces.json` beside the registry (`~/.local/state/ah`).
     Space and folder as they change. *Independent* is offered only where it's true: in no Space, in
     one without a Chief, or on a host from before `spaceChief`. Under the choice: what the Chief may
     do, and that No Space is the way to a session without one. A shell is nobody's.
+  - **A Chief's workers are counted one way** (web): all its live ones, whatever their Space and
+    wherever each is listed. The line under its row in the Inbox ("6 workers · 2 working"), its card
+    on the Space's page and the bar over its conversation say the same number. The line opens to all
+    of them; one that's working, asks or has a queue keeps its own row above as well.
   - **Both clients** keep the Space's sessions first, right under the search: a **Sessions ·
     Notes** switch (each with its count) is all that stands between them, so a Space's notes
     are a tap away instead of after every session (the app's whole Inbox has the same switch

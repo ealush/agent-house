@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { inboxTeams, workingSince, elapsed } from '../web/activity.ts';
+import { inboxRows, teamLine, workingSince, elapsed } from '../web/activity.ts';
 import { pendingQueue, type Outgoing } from '../web/outbox.ts';
 import { toolDetail, toolDuration, testTarget } from '../web/toolWords.ts';
 
@@ -12,17 +12,21 @@ const worker = { ...chief, uid: '02', key: '02', supervision: { role: 'worker' a
 
 test('only roll up workers of a visible chief on the same host', () => {
   const elsewhere = { ...worker, host: 'mini', key: 'mini/02' };
-  const group = inboxTeams([worker, elsewhere, chief]);
-  assert.deepEqual(group.rows, [elsewhere, chief]);
-  assert.deepEqual(group.workers.get(chief.key), [worker]);
-  assert.deepEqual(inboxTeams([worker]).rows, [worker]);
-  assert.equal(inboxTeams([worker, { ...chief, status: 'idle' }]).rows.length, 2);
+  assert.deepEqual(inboxRows([worker, elsewhere, chief]), [elsewhere, chief]);
+  assert.deepEqual(inboxRows([worker]), [worker]);
+  assert.equal(inboxRows([worker, { ...chief, status: 'idle' }]).length, 2);
 });
 
 test('never bury a question, queue, failed delivery, pinned session or limit in a rollup', () => {
   for (const change of [{ status: 'waiting' as const }, { queued: 1 }, { unsent: 1 }, { pinned: true }, { status: 'idle' as const, limit: 'plan' }]) {
-    assert.equal(inboxTeams([chief, { ...worker, ...change }]).rows.length, 2);
+    assert.equal(inboxRows([chief, { ...worker, ...change }]).length, 2);
   }
+});
+
+test("a Chief's line counts every worker, and as working only one whose row says so", () => {
+  const away = { ...worker, runsOn: { id: 'h', name: 'mini', online: false, lastSeenAt: null } };
+  assert.equal(teamLine([worker, { ...worker, status: 'waiting' }, { ...worker, status: 'idle' }, away]), '4 workers · 1 working');
+  assert.equal(teamLine([{ ...worker, status: 'idle' }]), '1 worker · 0 working');
 });
 
 test('the elapsed time follows the whole turn across activity updates and falls back for older hosts', () => {

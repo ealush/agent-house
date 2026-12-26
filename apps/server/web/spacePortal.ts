@@ -62,7 +62,7 @@ export function spaceOwner(chiefs: Win[]): Win | null {
   return chiefs.reduce<Win | null>((first, c) => (!first || c.createdAt < first.createdAt || (c.createdAt === first.createdAt && c.uid < first.uid) ? c : first), null);
 }
 
-/** Live sessions directly supervised by `chiefUid` on the same host. */
+/** A Chief's workers, wherever they're said or counted (the Inbox's row, the Space's page, its session): live, on the same host. */
 export function workersOf(windows: Win[], chiefUid: string, host: string): Win[] {
   return windows.filter((w) => w.host === host && w.supervision?.managedBy === chiefUid);
 }
