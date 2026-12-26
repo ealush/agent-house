@@ -133,6 +133,9 @@ function counted(url: string): HostStream {
 /** A stream of the host's at `path`; given a function, a reconnect asks it again, for where the reader is by then. */
 export const openStream = (path: string | (() => string)): HostStream => new Stream(typeof path === 'string' ? () => path : path);
 
+/** The host answered a request of this page's: it's there, so the connection needn't wait to be tried again. */
+export const hostAnswered = () => client.answered();
+
 if (typeof document !== 'undefined') {
   // Awake again, or back online: at once, not when the pause between two tries is over.
   const wake = () => document.visibilityState === 'visible' && client.wake();

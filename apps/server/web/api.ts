@@ -6,7 +6,7 @@ import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
 import { clientLog, messageDetail } from './clientLog.ts';
 import { CROWDED, reachText } from './errors.ts';
-import { openStream, type HostStream } from './live.ts';
+import { hostAnswered, openStream, type HostStream } from './live.ts';
 import { otherTabs, outOfConnections } from './otherTabs.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
 import type { TrustedView } from '../server/trusted.ts';
@@ -685,6 +685,8 @@ export async function request<T>(method: string, path: string, body?: unknown, {
     signal,
     ...(outlives && sent && new Blob([sent]).size <= OUTLIVES_MAX ? { keepalive: true } : {}),
   });
+  // Its own answer: a 5xx may be a proxy's, for a host that's down.
+  if (res.status < 500 && path.startsWith('/api/')) hostAnswered();
   const text = await res.text();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw refusal(res, text);
