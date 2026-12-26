@@ -93,4 +93,38 @@ func aSheetIsUpAfterOneThatClosedItself(after: Int) async throws {
     #expect(root.presentedViewController != nil && root.presentedViewController !== first, "after \(after) ms: on screen")
     #expect(root.presentedViewController?.presentedViewController == nil, "after \(after) ms: one only")
 }
+
+/// Asked for between UIKit letting the closing sheet go and its saying so, a sheet is there once: put up at once, it
+/// came up again with that word, one on the other.
+@MainActor
+@Test(arguments: ["a sheet", "the palette"])
+func aSheetAskedForAsTheLastOneGoesIsUpOnce(after modal: String) async throws {
+    let shown = try Shown(), scene = shown.scene, root = shown.root
+    defer { shown.window.isHidden = true }
+    if modal == "the palette" { scene.palette = SceneModel.PaletteState() } else { scene.sheet = .jobs }
+    try await shown.wait { root.presentedViewController?.isBeingPresented == false }
+    let first = try #require(root.presentedViewController)
+    try await shown.settle()
+    // As the first one says that it's gone, before the root has heard more: the window acts on the next here and now.
+    var asked = false
+    let host = try #require(first as? any ModalReporting), told = host.dismissed
+    host.dismissed = {
+        told?()
+        guard !asked, first.presentingViewController == nil else { return }
+        asked = true
+        scene.sheet = .usage
+        root.setNeedsUpdateProperties()
+        root.updatePropertiesIfNeeded()
+    }
+    if modal == "the palette" { scene.palette = nil } else { scene.sheet = nil }
+    try await shown.wait { asked }
+    try #require(asked, "the moment was there")
+    try await shown.settle()
+    #expect(scene.sheet == .usage, "still wanted")
+    #expect(root.presentedViewController?.isBeingDismissed == false, "on screen")
+    #expect(root.presentedViewController?.presentedViewController == nil, "one only")
+    scene.sheet = nil
+    try await shown.wait { root.presentedViewController == nil }
+    #expect(root.presentedViewController == nil, "closed again")
+}
 #endif
