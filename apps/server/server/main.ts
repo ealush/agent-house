@@ -268,6 +268,7 @@ async function transcriptHere(uid: string): Promise<Transcript | null> {
 // Stack review (docs/spec/12-review.md): sessions it can send findings to are the live
 // windows plus ended conversations that resume.
 const review = new ReviewService(getDb(), sidechat, {
+  place: (root) => ({ project: projectOf(root).project, space: core.spaceOfDir(root) }),
   sessions: async () => {
     const windows = (await core.current()).windows;
     const live = new Set(windows.map((w) => w.uid));

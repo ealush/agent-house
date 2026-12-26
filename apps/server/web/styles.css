@@ -846,7 +846,12 @@ kbd {
   color: var(--faint);
 }
 
-.side-count.waiting {
+/* How many need you in this Space, and in one on the Inbox's menu. */
+.side-needs,
+.menu-needs {
+  flex: none;
+  font: 600 var(--type-13) var(--ui);
+  font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
 
