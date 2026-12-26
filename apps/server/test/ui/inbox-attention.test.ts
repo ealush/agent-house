@@ -588,6 +588,32 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     await ctx.close();
   });
 
+  await t.test('on a busy page too, the next question’s title has the keyboard once it takes a press', async () => {
+    const { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { asks: { A: 'Read the file?' } });
+    // Whatever waits as long as a card does runs in one go, as on a page that was busy when it came due.
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      let due: Array<() => void> = [];
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => {
+        if (ms <= 300 || ms > 400) return real(f, ms, ...rest);
+        if (due.push(f) === 1) real(() => due.splice(0).forEach((g) => g()), ms + 20);
+        return 0;
+      }) as typeof window.setTimeout;
+    });
+    await page.locator('.card-needs .card-title').focus();
+    await page.keyboard.press('1');
+    await until(() => sent.length === 1, 'answered');
+    await push({ A: 'waiting' }, { asks: { A: 'Write the file?' } });
+    const card = page.locator('.need-open', { hasText: 'Write the file?' });
+    await card.waitFor();
+    await page.locator('.need-open[inert]').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => !!document.activeElement?.closest('.need-open'));
+    assert.match(await page.evaluate(() => document.activeElement!.className), /card-title/);
+    assert.equal(sent.length, 1);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
   await t.test('an answer is never given by a key meant for something else', async () => {
     const settled = (page: Page, name: string) => page.locator('.need-open:not([inert])').filter({ has: page.locator('.card-title', { hasText: new RegExp(`^${name}$`) }) });
     const on = (page: Page) => page.evaluate(() => document.activeElement?.className ?? '');
