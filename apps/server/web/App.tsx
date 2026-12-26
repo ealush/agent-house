@@ -64,7 +64,7 @@ import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError, showMissing } from './ask.tsx';
-import { nameOf, refused } from './askGuard.ts';
+import { nameOf, refused, sawAll } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -1299,12 +1299,19 @@ export function App({ onLock }: { onLock: () => void }) {
     }
     toast(code === 'not_waiting' ? 'It’s no longer waiting on that.' : words);
   };
+  // Here and not in its card, which has gone when there's nothing to answer.
+  const latestWindows = useRef(state?.windows ?? []);
+  useLayoutEffect(() => {
+    latestWindows.current = state?.windows ?? [];
+    sawAll(latestWindows.current);
+  }, [state?.windows]);
   const latestMovedOn = useRef(movedOn);
   latestMovedOn.current = movedOn;
   useEffect(() => {
     const heard = (e: Event) => {
       const { detail } = e as CustomEvent<MovedOn>;
       refused(detail.w);
+      sawAll(latestWindows.current);
       void latestMovedOn.current(detail);
     };
     window.addEventListener('ah:moved-on', heard);

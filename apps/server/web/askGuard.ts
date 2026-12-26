@@ -105,11 +105,11 @@ export const nameOf = (w: Pick<Win, 'ask' | 'askId'> | undefined): string | null
 /** After a refused answer another request may take the card's place in a tenth of a second, right under a second,
  *  impatient press meant for the first. For this long nothing answers it, neither a pointer nor a key, and it looks so. */
 export const REST_MS = 2000;
-/** That's for the request that takes its place, not for one the agent comes to later. */
+/** That's for the request that takes its place, not for one the agent comes to later: this long after, while the old card never left. */
 const TAKES_ITS_PLACE_MS = 10_000;
 type Asking = Pick<Win, 'ask' | 'askId'> & { key?: string };
-/** By session: what was answered when the host refused it, and until when what came instead rests. */
-const refusals = new Map<string, { was: string | null; at: number; until?: number }>();
+/** By session: what was answered when the host refused it, whether it was seen asking nothing since, and until when what came instead rests. */
+const refusals = new Map<string, { was: string | null; at: number; gone?: boolean; until?: number }>();
 const onRefusal = new Set<() => void>();
 
 /** The host refused an answer to what `w` asks: that request has gone. */
@@ -119,16 +119,22 @@ export function refused(w: Asking, at = performance.now()): void {
   for (const heard of onRefusal) heard();
 }
 
-/** Until when what this session asks takes no answer: from the first time it's looked at here. */
+/** What every session asks now, by the page's newest word from the host. One that asks nothing has no card for the next to
+ *  slip under a finger: what it asks then is new, and rests no longer than a second press at the old one may still come. */
+export function sawAll(all: readonly Asking[]): void {
+  for (const [key, r] of refusals) if (nameOf(all.find((w) => w.key === key)) === null) r.gone = true;
+}
+
+/** Until when what this session asks takes no answer: from the first time it's looked at here, or from the refusal if it asked nothing in between. */
 export function restsUntil(w: Asking | undefined, now = performance.now()): number {
   const r = w?.key ? refusals.get(w.key) : undefined;
   const name = r ? nameOf(w) : null;
   if (!r || name === null || name === r.was) return -Infinity;
-  if (r.until === undefined && now - r.at > TAKES_ITS_PLACE_MS) {
+  if (r.until === undefined && now - r.at > (r.gone ? REST_MS : TAKES_ITS_PLACE_MS)) {
     refusals.delete(w!.key!);
     return -Infinity;
   }
-  return (r.until ??= now + REST_MS);
+  return (r.until ??= (r.gone ? r.at : now) + REST_MS);
 }
 
 /** Whether what this session asks rests; drawn again as that begins and ends. */

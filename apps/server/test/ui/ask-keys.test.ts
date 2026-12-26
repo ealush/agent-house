@@ -18,7 +18,8 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
-// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny; with $4, it asks once.
+// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny; with $4, it asks once,
+// or, for a path there, goes on to its next question when that file comes.
 const AGENT = `#!/bin/bash
 log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ -n "$3" ] && rows='\\n'
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
@@ -26,7 +27,8 @@ while true; do
   printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
   IFS= read -rsn1 key
   printf '%s:%s\\n' $n "$key" >> "$log"
-  [ -n "$4" ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; exec sleep 600; }
+  [ "$4" = once ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; exec sleep 600; }
+  [ -n "$4" ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; until [ -e "$4" ]; do sleep 0.05; done; rm -f "$4"; }
   n=$((n+1))
 done
 `;
@@ -79,10 +81,10 @@ function deaf() {
 }
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false, once = false } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, once = false, then = '' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' '${plain ? 'plain' : ''}' '${once ? 'once' : ''}'`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' '${plain ? 'plain' : ''}' '${once ? 'once' : then}'`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await page.addInitScript(deaf);
@@ -418,6 +420,68 @@ for (const [how, where, plain] of [
     assert.equal(sent, 2);
     await page.context().close();
     // Asking still, it would stand in every Inbox after this one.
+    ah.tmux('kill-window', '-t', `it:${name}`);
+  });
+}
+
+for (const [after, view, rests] of [[200, 'gui', true], [3000, 'gui', false], [3000, 'terminal', false]] as const) {
+  test(`a yes refused because its request had gone, and a new one ${after} ms after its card went (${view === 'gui' ? 'chat' : 'terminal'}): ${rests ? 'a second press meant for the old one answers nothing' : 'it answers at once'}`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-gone-${after}-${view}`;
+    const next = join(scratch, `${name}.next`);
+    const { page, answers } = await asking(name, { view, then: next });
+    const card = page.locator(view === 'gui' ? '.approval' : '.ask-banner');
+    const yes = card.locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD + PAUSE_MS);
+    let sent = 0;
+    page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/choose') && sent++);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    const asked = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
+    const { uid, askId } = await asked();
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+    await until(async () => !(await asked()).ask, 10_000, 'nothing asked');
+    // In the page's own time: when the refusal came, the new card, and whether it ever rested.
+    await page.evaluate((sel) => {
+      const w = Object.assign(window, { seen: { refused: 0, shown: 0, rested: false } });
+      const fetched = window.fetch;
+      window.fetch = async (...a) => { const r = await fetched(...a); if (r.status === 409) w.seen.refused = performance.now(); return r; };
+      const look = () => {
+        if (!w.seen.shown && document.querySelector(sel)?.textContent?.includes('build-2')) w.seen.shown = performance.now();
+        w.seen.rested ||= !!document.querySelector('[data-rests]');
+        requestAnimationFrame(look);
+      };
+      look();
+    }, view === 'gui' ? '.approval' : '.ask-banner');
+    const seen = () => page.evaluate(() => ({ ...(window as any).seen, now: performance.now() }) as { refused: number; shown: number; rested: boolean; now: number });
+    await yes.click();
+    await card.waitFor({ state: 'detached', timeout: 4000 });
+    await page.evaluate(() => Object.assign(window, { dead: false }));
+    await page.waitForTimeout(after);
+    writeFileSync(next, '');
+    await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 10_000 });
+    const b = (await yes.boundingBox())!;
+    const press = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    const { refused, shown } = await seen();
+    assert.ok(refused, 'it was refused');
+    if (rests) {
+      assert.ok(shown - refused < 1500, `it came in time: ${Math.round(shown - refused)} ms`);
+      await press();
+      const { now } = await seen();
+      assert.ok(now - refused < 1950, `pressed in time: ${Math.round(now - refused)} ms`);
+      await page.waitForTimeout(400);
+      assert.deepEqual([sent, answers().length], [1, 1], 'nothing sent');
+      assert.equal((await seen()).rested, true, 'and it looked so');
+      // Two seconds from the refusal, not from when it came.
+      await page.waitForTimeout(Math.max(0, refused + 2100 - (await seen()).now));
+      assert.equal(await page.locator('[data-rests]').count(), 0);
+    } else {
+      assert.ok(shown - refused > 2000, `well after: ${Math.round(shown - refused)} ms`);
+      await page.waitForTimeout(700);
+    }
+    await press();
+    await until(async () => answers().length === 2, 3000, 'it answers');
+    if (!rests) assert.equal((await seen()).rested, false, 'and never rested');
+    await page.context().close();
     ah.tmux('kill-window', '-t', `it:${name}`);
   });
 }

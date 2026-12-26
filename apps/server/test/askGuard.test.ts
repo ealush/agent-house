@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, bring, cameWith, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, refused, restsUntil, PAUSE_MS, REST_MS } from '../web/askGuard.ts';
+import { answersAsk, bring, cameWith, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, refused, restsUntil, sawAll, PAUSE_MS, REST_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -233,4 +233,25 @@ test('after a refused answer, what the session asks instead rests, from when it 
   assert.equal(mayAnswer(restsUntil(asks('a', 'two'))), true);
   refused(asks('c', 'one'), 1000);
   assert.equal(restsUntil(asks('c', 'two'), 12_000), -Infinity, 'one the agent came to much later took nothing’s place');
+});
+
+test('a refusal is forgotten once its session was seen asking nothing, but not before an impatient second press is over', () => {
+  const asks = (key: string, askId: string | undefined) => ({ key, askId, ask: askId ? { kind: 'command', text: 'Run it?' } : undefined }) as any;
+  sawAll([asks('e', undefined)]);
+  refused(asks('e', 'one'), 1000);
+  sawAll([asks('e', undefined)]);
+  assert.equal(restsUntil(asks('e', 'two'), 1300), 1000 + REST_MS, 'right after: two seconds from the refusal');
+  assert.equal(restsUntil(asks('e', 'two'), 2900), 1000 + REST_MS);
+  refused(asks('e', 'two'), 10_000);
+  sawAll([asks('e', undefined)]);
+  assert.equal(restsUntil(asks('e', 'three'), 13_000), -Infinity, 'a new one, not one in its place');
+  refused(asks('e', 'three'), 20_000);
+  sawAll([]);
+  assert.equal(restsUntil(asks('e', 'four'), 23_000), -Infinity, 'a session that has gone asks nothing');
+  // Its card never left the screen: what takes its place rests, however late the page hears of it.
+  refused(asks('e', 'four'), 30_000);
+  sawAll([asks('e', 'four'), asks('f', undefined)]);
+  assert.equal(restsUntil(asks('e', 'five'), 33_000), 33_000 + REST_MS);
+  sawAll([asks('e', 'five')]);
+  assert.equal(restsUntil(asks('e', 'five'), 33_500), 33_000 + REST_MS);
 });
