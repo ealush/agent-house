@@ -3,7 +3,7 @@
 // what the "#" completion puts in the box. In what an agent said or in the box it's a chip that
 // opens that review; the agent reads the link as it is. The app's AppLink and Place read the same.
 import type { ReviewState } from './api.ts';
-import { reviewHash } from './reviewApi.ts';
+import { reviewHash } from './reviewCalls.ts';
 import { shareLink } from './share.ts';
 
 export type ReviewRef = { stack: string; pr: number | null };

@@ -86,7 +86,7 @@ import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
 import { errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
-import { reviewHash } from './reviewApi.ts';
+import { reviewHash } from './reviewCalls.ts';
 import { CreatingReview } from './CreatingReview.tsx';
 import { ReviewContext } from './reviewContext.ts';
 import { notesBook } from './useNotes.ts';

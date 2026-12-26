@@ -1,6 +1,6 @@
 // A pull request said as a bare number (#123): whether it is one, asked of the host, and its link. Loaded with conversations.
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
-import { reviewApi } from './reviewApi.ts';
+import { reviewCalls } from './reviewCalls.ts';
 import type { MdNode, PullLink } from './pullLinks.ts';
 
 // "#286" in a session's words names a pull request in the session's own repository, as GitHub
@@ -58,7 +58,7 @@ function askKnown(repo: string, numbers: number[]) {
       const all = [...ns];
       for (let i = 0; i < all.length; i += KNOWN_ASK_MAX) {
         const batch = all.slice(i, i + KNOWN_ASK_MAX);
-        void reviewApi()
+        void reviewCalls()
           .knownPulls(r, batch)
           .then(({ pulls }) => {
             const kk = repoKnown(r);

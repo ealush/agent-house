@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import type { ReviewState } from './api.ts';
-import { reviewApi } from './reviewApi.ts';
+import { reviewCalls } from './reviewCalls.ts';
 
 // A link to a pull request on GitHub, in a message or a box, is a chip that opens its review
 // here (POST /api/review/pulls/open), the stack it's in or a new one from its chain. Only for
@@ -42,7 +42,7 @@ const REPOS_KEEP_MS = 5 * 60_000;
 
 function reviewRepos(): Promise<ReviewRepo[]> {
   if (!repos || Date.now() - repos.at > REPOS_KEEP_MS) {
-    const list = reviewApi()
+    const list = reviewCalls()
       .repos()
       .then((all) => all.map((r) => ({ repo: r.repo, root: r.root })))
       .catch(() => []);
@@ -142,7 +142,7 @@ export async function openPullReview(p: PullRef, review: Review, from?: string):
     if (now?.phase === 'creating') set({ ...now, shown: true, told: true });
   }, CREATING_AFTER_MS);
   try {
-    const out = await reviewApi().openPull(p.repo, p.number, from);
+    const out = await reviewCalls().openPull(p.repo, p.number, from);
     const route = { stack: out.stack.id, pr: out.pr };
     const now = mine();
     if (!now) return;
