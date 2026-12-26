@@ -167,6 +167,28 @@ test('phone: a switch, a path, a file’s × and the terminal’s keys answer ac
     return [r.left - 2, r.right + 2].map((x) => !document.elementFromPoint(x, r.y + r.height / 2)?.closest('button'));
   });
   assert.deepEqual(between, [true, true], 'beside ^C a tap is nobody’s');
+  // On both widths of phone: esc and ^C stand off from the keys beside them, ^C is whole before the
+  // bar's fade without sliding, and every key answers.
+  for (const [width, least] of [[393, 42], [375, 40]]) {
+    await page.setViewportSize({ width, height: 812 });
+    await page.locator('.keybar').evaluate((e) => (e.scrollLeft = 0));
+    await page.waitForTimeout(300);
+    const bar = await page.locator('.keybar').evaluate((e) => {
+      const keys = [...e.querySelectorAll<HTMLElement>('.key')];
+      const at = keys.map((k) => k.getBoundingClientRect());
+      const mine = (i: number) => {
+        let n = 0;
+        for (let x = at[i].left - 6; x < at[i].right + 6; x += 0.5) if (document.elementFromPoint(x, at[i].top + 20)?.closest('.key') === keys[i]) n++;
+        return Math.round(n / 2);
+      };
+      const c = keys.findIndex((k) => k.textContent === '^C');
+      return { off: [at[1].left - at[0].right, at[c].left - at[c - 1].right, at[c + 1].left - at[c].right].map(Math.round), end: at[c].right, fade: e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).getPropertyValue('--tabs-fade')), across: keys.slice(0, c + 1).map((_, i) => mine(i)) };
+    });
+    assert.deepEqual(bar.off, [6, 6, 6], `${width}: esc and ^C stand off`);
+    assert.ok(bar.end <= bar.fade, `${width}: ^C is clear of the fade: ${JSON.stringify(bar)}`);
+    assert.ok(bar.across.every((w, i) => w >= (i === 0 || i === bar.across.length - 1 ? 40 : least)), `${width}: ${JSON.stringify(bar.across)}`);
+  }
+  await page.setViewportSize({ width: 393, height: 659 });
   assert.deepEqual(wrong, []);
   assert.deepEqual(errors, []);
   await ctx.close();
