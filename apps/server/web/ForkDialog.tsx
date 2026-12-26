@@ -80,7 +80,8 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
         ...(pick.effort !== inherited.effort ? { effort: pick.effort ?? 'default' } : {}),
       };
       const out = await client.fork(target.ref, { ...asked, requestId: presses.current.id(asked) });
-      onForked(out.uid);
+      // Closed while it was made: it's in the list, and nobody is taken to it.
+      if (dialog.current) onForked(out.uid);
     } catch (err) {
       presses.current.failed(err);
       setError(errorText(err));

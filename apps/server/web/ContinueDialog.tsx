@@ -83,6 +83,8 @@ export function ContinueDialog({ client, target, to, onClose, onUnsupported, onC
         setBusy(false);
         return;
       }
+      // Closed while it was made: it's in the list, and nobody is taken to it.
+      if (!dialog.current) return;
       if (out.operation.childUid) onContinued(out.operation.childUid);
       else onClose();
     } catch (err) {

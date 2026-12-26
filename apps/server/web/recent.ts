@@ -5,8 +5,8 @@ import type { HistoryItem, Win } from './api.ts';
 
 export type Resumer = {
   history: HistoryItem[];
-  /** Resume without navigating; the session key it came back under, or null when it failed (already reported). */
-  resume: (h: HistoryItem) => Promise<string | null>;
+  /** Resume it in the blank session's place. False when it isn't there: it failed (already reported), or you've gone elsewhere since. */
+  resume: (h: HistoryItem, blank: Win) => Promise<boolean>;
   /** Close a session that never started a conversation: no confirmation, no navigation. */
   discard: (w: Win) => void;
 };

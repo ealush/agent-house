@@ -1058,13 +1058,27 @@ export function App({ onLock }: { onLock: () => void }) {
     const still = fromHere(true);
     const asked = layout && nodeAt(layout, path);
     const pick = asked?.type === 'session' ? asked.sessionKey : null;
-    return (key: string) => {
+    return (key: string): boolean => {
       const now = layoutNow.current;
-      if (!still() || !now || !pick) return;
+      if (!still() || !now || !pick) return false;
       const same = paneLeaves(now).filter((p) => p.sessionKey === pick);
       const at = same.find((p) => p.path.join('/') === path.join('/')) ?? (same.length === 1 ? same[0] : null);
       if (at) setLayout(replaceLeaf(now, at.path, key));
+      return !!at;
     };
+  }
+
+  /** A past session picked in a blank one takes its place, in its own pane of a split; whether it did. */
+  async function resumeInstead(h: HistoryItem, blank: Win): Promise<boolean> {
+    const pane = layout && paneLeaves(layout).find((p) => p.sessionKey === blank.key);
+    const still = fromHere();
+    const fill = pane && fillLater(pane.path);
+    const key = await resumeKey(h.host, h.ref);
+    if (!key) return false;
+    if (fill) return fill(key);
+    const here = still();
+    if (here) open(key);
+    return here;
   }
 
   async function newShellInto(path: Path) {
@@ -1698,7 +1712,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <PresetsContext.Provider value={presetFor}>
     <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
-    <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
+    <ResumeContext.Provider value={state ? { history: state.history, resume: resumeInstead, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <HandoffContext.Provider value={handoff}>
     <SessionActionsContext.Provider value={sessionActions}>

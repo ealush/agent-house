@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
-import { launch, startBed, windows } from '../fake-agents.ts';
+import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -71,6 +71,8 @@ type Late = {
   what: string;
   /** The answer that is held. */
   asks: RegExp;
+  /** Offered to a finger only. */
+  phone?: boolean;
   /** Asks for it, from the session in orbit-web. */
   ask: (page: Page, gone: boolean) => Promise<void>;
   /** It has opened, for whoever waited: `uid` is the session that came. */
@@ -83,10 +85,19 @@ async function splitShell(page: Page) {
   await palette(page, 'Split right');
   await page.locator('.pane-picker').getByText('New shell').click();
 }
+const RESUME = /\/api\/sessions\/[^/]+\/(resume|restore)$/;
+/** A session in orbit-web that has ended, with something said in it. */
+async function ended(label: string) {
+  const w = await launch(ah, 'claude', at('orbit-web'), label);
+  await say(ah, w.uid, 'Count the boats');
+  ah.tmux('kill-window', '-t', w.id);
+  await until(async () => !(await windows(ah)).some((x) => x.uid === w.uid), 15_000, 'it ended');
+  return w;
+}
 const LATE: Late[] = [
   {
     what: 'a session resumed',
-    asks: /\/api\/sessions\/[^/]+\/(resume|restore)$/,
+    asks: RESUME,
     ask: async (page) => {
       const w = await launch(ah, 'claude', at('orbit-web'), 'Has ended');
       ah.tmux('kill-window', '-t', w.id);
@@ -100,6 +111,69 @@ const LATE: Late[] = [
     },
   },
   { what: 'a session started from the palette', asks: START, ask: run, opened: isOpen },
+  {
+    what: 'a search hit',
+    asks: RESUME,
+    ask: async (page) => {
+      const w = await ended('Was found');
+      const { hostname } = (await http(ah, 'GET', '/api/state')).json() as { hostname: string };
+      const excerpts = [{ seq: 1, msgId: null, role: 'user', at: 1, snippet: 'Count the boats' }];
+      const hit = { kind: 'transcript', host: hostname, ref: w.uid, uid: w.uid, harness: 'claude', harnessId: w.harnessId, title: 'Was found', cwd: at('orbit-web'), at: 1, matches: 1, excerpts };
+      await page.route((u) => ['/api/search', '/api/search/all'].includes(u.pathname), (route) => route.fulfill({ json: { enabled: true, building: false, results: [hit], total: 1, tookMs: 1, notes: [] } }));
+      await page.evaluate(() => (location.hash = '#search'));
+      await page.getByLabel('Search sessions and conversations').fill('boats');
+      await page.locator('.search-excerpt', { hasText: 'Count the boats' }).click();
+    },
+    opened: isOpen,
+  },
+  {
+    what: 'a past conversation picked in a blank session',
+    asks: RESUME,
+    phone: true,
+    ask: async (page, gone) => {
+      const w = await ended(gone ? 'Said before' : 'Said earlier');
+      const blank = await launch(ah, 'claude', at('orbit-web'), `Blank ${gone}`);
+      await page.evaluate((uid) => (location.hash = `#${uid}`), blank.uid);
+      await page.locator('.empty-recent-row', { hasText: w.title }).tap();
+    },
+    opened: isOpen,
+  },
+  {
+    what: 'a fork',
+    asks: /\/api\/sessions\/[^/]+\/fork$/,
+    ask: async (page, gone) => {
+      const w = await launch(ah, 'claude', ah.project, `To copy ${gone}`);
+      await say(ah, w.uid, 'Count the boats');
+      await page.evaluate((uid) => (location.hash = `#${uid}`), w.uid);
+      await page.waitForTimeout(600);
+      await palette(page, 'Fork session');
+      await page.locator('dialog.new-session[open]').getByRole('button', { name: 'Fork session' }).click();
+    },
+    opened: isOpen,
+  },
+  {
+    what: 'a conversation carried on in another agent',
+    asks: /\/api\/portable\/conversations\/[^/]+\/continue$/,
+    ask: async (page, gone) => {
+      const w = await launch(ah, 'claude', ah.project, `To carry on ${gone}`);
+      await say(ah, w.uid, 'Count the boats');
+      await page.evaluate((uid) => (location.hash = `#${uid}`), w.uid);
+      await page.waitForTimeout(600);
+      await palette(page, 'Continue in Codex');
+      await page.locator('dialog.new-session[open]').getByRole('button', { name: 'Continue in Codex' }).click();
+    },
+    opened: isOpen,
+  },
+  {
+    what: "New session in a split's chooser",
+    asks: START,
+    ask: async (page) => {
+      await palette(page, 'Split right');
+      await page.locator('.pane-picker').getByText('New session…').click();
+      await page.locator('.ns-screen').getByRole('button', { name: /^Start / }).click();
+    },
+    opened: (page, uid) => page.waitForFunction((uid) => [...document.querySelectorAll('.ws-root > .pane[data-tile]')].some((el) => el.getAttribute('data-tile')!.includes(uid)), uid),
+  },
   { what: 'the scratchpad', asks: START, ask: (page) => palette(page, 'Scratchpad'), opened: (page) => page.locator('.scratchpad').waitFor() },
   {
     what: "a shell in a split's chooser",
@@ -122,21 +196,23 @@ const LATE: Late[] = [
 ];
 
 /** The page at the session in orbit-web, with that answer held until `answer`. */
-async function asked(late: Pick<Late, 'asks'>) {
-  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+async function asked(late: Pick<Late, 'asks' | 'phone'>) {
+  const ctx = await browser.newContext(late.phone ? { viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true } : { viewport: { width: 1600, height: 900 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(10_000);
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(`http://localhost:${ah.port}/#${await sessionIn('orbit-web')}`, { waitUntil: 'networkidle' });
   let answer = () => {};
-  const said = new Promise<void>((ok) => (answer = ok));
+  const answered = new Promise<void>((ok) => (answer = ok));
   let uid = '';
   await page.route((url) => late.asks.test(url.pathname), async (r) => {
     if (r.request().method() !== 'POST') return r.fallback();
     const res = await r.fetch();
-    uid = (await res.json()).uid;
-    await said;
+    const said = await res.json();
+    uid = said.uid ?? said.operation?.childUid;
+    await answered;
     await r.fulfill({ response: res });
   });
   const came = () => until(async () => uid, 15_000, 'the host has started it');
@@ -151,17 +227,19 @@ async function asked(late: Pick<Late, 'asks'>) {
 
 for (const late of LATE)
   for (const gone of [true, false])
-    test(`desktop: ${late.what} that comes late ${gone ? 'takes nobody to it who has gone elsewhere since' : 'opens for whoever waited'}`, { skip, timeout: 60_000 }, async () => {
+    test(`${late.phone ? 'phone' : 'desktop'}: ${late.what} that comes late ${gone ? 'takes nobody to it who has gone elsewhere since' : 'opens for whoever waited'}`, { skip, timeout: 90_000 }, async () => {
       const { ctx, page, errors, came, answer, settled } = await asked(late);
       await late.ask(page, gone);
       const uid = await came();
       if (gone) {
         await page.keyboard.press('Escape');
-        await goTo(page, 'orbit-site');
+        if (late.phone) await page.evaluate((uid) => (location.hash = `#${uid}`), await sessionIn('orbit-site'));
+        else await goTo(page, 'orbit-site');
         await page.waitForTimeout(600);
         const was = await view(page);
         await settled();
         assert.deepEqual(await view(page), was);
+        if (late.phone) assert.ok((await windows(ah)).some((w) => w.title === 'Blank true'), 'the blank one is left as it was');
       } else {
         answer();
         await late.opened(page, uid);

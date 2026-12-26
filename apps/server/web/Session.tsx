@@ -350,9 +350,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const resumer = useContext(ResumeContext);
   const recent = resumer && onOpenKey && w.agent && !w.launch ? recentFor(resumer.history, w) : [];
   const resumeRecent = async (h: HistoryItem) => {
-    const key = await resumer!.resume(h);
-    if (!key) return;
-    onOpenKey!(key);
+    if (!(await resumer!.resume(h, w))) return;
     // Nothing was said in it in the meantime: it would only be left behind, empty.
     if (live.current.status === 'idle' && !w.queued) resumer!.discard(w);
   };
