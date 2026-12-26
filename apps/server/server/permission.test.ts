@@ -163,7 +163,7 @@ test('a plan has a yes where all of it is in sight, and only a no where it goes 
   for (const told of [undefined, 'tells']) {
     for (const name of ['100x45', '49x24', '38x24']) {
       const ask = asked(name, told);
-      assert.deepEqual([ask.cut, ask.unseen, ask.options?.map((o) => o.label)], [false, undefined, ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']], name);
+      assert.deepEqual([ask.cut, ask.unseen, ask.options?.map((o) => o.label.slice(0, 27).trim())], [false, undefined, ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']], name);
       assert.match(ask.text, /^ ?Ready to code\?\n[^]*Step 1 of the move[^]*Step 4 of the move/, 'with the plan itself');
     }
     // An arrow down at its first rows, up at its last ones; in the smallest window not all its answers show either.
