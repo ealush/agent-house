@@ -639,20 +639,35 @@ export async function sendKeys(target: string, ...keys: string[]): Promise<void>
 
 /** A row without the blanks its window ends it in. Not trimEnd(), which takes a no-break space off too: tmux doesn't. */
 const drawnRow = (row: string) => row.replace(/ +$/, '');
-/** A row as tmux looks for it: the whole of it, to the letter in ASCII. What tmux would read as its own is any character; a mark ("❯") is any but a space. */
-const rowPattern = (row: string) => `^${drawnRow(row).replace(/[^\x20-\x7e]+/g, '\u0000').replace(/[^\w \u0000/-]/g, '.').replace(/\u0000/g, '[^ ]+')}$`;
+/** Words as a tmux format reads them back: its own signs told apart from ours. */
+const literal = (s: string) => s.replace(/[#,}]/g, '#$&');
+/** A row as tmux looks for it: the whole of it, every sign to the letter ("&&" is not "||"). */
+const rowPattern = (row: string) => literal(`^${row.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}$`);
+/** What an agent's hook reports on its window, all of it at once: a report by its second, so its words count too. */
+const REPORT = ['@ah-state', '@ah-state-at', '@ah-harness', '@ah-ask'];
+/** Past this many bytes a report is compared by its length: tmux takes 16 KB in one command, and it shares them with the rows. */
+const REPORT_WHOLE = 4000;
+
+/** A screen as it was read (captureAsking): its rows as drawn, and what the hook had reported, in tmux's own words. */
+export type Seen = { drawn: string[]; report: string[] };
 
 /**
  * Keys for what was read on a screen: tmux looks once more, in the same step as it types, that each of
- * `rows` still stands on its line of `screen` (its lines as drawn, captureAsking). False: one doesn't, and
- * nothing was typed. A look of our own is as old as it takes to start the tmux that types: tens of
+ * `rows` still stands on its line and that the hook has reported nothing since. False: something
+ * changed, and nothing was typed. A look of our own is as old as it takes to start the tmux that types: tens of
  * milliseconds on a busy machine, long enough for the next request to be drawn.
+ * A row that stands twice is found at its first place only.
  */
-export async function sendKeysWhile(target: string, screen: string[], rows: string[], ...keys: string[]): Promise<boolean> {
-  const looks = [...new Set(rows.map(rowPattern))].map((p) => ({ p, line: screen.findIndex((l) => new RegExp(p).test(drawnRow(l))) + 1 }));
-  const holds = `#{==:${looks.map((l) => `#{C/r:${l.p}}`).join(' ')},${looks.map((l) => l.line).join(' ')}}`;
+export async function sendKeysWhile(target: string, seen: Seen, rows: string[], ...keys: string[]): Promise<boolean> {
+  const drawn = seen.drawn.map(drawnRow);
+  const looks = [...new Set(rows.map(drawnRow))].map((row) => ({ row, line: drawn.indexOf(row) + 1 }));
+  // Nothing to hold on to, or a row that wasn't there: any screen would do.
+  if (!looks.length || looks.some((l) => !l.line)) return false;
+  const told = seen.report.map((v, i) => (Buffer.byteLength(v) > REPORT_WHOLE ? [`#{n:${REPORT[i]}}`, String(Buffer.byteLength(v))] : [`#{${REPORT[i]}}`, literal(v)]));
+  const is = [...looks.map((l) => `#{C/r:${rowPattern(l.row)}}`), ...told.map(([now]) => now)].join(' ');
+  const was = [...looks.map((l) => l.line), ...told.map(([, then]) => then)].join(' ');
   const type = `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${keys.map(q).join(' ')} ; display-message -p typed`;
-  return (await tmux('if-shell', '-F', '-t', target, holds, type, 'display-message -p refused')).trim() === 'typed';
+  return (await tmux('if-shell', '-F', '-t', target, `#{==:${is},${was}}`, type, 'display-message -p refused')).trim() === 'typed';
 }
 
 export async function setWindowOption(windowId: string, key: string, value: string): Promise<void> {
@@ -697,14 +712,15 @@ async function leaveCopyMode(target: string): Promise<void> {
 }
 
 /** A window's screen and what its agent's hook last reported, as they are at one moment: tmux answers both in one go. */
-export async function captureAsking(windowId: string): Promise<{ screen: string; drawn: string[]; hook: { state: string; at: number; harness: string; ask: string } }> {
-  const format = ['@ah-state', '@ah-state-at', '@ah-harness', '@ah-ask'].map((o) => `#{${o}}`).join(SEP) + END;
+export async function captureAsking(windowId: string): Promise<Seen & { screen: string; hook: { state: string; at: number; harness: string; ask: string } }> {
+  const format = REPORT.map((o) => `#{${o}}`).join(SEP) + END;
   const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId);
   // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
   const [said, screen, drawn] = out.split(`${END}\n`);
   if (drawn === undefined) throw new Error('tmux did not answer whole');
-  const [state, at, harness, ask] = fields(said);
-  return { screen, drawn: drawn.split('\n'), hook: { state, at: Number(at) || 0, harness, ask } };
+  const report = fields(said);
+  const [state, at, harness, ask] = report;
+  return { screen, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask } };
 }
 
 /** The last `lines` of scrollback above a pane's screen, without the screen. */

@@ -716,7 +716,7 @@ function rowsOf(ask: Ask, drawn: string[]): string[] {
   });
 }
 
-export type AskingNow = { screen: string; lines: string[]; askId: string | null; /** The same as `askId`, but for what only agy's conversation says of it: ah may have found that since. */ unnamedId: string | null; ask: Ask | null; /** What its hook reported. */ hook: Ask | null; /** The screen as drawn, and the rows of it that are the request. */ drawn: string[]; rows: string[] };
+export type AskingNow = { screen: string; lines: string[]; askId: string | null; /** The same as `askId`, but for what only agy's conversation says of it: ah may have found that since. */ unnamedId: string | null; ask: Ask | null; /** What its hook reported. */ hook: Ask | null; /** The screen as drawn and the hook's report as tmux has them, and the rows that are the request. */ drawn: string[]; report: string[]; rows: string[] };
 
 /**
  * What a window asks at this moment, read as a pass reads it (its `askId` compares), for a key about to
@@ -727,7 +727,7 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const preset = config.presets.find((p) => p.id === w.agent);
   const asked = preset?.questions === 'agy' && w.ask?.kind === 'choice' ? await agyAskingFor(config, preset.id, w.harnessId) : null;
   const above = w.ask?.gate ? (await captureHistory(w.id, 40).catch(() => '')).split('\n') : [];
-  const { screen, drawn, hook: said } = await captureAsking(w.id);
+  const { screen, drawn, report, hook: said } = await captureAsking(w.id);
   const lines = screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
   const gate = preset ? readGate(lines, compileGates(preset), above, { hooked: !!hook }) : null;
@@ -735,19 +735,71 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const shows = hook ? null : screenWaits(lines, rules);
   const waits = gate || (hook ? said.state === 'waiting' && !questionGone(hook.ask, lines) : shows!.drawn || shows!.asks);
   const request = waits ? readRequest({ tail: lines, agent: w.agent, gate, hook, asked }) : null;
-  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ tail: lines, agent: w.agent, gate, hook, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, rows: request ? rowsOf(request.ask, drawn) : [] };
+  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ tail: lines, agent: w.agent, gate, hook, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? rowsOf(request.ask, drawn) : [] };
+}
+
+/** Which question keys go to: its words, and how many of the numbered rows are its options (the next is for words of your own). */
+export type Asked = { question: string; options: number };
+
+const NUMBERED = /^\s*(?:[↑↓]\s*)?(?:[❯›>]\s*)?(\d{1,2})\.\s+(?:\[[^\]]?\]\s+)?(.*)$/;
+/** A row's own words: without the box of a preview drawn beside them. */
+const besides = (l: string) => l.split(/\s{2,}|[┌│└]/)[0].trim();
+
+/**
+ * The question's own rows on a screen: its words, and its options by their number, whatever is ticked or
+ * highlighted. In a pane too short for its words, its options say which it is. Null: it isn't there.
+ */
+function questionRows(drawn: string[], q: Asked): { rows: string[]; words: string; options: Map<number, string> } | null {
+  const bare = (s: string) => s.replace(/[│\s]+/g, '');
+  const whole = bare(q.question);
+  const isWords = (l: string) => !NUMBERED.test(l) && bare(l).length > 1 && whole.includes(bare(l));
+  // The last place that says it, its rows together: the conversation above may quote it.
+  const end = drawn.findLastIndex(isWords);
+  const words = end < 0 ? [] : drawn.slice(drawn.findLastIndex((l, i) => i < end && !isWords(l)) + 1, end + 1);
+  const options = new Map<number, string>();
+  const rows = [...words];
+  for (const l of drawn.slice(end + 1)) {
+    const m = NUMBERED.exec(l);
+    if (!m || Number(m[1]) > q.options) continue;
+    options.set(Number(m[1]), besides(m[2]));
+    rows.push(l);
+  }
+  return rows.length ? { rows, words: words.map(bare).join(''), options } : null;
 }
 
 /**
- * Between two keys of one answer to a question: it's still that question, with what those keys did to it
- * (rows ticked, words typed), and no other request came in its place.
+ * The rows a further key of an answer holds on to: those of its question, as they were when its first key
+ * went in (`first`) but for the ticks and the cursor. Null: another request, or none, stands there now.
  */
-export function sameQuestion(before: AskingNow, now: AskingNow | null): boolean {
-  if (!now?.ask || now.ask.kind !== 'choice') return false;
-  const asked = ({ hook }: AskingNow) => (hook?.kind === 'choice' ? JSON.stringify(hook) : null);
-  if (asked(before) !== asked(now)) return false;
-  const [was, is] = [before.ask?.dialog?.question, now.ask.dialog?.question];
-  return !was || !is || was === is;
+export function stillAsked(first: AskingNow, now: AskingNow, q: Asked): string[] | null {
+  const report = ({ hook }: AskingNow) => (hook?.kind === 'choice' ? JSON.stringify(hook) : null);
+  if (now.ask?.kind !== first.ask?.kind || report(first) !== report(now)) return null;
+  const [was, is] = [questionRows(first.drawn, q), questionRows(now.drawn, q)];
+  if (!was || !is || was.words !== is.words) return null;
+  if (!was.words && ![...is.options.keys()].some((n) => was.options.has(n))) return null;
+  for (const [n, label] of is.options) if (was.options.has(n) && was.options.get(n) !== label) return null;
+  return is.rows;
+}
+
+/** How much of a long text's end has to stand there, when a short pane has scrolled its start away. */
+const TYPED_END = 24;
+/** The rows the words just typed stand in, new since `before`: the question and its options may say the same. Null: they aren't there. */
+export function typedRows(before: string[], now: string[], text: string): string[] | null {
+  const bare = (s: string) => s.replace(/[│\s]+/g, '');
+  const old = new Set(before);
+  const from: number[] = [];
+  let all = '';
+  now.forEach((l, i) => { const b = bare(l); all += b; for (const _ of b) from.push(i); });
+  const chars = [...all].length === from.length ? [...all] : [];
+  for (const want of [...new Set([bare(text), [...bare(text)].slice(-TYPED_END).join('')])].map((w) => [...w])) {
+    if (!want.length) continue;
+    for (let at = chars.length - want.length; at >= 0; at--) {
+      if (!want.every((c, i) => chars[at + i] === c)) continue;
+      const rows = [...new Set(from.slice(at, at + want.length))].map((i) => now[i]);
+      if (rows.some((l) => !old.has(l))) return rows;
+    }
+  }
+  return null;
 }
 
 /** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. */

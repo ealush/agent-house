@@ -60,7 +60,7 @@ async function asking(screens: string[], asked: string | object | null = 'pnpm t
   /** The next request, once ah tells of it. */
   const waiting = () => until(async () => {
     const w = await window();
-    if (w?.status !== 'waiting' || w.askId === last) return null;
+    if (w?.status !== 'waiting' || w.askId === last || (asked && w.statusSource !== 'hook')) return null;
     last = w.askId;
     return w;
   }, 10_000, 'needs you');
@@ -185,6 +185,31 @@ test('a question that changes with part of its answer in says so, never that not
   assert.notEqual(r.json().code, 'prompt_changed', 'which a client takes for: nothing was sent');
   assert.match(r.json().error, /part of your answer went in/);
 });
+
+// Words of your own, then Enter: a request that comes between them gets neither, nor does a question whose field doesn't show them.
+const field = (words: string, question = QUESTION.question, on = 3) => ['─'.repeat(100), ' ☐ Names', '', question, '', ...QUESTION.options.flatMap((o, i) => [`${on === i + 1 ? '❯' : ' '} ${i + 1}. ${o.label}`, `     ${o.description}`]), `${on === 3 ? '❯' : ' '} 3. ${words}`, '─'.repeat(100), '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n');
+const OPEN = field('Type something.', undefined, 1);
+const WORDS = 'Keep the old ones for a year';
+for (const hooked of [true, false])
+  for (const [name, screens, keys, status] of [
+    ['its words in its row, then Enter', [OPEN, field(''), field(WORDS)], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
+    ['its words broken over two rows', [OPEN, field(''), field('Keep the old ones\n     for a year')], ['1"3"', `2"${WORDS}"`, '3"\\r"'], 200],
+    ['a permission request as the field opens', [OPEN, dialog('rm -rf ./data')], ['1"3"'], 409],
+    ['a permission request once the words are in', [OPEN, field(''), dialog('rm -rf ./data')], ['1"3"', `2"${WORDS}"`], 409],
+    ['another question once the words are in', [OPEN, field(''), field(WORDS, 'Which name goes first?')], ['1"3"', `2"${WORDS}"`], 409],
+    ['the same question with other rows', [OPEN, field('').replace('1. Keep both', '1. Delete all')], ['1"3"'], 409],
+    ["the words nowhere in its row", [OPEN, field(''), field('Keep')], ['1"3"', `2"${WORDS}"`], 409],
+    ['no question on the screen any more', [OPEN, field(''), 'Thinking about it'], ['1"3"', `2"${WORDS}"`], 409],
+  ] as Array<[string, string[], string[], number]>)
+    test(`words of your own to a question, ${hooked ? 'with a hook' : 'without'}: ${name}`, { timeout: 60_000 }, async () => {
+      const s = await asking(screens.map((l, i) => (i < screens.length - 1 ? `${l}{next}` : l)), hooked ? QUESTION : null);
+      const { askId } = await s.waiting();
+      const answer = { picked: [], text: WORDS };
+      const r = await s.post('questions', hooked ? { answers: [answer], prompt: askId } : { current: { question: QUESTION.question, answer }, prompt: askId });
+      await sleep(200);
+      assert.deepEqual([r.status, s.keys()], [status, keys], r.body);
+      if (status === 409) assert.match(r.json().error, /part of your answer went in|finish it in the terminal/);
+    });
 
 // One rule offers Approve and sends it (`approves`): what's offered is never refused on a screen that stands still.
 const waits = (o: Parameters<typeof dialog>[1] = {}, command = 'pnpm test') => dialog(command, o);
