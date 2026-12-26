@@ -216,7 +216,8 @@ ah can't drive (`/model`) say **Answer in terminal**.
 
 Stop button, Esc in an empty composer, ⌃⌥X, the palette. Agents get Esc, shells
 Ctrl-C; resolves once a hooked turn visibly stops. A Send just made holds Stop
-for 700 ms, so a double tap on Send can't stop the turn it queued.
+for 700 ms, so a double tap on Send can't stop the turn it queued; Esc, or Enter in
+an empty composer, waits as long after any key that did something.
 
 ## SES-9 · Resume — shipped
 

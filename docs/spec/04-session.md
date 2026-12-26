@@ -356,7 +356,8 @@ conversation's "Working" line say so.
   words. The same block quoted twice is one quote. A reused prompt or a long
   paste is a chip in a row under the quotes.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
-  the top queued message; Esc in an empty composer stops the turn.
+  the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
+  did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
 - **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the
   conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
   words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
