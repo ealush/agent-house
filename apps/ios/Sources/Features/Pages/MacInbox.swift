@@ -278,7 +278,7 @@ struct MacInbox: View {
             MacRequestLine(title: row.title, detail: row.dto.ask.map { AskParts($0, detail: row.dto.detail) }.flatMap { $0.cut ? AskParts.cutLine : $0.question ?? $0.command.map(ScreenText.oneLine) ?? $0.description }, agent: row.dto.agent, session: true, at: row.lastActive, lit: lit, open: open)
                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
         case .job(let decision):
-            MacRequestLine(title: decision.title, detail: decision.body, symbol: "flag", at: decision.askedAt, lit: lit, open: open)
+            MacRequestLine(title: decision.title, detail: decision.line, symbol: "flag", at: decision.askedAt, lit: lit, open: open)
         }
     }
 
