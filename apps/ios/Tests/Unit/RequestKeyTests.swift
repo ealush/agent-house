@@ -26,7 +26,9 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
             lock.withLock { taken.append(path); ids.append(prompt) }
             if refuses { return (Data(#"{"error":"it is asking something else now","code":"prompt_changed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!) }
         }
-        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        // A message it takes: one it seemed to have lost would come back into the box.
+        let answer = path.hasSuffix("/send") ? #"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"# : "{}"
+        return (Data(answer.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { throw URLError(.unsupportedURL) }
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
