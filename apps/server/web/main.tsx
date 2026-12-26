@@ -13,6 +13,7 @@ import { installEdges } from './edges.ts';
 import { installHardwareKeyboard } from './hardwareKeyboard.ts';
 import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
+import { installPressAnswers } from './pressAnswers.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
 import { fetchingAhead, lazyRetry } from './hostReach.ts';
@@ -34,6 +35,7 @@ installHardwareKeyboard();
 installWindowControls();
 // Hover is the trackpad's and the Pencil's, never a finger's tap left behind (pointer.ts).
 installPointer();
+installPressAnswers();
 installSwitch();
 // The caret stands at the end of a Hebrew or Arabic line that's written next (caretDir.ts).
 installCaretDirection();
