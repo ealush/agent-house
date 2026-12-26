@@ -301,6 +301,29 @@ final class SpaceHomeUITests: XCTestCase {
         keep(app, "worker")
     }
 
+    /// A task said to be done whose last check failed says so and stands on top, whatever its
+    /// urgency (TEST_RUNNER_AH_PORTAL_FAILED_TASK is its title, on the Space of the demo host; the
+    /// host has another, more urgent one, open).
+    func testADoneTaskWhoseCheckFailed() throws {
+        guard let title = environment["AH_PORTAL_FAILED_TASK"], !title.isEmpty else {
+            throw XCTSkip("Set TEST_RUNNER_AH_PORTAL_FAILED_TASK (a task on the demo host, done, its check failed).")
+        }
+        let (app, _) = try openSpace()
+        let menu = app.buttons["space-menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), "the Space's menu in the bar")
+        menu.tap()
+        app.buttons["Tasks"].firstMatch.tap()
+        let task = app.staticTexts[title].firstMatch
+        XCTAssertTrue(task.waitForExistence(timeout: 10), "\(title) in the Space's tasks")
+        keep(app, "space-tasks")
+        let state = app.staticTexts["Says done, check failed"].firstMatch
+        XCTAssertTrue(state.exists, "its state says both")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Check failed'")).firstMatch.exists, "and what the check came to")
+        let other = app.staticTexts["In progress"].firstMatch
+        XCTAssertTrue(other.exists, "an open task beside it")
+        XCTAssertLessThan(state.frame.maxY, other.frame.minY, "on top")
+    }
+
     /// The app on the demo host, the Inbox narrowed to the Space.
     private func openSpace(_ name: String? = nil) throws -> (XCUIApplication, String) {
         guard let space = name ?? environment["AH_PORTAL_SPACE"], !space.isEmpty else {
