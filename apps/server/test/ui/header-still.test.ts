@@ -15,6 +15,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { chrome } from './reviewHost.ts';
+import { overHttp } from './overHttp.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -49,7 +50,8 @@ async function open(listed: boolean, reducedMotion: 'reduce' | 'no-preference' =
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15_000);
-  // The state is read, not streamed: a stand-in can answer it.
+  // The state is read, not streamed (over either connection): a stand-in can answer it.
+  await overHttp(page);
   await page.route('**/api/events*', (r) => r.abort());
   await page.route('**/api/state*', async (r) => {
     const res = await r.fetch();
