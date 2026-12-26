@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { layer } from '../test/reviewLayer.ts';
+import { until } from '../test/helpers.ts';
 import { putState, withGh, world } from '../test/reviewWorld.ts';
 import { lineAt } from './review/git.ts';
 
@@ -160,17 +161,55 @@ test('review: somebody else’s words about a layer, and its own reviewer’s, l
   });
 });
 
-test('review: where you have reviewed nothing, a Chief’s words are what its fix is compared with, and mark nothing', async () => {
+test('review: a fix for a layer you never reviewed comes back to be read whole, and marks nothing', async () => {
   const t = await layer(null, 'LIMIT = 100\n');
   await withGh(t.w, async () => {
     const id = await t.open();
+    const told: string[] = [];
+    Object.assign((t.svc as unknown as { deps: object }).deps, { alert: (a: { title: string }) => void told.push(a.title) });
+    const asked: string[] = [];
+    Object.assign((t.svc as unknown as { chat: object }).chat, { defaultId: async () => 'any', subscription: async () => ({}), converse: async (_: unknown, m: { content: string }[]) => (asked.push(JSON.stringify(m)), JSON.stringify({ items: [{ id: f.id, verdict: 'addressed', evidence: 'close.py:1' }], unrequested: [], summary: 'Done' })) });
     await t.db.reviewLayer.updateMany({ where: { stackId: id }, data: { approved: false, reviewedRevId: null } });
-    assert.equal((await t.at()).status, 'unreviewed');
+    const f = await t.svc.addFinding(id, { by: 'session:u-chief', ownerPr: 1, title: 'Name the unit' });
+    await t.svc.dispatch(id, 1, { by: 'session:u-chief', targetUid: 'u-agent', findingIds: [f.id], text: 'Please fix' });
+    assert.equal((await t.at()).reviewed, null, 'words sent are no review');
+    await t.w.commit('close.py', 'LIMIT_PER_MINUTE = 100\n', 'Name the unit');
+    const back = await t.push();
+    const now = back.current!;
+    const gate = async () => { const l = await t.at(); return [l.status, l.approved, l.reviewed, l.gates[0].ok, l.gates[0].detail]; };
+    const shut = [false, null, false, 'Not marked reviewed yet'];
+    assert.deepEqual(await gate(), ['rereview', ...shut]);
+    const alert = t.svc.state().alerts[0];
+    assert.deepEqual([alert.kind, alert.firstReview, told], ['rereview', true, ['#1 updated: ready to review']]);
+    // Its reviewer still reads the fix against what was sent, and says since when.
+    await until(async () => !!(await t.at()).current!.verdict, 10_000, 'the re-check');
+    assert.match(asked[0], /What changed since they were sent/);
+    assert.match(asked[0], /-LIMIT = 100.*\+LIMIT_PER_MINUTE = 100/);
+    // Nothing merges it, named or not, and taking the fix settles what was sent and no more.
+    const heads = { 1: now.headSha };
+    await assert.rejects(t.svc.merge(id, 1, { head: now.headSha } as never));
+    await assert.rejects(t.svc.mergeStack(id, { markReviewed: false, upTo: 1, heads }));
+    await t.svc.acceptVerdict(id, 1, {}, { head: now.headSha, base: now.baseSha });
+    assert.deepEqual(await finding(t, id), ['addressed']);
+    assert.deepEqual(await gate(), ['unreviewed', ...shut]);
+    await assert.rejects(t.svc.merge(id, 1, { head: now.headSha } as never));
+    assert.equal(JSON.parse(readFileSync(t.w.stateFile, 'utf8')).prs[0].state, 'OPEN');
+    // Only your mark.
+    await t.svc.approve(id, 1, true, now.headSha, now.baseSha);
+    assert.deepEqual([(await t.at()).status, (await t.at()).gates[0].ok], ['approved', true]);
+  });
+});
+
+test('review: once you have reviewed a layer, its fix is said to be since your review', async () => {
+  const t = await layer(null, 'LIMIT = 100\n');
+  await withGh(t.w, async () => {
+    const id = await t.open();
     const was = (await t.at()).current!;
     await t.svc.dispatch(id, 1, { by: 'session:u-chief', targetUid: 'u-agent', findingIds: [], text: 'Name the unit' });
     await t.w.commit('close.py', 'LIMIT_PER_MINUTE = 100\n', 'Name the unit');
     const l = await t.push();
-    assert.deepEqual([l.status, l.approved, l.gates[0].ok, l.reviewed!.headSha], ['rereview', false, false, was.headSha]);
+    assert.deepEqual([l.status, l.reviewed!.headSha, l.gates[0].ok, l.gates[0].detail], ['rereview', was.headSha, false, 'Changed since your review']);
+    assert.equal('firstReview' in t.svc.state().alerts[0], false);
   });
 });
 

@@ -270,7 +270,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       key: `${r.stackId}:${r.pr}:${r.kind}`,
       mark: <Icon name="diff" size={14} />,
       title: r.title,
-      line: REVIEW_KIND[r.kind].line,
+      line: reviewWords(r).line,
       at: r.at || undefined,
       card: <ReviewCard r={r} onOpen={() => onReview!(r.stackId, r.pr)} />,
     })),
@@ -827,10 +827,11 @@ const REVIEW_KIND = {
   restack: { line: 'Needs a restack after a merge', action: 'Open' },
   ready: { line: 'Reviewed, checks pass, next in line', action: 'Merge…' },
 } as const;
+const reviewWords = (r: ReviewAlert) => (r.firstReview ? { line: "Pushed fixes · you haven't reviewed this layer yet", action: 'Review' } : REVIEW_KIND[r.kind]);
 
 /** A layer of a stack under review that's waiting on you (server/review). */
 function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
-  const k = REVIEW_KIND[r.kind];
+  const k = reviewWords(r);
   return (
     <article className="card card-needs card-review" data-flip={`${r.stackId}:${r.pr}:${r.kind}`}>
       <div className="card-head">
