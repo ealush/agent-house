@@ -357,6 +357,8 @@ struct RaisedBy: Codable, Equatable, Sendable {
     var uid: String
     var title: String
     var agent: String?
+
+    var name: String { title.isEmpty ? "An agent" : title }
 }
 
 /// Your answer to a decision: go ahead or not, one of its options, or your own words.
@@ -386,7 +388,11 @@ struct NoticesStateDTO: Codable, Equatable, Sendable {
         var text: String
         var at: Double
         var from: RaisedBy?
+        /// It came without a session: who told you isn't known (`messageFrom` 3).
+        var unknown: Bool? = nil
 
+        /// Who told you, when that's known or known not to be.
+        var teller: String? { from?.name ?? (unknown == true ? MessageFrom.senderUnknown : nil) }
         var needsAttention: Bool { level == "attention" }
     }
 
@@ -415,7 +421,11 @@ struct JobsStateDTO: Codable, Equatable, Sendable {
         var askedAt: Double?
         /// The session that asked (`askUser` 1).
         var from: RaisedBy?
+        /// Asked without a session: who asks isn't known (`messageFrom` 3).
+        var unknown: Bool? = nil
 
+        /// Who asks; a job's own decision by its name.
+        var asker: String { from?.name ?? (unknown == true ? MessageFrom.senderUnknown : name) }
         /// Answered with an option or words, not with Go Ahead.
         var isQuestion: Bool { options?.isEmpty == false || freeText == true }
     }

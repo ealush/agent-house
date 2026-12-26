@@ -85,7 +85,9 @@ export type MessageFrom = {
   space?: string;
   /** What happened, for an `event`: `idle` (finished its turn), `waiting`, … ah's own (`by`):
    *  `expired`, `closed` (its question), `interrupted`, `continue` (recovery), `scheduled` (a job
-   *  it set itself), `decided` (what it set to follow a decision of yours), `mail`. */
+   *  it set itself), `decided` (what it set to follow a decision of yours), `answered` (its question
+   *  or decision, by whom isn't known: sign-in is off, or it's from before ah kept that), `mail`. A `message`'s: `unknown`, sent without a session and
+   *  by no one signed in (`session` is then the one it was typed into). */
   event?: string;
   /** A mail's subject. */
   subject?: string;

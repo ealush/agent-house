@@ -7,6 +7,7 @@
 //   3. Writes and WebSockets need a same-site Origin and, for writes, the X-AH header.
 //   4. Default deny: every route needs a signed-in device or machine token, except the
 //      short PUBLIC list below (sign-in itself).
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { readFile, mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -27,7 +28,8 @@ import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
-import { ahSays, recallPlain, setEnvelopeKey } from './envelope.ts';
+import { namedSession, titleAmong } from './names.ts';
+import { ahSays, isUnknown, jobSession, recallPlain, setEnvelopeKey, type Says } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
 import { afresh, dial, listeners } from './procs.ts';
@@ -55,7 +57,7 @@ import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
-import { byPerson, personDevice, MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -68,7 +70,7 @@ import { PortableStore } from './portable/store.ts';
 import { portableApi } from './portable/api.ts';
 import { MigrationService } from './migrate/service.ts';
 import { migrateApi } from './migrate/api.ts';
-import { jobSession, Scheduler } from './jobs/scheduler.ts';
+import { Scheduler } from './jobs/scheduler.ts';
 import { HeldAlerts } from './heldAlerts.ts';
 import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
@@ -98,6 +100,7 @@ import { Elsewhere } from './hosts/elsewhere.ts';
 import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
 import { fingerprint, Launches, type LaunchRow } from './hosts/launches.ts';
+import { settledWithin } from './stopping.ts';
 import { decidedBy, fromHeader, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
@@ -259,7 +262,7 @@ async function transcriptHere(uid: string): Promise<Transcript | null> {
   const [prompts, page] = await Promise.all([feedPrompts(resolve), feedPage(resolve, Infinity, 1000)]);
   if (!prompts || !page) return null;
   const text = (p: Part) => (p.type === 'text' || p.type === 'reasoning' ? p.text : p.type === 'tool_call' ? `${p.call.name} ${JSON.stringify(p.call.args).slice(0, 400)}` : p.type === 'tool_result' ? p.result.text.slice(0, 800) : '');
-  return { prompts, entries: page.entries.map((e) => ({ role: e.role, at: e.at, text: e.parts.map(text).filter(Boolean).join('\n') })).filter((e) => e.text) };
+  return { prompts, entries: page.entries.map((e) => ({ role: e.from ? `${e.role} (not the human: from ${e.from.by === 'ah' ? 'Agent House' : isUnknown(e.from) ? 'a sender nobody can name' : namedSession(e.from.title, e.from.session)})` : e.role, at: e.at, text: e.parts.map(text).filter(Boolean).join('\n') })).filter((e) => e.text) };
 }
 
 // Stack review (docs/spec/12-review.md): sessions it can send findings to are the live
@@ -285,12 +288,14 @@ const review = new ReviewService(getDb(), sidechat, {
     }
     return out;
   },
-  send: (uid, text, id) => core.send(uid, text, true, undefined, { id, remember: false }),
+  send: (uid, text, id, by) => sessions.sendAs(uid, text, id, by),
+  maySend: (uid, by) => void core.assertControl(sessionOf(by), uid, 'send'),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),
   readPlan: async (path) => readTextFile(await safePath(expandHome(path))),
-  launch: async ({ preset, root, label, fromRef }) => {
-    const out = await sessions.startAgent({ preset, cwd: root, name: label, worktree: { fromRef } });
+  launch: async ({ preset, root, label, fromRef, by }) => {
+    const uid = core.registry.freshId();
+    const out = await sessions.startAgent({ preset, cwd: root, name: label, uid, meta: await startedUnder(sessionOf(by), { uid, preset, cwd: root }), worktree: { fromRef } });
     const wt = out.worktree!;
     await core.tick();
     return { uid: out.uid, key: sidechat.chatKey(out.preset.id, null, out.uid), title: label, agent: out.preset.id, status: 'idle', cwd: wt.path, branch: wt.branch, live: true };
@@ -331,10 +336,10 @@ const portable = new PortableService(new PortableStore(getDb()), {
   record: (uid) => core.registry.get(uid),
   freshUid: () => core.registry.freshId(),
   launch: async (o) => {
-    const out = await sessions.startAgent({ preset: o.preset, selection: o.sel, resume: o.resume, cwd: o.cwd, session: o.session, name: o.name, uid: o.uid, meta: o.meta, worktree: false });
+    const out = await sessions.startAgent({ preset: o.preset, selection: o.sel, resume: o.resume, cwd: o.cwd, session: o.session, name: o.name, uid: o.uid, meta: { ...o.meta, ...(await startedUnder(sessionOf(o.by), { uid: o.uid, preset: o.preset, cwd: o.cwd, ...o.sel })) }, worktree: false });
     return { uid: out.uid, windowId: out.windowId };
   },
-  send: (uid, text, id) => sessions.sendAs(uid, text, id),
+  send: (uid, text, id, by) => sessions.sendAs(uid, text, id, by, null),
   transcriptHas: async (uid, needle, from) => {
     const rec = core.registry.get(uid);
     const found = rec?.harnessId ? await sessions.findTranscript(rec.harness, rec.harnessId) : null;
@@ -349,7 +354,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   worktree: (cwd, name, fromRef) => createWorktree(cwd, name, fromRef),
   checkLaunch: async (id, sel) => void (await sessions.checkLaunch(id, sel)),
   fork: async (ref, o) => {
-    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, uid: o.uid, house: o.house });
+    const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });
     return { uid: out.uid, harnessId: out.harnessId };
   },
   isDir: (p) => sessions.isDir(p),
@@ -379,6 +384,22 @@ async function checkJobLaunch(preset: string, sel: { model?: string; effort?: st
   return { dangerous: asksNothing(sel.mode, offers?.find((p) => p.id === preset) ?? core.presets().find((p) => p.id === preset)) };
 }
 
+/** The session whose own words these are: what it may reach is checked. */
+const sessionOf = (by: Says): string | null => (typeof by === 'string' || by.by === 'ah' || isUnknown(by) ? null : by.session);
+
+/**
+ * What a session may start, and under whom, by whatever way it asks (a job, a review, a continuation):
+ * as `POST /api/windows` has it. Its supervision and Space, for the new one's record.
+ */
+async function startedUnder(actor: string | null, o: { uid: string; preset: string; cwd: string; there?: string | null; model?: string; effort?: string; mode?: string }): Promise<Record<string, unknown>> {
+  if (!actor) return {};
+  if (o.preset === 'shell') core.assertShellAt(actor, o.there ?? core.registry.hostId);
+  if ((await checkJobLaunch(o.preset, { model: o.model, effort: o.effort, mode: o.mode }, o.there ?? undefined)).dangerous) throw new HttpError(403, 'only the human user may launch a session in a dangerous/bypass permission mode', 'upward_control_denied');
+  // Another machine's folder says nothing about the projects here.
+  const sup = resolveSpawnSupervision({ actorUid: actor, targetUid: o.uid, requested: null, graph: core.supervisionGraph(), targetSpace: o.there ? null : core.spaceOfDir(o.cwd) });
+  return { ...(sup ? { 'ah.supervision': sup } : {}), ...(sup?.space ? { 'ah.space': sup.space } : {}) };
+}
+
 /** Whether what a session raises for you waits for its supervisor first, as a prompt it's at would. */
 function alertsMuted(uid: string, since: number): boolean {
   const supervision = supervisionOf(core.registry.get(uid)?.meta);
@@ -390,6 +411,8 @@ function alertsMuted(uid: string, since: number): boolean {
 /** What every session is called in the lists, as of the last pass: its conversation's title, when its window's name says nothing. */
 let titles = new Map<string, string>();
 const titleOf = (uid: string) => titles.get(uid);
+/** Its title where it says who something is from. */
+const senderTitle = (uid: string): string => titleAmong(titleOf(uid) || core.registry.get(uid)?.title || '', uid, titles);
 
 /** Ended for good: not cut off (it comes back), not being started again, moved, or going on in another window. */
 function sessionOver(uid: string): boolean {
@@ -412,9 +435,9 @@ async function tellSupervisor(uid: string, subject: string, body: string, wake =
 }
 
 /** Never typed into a session that waits on a prompt, nor into a shell, which would run it: the mail is in its inbox all the same. */
-async function wakeWithMail(uid: string, text: string, actor: string | null, from?: Sender): Promise<void> {
+async function wakeWithMail(uid: string, text: string, actor: string | null, from: Sender): Promise<void> {
   if (core.registry.get(uid)?.harness === 'shell' || (await core.windowAnywhere(uid))?.status === 'waiting') return;
-  await core.send(uid, text, true, undefined, { actorUid: actor, from });
+  await core.send(uid, text, true, undefined, { by: from, actorUid: actor });
 }
 
 // Scheduled and conditional work (server/jobs): runs from the core tick, launches only
@@ -425,28 +448,7 @@ const scheduler = new Scheduler(getDb(), {
     const there = o.hostId && o.hostId !== core.registry.hostId ? o.hostId : null;
     const cwd = there ? o.cwd : await resolveDir(o.cwd);
     const jobActor = jobSession(o.createdBy);
-    if (jobActor && o.preset === 'shell') core.assertShellAt(jobActor, there ?? core.registry.hostId);
-    if (jobActor && o.mode) {
-      const checked = await checkJobLaunch(o.preset, { model: o.model, effort: o.effort, mode: o.mode }, o.hostId);
-      if (checked.dangerous) {
-        throw new HttpError(403, 'only the human user may launch a session in a dangerous/bypass permission mode', 'upward_control_denied');
-      }
-    }
-    const inheritedSup = jobActor
-      ? resolveSpawnSupervision({
-          actorUid: jobActor,
-          targetUid: o.uid,
-          requested: null,
-          graph: core.supervisionGraph(),
-          // Another machine's folder says nothing about the projects here.
-          targetSpace: there ? null : core.spaceOfDir(cwd),
-        })
-      : null;
-    const meta = {
-      ...o.meta,
-      ...(inheritedSup ? { 'ah.supervision': inheritedSup } : {}),
-      ...(inheritedSup?.space ? { 'ah.space': inheritedSup.space } : {}),
-    };
+    const meta = { ...o.meta, ...(await startedUnder(jobActor, { ...o, cwd, there })) };
     if (there) {
       const body = { preset: o.preset, cwd, label: o.name, worktree: o.worktree === true, ...(o.model ? { model: o.model } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(o.mode ? { mode: o.mode } : {}) };
       // The run is the request: asked again, it says what became of it and never starts it twice
@@ -454,11 +456,11 @@ const scheduler = new Scheduler(getDb(), {
       await elsewhere.start({ log: () => {}, hostId: there, requestId: o.id, uid: o.uid, fingerprint: `run:${o.id}`, actor: jobActor, body, meta: () => ({ 'ah.order': core.nextOrder(), 'ah.space': '', ...meta }) });
     } else await sessions.startAgent({ preset: o.preset, selection: { model: o.model, effort: o.effort, mode: o.mode }, cwd, name: o.name, uid: o.uid, meta, worktree: o.worktree ? {} : false });
     // One another session scheduled is that session's word, as its `session_spawn` prompt is.
-    await sessions.sendAs(o.uid, o.prompt, o.id, null, jobActor ? { kind: 'message', session: jobActor } : undefined);
+    await sessions.sendAs(o.uid, o.prompt, o.id, o.by, null);
   },
-  send: async (target, text, id, actor, from) => {
+  send: async (target, text, id, actor, by) => {
     // A run counts on it from here: queued for good, or asked again under the same id.
-    const out = await queuedForGood(core.registry, target, await sessions.sendAs(target, text, id, actor, from));
+    const out = await queuedForGood(core.registry, target, await sessions.sendAs(target, text, id, by, actor));
     return { outcome: out.outcome, uid: target };
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
@@ -487,7 +489,7 @@ const scheduler = new Scheduler(getDb(), {
   },
   alert: (p) => core.push.alert(p),
   muted: alertsMuted,
-  titleOf,
+  titleOf: senderTitle,
   over: sessionOver,
   asked: (uid, q) => void tellSupervisor(uid, `Asked the user: ${q.title}`.slice(0, 200), [`I asked the user (question ${q.runId}): ${q.title}`, q.options?.length ? `Options: ${q.options.join(' | ')}` : '', q.body.length > 600 ? `${q.body.slice(0, 600)}…` : q.body, 'It is theirs to answer; I carry on with what does not depend on it.'].filter(Boolean).join('\n')),
   changed: () => sessions.changed(),
@@ -533,7 +535,7 @@ const fleetTasks = new TaskStore(getDb(), bumpFleet);
 const notices = new NoticesStore(getDb(), {
   session: (uid) => {
     const rec = core.registry.get(uid);
-    return rec ? { title: titleOf(uid) || rec.title || '', agent: rec.harness ?? null } : null;
+    return rec ? { title: senderTitle(uid), agent: rec.harness ?? null } : null;
   },
   muted: alertsMuted,
   alert: (a) => core.push.alert(a),
@@ -591,8 +593,8 @@ const spaces = new SpacesService({
   },
 });
 const handoffs = new Handoffs(getDb(), {
-  send: async (target, text, id, actor) => {
-    const out = await core.send(target, text, true, undefined, { id, actorUid: actor });
+  send: async (target, text, id, by) => {
+    const out = await core.send(target, text, true, undefined, { id, by });
     if (out.outcome === 'queued') {
       // "Queued" only once the queue is on disk: a restart before that would lose it while
       // every retry answered "queued". Already taken from the queue (being typed) is fine.
@@ -715,7 +717,7 @@ const recovery = new RecoveryEngine(getDb(), {
   },
   // An interrupted session (server/interruptions) comes back through its restore: told first
   // what happened (under the attempt's id), its queued prompts after.
-  send: async (uid, text, id) => (interruptions.pending(uid) ? { outcome: (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? 'queued' : 'resumed' } : sessions.sendAs(uid, text, id, null, ahSays(uid, { kind: 'event', event: 'continue' }))),
+  send: async (uid, text, id) => (interruptions.pending(uid) ? { outcome: (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? 'queued' : 'resumed' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' }))),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
   restartInPlace: (uid) => core.resumeInPlace(uid),
   queueIds: (uid) => sessions.queueIds(uid),
@@ -1032,7 +1034,7 @@ const moves = new Moves({
     const rec = core.registry.get(uid)!;
     if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate'));
     const w = (await core.tick()).windows.find((x) => x.uid === uid);
-    core.registry.setMeta(uid, 'ah.endedBy', 'you');
+    core.registry.setMeta(uid, 'ah.endedBy', 'move');
     await terminals.close(uid);
     if (w) await t.killWindow(w.id);
     await core.tick();
@@ -1069,13 +1071,19 @@ hostLinks.connected = (id) => {
   void elsewhere.settleAll(id).catch((err) => console.error('settling launches:', err));
   houseUpdate?.connected(id);
 };
+const CUT_SHORT = { error: 'ah stopped before this started', code: 'never_started' };
+async function neverStarted(row: LaunchRow): Promise<void> {
+  await launches.mark(row.requestId, 'failed', 503, CUT_SHORT);
+  // The next start may write where this one was to.
+  await checkouts.releaseOwner(row.uid).catch((err) => console.error('checkout of a start cut short:', err));
+}
 /** A start this ah wrote down and stopped in the middle of: its window is here, or it never came to be. */
 async function settleHere(row: LaunchRow): Promise<Record<string, unknown>> {
   const w = (await core.tick()).windows.find((x) => x.uid === row.uid);
   const rec = core.registry.get(row.uid);
   if (!w && !rec) {
-    await launches.mark(row.requestId, 'failed', 500, { error: 'ah stopped before this started' });
-    throw new HttpError(500, 'ah stopped before this started');
+    await neverStarted(row);
+    throw new HttpError(503, CUT_SHORT.error, CUT_SHORT.code);
   }
   // Going on from another conversation: that's an operation of its own.
   const link = await portable.store.linkIntoUid(row.uid);
@@ -1140,8 +1148,18 @@ setArtifactRoots((config.files.artifacts ?? []).map(expandHome));
 function audit(req: IncomingMessage, event: string, detail: Record<string, unknown> = {}) {
   const rawActor = req.headers['x-ah-session'];
   const actor = typeof rawActor === 'string' && /^[\w-]{1,40}$/.test(rawActor.trim()) ? rawActor.trim() : undefined;
-  auth.audit(event, { ...detail, ...(actor ? { actorUid: actor } : {}), from: String(req.headers['tailscale-user-login'] ?? 'local') });
+  // `from` is the network's name for it, and a browser here is as `local` as a shell: `asker` says which it was.
+  auth.audit(event, { ...detail, ...(actor ? { actorUid: actor } : {}), asker: namedAsker(req), from: String(req.headers['tailscale-user-login'] ?? 'local') });
 }
+
+/** Who asks, as the log keeps it: a session by its name then. */
+function namedAsker(req: IncomingMessage) {
+  const asker = askerOf(req);
+  return asker.kind === 'session' ? { ...asker, title: core.registry.get(asker.uid)?.title || undefined } : asker;
+}
+/** The request being answered, for what auth.ts writes in the log itself (a code, a sign-in, a token). */
+const answering = new AsyncLocalStorage<ReturnType<typeof namedAsker>>();
+auth.askedBy = () => answering.getStore();
 
 
 
@@ -1253,6 +1271,13 @@ async function artifactToHub(req: IncomingMessage, res: ServerResponse, url: URL
 }
 
 async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
+  calledBy(req, caller);
+  // Signed out, there's no one to name: its entries say where it came from.
+  if (caller) return await answering.run(namedAsker(req), () => answerApi(req, res, url, path, caller));
+  return await answerApi(req, res, url, path, caller);
+}
+
+async function answerApi(req: IncomingMessage, res: ServerResponse, url: URL, path: string, caller: Caller | null) {
   const method = req.method ?? 'GET';
   if (method === 'GET' && path === '/api/hello') return send(res, 200, { ah: true, hostname: hostName(), auth: auth.enabled, features: features(), ...(joined ? { joined: true } : {}) });
   // Signing in answers signed out; managing sign-ins needs a caller.
@@ -1269,8 +1294,10 @@ async function api(req: IncomingMessage, res: ServerResponse, url: URL, path: st
   if (!caller) throw new HttpError(401, 'sign in required'); // belt and braces; handle() already denied
   knownActor(req);
   // From this host's hub (hosts/execute.ts): it decided who asks, and may.
-  const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'], person: req.headers['x-ah-hub-person'] === '1', device: fromHeader(req.headers['x-ah-hub-device']) }) : null;
+  const by = joined && safeEqual(String(req.headers['x-ah-hub-call'] ?? ''), HUB_CALL) ? decidedBy({ actor: actorUid(req), mode: req.headers['x-ah-hub-mode'], person: req.headers['x-ah-hub-person'] === '1', open: req.headers['x-ah-hub-open'] === '1', device: fromHeader(req.headers['x-ah-hub-device']) }) : null;
   if (by) return await decision.run(by, () => dispatch(req, res, url, path, caller));
+  const claims = actorUid(req);
+  if (claims && !core.registry.get(claims)) unknownSession(req);
   // Verify per-session launch secret whenever a request claims a launched session identity.
   // One on another host proved it to that host, which vouches for it (hosts/asks.ts, over loopback).
   if (!joined && safeEqual(String(req.headers['x-ah-host-ask'] ?? ''), HUB_CALL)) vouched.add(req);
@@ -1307,7 +1334,7 @@ async function dispatch(req: IncomingMessage, res: ServerResponse, url: URL, pat
   if (path.startsWith('/api/review/')) return reviewApi(req, res, url, path, review, audit);
   if (path.startsWith('/api/portable/')) return portableApi(req, res, url, path, portable, audit);
   if (path === '/api/migrations' || path.startsWith('/api/migrations/')) return migrateApi(req, res, path, caller, migrations, audit);
-  if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, caller, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid));
+  if (path === '/api/jobs' || path.startsWith('/api/jobs/')) return jobsApi(req, res, path, scheduler, audit, () => core.supervisionGraph(), (uid) => core.spaceOf(uid));
   if (path === '/api/fleet' || path.startsWith('/api/fleet/')) return fleetApi(req, res, url, path, {
     mailbox,
     tasks: fleetTasks,
@@ -1699,6 +1726,13 @@ try {
   updateFailedAtStartup(STATE_DIR, `can't read the session registry: ${(err as Error).message}`);
   process.exit(1);
 }
+// Before the first pass, which would take what the last ah left half started for sessions.
+try {
+  const never = await core.undoStartsCutShort();
+  if (never.length) for (const row of await launches.open(core.registry.hostId ?? '')) if (never.includes(row.uid)) await neverStarted(row);
+} catch (err) {
+  console.error('starts the last ah was stopped in:', err);
+}
 await hosts.load();
 // Unread, no project is known: agents' trust questions are yours until it can be.
 await knownProjects
@@ -1797,7 +1831,7 @@ const runner: Runner | null = joined
         launches,
         settleLaunch: settleHere,
         say: async (uid, text, o) => {
-          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, person: o.person, device: o.device });
+          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device });
           // One with an id can be asked again, and isn't said twice: the hub hears "queued" once it's kept.
           return o.id ? queuedForGood(core.registry, uid, out) : out;
         },
@@ -1881,6 +1915,12 @@ function hostOffers(state: State): HostPreset[] {
   return offersOf(state.presets, (p) => harnesses.probe(p.id, p.command)?.version ?? null);
 }
 
+/**
+ * How long a stop waits for a start: most take under a second, one that makes a worktree a few. What
+ * comes after it takes 15 s at most (answers 1, typing 6, previews 3, writing down 5). systemd allows 90
+ * in all; launchd 20, then it kills.
+ */
+const START_MS = process.platform === 'darwin' ? 3_000 : 15_000;
 let stopping = false;
 // Graceful shutdown is part of crash persistence: session records are written
 // fire-and-forget during ticks, so exiting in 200ms could truncate the very
@@ -1890,10 +1930,17 @@ async function shutdown(sig: string) {
   stopping = true;
   console.log(`ah shutting down (${sig})`);
   devlog.stopping(sig);
+  server.close();
+  // A start under way is finished and answered: stopped halfway, its agent never comes. While every
+  // part still runs, and before the hub's link goes: it may be the one that asked.
+  launches.stop();
+  core.stopStarting();
+  scheduler.stop();
+  await settledWithin(() => [...launches.underway(), ...core.starts], START_MS);
+  await unanswered.quiet(1000);
   for (const ws of wss.clients) ws.close(1001, 'server shutting down');
   runner?.stop();
   hostLinks.close();
-  server.close();
   core.stop();
   // A message halfway into an agent's box is finished first: a paste and its Enter, pressed again
   // when it didn't take, need less than this.

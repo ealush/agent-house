@@ -20,6 +20,8 @@ export type Answered = {
   /** The answer in words: the option, or what you wrote. */
   answer?: string;
   note?: string;
+  /** A person signed in decided it. Not there, who did isn't known: sign-in is off, or it's from before ah kept this. */
+  person?: true;
 };
 
 export type AnswerInput = { approve?: boolean; choice?: string; text?: string; note?: string };
@@ -83,5 +85,5 @@ export function tellAsker(asker: string, runId: string, title: string, a: Partia
   if (a.decision === 'expired') return { text: `Your question "${about.question}" got no answer in the time you gave it. Go on with your best judgment, and say what you assumed.`, from: ahSays(asker, { kind: 'event', event: 'expired', ...about }) };
   const note = a.note ? `\n\nNote: ${a.note}` : '';
   if (a.decision === 'declined') return { text: `Your question "${about.question}" was closed without an answer. Go on with your best judgment, or leave out what depended on it.${note}`, from: ahSays(asker, { kind: 'event', event: 'closed', ...about }) };
-  return { text: `${a.answer ?? a.choice ?? ''}${note}`, from: ahSays(asker, { kind: 'answer', ...about }) };
+  return { text: `${a.answer ?? a.choice ?? ''}${note}`, from: ahSays(asker, a.person ? { kind: 'answer', ...about } : { kind: 'event', event: 'answered', ...about }) };
 }

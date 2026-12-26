@@ -9,6 +9,8 @@ import type { Verdict } from './reviewer.ts';
 import type { DispatchView, Gate, LayerStatus, LayerView, Owner, RevView, SessionLite, StackView } from './service.ts';
 import { resolveSession } from './owners.ts';
 import { titleRole } from './stack.ts';
+import { jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN } from '../envelope.ts';
+import { namedSession } from '../names.ts';
 
 export const OPEN_FINDING = ['open', 'sent'];
 export const ACTIVE_DISPATCH = ['sent', 'working'];
@@ -85,6 +87,12 @@ export function linkPlan(layers: Pick<LayerView, 'pr' | 'role' | 'state' | 'head
   const skipped = rest.find((l) => l.state === 'skipped');
   if (skipped) return no(`#${skipped.pr} is skipped here`);
   return { ok: true, prs: rest.map((l) => l.pr), onto: stacks[0] ?? null, why: null };
+}
+
+/** Who said something in a review (`callerTag`), as its lists name them. */
+export function whoSaid(by: string, sessions: readonly SessionLite[]): string {
+  const uid = jobSession(by);
+  return uid ? namedSession(sessions.find((x) => x.uid === uid)?.title, uid) : madeByUnknown(by) ? SENDER_UNKNOWN : 'You';
 }
 
 /** A stack's rows, as the database has them. */
@@ -249,6 +257,6 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     owner: ownerOf(s.ownerUid, s.ownerKey),
     layers: views,
     next: firstOpen,
-    decisions: decisions.map((d) => ({ id: d.id, text: d.text, fromPr: d.fromPr, at: d.at })),
+    decisions: decisions.map((d) => ({ id: d.id, text: d.text, fromPr: d.fromPr, at: d.at, ...(saysOf(d.by) === 'owner' ? {} : { from: whoSaid(d.by, sessions) }) })),
   };
 }

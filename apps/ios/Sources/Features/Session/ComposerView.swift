@@ -57,6 +57,8 @@ struct ComposerView: View {
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     /// How tall the box is, as laid out: the queue takes what's left of the room.
     @State private var boxHeight: CGFloat = 0
+    /// Where the words in the box start, from its leading edge.
+    @State private var wordsEdge: CGFloat = 0
     /// Where the glass field sits in global window coordinates, for the experimental send-flight arc.
     @State private var fieldGlobalFrame: CGRect = .zero
     /// Whether the active finger-drag on the settings tray has crossed its commit threshold.
@@ -137,11 +139,12 @@ struct ComposerView: View {
                         .labelStyle(.iconOnly).touchTarget()
                 }
             }
-            if let from = composer.drafts.from {
-                Label("Continued from \(from)", systemImage: "arrow.turn.down.right")
+            if let from = composer.drafts.line {
+                Label(from, systemImage: "arrow.turn.down.right")
                     .font(.ah(.caption2)).foregroundStyle(theme.muted)
-                    // Over the text it's about, which starts past the + in the box's corner.
-                    .padding(.leading, SessionScreen.gutter + (control - 12) + 14)
+                    // Over the words it's about, wherever the box has them: past the +, or at its
+                    // edge at the largest text, where the line needs the whole width.
+                    .padding(.leading, wordsEdge)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             // One slim glass field the width of the bar, + in its leading corner and Send in
@@ -277,7 +280,8 @@ struct ComposerView: View {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
                     },
                     givesWay: session.ask != nil && session.row?.dto.status == .waiting,
-                    givesWayToList: listNeedsRoom) {
+                    givesWayToList: listNeedsRoom,
+                    wordsStart: { wordsEdge = $0 }) {
             ZStack { sendButton }
                 // The box's corner's rule (`ComposerBox`), here too, under these easings: as
                 // dictation moves on, or a message goes, the box changes height in one step,
@@ -2443,7 +2447,7 @@ struct QueueTrayView: View {
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
     private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
-    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : "From other sessions" }
+    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : queue.items.allSatisfy { $0.from?.isUnknown == true } ? MessageFrom.senderUnknown : "From other sessions" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
