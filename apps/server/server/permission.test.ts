@@ -258,7 +258,9 @@ test('while a command has begun that the request on the screen may be, only the 
   assert.equal(refused(own, `${tells('pnpm test')} ${late}`, 80), 'not_on_screen', 'whichever was first');
   assert.equal(refused(own, `Main:0:${'0'.repeat(64)}:${now} ${tells('pnpm test')}`, 80), 'not_on_screen', 'one with a hidden sign: nobody knows how it is drawn');
   assert.equal(refused(own, `${tells('pnpm lint', 'Main', now)} ${tells('pnpm test')}`, 80), null, 'no longer than what is drawn: with a line left out it would be shorter');
-  assert.equal(refused(own, `${tells('pnpm test\ngit push --force', 'Sub-0123abcd', now)} ${tells('pnpm test')}`, 80), null, "a subagent's: its heading would say so");
+  // A heading that names nobody may be a subagent's all the same; one that names a subagent is never the main agent's.
+  assert.equal(refused(own, `${tells('pnpm test\ngit push --force', 'Sub-0123abcd', now)} ${tells('pnpm test')}`, 80), 'not_on_screen', "a subagent's");
+  assert.equal(refused(own.with(1, ' Bash command · from the general-purpose agent'), `${tells('pnpm test\ngit push --force', 'Main', now)} ${tells('pnpm test', 'sub-89abcdef')}`, 80), null, "the main agent's");
   assert.equal(refused(own.with(1, ' Bash command · from the general-purpose agent'), `${tells('pnpm test\ngit push --force', 'Sub-0123abcd', now)} ${tells('pnpm test', 'sub-89abcdef')}`, 80), 'not_on_screen', "and one subagent's beside another's");
   assert.equal(refused(own, `${tells('pnpm test\ngit push --force', 'Main', now - 700)} ${tells('pnpm test')}`, 80), null, 'one that ended without a word: no command runs that long');
   assert.equal(refused(own, late, 80), 'not_on_screen', 'told of as begun, not as asked');
@@ -282,5 +284,26 @@ test('several that wait at once: the owner is warned unless one of those told is
   ] as const) {
     assert.equal(owners(rows, said, 100).warns, true, what);
     assert.equal(refused(rows, said, 100), 'not_on_screen', what);
+  }
+});
+
+test('while a command has begun, a sign for lines left out holds up a yes, though what is asked has those very words', () => {
+  const now = Math.floor(Date.now() / 1000);
+  // A sign for lines left out has letters too: with them, what's drawn may be longer than the whole of it.
+  for (const sign of ['… +1 line', '... +3 lines', '[… 29 lines] ^a view all', '12 more lines', '(truncated)', 'ctrl+o to expand']) {
+    const [asked, short] = [`pnpm test\n${sign}`, tells('pnpm test\nrm', 'Main', now)];
+    assert.equal(refused(drawn('', asked, 80), tells(asked), 80), null, `${sign}: its own words, proven whole`);
+    assert.equal(refused(drawn('', asked, 80), `${short} ${tells(asked)}`, 80), 'not_on_screen', `${sign}: or the sign of a shorter one`);
+  }
+});
+
+test("the command stands between Claude Code's own rules, never between dashes in what is said of it", () => {
+  const own = drawn('', 'pnpm test', 80);
+  // Only Claude Code's own rules hold the command: at the edge and as wide as the window. What the agent says of it is set in.
+  for (const row of [' ' + '╌'.repeat(79), '╌'.repeat(40), ' ╌╌╌']) {
+    const said = own.toSpliced(2, 0, ' It tests', row, ' and so on, at length');
+    assert.equal(refused(said, tells('pnpm test'), 80), null, `"${row}" in what it says of it is no rule`);
+    const all = said.slice(4, said.findLastIndex((l) => /^╌/.test(l))).join('\n');
+    assert.equal(refused(said, tells(all), 80), 'not_on_screen', `"${row}": nor is what follows it the command`);
   }
 });
