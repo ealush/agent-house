@@ -71,6 +71,11 @@ after(async () => {
 });
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
+/** Ends what other tests left waiting: the Inbox opens one request at a time, the rest are lines. */
+function alone() {
+  for (const w of ah.tmux('list-windows', '-t', 'it', '-F', '#{window_id} #{window_name}').split('\n')) if (w.includes(' zz-') && !w.endsWith(' zz-idle')) ah.tmux('kill-window', '-t', w.split(' ')[0]!);
+}
+
 async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, agent = plain ? 'asker' : 'claude' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
@@ -155,7 +160,7 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
     const name = `zz-plain-${view}`;
     // The Inbox opens one request at a time. Were others waiting, the next one of theirs would open in the
     // gap between two prompts, and this one come back as a line without an Approve to press.
-    if (view === 'gui') for (const w of ah.tmux('list-windows', '-t', 'it', '-F', '#{window_id} #{window_name}').split('\n')) if (w.includes(' zz-') && !w.endsWith(' zz-idle')) ah.tmux('kill-window', '-t', w.split(' ')[0]!);
+    if (view === 'gui') alone();
     const { page, answers } = await asking(name, { view, plain: true });
     if (view === 'gui') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = view === 'gui' ? page.locator('.card-needs', { hasText: name }) : page.locator('.ask-banner');
@@ -540,11 +545,13 @@ test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboa
 for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui', 'unseen'], ['the Terminal view', 'terminal', 'unseen'], ['the Inbox', 'gui', 'cutoff'], ['Chat', 'gui', 'cutoff'], ['the Terminal view', 'terminal', 'cutoff']] as const)
   test(`a request ${how === 'cutoff' ? 'cut off the screen' : "whose answers aren't in sight, and whose yes is Enter,"} has no Approve in ${where}: it says where, and Deny denies`, { skip, timeout: 60_000 }, async () => {
     const name = `zz-${how}-${where.split(' ').at(-1)!.toLowerCase()}`;
+    if (where === 'the Inbox') alone();
     const { page, answers } = await asking(name, { view, plain: how === 'unseen', cut: how === 'cutoff', agent: 'claude' });
     if (where === 'the Inbox') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
     await card.getByText(how === 'cutoff' ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here.").waitFor({ timeout: 30_000 });
     assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
+    if (how === 'cutoff') assert.equal(await card.getByText('Part of this may be missing').count(), 0, 'said once');
     if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
       await page.setViewportSize(viewport);
       await page.waitForTimeout(700);
