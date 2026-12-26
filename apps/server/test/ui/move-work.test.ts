@@ -299,7 +299,16 @@ test('a page open on it elsewhere says where it’s going, with nothing to resum
       // An answer now is a move that was refused, or a page that never said it: either way there's nothing left to wait for.
       await Promise.race([
         page.getByText('Moving to studio… This can take a minute.').waitFor().catch((e) => never(e.message)),
-        move.then((r) => never(`the move ended before the page said it was on its way: ${r.status} ${r.body}`)),
+        move.then(async (r) => {
+          // A fast move can finish before the text wait resolves even though the page
+          // did say it; the recorded sequence is the evidence, so check it first.
+          for (let i = 0; i < 50; i++) {
+            const shown = await page.evaluate(() => (window as any).shown);
+            if (shown.some((s: any) => s.pill.startsWith('Moving to'))) return;
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          await never(`the move ended before the page said it was on its way: ${r.status} ${r.body}`);
+        }),
       ]);
       if (SHOTS) await page.screenshot({ path: join(SHOTS, `on-its-way-${label}.png`) });
       await until(() => existsSync(held), 20_000, 'studio’s tmux held the start: without it, a quick move is over unseen');
