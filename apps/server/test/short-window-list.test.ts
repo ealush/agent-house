@@ -4,8 +4,8 @@
 // conversation and queue were then gone from the page. Here the stand-in tmux cuts the list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -193,6 +193,55 @@ test("a running session's window that lost its uid gets the same one again", { t
     await until(async () => (await uids()).length === before.length + 1, 10_000, 'the window made by hand');
     assert.equal(new Set(await uids()).size, before.length + 1);
   } finally {
+    await cleanup(ah);
+  }
+});
+
+test('an answer given while tmux cuts the list short is told to try again, and nothing is typed', { timeout: 60_000 }, async () => {
+  const short = shortTmux();
+  const path = process.env.PATH;
+  const file = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
+  const log = join(short.bin, 'keys');
+  const command = `exec ${process.execPath} ${file('./fixtures/drawn-dialog.js')} ${log} ${file('../server/fixtures/permission/claude-2.1.358-subagent-100x45.txt')}`;
+  process.env.PATH = `${short.bin}:${path}`;
+  const ah = await startAh({ auth: { mode: 'off' }, presets: [{ id: 'claude', name: 'Claude', command, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'] }] }).finally(() => (process.env.PATH = path));
+  const typed = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('KEY:')) : []);
+  try {
+    const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${ah.dir}/files` } });
+    assert.equal(made.status, 201, made.body);
+    const { id, uid } = made.json();
+    ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+    const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+    await until(async () => (await window())?.agent === 'claude', 15_000, 'its agent');
+    const [socket, pid, pane] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id}').trim().split(' ');
+    const told = spawnSync(process.execPath, [file('../bin/ah-hook.js'), 'claude'], {
+      input: JSON.stringify({ session_id: 'c1', cwd: '/home/me/code/billing', hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' }),
+      env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane },
+      encoding: 'utf8',
+    });
+    assert.equal(told.status, 0, told.stderr);
+    const asks = await until(async () => { const w = await window(); return w?.status === 'waiting' && w.askId ? w : null; }, 15_000, 'its request');
+
+    // Every list is short, the second look at it too.
+    short.cut(10);
+    const before = short.cuts();
+    const said = [];
+    for (const [route, body] of [['answer', { answer: 'approve', prompt: asks.askId }], ['answer', { answer: 'deny' }], ['choose', { key: '1', prompt: asks.askId }]] as const) {
+      const r = await http(ah, 'POST', `/api/sessions/${uid}/${route}`, { body });
+      said.push([route, r.status, r.json()]);
+    }
+    assert.ok(short.cuts() >= before + 2, 'the lists were short');
+    const again = { error: "ah couldn't look at its sessions just now: try again", code: 'look_again' };
+    assert.deepEqual(said, [['answer', 503, again], ['answer', 503, again], ['choose', 503, again]]);
+    assert.deepEqual(typed(), [], 'nothing typed');
+    assert.match(ah.log(), /tmux could not be read: tmux's window list came back cut short, twice/, 'the log says why');
+
+    short.mend();
+    const yes = await http(ah, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve', prompt: asks.askId } });
+    assert.equal(yes.status, 200, yes.body);
+    await until(() => typed().length === 1, 5000, 'the same answer, typed once');
+  } finally {
+    short.mend();
     await cleanup(ah);
   }
 });
