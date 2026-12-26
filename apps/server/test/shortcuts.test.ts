@@ -1,3 +1,4 @@
+import { OPTION, PLACES } from './fixtures/mac-option.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,6 +12,7 @@ import {
   handleShortcutKey,
   hintChord,
   matchShortcut,
+  optionWrites,
   readOverrides,
   registerCommand,
   resolveChords,
@@ -324,6 +326,25 @@ test('on a Mac whose layout writes [ ] | { } with Option and a digit, they write
     assert.equal(matchShortcut(german5, 'field', { 'go-inbox': [{ key: '5', alt: true }] }), 'go-inbox', 'chosen by hand');
     on('Linux x86_64');
     assert.equal(option('[', 5, 'field'), 'workspace-5');
+  } finally {
+    if (was) Object.defineProperty(navigator, 'platform', was);
+    else delete (navigator as { platform?: string }).platform;
+  }
+});
+
+test('of all the keys of a layout, Option writes in a terminal only where it gives a character its key has not got', () => {
+  const was = Object.getOwnPropertyDescriptor(navigator, 'platform');
+  Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
+  const written = (layout: keyof typeof OPTION) => (['alone', 'shift'] as const).flatMap((how) => PLACES.flatMap((code, i) => {
+    const key = OPTION[layout][how][i];
+    return optionWrites({ key, code, altKey: true, ctrlKey: false, metaKey: false }) ? [`${how === 'shift' ? '⇧' : ''}${code} ${key}`] : [];
+  }));
+  try {
+    // Every key stays Meta: ` with Option and Shift on a US one, - and ; on a Hebrew one are those keys' own.
+    assert.deepEqual(written('US'), []);
+    assert.deepEqual(written('Hebrew'), []);
+    assert.deepEqual(written('German'), ['Digit5 [', 'Digit6 ]', 'Digit7 |', 'Digit8 {', 'Digit9 }', "Equal '", 'KeyL @', '⇧Digit3 #', '⇧Digit7 \\']);
+    assert.deepEqual(written('French'), ['Digit5 {', 'Minus }', 'Backslash @', '⇧Digit5 [', '⇧Minus ]', '⇧Backslash #', '⇧KeyL |', '⇧Period \\']);
   } finally {
     if (was) Object.defineProperty(navigator, 'platform', was);
     else delete (navigator as { platform?: string }).platform;

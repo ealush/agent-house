@@ -164,7 +164,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     // Cmd/Option arrows go to the pty with terminal-native encodings (and
     // never reach the browser as Back/Forward navigation). Returning false
     // prevents xterm's default handling of the same event.
-    // Option is Meta here, but not where it's how the layout writes [ ] | { }.
+    // Option is Meta here, but not where it's how the layout writes @ [ ] | { }. Escape, then the key, is Meta there.
     if (e.type === 'keydown' && optionWrites(e)) {
       e.preventDefault();
       t.input(e.key);

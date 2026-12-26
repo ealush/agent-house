@@ -1,0 +1,22 @@
+// What Option gives on every key of a Mac's own layouts, as macOS says itself (UCKeyTranslate on the layouts macOS 27
+// installs): by the key's place, alone and with Shift. 'Dead': the first half of an accent. '': nothing.
+export const PLACES = 'Backquote Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal KeyQ KeyW KeyE KeyR KeyT KeyY KeyU KeyI KeyO KeyP BracketLeft BracketRight Backslash KeyA KeyS KeyD KeyF KeyG KeyH KeyJ KeyK KeyL Semicolon Quote IntlBackslash KeyZ KeyX KeyC KeyV KeyB KeyN KeyM Comma Period Slash'.split(' ');
+
+export const OPTION: Record<'US' | 'Hebrew' | 'German' | 'French', { alone: string[]; shift: string[] }> = {
+  US: {
+    alone: ['Dead', '\u00a1', '\u2122', '\u00a3', '\u00a2', '\u221e', '\u00a7', '\u00b6', '\u2022', '\u00aa', '\u00ba', '\u2013', '\u2260', '\u0153', '\u2211', 'Dead', '\u00ae', '\u2020', '\u00a5', 'Dead', 'Dead', '\u00f8', '\u03c0', '\u201c', '\u2018', '\u00ab', '\u00e5', '\u00df', '\u2202', '\u0192', '\u00a9', '\u02d9', '\u2206', '\u02da', '\u00ac', '\u2026', '\u00e6', '\u00a7', '\u03a9', '\u2248', '\u00e7', '\u221a', '\u222b', 'Dead', '\u00b5', '\u2264', '\u2265', '\u00f7'],
+    shift: ['`', '\u2044', '\u20ac', '\u2039', '\u203a', '\ufb01', '\ufb02', '\u2021', '\u00b0', '\u00b7', '\u201a', '\u2014', '\u00b1', '\u0152', '\u201e', '\u00b4', '\u2030', '\u02c7', '\u00c1', '\u00a8', '\u02c6', '\u00d8', '\u220f', '\u201d', '\u2019', '\u00bb', '\u00c5', '\u00cd', '\u00ce', '\u00cf', '\u02dd', '\u00d3', '\u00d4', '\uf8ff', '\u00d2', '\u00da', '\u00c6', '\u00b1', '\u00b8', '\u02db', '\u00c7', '\u25ca', '\u0131', '\u02dc', '\u00c2', '\u00af', '\u02d8', '\u00bf'],
+  },
+  Hebrew: {
+    alone: ['', '\u05b2', '\u05b3', '\u05b1', '\u05b4', '\u05b5', '\u05b7', '\u05b8', '\u05bb', '\u05b6', '\u05b0', '-', '\u05b9', '\u2026', '\u05b8', '', '', '', '', '\u05d5\u05bc', '', '', '', '', '', '\u05be', '\u05e9\u05c2', '\u200e', '\u200f', '\u20ac', '\u059e', '\u05f2\u05b7', '\u201d', '\u059c', '\u2019', ';', '\u05b2', '', '\u2013', '\u2014', '\u201c', '\u201d', '\u2018', '\u2019', '\u05e9\u05c1', '\u05bc', '', ''],
+    shift: ['', '\u05b2', '\u05b3', '\u05b1', '\u05b4', '\u05b5', '\u05b7', '\u05b8', '\u05bb', '\u05b6', '\u05b0', '-', '\u05b9', '\u2026', '\u05b8', '', '', '', '', '\u05d5\u05bc', '', '', '', '', '', '\u05be', '\u05e9\u05c2', '', '', '\u20ac', '', '\u05f2\u05b7', '', '', '', ';', '\u05b2', '', '\u2013', '\u2014', '\u059e', '\u201d', '\u059c', '\u2019', '\u05e9\u05c1', '\u05bc', '', ''],
+  },
+  German: {
+    alone: ['\u2264', '\u00a1', '\u201c', '\u00b6', '\u00a2', '[', ']', '|', '{', '}', '\u2260', '\u00bf', '\'', '\u00ab', '\u2211', '\u20ac', '\u00ae', '\u2020', '\u03a9', 'Dead', '\u2044', '\u00f8', '\u03c0', '\u2022', '\u00b1', '\u2018', '\u00e5', '\u201a', '\u2202', '\u0192', '\u00a9', '\u00aa', '\u00ba', '\u2206', '@', '\u0153', '\u00e6', '\u201e', '\u00a5', '\u2248', '\u00e7', '\u221a', '\u222b', 'Dead', '\u00b5', '\u221e', '\u2026', '\u2013'],
+    shift: ['\u2265', '\u00ac', '\u201d', '#', '\u00a3', '\ufb01', 'Dead', '\\', '\u02dc', '\u00b7', '\u00af', '\u02d9', '\u02da', '\u00bb', '\u201e', '\u2030', '\u00b8', '\u02dd', '\u02c7', '\u00c1', '\u00db', '\u00d8', '\u220f', '\u00b0', '\uf8ff', '\u2019', '\u00c5', '\u00cd', '\u2122', '\u00cf', '\u00cc', '\u00d3', '\u0131', '\u02c6', '\ufb02', '\u0152', '\u00c6', '\u201c', '\u2021', '\u00d9', '\u00c7', '\u25ca', '\u2039', '\u203a', '\u02d8', '\u02db', '\u00f7', '\u2014'],
+  },
+  French: {
+    alone: ['\u2264', '\uf8ff', '\u00eb', '\u201c', '\u2018', '{', '\u00b6', '\u00ab', '\u00a1', '\u00c7', '\u00f8', '}', '\u2014', '\u00e6', '\u00c2', '\u00ea', '\u00ae', '\u2020', '\u00da', '\u00ba', '\u00ee', '\u0153', '\u03c0', '\u00f4', '\u20ac', '@', '\u2021', '\u00d2', '\u2202', '\u0192', '\ufb01', '\u00cc', '\u00cf', '\u00c8', '\u00ac', '\u00b5', '\u00d9', '\u2022', '\u2039', '\u2248', '\u00a9', '\u25ca', '\u00df', 'Dead', '\u221e', '\u2026', '\u00f7', '\u2260'],
+    shift: ['\u2265', 'Dead', '\u201e', '\u201d', '\u2019', '[', '\u00e5', '\u00bb', '\u00db', '\u00c1', '\u00d8', ']', '\u2013', '\u00c6', '\u00c5', '\u00ca', '\u201a', '\u2122', '\u0178', '\u00aa', '\u00ef', '\u0152', '\u220f', '\u00d4', '\u00a5', '#', '\u03a9', '\u2211', '\u2206', '\u00b7', '\ufb02', '\u00ce', '\u00cd', '\u00cb', '|', '\u00d3', '\u2030', '\u0178', '\u203a', '\u2044', '\u00a2', '\u221a', '\u222b', '\u0131', '\u00bf', '\u2022', '\\', '\u00b1'],
+  },
+};

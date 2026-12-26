@@ -853,11 +853,15 @@ export function resolveChords(id: CommandId, overrides: Overrides = {}): Chord[]
 }
 
 /**
- * Whether Option and a digit write a character of their own: on a German Mac they are [ ] | { }, on a French one
- * { and [, and # is Option+3 on a British one. What a US one gives (™, £) is seldom meant, so those stay shortcuts.
+ * Whether Option writes a character here that its key hasn't got otherwise: on a German Mac [ ] | { } are Option
+ * with a digit and @ is Option+L, on a French one { and [ are Option+5, and # is Option+3 on a British one. Only
+ * what's on every keyboard counts (ASCII): what a US or a Hebrew layout gives (™, ∫, ־) is seldom meant.
  */
 export const optionWrites = (e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }) =>
-  e.altKey && !e.ctrlKey && !e.metaKey && /^Digit\d$/.test(e.code) && /^[!-~]$/.test(e.key) && e.key !== eventKey(e) && isMac();
+  e.altKey && !e.ctrlKey && !e.metaKey && /^[!-~]$/.test(e.key) && e.key !== placeChar(e.code) && isMac();
+
+/** The character a key has by its place, on a US keyboard. */
+const placeChar = (code: string) => (/^(Digit|Key).$/.test(code) ? code.slice(-1).toLowerCase() : CODE_CHAR[code]);
 
 export function matchShortcut(
   e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean },
