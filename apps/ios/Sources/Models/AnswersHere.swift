@@ -58,6 +58,16 @@ enum AnswerOutcome: Equatable, Sendable {
         }
     }
 
+    /// What the finger is told of it, now that the host's reply is in: true for success, false for
+    /// failure, nil when the first press tells it.
+    var worked: Bool? {
+        switch self {
+        case .taken: return true
+        case .alreadyHere: return nil
+        case .changed, .over, .refused: return false
+        }
+    }
+
     static let changedWords = "It’s asking something else now. Your answer wasn’t sent."
     static let overWords = "It’s no longer waiting on that."
 
