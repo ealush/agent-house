@@ -314,6 +314,11 @@ const cleared = new Set<() => void>();
 /** Told when every word here is cleared (signing out): what a box has in memory goes too. */
 export const onCleared = (fn: () => void) => (cleared.add(fn), () => void cleared.delete(fn));
 
+/** Which words go with machine `id`: those of the sessions that are on it now, not of one that has moved since they were kept (`on`). */
+export function onMachine(id: string, sessions: Array<{ uid: string; on?: string }>): (w: Words) => boolean {
+  const at = new Map(sessions.map((s) => [s.uid, s.on]));
+  return (w) => (w.base === '' && at.has(w.uid) ? at.get(w.uid) : w.on) === id;
+}
 /** Signing out (all), or a machine removed (its own): every window's. */
 export function clearWords(which?: (w: Words) => boolean) {
   for (const [key, w] of [...mine]) if (!which || which(w)) erase(key);
