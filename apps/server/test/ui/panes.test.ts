@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, until } from '../helpers.ts';
-import { launch, startBed } from '../fake-agents.ts';
+import { launch, say, startBed } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -21,6 +21,7 @@ const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 let ah: Awaited<ReturnType<typeof startBed>>;
 let browser: Browser;
 let scratch: string;
+let parser: { uid: string };
 
 before(async () => {
   if (skip) return;
@@ -34,7 +35,7 @@ before(async () => {
   browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
   await launch(ah, 'claude', ah.project, 'Fix the login redirect');
   await launch(ah, 'codex', ah.project, 'Write the release notes');
-  await launch(ah, 'claude', ah.project, 'Ship the parser');
+  parser = await launch(ah, 'claude', ah.project, 'Ship the parser');
 });
 
 after(async () => {
@@ -302,7 +303,9 @@ test('desktop: a workspace that holds a split isn’t gone to before its panes c
   const storageState = await first.ctx.storageState();
   await first.ctx.close();
   const number = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('ah.workspaces.v1') ?? '{"current":1}').current);
-  for (const writes of [false, true]) {
+  for (const writes of ['', 'in its terminal', 'in its message box']) {
+    // A conversation, where it's to be written in.
+    if (writes.includes('box')) await say(ah, parser.uid, 'Read the grammar');
     const { ctx, page, errors, come } = await without({ storageState });
     await page.locator('.side-session', { hasText: 'Ship the parser' }).click();
     await until(async () => /Ship the parser/.test(await shows(page)), 10_000, 'the session');
@@ -314,15 +317,20 @@ test('desktop: a workspace that holds a split isn’t gone to before its panes c
     assert.match(await shows(page), /Ship the parser/);
     if (writes) {
       const box = page.getByRole('textbox', { name: 'Message', exact: true });
-      await box.click();
+      const terminal = page.locator('main .xterm-helper-textarea');
+      if (writes.includes('box')) await box.click();
+      else await terminal.evaluate((el: HTMLElement) => el.focus());
       await page.keyboard.type('Rename it');
       come();
       const ready = page.locator('.toast', { hasText: 'Workspace 2 is ready' });
       await ready.waitFor({ timeout: 5000 });
       assert.equal(await number(page), 1, 'not taken away from what you write');
-      await page.keyboard.type(' too');
-      assert.equal(await box.inputValue(), 'Rename it too');
-      await box.fill('');
+      assert.equal(await (writes.includes('box') ? box : terminal).evaluate((el) => el === document.activeElement), true, `the keyboard ${writes}`);
+      if (writes.includes('box')) {
+        await page.keyboard.type(' too');
+        assert.equal(await box.inputValue(), 'Rename it too');
+        await box.fill('');
+      } else await page.keyboard.press('Enter'); // nothing left in its line for the next round
       await ready.getByRole('button', { name: 'Open' }).click();
     } else come();
     await page.locator('.ws-root > .pane').nth(1).waitFor();

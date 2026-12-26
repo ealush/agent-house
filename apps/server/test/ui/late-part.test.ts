@@ -158,6 +158,10 @@ test('a split asked for before the panes’ code is here: what you go on writing
     await ctx.route('**/assets/Workspace-*.js', async (route) => (asked++, await here, route.continue()));
     await page.reload();
     await box(page).waitFor({ timeout: 20_000 });
+    // The round before may have saved its last words after they were cleared above.
+    await box(page).fill('x');
+    await box(page).fill('');
+    await page.waitForTimeout(600);
     await box(page).click();
     await page.keyboard.type('Rename the ledger ');
     // Also with the caret in the middle of what's written.
