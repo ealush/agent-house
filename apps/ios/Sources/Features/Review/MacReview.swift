@@ -117,7 +117,7 @@ struct MacStackRail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Button { scene.reviewAbout = true } label: {
-                    Text("Stack · \(StackWords.progress(stack))").font(.ah(.caption).weight(.semibold)).monospacedDigit()
+                    Text("Stack · \(stack.progress)").font(.ah(.caption).weight(.semibold)).monospacedDigit()
                         .foregroundStyle(scene.reviewAbout ? theme.text : theme.text2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, MacSpace.s).frame(height: 28)
@@ -127,7 +127,7 @@ struct MacStackRail: View {
                 }
                 .buttonStyle(.plain)
                 .help("\(stack.title)\nWhat it’s for, its sessions, decisions and plan")
-                .accessibilityLabel("\(stack.title), \(StackWords.progress(stack))")
+                .accessibilityLabel("\(stack.title), \(stack.progress)")
                 .accessibilityHint("Shows the stack’s details")
                 .padding(.bottom, MacSpace.xs)
                 ForEach(Array(layers.enumerated()), id: \.element.pr) { index, layer in
@@ -181,13 +181,6 @@ struct MacStackRail: View {
 }
 
 enum StackWords {
-    /// "1 of 3 reviewed", or that it's all read.
-    static func progress(_ stack: ReviewStack) -> String {
-        let live = stack.layers.filter { $0.status != .closed && $0.status != .skipped }
-        let read = live.filter { $0.status == .approved || $0.status == .merged }.count
-        return live.isEmpty ? "No open layers" : read == live.count ? "All \(read) reviewed" : "\(read) of \(live.count) reviewed"
-    }
-
     /// What's out of the ordinary about a layer, and only that: nothing said, it's yours to read.
     static func exceptions(_ layer: Layer) -> [(words: String, tone: Tone)] {
         var out: [(String, Tone)] = []
@@ -322,7 +315,7 @@ struct MacRailMenu: View {
             }
         } label: {
             HStack(spacing: MacSpace.xs) {
-                Text(StackWords.progress(stack)).font(.ah(.callout).weight(.rests)).monospacedDigit()
+                Text(stack.progress).font(.ah(.callout).weight(.rests)).monospacedDigit()
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(theme.text2)
@@ -332,7 +325,7 @@ struct MacRailMenu: View {
         }
         .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain).fixedSize()
         .help("The stack’s layers")
-        .accessibilityLabel("Layers, \(StackWords.progress(stack))")
+        .accessibilityLabel("Layers, \(stack.progress)")
     }
 }
 

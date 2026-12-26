@@ -297,6 +297,17 @@ struct ReviewStack: Codable, Equatable, Sendable, Identifiable {
     let layers: [Layer]
     let next: Int?
     let decisions: [Decision]
+
+    /// "1 of 3 reviewed", or that it's all read.
+    var progress: String {
+        let live = layers.filter { $0.status != .closed && $0.status != .skipped }
+        let read = live.filter { $0.status == .approved || $0.status == .merged }.count
+        return live.isEmpty ? "No open layers" : read == live.count ? "All \(read) reviewed" : "\(read) of \(live.count) reviewed"
+    }
+
+    /// Whether the list stands beside the layer in a page this wide, on an iPad: the code comes first, and keeps
+    /// at least 380 points beside a list of 320. An upright iPad with its sidebar open has some 510 for both.
+    static func listStandsBeside(width: Double) -> Bool { width >= 700 }
 }
 
 struct StackSummary: Codable, Equatable, Sendable, Identifiable {
