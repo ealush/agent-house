@@ -45,8 +45,14 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 
 - answering a question put to you, and a job's go-ahead;
 - a yes that says more than yes ("don't ask again", "allow this host in the future");
-- a dangerous command, and what lands on the trunk: a merge, or a push to `main`;
+- a dangerous command (removing a folder outside the session's own and the system's temporary ones is one, and so
+  is removing what can't be read: a variable, a command's answer but `mktemp -d`'s, what `xargs` hands on), and what lands on the trunk or lets it: a merge, an approval, a write to a branch
+  through GitHub's API, or a push. A push is ordinary only when each branch it names isn't the trunk, or it names none;
 - putting a session in a mode that lets it do more without asking than the one it has;
+- starting an agent with arguments of your own, which can carry a first message, a conversation or settings
+  (anyone else's say its model, its effort, or a mode that asks), adding an agent, and changing the environment
+  every session starts with;
+- leaving words in an agent's message box without sending them, and putting back a message you took out of its queue;
 - saying which session supervises another (a supervisor does among its own workers);
 - merging and marking a layer reviewed in Review, and what counts there as your decision: one a session adds
   carries its name, and holds nobody;
@@ -70,13 +76,19 @@ over it, by what ah knows of the call. Keys typed straight into a terminal carry
 
 A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:
 none of these lands anything. Queued messages may be moved, dropped or sent at once by a call nobody can name;
-the log says so, and the words stay whose they were.
+the log says so, and the words stay whose they were. One taken out goes back only by you, or by the session
+that took it out.
+
+**In a House, update every machine, the main one first.** Each machine checks all this itself, but only its main
+one knows who asked. An older main one doesn't say when nobody can be named for a call, so a newer machine takes
+that call's words for yours. On an older second machine, what's typed at that machine itself still reads as yours.
 
 This raises the bar; it isn't a wall. A Space's rules and memory are files in its folder: whoever can write files
 as you can write them. A program running as you can type into a session's terminal, read
 ah's files, or make itself a sign-in with `ah auth code`. Anything it signs in shows in Settings → Security.
-Commands are told by how they're written: a merge inside a script, behind an alias, or a plain `git push`
-while on `main` isn't recognized.
+Commands are told by how they're written: a merge inside a script, behind an alias, by git's own settings
+(`-c remote.origin.push=…`) or another tool, a branch `xargs` hands on, or a plain `git push` while on `main` isn't recognized, unless the same command went to `main` first. If tmux itself fails between a
+message and its Enter, the message stays in the box, unsent and unnamed, and would go in with your next one.
 
 Approve and Deny check that the session is still asking the same thing before they type anything.
 

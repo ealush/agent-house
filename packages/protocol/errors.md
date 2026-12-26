@@ -37,7 +37,7 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `subagent_read_only` | 409 | A subagent its parent agent runs: nothing reaches it on its own (`docs/spec/16-subagents.md`). | Send to the parent instead. |
 | `subagent_running` | 409 | A spawned thread whose tree still runs: it can't go on as a session of its own yet. | Wait for the parent to stop. |
 | `no_subagents` | 404 | This session's agent has no subagents ah can read. | Hide the Subagents entry. |
-| `person_only` | 403 | Only a person signed in (a browser or the app) decides this: a question put to the owner, a go-ahead, a yes that lasts, a mode that asks nothing, a merge, a layer marked reviewed, what a job of theirs does, a Space's rules. | Show the message; it says where to do it. |
+| `person_only` | 403 | Only a person signed in (a browser or the app) decides this: a question put to the owner, a go-ahead, a yes that lasts, a mode that asks nothing, an agent's own arguments, words left unsent in its box, what lands on the trunk, a layer marked reviewed, what a job of theirs does, a Space's rules. | Show the message; it says where to do it. |
 | `guardrail_blocked` | 403 | A destructive command or sign-in gate, approved by anyone but a person signed in. | Forward the prompt to the user. |
 | `self_control_denied` | 403 | A session tried to answer its own prompt, change its own permission mode, modify its own supervision, or decide a user decision. | Forward to the user or supervisor. |
 | `upward_control_denied` | 403 | Unidirectional hierarchy (`CoS > session`): a session tried to control its supervisor/ancestor or a chief session. | Communicate up via `ah mail send` (non-directive) or safe live `ah send`. |

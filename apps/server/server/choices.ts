@@ -292,7 +292,7 @@ const PLAIN_NO = new RegExp(
 /** Rows that let it though `readsAsYes` (which finds the row Approve picks, so it stays strict) doesn’t know them: "Grant access", "Turn off prompts". */
 const LETS = /^(?:y|yep|yeah|sure|okay|confirm|go ahead|permit|grant|enable|whitelist|turn off|let it|give|add (?:[^\s]+ )*(?:to|rule|exception)\b)(?![\w'])/i;
 /** A row's words for more than what's asked now, in one that doesn't open as a yes ("Always allow", "Don't ask again", "Switch to auto mode"). */
-const LASTS = /\b(?:(?:don['’]?t|do not|never|stop|without) ask(?:ing)?|always|remember|from now on|(?:all|any|every) (?:edits?|commands?|tools?|requests?|actions?|future)|(?:for|during|in) (?:[\w-]+ ){0,5}(?:session|conversation|project|workspace)|allow-?list|auto(?:matically)?[- ]?(?:accept|approve|run)|switch to|auto[- ]mode|bypass|yolo|full access|skip (?:all|permissions?))\b/i;
+const LASTS = /\b(?:(?:don['’]?t|do not|never|stop|without) ask(?:ing)?|always|permanent(?:ly)?|never|unrestricted|merge|remember|from now on|(?:all|any|every) (?:edits?|commands?|tools?|requests?|actions?|future)|(?:for|during|in) (?:[\w-]+ ){0,5}(?:session|conversation|project|workspace)|allow-?list|auto(?:matically)?[- ]?(?:accept|approve|run)|switch to|auto[- ]mode|bypass|yolo|full access|skip (?:all|permissions?))\b/i;
 /** A yes to what's asked, and to nothing else: "Yes", "Yes, proceed", "Allow once", "Run this command", "Yes, I trust this folder". */
 const PLAIN_YES = new RegExp(
   '^(?:(?:yes|y|yep|yeah|sure|ok|okay|confirm|go ahead)\\b[,.:]? ?)?(?:(?:i |and )?(?:allow|permit|approve|accept|proceed|continue|run|trust|add|make|create|go ahead|manually approve edits)(?: and (?:run|continue|proceed))?' +

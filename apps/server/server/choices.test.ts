@@ -567,3 +567,9 @@ test('a yes that lasts is told from a yes to this one, on every permission scree
   }
   assert.ok(seen > 10, `${seen} rows read`);
 });
+
+test('on a menu with no yes and no no, a row that lasts, lets everything or merges is yours', () => {
+  const rows = ['Always', 'Permanently', 'Never prompt', 'Unrestricted', 'Merge pull request', 'Merge', 'Small', 'With GitHub', 'Workspace write'];
+  const options = rows.map((label, i) => ({ key: String(i + 1), label })) as Parameters<typeof onlyYours>[0];
+  assert.deepEqual(rows.filter((r) => !onlyYours(options, r, false)), ['Small', 'With GitHub', 'Workspace write']);
+});

@@ -8,7 +8,7 @@ import { hostName } from './host.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve, basename } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withInterruptions, type InterruptionsState } from './interruptions.ts';
 import { LastReplies, type ReplyTarget } from './replies.ts';
@@ -1675,7 +1675,7 @@ export class Core {
       if (w?.status === 'waiting') {
         if (actorUid === target.uid) throw new CoreError(403, 'a session cannot answer its own waiting prompt', 'self_control_denied');
         // Yours from the command line waits in line behind a picker, as ah's own does: only what would answer it now is refused.
-        if (actorUid || (asking && from0?.by !== 'ah')) this.guard(w.ask, actorUid, owner);
+        if (actorUid || (asking && from0?.by !== 'ah')) this.guard(w, actorUid, owner);
       }
       if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now())) throw new CoreError(409, 'that question was just answered', 'already_answered');
       const answering = asking;
@@ -2346,7 +2346,7 @@ export class Core {
       if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
       if (!w.answerable || !w.agent) throw new CoreError(400, 'this prompt needs a reply, not approve/deny');
       if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
-      if (answer === 'approve') this.guard(w.ask, actorUid, owner);
+      if (answer === 'approve') this.guard(w, actorUid, owner);
       return w;
     };
     const w = check((await this.tick()).windows.find((w) => w.uid === uid));
@@ -2373,9 +2373,9 @@ export class Core {
   }
 
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
-  private guard(ask: WindowView['ask'] | undefined, actorUid: string | null | undefined, owner = false): void {
+  private guard({ ask, cwd }: Pick<WindowView, 'ask' | 'cwd'>, actorUid: string | null | undefined, owner = false): void {
     if (ask?.kind === 'choice') this.toYou(actorUid, owner);
-    const blocked = owner ? null : checkApprovalGuardrail(ask);
+    const blocked = owner ? null : checkApprovalGuardrail(ask, cwd || null, { home: homedir(), temp: tmpdir() });
     if (blocked) throw new CoreError(403, actorUid ? blocked.reason : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
   }
 
@@ -2432,7 +2432,7 @@ export class Core {
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-    if (!/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) this.guard(w.ask, actorUid, owner);
+    if (!/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) this.guard(w, actorUid, owner);
     this.lasting(w, opt.label, owner);
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
@@ -2493,7 +2493,7 @@ export class Core {
     if (w.status !== 'waiting' || !fits(w.ask?.gate)) {
       throw new CoreError(409, back ? 'this screen has no way back' : relay ? 'this screen has no sign-in to finish' : 'this screen takes nothing typed');
     }
-    if (!back) this.guard(w.ask, actorUid, owner);
+    if (!back) this.guard(w, actorUid, owner);
     const preset = this.config.presets.find((p) => p.id === w.agent);
     let status: number | undefined;
     await this.withInput(uid, async () => {
