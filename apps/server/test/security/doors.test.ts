@@ -65,7 +65,7 @@ async function launch(): Promise<{ uid: string; id: string; w: () => Promise<any
   const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'claude', cwd: `${ah.dir}/files` } });
   assert.equal(made.status, 201, made.body);
   const { uid, id } = made.json();
-  ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  ah.tmux('resize-window', '-t', id, '-x', '80', '-y', '45'); // as wide as the screen it draws
   const w = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
   await until(async () => (await w())?.agent === 'claude', 15_000, 'claude up');
   return { uid, id, w };

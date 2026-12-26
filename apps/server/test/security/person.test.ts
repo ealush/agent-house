@@ -57,12 +57,16 @@ before(async () => {
   copyFileSync(path('../fixtures/drawn-dialog.js'), drawn);
   const forced = join(logs, 'forced.txt');
   writeFileSync(forced, readFileSync(screen('command-80x24'), 'utf8').replaceAll('mkdir -p build/x && cp README.md build/x/', 'git push --force origin main'));
+  // The same, taller than its window: what stands over its question is gone, its line too.
+  const cut = join(logs, 'cut.txt');
+  const rows = readFileSync(forced, 'utf8').split('\n');
+  writeFileSync(cut, [' │ && git push --force origin main', ...rows.slice(rows.findIndex((l) => /Do you want to proceed/.test(l)) - 1)].join('\n'));
   copyFileSync(path('../fixtures/picker.js'), asker);
   for (const [agent] of TRUST) copyFileSync(path('../fixtures/drawn-dialog.js'), join(logs, `trusts-${agent}.js`));
   ah = await startAh({
     idleAfter: 4,
     presets: [
-      claude(drawn, join(logs, 'keys.log'), screen('command-80x24'), forced),
+      claude(drawn, join(logs, 'keys.log'), screen('command-80x24'), cut, forced),
       { id: 'asker', name: 'Asker', command: `${process.execPath} ${asker} question ${logs}/asks.log`, match: '^asker$', questions: 'claude' },
       ...TRUST.map(([agent, shot]) => ({ id: `trusts-${agent}`, name: agent, command: `exec ${process.execPath} ${join(logs, `trusts-${agent}.js`)} ${logs}/trusts-${agent}.log ${path(`../../server/fixtures/gates/${shot}.txt`)}`, match: `^trusts-${agent}$`, trust: DEFAULT_PRESETS.find((p) => p.id === agent)!.trust })),
     ],
@@ -95,7 +99,7 @@ async function launch(preset: string): Promise<{ uid: string; id: string; w: () 
   const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset, cwd: `${ah.dir}/files` } });
   assert.equal(made.status, 201, made.body);
   const { id, uid } = made.json();
-  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '80', '-y', '45'); // As wide as its screens: the line over a request goes from edge to edge.
   const w = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
   await until(async () => (await w())?.agent === preset, 15_000, `${preset} up`).catch(async (err) => assert.fail(`${err.message}: ${JSON.stringify(await w())?.slice(0, 600)} ${ah.tmux('capture-pane', '-p', '-t', id)}`));
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
@@ -180,7 +184,19 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
   }
   assert.equal(s.keys(), '', 'nothing typed');
   s.next();
-  w = await prompted(/git push --force/);
+  // Two rules, in this order (Core.answer, Core.choose): who may give a yes, then whether one can be given at all. Out of
+  // sight in part, it can't be, so a person hears that; anyone else hears first that it isn't theirs to give.
+  w = await prompted(/&& git push --force/);
+  await until(async () => (await s.w())?.ask?.unseen, 10_000, 'known to be cut');
+  w = await s.w();
+  for (const [who, call] of others()) refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', `${who}, cut off`);
+  for (const [who, call] of people()) for (const [how, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) {
+    const r = await http(ah, 'POST', at(how), { ...call, body: { ...body, prompt: w.askId } });
+    assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], `${who}, cut off: ${r.body}`);
+  }
+  assert.equal(s.keys(), '', 'nothing typed');
+  s.next();
+  w = await prompted(/^(?![\s\S]*&& git push)[\s\S]*git push --force/);
   for (const [who, call] of others()) {
     refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', who);
     refused(await http(ah, 'POST', at('choose'), { ...call, body: { key: '1', prompt: w.askId } }), 'guardrail_blocked', who);
