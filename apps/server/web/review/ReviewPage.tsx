@@ -938,7 +938,11 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   if (narrow)
     return layer ? (
       <div className="review-stack layer-mode page phone" data-title={`${layer.role || `#${layer.pr}`} · ${stack.title}`}>
-        <div className="review-grid">{layerView}</div>
+        {/* The layer's place among the desktop's three columns: a change of width keeps it, with all it has read and shown. */}
+        <div className="review-grid">
+          {null}
+          {layerView}
+        </div>
         {asking && (
           <ReviewerSheet onClose={() => setAsking(false)} opener={opener.current}>
             {reviewer}

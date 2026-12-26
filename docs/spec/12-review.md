@@ -97,7 +97,9 @@ are a Back away. Overview has what the layer changes (files, +/−, its branches
 Briefing, then its findings and Architecture. *Queue* that can't save says why in its own sheet, not
 on the page under it.
 What the diff compares, its files and *Wrap long lines* are in the bar's ··· there: code scrolls
-sideways in its file, its numbers staying put, until you ask for it wrapped.
+sideways in its file, its numbers staying put, until you ask for it wrapped. As the page changes width (the sidebar opens, a
+device turns, a window is made half as wide), the first whole line of code in sight stays the first, wherever the
+lines now wrap.
 
 *Reject* (a layer's ···) asks what you want for it: *Request changes* (it
 stays; you write what should change in the send dialog, REV-8), *Take it out

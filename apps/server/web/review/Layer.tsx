@@ -13,6 +13,7 @@ import { SubscriptionPicker } from '../SubscriptionPicker.tsx';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
 import { ReviewDiff } from './Diff.tsx';
+import { useCodePlace } from './place.ts';
 import { FindingsList } from './Findings.tsx';
 import { DispatchDialog } from './Dispatch.tsx';
 import { RejectDialog, type Rejection } from './Reject.tsx';
@@ -341,6 +342,13 @@ export function LayerView({
   const firstCard = (): 'briefing' | null => (narrow && (layer.status === 'unreviewed' || layer.status === 'changes') ? 'briefing' : null);
   const [card, setCard] = useState(firstCard);
   const briefOpen = card === 'briefing';
+  // Each layout opens its own way: made narrow or wide, the layer starts as it would have there.
+  const laidOut = useRef(narrow);
+  useLayoutEffect(() => {
+    if (laidOut.current === narrow) return;
+    laidOut.current = narrow;
+    setCard(firstCard());
+  }, [narrow]);
   const [view, setView] = useState<View>('changes');
   // Who opened it, when and why, and what happened to it: read when the layer opens, kept per head.
   // A read that fails keeps the last one's answer on show (marked old), and says why.
@@ -396,6 +404,7 @@ export function LayerView({
 
   // Fetch detailed check runs & failure logs when the checks tray is open.
   const checksKey = `${layer.pr}:${rev?.headSha ?? layer.headSha}`;
+  useCodePlace(layerBoxRef, checksKey);
   useEffect(() => {
     if (!checksOpen || (checksDetail?.key === checksKey && 'data' in checksDetail)) return;
     let live = true;
@@ -448,7 +457,10 @@ export function LayerView({
   }, [layer.status]);
 
   // A phone's code scrolls sideways in its file: wrapped, six lines take eight and lose their indentation.
-  const [wrapLines, setWrapLines] = stored<'on' | 'off'>(narrow ? 'ah.review.wrap.phone' : 'ah.review.wrap', narrow ? 'off' : 'on');
+  // Each layout has its own: a window made narrow goes over to the phone's.
+  const wrapWide = stored<'on' | 'off'>('ah.review.wrap', 'on');
+  const wrapPhone = stored<'on' | 'off'>('ah.review.wrap.phone', 'off');
+  const [wrapLines, setWrapLines] = narrow ? wrapPhone : wrapWide;
   const diffMode = mode === 'since' && !layer.reviewed ? 'this' : mode;
   const diffKey = `${stack.id}:${layer.pr}:${diffMode}:${rev?.id}:${layer.reviewed?.id}`;
   const diff = loaded?.key === diffKey && 'diff' in loaded ? loaded.diff : null;
