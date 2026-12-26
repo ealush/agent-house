@@ -129,7 +129,7 @@ final class AnswerUITests: XCTestCase {
         let title = app.descendants(matching: .any)["inbox-project"].firstMatch
         guard title.waitForExistence(timeout: 10) else { throw Failure("no title") }
         // On its word: its row is as wide as the page.
-        title.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 50, dy: 0)).tap()
+        title.staticTexts.firstMatch.tap()
         // The menu's, not a block's in an iPad's sidebar, which has the same name.
         let entries = app.buttons.matching(NSPredicate(format: "NOT identifier BEGINSWITH 'group:'"))
         let entry = entries.matching(NSPredicate(format: "label BEGINSWITH %@", space)).firstMatch
