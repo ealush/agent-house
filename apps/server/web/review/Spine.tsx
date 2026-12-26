@@ -1,7 +1,7 @@
 // The stack drawn as a line, each layer with one dot in the shared status vocabulary: a rail beside
 // the overview and a layer, with the trunk at the bottom; a phone's list of them over a layer's title.
 import { useEffect, useRef } from 'react';
-import { reviewHash, toneOf, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
+import { atWork, layerTone, reviewHash, type Layer, type LayerStatus, type Stack, type Tone } from '../reviewApi.ts';
 import { Icon } from '../icons.tsx';
 import { look } from '../agents.ts';
 import { Popover } from '../ModelPicker.tsx';
@@ -13,6 +13,11 @@ export function layerLine(l: Layer): string {
   if (l.status === 'closed') return 'Closed on GitHub';
   if (l.status === 'skipped') return "Skipped · won't merge";
   if (l.status === 'fixing' && d?.kind === 'github') return 'Changes requested · waiting on its author';
+  if (l.status === 'fixing' && d && !atWork(d)) {
+    // The rail is narrow, and the words that matter come first: whose question it is stands in the layer's band.
+    if (d.asks) return 'Needs your answer';
+    return `${d.phase === 'queued' ? 'Queued for' : 'Sent to'} ${d.targetAgent ? look(d.targetAgent).name : 'the agent'}`;
+  }
   if (l.status === 'fixing') return `${d?.targetAgent ? look(d.targetAgent).name : 'The agent'} is ${d?.kind === 'merge' ? 'merging up to here' : `fixing${d?.findings.length ? ` ${d.findings.length}` : ''}`}`;
   if (l.status === 'rereview') return l.open ? `Came back · ${l.open} open` : 'Came back';
   if (d?.state === 'no-push') return 'Finished without a push';
@@ -50,7 +55,7 @@ function railFacts(l: Layer, under: Layer | null): { text: string; tone?: string
     ...(under ? [{ text: `on ${name(under)}` }] : []),
     ...(l.state === 'open' && l.checks.fail > 0 ? [{ text: `${l.checks.fail} check${l.checks.fail === 1 ? '' : 's'} failing`, tone: 'bad' }] : l.state === 'open' && l.checks.pending > 0 ? [{ text: `${l.checks.pending} check${l.checks.pending === 1 ? '' : 's'} running` }] : []),
     ...(l.state === 'open' && l.draft ? [{ text: 'Draft' }] : []),
-    ...(l.status === 'unreviewed' ? [] : [{ text: layerLine(l), tone: toneOf(l.status) }]),
+    ...(l.status === 'unreviewed' ? [] : [{ text: layerLine(l), tone: layerTone(l) }]),
   ];
 }
 
@@ -62,7 +67,7 @@ function RailRow({ l, under, on, onPick }: { l: Layer; under: Layer | null; on: 
     <li>
       <button ref={ref} className={`rail-row ${on ? 'on' : ''}`} aria-current={on ? 'page' : undefined} aria-label={`${l.role ? `${l.role} #${l.pr}` : label}: ${l.title} · ${layerLine(l)}${l.checks.fail && l.state === 'open' ? ` · ${l.checks.fail} failing` : ''}`} title={`${label} · ${l.title} · ${layerLine(l)}`} onClick={onPick}>
         <span className="rail-node">
-          <Dot tone={toneOf(l.status)} size="sm" />
+          <Dot tone={layerTone(l)} size="sm" />
         </span>
         <span className="rail-short mono">{label}</span>
         <span className="rail-text">
@@ -145,7 +150,7 @@ export function LayerPicker({ stack, layer, onNavigate }: { stack: Stack; layer:
           <div className="review-menu layer-menu">
             {order.toReversed().map((l) => (
               <button key={l.pr} role="menuitemradio" aria-checked={l.pr === layer.pr} onClick={() => (close(), l.pr !== layer.pr && onNavigate(l.pr))}>
-                <Dot tone={toneOf(l.status)} size="sm" />
+                <Dot tone={layerTone(l)} size="sm" />
                 <span className="grow">
                   <span className="t">{l.title}</span>
                   <span className="hint">

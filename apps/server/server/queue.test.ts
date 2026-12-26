@@ -738,6 +738,7 @@ test('a delivered follow-up its sender named is remembered by id, in the record;
   q.enqueue('u1', { id: 'job-run-1', text: 'go', enter: true, at: 0, named: true });
   q.enqueue('u1', { id: 'r4nd0m01', text: 'hi', enter: true, at: 0 });
   q.enqueue('u1', { id: 'job-run-2', text: 'more', enter: true, at: 0, named: true });
+  assert.equal(q.whereIs('u1', 'job-run-1'), 'queued');
   await q.deliverDue([win()]);
   await q.deliverDue([win()]);
   assert.equal(q.wasDelivered('u1', 'job-run-1'), true);
@@ -747,6 +748,14 @@ test('a delivered follow-up its sender named is remembered by id, in the record;
   assert.deepEqual(['job-run-1', 'job-run-2', 'never'].map((id) => q.waits('u1', id)), [false, true, false]);
   q.delivered('u1', { id: 'job-run-3', text: 'and this', enter: true, at: 0, named: true }, { file: '/c.jsonl', size: 0 } as never);
   assert.deepEqual([q.wasDelivered('u1', 'job-run-3'), q.waits('u1', 'job-run-3')], [true, true]);
+  assert.deepEqual(['job-run-1', 'job-run-2', 'nope'].map((id) => q.whereIs('u1', id)), ['delivered', 'queued', null]);
+  // In hand, on its way to the agent; and taken out by you.
+  q.take('u1', 'job-run-2');
+  assert.equal(q.whereIs('u1', 'job-run-2'), 'queued');
+  q.typed('u1');
+  q.enqueue('u1', { id: 'job-run-4', text: 'no', enter: true, at: 0, named: true });
+  q.clear('u1', 'job-run-4');
+  assert.equal(q.whereIs('u1', 'job-run-4'), null);
 });
 
 test('a queue that isn’t going in says why, and since when its oldest message has waited', async () => {

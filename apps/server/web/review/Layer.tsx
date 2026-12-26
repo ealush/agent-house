@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
-import { attachKey, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { attachKey, sentLine, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { Glide } from '../Glide.tsx';
 import { SectionLabel } from '../PageHead.tsx';
@@ -159,10 +159,10 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
     );
   if (d && (d.state === 'sent' || d.state === 'working'))
     return (
-      <div className="layer-band busy">
-        <span className="pulse" aria-hidden />
+      <div className={`layer-band ${d.asks ? 'needs' : 'busy'}`}>
+        {!d.asks && <span className="pulse" aria-hidden />}
         <span className="grow">
-          {d.findings.length ? `${d.findings.length} finding${d.findings.length > 1 ? 's' : ''}` : 'Your message'} with {who} · {d.state === 'working' ? 'working on it' : 'queued'} · sent {when(d.sentAt)}
+          {sentLine(d, who)} · sent {when(d.sentAt)}
         </span>
         <button className="btn small" onClick={() => onOpenSession(d.targetUid)}>
           Open session

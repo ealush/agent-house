@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { ensureMigrated, getDb } from '../server/db.ts';
 import { SideChatStore } from '../server/sidechat.ts';
-import { ReviewService, readTextFile, type SessionLite } from '../server/review/service.ts';
+import { ReviewService, readTextFile, type SessionLite, type Transcript } from '../server/review/service.ts';
 import { pr, putState, world } from './reviewWorld.ts';
 
 /** One layer (#1, `close` on main) in review; `file` is what main has before it, `text` what the layer makes of it. */
@@ -22,8 +22,16 @@ export async function layer(file: string | null, text: string) {
   await ensureMigrated(dbPath);
   const db = getDb(dbPath);
   const sessions: SessionLite[] = [{ uid: 'u-agent', key: 'k', title: 'Accounts', agent: 'claude', status: 'idle', cwd: w.local, branch: 'close', live: true }];
+  // The one agent as its host knows it: the messages it was sent (each by its id) and where each is, and what it said.
+  const agent = { is: sessions[0], messages: new Map<string, 'queued' | 'delivered'>(), said: null as Transcript | null };
   const svc = new ReviewService(db, new SideChatStore(dbPath), {
-    sessions: async () => sessions, maySend: () => {}, send: async () => ({ outcome: 'queued', queueId: 'q1' }), alert: () => {}, changed: () => {}, readPlan: readTextFile, transcript: async () => null,
+    sessions: async () => sessions, maySend: () => {}, alert: () => {}, changed: () => {}, readPlan: readTextFile, transcript: async () => agent.said,
+    send: async (_uid, _text, id) => {
+      const free = agent.is.status === 'idle' || agent.is.status === 'attention';
+      agent.messages.set(id, free ? 'delivered' : 'queued');
+      return free ? { outcome: 'delivered' } : { outcome: 'queued', queueId: id };
+    },
+    messageAt: async (_uid, id) => agent.messages.get(id) ?? null,
     launch: async () => sessions[0],
   });
   let id = '';
@@ -41,7 +49,7 @@ export async function layer(file: string | null, text: string) {
     w.g('push', '-q', 'origin', 'main');
     w.g('checkout', '-q', 'close');
   };
-  return { w, svc, db, at, push, main, open: async () => {
+  return { w, svc, db, at, push, main, agent, open: async () => {
     id = (await svc.create(w.local, { pr: 1 })).id;
     await svc.sync(id, true);
     await svc.approve(id, 1, true, h1);

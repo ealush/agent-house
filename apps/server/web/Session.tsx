@@ -1008,7 +1008,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const inReview = !review
     ? null
     : review.fixing
-      ? { at: review.fixing, tone: 'run', says: review.fixing.merge ? 'Merging' : review.fixing.count ? `Fixing ${review.fixing.count}` : null, title: 'Findings from Review this session is working on' }
+      ? { at: review.fixing, tone: 'run', says: review.fixing.merge ? 'Merging' : review.fixing.count ? (review.fixing.phase === 'queued' || review.fixing.phase === 'delivered' ? `${review.fixing.count} ${review.fixing.phase === 'queued' ? 'queued' : 'sent'}` : `Fixing ${review.fixing.count}`) : null, title: 'Findings from Review, sent to this session' }
       : review.link
         ? {
             at: review.link,
