@@ -1,7 +1,9 @@
 import type { Page } from 'playwright-core';
+import { overHttp } from './overHttp.ts';
 
 /** The page as an older host (or a peer through one) has it: no `feature` among its features. */
 export async function asOlderHost(page: Page, feature: string) {
+  await overHttp(page);
   await page.addInitScript((feature) => {
     const strip = (data: string) => {
       try {

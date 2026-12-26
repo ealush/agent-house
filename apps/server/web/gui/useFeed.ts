@@ -1,4 +1,5 @@
 import { watchStream } from '../streamWatch.ts';
+import { openStream, type HostStream } from '../live.ts';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { FeedMessage } from '../../server/feed/schema.ts';
 import type { HostApi } from '../api.ts';
@@ -52,7 +53,7 @@ type Feed = {
   view: { state: FeedState; older: Older; olderFrom: number };
   listeners: Set<() => void>;
   users: number;
-  es: EventSource | null;
+  es: HostStream | null;
   retry: ReturnType<typeof setTimeout> | null;
   linger: ReturnType<typeof setTimeout> | null;
   /** Its stream was closed after nobody showed it: only these are evicted. */
@@ -120,9 +121,11 @@ function open(f: Feed) {
   f.es?.close();
   // Holding the conversation already (kept from a moment ago, or this browser's
   // copy): ask only for what came after it, not the newest page again.
-  const last = f.state.entries.at(-1);
-  const url = last && f.state.harness ? `${f.url}&after=${last.seq}&id=${encodeURIComponent(last.id)}&harness=${encodeURIComponent(f.state.harness)}` : f.url;
-  const es = (f.es = new EventSource(url));
+  const url = () => {
+    const last = f.state.entries.at(-1);
+    return last && f.state.harness ? `${f.url}&after=${last.seq}&id=${encodeURIComponent(last.id)}&harness=${encodeURIComponent(f.state.harness)}` : f.url;
+  };
+  const es = (f.es = openStream(url));
   for (const type of ['snapshot', 'append', 'unavailable'] as const) {
     es.addEventListener(type, (e) => dispatch(f, JSON.parse((e as MessageEvent).data) as FeedMessage));
   }

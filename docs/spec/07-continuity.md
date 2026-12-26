@@ -58,8 +58,8 @@ the Inbox nav item and tab show it.
 
 ## CON-8 · Reconnect — shipped
 
-One SSE stream per host with exponential backoff and an immediate retry on
-wake / online; terminals reattach (tmux repaints the screen, so a reattach is
+One stream per host, all of a page's over one WebSocket (`/ws/live`; an SSE stream
+each on an older host), with exponential backoff and an immediate retry on wake / online; terminals reattach (tmux repaints the screen, so a reattach is
 always consistent). The open session is restored from the URL. Unreachable
 hosts read as such, in every browser's wording ("Can't reach the host").
 

@@ -5,7 +5,9 @@ import { watchStream } from './streamWatch.ts';
 import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts';
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
 import { clientLog, messageDetail } from './clientLog.ts';
-import { reachText } from './errors.ts';
+import { CROWDED, reachText } from './errors.ts';
+import { hostAnswered, openStream, type HostStream } from './live.ts';
+import { otherTabs, outOfConnections } from './otherTabs.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
 import type { TrustedView } from '../server/trusted.ts';
 import type { Dictated, VoiceChange, VoiceSettings, VoiceStyle } from './voice.ts';
@@ -683,6 +685,8 @@ export async function request<T>(method: string, path: string, body?: unknown, {
     signal,
     ...(outlives && sent && new Blob([sent]).size <= OUTLIVES_MAX ? { keepalive: true } : {}),
   });
+  // Its own answer: a 5xx may be a proxy's, for a host that's down.
+  if (res.status < 500 && path.startsWith('/api/')) hostAnswered();
   const text = await res.text();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw refusal(res, text);
@@ -1209,7 +1213,7 @@ export function shareState(prev: State | null, next: State): State {
  * after it, so the first state arrives a round trip sooner. subscribe() takes it over with what
  * it already received; signed out, it fails (401) and is dropped; unclaimed, it closes.
  */
-let early: { es: EventSource; events: MessageEvent[]; keep: (e: Event) => void } | null = null;
+let early: { es: HostStream; events: MessageEvent[]; keep: (e: Event) => void } | null = null;
 /** This device's stream worked last time (it is signed in, or the host asks no sign-in). */
 const STREAM_OK = 'ah.streamOk';
 /**
@@ -1232,7 +1236,7 @@ export function openStateEarly() {
   } catch {
     return;
   }
-  const es = new EventSource('/api/events?delta=1');
+  const es = openStream('/api/events?delta=1');
   const events: MessageEvent[] = [];
   const keep = (e: Event) => events.push(e as MessageEvent);
   es.addEventListener('state', keep);
@@ -1247,18 +1251,36 @@ export function openStateEarly() {
   hubSpaces.asked = api.spaces().then((list) => void (hubSpaces.list ??= list), () => {});
   setTimeout(() => {
     if (early?.es !== es) return;
+    // Nobody came for it: this device isn't signed in. Not tried early next time.
+    if (es.readyState !== EventSource.OPEN) streamOk(false);
     es.close();
     early = null;
   }, 15_000);
 }
 
+/** A stream not even begun after this long is asked about (web/otherTabs.ts): a host answers in far less. */
+const STUCK_MS = 8000;
+
 /** Live state over SSE; falls back to polling if the stream can't be held open. */
 export function subscribe(onState: (s: State) => void, onError: (msg: string | null) => void, client: HostApi = api): () => void {
-  let es: EventSource | null = null;
+  let es: HostStream | null = null;
   let poll: number | undefined;
   let retry: number | undefined;
   let closed = false;
   let unwatch = () => {};
+  const own = client.base === api.base;
+  let stuck: number | undefined;
+  /** Waiting for a connection, not for the host: another tab hears from it. */
+  const askStuck = (of: HostStream) => {
+    clearTimeout(stuck);
+    if (!own) return;
+    stuck = window.setTimeout(async () => {
+      const waiting = () => !closed && es === of && of.readyState === EventSource.CONNECTING;
+      if (!waiting()) return;
+      if ((await outOfConnections()) && waiting()) onError(CROWDED);
+      askStuck(of);
+    }, STUCK_MS);
+  };
   /** The stream is delivering: its drops and returns go in the device's log once each. */
   let up = false;
   /** It was up, then dropped: the next connect is a return. */
@@ -1292,7 +1314,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     const adopt = client.base === api.base && early && early.es.readyState !== EventSource.CLOSED ? early : null;
     if (adopt) early = null;
     // ?delta=1: a patch carries the windows that changed, not all of them (an older host sends all).
-    es = adopt?.es ?? new EventSource(`${client.base}/api/events?delta=1`);
+    es = adopt?.es ?? openStream(`${client.base}/api/events?delta=1`);
     // The whole state on connect, then patches of the fields that changed.
     last = null;
     const onFull = (e: Event) => {
@@ -1325,10 +1347,13 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     es.addEventListener('state', onFull);
     es.addEventListener('patch', onPatch);
     const live = es;
+    if (own) for (const name of ['state', 'patch', 'ping']) es.addEventListener(name, () => otherTabs.heard());
+    askStuck(live);
     unwatch = watchStream(live, ['state', 'patch'], () => {
       if (es !== live) return;
       clientLog.event('stream', { host: client.base || 'local', phase: 'silent' });
       live.close();
+      if (own) otherTabs.lost();
       dropped ||= up;
       up = false;
       open();
@@ -1336,9 +1361,12 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     if (adopt) {
       es.removeEventListener('state', adopt.keep);
       es.removeEventListener('patch', adopt.keep);
+      if (adopt.events.length) otherTabs.heard();
       for (const e of adopt.events) (e.type === 'state' ? onFull : onPatch)(e);
     }
     es.onerror = () => {
+      if (own) otherTabs.lost();
+      askStuck(live);
       if (up) clientLog.event('stream', { host: client.base || 'local', phase: 'dropped', closed: es?.readyState === EventSource.CLOSED, online: navigator.onLine });
       dropped ||= up;
       up = false;
@@ -1358,6 +1386,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
   return () => {
     closed = true;
     unwatch();
+    clearTimeout(stuck);
     es?.close();
     clearInterval(poll);
     clearTimeout(retry);

@@ -2,6 +2,8 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
 import { lazyPage, lazyRetry } from './hostReach.ts';
+// In the page's first load: what it says is that nothing more can be fetched.
+import { Reach } from './Reach.tsx';
 import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
 import { catalogOf } from './presets.ts';
@@ -84,7 +86,7 @@ import { statusWord, needsYou } from './status.ts';
 import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
-import { errorText } from './errors.ts';
+import { cutOff, errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewApi.ts';
 import { CreatingReview } from './CreatingReview.tsx';
@@ -113,7 +115,6 @@ const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ def
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
 // Not needed at first paint: they load right after, off the critical path.
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
-const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
 const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
@@ -1972,7 +1973,7 @@ export function App({ onLock }: { onLock: () => void }) {
           pages
         ) : (
           <div className="page">
-            <p className="hint">{error ? `Can't reach the server: ${error}` : 'Connecting…'}</p>
+            <p className="hint">{error ? cutOff(error, 'the server') : 'Connecting…'}</p>
           </div>
         )}
       {/* Never a modal: the form takes the space a session would (phone and desktop alike). */}
@@ -2235,9 +2236,9 @@ export function App({ onLock }: { onLock: () => void }) {
       <CreatingReview />
       <Suspense fallback={null}>
         <UpdateOffer />
-        <Reach error={error} host={state?.hostname ?? null} />
         <Nudges />
       </Suspense>
+      <Reach error={error} host={state?.hostname ?? null} />
     </div>
     </SessionActionsContext.Provider>
     </HandoffContext.Provider>
