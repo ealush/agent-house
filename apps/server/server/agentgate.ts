@@ -114,14 +114,20 @@ export function readGate(tail: string[], gates: CompiledGates, above: string[] =
 
 /** A row's letters: what moves in a screen that waits (a spinner, a clock) has none, or the same ones. */
 const letters = (row: string) => row.replace(/[^\p{L}]/gu, '');
-/** A row that asks something, or offers an answer. */
-const ASKING = /\?\s*(?:[[(][^\])]*[\])])?\s*:?\s*$|^[\s│┃]*[❯›>⟩]?\s*\d{1,2}[.)]\s/;
+/** A row that only says a sign-in is at work, or a few words that go on ("Still here…"). */
+const AT_WORK = /^[^\p{L}]*(?:checking|verifying|validating|waiting|loading|signing in|connecting)\b[^?[\]$:]*$|^[^\p{L}?[\]$:]*\p{L}+(?: \p{L}+){0,2}(?:…|\.\.\.)$/iu;
+
+/** A field's own cursor, drawn at the end of its row. */
+const uncursored = (row: string) => row.replace(/\s*[█▉▊▋▌▍▎▏▮]\s*$/u, '');
 
 /** Whether `row` shows some of `typed`, or the signs a field hides it behind, alone or after what stood there before (`were`, unboxed). */
 function showsTyped(row: string, typed: string, were: string[]): boolean {
-  const words = unbox(row);
-  const parts = [words, words.replace(/^[❯›>⟩]\s*/, ''), ...were.filter((w) => w && words.startsWith(w)).map((w) => words.slice(w.length))].map((x) => x.trim());
-  return parts.some((x) => x.length > 0 && (typed.replace(/\s+/g, '').includes(x.replace(/\s+/g, '')) || /^[*•●·]+$/.test(x)));
+  const words = uncursored(unbox(row));
+  const parts = [words, words.replace(/^[❯›>⟩]\s*/, ''), ...were.map(uncursored).filter((w) => w && words.startsWith(w)).map((w) => words.slice(w.length))].map((x) => x.replace(/\s+/g, ''));
+  const said = typed.replace(/\s+/g, '');
+  // Some fields show only its end or its beginning, or count it.
+  const shown = (x: string) => said.includes(x) || said.includes(x.replace(/^[*•●·▪…]+|[…_]$/g, '') || '\n') || /^(?:[*•●·▪]+|\[\d+(?:characters|chars)\])$/.test(x);
+  return parts.some((x) => x.length > 0 && shown(x));
 }
 
 /** The text typed into a screen's field can be seen in it. */
@@ -132,19 +138,50 @@ export const typedShows = (before: string[], now: string[], typed: string): bool
 
 /**
  * After `typed` went into the field of the screen `before`: whether the Enter that sends it still goes to that screen.
- * It does while the same field is there and nothing new asks anything, or while the screen is what it was but for the
- * text in its field: some fields aren't known for one any more once something stands in them. What moves beside them
- * (a spinner, a clock) doesn't count.
+ * It does while no word on the screen is new but that text, whether or not the field is still known for one with something
+ * in it: a request may be drawn under the sign-in, and ask without a "?" or a row to pick. What moves beside the field (a
+ * spinner, a clock) isn't a new word, nor is a row that lost its end (a field emptied), and one that only says it's at work is let by.
  */
-export function takesStill(before: string[], now: string[], typed: string, gates: CompiledGates): boolean {
+export function takesStill(before: string[], now: string[], typed: string): boolean {
   const filled = now.filter((l) => l.trim());
   if (!filled.length || (parsePicker(filled) && !parsePicker(before.filter((l) => l.trim())))) return false;
   const were = before.map(unbox);
   const known = new Set(before.map(letters));
-  const strange = filled.filter((l) => !known.has(letters(l)) && !showsTyped(l, typed, were));
-  if (!strange.length) return true;
-  const [was, is] = [before, now].map((l) => readGate(l, gates)?.gate.input);
-  return !!was && !!is?.startsWith(was) && !strange.some((l) => ASKING.test(l));
+  // A long text in a small window may be all there is to see: its later part, the beginning scrolled off above.
+  if (filled.length === 1 && filled[0].trim().length > 20 && typed.indexOf(filled[0].trim()) > 0) return true;
+  // Most of it stands yet, the text behind it or not, or at least the row that asks (a long text pushes the others out of a
+  // small window): an emptied screen has no new words either.
+  const stood = before.filter(letters);
+  const [stands, are] = [new Set(filled.map(letters)), filled.map(unbox)];
+  const yet = stood.filter((l) => stands.has(letters(l)) || are.some((r) => r.startsWith(uncursored(unbox(l)))));
+  if (yet.length * 2 < stood.length && !yet.some((l) => INPUT.test(l) || INPUT_URL.test(l))) return false;
+  const shorter = (l: string) => were.some((w) => w.startsWith(uncursored(unbox(l))));
+  return filled.every((l) => known.has(letters(l)) || shorter(l) || showsTyped(l, typed, were) || AT_WORK.test(l));
+}
+
+/**
+ * How a row of a sign-in's own words begins, for tmux to look for as it types (it shows in `ps`): the lowest one above the line
+ * that asks for the text, as the window breaks it (`rows`; `lines` are the same unbroken). Never the field's row or one below it,
+ * where a code may stand, nor a link or a code to type elsewhere: plain words only. Undefined: none is sure.
+ */
+export function wordsAbove(lines: string[], rows: string[]): string | undefined {
+  const asks = lines.findIndex((l) => INPUT.test(l) || INPUT_URL.test(l));
+  const field = asks >= 0 ? asks : PROMPT.test(lines.at(-1) ?? '') ? lines.length - 1 : 0;
+  for (const line of lines.slice(0, field).reverse()) {
+    const row = rows.filter((r) => r.trim() && line.startsWith(r.trimEnd())).sort((a, b) => b.length - a.length)[0]?.trimEnd().slice(0, 36);
+    if (row && /\p{L}{2,}\s+\p{L}{2,}/u.test(row) && !/[\d/=]/.test(row)) return row;
+  }
+  return undefined;
+}
+
+/**
+ * How many letters still stand in the field of a sign-in that was to be emptied (Codex's knows no Ctrl+U): a key or a code, or
+ * the signs it's hidden behind, at or below the line that asks. Too many is no harm: a Backspace in an empty field does nothing.
+ */
+export function standsInField(lines: string[]): number {
+  const asks = lines.findIndex((l) => INPUT.test(l) || INPUT_URL.test(l));
+  const ends = lines.slice(asks < 0 ? -1 : asks).map((l) => uncursored(unbox(l)).split(/\s+/).at(-1)!);
+  return Math.min(1000, ends.filter((x) => /^(?=.*\d)[^\s/]{6,}$|^[*•●·▪]{3,}$/.test(x)).reduce((n, x) => n + x.length, 0));
 }
 
 const RULE = /^\s*[─━]{10,}\s*$/;

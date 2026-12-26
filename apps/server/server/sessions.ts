@@ -846,6 +846,21 @@ export async function requestUp(windowId: string): Promise<boolean> {
 }
 
 /**
+ * An agent's screen asks something that an Enter would answer: for the moment before a message's (tmux.ts, pressEnter).
+ * `text`: the message, which may stand on the screen by now and say anything ("Do you want to …", a list): its rows aren't
+ * the agent's asking.
+ */
+export function takesEnter(tail: string[], preset: Pick<Preset, 'waitingPatterns'>, text = ''): boolean {
+  if (inputBoxUp(tail)) return false;
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  const said = bare(text);
+  // One of its rows, or its first, behind what the field says.
+  const own = (row: string) => said.length > 0 && (said.includes(row.replace(/^[❯›>]/, '')) || (said.length >= 6 && row.includes(said.slice(0, 12))));
+  const rest = tail.filter((l) => !own(bare(l))).slice(-40);
+  return pickerLast(rest) || pickerAtBottom(rest) || screenAsks(rest, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
+}
+
+/**
  * A new agent hasn't drawn yet: it hasn't asked for pastes in brackets (`takes`: what tmux says,
  * null before tmux 3.6, which can't), or the line that started it (`launched`, typed into the
  * window's shell) is still the last thing on its screen.

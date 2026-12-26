@@ -31,7 +31,7 @@ async function setup(paste: (...args: unknown[]) => Promise<void>, rt: Partial<Q
     inputBox: async () => '',
     still: async () => true,
     clearInput: async () => true,
-    press: async () => {},
+    press: async () => true,
     ...rt,
   };
   // A new QueueManager over the same records: ah after a restart.
@@ -417,9 +417,24 @@ test('never typed twice: someone else’s text in the box, or an agent still ani
 
 // The owner's report (2026-11-22): a message to Gemini sat typed in its box, unsent, and
 // ah, which can't read Antigravity's box, said nothing.
+test("that one more Enter waits for a request drawn meanwhile, and isn't spent on it", async () => {
+  let asks = true;
+  let pressed = 0;
+  const { ready } = watched({ inputBox: async () => null, press: async () => !asks && !!++pressed });
+  const { q, win } = await ready;
+  await q.deliverDue([win()]);
+  await q.confirmDeliveries([win()]);
+  await q.confirmDeliveries([win()]);
+  assert.equal(pressed, 0);
+  assert.deepEqual(q.unsent('u1'), [], 'not given up on: nothing was tried yet');
+  asks = false;
+  await q.confirmDeliveries([win()]);
+  assert.equal(pressed, 1, 'once it is answered');
+});
+
 test("a box ah can't read gets one more Enter; still not seen, the message shows as not sent", async () => {
   let pressed = 0;
-  const { typed, state, ready } = watched({ inputBox: async () => null, press: async () => void pressed++ });
+  const { typed, state, ready } = watched({ inputBox: async () => null, press: async () => !!++pressed });
   const { q, win } = await ready;
   await q.deliverDue([win()]);
   await q.confirmDeliveries([win()]);
@@ -453,7 +468,7 @@ test('a first message with no conversation to read: typed again only if it shows
   assert.deepEqual(empty.typed, ['say a', 'say b'], 'and the next goes on');
 
   // A box ah can't read: one more Enter (Grok's start screen took the first), then delivered.
-  const unread = watched({ transcriptMark: async () => ({ adapter: 'grok', file: null, size: 0, seq: 0, at: Date.now() }), inputBox: async () => null, press: async () => void pressed++ });
+  const unread = watched({ transcriptMark: async () => ({ adapter: 'grok', file: null, size: 0, seq: 0, at: Date.now() }), inputBox: async () => null, press: async () => !!++pressed });
   const b = await unread.ready;
   await b.q.deliverDue([b.win()]);
   await b.q.confirmDeliveries([b.win()]);
@@ -479,7 +494,7 @@ test('a first message with no conversation to read: typed again only if it shows
 });
 
 test('the Enter took: the message is seen and nothing shows as not sent', async () => {
-  const { state, ready } = watched({ inputBox: async () => null, press: async () => void (state.landed = true) });
+  const { state, ready } = watched({ inputBox: async () => null, press: async () => (state.landed = true) });
   const { q, win } = await ready;
   await q.deliverDue([win()]);
   await q.confirmDeliveries([win()]);
@@ -818,7 +833,7 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
     captureTurnStart: async (_uid, text) => void turns.push(text),
     transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
     clearInput: async () => ((clears++, env.box = ''), true),
-    press: async () => void presses++,
+    press: async () => !!++presses,
     ...(opts.landed ? { landed: each(opts.landed) } : {}),
     ...(opts.said ? { landed: async (_uid, sought) => sought.map(() => ({ landed: 'no' as const, ...opts.said })) } : {}),
   });

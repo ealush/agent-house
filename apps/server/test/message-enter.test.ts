@@ -1,0 +1,88 @@
+// A message's Enter sends the message, never answers a request the agent draws while it goes in: that Enter is a Yes nobody
+// gave. The message waits in the queue, and goes in once, whole, when the request is over.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cleanup, http, startAh, until, type Ah } from './helpers.ts';
+
+const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+const NOTE = 'tidy the orbit notes';
+let ah: Ah;
+let n = 0;
+before(async () => {
+  // At its prompt it draws what was typed; Enter sends that and Ctrl+U empties it. `turn` ms after the first text (or, `on`
+  // "enter", after the first Enter, which it loses) it draws a request in the box's place; SIGUSR2 goes back to the prompt, its
+  // field as it was. sent.log: each message, and "YES" for an Enter at the request.
+  for (const id of ['worker', 'grok']) writeFileSync(join(dir, `${id}.mjs`), `process.title = '${id}'; import { appendFileSync, readFileSync } from 'node:fs';
+const { on, turn, box } = JSON.parse(readFileSync('screens.json', 'utf8')); let at = 'prompt', field = '', set = turn === null;
+const rule = '─'.repeat(60); const REQUEST = [rule, ' Bash command', '', '   git push --force origin main', '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'].join('\\r\\n');
+const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (at === 'prompt' ? (box ? [rule, '❯ ' + field, rule, '  ? for shortcuts'] : ['Ready.', '', ' say: ' + field]).join('\\r\\n') : REQUEST));
+process.stdout.write('\\x1b[?2004h'); process.stdin.setRawMode(true); process.stdin.on('data', (d) => { for (const k of d.toString().replace(/\\x1b\\[20[01]~/g, '').split(/(\\r|\\x15)/).filter(Boolean)) {
+  if (at !== 'prompt') { if (k === '\\r') appendFileSync('sent.log', 'YES\\n'); continue; }
+  const lost = on === 'enter' && !set && k === '\\r';
+  if (k === '\\x15') field = ''; else if (k !== '\\r') field += k; else if (!lost) { appendFileSync('sent.log', field + '\\n'); field = ''; }
+  if (!set && (on === 'text' ? k !== '\\r' : lost)) { set = true; setTimeout(() => { at = 'request'; draw(); }, turn); } draw(); } });
+process.on('SIGUSR2', () => { at = 'prompt'; draw(); }); draw();
+`);
+  const agent = (id: string, more: object) => ({ id, name: id, command: `exec ${process.execPath} ${join(dir, `${id}.mjs`)}`, match: `^${id}(\\.mjs)?$`, approveKeys: ['Enter'], waitingPatterns: ['Do you want to'], ...more });
+  ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [agent('worker', {}), agent('grok', { feed: 'grok' })] }, dir);
+});
+after(() => cleanup(ah));
+
+async function atPrompt(o: { preset?: string; on?: 'text' | 'enter'; turn: number | null; box: boolean }) {
+  const cwd = join(dir, 'files', `worker${++n}`);
+  mkdirSync(cwd, { recursive: true });
+  writeFileSync(join(cwd, 'screens.json'), JSON.stringify({ on: o.on ?? 'text', turn: o.turn, box: o.box }));
+  const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: o.preset ?? 'worker', cwd } })).json();
+  const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+  const is = (...statuses: string[]) => until(async () => { const w = await window(); return w?.agent && statuses.includes(w.status) ? w : null; }, 25_000, statuses.join(' or '));
+  await is('idle', 'attention');
+  const pid = Number(ah.tmux('display-message', '-p', '-t', id, '#{pane_pid}'));
+  return {
+    is, window, back: () => process.kill(pid, 'SIGUSR2'),
+    send: async (text = NOTE) => (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json(),
+    sent: () => (existsSync(join(cwd, 'sent.log')) ? readFileSync(join(cwd, 'sent.log'), 'utf8').trim().split('\n') : []),
+    end: () => http(ah, 'DELETE', `/api/windows/${encodeURIComponent(id)}`),
+  };
+}
+
+for (const box of [true, false])
+  test(`a request drawn as a message goes in isn't answered by it; the message waits, and goes in once (${box ? 'a box ah reads' : "one it can't"})`, { timeout: 90_000 }, async () => {
+    const s = await atPrompt({ turn: 20, box });
+    const r = await s.send();
+    assert.equal(r.outcome, 'queued', JSON.stringify(r));
+    assert.equal(r.held, 'picker', 'and says what it waits for');
+    const w = await s.is('waiting');
+    assert.equal(w.queued, 1);
+    assert.deepEqual(s.sent(), [], 'no Enter at all');
+    s.back();
+    await until(() => (s.sent().length ? true : null), 30_000, 'the message, once the request is over');
+    assert.deepEqual(s.sent(), [NOTE], 'whole, and once');
+    await s.end();
+  });
+
+test('a message that reads like a request, or like a list of answers, goes in as any other', { timeout: 60_000 }, async () => {
+  for (const box of [true, false]) for (const text of ['Do you want to ship it?', '❯ 1. Yes, both of them', 'Why (y/N)?']) {
+    const s = await atPrompt({ turn: null, box });
+    const r = await s.send(text);
+    assert.equal(r.outcome, 'delivered', `${text}: ${JSON.stringify(r)}`);
+    await until(() => (s.sent().length ? true : null), 5000, text);
+    assert.deepEqual(s.sent(), [text]);
+    await s.end();
+  }
+});
+
+test("the queue's one more Enter, for a message its conversation never showed, isn't a request's answer either", { timeout: 90_000 }, async () => {
+  // The first Enter is lost. About ten seconds on ah looks at the screen until it stands still, and presses once more: each of
+  // these requests is drawn in that time.
+  const all = await Promise.all([10_300, 10_600, 11_000, 11_300, 11_700, 12_000].map(async (turn) => {
+    const s = await atPrompt({ preset: 'grok', on: 'enter', turn, box: false });
+    await s.send();
+    return s;
+  }));
+  await Promise.all(all.map((s) => s.is('waiting')));
+  await new Promise((r) => setTimeout(r, 4000));
+  for (const s of all) assert.ok(!s.sent().includes('YES'), String(s.sent()));
+});
