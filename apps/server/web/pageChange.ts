@@ -25,6 +25,8 @@ type Change = {
   end: (() => void) | null;
   /** A key of the list it started from (an arrow, Tab, Enter) came meanwhile. */
   steered?: boolean;
+  /** The Enter that went there: no staying in the list. */
+  by?: KeyboardEvent | null;
 };
 
 /** How far from the first press, and how soon after a page came without a change shown, one is the second of a double tap. */
@@ -38,6 +40,8 @@ const CONTROL = 'button, a[href], input, textarea, select, [role=button], [role=
 let change: Change | null = null;
 let changedAt = 0;
 let last: Point | null = null;
+/** The Enter pressed last, a click by it still to come. */
+let enter: KeyboardEvent | null = null;
 /** What the press going on now was handed to, or 'nobody'. Only its own click is kept for it, and it may
  *  have none: dragged off, scrolled, held for a menu. */
 let given: { to: Element | 'nobody'; id: number } | null = null;
@@ -55,12 +59,17 @@ export const onTheWay = () => !!change?.end;
 /** A change begins; the function returned is for its end. */
 export function changing(land: () => void, end: (() => void) | null): () => void {
   const now = performance.now();
-  const mine: Change = { from: last && now - last.t < 500 ? last : null, land, end };
+  const mine: Change = { from: last && now - last.t < 500 ? last : null, land, end, by: enter };
   change = mine;
   changedAt = now;
   return () => {
     if (change === mine) change = null;
   };
+}
+
+/** On to another page while one is still coming in. By an Enter it's that page's keyboard, whatever was pressed in the list before. */
+export function further() {
+  if (change && enter) Object.assign(change, { steered: false, by: enter });
 }
 
 function down(e: PointerEvent) {
@@ -161,7 +170,7 @@ export const steered = () => !!change?.steered;
 /** After every other listener: a letter something else took (a two-key shortcut's second) isn't writing. */
 function letter(e: KeyboardEvent) {
   if (!writes(e) && !pastes(e)) {
-    if (change?.end && LISTS.has(e.key) && !chord(e)) change.steered = true;
+    if (change?.end && LISTS.has(e.key) && !chord(e) && change.by !== e) change.steered = true;
     return;
   }
   if (e.defaultPrevented) return;
@@ -181,6 +190,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   window.addEventListener('click', click, true);
   window.addEventListener('pointerup', up, true);
   window.addEventListener('pointercancel', drop, true);
-  window.addEventListener('keydown', drop, true);
+  window.addEventListener('keydown', (e) => (drop(), (enter = e.key === 'Enter' ? e : null)), true);
   window.addEventListener('keydown', letter);
 }

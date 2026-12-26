@@ -392,6 +392,50 @@ test('on a Mac, a message may begin with an Option letter (é, @); Option with a
   assert.deepEqual(wrong, []);
 });
 
+// Enter opens it: that is no staying in the list, whatever page is still coming in. Its letters are for the session it opens.
+for (const how of ['another page still coming in', 'an arrow right behind a click', 'Go to…'])
+  test(`Enter opens a session, by ${how}: the keyboard is in its message, and so is what's typed`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open();
+    const wrong: string[] = [];
+    for (const hold of [0, 400]) {
+      await box(page).click();
+      const at = uids.indexOf(await shown(page));
+      const rows = page.locator('a.side-session:not(.shellish)');
+      const order = (await rows.allInnerTexts()).map((t) => NAMES.findIndex((n) => t.includes(n)));
+      await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
+      let to = (at + 1) % 3;
+      if (how === 'Go to…') {
+        await page.keyboard.press('Control+Shift+K');
+        const dialog = page.locator('dialog.switcher[open]');
+        await dialog.locator('input').fill(NAMES[to]);
+        await dialog.locator('.switch-item.on', { hasText: NAMES[to] }).waitFor();
+        await page.keyboard.press('Enter');
+      } else if (how === 'an arrow right behind a click') {
+        // The first two rows that aren't the open one's, so that the arrow goes from the one to the other.
+        const i = order.findIndex((n, j) => n !== at && j + 1 < order.length && order[j + 1] !== at);
+        const from = i < 0 ? order.findIndex((n, j) => j + 1 < order.length && order[j + 1] !== at) : i;
+        to = order[from + 1];
+        await rows.nth(from).click();
+        await page.keyboard.press('ArrowDown');
+        await page.keyboard.press('Enter');
+      } else {
+        await page.keyboard.press('Control+Shift+1');
+        await row(page, to).focus();
+        await page.keyboard.press('Enter');
+      }
+      await page.keyboard.type('hello', { delay: 30 });
+      await until(async () => (await shown(page)) === uids[to], 5000, 'the session opened');
+      await page.waitForTimeout(1200);
+      const there = await box(page).inputValue();
+      const on = await page.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`);
+      if (there !== 'hello' || !on.startsWith('TEXTAREA')) wrong.push(`held ${hold}: "${there}", the keyboard on ${on}`);
+      await box(page).fill('');
+      await page.waitForTimeout(900); // its save
+    }
+    await ctx.close();
+    assert.deepEqual(wrong, []);
+  });
+
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open();
   await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 150));
