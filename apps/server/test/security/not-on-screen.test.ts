@@ -69,7 +69,7 @@ async function asking(preset: string, screens: string[], command?: string, agent
   const refused = async (why: RegExp, what: string) => {
     for (const who of ['chief', 'nobody'] as const) for (const [path, body] of [['answer', { answer: 'approve' }], ['choose', { key: yes }]] as const) {
       const r = await say(who, path, body);
-      assert.equal(r.status, 403, `${what}: ${who}, ${path}: ${r.body}`);
+      assert.equal(r.status, 403, `${what}: ${who}, ${path}: ${r.body}${r.status === 500 ? `\n${ah.log().slice(-3000)}` : ''}`);
       assert.equal(r.json().code, 'guardrail_blocked');
       assert.match(r.json().error, why, `${what}: ${who}, ${path}`);
     }
@@ -213,9 +213,10 @@ test('a request turned down in its terminal takes what was told of it along, tho
   late.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: `pnpm lint\n${FORCE}` }, tool_use_id: 't2' });
   late.next();
   late.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
-  await until(async () => ((await late.window())?.ask?.cut ? true : null), 15_000, 'warned of too');
+  await until(async () => (await late.window())?.status === 'waiting', 10_000, 'it asks');
   await late.refused(/guardrail|only you can|can't be checked/, 'drawn, and not told yet');
   tellsOf(ah, late.id, `pnpm lint\n${FORCE}`);
+  await until(async () => ((await late.window())?.ask?.cut ? true : null), 15_000, 'warned of too');
   await late.refused(/guardrail|only you can|can't be checked/, 'and told');
   await late.end();
   // Another agent's command that has begun, and may ask yet.
@@ -228,6 +229,30 @@ test('a request turned down in its terminal takes what was told of it along, tho
   other.hook({ hook_event_name: 'PostToolUse', ...call });
   assert.equal((await other.approve('answer')).status, 200, 'and once it ended, as before');
   await other.end();
+  // Two of one agent's at once. The first is still up, a line of it left out without a word, as the second begins and asks for what that reads like.
+  const both = await asking('claude', [claude(['pnpm lint'])]);
+  both.asks(`pnpm lint\n${FORCE}`, 't1');
+  await both.waiting();
+  both.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm lint' }, tool_use_id: 't2' });
+  tellsOf(ah, both.id, 'pnpm lint');
+  both.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+  await until(async () => (await both.window())?.status === 'waiting', 10_000, 'it still asks');
+  await both.refused(UNSEEN, 'told of the second, drawn is the first');
+  const said = () => told(both.id).replace(/:\w+:[0-9a-f]{64}:\d+/g, '');
+  assert.equal(said(), 'tells main MAIN');
+  await both.end();
+  const whole = await asking('claude', [claude(['pnpm lint']), box], 'pnpm lint');
+  await whole.waiting();
+  whole.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm lint && sleep 9' }, tool_use_id: 't2' });
+  whole.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+  const saidOf = () => told(whole.id).replace(/:\w+:[0-9a-f]{64}:\d+/g, '');
+  assert.equal(saidOf(), 'tells Main MAIN');
+  await until(async () => (await whole.window())?.status === 'waiting', 10_000, 'it still asks');
+  assert.equal(!!(await whole.window())?.ask?.cut, false, 'whole, and still up: the owner is not warned');
+  await whole.refused(UNSEEN, 'nobody else says yes meanwhile');
+  whole.next();
+  await until(() => (saidOf() === 'tells Main' ? true : null), 5000, 'nothing asks any more: what has only begun may ask yet');
+  await whole.end();
   // Two at once: as the second is drawn, the first is over.
   const from = (which: string) => ` · from the general-purpose agent${which.padStart(54)}`;
   const two = await asking('claude', [claude(['pnpm lint'], from('1 of 2')), claude(['pnpm test'], from('2 of 2'))]);

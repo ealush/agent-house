@@ -233,13 +233,15 @@ It works with ah down and never fails loudly. Any CLI can report:
 command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
 command, in front of those that wait already. Claude Code draws a request while that hook still
 runs but waits for the one before a call, so `PreToolUse` writes the digest of a command as it
-begins (with a capital), and what the same agent asked before is over. A digest goes when its call
+begins (with a capital). What the same agent asked before is kept then (all in capitals): it may be
+over, or still be drawn, and as long as nothing asked since it counts for the owner's card. A command with a hidden sign, in it or in what's said of it, is told as
+unknown (`x`), and while one waits or runs no heading is trusted. A digest goes when its call
 ends (`PostToolUse`, `PostToolUseFailure`), its turn ends, it's answered from ah, or nothing is
 asked any more. A yes from anyone but the owner needs the digest of the one request that waits to
 match the rows on screen, and no command begun that those rows may be a part of (one longer than what's
 drawn, or any where a sign for lines left out stands there; the main agent's never under a heading
 that names a subagent); else it is the owner's. A heading of a tool
-that runs no command counts only under Claude Code's own rule. The owner's card says that part of
+that runs no command counts only right under the rule over this very request. The owner's card says that part of
 a request may be missing (`ask.cut`) where none that waits matches, once this agent's hooks have
 told anything (`tells`, until another agent starts there); hooks that never did change nothing on it.
 The warning changes neither the request's id nor its clock.

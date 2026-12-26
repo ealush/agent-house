@@ -253,20 +253,26 @@ test('what needs permission is told as a digest, and says nothing about the turn
     // Signs that show as nothing, or turn the writing round; another tool; nothing: said to be one ah can't know, before the others.
     for (const [command, more] of [['ls \u202e x'], ['ls \u200b'], ['ls \x1b[2K'], ['ls\rrm x'], ['']] as Array<[string, object?]>) {
       assert.ok(told('ls'));
-      assert.match(told(command, more), /^tells main:0:[0-9a-f]{64}:\d+ main:2:/, JSON.stringify(command));
+      assert.match(told(command, more), command ? /^tells main:x:[0-9a-f]{64}:\d+ main:2:/ : /^tells main:0:[0-9a-f]{64}:\d+ main:2:/, JSON.stringify(command));
     }
+    // In what the agent says of it too: that is drawn over it.
+    assert.match(told('ls', { tool_input: { command: 'ls', description: 'It looks\rEdit file' } }), /^tells main:x:/);
+    assert.match(told('ls', { tool_input: { command: 'ls', description: 'It looks\r\n\tat 😀 files' } }), /^tells main:2:/, 'not a line break, a tab or a picture');
     assert.ok(told('ls'));
     assert.equal(told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } }).split(' ')[1]!.replace(/[0-9a-f]{64}:\d+/, ''), 'main:0:');
     // Those told before it stay, since several may wait at once, up to more than ah looks at.
     for (const c of ['one', 'two', 'three', 'four', 'five']) told(c);
     const digests = (said: string) => said.split(' ').filter((t) => /^(?:main|sub-[0-9a-f]{8}):\d+:[0-9a-f]{64}:\d+$/.test(t)).map((t) => t.split(':')[2]);
+    /** Those that asked, and may be over or not since the same agent went on. */
+    const asked = (said: string) => said.split(' ').filter((t) => /^(?:MAIN|SUB-[0-9a-f]{8}):/.test(t)).map((t) => t.split(':')[2]);
     /** Those that have begun and may ask yet. */
     const begun = (said: string) => said.split(' ').filter((t) => /^(?:Main|Sub-[0-9a-f]{8}):/.test(t)).map((t) => t.split(':')[2]);
     assert.deepEqual(digests(told('six')).slice(0, 4), ['six', 'five', 'four', 'three'].map(sha));
     // A new turn ends the main agent's; a call that ended, done or failed, its own; a subagent's stays.
     assert.equal(event({ hook_event_name: 'UserPromptSubmit', prompt: 'go' }).startsWith('tells'), true);
-    assert.deepEqual(digests(event({ hook_event_name: 'Stop' })), []);
     const call = (tool_input: object, more: object = {}) => ({ tool_name: 'Bash', tool_input, ...more });
+    assert.deepEqual(digests(event({ hook_event_name: 'Stop' })), [sha('ls')]);
+    assert.deepEqual(digests(event({ hook_event_name: 'PostToolUse', ...call({ command: 'ls' }, { agent_id: 'a1' }) })), []);
     told('a b');
     told('c', { agent_id: 'a1' });
     told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } });
@@ -285,15 +291,17 @@ test('what needs permission is told as a digest, and says nothing about the turn
     assert.equal(event({ hook_event_name: 'PreToolUse', ...call({ command: 'x' }) }), '');
     told('e');
     told('f', { agent_id: 'a1' });
-    // The next command, said before Claude Code goes on with it: what that agent asked before is over, though nothing said so. Another's stays.
+    // The next command, said before Claude Code goes on with it. What that agent asked before may be over, or still be on the screen: it stays, as one that may be. Another's is as it was.
     const next = event({ hook_event_name: 'PreToolUse', ...call({ command: 'g' }) });
-    assert.deepEqual([digests(next), begun(next)], [[sha('f')], [sha('g')]]);
+    assert.deepEqual([digests(next), begun(next), asked(next)], [[sha('f')], [sha('g')], [sha('e')]]);
     const asks = told('g');
-    assert.deepEqual([digests(asks), begun(asks)], [[sha('g'), sha('f')], []], 'it asks');
+    assert.deepEqual([digests(asks), begun(asks), asked(asks)], [[sha('g'), sha('f')], [], [sha('e')]], 'it asks');
     const two = event({ hook_event_name: 'PreToolUse', ...call({ command: 'h' }, { agent_id: 'a2' }) });
-    assert.deepEqual([digests(two), begun(two)], [[sha('g'), sha('f')], [sha('h')]]);
+    assert.deepEqual([digests(two), begun(two), asked(two)], [[sha('g'), sha('f')], [sha('h')], [sha('e')]]);
     const ran = event({ hook_event_name: 'PostToolUse', ...call({ command: 'h' }, { agent_id: 'a2' }) });
-    assert.deepEqual([digests(ran), begun(ran)], [[sha('g'), sha('f')], []], 'or it ran without asking');
+    assert.deepEqual([digests(ran), begun(ran), asked(ran)], [[sha('g'), sha('f')], [], [sha('e')]], 'or it ran without asking');
+    const over = event({ hook_event_name: 'PostToolUse', ...call({ command: 'e' }) });
+    assert.deepEqual([digests(over), asked(over)], [[sha('g'), sha('f')], []], 'its own end takes it along in that form too');
     // Two subagents with the same command: the end of one is its own.
     told('f', { agent_id: 'a2' });
     assert.deepEqual(digests(event({ hook_event_name: 'PostToolUse', ...call({ command: 'f' }, { agent_id: 'a2' }) })), [sha('g'), sha('f')]);
