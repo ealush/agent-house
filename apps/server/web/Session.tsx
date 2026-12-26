@@ -469,6 +469,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     let acted = steered();
     // Tab goes somewhere on purpose, past the page's last control too, where focus is on nothing.
     let tabbed = false;
+    // A key held (Shift, or a screen reader's Ctrl and Option) is nothing done yet, and a capital may follow. But where
+    // focus was then: gone from there to something outside, it was put there, by a screen reader or a click's own.
+    let held: Element | null = null;
     const landed = (a = document.activeElement) => !!a && !!body.current?.contains(a) && a.getClientRects().length > 0;
     /** In a dialog, or a field outside the workspace, which someone chose. */
     const chosen = (a = document.activeElement) => !!a && a !== document.body && a.isConnected && !!(a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
@@ -484,7 +487,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       wanted ||= acted;
     });
     const act = (e: Event) => {
-      if (e instanceof KeyboardEvent && (onlyHeld(e) || ((writes(e) || pastes(e) || copies(e)) && !landed()))) return;
+      if (e instanceof KeyboardEvent && onlyHeld(e)) return void (held ??= document.activeElement);
+      if (e instanceof KeyboardEvent && (writes(e) || pastes(e) || copies(e)) && !landed()) return;
       acted = true;
       tabbed = e instanceof KeyboardEvent && e.key === 'Tab';
     };
@@ -512,7 +516,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         if (acted) return release();
       } else if (!landed(a)) {
         if (tabbed) return release();
-        if (acted && a && a !== document.body && a.isConnected) return release();
+        if ((acted || (held && a !== held)) && a && a !== document.body && a.isConnected) return release();
         if (chosen(a)) return release();
         focusSurface(toAsk);
       } else if (toAsk && !acted && live.current.view === 'gui' && live.current.status === 'waiting' && !a!.closest('.ask-panel')) {
