@@ -8,6 +8,7 @@ import { ClipboardAddon } from '@xterm/addon-clipboard';
 import '@xterm/xterm/css/xterm.css';
 import { autoCopySelection, copyText } from './selection.ts';
 import { terminalArrow } from './keyboard.ts';
+import { optionWrites } from './shortcuts.ts';
 import { subscribeTheme, terminalFont, terminalTheme } from './theme.ts';
 
 // WebGL is fastest on desktop, but mobile Safari drops GL contexts when backgrounded
@@ -163,6 +164,12 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     // Cmd/Option arrows go to the pty with terminal-native encodings (and
     // never reach the browser as Back/Forward navigation). Returning false
     // prevents xterm's default handling of the same event.
+    // Option is Meta here, but not where it's how the layout writes [ ] | { }.
+    if (e.type === 'keydown' && optionWrites(e)) {
+      e.preventDefault();
+      t.input(e.key);
+      return false;
+    }
     if (e.type === 'keydown') {
       const action = terminalArrow(e.key, { meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
       if (action && ws?.readyState === WebSocket.OPEN) {

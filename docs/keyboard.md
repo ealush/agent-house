@@ -101,3 +101,6 @@ After **Ctrl+Shift+Space**, use single keys. **Esc** leaves.
 |---|---|
 | Go to workspace 1 to 9 | Alt+1 … 9 |
 | Send the focused session there | Alt+Shift+1 … 9 |
+
+On a Mac whose layout writes `[ ] | { }` with Option and a digit (German, French), or `#` (British), those keys write where you
+type and in a terminal. The palette, or the same keys outside a text box, still go to that workspace.
