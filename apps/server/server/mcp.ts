@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { firstMessageId, isUncertain } from './cliHelpers.ts';
+import { TASK_STATUSES } from './fleet/tasks.ts';
 
 export type McpRole = 'chief' | 'worker' | 'reviewer' | 'default';
 
@@ -168,7 +169,7 @@ const ALL_TOOLS: readonly McpToolDef[] = [
       type: 'object',
       properties: {
         space: { type: 'string', description: 'Space name (defaults to $AH_SPACE).' },
-        status: { type: 'string', enum: ['open', 'in_progress', 'blocked', 'done', 'cancelled'] },
+        status: { type: 'string', enum: [...TASK_STATUSES] },
         assignedTo: { type: 'string', description: 'Filter by assigned session uid (or "self").' },
       },
     },
@@ -181,7 +182,7 @@ const ALL_TOOLS: readonly McpToolDef[] = [
       required: ['id'],
       properties: {
         id: { type: 'string', description: 'Task id (tk-xxxxxxxx).' },
-        status: { type: 'string', enum: ['open', 'in_progress', 'blocked', 'done', 'cancelled'] },
+        status: { type: 'string', enum: [...TASK_STATUSES] },
         result: { type: 'string', description: 'Outcome or verification notes.' },
         description: { type: 'string', description: 'Updated task description.' },
       },
