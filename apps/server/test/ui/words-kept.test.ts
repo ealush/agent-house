@@ -508,6 +508,38 @@ test('two tabs with other words in each, both gone at once: both are there again
   }
 });
 
+// The browser lets go of one crashed tab a second or two after another (while it writes a core dump, say).
+for (const last of ['first', 'second'])
+  test(`two tabs crash, and the ${last} one's words are free only seconds later: both are there`, { skip, timeout: 60_000 }, async () => {
+    const ctx = await fresh();
+    const { one, two, back } = await twoTabs(ctx, await away(ctx));
+    // Another page is next in line for that tab's lock: it stays taken after the crash, as while the browser hasn't let go.
+    const holder = await ctx.newPage();
+    await holder.route('**/holder', (r) => r.fulfill({ contentType: 'text/html', body: '' }));
+    await holder.goto(`http://localhost:${ah.port}/holder`);
+    await holder.evaluate(async (text) => {
+      const all = Object.keys(localStorage).filter((k) => k.startsWith('ah.words.')).map((k) => JSON.parse(localStorage.getItem(k)!));
+      const { page } = all.find((w) => w.text === text);
+      void navigator.locks.request(`ah-page-${page}`, () => new Promise(() => {}));
+      while (!(await navigator.locks.query()).pending?.some((l) => l.name === `ah-page-${page}`)) await new Promise((r) => setTimeout(r, 20));
+    }, last === 'first' ? 'written in the first tab' : 'written in the second');
+    await gone(one);
+    await gone(two);
+    await back();
+    const page = await visit(ctx);
+    const free = last === 'first' ? 'written in the second' : 'written in the first tab';
+    await until(async () => (await box(page).inputValue()) === free, 10_000, 'the words that are free');
+    await until(async () => (await draft()) === free, 10_000, 'and on the host');
+    await page.waitForTimeout(1600);
+    assert.equal(await other(page).count(), 0, 'the other tab’s are held still');
+    await holder.close();
+    await both(page);
+    await until(async () => (await draft()) === 'written in the second', 10_000, 'the newer on the host');
+    await page.reload();
+    await box(page).waitFor();
+    await both(page);
+  });
+
 test('words a closed tab left for a session you went on from: yours there are newer, and stay', { skip, timeout: 60_000 }, async () => {
   const elsewhere = (await http(ah, 'POST', '/api/windows', { body: { preset: 'starter', cwd: `${ah.dir}/files`, label: 'Elsewhere' } })).json().uid;
   const ctx = await fresh();
