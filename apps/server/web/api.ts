@@ -547,7 +547,7 @@ export type State = {
   notices?: NoticesState | null;
 };
 
-export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number };
+export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** rereview: you have reviewed nothing of the layer yet. */ firstReview?: boolean };
 export type SessionReviewLink = {
   uid: string;
   key: string;

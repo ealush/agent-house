@@ -185,7 +185,7 @@ enum StackWords {
     static func exceptions(_ layer: Layer) -> [(words: String, tone: Tone)] {
         var out: [(String, Tone)] = []
         switch layer.status {
-        case .rereview: out.append(("Changed since your review", .needs))
+        case .rereview: out.append((layer.cameBack, .needs))
         case .changes: out.append(("Changes to send", .needs))
         case .fixing: out.append(("Being fixed", .busy))
         case .merged: out.append(("Merged", .quiet))
