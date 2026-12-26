@@ -1,3 +1,4 @@
+import type { editQueued } from './editQueued.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { HostApi } from './api.ts';
@@ -117,11 +118,11 @@ export function offerUndo(text: string, restore: () => Promise<unknown>): number
 
 const leftQueue = () => toast({ text: 'It had already left the queue, so the agent may have it' });
 
-/** Takes a queued message out to edit it. False, and said, when it had left the queue: back in your box, it would go twice. */
-export async function takeQueued(client: HostApi, uid: string, id: string): Promise<boolean> {
-  const { removed } = await client.clearQueue(uid, id);
-  if (removed === 0) leftQueue();
-  return removed !== 0;
+/** Takes a queued message out to edit it, into its box. False, and said, when it had left the queue. */
+export async function takeQueued(...edit: Parameters<typeof editQueued>): Promise<boolean> {
+  const out = await (await import('./editQueued.ts')).editQueued(...edit);
+  if (!out) leftQueue();
+  return out;
 }
 
 /**

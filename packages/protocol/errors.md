@@ -31,13 +31,14 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `did_not_stop` | 409 | It was told to stop and didn't. | Offer Stop again. |
 | `agent_gone` | 409 | Its agent isn't running in its window (it exited, its shell is left); the message stays queued. | Offer Resume: `POST /api/sessions/:uid/resume` starts it again in its window, on its conversation, where the host has `resumeInPlace`; the queued message goes in once it's back. |
 | `running` | 409 | It's running; this needs it ended. | — |
+| `draft_newer` | 409 | A draft saved with `over` would go over one from another window that its writer hasn't seen. Nothing was written; the answer has it (`draft`). | Keep both: show one, the other beside it. Then save over that one. |
 | `queue_item_gone` | 404 | That queued message was sent or removed already, or can't be put back any more. | Refresh the queue. |
 | `snapshot_not_found` | 404 | No snapshot by that turn. | Refresh the list. |
 | `message_in_flight` | 409 | A message went in since a relaunch was checked; nothing changed. | Try again after its turn. |
 | `subagent_read_only` | 409 | A subagent its parent agent runs: nothing reaches it on its own (`docs/spec/16-subagents.md`). | Send to the parent instead. |
 | `subagent_running` | 409 | A spawned thread whose tree still runs: it can't go on as a session of its own yet. | Wait for the parent to stop. |
 | `no_subagents` | 404 | This session's agent has no subagents ah can read. | Hide the Subagents entry. |
-| `person_only` | 403 | Only a person signed in (a browser or the app) decides this: a question put to the owner, a go-ahead, a yes that lasts, a mode that asks nothing, an agent's own arguments, words left unsent in its box, what lands on the trunk, a layer marked reviewed, what a job of theirs does, a Space's rules. | Show the message; it says where to do it. |
+| `person_only` | 403 | Only a person signed in (a browser or the app) decides this: a question put to the owner, a go-ahead, a yes that lasts, a mode that asks nothing, an agent's own arguments, words left unsent in its box, changing what they've written there, what lands on the trunk, a layer marked reviewed, what a job of theirs does, a Space's rules. | Show the message; it says where to do it. |
 | `guardrail_blocked` | 403 | A destructive command or sign-in gate, approved by anyone but a person signed in. | Forward the prompt to the user. |
 | `self_control_denied` | 403 | A session tried to answer its own prompt, change its own permission mode, modify its own supervision, or decide a user decision. | Forward to the user or supervisor. |
 | `upward_control_denied` | 403 | Unidirectional hierarchy (`CoS > session`): a session tried to control its supervisor/ancestor or a chief session. | Communicate up via `ah mail send` (non-directive) or safe live `ah send`. |

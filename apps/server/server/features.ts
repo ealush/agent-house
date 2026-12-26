@@ -100,6 +100,10 @@ export const FEATURES: Record<string, number> = {
   notes: 2,
   /** A session's draft (GET/PUT /api/sessions/:uid/draft) keeps the chips its box held over the words: optional `parts`, `[{ kind: 'quote' | 'reuse' | 'paste', body, source? }]`, which the text begins with. Saved without them, it has none. */
   draftParts: 1,
+  /** PUT …/draft takes `over`: the `at` of the draft it was written over, or null for none. Another one there by then is 409 draft_newer, with that `draft`, and nothing is written. */
+  draftOver: 1,
+  /** Windows' `lastAskAt`: when the session last asked you something or was answered, later each time: whether that happened since a message was sent, also for a page that was cut off. */
+  lastAsk: 1,
   /** Windows' `draft`: a session's unsent composer text, plain and clipped (`{ text, at }`, null when its box is empty), for lists to show as "Draft: …". */
   draftPreview: 1,
   /** GET /api/fs/complete?dir=&q=: the @ completion's files under a folder inside files.roots, for a box with no session (a note's Space). */
@@ -110,8 +114,8 @@ export const FEATURES: Record<string, number> = {
   queueHeld: 1,
   /** Windows' `cwdGone`: true while nothing is at the session's `cwd` any more (its folder was deleted). */
   cwdGone: 1,
-  /** POST /api/sessions/:ref/send takes an optional `id` ([\w-]{1,40}): asking again with it answers, never types twice. */
-  sendId: 1,
+  /** POST /api/sessions/:ref/send takes an optional `id` ([\w-]{1,40}): asking again with it answers, never types twice. 2: GET /api/sessions/:uid/sent/:id says what became of it, sending nothing. */
+  sendId: 2,
   /** Subagents as sessions (server/subagents, docs/spec/16-subagents.md): windows' `subagents` counts, GET /api/sessions/:ref/subagents, child refs' feeds. */
   subagents: 1,
   /** /api/spaces: where sessions belong; Spaces with shared preferences, memory, knowledge promotion & explicit session membership (server/spaces, docs/spec/17-spaces.md). 2: Space-owned context for all Space kinds, PUT /api/sessions/:uid/space, knowledge promote, Chief brief. 3: Spaces are only the ones made (a repository or folder is a project, attached to one with PUT /api/spaces/:name/projects); `space` on sessions and History is the Space each is in (absent: none). 4: the list also has the `projects` sessions run in and, asked by a session, where it is (`you`); PUT /api/spaces/:name/name renames one; a name may be in any script. */

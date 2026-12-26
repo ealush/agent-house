@@ -158,3 +158,19 @@ test('where an ah can’t restart a session elsewhere, only what the agent takes
   const live = liveOnly({ ...preset, switchModel: '/model {model}', switchEffort: '/effort {effort}', modeCycle: { key: 'S-Tab' } } as unknown as Preset);
   assert.deepEqual([live.models, live.effort, live.modes], [preset.models, preset.effort, preset.modes]);
 });
+
+test('a press nobody answered is itself again on the next page; an answered or refused one is not', () => {
+  let n = 0;
+  const first = new Presses(() => `p${++n}`);
+  assert.deepEqual(first.unanswered(), []);
+  const body = first.press(['~/app', 'claude'], { cwd: '~/app', create: true });
+  const next = () => Presses.of(JSON.parse(JSON.stringify(first.unanswered())));
+  const later = next();
+  assert.equal(later.unsure, true);
+  // Its folder is there by now, so it isn't asked to be made: what the host is asked is still the first one's, word for word.
+  assert.deepEqual(later.press(['~/app', 'claude'], { cwd: '~/app' }), body);
+  assert.equal(later.repeated, true);
+  assert.notEqual(next().press(['~/other', 'claude'], { cwd: '~/other' }).requestId, body.requestId, 'chosen differently, it is another');
+  first.failed(new ApiError('no such folder', 400, 'no_folder', { error: 'no such folder' }));
+  assert.deepEqual(first.unanswered(), []);
+});

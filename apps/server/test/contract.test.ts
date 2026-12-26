@@ -223,6 +223,8 @@ test('the shapes clients read are still all there', async () => {
   }, 15000, 'a shell, and an agent asking permission');
   // A message for the asking agent waits behind its picker: a queue with an item in it.
   take('send-queued.json', 'POST /api/sessions/:uid/send', (await http(ah, 'POST', `/api/sessions/${asking}/send`, { cookie, body: { text: 'after that, run the tests', id: 'contract-1' } })).json());
+  take('sent.json', 'GET /api/sessions/:uid/sent/:id', (await http(ah, 'GET', `/api/sessions/${asking}/sent/contract-1`, { cookie })).json());
+  shape((await http(ah, 'GET', `/api/sessions/${asking}/sent/never-sent`, { cookie })).json(), 'GET /api/sessions/:uid/sent/:id', seen);
   take('queue.json', 'GET /api/sessions/:uid/queue', (await http(ah, 'GET', `/api/sessions/${asking}/queue`, { cookie })).json());
   take('send-delivered.json', 'POST /api/sessions/:uid/send', (await http(ah, 'POST', `/api/sessions/${uid}/send`, { cookie, body: { text: 'true' } })).json());
   // A command that goes on printing keeps the shell working (its row's `busySince`) for as long as

@@ -184,15 +184,26 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       core.setFocus({ key, device: str(body.device ?? '', 'device', 40).replace(/[^\w .-]/g, '').slice(0, 24) || 'browser', client: str(body.client ?? '', 'client', 40) });
       return send(res, 200, { ok: true });
     }),
-    // Unsent composer text, so a draft follows you between devices (server/drafts.ts).
-    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ req, res, m, caller }) => send(res, 200, { draft: drafts.get(m[1], signinOf(req, caller)) })),
+    // Unsent composer text, so a draft follows you between devices (server/drafts.ts), and its session to
+    // the id a relaunch gave it: a device that hadn't caught up still saves under the old one.
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ req, res, m, caller }) => send(res, 200, { draft: drafts.get(core.draftId(m[1]), signinOf(req, caller)) })),
     route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req, MESSAGE_BODY);
       const writer = writerOf(req, caller);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
-      // Words put in your box by anyone else are said to be, there and in the log.
-      if (writer && writer.by.kind !== 'you') audit(req, 'session.draft', { uid: m[1], ...(text.trim() ? {} : { cleared: true }) });
-      return send(res, 200, { draft: drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer) });
+      const uid = core.draftId(m[1]);
+      // Nobody ah can name writes over what you've written, or empties it: it'd be gone wherever no page has it open.
+      if (writer && writer.by.kind !== 'you' && drafts.yours(uid)) throw new HttpError(403, yoursOnly('change what you’ve written there'), PERSON_ONLY);
+      // `over`: the draft it was written over, so another device's it never saw isn't lost to it. Left out, it's written as ever.
+      const over = body.over as number | null | undefined;
+      if (over !== undefined && over !== null && !Number.isSafeInteger(over)) throw new HttpError(400, 'over must be the time of a draft, or null');
+      const unseen = over === undefined ? null : drafts.unseen(uid, over, text, str(body.client ?? '', 'client', 40), writer?.signin);
+      if (unseen) throw new HttpError(409, `another draft is there by now, from ${unseen.device}`, 'draft_newer', { draft: unseen });
+      const draft = drafts.set(uid, text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts), writer);
+      // Words put in your box by anyone else are said to be, there and in the log: from here they're in it, on disk or not.
+      if (writer && writer.by.kind !== 'you') audit(req, 'session.draft', { uid, ...(text.trim() ? {} : { cleared: true }) });
+      if (!(await drafts.save())) throw new HttpError(500, "the draft couldn't be saved: the host's disk didn't take it");
+      return send(res, 200, { draft });
     }),
     route('GET', /^\/api\/prompts$/, ({ res }) => send(res, 200, core.recentPrompts())),
     route('DELETE', /^\/api\/prompts$/, ({ req, res }) => {

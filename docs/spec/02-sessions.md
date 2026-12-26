@@ -161,6 +161,9 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
 - Persisted in the registry under the conversation; follows adoption and
   resume. At-most-once: an item is removed before it is typed; a paste that
   typed nothing is requeued.
+- What the host answers about it (queued, sent, moved, removed, put back) is on its
+  disk by then, so one that dies right after still has it. Sends that come
+  together share a write.
 - Delivered at the next idle, never into a waiting session (typed text would
   answer its prompt), except replies sent while waiting, which deliver at once.
 - For an agent whose hook doesn't say it asks (Codex), the screen is read once

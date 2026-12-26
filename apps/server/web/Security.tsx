@@ -111,8 +111,8 @@ export function Security({ onLocked }: { onLocked: () => void }) {
               className="btn"
               onClick={() =>
                 act(async () => {
-                  await authApi.signOut();
-                  onLocked();
+                  const sure = (words: number) => askConfirm({ title: 'Delete what you haven’t sent?', body: `${words === 1 ? 'A message or draft is' : `${words} messages and drafts are`} only on this device, not on the host. Once it’s locked, ah can’t bring ${words === 1 ? 'it' : 'them'} back.`, confirm: 'Delete and Lock', danger: true });
+                  if (await authApi.signOut(sure)) onLocked();
                 })
               }
             >

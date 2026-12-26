@@ -32,7 +32,7 @@ export type QueueTrayHandle = {
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `undoes`: the host puts a removed message back (its `undoDelete` 2). */
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
-type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void };
 
 /** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
 const OPENING_MS = 300;
@@ -41,7 +41,7 @@ const OPENING_MS = 300;
 const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, onEdit, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, on, onChange }, ref) {
   const queued = waitingThere + notSent;
   // Only while it's still as many: another count is another queue.
   const [listed, setItems] = useState<QueueItem[]>(() => {
@@ -239,10 +239,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
               title="Edit: take it back into the box"
               aria-label="Edit"
               onClick={() =>
-                act(async () => {
-                  await client.clearQueue(uid, q.id);
-                  onEdit(q.text, items[0]?.id);
-                }, 'edit it')
+                act(() => takeQueued(client, uid, { ...q, unsent: true }, items[0]?.id, on), 'edit it')
               }
             >
               <Icon name="edit" size={15} />
@@ -340,10 +337,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
               title="Edit: take it out of the queue and back into the box"
               aria-label="Edit"
               onClick={() =>
-                act(async () => {
-                  const before = placeOf(items, q.id);
-                  if (await takeQueued(client, uid, q.id)) onEdit(q.text, before);
-                }, 'edit it')
+                act(() => takeQueued(client, uid, q, placeOf(items, q.id), on), 'edit it')
               }
             >
               <Icon name="edit" size={15} />

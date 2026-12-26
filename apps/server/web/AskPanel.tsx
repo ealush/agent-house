@@ -14,6 +14,8 @@ import { Pressable } from './Pressable.tsx';
 import { shortcutTitle } from './shortcuts.tsx';
 import { useStanding } from './standing.ts';
 import { useUnsent } from './unsent.ts';
+import { useWordsVersion } from './useKeptWords.ts';
+import { dropWords, keepWords, wordsOf } from './words.ts';
 
 // Answering a waiting agent without its terminal: the agent's own question dialog
 // (Claude's AskUserQuestion) as a form, a numbered permission picker as buttons,
@@ -264,7 +266,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
       {head && progress && <span className="ask-progress">{progress}</span>}
       {ask.kind === 'choice' && ask.questions?.length ? (
         // Its picks are for this request: another one, however alike, starts afresh.
-        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
+        <QuestionForm key={[w.askId, ...ask.questions.map((q) => q.question)].join('\n')} keptAs={{ base: client.base, uid: w.uid, id: `${w.askId ?? ''} ${ask.questions.map((q) => q.question).join(' ').slice(0, 300)}`, on: w.runsOn?.id }} keys={keys} may={may} onState={hold} labelId={id} questions={ask.questions} onSubmit={(answers) => client.answerQuestions(w.uid, answers, w.askId)} onChat={chat} onUseTerminal={onUseTerminal} />
       ) : dialog ? (
         <QuestionForm
           // As above: the same words with other rows are another request, and a pick is a row's number.
@@ -448,7 +450,9 @@ function MoreWays({ onChat, onUseTerminal, text }: { onChat?: () => void; onUseT
   );
 }
 
-export function QuestionForm({ keys, may = () => true, onState, labelId, questions, initial, progress, more, onSubmit, onChat, onUseTerminal }: {
+export function QuestionForm({ keptAs, keys, may = () => true, onState, labelId, questions, initial, progress, more, onSubmit, onChat, onUseTerminal }: {
+  /** Whose questions: what's typed is kept on this device under it (words.ts), until it's answered. */
+  keptAs?: { base: string; uid: string; id: string; on?: string };
   /** The panel's keys, taken while it has the keyboard and no row does. */
   keys?: AskKeys;
   may?: May;
@@ -474,7 +478,19 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
   const setDrafts = (next: Draft[]) => {
     latest.current = next;
     setDraftsState(next);
+    if (!keptAs) return;
+    // Words only: a pick is a press, made again.
+    const text = next.map((d) => d.text.trim()).filter(Boolean).join('\n');
+    if (text) keepWords({ kind: 'answer', ...keptAs, text, data: next.map((d) => d.text) });
+    else dropWords('answer', keptAs.base, keptAs.uid, keptAs.id);
   };
+  // Typed before the page closed: there again, for you to send.
+  const beside = useWordsVersion();
+  useEffect(() => {
+    const words = keptAs && (wordsOf('answer', keptAs.base, keptAs.uid, keptAs.id)?.data as string[] | undefined);
+    if (words && latest.current.every((d) => !d.text)) setDrafts(latest.current.map((d, i) => (words[i]?.trim() ? { ...d, text: words[i], other: true } : d)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [beside]);
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle');
   // Half answered: a pick of yours, or words.
   useUnsent(state !== 'sent' && drafts.some((d, i) => !!d.text.trim() || String(d.picked) !== String(initial?.[i] ?? [])));
@@ -497,6 +513,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
       // A typed answer to a single choice replaces the pick; multi choice keeps both.
       await onSubmit(next.map((d, i) => ({ picked: d.other && !questions[i].multiSelect ? [] : d.picked, ...(d.other && d.text.trim() ? { text: d.text.trim() } : {}) })));
       setState('sent');
+      if (keptAs) dropWords('answer', keptAs.base, keptAs.uid, keptAs.id);
     } catch (e) {
       sending.current = false;
       setState('idle');

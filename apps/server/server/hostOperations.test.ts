@@ -25,7 +25,7 @@ test('what can be asked of a session elsewhere is the list, and the rest is refu
 
 test('a name becomes the host’s own route for that session, and nothing else', () => {
   for (const o of OPERATIONS) {
-    const parts = o.name.startsWith('queue.') ? ['q-1'] : o.name === 'snapshots.restore' ? ['3'] : o.name.startsWith('operation') ? ['lk-0123abcd'] : [];
+    const parts = o.name.startsWith('queue.') ? ['q-1'] : o.name === 'snapshots.restore' ? ['3'] : o.name === 'sent' ? ['m-1'] : o.name.startsWith('operation') ? ['lk-0123abcd'] : [];
     const r = routeOf(o.name, { uid: 'abcd1234', parts, query: '' }, o.child ? 'claude:conv:agent' : null)!;
     // A subagent by its own name there, a handover by its link: each looked up as that session's first.
     const about = o.child ? '/claude:conv:agent/' : o.name.startsWith('operation') ? '/lk-0123abcd' : '/abcd1234';
@@ -35,6 +35,8 @@ test('a name becomes the host’s own route for that session, and nothing else',
   assert.deepEqual(routeOf('queue.clear', { uid: 'u', parts: [''], query: '' }), { method: 'DELETE', path: '/api/sessions/u/queue' });
   assert.equal(routeOf('../../env', { uid: 'u', parts: [], query: '' }), null);
   assert.equal(routeOf('queue.move', { uid: 'u', parts: [], query: '' }), null);
+  assert.deepEqual(routeOf('sent', { uid: 'u', parts: ['m-1'], query: '' }), { method: 'GET', path: '/api/sessions/u/sent/m-1' });
+  assert.equal(routeOf('sent', { uid: 'u', parts: [], query: '' }), null, 'never without the message it asks about');
   assert.ok(opArgs(args({})));
   for (const bad of [{ uid: '../x' }, { uid: 1 }, { parts: ['../env'] }, { parts: 'x' }, { body: {} }, { actor: 'a b' }, { mode: 'root' }, { query: null }]) assert.equal(opArgs(args(bad)), null, JSON.stringify(bad));
 });

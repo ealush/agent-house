@@ -151,6 +151,8 @@ export type Win = {
   turnSince?: number | null;
   /** Epoch seconds when what it asks you came, while it's `waiting`; absent otherwise, and from an older host. */
   waitingSince?: number;
+  /** When it last asked you something, or that was answered or went: later each time (`features.lastAsk`). */
+  lastAskAt?: number;
   /** Its checkout in source control (server/scm.ts); absent from older hosts, null outside a repository or with `sourceControl: false`. */
   scm?: Scm | null;
 };
@@ -670,12 +672,18 @@ export const askMovedOn = (e: unknown): boolean => e instanceof ApiError && (e.c
 /** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
 const OUTLIVES_MAX = 48 * 1024;
 
+/** This page's clock against the host's own, as its last answer had it: how far off at least, and at most (it says whole seconds, and an answer takes a while). */
+let off: { least: number; most: number } | null = null;
+/** When something of this page's happened by the host's clock, at the earliest and the latest; null until the host has said its time. */
+export const byHost = (at: number) => off && { from: at + off.least, to: at + off.most };
+
 /**
  * `outlives`: it goes through though the page ends meanwhile (a reload, a closed tab), which drops
  * any other request still on its way out: a message you sent, when the box is already empty.
  */
 export async function request<T>(method: string, path: string, body?: unknown, { outlives = false, signal }: { outlives?: boolean; signal?: AbortSignal } = {}): Promise<T> {
   const sent = body === undefined ? undefined : JSON.stringify(body);
+  const asked = Date.now();
   const res = await fetch(path, {
     method,
     headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
@@ -683,6 +691,9 @@ export async function request<T>(method: string, path: string, body?: unknown, {
     signal,
     ...(outlives && sent && new Blob([sent]).size <= OUTLIVES_MAX ? { keepalive: true } : {}),
   });
+  // A peer's answers are another clock's (hostApi).
+  const said = path.startsWith('/api/') ? Date.parse(res.headers.get('date') ?? '') : NaN;
+  if (said) off = { least: said - Date.now(), most: said + 1000 - asked };
   const text = await res.text();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw refusal(res, text);
@@ -912,6 +923,8 @@ export function hostApi(base: string, machine = '') {
     subagents: (ref: string) => r<SubagentTree & { self: string | null }>('GET', `/api/sessions/${enc(ref)}/subagents`),
     interrupt: (uid: string) => r('POST', `/api/sessions/${enc(uid)}/interrupt`, {}),
     /** `removed`: how many still waited, from a host with `undoDelete` 2; 0 when it had left the queue. */
+    /** What became of a message, by the id it was sent under (`features.sendId` 2). */
+    sent: (uid: string, id: string) => r<{ state: 'queued' | 'delivering' | 'delivered' | null }>('GET', `/api/sessions/${enc(uid)}/sent/${enc(id)}`),
     clearQueue: (uid: string, itemId?: string) => r<{ removed?: number }>('DELETE', `/api/sessions/${enc(uid)}/queue${itemId ? `/${enc(itemId)}` : ''}`),
     /** Back in the queue where it stood, by the id it had (`features.undoDelete` 2). */
     restoreQueued: (uid: string, itemId: string) => r<QueueItem>('POST', `/api/sessions/${enc(uid)}/queue/${enc(itemId)}/restore`),
@@ -925,8 +938,11 @@ export function hostApi(base: string, machine = '') {
     focus: (key: string) => r('POST', '/api/focus', { key, device: deviceName(), client: CLIENT_ID }),
     /** Unsent composer text kept on the host, so it follows you between devices. */
     draft: (uid: string) => r<{ draft: Draft | null }>('GET', `/api/sessions/${enc(uid)}/draft`).then((d) => d.draft),
-    /** `parts`: the box's chips (draftParts), for a host that keeps them. */
-    saveDraft: (uid: string, text: string, parts?: DraftPart[]) => r<{ draft: Draft | null }>('PUT', `/api/sessions/${enc(uid)}/draft`, { text, device: deviceName(), client: CLIENT_ID, ...(parts?.length ? { parts } : {}) }),
+    /**
+     * `parts`: the box's chips (draftParts), for a host that keeps them. `over`: the `at` of the draft it's written
+     * over, null for none: another there by then is 409 draft_newer (draftOver). An older host looks at neither.
+     */
+    saveDraft: (uid: string, text: string, parts?: DraftPart[], over?: number | null) => r<{ draft: Draft | null }>('PUT', `/api/sessions/${enc(uid)}/draft`, { text, device: deviceName(), client: CLIENT_ID, ...(parts?.length ? { parts } : {}), over }),
     snapshots: (uid: string) => r<SnapshotList>('GET', `/api/sessions/${enc(uid)}/snapshots`),
     restoreSnapshot: (uid: string, turn: number, interrupt = false) =>
       r<{ safety: SnapshotInfo; restored: SnapshotInfo; notified: boolean }>('POST', `/api/sessions/${enc(uid)}/snapshots/${turn}/restore`, { interrupt }),

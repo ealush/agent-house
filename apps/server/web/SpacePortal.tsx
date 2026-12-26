@@ -27,7 +27,9 @@ import {
 import { askConfirm, canUndoDelete, offerUndo, sayNotStarted } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
-import { sendAgain, unsent } from './outbox.ts';
+import { sendAgain } from './outbox.ts';
+import { leaveDraft } from './useDraftSync.ts';
+import { keepOther } from './words.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
@@ -1159,9 +1161,8 @@ async function sendBrief(client: HostApi, uid: string, brief: string, named: boo
       if (e instanceof ApiError || !named || !(await sendAgain(client, uid, brief, id))) throw e;
     });
   } catch (e) {
-    unsent.set(uid, brief);
-    window.dispatchEvent(new CustomEvent('ah:unsent', { detail: { uid } }));
-    void client.saveDraft(uid, brief).catch(() => {});
+    // The box takes it, open now or later: here and on the host, for another device or after a reload.
+    if (!leaveDraft(client, uid, brief) && window.dispatchEvent(new CustomEvent('ah:unsent', { cancelable: true, detail: { uid, text: brief } }))) keepOther({ kind: 'draft', base: client.base, uid, text: brief });
     // Its answer lost each time, it may have it: sent from the box as well, it would have it twice.
     const maybe = mayHaveStarted(e);
     const next = maybe ? "If it isn't there already, send it from its message box." : 'The brief is in its message box, to send from there.';

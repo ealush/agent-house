@@ -228,6 +228,34 @@ for (const [what, key, plain] of [['Enter', 'Enter'], ['Space', ' '], ['1', '1']
     await page.context().close();
   });
 
+// You leave a question for another session: a digit meant for the message there is no answer to it, nor lost.
+for (const [how, keys] of [['the command palette', 'Control+Shift+P'], ['Search or jump', 'Control+Shift+K']])
+  for (const wait of [0, 60, 130])
+    test(`1 pressed ${wait} ms after ${how} went to another session: no answer to the question left`, { skip, timeout: 60_000 }, async () => {
+      const name = `zz-left-${how.length}-${wait}`;
+      const other = `zz-quiet-${how.length}-${wait}`;
+      // It asks nothing: what it waits for never comes.
+      ah.tmux('new-window', '-t', 'it', '-n', other, `claude ${join(scratch, `${other}.log`)} '${join(scratch, 'never')}'`);
+      const { page, answers } = await asking(name);
+      const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+      await yes.waitFor({ timeout: 30_000 });
+      await yes.focus();
+      await page.waitForTimeout(PAUSE_MS + 100);
+      await page.keyboard.press(keys);
+      const dialog = page.locator('dialog.switcher[open]');
+      await dialog.locator('input').fill(other);
+      await dialog.locator('[aria-selected="true"]', { hasText: other }).waitFor();
+      await page.waitForTimeout(PAUSE_MS + 100);
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(wait);
+      await page.keyboard.press('1');
+      await page.locator('.side-session[aria-current]', { hasText: other }).waitFor({ timeout: 5000 });
+      await page.waitForTimeout(PAUSE_MS + 600);
+      assert.deepEqual(answers(), [], 'not answered');
+      assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '1', 'in the message there');
+      await page.context().close();
+    });
+
 // Closed with the mouse, it gives the keyboard back as soon. And a shortcut, or "1" sent from the message
 // box, needs no keyboard on the question at all: behind a dialog still going, the question wasn't on top.
 for (const [how, plain] of [['1 and Enter on the question after a click beside the dialog', false], ['Enter on Approve after a click beside the dialog', true], ['1 sent from the message box after Escape', false]] as const)

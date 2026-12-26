@@ -74,7 +74,7 @@ prompts. That includes `ah send` from your own terminal, and a job somebody else
 last changed them. A session ah has no record of is nobody it can name either. A session can't be called
 "Agent House", "ah", "You", "Me", "User", "Owner" or "Sender unknown", nor by a session's id, nor anything that looks the same or puts more behind it ("You (iPhone)"). One called as another
 live session is told with its id. Who wrote in a session's message box is said
-over it, by what ah knows of the call. Keys typed straight into a terminal carry no sender.
+over it, by what ah knows of the call, and what you've written there only you change or empty. Keys typed straight into a terminal carry no sender.
 
 A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:
 none of these lands anything. Queued messages may be moved, dropped or sent at once by a call nobody can name;
@@ -230,6 +230,18 @@ encrypted with a key the server derives from that device's sign-in (`cacheSecret
 `auth.json`, HMAC'd with the session); the key is fetched after sign-in and never
 stored. Signing out deletes the cache; a revoked or expired sign-in leaves only
 ciphertext nobody can read, and the next sign-in clears it.
+
+What you've written and the host doesn't have yet (drafts, a message on its way) is in the browser's
+`localStorage` (`ah.words.*`), as notes are, and **not encrypted**: it has to be there in the step
+that wrote it, and still be there if the sign-in runs out first. ah removes it as soon as the host has it.
+"Lock now" hands it to the host if it can, then removes it, asking first about what the host doesn't
+have; a sign-in revoked from elsewhere, or expired, leaves it on that device. Never sent, it goes when it's 30 days old
+and pages opened on 30 different days have found it so.
+
+**Removed means ah no longer has it, not that it's wiped from the disk.** A browser may keep what a page
+stored and deleted readable in its own files for a while (measured in Chromium), out of ah's reach:
+whoever can read this device's disk may find it there. Encrypt the disk of a device you may lose, or
+write in a private window, whose storage the browser drops when it closes.
 
 ## Hardening checklist
 

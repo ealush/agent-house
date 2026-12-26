@@ -133,6 +133,26 @@ test('relaunch creates the new window before stopping the old one, and keeps the
   await launched.beforeCommand();
 });
 
+test('its draft moves whatever else of a relaunch goes wrong, and neither id stays the other’s', async () => {
+  const c = core([idle()]);
+  c.registry.starting('u1', { harness: 'codex', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' } });
+  const moved: string[] = [];
+  c.onRekey = async (from: string, to: string) => void moved.push(`${from} ${to}`);
+  c.launch = async (o: any) => {
+    o.chose('u2');
+    assert.equal(c.draftId('u2'), 'u1', 'while it is on, both are one');
+    return { uid: 'u2', windowId: '@2' };
+  };
+  c.tick = async () => ({ windows: [] });
+  c.snapshots.rekey = async () => {
+    throw new Error('disk full');
+  };
+  c.checkoutPort = { transferOwner: () => { throw new Error('no'); } };
+  assert.deepEqual(await c.relaunch('u1', { effort: 'high' }), { uid: 'u2', id: '@2' }, 'it runs: that is the answer');
+  assert.deepEqual(moved, ['u1 u2']);
+  assert.equal(c.draftId('u2'), 'u2');
+});
+
 test('relaunch takes a permission mode, one setting at a time, from the preset only', async () => {
   assert.equal(await statusOf(core([idle()]).relaunch('u1', { mode: 'auto', model: 'x' })), 400);
   assert.equal(await statusOf(core([idle()]).relaunch('u1', { mode: 'nope' })), 400);

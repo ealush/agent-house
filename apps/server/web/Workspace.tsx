@@ -5,7 +5,7 @@ import { withGuiStyles } from './gui/styles.ts';
 import { noteTitle } from './notes.ts';
 import { useNotes } from './useNotes.ts';
 import { Session } from './Session.tsx';
-import { EndedSession } from './Ended.tsx';
+import { EndedSession } from './endedPage.ts';
 import { useSavedGroups } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
 import { closeLeaf, dockLeaf, fits, isNoteKey, isPick, moveLeafTo, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
@@ -232,16 +232,18 @@ export function Workspace(props: Props) {
       // Ended (or gone with a reboot): the conversation and Resume, in the pane it was in.
       return (
         <div {...frame} className={`pane ${focused ? 'focused' : ''} ${frame.className ?? ''}`} onClick={() => props.onFocus(path)}>
-          <EndedSession
-            key={sessionKey}
-            item={ended}
-            client={props.clientFor(ended.host)}
-            feed={props.feedFor(ended.host, ended.harness)}
-            narrow={props.narrow}
-            onResume={() => props.onResume(ended)}
-            onClose={() => props.onLayout(closeLeaf(layout, path))}
-            closeLabel="Close pane"
-          />
+          <Suspense fallback={null}>
+            <EndedSession
+              key={sessionKey}
+              item={ended}
+              client={props.clientFor(ended.host)}
+              feed={props.feedFor(ended.host, ended.harness)}
+              narrow={props.narrow}
+              onResume={() => props.onResume(ended)}
+              onClose={() => props.onLayout(closeLeaf(layout, path))}
+              closeLabel="Close pane"
+            />
+          </Suspense>
         </div>
       );
     }

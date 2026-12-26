@@ -465,7 +465,7 @@ export class QueueManager {
     if (!kept) return null;
     this.removed.drop(key);
     const items = this.items(uid);
-    if (items.some((q) => q.id === itemId) || this.typing.get(uid)?.id === itemId || this.unconfirmed.get(uid)?.item.id === itemId || this.wasDelivered(uid, itemId)) return null;
+    if (items.some((q) => q.id === itemId) || this.inHand(uid, itemId) || this.wasDelivered(uid, itemId)) return null;
     items.splice(items.findLastIndex((q) => kept.before.includes(q.id)) + 1, 0, kept.item);
     this.store(uid, items);
     devlog.event('queue', { action: 'restored', uid, item: itemId, position: items.indexOf(kept.item) + 1 });
@@ -537,6 +537,12 @@ export class QueueManager {
   noteDelivered(uid: string, id: string): void {
     const r = this.registry.get(uid);
     if (r) this.registry.setMeta(uid, 'ah.delivered', withDelivered((r.meta['ah.delivered'] as string[] | undefined) ?? [], id));
+  }
+
+  /** Out of the list, and not yet seen in the conversation: being typed in, or watched for. */
+  inHand(uid: string, id: string): boolean {
+    const watched = this.unconfirmed.get(uid);
+    return this.typing.get(uid)?.id === id || [watched, ...(watched?.after ?? [])].some((u) => u?.item.id === id);
   }
 
   wasDelivered(uid: string, id: string): boolean {

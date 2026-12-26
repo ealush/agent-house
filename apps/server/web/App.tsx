@@ -11,6 +11,7 @@ import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
+import { goesOnUnder, isRelaunching, useRelaunches } from './relaunch.ts';
 import { useSpaces } from './spaces.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
@@ -48,7 +49,7 @@ import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
 import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
-import { EndedSession } from './Ended.tsx';
+import { EndedSession } from './endedPage.ts';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
 import { focusPaneNow, keepWriting } from './paneFocus.ts';
 import { useLaterPanes } from './laterPanes.ts';
@@ -91,6 +92,9 @@ import { notesBook } from './useNotes.ts';
 import { noteTitle } from './notes.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
+import { bringBack } from './useDraftSync.ts';
+import { onFull } from './words.ts';
+import { useGoneAnswers } from './goneAnswers.ts';
 import { AgentLogo } from './logos.tsx';
 import { Pressable } from './Pressable.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
@@ -118,6 +122,8 @@ const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ d
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
 whenIdle(Switcher.fetch);
 whenIdle(NewDialog.fetch);
+// A session can end under your hands: what you'd written goes on in its page.
+whenIdle(EndedSession.fetch);
 // Split panes: once idle too, so the first split draws at once.
 whenIdle(Workspace.fetch);
 // The pages too, so the first visit to one isn't a blank page; not where data is being saved.
@@ -306,6 +312,24 @@ export function App({ onLock }: { onLock: () => void }) {
     if (searchLink() && !touch && !narrow) setFocusSearch((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // What a closed page had written and not handed over is back where it was; a message it couldn't send, said
+  // where its session isn't open.
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && void bringBack();
+    const said = (e: Event) => {
+      const { uid } = (e as CustomEvent<{ uid: string }>).detail;
+      toast({ text: "A message wasn't sent", tone: 'error', action: { label: 'Open', run: () => void (location.hash = `#${uid}`) } });
+    };
+    void bringBack();
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('ah:not-sent', said);
+    const off = onFull(() => toast({ text: "This browser can't keep what you write", detail: 'Until the host has it, it is only on this page: a reload loses it.', tone: 'error' }));
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('ah:not-sent', said);
+      off();
+    };
+  }, []);
   // The page's live regions are there, empty, before anything is said into them (announce.ts).
   useEffect(prepareAnnouncements, []);
   // Too narrow to keep the sidebar beside the page, too wide for the phone's layout: an iPad in
@@ -434,6 +458,7 @@ export function App({ onLock }: { onLock: () => void }) {
         },
       );
   };
+  useGoneAnswers(state, clientFor);
   const endedFor = (key: string | null) => (key && state?.history.find((h) => h.kind === 'ended' && keyFor(h.host, h.ref) === key)) || null;
 
   function toggleSide() {
@@ -1324,19 +1349,37 @@ export function App({ onLock }: { onLock: () => void }) {
   useReading(narrow && !!state && !!(creating || layout || current || ended));
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
-  const missing = useRef(0);
+  const missing = useRef<{ key: string; state: State } | null>(null);
+  const relaunches = useRelaunches();
   useEffect(() => {
+    // One relaunched from here goes on under its new id, in its place: alone, or in whichever pane it's in.
+    if (state && layout) {
+      const next = paneLeaves(layout).reduce((l, p) => {
+        const to = goesOnUnder(p.sessionKey, state.windows);
+        return to ? replaceLeaf(l, p.path, to) : l;
+      }, layout);
+      if (next !== layout) setLayout(next);
+    } else if (state && selected) {
+      const to = goesOnUnder(selected, state.windows);
+      if (to) {
+        missing.current = null;
+        // Somebody already on their way elsewhere goes there.
+        if (going.current.selected === selected) go({ selected: to }, { still: true, history: 'replace' });
+        return;
+      }
+    }
     // One on its way to another machine is on neither list for a moment: it's back as it lands.
     const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
-    if (!state || !selected || current || ended || layout || onItsWay || isLegacyKey(selected)) {
-      missing.current = 0;
+    if (!state || !selected || current || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected)) {
+      missing.current = null;
       return;
     }
-    if (++missing.current > 1) {
+    if (missing.current?.key !== selected) missing.current = { key: selected, state };
+    else if (missing.current.state !== state) {
       open(null);
       sentOff.current = { from: selected, to: going.current };
     }
-  }, [state, selected, current, ended]);
+  }, [state, selected, current, ended, layout, relaunches]);
 
 
   async function answer(w: Win, a: 'approve' | 'deny') {
@@ -1908,15 +1951,17 @@ export function App({ onLock }: { onLock: () => void }) {
             onSplitWith={narrow ? undefined : (key) => splitFrom(current.key, 'right', key)}
           />
         ) : ended && state ? (
-          <EndedSession
-            key={selected}
-            item={ended}
-            client={clientFor(ended.host)}
-            feed={presetFor(ended.host, ended.harness)?.feed ?? null}
-            narrow={narrow}
-            onResume={() => resume(ended.host, ended.ref)}
-            onClose={() => open(null)}
-          />
+          <Suspense fallback={null}>
+            <EndedSession
+              key={selected}
+              item={ended}
+              client={clientFor(ended.host)}
+              feed={presetFor(ended.host, ended.harness)?.feed ?? null}
+              narrow={narrow}
+              onResume={() => resume(ended.host, ended.ref)}
+              onClose={() => open(null)}
+            />
+          </Suspense>
         ) : state ? (
           pages
         ) : (
@@ -2101,7 +2146,7 @@ export function App({ onLock }: { onLock: () => void }) {
           onClose={() => setPalette(false)}
           onRun={(node) => {
             // Drawn at once, then done: the dialog has let go of focus, so Reply and the other focus actions land, and the
-            // keyboard is never back where you were first.
+            // keyboard is never back where you were first. What it opens has the letter that hurried it (sheet.tsx).
             flushSync(() => setPalette(false));
             flushSync(() => void (node.command ? runCommand(node.command) : node.run?.()));
           }}

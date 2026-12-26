@@ -80,7 +80,7 @@ export async function folderOn(machine: string, from: Place, folders: Record<str
   }
 }
 
-type Press = { asked: string; id: string; body?: object };
+export type Press = { asked: string; id: string; body?: object };
 /** Whether what failed so may have started all the same: no body of ah's own (a proxy's 502, no answer at all), or it says so itself. */
 export const mayHaveStarted = (e: unknown): boolean => !(e instanceof ApiError && !!e.body && e.code !== 'launch_uncertain');
 
@@ -113,6 +113,15 @@ export class Presses {
     const requestId = this.id(chosen);
     const body = (this.open!.body ??= asked) as T;
     return { ...body, requestId };
+  }
+  /** Those nobody may be able to tell of, the one on its way among them, for a page that opens after this one: `of`. */
+  unanswered(): Press[] {
+    return [...this.lost.values(), ...(this.open?.body && !this.lost.has(this.open.asked) ? [this.open] : [])];
+  }
+  static of(kept: Press[]): Presses {
+    const p = new Presses();
+    for (const k of kept) p.lost.set(k.asked, k);
+    return p;
   }
   /** What the last press started has ended: pressed again, it's a new one. */
   over() {

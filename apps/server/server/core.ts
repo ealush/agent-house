@@ -36,6 +36,7 @@ import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, list
 import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
+import { queuedForGood, queueSaved } from './queued.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
 import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
@@ -417,6 +418,10 @@ export class Core {
   private onChiefActive: CoreConnections['onChiefActive'] | null = null;
   private onChiefInactive: CoreConnections['onChiefInactive'] | null = null;
   private relaunching = new Set<string>();
+  /** The id each will go on under, from before that can be seen until what's kept of it has followed. */
+  private following = new Map<string, string>();
+  /** What a relaunched session goes on as, where its old record goes (another machine's): a save on its way still names the old one. */
+  private wentOnAs = new Map<string, string>();
   private connected = false;
 
   /**
@@ -446,6 +451,21 @@ export class Core {
     this.onChiefInactive = c.onChiefInactive ?? null;
     this.registry.onEnd = c.ended;
     this.applyHarnesses();
+  }
+
+  /**
+   * The id a session's draft is under. While a relaunch is on, both of its ids are the old one's, here or on another
+   * machine: one written under the new id as soon as it's seen would take the place of yours, or be left behind.
+   */
+  draftId(id: string): string {
+    const rec = this.registry.get(id);
+    if (!rec || !this.registry.isLocal(rec)) id = this.wentOnAs.get(id) ?? id;
+    for (const [old, next] of this.following) if (id === old || id === next) return old;
+    const replaces = (uid: string) => this.registry.get(uid)?.meta['ah.replaces'];
+    const old = replaces(id);
+    if (typeof old === 'string') return old;
+    const on = this.registry.goesOnAs(id);
+    return replaces(on) === id ? id : on;
   }
 
   /** True while `uid` is being hot-swapped via `relaunch()` (prevents premature teardown in `ended`). */
@@ -972,6 +992,8 @@ export class Core {
     name: string;
     command: string;
     uid?: string;
+    /** Told the id it goes by, before anything can see it. */
+    chose?: (uid: string) => void;
     harnessId?: string;
     /** Resumed by an agent that can't resume: it starts a conversation of its own (Core.resume). */
     newConversation?: boolean;
@@ -986,6 +1008,7 @@ export class Core {
   }) {
     if (o.session.startsWith(t.TERMINAL_PREFIX)) throw new CoreError(400, 'reserved terminal session name');
     const uid = o.uid ?? this.registry.freshId();
+    o.chose?.(uid);
     let meta = o.meta;
     // A new agent conversation has no id yet: snapshot the transcript ids that
     // already exist so adoption binds by novelty (session identity), never by
@@ -1601,7 +1624,13 @@ export class Core {
       const sup = supervisionOf(child.meta as Record<string, unknown>);
       if (sup?.managedBy === oldUid) this.registry.setMeta(child.id, 'ah.supervision', { ...sup, managedBy: newUid });
     }
-    await Promise.resolve(this.onRekey?.(oldUid, newUid)).catch(() => {});
+    // Its draft moves in this step, and its ids are read as they are from here.
+    const followed = Promise.resolve(this.onRekey?.(oldUid, newUid));
+    this.following.delete(oldUid);
+    for (const [from, to] of this.wentOnAs) if (to === oldUid) this.wentOnAs.set(from, newUid);
+    this.wentOnAs.set(oldUid, newUid);
+    if (this.wentOnAs.size > 500) this.wentOnAs.delete(this.wentOnAs.keys().next().value!);
+    await followed.catch(() => {});
   }
 
   // ---------- send (F8 alive/dead branch, F22 durable queue)
@@ -1636,7 +1665,7 @@ export class Core {
     // Asked again for a message it named: answered before anything else happens (no
     // resume, no picker row, not remembered twice) — wherever the conversation is now.
     const again = o.id ? this.namedAgain(ref, o.id) : null;
-    if (again) return again;
+    if (again) return queuedForGood(this.registry, resolvedTarget, again);
     const there = this.registry.get(resolvedTarget);
     // Left in an agent's box, they'd go in with your next message, as yours.
     const left = () => yoursOnly('leave words in an agent’s message box');
@@ -1659,7 +1688,7 @@ export class Core {
       }
       await this.choose(shown!.uid, row.key, actorUid, undefined, o.person === true && !from0, o.device, owner && !from0);
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
-      return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
+      return queuedForGood(this.registry, shown!.uid, { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 });
     }
     // An agent session whose agent isn't up yet (just launched, its window still a shell) is one
     // too: what's sent waits in its queue for the agent, and goes in as it was meant.
@@ -1671,7 +1700,7 @@ export class Core {
     if (toAgent) text = linkHints(text, (uid) => state.windows.some((x) => x.uid === uid) || !!this.registry.get(uid), this.ahCommand);
     const words = text;
     if (from) text = wrapMessage(from, text, this.senderHints(from));
-    return this.withInput<SendResult>(target.uid, async () => {
+    const out = await this.withInput<SendResult>(target.uid, async () => {
       const w = state.windows.find((w) => w.id === target.windowId);
       const queued = this.queues.items(target.uid);
       // A caller that names its message (a continuation, a scheduled run) can ask again
@@ -1780,6 +1809,16 @@ export class Core {
       const queuedCount = this.queues.enqueue(target.uid, item);
       return { outcome: 'queued', windowId: target.windowId, resumed: target.resumed, queued: queuedCount, queueId: item.id, ...(fresh ? { starting: true } : {}), ...(held ? { held } : {}), ...(held === 'trust' ? { trust: true } : {}) };
     });
+    // Out of the lock: a write under way holds up no key typed into the session.
+    return queuedForGood(this.registry, target.uid, out);
+  }
+
+  /** Every record of `ref`'s conversation here: a relaunch goes on with it under a new uid. One elsewhere keeps its own account of what went in. */
+  private recordsOf(ref: string): SessionRecord[] {
+    const known = this.registry.uidOf(ref);
+    const rec = known ? this.registry.get(known) : undefined;
+    if (!rec || !this.registry.isLocal(rec)) return [];
+    return rec.harnessId ? this.registry.all().filter((r) => r.harness === rec.harness && r.harnessId === rec.harnessId) : [rec];
   }
 
   /**
@@ -1788,11 +1827,7 @@ export class Core {
    * A queued one on a stopped record is left to the send, whose resume delivers it.
    */
   private namedAgain(ref: string, id: string): SendResult | null {
-    const known = this.registry.uidOf(ref);
-    const rec = known ? this.registry.get(known) : undefined;
-    // One elsewhere keeps its own account of what went in.
-    if (!rec || !this.registry.isLocal(rec)) return null;
-    const records = rec.harnessId ? this.registry.all().filter((r) => r.harness === rec.harness && r.harnessId === rec.harnessId) : [rec];
+    const records = this.recordsOf(ref);
     const answer = (r: SessionRecord, outcome: SendResult['outcome']): SendResult => {
       const queued = this.queues.items(r.id);
       return { outcome, windowId: r.tmux?.windowId ?? '', resumed: false, queued: queued.length, ...(outcome === 'queued' ? { queueId: id } : {}) };
@@ -1801,6 +1836,15 @@ export class Core {
     if (typed) return answer(typed, 'delivered');
     const waiting = records.find((r) => (r.lifecycle === 'live' || r.lifecycle === 'starting') && this.queues.items(r.id).some((q) => q.id === id));
     return waiting ? answer(waiting, 'queued') : null;
+  }
+
+  /** What became of the message its sender named `id`: waiting; being typed in, or watched for; in the conversation; or not here (never arrived, or taken out). A session that isn't this host's, it can't say that of. */
+  messageNamed(ref: string, id: string): 'queued' | 'delivering' | 'delivered' | null {
+    const records = this.recordsOf(ref);
+    if (!records.length) throw new CoreError(404, 'session not found', 'session_not_found');
+    if (records.some((r) => this.queues.inHand(r.id, id))) return 'delivering';
+    const known = this.namedAgain(ref, id);
+    return known && (known.outcome === 'queued' ? 'queued' : 'delivered');
   }
 
   private applyLaunchChange(uid: string, change: LaunchChange) {
@@ -2039,9 +2083,10 @@ export class Core {
   }
 
   /** Reorder: one queued item to position `to`. 404 once it was delivered or dropped. */
-  moveQueued(uid: string, itemId: string, to: number): QueueItem[] {
+  async moveQueued(uid: string, itemId: string, to: number): Promise<QueueItem[]> {
     const items = this.queues.move(uid, itemId, to);
     if (!items) throw new CoreError(404, 'that message is no longer queued', 'queue_item_gone');
+    await queueSaved(this.registry, uid);
     return items.map(shownItem);
   }
 
@@ -2071,20 +2116,24 @@ export class Core {
     const stuck = this.queues.unsent(uid).filter((q) => itemId === undefined || q.id === itemId);
     const removed = this.queues.clear(uid, itemId, by).length;
     const w = stuck.length ? this.state?.windows.find((x) => x.uid === uid) : undefined;
-    if (!w?.agent || (w.status !== 'idle' && w.status !== 'attention')) return removed;
-    await this.withInput(uid, async () => {
-      // A box ah can't read may hold your own typing by now: left alone.
-      for (const q of stuck) if (await this.inputBox(w.id)) await this.emptyOf(w, q.text);
-    }).catch((err) => console.warn(`queue: ${uid}'s unsent message may still be in its box:`, (err as Error).message));
+    if (w?.agent && (w.status === 'idle' || w.status === 'attention')) {
+      await this.withInput(uid, async () => {
+        // A box ah can't read may hold your own typing by now: left alone.
+        for (const q of stuck) if (await this.inputBox(w.id)) await this.emptyOf(w, q.text);
+      }).catch((err) => console.warn(`queue: ${uid}'s unsent message may still be in its box:`, (err as Error).message));
+    }
+    // Last: a disk that refuses doesn't leave the message in the agent's box, to go in with the next.
+    await queueSaved(this.registry, uid);
     return removed;
   }
 
   /** Undo for one just taken out of the queue: the same message, where it stood. What you took back only you put back; what a session did, it may too. */
-  restoreQueued(uid: string, itemId: string, by: string, owner: boolean): QueueItem {
+  async restoreQueued(uid: string, itemId: string, by: string, owner: boolean): Promise<QueueItem> {
     const took = this.queues.removedBy(uid, itemId);
     if (took !== null && !owner && !(jobSession(took) && took === by)) throw new CoreError(403, yoursOnly('put back a message taken out of the queue'), PERSON_ONLY);
     const item = this.registry.get(uid) ? this.queues.restore(uid, itemId) : null;
     if (!item) throw new CoreError(404, "that message can't go back in the queue any more", 'queue_item_gone');
+    await queueSaved(this.registry, uid);
     return shownItem(item);
   }
 
@@ -3158,6 +3207,7 @@ export class Core {
         harnessId,
         pendingResume: true,
         ...(opts.uid ? { uid: opts.uid } : {}),
+        chose: (next) => void this.following.set(uid, next),
         env: preparedSpace?.env,
         addedSpace: preparedSpace ? preparedSpace.added : null,
         meta: { ...kept, ...plan.meta, ...trustAgain(kept) },
@@ -3181,12 +3231,22 @@ export class Core {
             }
           }),
       });
+    } catch (err) {
+      this.following.delete(uid);
+      throw err;
     } finally {
       this.relaunching.delete(uid);
     }
-    await this.snapshots.rekey(uid, out.uid);
-    await this.checkoutPort?.transferOwner(uid, out.uid).catch(() => {});
+    // It runs by now. What you wrote goes along first, and what fails after it is left behind, not the session's.
     await this.replaced(uid, out.uid);
+    try {
+      await this.snapshots.rekey(uid, out.uid);
+    } catch (err) {
+      console.warn(`${out.uid} goes on for ${uid} without its earlier screens:`, (err as Error).message);
+    }
+    try {
+      await this.checkoutPort?.transferOwner(uid, out.uid);
+    } catch {}
     const snap = rec?.meta['ah.snapshots'];
     if (snap !== undefined) this.registry.setMeta(out.uid, 'ah.snapshots', snap);
     // The turn it was on was cut off: asked to carry on before anything queued goes in.
@@ -3449,7 +3509,7 @@ export class Core {
     const state = await this.current();
     const w = state.windows.find((w) => w.uid === uid);
     if (!w) throw new CoreError(404, 'session is not running', 'not_running');
-    return this.withInput<SendResult>(uid, async () => {
+    const out = await this.withInput<SendResult>(uid, async () => {
       // One the agent never took goes back in line first, then out like any queued one; one
       // its conversation has by now isn't typed again. Inside the lock: a delivery can't take
       // it from the front of the line between the two and leave this call nothing to send.
@@ -3583,6 +3643,7 @@ export class Core {
       this.tick().catch(() => {});
       return { outcome: 'delivered', windowId: live.id, resumed: false, queued: this.queues.items(uid).length };
     });
+    return queuedForGood(this.registry, uid, out);
   }
 
   // ---------- per-turn snapshots (F39): turnSnapshots.ts captures; restoring stops the agent first

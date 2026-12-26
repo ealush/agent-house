@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "hostId": "ad6d49d2-3d3a-40cc-ae6e-3d2e14b3c655",
+  "hostId": "78209a00-ee2b-40ac-824d-b01021d3258a",
   "host": "host",
   "cwd": "/home/me/ah-host/files/proj",
   "requirements": [
@@ -8,7 +8,7 @@
       "code": "uncommitted_changes",
       "blocking": false,
       "message": "1 uncommitted change on far stays there",
-      "state": "uncommitted_changes:9984bc1a103ce16f",
+      "state": "uncommitted_changes:9d2e5360d2db46f7",
       "told": true
     }
   ],
