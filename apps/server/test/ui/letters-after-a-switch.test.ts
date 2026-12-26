@@ -52,6 +52,15 @@ after(async () => {
 
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true });
 const row = (page: Page, i: number) => page.locator('a.side-session', { hasText: NAMES[i] });
+/** Search or jump, or the command palette, with the row for `name` the one Enter takes. */
+async function find(page: Page, keys: string, words: string, name = words) {
+  await page.keyboard.press(keys);
+  const dialog = page.locator('dialog.switcher[open]:not([data-leaving])');
+  await dialog.locator('input').fill(words);
+  const row = dialog.locator('[aria-selected="true"]', { hasText: name });
+  await row.waitFor();
+  return row;
+}
 const draft = async (i: number) => (await http(ah, 'GET', `/api/sessions/${uids[i]}/draft`)).json().draft?.text ?? '';
 const shown = (page: Page) => page.evaluate(() => location.hash.slice(1));
 
@@ -393,7 +402,7 @@ test('on a Mac, a message may begin with an Option letter (é, @); Option with a
 });
 
 // Enter opens it: that is no staying in the list, whatever page is still coming in. Its letters are for the session it opens.
-for (const how of ['another page still coming in', 'an arrow right behind a click', 'Go to…'])
+for (const how of ['another page still coming in', 'an arrow right behind a click', 'Search or jump', 'the command palette'])
   test(`Enter opens a session, by ${how}: the keyboard is in its message, and so is what's typed`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page } = await open();
     const wrong: string[] = [];
@@ -404,11 +413,8 @@ for (const how of ['another page still coming in', 'an arrow right behind a clic
       const order = (await rows.allInnerTexts()).map((t) => NAMES.findIndex((n) => t.includes(n)));
       await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
       let to = (at + 1) % 3;
-      if (how === 'Go to…') {
-        await page.keyboard.press('Control+Shift+K');
-        const dialog = page.locator('dialog.switcher[open]');
-        await dialog.locator('input').fill(NAMES[to]);
-        await dialog.locator('.switch-item.on', { hasText: NAMES[to] }).waitFor();
+      if (how === 'Search or jump' || how === 'the command palette') {
+        await find(page, how === 'Search or jump' ? 'Control+Shift+K' : 'Control+Shift+P', NAMES[to]);
         await page.keyboard.press('Enter');
       } else if (how === 'an arrow right behind a click') {
         // The first two rows that aren't the open one's, so that the arrow goes from the one to the other.
@@ -428,13 +434,102 @@ for (const how of ['another page still coming in', 'an arrow right behind a clic
       await page.waitForTimeout(1200);
       const there = await box(page).inputValue();
       const on = await page.evaluate(() => `${document.activeElement?.tagName}.${document.activeElement?.className}`);
-      if (there !== 'hello' || !on.startsWith('TEXTAREA')) wrong.push(`held ${hold}: "${there}", the keyboard on ${on}`);
+      const behind = await draft(at);
+      if (there !== 'hello' || behind || !on.startsWith('TEXTAREA')) wrong.push(`held ${hold}: "${there}", "${behind}" left behind, the keyboard on ${on}`);
       await box(page).fill('');
       await page.waitForTimeout(900); // its save
+      if (behind) await http(ah, 'PUT', `/api/sessions/${uids[at]}/draft`, { body: { text: '' } });
     }
     await ctx.close();
     assert.deepEqual(wrong, []);
   });
+
+// The palette goes before what was chosen in it is done: until then the keyboard is nobody's, and a letter does it at once.
+for (const [what, ways] of [['a session, chosen with Enter', ['Enter']], ['a session, clicked', ['click']]] as const)
+  test(`the command palette, ${what}: letters at any speed are all there, none in the session left`, { skip, timeout: 90_000 }, async () => {
+    const { ctx, page } = await open();
+    const wrong: string[] = [];
+    // Another word each time: one left from the time before is told apart.
+    const said = ['amber', 'birch', 'cedar', 'delta', 'ember', 'fjord', 'grove', 'heron'];
+    for (const wait of [0, 50, 95, 130])
+      for (const delay of [0, 40]) {
+        const at = uids.indexOf(await shown(page));
+        const to = (at + 1) % 3;
+        await box(page).click();
+        const row = await find(page, 'Control+Shift+P', NAMES[to]);
+        if (ways[0] === 'Enter') await page.keyboard.press('Enter');
+        else await row.click();
+        await page.waitForTimeout(wait);
+        const word = said.shift()!;
+        await page.keyboard.type(word, { delay });
+        await until(async () => (await shown(page)) === uids[to], 5000, 'the session opened');
+        await page.waitForTimeout(900);
+        const [there, behind] = [await box(page).inputValue(), await draft(at)];
+        if (there !== word || behind) wrong.push(`${word}, ${wait} ms after, ${delay} ms apart: "${there}" there, "${behind}" left behind`);
+        await box(page).fill('');
+        await until(async () => !(await draft(to)), 5000, 'cleared on the host');
+        if (behind) await http(ah, 'PUT', `/api/sessions/${uids[at]}/draft`, { body: { text: '' } });
+      }
+    await ctx.close();
+    assert.deepEqual(wrong, []);
+  });
+
+for (const [how, keys] of [['the command palette', 'Control+Shift+P'], ['Search or jump', 'Control+Shift+K']] as const)
+  test(`${how}: Enter pressed again right behind the one that goes sends nothing in the session left`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open();
+    const wrong: string[] = [];
+    let n = 0;
+    for (const hold of [0, 300])
+      for (const wait of [0, 40, 110]) {
+        await page.evaluate((ms) => void ((window as unknown as { hold: number }).hold = ms), hold);
+        const at = uids.indexOf(await shown(page));
+        const words = `half a message ${++n}`;
+        await box(page).click();
+        await box(page).fill(words);
+        await page.waitForTimeout(900); // its save
+        await find(page, keys, NAMES[(at + 1) % 3]);
+        await page.keyboard.press('Enter');
+        await page.waitForTimeout(wait);
+        await page.keyboard.press('Enter');
+        await until(async () => (await shown(page)) === uids[(at + 1) % 3], 5000, 'the session opened');
+        await page.waitForTimeout(700);
+        const kept = await draft(at);
+        if (kept !== words) wrong.push(`held ${hold}, ${wait} ms after: "${kept}" left of it`);
+      }
+    await ctx.close();
+    assert.deepEqual(wrong, []);
+  });
+
+test('the command palette, a command that goes nowhere: letters right behind it are in the message you were writing', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  const side = () => page.locator('.sidebar .side-session').first().isVisible();
+  for (const text of ['begun', 'begun and']) {
+    await box(page).click();
+    await box(page).fill(text);
+    const was = await side();
+    await find(page, 'Control+Shift+P', 'sidebar', 'Toggle sidebar');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type(' on', { delay: 30 });
+    await until(async () => (await side()) !== was, 5000, 'done');
+    await page.waitForTimeout(400);
+    assert.equal(await box(page).inputValue(), `${text} on`);
+  }
+  await ctx.close();
+});
+
+test('the command palette, New session: letters right behind it are never in the session you were in', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  const at = uids.indexOf(await shown(page));
+  await box(page).click();
+  await find(page, 'Control+Shift+P', 'new session', 'New session');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('hello', { delay: 30 });
+  await page.waitForTimeout(1200);
+  assert.equal(await draft(at), '');
+  // On the agent chosen, where the arrows pick another.
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.ns-screen')), true, 'New session has the keyboard');
+  await ctx.close();
+});
 
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open();
