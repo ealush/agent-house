@@ -37,7 +37,6 @@ function fallBack() {
   if (overHttp) return;
   overHttp = true;
   for (const s of [...open]) s.start();
-  again();
 }
 
 /** Whether the host is there and has this at all: null when it doesn't say. */
@@ -66,12 +65,14 @@ let trying = false;
 /** While anything goes as an event stream: in a while, whether the connection goes again. */
 function again() {
   clearTimeout(next);
-  next = setTimeout(() => void tryAgain(), AGAIN_MS);
+  next = setTimeout(() => {
+    next = undefined;
+    void tryAgain();
+  }, AGAIN_MS);
 }
 async function tryAgain() {
-  if (trying || !(overHttp || left())) return;
+  if (trying || !left()) return;
   again();
-  if (!left()) return;
   trying = true;
   const live = await carries();
   trying = false;
@@ -149,6 +150,7 @@ class Stream extends EventTarget implements HostStream {
     this.trial = null;
     this.inner?.close();
     this.http = overHttp || client.full;
+    if (overHttp && !next) again();
     this.take(this.http ? counted(this.path()) : (client.open(this.path) as HostStream));
   }
 
@@ -203,6 +205,10 @@ class Stream extends EventTarget implements HostStream {
     this.trial?.close();
     this.trial = null;
     this.inner?.close();
+    // Nobody listens: nothing is tried for them either.
+    if (left()) return;
+    clearTimeout(next);
+    next = undefined;
   }
 }
 
