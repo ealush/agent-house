@@ -299,6 +299,51 @@ test('however long the host was away, the next try is a few seconds off, and not
   s.close();
 });
 
+test('the host answers something else: the line is made at once, a hung one anew, and still no more than about once a second', async (t) => {
+  let there = false;
+  const c = clocked(t, (heard) => (there ? heard.up() : heard.down(false)));
+  const s = c.client.open('/x');
+  await c.run(20_000);
+  const before = c.at.length;
+  // The moment after a try failed: the whole pause is still ahead.
+  while (c.at.length === before) await c.run(100);
+  const failed = c.at.length;
+  // It answers, and refuses this: asked as often as there are answers, it isn't dialled as often.
+  for (let i = 0; i < 100; i++) {
+    c.client.answered();
+    await c.run(100);
+  }
+  assert.ok(c.at.length - failed >= 6 && c.at.length - failed <= 10, `${c.at.length - failed} tries in 10 s`);
+  there = true;
+  const back = Date.now() - 1_000_000;
+  c.client.answered();
+  await c.run(1400);
+  assert.equal(c.asked.length, 1, `dialled at ${c.at.slice(-2)}, back at ${back}`);
+  const n = c.at.length;
+  c.client.answered();
+  await c.run(3000);
+  assert.equal(c.at.length, n, 'up: left alone');
+  s.close();
+  await c.run(5000);
+  c.client.answered();
+  await c.run(5000);
+  assert.equal(c.at.length, n, 'nobody listens: not made');
+});
+
+test('the host answers something else while a dial hangs: a new one, unless it was just begun', async (t) => {
+  const c = clocked(t, () => {});
+  const s = c.client.open('/x');
+  await c.run(1000);
+  c.client.answered();
+  await c.run(1000);
+  assert.equal(c.at.length, 1, 'just begun');
+  await c.run(2000);
+  c.client.answered();
+  await c.run(400);
+  assert.deepEqual([c.at.length, c.shut.length], [2, 1]);
+  s.close();
+});
+
 test('one stream too many waits its turn; the others, and the connection, never notice', async () => {
   const b = bed({ ahead: 1e6 });
   const all = Array.from({ length: MAX_STREAMS + 2 }, (_, i) => b.listen(`/${i}`));

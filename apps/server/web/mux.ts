@@ -64,6 +64,9 @@ export class MuxClient {
   private byId = new Map<number, MuxSource>();
   private failures = 0;
   private retry: ReturnType<typeof setTimeout> | undefined;
+  /** When the next try is, and when the last was. */
+  private retryAt = 0;
+  private dialledAt = 0;
   private watch: ReturnType<typeof setInterval> | undefined;
   /** Takes the connection now up for dead. */
   private lose: (() => void) | null = null;
@@ -100,13 +103,26 @@ export class MuxClient {
     if (!this.line) this.connect();
   }
 
+  /**
+   * The host answered something else just now, so it's there: no pause is sat out, and a dial that
+   * hangs from before is given up. A host that answers and still refuses this is asked again after
+   * a second, as after a first failure.
+   */
+  answered() {
+    if (this.isUp || !this.sources.size) return;
+    if (this.line && Date.now() - this.heardAt > WAKE_MS) this.lose?.();
+    if (!this.retry) return;
+    const pause = Math.max(0, this.dialledAt + this.retryMs - Date.now()) + (this.retryMs * Math.random()) / 4;
+    if (Date.now() + pause < this.retryAt) this.after(pause);
+  }
+
   private connect() {
     clearTimeout(this.retry);
     this.retry = undefined;
     let mine: ReturnType<Dial> | null = null;
     let over = false;
     const current = () => !over && (mine === null || this.line === mine);
-    this.heardAt = Date.now();
+    this.heardAt = this.dialledAt = Date.now();
     this.every = 0;
     const down = (refused: boolean) => {
       if (!current()) return;
@@ -155,10 +171,16 @@ export class MuxClient {
   private later() {
     const pause = Math.min(RETRY_MOST_MS, this.retryMs * 2 ** this.failures++);
     // Not all of a browser's tabs in the same instant, when a host is back.
+    this.after(pause * (0.75 + Math.random() / 2));
+  }
+
+  private after(ms: number) {
+    clearTimeout(this.retry);
+    this.retryAt = Date.now() + ms;
     this.retry = setTimeout(() => {
       this.retry = undefined;
       if (this.sources.size) this.connect();
-    }, pause * (0.75 + Math.random() / 2));
+    }, ms);
   }
 
   private ask(s: MuxSource) {
