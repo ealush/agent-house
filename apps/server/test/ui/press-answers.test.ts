@@ -661,3 +661,35 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed
     await ctx.close();
   }
 });
+
+for (const [name, , path] of ENGINES) test(`${name}: a key right behind a press that gave nothing takes the keyboard where it goes, on a busy page too`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const key of ['Tab', 'Shift+Tab', 'Control+Alt+r']) {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      // What is to run right after the button comes up waits, as on a page that's busy then.
+      const real = window.setTimeout;
+      let up = false;
+      window.addEventListener('pointerup', () => ((up = true), real(() => (up = false), 30)), true);
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => real(f, up && !ms ? 200 : ms, ...rest)) as typeof window.setTimeout;
+    });
+    const second = (await page.locator('.gui .approval .ask-option').nth(1).boundingBox())!;
+    await page.mouse.move(second.x + 30, second.y + second.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await page.keyboard.press(key);
+    await page.waitForTimeout(40);
+    const at = () => page.evaluate(() => { const a = document.activeElement!; return `${a.tagName}.${a.className} ${a.closest('.ask-option')?.textContent ?? ''}`; });
+    const went = await at();
+    await page.waitForTimeout(700);
+    assert.equal(await at(), went, `${key}: it stays where the key took it`);
+    if (key === 'Control+Alt+r') await page.keyboard.press('2');
+    else if (went.includes('ask-option')) await page.keyboard.press('Space');
+    else assert.notEqual(name, 'Chromium', `${key} goes to an answer: ${went}`);
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, key === 'Control+Alt+r' || went.includes('ask-option') ? ['choose'] : [], `${key}: ${went}`);
+    await ctx.close();
+  }
+});
