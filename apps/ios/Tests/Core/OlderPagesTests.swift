@@ -193,20 +193,12 @@ private final class SlowHost: HTTPTransport, @unchecked Sendable {
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
-private func until(_ what: () async -> Bool) async throws {
-    for _ in 0..<400 {
-        if await what() { return }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    Issue.record("waited for nothing")
-}
-
 private func feed(_ host: SlowHost) async throws -> FeedStream {
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let feed = FeedStream(api: api, ref: "s", agent: "claude")
     #expect(try await feed.loadOlder() == .notAsked)
     await feed.start()
-    try await until { await feed.current.status == .live }
+    try await comes("the stream is live") { await feed.current.status == .live }
     return feed
 }
 
@@ -239,12 +231,12 @@ private extension FeedStream {
     // One that fails leaves the way free for the next.
     host.fails = true
     let bad = Task { try await feed.loadOlder() }
-    try await until { host.asked == 2 }
+    try await comes("page request 2 reaches the host") { host.asked == 2 }
     host.letGo()
     await #expect(throws: (any Error).self) { _ = try await bad.value }
     host.fails = false
     async let good = feed.loadOlder()
-    try await until { host.asked == 3 }
+    try await comes("page request 3 reaches the host") { host.asked == 3 }
     host.letGo()
     #expect(try await good == .added)
     await feed.close()
@@ -253,11 +245,11 @@ private extension FeedStream {
 @Test func aPageThatHangsOnAConnectionThatWentHoldsUpNoOther() async throws {
     let host = SlowHost(), feed = try await feed(host)
     let hung = Task { try await feed.loadOlder() }
-    try await until { host.asked == 1 }
+    try await comes("page request 1 reaches the host") { host.asked == 1 }
     await feed.resync()
-    try await until { await feed.current.status == .live }
+    try await comes("the stream is live") { await feed.current.status == .live }
     let next = Task { try await feed.loadOlder() }
-    try await until { host.asked == 2 }
+    try await comes("page request 2 reaches the host") { host.asked == 2 }
     host.letGo()
     #expect(try await next.value == .added)
     _ = try await hung.value
@@ -268,9 +260,9 @@ private extension FeedStream {
 @Test func aPageForATranscriptThatWasReplacedMeanwhileStaysOut() async throws {
     let host = SlowHost(), feed = try await feed(host)
     async let late = feed.loadOlder()
-    try await until { host.asked == 1 }
+    try await comes("page request 1 reaches the host") { host.asked == 1 }
     host.send(SlowHost.snapshot(400, "rotated"))
-    try await until { await feed.current.entries.map(\.seq) == [400] }
+    try await comes("the new copy shows") { await feed.current.entries.map(\.seq) == [400] }
     host.letGo()
     #expect(try await late == .notAsked)
     #expect(await feed.current.entries.map(\.seq) == [400])
