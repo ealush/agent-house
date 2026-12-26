@@ -56,6 +56,8 @@ Object.assign(globalThis, {
   location: { origin: 'http://localhost' },
   document: device,
   window: device,
+  // Between a browser's tabs: an open one would keep this process from ending.
+  BroadcastChannel: undefined,
   fetch: async () => (host.asked++, Response.json({ features: host.features }, { status: host.answers ? 200 : 502 })),
 });
 const { openStream } = await import('../web/live.ts');
