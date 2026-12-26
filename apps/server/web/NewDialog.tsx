@@ -11,6 +11,8 @@ import { canonicalProjectPath } from './inboxProject.ts';
 import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
 import { showError } from './ask.tsx';
+import { toast as showToast, toastHolds } from './toast.tsx';
+import { copyText } from './selection.ts';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { EffortPicker, ModelPicker, Popover, effortName, type Pick } from './ModelPicker.tsx';
@@ -52,7 +54,8 @@ type Props = {
   /** Each host's Spaces as the page has them already: what's drawn first is right, before they're asked for again. */
   spaces?: HostSpaces[];
   onClose: () => void;
-  onCreated: (host: string, id: string, uid: string) => void;
+  /** `here`: this New session is still open. Started and left, it takes nobody to it. */
+  onCreated: (host: string, id: string, uid: string, here: boolean) => void;
   /** Queue flash for that first message. */
   onSent?: (r: SendResult) => void;
 };
@@ -68,7 +71,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * under way lands in it, open or not) and what was chosen. Kept until it starts a session.
  * The files are on `host` only.
  */
-type Kept = { host: string; prompt: string; files: Attachment[]; chosen?: Chosen };
+/** A start that didn't go, or that nobody could tell of: why, and what else it asked, under the id it was asked by. The host starts that id once. */
+type Again = { why: string; unsure: boolean; presses: Presses; space: string; supervision: string };
+type Kept = { host: string; prompt: string; files: Attachment[]; chosen?: Chosen; again?: Again; /** Start was pressed for it and hasn't been answered: that press. The next New session is another one, not this again. */ sent?: string };
 type Folder = { machine: string; cwd: string };
 type Chosen = {
   agent?: string;
@@ -86,6 +91,7 @@ type Chosen = {
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
 alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
+alsoUnsent(toastHolds);
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
 function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[]) {
@@ -214,12 +220,18 @@ function countLaunch(id: string) {
 }
 
 
+/** A session that didn't start, and the message it was to have, which is nowhere else: there until it's taken or closed. */
+function sayWithWords(why: string, words: string) {
+  const copy = () => void copyText(words).then((ok) => (ok ? showToast('Copied its message') : sayWithWords("Couldn't copy it.", words)));
+  showToast({ text: "Couldn't start the session", detail: why, tone: 'error', stays: true, action: { label: 'Copy its message', run: copy } });
+}
+
 export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, spaceContext = null, spaces = [], onClose, onCreated, onSent }: Props) {
   const draftKey: DraftKey = 'session';
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
     const draft = initialPrompt ? undefined : kept.get(draftKey);
-    return draft && hosts.includes(draft.host) ? draft : undefined;
+    return draft && hosts.includes(draft.host) && !draft.sent ? draft : undefined;
   });
   const [host, setHost] = useState(left?.host ?? initialHost);
   const was = left?.chosen;
@@ -323,13 +335,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     setCwd(next);
   }
   // Until the Space is picked here, it follows the folder (spaces 3: the Space its project is attached to).
-  const [spaceTouched, setSpaceTouched] = useState(!!spaceContext);
+  const again = useRef(left?.again);
+  const [spaceTouched, setSpaceTouched] = useState(!!spaceContext || !!again.current);
   const [spaceList, setSpaceList] = useState<SpaceView[]>(() => spaces.find((l) => l.host === host)?.list.spaces ?? []);
   const virtualSpaces = spaceList.filter((s) => s.kind === 'space').map((s) => s.name);
   const supportsSpaces2 = (state.features?.spaces ?? 0) >= 2;
   // spaces 3: a Space is only one made by hand, and a folder's project may be attached to one.
   const spaced = (state.features?.spaces ?? 0) >= 3;
-  const [selectedSpace, setSelectedSpaceRaw] = useState<string>(() => spaceContext?.name ?? ((spaced && attachedSpaceFor(spaceList, cwd, state.home)) || ''));
+  const [selectedSpace, setSelectedSpaceRaw] = useState<string>(() => spaceContext?.name ?? again.current?.space ?? ((spaced && attachedSpaceFor(spaceList, cwd, state.home)) || ''));
   useEffect(() => {
     if (!supportsSpaces2) {
       setSpaceList([]);
@@ -385,7 +398,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   };
   // Whose it will be. '' = as it comes: the Space's Chief's (its host gives it every session there, SPC-6), or
   // nobody's; 'chief' = a Chief of Staff itself; '<chiefUid>' = that one of the Space's Chiefs, asked for.
-  const [supAsked, setSupAsked] = useState<string>(() => (spaceContext?.chiefs.length === 1 ? spaceContext.chiefs[0].uid : ''));
+  const [supAsked, setSupAsked] = useState<string>(() => again.current?.supervision ?? (spaceContext?.chiefs.length === 1 ? spaceContext.chiefs[0].uid : ''));
   // (A host's own list doesn't say it's that host's: only the page's, of all of them, does.)
   const chiefs = selectedSpace ? chiefsInSpace(state.windows.filter((w) => w.supervision?.role === 'chief').map((w) => ({ ...w, host })), selectedSpace, host, spaced) : [];
   const owner = (state.features?.spaceChief ?? 0) > 0 ? spaceOwner(chiefs) : null;
@@ -407,6 +420,14 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     moveAttachments(onHost(client, machine), filesNow.current, (edit) => editKept(draftKey, host, edit));
   }, [settling, filesFollow, host, machine]);
   const started = useRef(false);
+  const sent = useRef<string | null>(null);
+  const stillOpen = useRef(true);
+  useEffect(() => {
+    stillOpen.current = true;
+    return () => {
+      stillOpen.current = false;
+    };
+  }, []);
   useEffect(() => {
     showing.set(draftKey, setFiles);
     return () => {
@@ -425,8 +446,8 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     if (started.current) return;
     const folder = (touched.current || placed) && !settling ? { machine, cwd, origin: { ...origin.current }, hub: hubFolder } : undefined;
     const launch = chose.current ? { mode, ...pick } : undefined;
-    kept.set(draftKey, { host, prompt, files, chosen: { agent: preset?.id, launch, resume, args: extraArgs, folder, worktree: worktreeTouched, label, session, newSession } });
-  }, [draftKey, host, prompt, files, preset?.id, mode, pick, resume, extraArgs, settling, machine, cwd, hubFolder, worktreeTouched, label, session, newSession]);
+    kept.set(draftKey, { host, prompt, files, chosen: { agent: preset?.id, launch, resume, args: extraArgs, folder, worktree: worktreeTouched, label, session, newSession }, ...(sent.current ? { sent: sent.current } : {}), ...(again.current ? { again: { ...again.current, space: selectedSpace, supervision: supAsked } } : {}) });
+  }, [draftKey, host, prompt, files, preset?.id, mode, pick, resume, extraArgs, settling, machine, cwd, hubFolder, worktreeTouched, label, session, newSession, selectedSpace, supAsked]);
   const [page, setPage] = useState<Page | null>(null);
   const [anchor, setAnchor] = useState<React.CSSProperties | undefined>(undefined);
   const [browsing, setBrowsing] = useState(false);
@@ -438,11 +459,11 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
   const [root, setRoot] = useState<string | null>(null);
   const [gitInit, setGitInit] = useState(() => localStorage.getItem('ah.newGit') !== '0');
   const [outside, setOutside] = useState(false);
-  const presses = useRef(new Presses());
+  const presses = useRef(left?.again?.presses ?? new Presses());
   const cwdInput = useRef<HTMLInputElement>(null);
   const caretToEnd = useRef(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(left?.again?.why ?? null);
   const screenRef = useRef<HTMLElement>(null);
   const { dismiss } = useAhDialog<HTMLElement>(screenRef, onClose);
 
@@ -706,6 +727,20 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     setBusy(true);
     setError(null);
     setOwnershipConflict(false);
+    // From here it's this press's, whatever else is written into the draft meanwhile (an upload that finishes).
+    const press = crypto.randomUUID();
+    sent.current = press;
+    const asLeft = kept.get(draftKey);
+    if (asLeft) kept.set(draftKey, { ...asLeft, sent: press });
+    const mineNow = () => {
+      const now = kept.get(draftKey);
+      return now?.sent === press ? now : undefined;
+    };
+    /** It's a draft again. */
+    const back = (draft: Kept | undefined) => {
+      sent.current = null;
+      if (draft) kept.set(draftKey, { ...draft, sent: undefined });
+    };
     try {
       // Pressed Start before the path was checked: if it means a new folder, say so first.
       let dirState = known;
@@ -714,6 +749,7 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         dirState = d?.state ?? null;
         if (dirState) setPlace({ host: where, cwd: path, state: dirState, git: d?.git, hasHead: d?.hasHead });
         if (dirState === 'new') {
+          back(mineNow());
           setBusy(false);
           return;
         }
@@ -775,19 +811,47 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         ...(supervision ? { supervision } : {}),
         ...(machine ? { placement: { hostId: machine } } : {}),
       };
-      const { id, uid } = await client.create(machine ? { ...asked, requestId: presses.current.id(asked) } : asked);
+      // Its message isn't among them: the host is sent that once the session is there, as it reads by then.
+      const chosen = [host, machine, path, preset.id, label, session, newSession, resume, mode, model, eff, extraArgs.trim(), trusts, gitInit, worktreeTouched, forceWorktree, selectedSpace.trim(), supChoice];
+      let out = await client.create(presses.current.press(chosen, asked));
+      // What an unanswered press started has ended since, says the host: these words are for a new one.
+      // It started, so a list that can't be read is no failure: then it's that one.
+      const listed = presses.current.repeated ? await client.state().catch(() => null) : null;
+      if (listed?.history.some((h) => h.kind === 'ended' && h.ref === out.uid)) {
+        presses.current.over();
+        out = await client.create(presses.current.press(chosen, asked));
+      }
+      const { id, uid } = out;
       // Started: the session opens now, as the app's does, and the next New session opens empty. The
       // first message follows it there (sendFirst), its files as they were at Start: those still
       // uploading go once they're up.
-      const files = isShell ? [] : (kept.get(draftKey)?.files ?? filesNow.current);
+      // Another New session opened since has a draft of its own.
+      const files = isShell ? [] : (mineNow()?.files ?? filesNow.current);
       const words = prompt.trim();
       started.current = true;
-      kept.delete(draftKey);
-      onCreated(host, id, uid);
+      if (mineNow()) kept.delete(draftKey);
+      onCreated(host, id, uid, stillOpen.current);
       if (words || files.length) void sendFirst(client, uid, words, files, (state.features?.sendId ?? 0) > 0, onSent);
     } catch (err) {
-      presses.current.failed(err);
-      setError(errorText(err));
+      const maybe = presses.current.failed(err);
+      const { unsure } = presses.current;
+      const why = `${errorText(err)}${unsure ? ` ${maybe ? 'It' : 'The one before'} may have started: look for it in the list first.` : ''}`;
+      again.current = { why, unsure, presses: presses.current, space: selectedSpace, supervision: supAsked };
+      // Back in the form, open or not. Something else begun there since keeps its place, and its words go with what's said.
+      const now = kept.get(draftKey);
+      const own = mineNow();
+      const free = !!own || !now || (!showing.has(draftKey) && !now.prompt.trim() && !now.files.length);
+      const mine = own ?? asLeft;
+      // In the folder it was sent for, wherever it's opened again from.
+      if (unsure) touched.current = true;
+      const folder = { machine, cwd, origin: { ...origin.current }, hub: hubFolder };
+      back(free && mine ? { ...mine, ...(mine.chosen ? { chosen: { ...mine.chosen, folder } } : {}), again: again.current } : undefined);
+      if (!stillOpen.current) {
+        const words = withAttachments((asLeft?.files ?? []).filter((f) => f.path), prompt.trim());
+        if (!free && words) sayWithWords(why, words);
+        else showToast({ text: "Couldn't start the session", detail: why, tone: 'error' });
+      }
+      setError(why);
       if ((err as { code?: string } | null)?.code === 'checkout_owned') setOwnershipConflict(true);
       setBusy(false);
     }
@@ -800,6 +864,25 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     setStarting(prompt.trim());
     await submitWith();
   }
+
+  const problem = error && (
+    <div className="form-error" role="alert">
+      <p>{error}</p>
+      {ownershipConflict && !isShell && (
+        <button
+          type="button"
+          className="btn small"
+          disabled={busy}
+          onClick={() => {
+            setWorktree(true);
+            void submitWith(true);
+          }}
+        >
+          Start in isolated checkout instead
+        </button>
+      )}
+    </div>
+  );
 
   const who = preset?.name ?? 'The agent';
   const trustSays = `When ${who} asks whether to trust this folder, ah says yes for you in a project you’ve trusted before, and to its Space’s folder once you have. In a new one, you’re asked once.`;
@@ -1290,27 +1373,12 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
           <FolderBrowser client={there} home={machine ? null : state.home} machine={on?.name} start={path} onPick={(p) => (pickFolder(p), setBrowsing(false))} onClose={() => setBrowsing(false)} />,
           document.body,
         )}
-        {error && (
-          <div className="form-error">
-            <p>{error}</p>
-            {ownershipConflict && !isShell && (
-              <button
-                type="button"
-                className="btn small"
-                disabled={busy}
-                onClick={() => {
-                  setWorktree(true);
-                  void submitWith(true);
-                }}
-              >
-                Start in isolated checkout instead
-              </button>
-            )}
-          </div>
-        )}
+        {!again.current?.unsure && problem}
         </div>
 
         <div className={busy && !isNew ? 'ns-dock starting' : 'ns-dock'}>
+        {/* Beside Start, which would make another one if anything was chosen differently since. */}
+        {again.current?.unsure && problem}
         {promptField}
         </div>
       </form>
