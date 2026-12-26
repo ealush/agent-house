@@ -73,6 +73,8 @@ type Props = {
   setGroupBy: (g: InboxGroup) => void;
   onOpen: (w: Win, reply?: boolean) => void;
   onOpenKey?: (key: string) => void;
+  /** Asked now, it says later whether you're still where you are (App.tsx). */
+  fromHere?: () => () => boolean;
   onAnswer: (w: Win, answer: 'approve' | 'deny') => void;
   clientFor: (host: string | undefined) => HostApi;
   /** Open New session; in a chosen Space, `where` carries its folder, host and Space Chief context. */
@@ -153,7 +155,7 @@ const quietChoice = () => {
 };
 
 /** The home screen: what's blocked on you, what's working, what finished unseen; the rest behind one line. Or every session by Space or host. */
-export function Inbox({ state: all, project: storedChoice, setProject, narrow, sidebar, groupBy, setGroupBy, onOpen, onOpenKey, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onOpenNote, onReview, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
+export function Inbox({ state: all, project: storedChoice, setProject, narrow, sidebar, groupBy, setGroupBy, onOpen, onOpenKey, fromHere, onAnswer, clientFor, onNew: openNew, refresh, hostHome, hostStateFor, onSettings, onOpenNote, onReview, onResume, onOpenHistory, search, setSearch, focusSearch, touch, onOpenHit, onForget, onFork, onMove, onCancelSearch }: Props) {
   // One Space, when one is chosen from the title: enters that Space's Portal (sessions, Chief of Staff, Space notes, files/artifacts, tasks, memory).
   // An empty plain Space is one too (server/spaces): its host lists it.
   const spaces = useSpaces(all, (h) => clientFor(h));
@@ -567,6 +569,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
             narrow={narrow}
             onOpen={(w) => onOpen(w)}
             onOpenKey={(k) => (onOpenKey ? onOpenKey(k) : undefined)}
+            fromHere={fromHere}
             onNewSession={onNew}
             onNoteSession={(o) => openNew(o)}
             onOpenNote={(id, o) => onOpenNote?.(id, o)}
