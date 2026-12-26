@@ -37,6 +37,8 @@ import { useAhDialog } from './dialog.tsx';
 import { useCombobox } from './combobox.ts';
 import { AgentLogo } from './logos.tsx';
 import { Loading } from './loadingStates.tsx';
+// Go to lists the notes (App's provider): they come with the palette, if they aren't here yet.
+import './useNotes.ts';
 
 /** One icon per catalog action. The type fails the build when a command has none. */
 const BASE_ICONS = {
