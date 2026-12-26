@@ -660,9 +660,9 @@ export async function sendKeys(target: string, ...keys: string[]): Promise<void>
   await tmux('send-keys', '-t', target, ...keys);
 }
 
-/** A pane's screen, as capturePane reads it, and where its cursor stood in that moment. */
-export async function captureWithCursor(target: string): Promise<{ lines: string[]; cursor: string }> {
-  const lines = (await tmux('capture-pane', '-p', '-J', '-t', target, ';', 'display-message', '-p', '-t', target, CURSOR)).trimEnd().split('\n');
+/** A pane's screen, as capturePane reads it or (`rows`) as the window breaks it, and where its cursor stood in that moment. */
+export async function captureWithCursor(target: string, rows = false): Promise<{ lines: string[]; cursor: string }> {
+  const lines = (await tmux('capture-pane', '-p', ...(rows ? [] : ['-J']), '-t', target, ';', 'display-message', '-p', '-t', target, CURSOR)).trimEnd().split('\n');
   return { cursor: lines.pop()!, lines };
 }
 const CURSOR = '#{cursor_x}.#{cursor_y}';
@@ -953,13 +953,21 @@ export class PromptUp extends PasteError {
   }
 }
 
+/** It began to ask while the message went in: the text may stand in its box, and its Enter wasn't pressed. Counts as not typed: it's taken out before it goes in again (Core.clearLeft). */
+export class EnterHeld extends PromptUp {
+  constructor() {
+    super();
+    this.message = 'it began to ask you something as the message went in: its Enter was held back';
+  }
+}
+
 /**
  * Runs `command` (a tmux command line) in `target` only while its agent runs; otherwise `orElse`
  * (keys for the shell that's there instead) and ShellBehind.
  */
-async function whileAgent(target: string, command: string, orElse = ''): Promise<void> {
+async function whileAgent(target: string, command: string, orElse = '', run = tmux as (...args: string[]) => Promise<string>): Promise<void> {
   const mark = randomUUID().slice(0, 8);
-  await tmux('if-shell', '-F', '-t', target, AGENT_UP, command, `${orElse ? `${orElse} ; ` : ''}set-option -p -t ${q(target)} @ah-refused ${mark}`);
+  await run('if-shell', '-F', '-t', target, AGENT_UP, command, `${orElse ? `${orElse} ; ` : ''}set-option -p -t ${q(target)} @ah-refused ${mark}`);
   if ((await tmux('display-message', '-p', '-t', target, '#{@ah-refused}').catch(() => '')).trim() === mark) throw new ShellBehind();
 }
 
@@ -983,14 +991,49 @@ async function whileShell(target: string, command: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{@ah-refused}').catch(() => '')).trim() === mark) throw new NotItsShell();
 }
 
-export async function pasteText(target: string, text: string, enter: boolean, o: { agent?: boolean; shell?: boolean } = {}): Promise<void> {
+/** The screen, without its empty rows, would take an Enter as an answer. `before`: as it was right before the text went in, where that's known. */
+type Asks = (tail: string[], before?: string[]) => boolean;
+
+/** A screen's rows, a line the window broke as one, without the empty ones; and where its cursor stands. */
+const rowsNow = async (target: string) => {
+  const { lines, cursor } = await captureWithCursor(target, true);
+  return { tail: lines.map((l) => l.trimEnd()).filter((l) => l.trim()), cursor };
+};
+
+/**
+ * Enter for a message, never for a request drawn since: the screen is read right before, and tmux types it only while the
+ * lowest row that was read, one with none of `text` in it, and the cursor still stand where they did: an agent draws its
+ * requests in that row's place. One that never holds still (a clock) doesn't keep the message: after four tries the look
+ * alone is what there is. False: it asks something, and nothing was pressed.
+ */
+export async function pressEnter(target: string, asks: Asks, { text = '', agent = false, before }: { text?: string; agent?: boolean; before?: string[] } = {}): Promise<boolean> {
+  await leaveCopyMode(target);
+  const typed = text.replace(/\s+/g, '');
+  const own = (l: string) => typed && (typed.includes(l) || l.includes(typed.slice(0, 6)));
+  for (let tries = 0; ; tries++) {
+    const { tail, cursor } = await rowsNow(target);
+    if (asks(tail, before)) return false;
+    const row = tail.map((l) => l.slice(0, 36)).findLast((l) => /\p{L}{3}/u.test(l) && !own(l.replace(/\s+/g, '')));
+    const mark = randomUUID().slice(0, 8);
+    const enter = `send-keys -t ${q(target)} Enter`;
+    const press = tries < 4 ? `if-shell -F -t ${q(target)} ${q(isThere({ row, cursor }))} ${q(enter)} ${q(`set-option -p -t ${q(target)} @ah-moved ${mark}`)}` : enter;
+    // Privately: the row is the agent's words, and may say anything.
+    if (agent) await whileAgent(target, press, `send-keys -t ${q(target)} C-u`, tmuxPrivately);
+    else await tmuxPrivately('if-shell', '-F', '-t', target, '1', press);
+    if (tries >= 4 || (await tmux('display-message', '-p', '-t', target, '#{@ah-moved}').catch(() => '')).trim() !== mark) return true;
+  }
+}
+
+/** `asks`: whether its screen asks something by now, so a message's Enter would answer it. Left out where it may. */
+export async function pasteText(target: string, text: string, enter: boolean, o: { agent?: boolean; shell?: boolean; asks?: Asks } = {}): Promise<void> {
   const fail = (typed: boolean) => (err: unknown) => {
-    if (err instanceof ShellBehind || err instanceof NotItsShell) throw err;
+    if (err instanceof ShellBehind || err instanceof NotItsShell || err instanceof EnterHeld) throw err;
     throw new PasteError((err as Error)?.message ?? String(err), typed || (err instanceof PasteError && err.typed));
   };
   await leaveCopyMode(target).catch(fail(false));
   const boxed = enter && (await screen(target).catch(() => null)) !== null;
   const pieces = (boxed && imagePieces(text)) || [{ text, images: 0 }];
+  const was = enter && o.asks ? (await rowsNow(target).catch(() => null))?.tail : undefined;
   let typed = false;
   for (const piece of pieces) {
     const before = piece.images ? imageTags(await screen(target)) : 0;
@@ -1002,7 +1045,10 @@ export async function pasteText(target: string, text: string, enter: boolean, o:
   if (!enter) return;
   // Into an agent's window, the Enter goes only while the agent runs; its shell back instead, the
   // line it would have run is cleared (a bracketed paste there runs nothing by itself).
-  const press = () => (o.agent ? whileAgent(target, `send-keys -t ${q(target)} Enter`, `send-keys -t ${q(target)} C-u`) : sendKeys(target, 'Enter')).catch(fail(true));
+  const calm = async (asks: Asks) => {
+    if (!(await pressEnter(target, asks, { text, agent: o.agent, before: was }))) throw new EnterHeld();
+  };
+  const press = () => (o.asks ? calm(o.asks) : o.agent ? whileAgent(target, `send-keys -t ${q(target)} Enter`, `send-keys -t ${q(target)} C-u`) : sendKeys(target, 'Enter')).catch(fail(true));
   if (!boxed) {
     // Give TUIs a beat to finish ingesting the paste before submitting it.
     await new Promise((r) => setTimeout(r, 150));

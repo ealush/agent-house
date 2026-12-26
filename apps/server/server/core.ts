@@ -18,7 +18,7 @@ import { turnSaid, TurnClocks } from './turnClock.ts';
 import { SubagentService, type Root as SubagentRoot } from './subagents/service.ts';
 import { parseClaudeRef, type Harness as SubagentHarness, type SubagentTree } from './subagents/model.ts';
 import { hookOnlyEnds } from './codexTurn.ts';
-import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, type WindowView, type HistoryItem } from './sessions.ts';
+import { agyAskingFor, buildWindows, buildHistory, adoptTranscripts, shellPromptCommand, shortPath, chosenSpace, repoInfo, flagOnlyMode, footerMode, isQuestionDialog, requestGone, projectOf, promptUp, requestUp, takesEnter, type WindowView, type HistoryItem } from './sessions.ts';
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
@@ -524,7 +524,7 @@ export class Core {
       holding: (windowId) => t.holding(windowId),
       still: (windowId) => screenSettles(windowId, 1200, 3000),
       clearInput: (windowId) => t.clearInput(windowId, 1000, this.boxReader(windowId)),
-      press: (windowId) => t.sendKeys(windowId, 'Enter'),
+      press: (w, text) => t.pressEnter(w.id, (tail) => takesEnter(tail, this.preset(w.agent!), text), { text }),
       agentGone: (w) => this.agentGone(w),
       // Typed into in its terminal, by hand: its conversation has begun since.
       comingUp: async (w) => {
@@ -2369,8 +2369,11 @@ export class Core {
     if (w.agent) await this.clearLeft(w);
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
-      await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell });
+      // A message, not an answer: what it asks by then isn't what this was written for.
+      const asks = w.agent && w.status !== 'waiting' ? (tail: string[], before?: string[]) => takesEnter(tail, this.preset(w.agent!), text, before) : undefined;
+      await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell, ...(asks ? { asks } : {}) });
     } catch (err) {
+      if (err instanceof t.EnterHeld) this.queues.mayBeLeft(w.uid, text);
       if ((err as { typed?: boolean }).typed !== false) this.askedAt.set(w.uid, now());
       throw err;
     }
@@ -2639,12 +2642,20 @@ export class Core {
     if (key.startsWith('nav:')) return t.sendKeys(windowId, ...cursorKeys(picker.cursor ?? 0, Number(key.slice(4))));
     await t.sendKeys(windowId, key);
     if (!gate) return;
-    const read = async () => parsePicker((await t.capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40));
-    for (const wait of [800, 800]) {
+    const read = async () => {
+      const { lines, cursor } = await t.captureWithCursor(windowId).catch(() => ({ lines: [], cursor: '' }));
+      const tail = lines.map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+      return { tail, cursor, moved: movedOnly(picker, parsePicker(tail), key) };
+    };
+    for (const wait of [800, 800, 0]) {
       await new Promise((r) => setTimeout(r, wait));
-      if (!movedOnly(picker, await read(), key)) return;
+      const { tail, cursor, moved } = await read();
+      if (!moved) return;
+      if (wait) continue;
+      // Only while that row is still the one highlighted: a request drawn since has its own there.
+      const row = tail.find((l) => new RegExp(`^\\s*[❯›>]\\s*${key}[.)]`).test(l))?.slice(0, 24);
+      await t.sendKeyWhileThere(windowId, 'Enter', { row, cursor });
     }
-    await t.sendKeys(windowId, 'Enter');
   }
 
   /**

@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
+import { imagePieces } from './imagePaths.ts';
 import { captureHistory, capturePane, forgetTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
@@ -641,6 +642,52 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
 export async function requestUp(windowId: string): Promise<boolean> {
   const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   return pickerLast(tail) && !inputBoxUp(tail);
+}
+
+/** What stands in front of what's typed, in a field that says nothing else or shows words of its own there ("› Ask Codex to do anything"); and a border it may have on both sides. */
+const FIELD_SIGN = /^\s*(?:[│┃|]\s*)?[❯›>](?=\s|$)/;
+const SIDES = /^\s*[│┃|]|[│┃|]\s*$/g;
+
+/**
+ * An agent's screen without `text` in its field, where ah knows no input box of its: the field is where it stood on `before`, the
+ * screen right before the text went in, and holds the text from its beginning to its end, one row after another. It's that one by
+ * the rows over it or the one under it, or by the message's own first words, where those aren't what a request may say itself.
+ * Anything else stays: a request drawn there may have every word of a message that passes one on. Null: the field isn't found.
+ */
+export function withoutField(tail: string[], before: string[], text: string): string[] | null {
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  // A picture's path becomes "[Image #1]" there.
+  const said = bare(text);
+  const pictured = bare((imagePieces(text) ?? []).map((p) => (p.images ? '[Image #]'.repeat(p.images) : p.text)).join(''));
+  if (!said) return null;
+  const opening = text.trim().split('\n')[0]!.trim();
+  const itsOwn = !/^\d{1,2}[.)]|[?？]$/.test(opening) && !(parsePicker(tail)?.options ?? []).some((o) => bare(o.label).startsWith(bare(opening)) || bare(opening).startsWith(bare(o.label)));
+  for (const [i, row] of tail.entries()) for (const [k, was] of before.entries()) for (const label of new Set([was, FIELD_SIGN.exec(was)?.[0] ?? was])) {
+    const inner = /^\s*[│┃|]/.test(label) ? (l: string) => bare(l.replace(SIDES, '')) : bare;
+    const [sign, first] = [inner(label), inner(row)];
+    if (!bare(label) || !first.startsWith(sign)) continue;
+    for (const words of new Set([said, pictured])) {
+      const at = (end: number) => tail.slice(i, end).map(inner).join('').slice(sign.length).replace(/\[Image#\d+\]/g, words === said ? '$&' : '[Image#]');
+      let end = i + 1;
+      if (!words || !at(end) || !words.startsWith(at(end))) continue;
+      while (at(end).length < words.length && end < tail.length && words.startsWith(at(end + 1))) end++;
+      if (at(end) !== words) continue;
+      const over = i > 0 && k > 0 && tail[i - 1] === before[k - 1] && (k < 2 || i < 2 ? i === k : tail[i - 2] === before[k - 2]);
+      if (over || (!!tail[end] && tail[end] === before[k + 1]) || (itsOwn && FIELD_SIGN.test(label))) return tail.toSpliced(i, end - i);
+    }
+  }
+  return null;
+}
+
+/**
+ * An agent's screen asks something that an Enter would answer: for the moment before a message's (tmux.ts, pressEnter).
+ * The message may stand in its field by now and say anything ("Do you want to …", a list): there, and nowhere else, its words
+ * aren't the agent's asking. Where they stand can't be told: then they are, and the message waits.
+ */
+export function takesEnter(tail: string[], preset: Pick<Preset, 'waitingPatterns'>, text = '', before: string[] = []): boolean {
+  if (inputBoxUp(tail)) return false;
+  const rest = (withoutField(tail, before, text) ?? tail).slice(-40);
+  return pickerLast(rest) || pickerAtBottom(rest) || screenAsks(rest, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 
 /**
