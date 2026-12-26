@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -223,5 +224,78 @@ test('the host is put back to one from before it while a page is open: the page 
     assert.ok(await shows(page, 'zz-put-back'));
   } finally {
     await own.close();
+  }
+});
+
+test('a network that begins to refuse the connection and nothing else: a conversation goes on within 15 s, and is back on it once it may', { skip, timeout: 120_000 }, async () => {
+  // Between page and host: a 502 for the connection, everything else goes through.
+  const ends = new Set<net.Socket>();
+  const live = new Set<net.Socket>();
+  let refuses = false;
+  let refused = 0;
+  const between = net.createServer((page) => {
+    ends.add(page);
+    page.on('error', () => {});
+    page.on('close', () => ends.delete(page));
+    page.once('data', (first) => {
+      const wants = first.toString('latin1').startsWith('GET /ws/live');
+      if (wants && refuses) {
+        refused++;
+        return page.end('HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n');
+      }
+      if (wants) live.add(page);
+      const host = net.connect(ah.port, '127.0.0.1');
+      host.on('error', () => page.destroy());
+      page.on('close', () => (live.delete(page), host.destroy()));
+      host.write(first);
+      page.pipe(host).pipe(page);
+    });
+  });
+  await new Promise<void>((r) => between.listen(0, '127.0.0.1', r));
+  const { port } = between.address() as net.AddressInfo;
+  const own = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  try {
+    const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: join(ah.dir, 'files'), label: 'zz-refused' } })).json();
+    // While it works, a message waits in its queue: that would time the agent, not the page.
+    const ready = () => until(async () => (await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.uid === uid && w.harnessId && ['idle', 'attention'].includes(w.status)), 20_000, 'ready');
+    await ready();
+    await own.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    const page = await own.newPage();
+    const streams: string[] = [];
+    page.on('request', (r) => r.resourceType() === 'eventsource' && streams.push(new URL(r.url()).pathname));
+    await page.goto(`http://localhost:${port}/#${uid}`, { waitUntil: 'commit' });
+    const says = async (text: string, ms: number) => {
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json().outcome, 'delivered');
+      // In the conversation itself: the page's list, asked for now and then meanwhile, says the last words too.
+      await page.locator('.gui .msg.user', { hasText: text }).first().waitFor({ timeout: ms });
+    };
+    await page.locator('main').getByText('Ready.').first().waitFor({ timeout: 15_000 });
+    await says('before it', 10_000);
+    assert.deepEqual([streams.length, live.size], [0, 1]);
+
+    await ready();
+    refuses = true;
+    for (const s of live) s.destroy();
+    const from = Date.now();
+    await says('while it is refused', 15_000);
+    if (process.env.AH_TELL) console.log(`refused: right after ${Date.now() - from} ms, ${refused} tries`);
+    assert.ok(streams.some((p) => p.includes('/feed/')) && streams.includes('/api/events'), String(streams));
+    const n = refused;
+    await ready();
+    await says('and on', 5000);
+    assert.equal(refused, n, 'not tried again and again');
+
+    await ready();
+    refuses = false;
+    streams.length = 0;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await until(() => live.size === 1, 5000, 'the connection');
+    await says('on it again', 5000);
+    assert.deepEqual(streams, [], 'no event stream since');
+    for (const text of ['before it', 'while it is refused', 'and on', 'on it again']) assert.equal(await page.locator('.gui .msg.user', { hasText: text }).count(), 1, `${text}: once`);
+  } finally {
+    await own.close();
+    for (const s of ends) s.destroy();
+    between.close();
   }
 });
