@@ -47,7 +47,7 @@ func aNewSessionBegunWhileAnotherStartsHasABoxOfItsOwn() async throws {
     try await scene.app.pair(address: "https://box.example.ts.net", code: "ABCDE-FGHIJ", label: "iPhone", moved: { scene.useAccount($0.origin) }, later: {})
     let hub = try #require(scene.hub)
     let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(
-        #"{"api":28,"hostname":"box","windows":[],"history":[],"sessions":[],"defaultSession":"main","presets":[{"id":"claude","name":"Claude","command":"claude"}],"features":{}}"#.utf8))
+        #"{"api":28,"hostname":"box","windows":[],"history":[],"sessions":[],"defaultSession":"main","presets":[{"id":"claude","name":"Claude","command":"claude","available":true}],"features":{}}"#.utf8))
     hub.useCache(HubStore.StateCache(load: { state }, store: { _ in }))
 
     let first = NewSessionDraft(scene: scene, context: SceneModel.NewSessionContext(cwd: "~/app"))
