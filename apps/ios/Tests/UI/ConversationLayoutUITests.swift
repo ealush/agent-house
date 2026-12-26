@@ -1386,6 +1386,24 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertFalse(commentField.waitForExistence(timeout: 3), "a cancelled comment came back")
     }
 
+    /// 48. The line you comment on stands above the box and the keyboard, also as the comment grows.
+    func test48TheCommentedLineStandsOverTheBox() throws {
+        open(Self.other)
+        openChanges()
+        changedLine.tap()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 5), "no box for the comment")
+        settle(2)
+        keep("the commented line")
+        // The box starts with the line's place and words, over the field.
+        XCTAssertLessThan(changedLine.frame.maxY, commentField.frame.minY - 30, "the line is behind the box")
+        XCTAssertGreaterThan(changedLine.frame.minY, closeChanges.frame.maxY, "the line is behind the title")
+        commentField.typeText("Why three steps? Two were enough for the old one, and nobody asked for a third.\nAnd what does it say now?")
+        settle(2)
+        keep("the commented line, a longer comment")
+        XCTAssertLessThan(changedLine.frame.maxY, commentField.frame.minY - 30, "the line is behind the box once it grew")
+        app.buttons["Cancel"].firstMatch.tap()
+    }
+
     private var changedLine: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'line ' AND label CONTAINS 'New workspaces start'")).firstMatch }
 
     /// "Close" on a phone's sheet, "Close Diff" beside an iPad's conversation.
