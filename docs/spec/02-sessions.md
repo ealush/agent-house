@@ -204,7 +204,8 @@ chords (⌃⌥↵ / ⌃⌥⌫, digits), or push → open. The server re-reads th
 and types keys only if the same prompt is still there and untouched. What an answer
 approves is sent whole, from the prompt's rule or heading down; when neither is on the
 screen, however little is left of it, the host says that something may be missing
-(`ask.cut`), and an agent can't approve it for another: it goes to you. What a client names as
+(`ask.cut`), and an agent can't approve it for another: it goes to you. Where an older Claude Code
+draws no rules round a command and only the hook's words say where it ends, `cut` is left out. What a client names as
 the command is what stands in that dialog: the hook's word for it (`detail`) is used only for the same
 command to the letter, for its line breaks, never in place of what the screen says. Where the beginning is missing, the
 card, a notification and a Live Activity say so instead of naming a command, and the card opens the terminal in one tap. Pickers

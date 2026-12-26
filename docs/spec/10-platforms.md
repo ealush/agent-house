@@ -190,7 +190,19 @@ the notification itself is deliberately absent on the web: the app asks for the
 device to be unlocked before it approves (iOS's authentication-required action),
 and a browser's notification can't ask that. Alerts close once done with: needing
 you once the session moved on, finished once you open it. Android shows a
-one-colour badge. A subscription the push service replaces is handed to the host
+one-colour badge. The app's **Approve** (an alert, a Live Activity) answers without
+opening anything, so the host offers it only for a short
+list of what is proven: a command Claude Code draws on one row, alone between its two rules
+with the question right under them; the hook's own words for it the same to the letter;
+plain ASCII, one space at a time; 60 characters at most with "Wants to run" (chosen short,
+not yet measured on a phone); a project name before it that is as plain, cut at 40. Never for
+an edit or another tool, a warning under the command, a private alert, or one forwarded with
+`ah forward`, whose words are the sender's. Anything else opens the session with a tap: "Wants
+to run git status … and more". The screen's reader says so once, in `ask.whole`
+(`server/permission.ts`), and `packages/protocol/approve.json` holds the cases the host and the
+app are both tested on. A Live Activity is told so by `whole` and the request's id, and the app
+draws Approve there only with all of the line in sight; an app that knows no `whole` cuts it at
+two lines, so it is offered none. A subscription the push service replaces is handed to the host
 with the old one's settings; one the host forgot is made again from the choice
 this device made.
 

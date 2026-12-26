@@ -6,7 +6,7 @@ import { CUT_NOTE, readPermission, UNREAD } from './permission.ts';
 import { inputBoxUp } from './agentgate.ts';
 import { askFingerprint } from './sessions.ts';
 import { checkApprovalGuardrail } from './supervision.ts';
-import { askLine } from './push.ts';
+import { asks } from './askLine.ts';
 import { readAsk } from '../web/askView.ts';
 import type { Ask } from './sessions.ts';
 
@@ -28,7 +28,7 @@ test("a subagent's prompt is shown as its own command, never the main agent's la
     assert.match(p.command!.replace(/\s+/g, ' '), /^sleep 12; cd \S+ && mkdir -p build\/out && cp README\.md build\/out\/ && rm -rf scratch\/old && echo cleaned$/, 'whole');
     assert.doesNotMatch(p.ask.text + p.command, /date; ls/);
     assert.match(card(p).approves!, /rm -rf/);
-    assert.match(askLine(p.ask), /^Wants to run sleep 12;/, 'a notification says the same');
+    assert.match(asks(p).line, /^Wants to run sleep 12;/, 'a notification says the same');
     assert.deepEqual(p.ask.options!.map((o) => o.key), ['1', '2', '3', '4']);
   }
 });

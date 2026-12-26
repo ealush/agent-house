@@ -13,6 +13,7 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { WindowView } from './sessions.ts';
+import { asks } from './askLine.ts';
 import { DomainError } from './errors.ts';
 
 export type ApnsConfig = { teamId: string; keyId: string; keyFile: string; topic: string };
@@ -45,6 +46,7 @@ export type ApnsAlert = {
   route: string;
   host: string;
   badge: number;
+  /** Approve/Deny can answer it, and `body` says all that a yes would run. */
   answerable: boolean;
   /** The prompt a "needs you" alert is about (`WindowView.askId`): Approve/Deny sends it back. */
   prompt?: string | null;
@@ -92,7 +94,15 @@ export type ActivityState = {
   phase: 'working' | 'waiting' | 'finished' | 'limited' | 'starting' | 'failed' | 'interrupted';
   /** What it's doing, what it asks, or when its limit resets; null on a private preview. */
   detail: string | null;
+  /**
+   * An app that knows no `whole` draws Approve on this alone, under a `detail` it cuts at two lines: how
+   * much of it shows depends on the phone and its text size, at the largest hardly a word. So never.
+   */
   answerable: boolean;
+  /** `detail` says all that a yes would do (askLine.ts): Approve may stand under it where all of it is drawn. */
+  whole?: true;
+  /** The request `whole` is about (`WindowView.askId`): an answer pressed late is never for the next one. */
+  prompt?: string;
   /** When this phase began, seconds since 1970 (the Lock Screen counts up from it). */
   since: number;
   /** A limit's reset, or when ah will carry on (server/recovery), seconds since 1970. */
@@ -122,12 +132,13 @@ export function lastSaid(reply: WindowView['reply'], max = 120): string | null {
  * last thing said rather than the tool it's running ("$ cd /tmp/…" says little about where a
  * conversation is), and once it's done, its answer; the tool only where there's no transcript.
  */
-export function activityState(w: Pick<WindowView, 'status' | 'detail' | 'limit' | 'ask' | 'answerable'> & Partial<Pick<WindowView, 'recovery' | 'limitResetsAt' | 'reply'>>, askLine: (ask: WindowView['ask']) => string, since: number): ActivityState {
+export function activityState(w: Pick<WindowView, 'status' | 'detail' | 'limit' | 'ask' | 'answerable'> & Partial<Pick<WindowView, 'askId' | 'recovery' | 'limitResetsAt' | 'reply'>>, since: number): ActivityState {
   const line = (t: string | null | undefined) => {
     const first = t?.split('\n').map((l) => l.trim()).find(Boolean) ?? null;
     return first && first.length > 120 ? first.slice(0, 119) + '…' : first;
   };
   const said = lastSaid(w.reply);
+  const asked = asks(w);
   // Recovery (server/recovery) says more than the screen: whether ah will carry on, and when.
   const r = w.status === 'busy' ? null : w.recovery;
   if (r?.state === 'failed') return { phase: 'failed', detail: line(r.evidence), answerable: false, since };
@@ -135,7 +146,7 @@ export function activityState(w: Pick<WindowView, 'status' | 'detail' | 'limit' 
   if (r?.state === 'needs_user') return { phase: 'waiting', detail: line(r.reason === 'credentials' ? 'Sign the agent in again' : r.evidence), answerable: false, since };
   if (r?.state === 'scheduled') return { phase: 'limited', detail: line(r.reason === 'rate_limit' ? `Going on after the reset (${r.evidence})` : `Trying again (${r.evidence})`), answerable: false, since, until: r.nextAttemptAt };
   if (w.limit && w.status !== 'busy') return { phase: 'limited', detail: line(w.limit), answerable: false, since, until: w.limitResetsAt ?? r?.resetsAt ?? null };
-  if (w.status === 'waiting') return { phase: 'waiting', detail: line(askLine(w.ask) || said || w.detail), answerable: w.answerable, since };
+  if (w.status === 'waiting') return { phase: 'waiting', detail: line(asked.line || said || w.detail), answerable: false, ...(w.answerable && asked.whole ? { whole: true as const, ...(w.askId ? { prompt: w.askId } : {}) } : {}), since };
   if (w.status === 'busy') return { phase: 'working', detail: said ?? line(w.detail), answerable: false, since };
   return { phase: 'finished', detail: w.reply?.role === 'assistant' ? said : null, answerable: false, since };
 }
@@ -173,8 +184,9 @@ export function apnsPayload(alert: ApnsAlert, event: 'waiting' | 'done', preview
       sound: 'default',
       'thread-id': alert.tag,
       'interruption-level': event === 'waiting' ? 'time-sensitive' : 'active',
-      // Approve/Deny on the notification only where one tap is safe (a known permission prompt).
-      ...(event === 'waiting' && alert.answerable ? { category: 'AH_APPROVAL' } : {}),
+      // Approve/Deny on the notification only where one tap is safe: a known permission prompt, and
+      // words that say all of it, which a private preview never does. Else a tap opens the session.
+      ...(event === 'waiting' && alert.answerable && preview === 'full' ? { category: 'AH_APPROVAL' } : {}),
       // A finished session takes a reply from the notification (the app sends it like any message).
       ...(event === 'done' && !alert.route.startsWith('review') ? { category: 'AH_REPLY' } : {}),
     },
@@ -351,7 +363,7 @@ export class Apns {
   /** How a session that's gone ended, when it didn't just finish (server/interruptions). */
   goneAs: (uid: string) => Pick<ActivityState, 'phase' | 'detail'> | null = () => null;
 
-  follow(windows: WindowView[], askLine: (ask: WindowView['ask']) => string) {
+  follow(windows: WindowView[]) {
     if (!this.enabled || !this.activities.size) return;
     const byUid = new Map(windows.map((w) => [w.uid, w]));
     const t = Date.now();
@@ -361,7 +373,7 @@ export class Apns {
       if (t - a.at > ACTIVITY_MAX_AGE_MS || (!w && a.started)) {
         // Too old for Apple, or the session is gone: end it if it was showing anything, saying
         // so when it didn't finish but was cut off.
-        if (a.sent) void this.deliverActivity(a, { ...a.sent, phase: 'finished', detail: null, answerable: false, until: null, ...(w ? null : this.goneAs(a.uid)) }, 'end');
+        if (a.sent) void this.deliverActivity(a, { ...a.sent, phase: 'finished', detail: null, answerable: false, whole: undefined, prompt: undefined, until: null, ...(w ? null : this.goneAs(a.uid)) }, 'end');
         this.activities.delete(a.token);
         changed = true;
         continue;
@@ -371,11 +383,15 @@ export class Apns {
       const working = w.status === 'busy' || w.status === 'waiting' || w.recovery?.state === 'resuming' || w.recovery?.state === 'scheduled';
       if (!a.started && !working) continue; // the message hasn't reached it yet
       if (!a.started) (a.started = true), (changed = true);
-      const phaseChanged = !a.sent || activityState(w, askLine, 0).phase !== a.sent.phase;
-      const next = activityState(w, askLine, phaseChanged ? Math.floor(t / 1000) : a.sent!.since);
-      if (a.preview === 'private') next.detail = null;
-      if (a.sent && next.phase === a.sent.phase && next.detail === a.sent.detail && next.answerable === a.sent.answerable && (next.until ?? null) === (a.sent.until ?? null)) continue;
-      const quiet = !phaseChanged && next.answerable === a.sent!.answerable;
+      const phaseChanged = !a.sent || activityState(w, 0).phase !== a.sent.phase;
+      const next = activityState(w, phaseChanged ? Math.floor(t / 1000) : a.sent!.since);
+      if (a.preview === 'private') {
+        next.detail = null;
+        delete next.whole;
+        delete next.prompt;
+      }
+      if (a.sent && next.phase === a.sent.phase && next.detail === a.sent.detail && next.answerable === a.sent.answerable && next.prompt === a.sent.prompt && next.whole === a.sent.whole && (next.until ?? null) === (a.sent.until ?? null)) continue;
+      const quiet = !phaseChanged && next.answerable === a.sent!.answerable && next.whole === a.sent!.whole && next.prompt === a.sent!.prompt;
       if (quiet && t - a.sentAt < ACTIVITY_DETAIL_INTERVAL_MS) continue;
       // A limit ends it unless ah will carry on by itself (recovery scheduled): then it stays.
       const end = next.phase === 'finished' || next.phase === 'failed' || (next.phase === 'limited' && w.recovery?.state !== 'scheduled');

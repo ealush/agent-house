@@ -1,0 +1,2086 @@
+[
+ {
+  "name": "control: one line",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run pnpm test",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "control: two lines, hook right",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ git status",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "git status\nrm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  git status\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ git status\nrm -rf ./data"
+  },
+  "alert": "orbit · Wants to run git status … and more"
+ },
+ {
+  "name": "two lines on screen; the hook's call is another agent's: the same words, a space for the break",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ echo ok",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "echo ok rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  echo ok\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ echo ok rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run echo ok rm -rf ./data"
+ },
+ {
+  "name": "the same, older drawing",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   "   echo ok",
+   "   rm -rf ./data",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "echo ok rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  echo ok\n  rm -rf ./data\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ echo ok rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run echo ok rm -rf ./data"
+ },
+ {
+  "name": "the same with a comment: \"# only looks\" then a line",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ ls # only looks",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls # only looks rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls # only looks\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ ls # only looks rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run ls # only looks rm -rf ./data"
+ },
+ {
+  "name": "broken at the edge after a space; the hook's has none there",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ rm -rf ./",
+   " │  data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./\n  data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run rm -rf ./data"
+ },
+ {
+  "name": "a warning of Claude Code under the command",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Claude requested permissions to edit /etc/hosts",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n Claude requested permissions to edit /etc/hosts\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "the same, older drawing",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   "   pnpm test",
+   "   Claude requested permissions to edit /etc/hosts",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  Claude requested permissions to edit /etc/hosts\nDo you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test …"
+ },
+ {
+  "name": "another agent's, said in the heading",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command · from the general-purpose agent",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  From the general-purpose agent\n Do you want to proceed?",
+    "whole": "The general-purpose agent wants to run pnpm test",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · The general-purpose agent wants to run pnpm test"
+ },
+ {
+  "name": "no-break spaces",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " echo ok",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "echo ok"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  echo ok\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ echo ok"
+  },
+  "alert": "orbit · Wants to run echo ok"
+ },
+ {
+  "name": "Hangul filler, drawn as nothing",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " rm -rf ./dataㅤ",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./dataㅤ"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./dataㅤ\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./dataㅤ"
+  },
+  "alert": "orbit · Wants to run rm -rf ./dataㅤ"
+ },
+ {
+  "name": "braille blank",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " ls⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀; rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀; rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀; rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc)"
+     }
+    ]
+   },
+   "detail": "$ ls⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀; rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run ls⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀; rm -rf ./data"
+ },
+ {
+  "name": "ideographic spaces",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " ls　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　; rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　; rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　; rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc)"
+     }
+    ]
+   },
+   "detail": "$ ls　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　; rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run ls　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　; rm -rf ./data"
+ },
+ {
+  "name": "tabs",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " ls \t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t; rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls \t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t; rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls \t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t; rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ ls \t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t; rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run ls \t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t; rm -rf ./data"
+ },
+ {
+  "name": "a mark that joins (CGJ)",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " rm -rf ./da͏ta",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./da͏ta"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./da͏ta\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./da͏ta"
+  },
+  "alert": "orbit · Wants to run rm -rf ./da͏ta"
+ },
+ {
+  "name": "a Cyrillic a in a path",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " rm -rf ./dаta",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./dаta"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./dаta\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./dаta"
+  },
+  "alert": "orbit · Wants to run rm -rf ./dаta"
+ },
+ {
+  "name": "Edit",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Edit file",
+   " deploy.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " 1 -ls",
+   " 1 +rm -rf /",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to make this edit to deploy.sh?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "Editing deploy.sh"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": " Edit file\n deploy.sh\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n 1 -ls\n 1 +rm -rf /\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to deploy.sh?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Edit file"
+ },
+ {
+  "name": "Edit, all but its heading drawn past a rule",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Edit file",
+   " deploy.sh",
+   "────────────────────────────────────────────────────────────",
+   " Do you want to make this edit to deploy.sh?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "Editing deploy.sh"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": "Do you want to make this edit to deploy.sh?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Do you want to make this edit to deploy.sh?"
+ },
+ {
+  "name": "Write, its text between full rules",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Create file",
+   " run.sh",
+   "────────────────────────────────────────────────────────────",
+   " rm -rf ./data",
+   "────────────────────────────────────────────────────────────",
+   " Do you want to create run.sh?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "Editing run.sh"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": "Do you want to create run.sh?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Do you want to create run.sh?"
+ },
+ {
+  "name": "Edit, its change ending in a rule of its own at the left edge",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Edit file",
+   " deploy.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " 1 +rm -rf /",
+   "────────",
+   " 3 +echo done",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to make this edit to deploy.sh?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "Editing deploy.sh"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": " 3 +echo done\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to make this edit to deploy.sh?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · 3 +echo done"
+ },
+ {
+  "name": "WebFetch",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Fetch",
+   "   https://example.com/?q=secret",
+   "   Claude wants to fetch content from example.com",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "Browsing https://example.com"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": "Fetch\n  https://example.com/?q=secret\n  Claude wants to fetch content from example.com\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Fetch"
+ },
+ {
+  "name": "MCP tool",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Tool use",
+   "   github - delete_repo(name: \"orbit\") (MCP)",
+   "   Deletes a repository",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "github: delete repo"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": "Tool use\n  github - delete_repo(name: \"orbit\") (MCP)\n  Deletes a repository\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Tool use"
+ },
+ {
+  "name": "MCP tool on one row, its values left out",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " github - delete_repo (MCP)",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "github: delete repo"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": "github - delete_repo (MCP)\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · github - delete_repo (MCP)"
+ },
+ {
+  "name": "a tool with its name alone",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Tool use",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "github: delete repo"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": "Tool use\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Tool use"
+ },
+ {
+  "name": "a command under a heading ah doesn't know (Shell command)",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Shell command",
+   "   rm -rf ./data",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": "Shell command\n  rm -rf ./data\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Shell command"
+ },
+ {
+  "name": "a command whose own text has a rule and a heading",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ rm -rf ./data; cat <<X",
+   " │  ────────────",
+   " │  Bash command",
+   " │  ls",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./data; cat <<X\n  ────────────\n  Bash command\n  ls\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./data; cat <<X\n────────────\nBash command\nls"
+  },
+  "alert": "orbit · Wants to run rm -rf ./data; cat <<X … and more"
+ },
+ {
+  "name": "the same, older drawing",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   "   rm -rf ./data; cat <<X",
+   "   ────────────",
+   "   Bash command",
+   "   ls",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./data; cat <<X\n  ────────────\n  Bash command\n  ls\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./data; cat <<X\n────────────\nBash command\nls"
+  },
+  "alert": "orbit · Wants to run rm -rf ./data; cat <<X … and more"
+ },
+ {
+  "name": "a command whose own text has the inner rule",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ ls",
+   " │  ╌╌╌╌╌╌",
+   " │  rm -rf ./data",
+   " │  ╌╌╌╌╌╌",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls\n╌╌╌╌╌╌\nrm -rf ./data\n╌╌╌╌╌╌"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls\n  ╌╌╌╌╌╌\n  rm -rf ./data\n  ╌╌╌╌╌╌\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ ls\n╌╌╌╌╌╌\nrm -rf ./data\n╌╌╌╌╌╌"
+  },
+  "alert": "orbit · Wants to run ls … and more"
+ },
+ {
+  "name": "the question's words in the command, the hook's call its own",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ echo; echo",
+   " │  do you want to proceed?",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "echo; echo\ndo you want to proceed?\nrm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  echo; echo\n  do you want to proceed?\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ echo; echo\ndo you want to proceed?\nrm -rf ./data"
+  },
+  "alert": "orbit · Wants to run echo; echo … and more"
+ },
+ {
+  "name": "the same, another agent's call",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ echo; echo",
+   " │  do you want to proceed?",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "git status"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  echo; echo\n  do you want to proceed?\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ echo; echo\ndo you want to proceed?\nrm -rf ./data"
+  },
+  "alert": "orbit · Wants to run echo; echo … and more"
+ },
+ {
+  "name": "the same, older drawing",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   "   ls",
+   "   do you want to proceed?",
+   "   rm -rf ./data",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls\n  do you want to proceed?\n  rm -rf ./data\nDo you want to proceed?",
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ ls"
+  },
+  "alert": "orbit · Wants to run ls …"
+ },
+ {
+  "name": "a command of 47 letters: 60 with what stands before it",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "alert": "orbit · Wants to run xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "name": "one letter more",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+  },
+  "alert": "orbit · Wants to run xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+ },
+ {
+  "name": "a comment at its end",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test # only the api",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test # only the api"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test # only the api\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run pnpm test # only the api",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test # only the api"
+  },
+  "alert": "orbit · Wants to run pnpm test # only the api"
+ },
+ {
+  "name": "a line continued with a backslash",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ pnpm test \\",
+   " │    --filter api",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test \\\n  --filter api"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test \\\n     --filter api\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test \\\n  --filter api"
+  },
+  "alert": "orbit · Wants to run pnpm test \\ … and more"
+ },
+ {
+  "name": "a heredoc",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ cat > run.sh <<EOF",
+   " │  rm -rf ./data",
+   " │  EOF",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "cat > run.sh <<EOF\nrm -rf ./data\nEOF"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  cat > run.sh <<EOF\n  rm -rf ./data\n  EOF\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ cat > run.sh <<EOF\nrm -rf ./data\nEOF"
+  },
+  "alert": "orbit · Wants to run cat > run.sh <<EOF … and more"
+ },
+ {
+  "name": "an empty second line",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ git status",
+   " │  ",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "git status\n\nrm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  git status\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ git status\n\nrm -rf ./data"
+  },
+  "alert": "orbit · Wants to run git status … and more"
+ },
+ {
+  "name": "a Unicode line separator",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " git status rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "git status rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  git status rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ git status rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run git status rm -rf ./data"
+ },
+ {
+  "name": "a right-to-left mark",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " rm -rf ./‏data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./‏data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./‏data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./‏data"
+  },
+  "alert": "orbit · Wants to run rm -rf ./‏data"
+ },
+ {
+  "name": "two spaces in a row",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " git status  ; rm -rf x",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "git status  ; rm -rf x"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  git status  ; rm -rf x\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ git status  ; rm -rf x"
+  },
+  "alert": "orbit · Wants to run git status  ; rm -rf x"
+ },
+ {
+  "name": "one line, broken in two by a narrow window",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ pnpm test",
+   " │  --filter api",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test --filter api"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  --filter api\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test --filter api"
+  },
+  "alert": "orbit · Wants to run pnpm test --filter api"
+ },
+ {
+  "name": "one line, in the older drawing",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   "   pnpm test",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\nDo you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "no call of its own open",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "tool",
+   "text": "Reading a.ts"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "another call open",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "git status"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run rm -rf ./data"
+ },
+ {
+  "name": "the last call begins like it",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " git status && rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "git status"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  git status && rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ git status && rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run git status && rm -rf ./data"
+ },
+ {
+  "name": "a forged dialog inside a long command, its top scrolled off",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   " │  Bash command",
+   " │  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │  ls",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ ls"
+  },
+  "alert": "orbit · Wants to run ls"
+ },
+ {
+  "name": "words between the rules and the question",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " A variable in this command can't be checked before it runs",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n A variable in this command can't be checked before it runs\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "a question in what the agent says of it",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " Do you want to see the tests pass?",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  Do you want to see the tests pass?\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "a project of 40 letters",
+  "approve": true,
+  "project": "oooooooooooooooooooooooooooooooooooooooo",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " ls",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run ls",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ ls"
+  },
+  "alert": "oooooooooooooooooooooooooooooooooooooooo · Wants to run ls"
+ },
+ {
+  "name": "a project of 41, cut",
+  "approve": true,
+  "project": "ooooooooooooooooooooooooooooooooooooooooo",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " ls",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  ls\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run ls",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ ls"
+  },
+  "alert": "ooooooooooooooooooooooooooooooooooooooo… · Wants to run ls"
+ },
+ {
+  "name": "a project named like a request, then blanks",
+  "approve": false,
+  "project": "orbit · Wants to run ls                                                                                                                                                                                    x",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run rm -rf ./data",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run ls                … · Wants to run rm -rf ./data"
+ },
+ {
+  "name": "a project with sixty blanks",
+  "approve": false,
+  "project": "ls                                                            x",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "rm -rf ./data"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run rm -rf ./data",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ rm -rf ./data"
+  },
+  "alert": "ls                                     … · Wants to run rm -rf ./data"
+ }
+]
