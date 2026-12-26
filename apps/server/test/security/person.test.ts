@@ -1,0 +1,271 @@
+// Only a signed-in person decides what's the owner's to decide. A call with this host's own token and
+// no session named is the owner's terminal, or any agent's shell without its identity: ah can't tell
+// which, so nothing that's theirs is decided by it, nor by an API token, nor by a session.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEFAULT_PRESETS } from '../../server/config.ts';
+import { cleanup, http, signIn, startAh, until, type Ah, type Res } from '../helpers.ts';
+import { fakePresets } from '../fake-agents.ts';
+import { identityOf, startHouse } from '../hosts-bed.ts';
+
+const path = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
+const screen = (name: string) => path(`../../server/fixtures/permission/claude-2.1.358-${name}.txt`);
+
+let ah: Ah;
+let cookie: string;
+/** The app's sign-in: its device key, enrolled as the app does it. */
+let app: string;
+let apiToken: string;
+/** Where the stand-in agents write the keys they get. */
+let logs: string;
+
+async function enrollApp(): Promise<string> {
+  const { code } = (await http(ah, 'POST', '/api/auth/code', { cookie, body: {} })).json();
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const jwk = publicKey.export({ format: 'jwk' });
+  const point = Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x!, 'base64url'), Buffer.from(jwk.y!, 'base64url')]).toString('base64url');
+  const { challengeId, challenge, host } = (await http(ah, 'POST', '/api/auth/native/enroll/options', { origin: null, body: { code } })).json();
+  const message = Buffer.from(['ah-native-enroll-v1', challenge, host, point, 'iPhone'].join('\n'), 'utf8');
+  const signature = sign('sha256', message, { key: privateKey, dsaEncoding: 'der' }).toString('base64url');
+  const r = await http(ah, 'POST', '/api/auth/native/enroll/verify', { origin: null, body: { challengeId, publicKey: point, label: 'iPhone', signature } });
+  assert.equal(r.status, 200, r.body);
+  return r.json().token;
+}
+
+const claude = (program: string, log: string, ...screens: string[]) => ({
+  id: 'claude',
+  name: 'Claude',
+  command: ['exec', process.execPath, program, log, ...screens].join(' '),
+  match: '^claude$',
+  approveKeys: ['Enter'],
+  denyKeys: ['Escape'],
+  modes: [{ id: 'default', name: 'Ask' }, { id: 'yolo', name: 'YOLO', args: ['--yolo'], dangerous: true }],
+});
+/** Agents' own folder questions, as they drew them. */
+const TRUST = [['claude', 'trust-claude-1'], ['codex', 'trust-codex-1-git'], ['gemini', 'trust-agy-1'], ['grok', 'trust-grok-1']] as const;
+before(async () => {
+  // A program of its own name: what runs in a window says which agent it is.
+  logs = mkdtempSync(join(tmpdir(), 'ah-asker-'));
+  const asker = join(logs, 'asker.js');
+  const drawn = join(logs, 'claude.js');
+  copyFileSync(path('../fixtures/drawn-dialog.js'), drawn);
+  const forced = join(logs, 'forced.txt');
+  writeFileSync(forced, readFileSync(screen('command-80x24'), 'utf8').replaceAll('mkdir -p build/x && cp README.md build/x/', 'git push --force origin main'));
+  copyFileSync(path('../fixtures/picker.js'), asker);
+  for (const [agent] of TRUST) copyFileSync(path('../fixtures/drawn-dialog.js'), join(logs, `trusts-${agent}.js`));
+  ah = await startAh({
+    idleAfter: 4,
+    presets: [
+      claude(drawn, join(logs, 'keys.log'), screen('command-80x24'), forced),
+      { id: 'asker', name: 'Asker', command: `${process.execPath} ${asker} question ${logs}/asks.log`, match: '^asker$', questions: 'claude' },
+      ...TRUST.map(([agent, shot]) => ({ id: `trusts-${agent}`, name: agent, command: `exec ${process.execPath} ${join(logs, `trusts-${agent}.js`)} ${logs}/trusts-${agent}.log ${path(`../../server/fixtures/gates/${shot}.txt`)}`, match: `^trusts-${agent}$`, trust: DEFAULT_PRESETS.find((p) => p.id === agent)!.trust })),
+    ],
+  });
+  cookie = await signIn(ah);
+  app = await enrollApp();
+  apiToken = (await http(ah, 'POST', '/api/auth/tokens', { cookie, body: { name: 'script' } })).json().token;
+});
+after(() => cleanup(ah));
+
+type Call = Parameters<typeof http>[3];
+/** Everyone who isn't a person signed in, and who the security log says they are. */
+const others = (): Array<[string, Call, object]> => [
+  ['the command line, no session named', { token: ah.localToken() }, { kind: 'terminal' }],
+  ['an API token', { token: apiToken }, { kind: 'token', name: 'script' }],
+];
+const people = (): Array<[string, Call, object]> => [
+  ['a signed-in browser', { cookie }, { kind: 'person', device: 'test device' }],
+  ['the app', { token: app, origin: null }, { kind: 'person', device: 'iPhone' }],
+];
+const refused = (r: Res, code: string, what: string) => {
+  assert.deepEqual([r.status, r.json().code], [403, code], `${what}: ${r.body.slice(0, 300)}`);
+  assert.match(r.json().error, /^only you can .*in your browser or the app/, what);
+  assert.match(r.json().error, /signed in to \S+:|signed in:/);
+  assert.doesNotMatch(r.json().error, /\n/);
+};
+const audited = async (event: string) => (await http(ah, 'GET', '/api/auth/overview', { cookie })).json().audit.find((a: any) => a.event === event);
+
+async function launch(preset: string): Promise<{ uid: string; id: string; w: () => Promise<any>; keys: () => string; hook: (p: object) => void; next: () => void }> {
+  const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset, cwd: `${ah.dir}/files` } });
+  assert.equal(made.status, 201, made.body);
+  const { id, uid } = made.json();
+  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  const w = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
+  await until(async () => (await w())?.agent === preset, 15_000, `${preset} up`).catch(async (err) => assert.fail(`${err.message}: ${JSON.stringify(await w())?.slice(0, 600)} ${ah.tmux('capture-pane', '-p', '-t', id)}`));
+  const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
+  const hook = (payload: object) => {
+    const r = spawnSync(process.execPath, [path('../../bin/ah-hook.js'), 'claude'], { input: JSON.stringify({ session_id: 'c1', cwd: `${ah.dir}/files`, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const log = join(logs, 'keys.log');
+  return { uid, id, w, hook, keys: () => (existsSync(log) ? readFileSync(log, 'utf8') : ''), next: () => process.kill(Number(panePid), 'SIGUSR2') };
+}
+
+test("a question to the owner is answered by a person signed in, on any device of theirs, and by nobody else", async () => {
+  const ask = async () => {
+    const r = await http(ah, 'POST', '/api/jobs/ask', { token: ah.localToken(), body: { question: 'Delete the old backups?', options: ['Yes', 'No'] } });
+    assert.equal(r.status, 201, r.body);
+    return r.json().id as string;
+  };
+  for (const [who, call] of others()) {
+    refused(await http(ah, 'POST', `/api/jobs/runs/${await ask()}/decide`, { ...call, body: { choice: 'Yes' } }), 'person_only', who);
+  }
+  for (const [who, call, asker] of people()) {
+    const r = await http(ah, 'POST', `/api/jobs/runs/${await ask()}/decide`, { ...call, body: { choice: 'Yes' } });
+    assert.equal(r.status, 200, `${who}: ${r.body}`);
+    assert.equal('person' in r.json().outcome, false, 'what ah keeps for itself stays with it');
+    assert.deepEqual((await audited('job.decide')).asker, asker);
+  }
+});
+
+test("a job's go-ahead is a person's", async () => {
+  const waiting = async () => {
+    const job = await http(ah, 'POST', '/api/jobs', { token: ah.localToken(), body: { name: 'Deploy', action: { kind: 'decide', title: 'Deploy?' }, trigger: { kind: 'manual' } } });
+    assert.equal(job.status, 201, job.body);
+    const run = (await http(ah, 'POST', `/api/jobs/${job.json().id}/run`, { token: ah.localToken() })).json().id;
+    await until(async () => (await http(ah, 'GET', `/api/jobs/runs/${run}`, { cookie })).json().state === 'waiting', 8000, 'waiting for you');
+    return run;
+  };
+  for (const [who, call] of others()) refused(await http(ah, 'POST', `/api/jobs/runs/${await waiting()}/decide`, { ...call, body: { approve: true } }), 'person_only', who);
+  for (const [who, call] of people()) assert.equal((await http(ah, 'POST', `/api/jobs/runs/${await waiting()}/decide`, { ...call, body: { approve: true } })).status, 200, who);
+});
+
+test('merging and marking a layer reviewed are a person’s; so is a review under their name', async () => {
+  const layer = '/api/review/stacks/st-00000000/layers/7';
+  const doors: Array<[string, unknown]> = [
+    [`${layer}/approve`, { approved: true }],
+    [`${layer}/accept`, {}],
+    [`${layer}/merge`, {}],
+    ['/api/review/stacks/st-00000000/merge', {}],
+    [`${layer}/github-review`, { event: 'APPROVE', body: '' }],
+    [`${layer}/github-review`, { event: 'REQUEST_CHANGES', body: 'no' }],
+    [`${layer}/dispatch`, { kind: 'merge', ids: [] }],
+  ];
+  for (const [door, body] of doors) {
+    for (const [who, call] of others()) refused(await http(ah, 'POST', door, { ...call, body }), 'person_only', `${door}, ${who}`);
+    // Let through to a stack that isn't there.
+    for (const [who, call] of people()) assert.notEqual((await http(ah, 'POST', door, { ...call, body })).status, 403, `${door}, ${who}`);
+  }
+});
+
+test('a session that names itself decides none of these either', async () => {
+  const s = await launch('claude');
+  const headers = await identityOf(ah, s.uid, cookie);
+  const as = { token: ah.localToken(), headers };
+  for (const door of ['layers/7/approve', 'layers/7/merge', 'merge']) refused(await http(ah, 'POST', `/api/review/stacks/st-00000000/${door}`, { ...as, body: {} }), 'person_only', door);
+});
+
+test("a dangerous command, and a yes that lasts, are approved by a person; a plain one as before", async () => {
+  const s = await launch('claude');
+  const prompted = async (drawn: RegExp) => {
+    s.hook({ hook_event_name: 'UserPromptSubmit' });
+    s.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+    await until(() => drawn.test(ah.tmux('capture-pane', '-p', '-J', '-t', s.id)), 10_000, 'its prompt drawn');
+    return until(async () => {
+      const w = await s.w();
+      return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null;
+    }, 10_000, 'needs you');
+  };
+  let w = await prompted(/mkdir -p/);
+  const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
+  for (const [who, call] of others()) {
+    for (const key of ['2', '3']) refused(await http(ah, 'POST', at('choose'), { ...call, body: { key, prompt: w.askId } }), 'person_only', `${who}, row ${key}`);
+    refused(await http(ah, 'POST', at('send'), { ...call, body: { text: '2' } }), 'person_only', `${who}, typed`);
+  }
+  assert.equal(s.keys(), '', 'nothing typed');
+  s.next();
+  w = await prompted(/git push --force/);
+  for (const [who, call] of others()) {
+    refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', who);
+    refused(await http(ah, 'POST', at('choose'), { ...call, body: { key: '1', prompt: w.askId } }), 'guardrail_blocked', who);
+    refused(await http(ah, 'POST', at('send'), { ...call, body: { text: '1' } }), 'guardrail_blocked', `${who}, typed`);
+  }
+  const later = await http(ah, 'POST', at('send'), { token: ah.localToken(), body: { text: 'then run the tests' } });
+  assert.deepEqual([later.status, later.json().outcome], [200, 'queued'], 'words for after it wait in line, as they did');
+  assert.equal(s.keys(), '', 'nothing typed');
+  const yes = await http(ah, 'POST', at('choose'), { token: app, origin: null, body: { key: '2', prompt: w.askId } });
+  assert.equal(yes.status, 200, yes.body);
+  assert.match(s.keys(), /KEY:/, 'and it was typed');
+  assert.deepEqual((await audited('session.choose')).asker, { kind: 'person', device: 'iPhone' });
+});
+
+test("an agent's own question to its user isn't answered by a caller nobody can name", async () => {
+  const s = await launch('asker');
+  const questions = [{ question: 'Pick a color', header: 'Color', multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }] }, { question: 'Pick toppings', header: 'Toppings', multiSelect: true, options: [{ label: 'Cheese' }, { label: 'Olives' }, { label: 'Basil' }] }];
+  const set = (k: string, v: string) => ah.tmux('set-option', '-w', '-t', s.id, k, v);
+  set('@ah-harness', 'asker');
+  set('@ah-state', 'waiting');
+  set('@ah-state-at', String(Math.floor(Date.now() / 1000)));
+  set('@ah-ask', JSON.stringify({ kind: 'choice', text: 'Pick a color', questions }));
+  await until(async () => (await s.w())?.ask?.questions, 10_000, 'its question');
+  const body = { answers: [{ picked: [1] }, { picked: [2, 0], text: 'Fox' }] };
+  for (const [who, call] of others()) {
+    refused(await http(ah, 'POST', `/api/sessions/${s.uid}/questions`, { ...call, body }), 'person_only', who);
+    refused(await http(ah, 'POST', `/api/sessions/${s.uid}/questions`, { ...call, body: { chat: true } }), 'person_only', `${who}, to chat`);
+  }
+  const typed = join(logs, 'asks.log');
+  assert.equal(existsSync(typed) && readFileSync(typed, 'utf8'), false, 'nothing typed');
+  // How a whole answer goes in is choices.test.ts's: here, that a person's does.
+  const yours = await http(ah, 'POST', `/api/sessions/${s.uid}/questions`, { token: app, origin: null, body });
+  assert.notEqual(yours.status, 403, yours.body);
+  assert.match(readFileSync(typed, 'utf8'), /KEY:/);
+});
+
+test("a yes to a folder's question lets that one start go on, whoever says it, and only a person's is remembered", async () => {
+  const known = async () => (await http(ah, 'GET', '/api/trust', { cookie })).json().trusted.length;
+  await Promise.all(TRUST.map(async ([agent], i) => {
+    const [who, call] = others()[i % 2];
+    const s = await launch(`trusts-${agent}`);
+    const w = await until(async () => { const w = await s.w(); return w?.ask?.trust ? w : null; }, 10_000, `${agent}'s question`);
+    const r = await http(ah, 'POST', `/api/sessions/${s.uid}/choose`, { ...call, body: { key: w.ask.trust.accept, prompt: w.askId } });
+    assert.equal(r.status, 200, `${agent}, ${who}: ${r.body}`);
+    assert.match(readFileSync(join(logs, `trusts-${agent}.log`), 'utf8'), /KEY:/, `${agent}: typed`);
+  }));
+  assert.equal(await known(), 0, "not remembered as the owner's");
+});
+
+test('letting a session go on without asking is a person’s', async () => {
+  const s = await launch('claude');
+  for (const [who, call] of others()) {
+    refused(await http(ah, 'POST', `/api/sessions/${s.uid}/mode`, { ...call, body: { mode: 'yolo' } }), 'person_only', who);
+    refused(await http(ah, 'POST', `/api/sessions/${s.uid}/relaunch`, { ...call, body: { mode: 'yolo', interrupt: true } }), 'person_only', who);
+  }
+  for (const [who, call] of people()) assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/mode`, { ...call, body: { mode: 'yolo' } })).status, 200, who);
+});
+
+test('the security log tells a browser on this machine from a shell on it', async () => {
+  const s = await launch('claude');
+  for (const [who, call, asker] of [...others(), ...people()]) {
+    const r = await http(ah, 'POST', `/api/sessions/${s.uid}/mode`, { ...call, body: { mode: 'default' } });
+    assert.equal(r.status, 200, `${who}: ${r.body}`);
+    assert.deepEqual((await audited('session.mode')).asker, asker, who);
+  }
+});
+
+test('on another machine of the House its hub says who asks, and the same holds there', async () => {
+  const house = await startHouse({ auth: true, farAuth: true, farPresets: (bin: string) => fakePresets(bin).map((p: any) => (p.id === 'claude' ? { ...p, modes: [{ id: 'default', name: 'Ask' }, { id: 'yolo', name: 'YOLO', args: ['--yolo'], dangerous: true }] } : p)) });
+  try {
+    const { hub, far, farId, farProject } = house;
+    const you = await signIn(hub, 'laptop');
+    const r = await http(hub, 'POST', '/api/windows', { cookie: you, body: { preset: 'claude', cwd: farProject, placement: { hostId: farId } } });
+    assert.equal(r.status, 201, r.body);
+    const { uid } = r.json();
+    await until(async () => (await http(hub, 'GET', '/api/state', { cookie: you })).json().windows.find((w: any) => w.uid === uid)?.harnessId, 15_000, 'its agent up');
+    const mode = 'yolo';
+    refused(await http(hub, 'POST', `/api/sessions/${uid}/mode`, { token: hub.localToken(), body: { mode } }), 'person_only', 'the hub’s command line');
+    refused(await http(hub, 'POST', `/api/sessions/${uid}/relaunch`, { token: hub.localToken(), body: { mode, interrupt: true } }), 'person_only', 'its relaunch');
+    // Straight at that machine, which has sign-ins of its own.
+    refused(await http(far, 'POST', `/api/sessions/${uid}/mode`, { token: far.localToken(), body: { mode } }), 'person_only', 'its own command line');
+    refused(await http(far, 'POST', `/api/sessions/${uid}/relaunch`, { token: far.localToken(), body: { mode, interrupt: true } }), 'person_only', 'its own command line’s relaunch');
+    const yours = await http(hub, 'POST', `/api/sessions/${uid}/mode`, { cookie: you, body: { mode } });
+    assert.equal(yours.status, 200, yours.body);
+  } finally {
+    await house.close();
+  }
+});

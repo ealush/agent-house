@@ -3,20 +3,22 @@ import { statusWord } from './status.ts';
 
 type Member = Pick<Win, 'host' | 'uid' | 'key' | 'supervision' | 'status' | 'queued' | 'pinned' | 'limit' | 'agent' | 'unsent'>;
 
-/** Scope first. A worker stays visible if its chief is elsewhere or the worker needs attention. */
-export function inboxTeams<T extends Member>(windows: T[]) {
+/**
+ * The Inbox's own rows. A worker folds into its Chief's row, unless its Chief is elsewhere or it has
+ * something to show there: only where it's listed, never how many the Chief has (`workersOf`, `teamLine`).
+ */
+export function inboxRows<T extends Member>(windows: T[]): T[] {
   const chiefs = new Map(windows.filter((w) => w.supervision?.role === 'chief' && w.status !== 'waiting').map((w) => [w.host + '/' + w.uid, w]));
-  const workers = new Map<string, T[]>();
-  const rows = windows.filter((w) => {
+  return windows.filter((w) => {
     if (w.supervision?.role !== 'worker' || !w.supervision.managedBy || w.pinned || w.queued || w.unsent || w.status === 'waiting' || statusWord(w) === 'limited') return true;
     const chief = chiefs.get(w.host + '/' + w.supervision.managedBy);
-    if (!chief || (w.status === 'busy' && chief.status !== 'busy')) return true;
-    const group = workers.get(chief.key) ?? [];
-    group.push(w);
-    workers.set(chief.key, group);
-    return false;
+    return !chief || (w.status === 'busy' && chief.status !== 'busy');
   });
-  return { rows, workers };
+}
+
+/** "6 workers · 2 working": all of them (`workersOf`), wherever each is listed. */
+export function teamLine(workers: Pick<Win, 'status' | 'agent' | 'limit' | 'runsOn'>[]): string {
+  return `${workers.length} worker${workers.length === 1 ? '' : 's'} · ${workers.filter((w) => statusWord(w) === 'working').length} working`;
 }
 
 /** 12s, 1:12, 1:02:09. */

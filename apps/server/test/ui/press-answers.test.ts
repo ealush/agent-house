@@ -1,0 +1,881 @@
+// The keyboard is taken to an answer by the keyboard, or by a click that gave it (web/pressAnswers.ts). A mouse that only
+// came down on one (slid off, another button, a drag called off) gives nothing, and the words you go on typing are
+// still the message's: their first space or Enter used to press that answer.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
+import { build } from 'vite';
+import { withoutWorker } from './withoutWorker.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
+const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
+const ENGINES = [['Chromium', chromium, chrome], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()], ['WebKit', webkit, process.env.AH_WEBKIT || webkit.executablePath()]] as const;
+
+let dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : '';
+const open_ = new Map<string, Browser>();
+before(async () => {
+  if (dist) return;
+  dist = mkdtempSync(join(tmpdir(), 'ah-press-'));
+  await build({ configFile: join(root, 'vite.config.ts'), logLevel: 'error', build: { outDir: dist } });
+});
+after(async () => {
+  for (const b of open_.values()) await b.close();
+  if (dist && !process.env.AH_UI_DIST) rmSync(dist, { recursive: true, force: true });
+});
+const engineOf = async (name: string) => {
+  const [, engine, executablePath] = ENGINES.find((e) => e[0] === name)!;
+  if (!open_.has(name)) open_.set(name, withoutWorker(await engine.launch({ executablePath })));
+  return open_.get(name)!;
+};
+
+type Status = 'waiting' | 'busy' | 'idle';
+type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; chat?: boolean };
+const now = Math.floor(Date.now() / 1000);
+const ANSWERS = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
+const OPTIONS = [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }];
+
+function stateOf(c: Change) {
+  const state = fixture('state');
+  const one = state.windows[0];
+  Object.assign(state, { review: null, interruptions: null, history: [] });
+  state.jobs = c.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'j', runId: 'r', name: 'Nightly', title: c.decision, body: 'It would go out.', askedAt: now, options: ['Deploy', 'Skip'], freeText: true }] } : null;
+  state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: c.from ? { uid: c.from, title: 'B', agent: 'claude' } : null })), count: c.notices.length } : null;
+  const ask = c.approve ? { kind: 'approval', text: 'May I go on?' } : c.one ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which key?', multiSelect: false, options: OPTIONS, total: 1, answered: 0 } } : c.pick ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which of these?', multiSelect: true, options: OPTIONS, total: 1, answered: 0 } }
+    : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: ANSWERS };
+  state.windows = Object.entries(c.sessions ?? { A: 'waiting' }).map(([name, status], i) => ({
+    ...one, uid: `bbe9002${i}`, id: `@2${i}`, name, title: name, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`, status, limit: null,
+    queued: 0, unsent: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1), busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'idle' ? null : now - 300,
+    askId: status === 'waiting' ? `ask-${name}` : null, answerable: status === 'waiting', ask: status === 'waiting' ? ask : null,
+  }));
+  return state;
+}
+const said = (seq: number, role: string, text: string) => ({ seq, id: String(seq), role, step: 'message', at: now - 700 + seq, parts: [{ type: 'text', text }] });
+const FEED = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: Array.from({ length: 16 }, (_, i) => said(i + 1, i % 2 ? 'assistant' : 'user', 'Enough words here to take a line or two, on a phone at least. '.repeat(2))) };
+
+/** `refuses`: the host takes no answer. */
+async function open(engine: string, first: Change, at: string, wait: string, view = 'gui', refuses = false, touch = false) {
+  const ctx = await (await engineOf(engine)).newContext({ viewport: { width: 1440, height: 900 }, hasTouch: touch });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
+  const sent: string[] = [];
+  await page.addInitScript(({ feed, view, chat }) => {
+    localStorage.setItem('ah.view', view);
+    if (chat) localStorage.setItem('ah.panel', 'chat');
+    const live: Events[] = [];
+    class Events extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      constructor(url: string) {
+        super();
+        const talk = url.includes('/feed/');
+        if (!talk) live.push(this);
+        setTimeout(async () => {
+          this.dispatchEvent(new Event('open'));
+          this.dispatchEvent(new MessageEvent(talk ? 'snapshot' : 'state', { data: talk ? JSON.stringify(feed) : await (await fetch('/api/state')).text() }));
+        }, 10);
+      }
+      close() { this.readyState = 2; }
+    }
+    window.EventSource = Events as unknown as typeof EventSource;
+    // What the host says next.
+    (window as any).says = (state: unknown) => live.forEach((e) => e.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(state) })));
+  }, { feed: FEED, view, chat: first.chat });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'ah.test') return route.abort();
+    const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (existsSync(path)) return route.fulfill({ path });
+    const api = url.pathname;
+    const answers = route.request().method() === 'POST' && /\/(choose|answer|decide|dismiss|questions?|send|chat)$/.test(api);
+    if (answers) sent.push(api.split('/').at(-1)!);
+    if (answers && refuses) return route.fulfill({ status: 500, json: { error: 'It went wrong' } });
+    if (api.endsWith('/chat')) return route.fulfill({ json: answers ? { message: { role: 'assistant', text: 'So it is.', at: now }, followups: [] } : { messages: [{ id: 1, role: 'user', text: 'Is it safe?', at: now - 60 }, { id: 2, role: 'assistant', text: 'Rotate the keys first.', at: now - 50 }], subscriptionId: null } });
+    if (first.chat && api.endsWith('/subscriptions')) return route.fulfill({ json: [{ id: 's', name: 'Studio', baseUrl: '', model: 'm', hasKey: true, keyHint: '', isDefault: true, envName: '' }] });
+    return route.fulfill({ json: api.endsWith('/state') ? stateOf(first) : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities')
+      : api.endsWith('/draft') ? { text: '', device: null, rev: 1, at: now } : /\/(projects|commands|files|chats|worktrees|complete|subscriptions|queue)$/.test(api) || api === '/api/prompts' ? [] : api.endsWith('/prompts') ? { prompts: [] } : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {} });
+  });
+  await page.goto(`https://ah.test/${at}`);
+  // (The side chat shows a message's buttons once you're over it.)
+  await page.locator(wait).first().waitFor({ state: 'attached' });
+  await page.waitForTimeout(900);
+  return { ctx, page, sent };
+}
+/** What has the keyboard, and whether a key pressed an answer. */
+const watch = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as { byKey: string[]; had: Element | null };
+  Object.assign(w, { byKey: [], had: document.activeElement, kept: [] });
+  // A space nobody took scrolls the page.
+  addEventListener('keydown', (e) => e.key === ' ' && e.defaultPrevented && (w as any).kept.push((e.target as HTMLElement).className));
+  addEventListener('click', (e) => e.detail === 0 && w.byKey.push((e.target as HTMLElement).innerText || (e.target as HTMLElement).tagName), true);
+});
+const kept = (page: Page) => page.evaluate(() => { const w = window as unknown as { byKey: string[]; had: Element | null }; return { byKey: w.byKey, taken: (w as any).kept as string[], nowhere: w.had === document.body, same: document.activeElement === w.had, on: document.activeElement?.outerHTML.slice(0, 160), was: w.had?.outerHTML.slice(0, 160) }; });
+
+/** Whether the trust box is ticked, where there is one. */
+const ticks = (page: Page) => page.evaluate(() => document.querySelector<HTMLInputElement>('.ns-trust input')?.checked);
+
+const WAYS: Array<[string, (page: Page, x: number, y: number) => Promise<void>]> = [
+  ['slid off', async (page, x, y) => { await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + 6, y - 120, { steps: 4 }); await page.mouse.up(); }],
+  ['pressed by the right button', async (page, x, y) => page.mouse.click(x, y, { button: 'right' })],
+  ['pressed by the middle button', async (page, x, y) => page.mouse.click(x, y, { button: 'middle' })],
+  ['a drag called off', async (page, x, y) => {
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 20, y + 4, { steps: 4 });
+    await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'mouse' })));
+    await page.mouse.move(x + 6, y - 120, { steps: 2 });
+    await page.mouse.up();
+  }],
+];
+const MESSAGE = '.composer textarea';
+/** Each place with answers, and what you write in there, if there's anything. */
+const PLACES: Array<[what: string, state: Change, at: string, answer: string, write: string | null, view?: string]> = [
+  ['a session', {}, '#bbe90020', '.gui .approval .ask-option', MESSAGE],
+  ['a session, Approve or Deny', { approve: true }, '#bbe90020', '.gui .approval .btn', MESSAGE],
+  ['a question', { one: true }, '#bbe90020', '.gui .approval .ask-row', MESSAGE],
+  ['a question with several answers', { pick: true }, '#bbe90020', '.gui .approval .ask-row', MESSAGE],
+  ['the Inbox', {}, '', '.need-open .ask-option', null],
+  ['a decision', { sessions: { A: 'busy' }, decision: 'Deploy?' }, '', '.need-open .card-decision .ask-option', '.need-open .card-decision textarea, .need-open .card-decision input'],
+  ['the notices', { sessions: { A: 'busy' }, notices: ['The build is green', 'The notes are drafted'] }, '', '.notices-clear', null],
+  ['the bar under the terminal', {}, '#bbe90020', '.ask-banner .ask-option', null, 'terminal'],
+  ['the trust checkbox', { sessions: { A: 'busy' } }, '#new', '.ns-trust input', 'textarea'],
+  ['a session, writing in its side chat', { chat: true }, '#bbe90020', '.gui .approval .ask-option', '.sidechat-field textarea'],
+  ['the side chat’s own “Send to session”', { sessions: { A: 'busy' }, chat: true }, '#bbe90020', '.sidechat-msg.assistant .msg-actions .btn:last-child', '.sidechat-field textarea'],
+];
+for (const [name, , path] of ENGINES) for (const [what, state, at, answer, write, view] of PLACES) test(`${name}, ${what}: a press that gave nothing leaves the keyboard where it was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, state, at, answer, view);
+  const box = page.locator(write ?? 'nothing').first();
+  let says = '';
+  if (write) {
+    await box.click();
+    await page.keyboard.type('Then we tag it');
+    // In the middle of its words: the caret stays there too.
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  }
+  for (const [way, press] of WAYS) {
+    if (answer.includes('sidechat')) await page.locator('.sidechat-bubble').last().hover();
+    await page.waitForTimeout(150);
+    const r = (await page.locator(answer).first().boundingBox())!;
+    await watch(page);
+    const ticked = await ticks(page);
+    await press(page, r.x + r.width / 2, r.y + r.height / 2);
+    await page.waitForTimeout(700);
+    await page.keyboard.type(' so', { delay: 20 });
+    if (write) says += ' so';
+    await page.waitForTimeout(80);
+    const after = await kept(page);
+    assert.deepEqual(after.byKey, [], `${way}: a key pressed it`);
+    assert.ok(after.same, `${way}: the keyboard went from ${after.was} to ${after.on}`);
+    if (!write && view !== 'terminal') assert.deepEqual([after.nowhere, after.taken], [true, []], `${way}: with the keyboard nowhere, a space scrolls the page`);
+    if (write) assert.equal(await box.inputValue(), `Then we ta${says}g it`, way);
+    assert.deepEqual(sent, [], way);
+    assert.equal(await ticks(page), ticked, way);
+  }
+  // Its words: nothing is pressed there, and a digit in what you go on writing is a digit.
+  const words = await page.evaluate((answer) => {
+    const card = document.querySelector(answer)!.closest('.need-open, .ask-banner, .approval, .ns-trust, section[aria-label="Notices"], .sidechat-msg')!;
+    const el = [...card.querySelectorAll('.ask-text, .ask-asked, .ask-desc, .card-kind, .decision-body, .notice p, .ns-trust-says > span, .sidechat-bubble p')].find((e) => e.getBoundingClientRect().height > 8)!;
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const r = range.getBoundingClientRect();
+    return { x: r.x, y: r.y + r.height / 2, w: r.width, says: el.textContent!.trim() };
+  }, answer);
+  if (!at.includes('new')) {
+    await watch(page);
+    // One in the same breath, one later; and the middle button pastes nothing there.
+    await page.mouse.click(words.x + 12, words.y);
+    await page.keyboard.type(' 2');
+    if (write) says += ' 2';
+    await page.mouse.click(words.x + 12, words.y, { button: 'middle' });
+    await page.waitForTimeout(500);
+    await page.keyboard.type(' 2', { delay: 20 });
+    if (write) says += ' 2';
+    await page.waitForTimeout(80);
+    const after = await kept(page);
+    assert.deepEqual([after.byKey, sent], [[], []], 'a digit after a press on its words');
+    assert.ok(after.same, `its words: the keyboard went to ${after.on}`);
+    if (write) assert.equal(await box.inputValue(), `Then we ta${says}g it`);
+    // They can be selected.
+    await page.mouse.move(words.x + 1, words.y);
+    await page.mouse.down();
+    await page.mouse.move(words.x + words.w + 2, words.y, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForTimeout(50);
+    assert.equal((await page.evaluate(() => getSelection()!.toString())).trim(), words.says);
+    await page.keyboard.type('2');
+    await page.waitForTimeout(80);
+    assert.deepEqual([(await kept(page)).byKey, sent], [[], []], 'a digit after selecting its words');
+    if (write) await box.click();
+  }
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(150);
+  // (In a decision's own field it sends the words you wrote there.)
+  const own = !!write?.includes('.card-decision');
+  assert.deepEqual([...new Set((await kept(page)).byKey)], own ? ['Answer'] : [], 'Enter');
+  assert.deepEqual(sent, own ? ['decide'] : write?.includes('sidechat') ? ['chat'] : write === MESSAGE ? ['send'] : [], 'Enter');
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: what the keyboard and a click do with answers is as it was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  // By the arrows and Space; the ring is there for them, and not for a press.
+  {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    await page.evaluate(() => (document.querySelector('.gui .ask-panel') as HTMLElement).focus());
+    await page.keyboard.press('ArrowDown');
+    const ring = () => page.evaluate(() => [document.activeElement?.className.includes('ask-option'), getComputedStyle(document.activeElement!).outlineStyle]);
+    assert.deepEqual(await ring(), [true, 'solid'], 'an arrow lands on an answer, with its ring');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(700);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, ['choose'], 'Space gives it');
+    await ctx.close();
+  }
+  // A click still gives the answer; in a form, the keyboard goes on from what was picked, without a ring.
+  {
+    const { ctx, page, sent } = await open(name, { pick: true }, '#bbe90020', '.gui .approval .ask-row');
+    await page.locator('.gui .ask-row').nth(1).click();
+    const on = await page.evaluate(() => [document.activeElement?.closest('.ask-panel') !== null, getComputedStyle(document.activeElement!).outlineStyle]);
+    assert.deepEqual(on, [true, 'none']);
+    await page.waitForTimeout(700);
+    await page.keyboard.press('1');
+    assert.deepEqual(await page.locator('.gui .ask-row').evaluateAll((all) => all.map((e) => e.getAttribute('aria-checked') ?? '')).then((a) => a.slice(0, 3)), ['true', 'true', 'false'], 'its keys go on');
+    assert.deepEqual(sent, []);
+    await ctx.close();
+  }
+  // A screen reader presses with no mouse at all.
+  {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    await page.evaluate(() => (document.querySelector('.gui .ask-option') as HTMLElement).click());
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, ['choose']);
+    await ctx.close();
+  }
+  // The host didn't take the answer you clicked while you were writing: the next space is the message's, not that answer again.
+  {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option', 'gui', true);
+    await page.locator(MESSAGE).first().click();
+    await page.keyboard.type('Then');
+    await page.locator('.gui .ask-option').first().click();
+    await page.waitForTimeout(700);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(700);
+    await page.keyboard.type(' tag it', { delay: 20 });
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, ['choose'], 'sent once');
+    assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Then tag it');
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: an answer the host refused isn't given again by the next key, wherever the keyboard was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const on = (page: Page) => page.evaluate(() => document.activeElement?.closest('.ask-option')?.textContent ?? null);
+  // On the first answer, by the arrows.
+  {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option', 'gui', true);
+    await page.evaluate(() => (document.querySelector('.gui .ask-panel') as HTMLElement).focus());
+    await page.keyboard.press('ArrowDown');
+    const first = await on(page);
+    assert.match(first!, /Yes/);
+    const second = page.locator('.gui .ask-option').nth(1);
+    const r = (await second.boundingBox())!;
+    await page.mouse.move(r.x + 60, r.y + r.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(r.x + 60, r.y - 200, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    assert.equal(await on(page), null, 'slid off the second: on no answer');
+    assert.deepEqual(sent, []);
+    await second.click();
+    await page.waitForTimeout(700);
+    assert.equal(await on(page), null, 'on no answer');
+    for (const key of ['Space', 'Enter', '2']) (await page.keyboard.press(key), await page.waitForTimeout(650));
+    assert.deepEqual(sent, ['choose'], 'sent once');
+    // The arrows go to a choice again, and there a key gives it.
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await on(page), first);
+    await page.waitForTimeout(650);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, ['choose', 'choose']);
+    await ctx.close();
+  }
+  // In a card with no panel: a decision.
+  {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'busy' }, decision: 'Deploy?' }, '', '.need-open .card-decision .ask-option', 'gui', true);
+    await page.locator('.need-open .card-decision .ask-option').nth(1).focus();
+    await page.locator('.need-open .card-decision .ask-option').first().click();
+    await page.waitForTimeout(700);
+    for (const key of ['Space', 'Enter', '1']) (await page.keyboard.press(key), await page.waitForTimeout(100));
+    assert.deepEqual(sent, ['decide'], 'sent once');
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: another request comes while the button is down, and a digit in the same breath`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const again = { ...stateOf({}) };
+  again.windows = again.windows.map((w: object) => ({ ...w, askId: 'ask-next', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Publish the keys\n\nDo you want to proceed?', options: ANSWERS.slice(0, 2) } }));
+  for (const where of ['.gui .approval .ask-option', '.gui .approval .ask-desc']) for (const writing of [true, false]) {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', where);
+    const box = page.locator(MESSAGE).first();
+    if (writing) {
+      await box.click();
+      await page.keyboard.type('Take');
+    } else {
+      // A session just opened takes the keyboard back by itself for its first 1.5 s (Session.tsx claimKeyboard).
+      await page.waitForTimeout(1200);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    }
+    const r = (await page.locator(where).first().boundingBox())!;
+    await page.mouse.move(r.x + 20, r.y + r.height / 2);
+    // Its next request in the very task of the press, before anything a timer puts back.
+    await page.evaluate((next) => addEventListener('mousedown', () => (window as any).says(next), { once: true }), again);
+    await page.mouse.down();
+    await page.locator('.gui .approval', { hasText: 'publish.sh' }).waitFor();
+    await page.mouse.up();
+    await page.keyboard.type(' 2');
+    await page.waitForTimeout(700);
+    await page.keyboard.type(' 2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, [], where);
+    assert.equal(await page.evaluate(() => !!document.activeElement!.closest('.ask-panel')), false, where);
+    if (writing) assert.equal(await box.inputValue(), 'Take 2 2');
+    assert.equal(await page.locator('.gui .ask-panel').getAttribute('tabindex'), '-1', 'it can still be given the keyboard');
+    await ctx.close();
+  }
+  // A digit before any timer has run.
+  const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-desc');
+  await page.waitForTimeout(1200);
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    const key = () => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true }));
+    addEventListener('mousedown', () => (key(), Promise.resolve().then(key)));
+    document.addEventListener('selectionchange', key);
+    addEventListener('focusin', key);
+    addEventListener('mouseup', key);
+  });
+  const r = (await page.locator('.gui .ask-desc').first().boundingBox())!;
+  await page.mouse.move(r.x + 20, r.y + r.height / 2);
+  await Promise.all([page.mouse.down(), page.keyboard.press('2'), page.mouse.up(), page.keyboard.press('2')]);
+  await page.waitForTimeout(200);
+  assert.deepEqual(sent, []);
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}, the Inbox: Escape after a press that gave nothing leaves the keyboard on no answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, {}, '', '.need-open .ask-option');
+  await watch(page);
+  for (const [way, press] of WAYS) {
+    const r = (await page.locator('.need-open .ask-option').nth(1).boundingBox())!;
+    await press(page, r.x + r.width / 2, r.y + r.height / 2);
+    await page.waitForTimeout(300);
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => !!document.activeElement!.closest('.ask-panel')), false, way);
+    await page.keyboard.type(' so 2', { delay: 20 });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    assert.deepEqual([sent, (await kept(page)).byKey.filter((t) => /Yes|No/.test(t))], [[], []], way);
+  }
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: once the answer you clicked is taken, you write the next message, wherever the keyboard was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const was of ['nowhere', 'the message', 'an answer']) {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    // A session just opened takes the keyboard back by itself for its first 1.5 s (Session.tsx claimKeyboard).
+    await page.waitForTimeout(1200);
+    if (was === 'the message') await page.locator(MESSAGE).first().click();
+    else if (was === 'an answer') await page.locator('.gui .ask-option').nth(1).focus();
+    else await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.waitForTimeout(100);
+    await page.locator('.gui .ask-option').first().click();
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], was);
+    await page.evaluate((next) => (window as any).says(next), stateOf({ sessions: { A: 'busy' } }));
+    await page.locator('.gui .approval').waitFor({ state: 'detached' });
+    await page.waitForTimeout(200);
+    await page.keyboard.type('Next, 2 of them');
+    assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Next, 2 of them', was);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: the keyboard is on the card already, and a press on its words takes the answer keys away, from a choice with a ring too`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const words = async (page: Page, on: string) => {
+    const r = (await page.locator(on).first().boundingBox())!;
+    return [r.x + 12, r.y + r.height / 2] as const;
+  };
+  const type = async (page: Page) => (await page.keyboard.type('Take 2 of them', { delay: 15 }), await page.waitForTimeout(700), await page.keyboard.type('2'), await page.waitForTimeout(100));
+  /** Opened by its address, the message box has the keyboard; Reply takes it to the question. */
+  const reply = async (page: Page) => (await page.waitForTimeout(1200), await page.keyboard.press('Control+Alt+r'), await page.waitForTimeout(100));
+  // By Reply, on the card itself.
+  for (const slides of [false, true]) {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    await reply(page);
+    assert.equal(await page.evaluate(() => document.activeElement!.matches('.ask-panel')), true, 'it has the keyboard');
+    if (slides) await WAYS[0][1](page, ...(await words(page, '.gui .ask-option')));
+    else await page.mouse.click(...(await words(page, '.gui .ask-desc')));
+    const digits = () => page.locator('.gui .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await digits(), '0', 'no digit shows that would answer nothing');
+    await type(page);
+    assert.deepEqual(sent, [], slides ? 'slid off' : 'its words');
+    // An arrow brings them back.
+    await page.keyboard.press('ArrowDown');
+    assert.equal(await digits(), '1');
+    await page.waitForTimeout(650);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose']);
+    await ctx.close();
+  }
+  // A question's words.
+  for (const at of ['#bbe90020', '']) for (const one of [true, false]) {
+    const { ctx, page, sent } = await open(name, one ? { one } : { pick: true }, at, '.ask-panel .ask-text');
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => (document.querySelector('.gui .ask-panel, .need-open .ask-panel') as HTMLElement).focus());
+    await page.mouse.click(...(await words(page, '.ask-panel .ask-text')));
+    await type(page);
+    assert.deepEqual([sent, await page.locator('.ask-row[aria-checked=true]').count()], [[], 0], `its words ${at} ${one}`);
+    await ctx.close();
+  }
+  // On a choice by an arrow, with its ring.
+  {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    await reply(page);
+    await page.keyboard.press('ArrowDown');
+    await page.mouse.click(...(await words(page, '.gui .ask-desc')));
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, [], 'the press took the ring away, and the keys with it');
+    await page.keyboard.press('ArrowDown');
+    await page.waitForTimeout(650);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], 'an arrow brings them back');
+    await ctx.close();
+  }
+  // In the Inbox a digit answers from anywhere on the card: after a press on its words or title line, and after an answer the host refused, it doesn't.
+  for (const spot of ['.need-open .ask-desc', '.need-open .card-from', '.need-open .ask-option']) {
+    const { ctx, page, sent } = await open(name, {}, '', '.need-open .ask-option', 'gui', true);
+    await page.evaluate(() => (document.querySelector('.need-open .ask-panel') as HTMLElement).focus());
+    await page.mouse.click(...(await words(page, spot)));
+    await page.waitForTimeout(700);
+    await type(page);
+    assert.deepEqual(sent, spot.includes('option') ? ['choose'] : [], spot);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a press beside the card takes the keyboard from it for good, whatever the host says that moment`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+  await page.waitForTimeout(1200);
+  await page.keyboard.press('Control+Alt+r');
+  await page.waitForTimeout(100);
+  assert.equal(await page.evaluate(() => document.activeElement!.matches('.ask-panel')), true, 'it has the keyboard');
+  const next = stateOf({});
+  next.windows[0].title = 'Another name';
+  await page.evaluate((next) => {
+    // On a busy page the next frame comes late.
+    const frame = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (then) => frame(() => setTimeout(() => then(performance.now()), 150));
+    addEventListener('focusout', () => setTimeout(() => (window as any).says(next), 20), { once: true });
+  }, next);
+  // Ground that can't have the keyboard itself, as a message can.
+  const at = await page.evaluate(() => {
+    for (let y = 60; y < innerHeight; y += 12) for (let x = innerWidth - 12; x > 300; x -= 24) {
+      const el = document.elementFromPoint(x, y);
+      if (el && !el.closest('[tabindex], a, button, input, textarea, summary, .ask-panel, .approval')) return { x, y };
+    }
+    return null;
+  });
+  assert.ok(at, 'there is empty ground');
+  await page.mouse.click(at.x, at.y);
+  await page.getByText('Another name').first().waitFor();
+  assert.equal(await page.evaluate(() => !!document.activeElement!.closest('.ask-panel')), false);
+  await page.keyboard.type('2');
+  await page.waitForTimeout(100);
+  assert.deepEqual(sent, []);
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: after a mouse's answer the next request gets no digits until an arrow, however the keyboard had come to the card`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const second = (sessions: Record<string, Status>, ask: string) => {
+    const next = stateOf({ sessions });
+    for (const w of next.windows) if (w.status === 'waiting') Object.assign(w, { askId: `ask-${ask}`, ask: { kind: 'command', text: `Bash command\n\n  ./keys/${ask}.sh\n  Next\n\nDo you want to proceed?`, options: ANSWERS.slice(0, 2) } });
+    return next;
+  };
+  for (const by of ['pointer', 'arrow', 'Tab']) for (const at of ['#bbe90020', '']) {
+    const inbox = !at;
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting', B: inbox ? 'waiting' : 'busy' } }, at, '.ask-panel .ask-option');
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.waitForTimeout(100);
+    if (by === 'arrow') {
+      await page.locator('.ask-panel').first().focus();
+      await page.keyboard.press('ArrowDown');
+      await page.waitForTimeout(650);
+    }
+    // By Tab to the second, and the press on that very one.
+    if (by === 'Tab') (await tabTo(page, inbox ? '.need-open .ask-option' : '.gui .approval .ask-option'), await page.waitForTimeout(650));
+    await page.locator('.ask-panel .ask-option').nth(by === 'Tab' ? 1 : 0).click();
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose']);
+    // The same session asks again; in the Inbox, then its next card.
+    for (const next of [second({ A: 'waiting', B: inbox ? 'waiting' : 'busy' }, 'publish'), ...(inbox ? [second({ A: 'busy', B: 'waiting' }, 'archive')] : [])]) {
+      await page.evaluate((next) => (window as any).says(next), next);
+      const asks = next.windows.find((w: { status: string }) => w.status === 'waiting').ask.text.match(/keys\/\w+\.sh/)[0];
+      await page.locator('.approval, .need-open', { hasText: asks }).first().waitFor();
+      await page.waitForTimeout(900);
+      await page.keyboard.type('Take 2 of them', { delay: 15 });
+      await page.waitForTimeout(100);
+      assert.deepEqual(sent, ['choose'], `${by} ${at}`);
+    }
+    if (by === 'arrow' && !inbox) {
+      await page.keyboard.press('ArrowDown');
+      await page.waitForTimeout(650);
+      await page.keyboard.press('2');
+      await page.waitForTimeout(100);
+      assert.deepEqual(sent, ['choose', 'choose'], 'an arrow wakes them');
+    }
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a waiting session opened by a pointer has the keyboard in its message box, by a key on its question`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const sessions = { A: 'busy', B: 'waiting' } as const;
+  const row = '.side-session:has-text("B")';
+  const onAsk = (page: Page) => page.evaluate(() => !!document.activeElement!.closest('.ask-panel'));
+  for (const wait of [0, 500, 2000]) {
+    const { ctx, page, sent } = await open(name, { sessions }, '#bbe90020', row);
+    await page.waitForTimeout(1200);
+    await page.locator(row).first().click();
+    if (wait) await page.waitForTimeout(wait);
+    else await page.locator('.gui .ask-option').first().waitFor();
+    await page.keyboard.type('Take 2 of them', { delay: 15 });
+    await page.waitForTimeout(2000);
+    await page.keyboard.type(' 2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, [], `after ${wait} ms`);
+    // (Words typed while the page still changes may be lost: not this rule's.)
+    if (wait) assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Take 2 of them 2', `after ${wait} ms`);
+    await ctx.close();
+  }
+  // By Enter on its row, and by a screen reader, which presses it with no pointer.
+  for (const how of ['Enter', 'a screen reader']) {
+    const { ctx, page, sent } = await open(name, { sessions }, '#bbe90020', row);
+    await page.waitForTimeout(1200);
+    await page.locator(row).first().focus();
+    if (how === 'Enter') await page.keyboard.press('Enter');
+    else await page.locator(row).first().evaluate((el: HTMLElement) => el.click());
+    await page.locator('.gui .ask-option').first().waitFor();
+    await page.waitForTimeout(1800);
+    assert.equal(await onAsk(page), true, how);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], how);
+    await ctx.close();
+  }
+  // From the message box, Reply goes to the question.
+  {
+    const { ctx, page } = await open(name, { sessions }, '#bbe90020', row);
+    await page.waitForTimeout(1200);
+    await page.locator(row).first().click();
+    await page.waitForTimeout(1800);
+    assert.equal(await onAsk(page), false);
+    await page.keyboard.press('Control+Alt+r');
+    await page.waitForTimeout(200);
+    assert.equal(await onAsk(page), true, 'Reply');
+    await ctx.close();
+  }
+});
+
+const WAITING = { A: 'busy', B: 'waiting' } as const;
+const TO_B = '#bbe90021';
+const OPENINGS: Array<[string, Change, string, (page: Page) => Promise<unknown>]> = [
+  ['the sidebar', { sessions: WAITING }, '#bbe90020', (page) => page.locator('.side-session:has-text("B")').first().click()],
+  ['its card in the Inbox', { sessions: WAITING }, '', (page) => page.locator('.need-open a.card-title').first().click()],
+  ['a notice', { sessions: WAITING, notices: ['The keys are old'], from: 'bbe90021' }, '', (page) => page.locator('section[aria-label="Notices"] .notice', { hasText: 'The keys are old' }).getByRole('button', { name: /Open|B/ }).first().click()],
+  // As a link or a notification changes the address of a page that's open.
+  ['a link', { sessions: WAITING }, '#bbe90020', (page) => page.evaluate((to) => void (location.hash = to), TO_B)],
+  ['a reload', { sessions: WAITING }, TO_B, (page) => page.reload()],
+];
+for (const [name, , path] of ENGINES) for (const [way, state, at, go] of OPENINGS) test(`${name}: opened by ${way} and answered by the mouse, the next request isn't answered by what you write`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, state, at, '.side-session:has-text("B")');
+  await page.waitForTimeout(1200);
+  await go(page);
+  const yes = page.locator('.gui .approval .ask-option').first();
+  await yes.waitFor();
+  await page.waitForTimeout(1800);
+  const inBox = await page.evaluate(() => document.activeElement!.matches('.composer textarea'));
+  await yes.click();
+  await page.waitForTimeout(100);
+  assert.deepEqual(sent, ['choose']);
+  const next = stateOf(state);
+  Object.assign(next.windows[1], { askId: 'ask-next', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Publish the keys\n\nDo you want to proceed?', options: ANSWERS } });
+  await page.evaluate((next) => (window as any).says(next), next);
+  await page.locator('.gui .approval', { hasText: 'publish.sh' }).waitFor();
+  await page.waitForTimeout(1500);
+  await page.keyboard.type('Take 2 of them', { delay: 15 });
+  await page.waitForTimeout(100);
+  assert.deepEqual(sent, ['choose']);
+  assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Take 2 of them');
+  assert.equal(inBox, true, 'the message box had the keyboard once it was open');
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed gets the next question's title, on a busy page too, and no digit there until a Tab or an arrow`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const next = stateOf({ sessions: { A: 'waiting' } });
+  Object.assign(next.windows[0], { askId: 'ask-publish', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Next\n\nDo you want to proceed?', options: ANSWERS.slice(0, 2) } });
+  for (const busy of [false, true]) for (const key of ['Tab', 'ArrowDown']) {
+    const why = `${busy ? 'busy' : 'calm'}, ${key}`;
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting' } }, '', '.need-open .ask-option');
+    // Whatever waits as long as a card does runs in one go, as on a page that was busy when it came due.
+    if (busy) await page.evaluate(() => {
+      const real = window.setTimeout;
+      let due: Array<() => void> = [];
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => {
+        if (ms <= 300 || ms > 400) return real(f, ms, ...rest);
+        if (due.push(f) === 1) real(() => due.splice(0).forEach((g) => g()), ms + 20);
+        return 0;
+      }) as typeof window.setTimeout;
+    });
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.locator('.need-open .ask-option').first().click();
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], why);
+    await page.evaluate((next) => (window as any).says(next), next);
+    await page.locator('.need-open:not([inert])', { hasText: 'publish.sh' }).waitFor();
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => document.activeElement!.className), 'card-title', why);
+    await page.keyboard.type('Take 2 of them', { delay: 15 });
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], `${why}: words and a digit`);
+    const digit = () => page.locator('.need-open .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
+    assert.equal(await digit(), '0', `${why}: no digit shows that would answer nothing`);
+    await page.keyboard.press(key);
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose', 'choose'], `${why}: asked for by a key`);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a key right behind a press that gave nothing takes the keyboard where it goes, on a busy page too`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const key of ['Tab', 'Shift+Tab', 'Control+Alt+r']) {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      // What is to run right after the button comes up waits, as on a page that's busy then.
+      const real = window.setTimeout;
+      let up = false;
+      window.addEventListener('pointerup', () => ((up = true), real(() => (up = false), 30)), true);
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => real(f, up && !ms ? 200 : ms, ...rest)) as typeof window.setTimeout;
+    });
+    const second = (await page.locator('.gui .approval .ask-option').nth(1).boundingBox())!;
+    await page.mouse.move(second.x + 30, second.y + second.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await page.keyboard.press(key);
+    await page.waitForTimeout(40);
+    const at = () => page.evaluate(() => { const a = document.activeElement!; return `${a.tagName}.${a.className} ${a.closest('.ask-option')?.textContent ?? ''}`; });
+    const went = await at();
+    await page.waitForTimeout(700);
+    assert.equal(await at(), went, `${key}: it stays where the key took it`);
+    if (key === 'Control+Alt+r') await page.keyboard.press('2');
+    else if (went.includes('ask-option')) await page.keyboard.press('Space');
+    else assert.notEqual(name, 'Chromium', `${key} goes to an answer: ${went}`);
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, key === 'Control+Alt+r' || went.includes('ask-option') ? ['choose'] : [], `${key}: ${went}`);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) for (const view of ['gui', 'terminal']) test(`${name}, ${view === 'gui' ? 'the conversation' : 'under the terminal'}: by Reply, an answer by the mouse makes the next request's digits quiet, one by a key doesn't`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const next = stateOf({});
+  Object.assign(next.windows[0], { askId: 'ask-next', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Publish the keys\n\nDo you want to proceed?', options: ANSWERS } });
+  for (const [by, wait] of [['mouse', 0], ['mouse', 700], ['key', 700]] as const) {
+    const why = `${by}, after ${wait} ms`;
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.ask-panel .ask-option', view);
+    await page.waitForTimeout(1200);
+    await page.keyboard.press('Control+Alt+r');
+    await page.waitForTimeout(700);
+    assert.equal(await page.evaluate(() => document.activeElement!.matches('.ask-panel')), true, `${why}: Reply goes to the question`);
+    if (by === 'mouse') await page.locator('.ask-panel .ask-option').first().click();
+    else await page.keyboard.press('1');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose'], why);
+    await page.evaluate((next) => (window as any).says(next), next);
+    await page.locator(view === 'gui' ? '.approval' : '.ask-banner', { hasText: /publish/i }).first().waitFor();
+    await page.waitForTimeout(wait);
+    if (by === 'mouse') {
+      await page.keyboard.type('Take 2 of them', { delay: 15 });
+      await page.waitForTimeout(700);
+      await page.keyboard.press('2');
+      await page.waitForTimeout(100);
+      assert.deepEqual(sent, ['choose'], why);
+      await page.keyboard.press('ArrowDown');
+      await page.waitForTimeout(700);
+    }
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, ['choose', 'choose'], `${why}: asked for by a key`);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: Reply wakes the digits a mouse made quiet, and the next mouse's answer makes them quiet again`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const asks = (word: string) => {
+    const next = stateOf({});
+    Object.assign(next.windows[0], { askId: `ask-${word}`, ask: { kind: 'command', text: `Bash command\n\n  ./keys/${word}.sh\n  ${word} the keys\n\nDo you want to proceed?`, options: ANSWERS } });
+    return next;
+  };
+  for (const first of ['its words', 'an answer']) for (const times of [1, 2]) {
+    const why = `${first}, Reply ${times}×`;
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+    const says = async (word: string) => {
+      await page.evaluate((next) => (window as any).says(next), asks(word));
+      await page.locator('.gui .approval', { hasText: `${word}.sh` }).waitFor();
+      await page.waitForTimeout(700);
+    };
+    const digit = () => page.locator('.gui .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
+    const reply = async () => (await page.keyboard.press('Control+Alt+r'), await page.waitForTimeout(100));
+    await page.waitForTimeout(1200);
+    await reply();
+    const given: string[] = [];
+    if (first === 'an answer') {
+      await page.locator('.gui .ask-option').first().click();
+      given.push('choose');
+      await says('publish');
+    } else {
+      const r = (await page.locator('.gui .ask-desc').first().boundingBox())!;
+      await page.mouse.click(r.x + 12, r.y + r.height / 2);
+    }
+    assert.equal(await digit(), '0', `${why}: quiet`);
+    for (let n = 0; n < times; n++) await reply();
+    assert.equal(await digit(), '1', `${why}: awake`);
+    await page.waitForTimeout(700);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    given.push('choose');
+    assert.deepEqual(sent, given, `${why}: answers, once`);
+    // The next one takes keys, as after any answer by a key; until a mouse answers it.
+    await says('rotate-again');
+    assert.equal(await digit(), '1', `${why}: still awake after a key's answer`);
+    await page.locator('.gui .ask-option').first().click();
+    given.push('choose');
+    await says('archive');
+    assert.equal(await digit(), '0', `${why}: quiet again`);
+    await page.keyboard.press('2');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, given, `${why}: and gives nothing`);
+    await ctx.close();
+  }
+});
+
+/** What the keyboard is on that a space or Enter would press, with nothing to show it. */
+const unseen = (page: Page) => page.evaluate(() => {
+  const at = document.activeElement!;
+  // (The switch a tap is felt by is out of sight, and gives nothing: haptic.ts.)
+  if (at.matches('input[switch]') || !at.matches('button, a[href], summary, input:is([type="checkbox"], [type="radio"]), [role="radio"], [role="checkbox"]')) return null;
+  return [at, at.closest('label')].some((e) => e && getComputedStyle(e).outlineStyle !== 'none') ? null : at.textContent || at.tagName;
+});
+/** Tab, from the top of its card, to an answer there: the second, where there are two. */
+async function tabTo(page: Page, answer: string) {
+  await page.evaluate((answer) => {
+    const card = document.querySelector(answer)!.closest('.need-open, .ask-banner, .approval, .ns-trust, section[aria-label="Notices"]')!;
+    const start = Object.assign(document.createElement('span'), { tabIndex: -1, id: 'start' });
+    card.prepend(start);
+    start.focus();
+  }, answer);
+  const to = Math.min(2, await page.locator(answer).count()) - 1;
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab');
+    if (await page.locator(answer).nth(to).evaluate((e) => e === document.activeElement)) break;
+    // A question's rows are one stop: the arrows go on from there.
+    if (await page.evaluate((answer) => document.activeElement!.matches(answer), answer) && (await page.locator(answer).nth(to).getAttribute('tabindex')) === '-1') { await page.keyboard.press('ArrowDown'); break; }
+  }
+  await page.evaluate(() => document.querySelector('#start')!.remove());
+  assert.ok(await page.locator(answer).nth(to).evaluate((e) => e === document.activeElement), 'the keyboard is on an answer');
+  assert.equal(await unseen(page), null, 'with its ring');
+}
+const next = (word: string) => {
+  const state = stateOf({});
+  Object.assign(state.windows[0], { askId: `ask-${word}`, ask: { kind: 'command', text: `Bash command\n\n  ./keys/${word}.sh\n  ${word} the keys\n\nDo you want to proceed?`, options: ANSWERS } });
+  return state;
+};
+const TABBED = PLACES.filter(([what]) => !what.includes('side chat'));
+for (const [name, , path] of ENGINES) for (const [what, state, at, answer, , view] of TABBED) test(`${name}, ${what}: Tab to an answer, then a press that gave nothing: no key gives one until Tab or an arrow`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, state, at, answer, view);
+  await page.waitForTimeout(1200);
+  const words: typeof WAYS[number] = ['on its words', async (page) => {
+    const r = await page.evaluate((answer) => {
+      const card = document.querySelector(answer)!.closest('.need-open, .ask-banner, .approval, section[aria-label="Notices"]')!;
+      const r = [...card.querySelectorAll('.ask-text, .ask-asked, .ask-desc, .card-kind, .decision-body, .notice p')].find((e) => e.getBoundingClientRect().height > 8)!.getBoundingClientRect();
+      return { x: r.x + 12, y: r.y + r.height / 2 };
+    }, answer);
+    await page.mouse.click(r.x, r.y);
+  }];
+  for (const [way, press] of at === '#new' ? WAYS : [...WAYS, words]) {
+    await tabTo(page, answer);
+    await page.waitForTimeout(700);
+    await watch(page);
+    const r = (await page.locator(answer).first().boundingBox())!;
+    await press(page, r.x + r.width / 2, r.y + r.height / 2);
+    // (WebKit's right button ticks a box by itself, with no key.)
+    const ticked = await ticks(page);
+    assert.equal(await unseen(page), null, `${way}: the keyboard is on nothing you can't see`);
+    await page.keyboard.type(' 2 so', { delay: 15 });
+    await page.waitForTimeout(650);
+    await page.keyboard.type('2 ', { delay: 15 });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    assert.deepEqual([(await kept(page)).byKey, sent, await ticks(page)], [[], [], ticked], way);
+  }
+  if (what === 'a session' || what === 'the Inbox' || view === 'terminal') {
+    // Nor what's asked next.
+    await page.evaluate((next) => (window as any).says(next), next('publish'));
+    await page.locator('.gui .approval, .need-open, .ask-banner', { hasText: 'publish.sh' }).first().waitFor();
+    await page.waitForTimeout(700);
+    await page.keyboard.type('2 ', { delay: 15 });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, [], 'what is asked next');
+    // By Tab again, a key gives it.
+    await tabTo(page, answer);
+    await page.waitForTimeout(700);
+    await page.keyboard.press('Space');
+    await page.waitForTimeout(150);
+    assert.deepEqual(sent, ['choose'], 'the one it is on, with its ring');
+  }
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: Tab to an answer, then a finger: no key gives one until Tab or an arrow`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  // On the card's words; and on another answer, which the host didn't take.
+  for (const [on, gives] of [['.gui .ask-desc', []], ['.gui .ask-option', ['choose']]] as const) {
+    const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option', 'gui', true, true);
+    await page.waitForTimeout(1200);
+    await tabTo(page, '.gui .approval .ask-option');
+    await page.waitForTimeout(700);
+    const r = (await page.locator(on).first().boundingBox())!;
+    await page.touchscreen.tap(r.x + 12, r.y + r.height / 2);
+    await page.waitForTimeout(700);
+    assert.equal(await unseen(page), null, on);
+    await page.keyboard.type(' 2 so', { delay: 15 });
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(100);
+    assert.deepEqual(sent, gives, on);
+    await ctx.close();
+  }
+});

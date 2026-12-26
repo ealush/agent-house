@@ -387,7 +387,10 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
             <ul className="decisions">
               {stack.decisions.map((d) => (
                 <li key={d.id}>
-                  <span className="grow">{d.text}</span>
+                  <span className="grow">
+                    {d.text}
+                    {d.from && <small className="dim">{d.from}. Not a rule until you pin it yourself.</small>}
+                  </span>
                   <button
                     className="icon-btn small"
                     aria-label="Unpin decision"
@@ -892,7 +895,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         </button>
       )}
       {reviewerButton}
-      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack">
+      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack" sheet={narrow}>
         {(close) => (
           <div className="review-menu">
             <button role="menuitem" disabled={syncing} onClick={() => (close(), sync())}>
