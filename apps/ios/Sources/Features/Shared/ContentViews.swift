@@ -388,6 +388,12 @@ extension View {
             self
         }
     }
+
+    /// An agent's words across the room they have, from the side `text` starts on: Hebrew at the right, as in the
+    /// message over it. What stands beside them (a mark, a key) keeps the app's side.
+    func onItsOwnSide(_ text: String) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).readingDirection(Bidi.firstStrong(text))
+    }
 }
 
 /// The room between two blocks: a heading stands off what's over it and close to what it heads.
