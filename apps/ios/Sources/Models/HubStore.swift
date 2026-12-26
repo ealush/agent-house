@@ -718,6 +718,13 @@ final class HubStore {
         return peers[host]?.state
     }
 
+    /// Its own host lists what runs there, and not this one. No row alone doesn't say so: a machine that's away, or back and not
+    /// heard from yet, takes its rows with it, and last time's list never decides what still exists.
+    func hasEnded(_ key: String) -> Bool {
+        guard let key = SessionKey(key), let state = state(host: key.host) else { return false }
+        return !state.windows.contains { $0.uid == key.uid }
+    }
+
     /// Whether a restored key still means something, for restoration (`RestorationReconciler`).
     func presence(of key: String) -> RestorationReconciler.Presence {
         if row(key) != nil { return .live }
