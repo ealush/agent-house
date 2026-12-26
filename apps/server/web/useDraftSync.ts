@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
+import { bring } from './askGuard.ts';
 import { ApiError, CLIENT_ID, deviceName, type Draft, type HostApi } from './api.ts';
 import { SENDER_UNKNOWN } from './messageFrom.ts';
 import type { DraftPart } from './snippets.ts';
@@ -80,6 +81,7 @@ const offered = new WeakSet<HTMLElement>();
 export function offerFocus(el: HTMLElement | null | undefined, options?: FocusOptions) {
   if (!el) return;
   const theirs = document.activeElement === el && !offered.has(el);
+  if (document.activeElement !== el) bring(el);
   el.focus(options);
   if (!theirs && document.activeElement === el) offered.add(el);
 }
