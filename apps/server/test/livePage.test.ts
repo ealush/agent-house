@@ -78,6 +78,33 @@ test('more streams than one connection has places: the rest go as event streams,
   for (const s of [...all, next]) s.close();
 });
 
+test('any answer of the host’s to the page is word that it’s there; a proxy’s for a host that’s down isn’t, nor a linked machine’s', { timeout: 20_000 }, async () => {
+  const { request } = await import('../web/api.ts');
+  const fetched = globalThis.fetch;
+  events.length = sockets.length = 0;
+  host.opens = false;
+  const s = openStream('/api/events');
+  try {
+    // The third try has just failed: about three seconds till the next.
+    await until(() => sockets.length === 3 && sockets[2].readyState === 3, 10_000, 'three tries');
+    await new Promise((r) => setTimeout(r, 1000));
+    const answer = (status: number) => (globalThis.fetch = async () => Response.json({}, { status }));
+    answer(502);
+    await request('GET', '/api/state').catch(() => {});
+    answer(200);
+    await request('GET', '/h/atlas/api/state');
+    await new Promise((r) => setTimeout(r, 500));
+    assert.equal(sockets.length, 3);
+    host.opens = true;
+    await request('GET', '/api/state');
+    await until(() => sockets.length === 4 && sockets[3].sent.length === 1, 600, 'the line is made');
+  } finally {
+    globalThis.fetch = fetched;
+    host.opens = true;
+    s.close();
+  }
+});
+
 test('the host is put back to an ah from before it: a page it once worked for goes on over event streams', { timeout: 20_000 }, async () => {
   events.length = sockets.length = 0;
   const s = openStream('/api/events');
