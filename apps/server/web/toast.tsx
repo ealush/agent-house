@@ -6,6 +6,7 @@ import { Drag, project, settle } from './gesture.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
+import { alsoUnsent } from './unsent.ts';
 
 // Toasts: what happened, without stopping you. In the bottom corner of a window wide enough for a
 // sidebar, clear of the composer; at the top on a phone, as the app's (corner.ts). Up to four at
@@ -101,7 +102,7 @@ export function dismissToast(id: number) {
 export const toastsShown = () => mounted > 0;
 
 /** Whether one of them `stays`: it holds what is nowhere else (unsent.ts). */
-export const toastHolds = () => items.some((i) => i.stays && !i.leaving);
+alsoUnsent(() => items.some((i) => i.stays && !i.leaving));
 
 function useToasts() {
   return useSyncExternalStore(

@@ -405,16 +405,107 @@ const BRIEF = /\/api\/sessions\/[^/]+\/send$/;
 const refuse = (error: string) => (r: Route) => r.fulfill({ status: 500, json: { error } });
 const chiefBox = (page: Page) => page.locator('.composer textarea').first();
 
+test('desktop: what a fork was to be told, changed while it was being made, is what its failure gives back; not copied, the notice still says why', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  // No clipboard, as over plain http: what's copied is caught, or refused.
+  await page.addInitScript(() => {
+    const w = window as unknown as { refuse: boolean; copied: string };
+    w.refuse = true;
+    const old = document.execCommand.bind(document);
+    document.execCommand = (...a: Parameters<typeof old>) => !w.refuse && old(...a);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t: string) => (w.refuse ? Promise.reject(new Error('Not allowed')) : void (w.copied = t)) } });
+  });
+  let answer = () => {};
+  const answered = new Promise<void>((ok) => (answer = ok));
+  let asked = 0;
+  await page.route((url) => FORK.asks.test(url.pathname), async (r) => (asked++, await answered, r.abort()));
+  await page.goto(`http://localhost:${ah.port}/#${await toFail()}`, { waitUntil: 'networkidle' });
+  await palette(page, 'Fork session');
+  const form = page.locator('dialog.new-session[open]');
+  const words = form.getByRole('textbox', { name: 'First message for the fork' });
+  await words.fill('Count the buoys');
+  await form.getByRole('button', { name: 'Fork session' }).click();
+  await until(async () => asked === 1, 5000, 'it was asked');
+  await words.fill('Count the buoys, then the boats');
+  await page.keyboard.press('Escape');
+  await form.waitFor({ state: 'detached' });
+  answer();
+  const notice = page.locator('.toast-stack .toast', { hasText: "Couldn't start the session" });
+  const copy = notice.getByRole('button', { name: 'Copy its message' });
+  await copy.waitFor();
+  const why = (await notice.locator('.toast-detail').textContent())!;
+  assert.match(why, /It may have started: look for it in the list first\.$/);
+  // Refused twice: said, over the same reason, and said once.
+  for (let n = 0; n < 2; n++) {
+    await copy.click();
+    await notice.getByText("Couldn't copy it.").waitFor();
+    assert.equal(await notice.locator('.toast-detail').textContent(), `Couldn't copy it. ${why}`);
+  }
+  await page.evaluate(() => void ((window as unknown as { refuse: boolean }).refuse = false));
+  await copy.click();
+  await page.locator('.toast-stack').getByText('Copied its message').waitFor();
+  assert.equal(await page.evaluate(() => (window as unknown as { copied: string }).copied), 'Count the buoys, then the boats');
+  await ctx.close();
+});
+
+test("desktop: the page doesn't load itself again over a fork's message in its notice, New session never opened nor loaded", { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.route(/\/assets\/NewDialog-[^/]*\.js$/, (r) => r.abort());
+  await page.route((url) => FORK.asks.test(url.pathname), (r) => r.fulfill(REFUSED));
+  await page.goto(`http://localhost:${ah.port}/#${await toFail()}`, { waitUntil: 'networkidle' });
+  // Failed only once its window has gone.
+  let answer = () => {};
+  const answered = new Promise<void>((ok) => (answer = ok));
+  await page.route((url) => FORK.asks.test(url.pathname), async (r) => (await answered, r.fallback()));
+  await palette(page, 'Fork session');
+  const form = page.locator('dialog.new-session[open]');
+  await form.getByRole('textbox', { name: 'First message for the fork' }).fill('Count the buoys');
+  await form.getByRole('button', { name: 'Fork session' }).click();
+  await page.keyboard.press('Escape');
+  await form.waitFor({ state: 'detached' });
+  await page.clock.install();
+  answer();
+  const copy = page.locator('.toast-stack').getByRole('button', { name: 'Copy its message' });
+  await copy.waitFor();
+  // A new build waits, and the page is put down.
+  await page.route(`http://localhost:${ah.port}/`, async (r) => {
+    const res = await r.fetch();
+    await r.fulfill({ response: res, body: (await res.text()).replace(/<meta name="ah-build" content="[^"]*"/, '<meta name="ah-build" content="next-build"') });
+  });
+  const put = (state: string) =>
+    page.evaluate((state) => {
+      Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
+      Object.defineProperty(document, 'hidden', { value: state === 'hidden', configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, state);
+  let loads = 0;
+  page.on('framenavigated', () => loads++);
+  await page.clock.fastForward(60_000);
+  await put('visible');
+  await page.getByText('ah was updated').first().waitFor();
+  await put('hidden');
+  await new Promise((ok) => setTimeout(ok, 1500));
+  assert.equal(loads, 0, 'no reload over the message');
+  assert.ok(await copy.isVisible());
+  await ctx.close();
+});
+
 for (const lost of [false, true])
   test(`desktop: a Chief of Staff ${lost ? 'whose answer was lost' : 'the host refused'} after its window was closed says so where you are, with what it should do to copy`, { skip, timeout: 60_000 }, async () => {
     const c = await startChief(lost ? 'Quay' : 'Pier', START, [lost ? (r) => r.abort() : refuse('No room for another session')]);
+    // Changed while it was being started: it's these words that are nowhere else.
+    await c.form.getByRole('textbox', { name: 'What it should do' }).fill('Keep the boats counted, then the buoys');
     const was = await c.leave();
     c.answer();
     await c.says("Couldn't start the Chief of Staff");
     await c.says(lost ? 'It may have started: look for it in the list first.' : 'No room for another session.');
     if (!lost) assert.equal(await c.notices.filter({ hasText: 'may have started' }).count(), 0);
     assert.deepEqual(await view(c.page), was);
-    assert.equal(await c.copied(), 'Keep the boats counted');
+    assert.equal(await c.copied(), 'Keep the boats counted, then the buoys');
     assert.deepEqual(c.errors, []);
     await c.ctx.close();
   });

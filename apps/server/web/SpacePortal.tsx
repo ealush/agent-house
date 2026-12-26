@@ -1223,6 +1223,9 @@ function StartChiefDialog({
   const [adopt, setAdopt] = useState(unmanaged.length > 0);
   const [scoped, setScoped] = useState(true);
   const [instructions, setInstructions] = useState('');
+  /** As they stand, also while it's being started. */
+  const instructionsNow = useRef('');
+  instructionsNow.current = instructions;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1282,7 +1285,7 @@ function StartChiefDialog({
       // Closed since: said where you are, with what was typed here only.
       if (!dialog.current) {
         const so = mayHaveStarted(err) ? ' It may have started: look for it in the list first.' : '';
-        return sayNotStarted(`${sentence(err)}${so}`, instructions.trim(), "Couldn't start the Chief of Staff");
+        return sayNotStarted(`${sentence(err)}${so}`, instructionsNow.current.trim(), "Couldn't start the Chief of Staff");
       }
       setError(errorText(err));
       setBusy(false);

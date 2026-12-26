@@ -33,6 +33,9 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [prompt, setPrompt] = useState('');
+  /** As it stands, also while the fork is being made. */
+  const promptNow = useRef('');
+  promptNow.current = prompt;
   const [mode, setMode] = useState('default');
   const [pick, setPick] = useState<Pick>({});
   const [inherited, setInherited] = useState<Pick>({});
@@ -86,7 +89,7 @@ export function ForkDialog({ client, target, onClose, onForked }: Props) {
     } catch (err) {
       const maybe = presses.current.failed(err);
       // Closed while it was made: said where you are, with the message that was typed here only.
-      if (!dialog.current) return sayNotStarted(`${errorText(err)}${maybe ? ' It may have started: look for it in the list first.' : ''}`, prompt.trim());
+      if (!dialog.current) return sayNotStarted(`${errorText(err)}${maybe ? ' It may have started: look for it in the list first.' : ''}`, promptNow.current.trim());
       setError(errorText(err));
       setBusy(false);
     }

@@ -11,7 +11,6 @@ import { canonicalProjectPath } from './inboxProject.ts';
 import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
 import { sayNotStarted, showError } from './ask.tsx';
-import { toastHolds } from './toast.tsx';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { EffortPicker, ModelPicker, Popover, effortName, type Pick } from './ModelPicker.tsx';
@@ -90,7 +89,6 @@ type Chosen = {
 type DraftKey = 'session';
 const kept = new Map<DraftKey, Kept>();
 alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()));
-alsoUnsent(toastHolds);
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
 function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[]) {

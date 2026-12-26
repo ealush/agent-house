@@ -70,10 +70,10 @@ export function showError(error: unknown, title = "Couldn't do that"): Promise<v
  * A session that didn't start, said where you are once the window it was asked in has gone. With the message
  * it was to have, when that's nowhere else: there until it's taken or closed.
  */
-export function sayNotStarted(why: string, words = '', title = "Couldn't start the session") {
+export function sayNotStarted(why: string, words = '', title = "Couldn't start the session", copied = true) {
   if (!words) return void showError(why, title);
-  const copy = () => void copyText(words).then((ok) => (ok ? toast('Copied its message') : sayNotStarted("Couldn't copy it.", words, title)));
-  toast({ text: title, detail: why, tone: 'error', stays: true, action: { label: 'Copy its message', run: copy } });
+  const copy = () => void copyText(words).then((ok) => (ok ? toast('Copied its message') : sayNotStarted(why, words, title, false)));
+  toast({ text: title, detail: copied ? why : `Couldn't copy it. ${why}`, tone: 'error', stays: true, action: { label: 'Copy its message', run: copy } });
 }
 
 /** Returns the toast id so an explicit retry can dismiss its own error. */
