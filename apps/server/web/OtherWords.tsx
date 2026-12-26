@@ -1,7 +1,7 @@
-import { deviceName } from './api.ts';
 import { offerUndo } from './ask.tsx';
 import { clock, stamp } from './dates.ts';
 import { Icon } from './icons.tsx';
+import { SENDER_UNKNOWN } from './messageFrom.ts';
 import { toast } from './toast.tsx';
 import { uploadSummary } from './uploads.ts';
 import { letGo, type Words } from './words.ts';
@@ -10,7 +10,7 @@ import { letGo, type Words } from './words.ts';
 export function OtherWords({ others, onUse, started }: { others: Words[]; onUse: (w: Words) => void; /** A New session's, that Start was pressed for. */ started?: (w: Words) => boolean }) {
   return others.map((o) => (
     <div key={`${o.at} ${o.text}`} className="failed-draft other-words" role="status">
-      <span className="hint">{`${started?.(o) ? 'Was being started' : `From ${o.from && o.from !== deviceName() ? o.from : 'this device'}`}, ${Date.now() - o.at < 12 * 3600_000 ? clock(o.at) : stamp(o.at)}`}</span>
+      <span className="hint">{`${o.unknown ? SENDER_UNKNOWN : started?.(o) ? 'Was being started' : `From ${o.from ?? 'this device'}`}, ${Date.now() - o.at < 12 * 3600_000 ? clock(o.at) : stamp(o.at)}`}</span>
       <bdi>{uploadSummary(o.text)}</bdi>
       <button type="button" className="btn" onClick={() => onUse(o)}>
         Use

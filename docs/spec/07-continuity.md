@@ -48,7 +48,8 @@ What you write is never lost with its page (web; the app keeps the same rules on
 - A page that comes back finds them: the box as it was, and the draft on the host once it can be
   reached, its session open or not.
 - Both sides have words: the newer is in the box, but never swapped under your hands: with the caret in
-  it, what you're writing stays. The other is one line over the box, with where and when it was written,
+  it, what you're writing stays. A draft the host has no name for ("Sender unknown") never takes the place of yours.
+  The other is one line over the box, with where and when it was written,
   **Use** (they swap) and a cross. Nothing is said where one only goes on
   from the other, in whole words.
 - Nothing put in a box goes over what's in it: **Edit** on a queued message, and a new session's first message

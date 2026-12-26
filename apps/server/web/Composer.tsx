@@ -25,7 +25,7 @@ import { onlyHeld } from './pageChange.ts';
 import { QueueRoom } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
-import { leaveDraft, offerFocus, useDraftSync } from './useDraftSync.ts';
+import { leaveDraft, NAMELESS, offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
 import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
@@ -335,7 +335,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // the box that takes it back has the files again, not chips naming files it doesn't have.
   // Its chips too, first: as the host's `parts` where it keeps them (draftParts), else as words.
   const keepsParts = !!w && (features(w.host)?.draftParts ?? 0) > 0;
-  const draftSync = useDraftSync(hub, target, combine(snippets, withAttachments(files.filter((f) => f.path), text)), restoreDraft, keepsParts ? toParts(snippets) : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at, w?.agent && w.harnessId ? `${w.agent}:${w.harnessId}` : undefined);
+  const inBox = combine(snippets, withAttachments(files.filter((f) => f.path), text));
+  const draftSync = useDraftSync(hub, target, inBox, restoreDraft, keepsParts ? toParts(snippets) : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at, w?.agent && w.harnessId ? `${w.agent}:${w.harnessId}` : undefined);
   /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
   function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1], lost?: string[]) {
     const { snippets: chips, words: all } = fromDraft(draft, parts);
@@ -356,11 +357,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const here = combine(snippets, withAttachments(files.filter((f) => f.path), text));
     if (here.trim()) keepOther({ kind: 'draft', base: hub.base, uid: target, text: here, parts: toParts(snippets) });
   }
+  /** Words nobody is named for, put in the box by Use: said there too, until they're changed or sent. */
+  const [nameless, setNameless] = useState('');
+  const whose = draftSync.from ?? (nameless && nameless === inBox ? NAMELESS : null);
   /** Words kept beside the box put in it, and what was there kept in their place. */
   function takeOther(o: Words) {
     aside();
     dropOther(o);
     restoreDraft(o.text, o.parts, o.lost);
+    if (o.unknown) setNameless(o.text);
     requestAnimationFrame(() => area.current?.focus());
   }
   function dismissFailed(f: Words) {
@@ -1002,9 +1007,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       ))}
       <OtherWords others={others} onUse={takeOther} />
       {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
-      {draftSync.from && (
+      {whose && (
         <div className="composer-from" role="status">
-          <Icon name="send" size={12} /> {draftSync.from}
+          <Icon name="send" size={12} /> {whose}
         </div>
       )}
       {!isShell && <SnippetChips snippets={snippets} onChange={onSnippets} />}

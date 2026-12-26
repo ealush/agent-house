@@ -6,6 +6,8 @@ import type { DraftPart } from './snippets.ts';
 import { sentSince, takeBack } from './outbox.ts';
 import { dropWords, goesOn, holds, keepOther, keepWords, onCleared, onClosed, stopsIn, takeOver, wordsOf, type Words } from './words.ts';
 
+/** One press sends them as yours. */
+export const NAMELESS = `${SENDER_UNKNOWN} · read it before you send`;
 /**
  * Whose words the box was given, when they aren't this device's own: said by the host, never by who
  * wrote them. A host from before that says only a device's name.
@@ -13,8 +15,7 @@ import { dropWords, goesOn, holds, keepOther, keepWords, onCleared, onClosed, st
 export function draftLine(d: Draft): string | null {
   if (!d.by) return d.device !== deviceName() ? `Continued from ${d.device}` : null;
   if (d.by.kind === 'you') return d.by.here ? null : `Continued from ${d.device}`;
-  // One press sends them as yours.
-  return `${SENDER_UNKNOWN} · read it before you send`;
+  return NAMELESS;
 }
 
 /** Per session: the text the host has, as far as we know (saved there, or loaded from it). */
@@ -52,7 +53,7 @@ const isLeft = (base: string, target: string) => {
   return !!w && left.has(w);
 };
 /** The boxes on the page, by session. */
-type OpenBox = { text: () => string; parts: () => DraftPart[] | undefined; writing: () => boolean; show: (text: string, parts?: DraftPart[], from?: string | null) => void; meets: (w: Words) => string | null; bring: () => void };
+type OpenBox = { text: () => string; parts: () => DraftPart[] | undefined; writing: () => boolean; show: (text: string, parts?: DraftPart[], line?: string | null) => void; meets: (w: Words) => string | null; bring: () => void };
 const open = new Map<string, OpenBox>();
 /** What the host has for a box that was closed when this page saved it there, or found it: in it when it opens. */
 const theirs = new Map<string, Draft>();
@@ -66,12 +67,14 @@ const letGo = (base: string, target: string, text: string) => wordsOf('draft', b
 
 /**
  * Both this device and the host may have words for a box: whose are in it, and whose are kept beside it.
- * Never swapped under your hands: with the caret in it, what you're writing stays; else the newer. An emptied one takes theirs in: emptying it was about the words it showed. Nothing is kept twice: words the other has all of just go. Pure.
+ * Never swapped under your hands: with the caret in it, what you're writing stays; else the newer. An emptied one takes
+ * theirs in: emptying it was about the words it showed. Words the host has no name for never take the place of yours.
+ * Nothing is kept twice: words the other has all of just go. Pure.
  */
-export function meet(mine: { text: string; at: number }, d: Pick<Draft, 'text' | 'at'> | null, o: { known: string; typing: boolean }): { box: 'mine' | 'host' | 'same'; other?: 'mine' | 'host' } {
+export function meet(mine: { text: string; at: number }, d: Pick<Draft, 'text' | 'at' | 'by'> | null, o: { known: string; typing: boolean }): { box: 'mine' | 'host' | 'same'; other?: 'mine' | 'host' } {
   if (!d || d.text === o.known) return { box: 'mine' };
   if (d.text === mine.text) return { box: 'same' };
-  const box = mine.text.trim() && (o.typing || mine.at >= d.at) ? 'mine' : 'host';
+  const box = mine.text.trim() && (o.typing || mine.at >= d.at || d.by?.kind === 'unknown') ? 'mine' : 'host';
   const [won, lost] = box === 'mine' ? [mine.text, d.text] : [d.text, mine.text];
   return holds(won, lost) ? { box } : { box, other: box === 'mine' ? 'host' : 'mine' };
 }
@@ -88,11 +91,11 @@ function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'ta
   if (d?.client === CLIENT_ID) d = { ...d, at: writtenAt.get(target) ?? d.at };
   const v = meet(mine, d, { known, typing: typed.has(target) && !!box?.writing() });
   const at = { kind: 'draft' as const, base: client.base, uid: target };
-  if (v.other === 'host') keepOther({ ...at, text: d!.text, parts: d!.parts, at: d!.at, from: d!.device });
+  if (v.other === 'host') keepOther({ ...at, text: d!.text, parts: d!.parts, at: d!.at, ...(d!.by?.kind === 'unknown' ? { unknown: true } : { from: draftLine(d!) ? d!.device : undefined }) });
   if (v.other === 'mine') keepOther({ ...at, text: mine.text, parts: mine.parts, at: mine.at });
   synced.set(target, d?.text ?? '');
   if (v.box !== 'mine') letGo(client.base, target, mine.text);
-  if (v.box === 'host' && box) box.show(d!.text, d!.parts, d!.device);
+  if (v.box === 'host' && box) box.show(d!.text, d!.parts, draftLine(d!));
   if (v.box !== 'mine' && !box) wait(target, d!, d!.at);
   return v.box;
 }
@@ -311,6 +314,8 @@ export async function settleDrafts(ms = 5000): Promise<boolean> {
  */
 export function useDraftSync(client: HostApi, target: string, text: string, setText: (t: string, parts?: DraftPart[], lost?: string[]) => void, parts?: DraftPart[], field?: RefObject<HTMLTextAreaElement | null>, lost?: string[], on?: string, there?: number, conv?: string) {
   const [from, setFrom] = useState<string | null>(null);
+  const whose = useRef(from);
+  whose.current = from;
   // Each key, tap, word or selection in the box: a pull asked for before one of them doesn't land.
   const acts = useRef(0);
   useEffect(() => {
@@ -378,13 +383,13 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
       text: () => brought.current?.text ?? textRef.current,
       parts: () => partsRef.current,
       writing: inBox,
-      show: (t, p, device) => {
+      show: (t, p, line) => {
         pending.current = null;
         brought.current = null;
         typed.delete(target);
         writtenAt.delete(target);
         put.current(t, p);
-        setFrom(device && device !== deviceName() ? device : null);
+        setFrom(line ?? null);
       },
       // Never swapped for others while they're yours and not sent: a closed window's words can come late, when yours
       // are on the host and no longer kept here. Else the newer is in it. The other is over it. Says what the host's
@@ -397,8 +402,10 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         if (here === w.text) return known;
         const at = writtenAt.get(target) ?? seenAt.get(target) ?? 0;
         const box = { kind: 'draft' as const, base: client.base, uid: target };
-        if (!mine && !inBox() && at < w.at) {
-          if (!holds(w.text, here)) keepOther({ ...box, text: here, parts: partsRef.current, at });
+        // Nor do words nobody can name keep yours out of it.
+        const unknown = !mine && whose.current === NAMELESS;
+        if (!mine && !inBox() && (unknown || at < w.at)) {
+          if (!holds(w.text, here)) keepOther({ ...box, text: here, parts: partsRef.current, at, ...(unknown ? { unknown } : {}) });
           return known;
         }
         dropWords('draft', client.base, target);
@@ -410,7 +417,7 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         if (d) {
           theirs.delete(target);
           const at = writtenAt.get(target);
-          if (d.text !== textRef.current) box.show(d.text, d.parts, d.device);
+          if (d.text !== textRef.current) box.show(d.text, d.parts, draftLine(d));
           return void (at && writtenAt.set(target, at));
         }
         const w = wordsOf('draft', client.base, target);
@@ -469,7 +476,15 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
           looked.add(target);
           // No draft there means it was sent or cleared elsewhere: an untouched box follows.
           const there = !d ? '' : d.client === CLIENT_ID && earlier(target, d) ? null : d.text;
+          // The box still has them from before, as on coming back to the session: whose they are is said all the same.
+          if (there === here && d) setFrom(draftLine(d));
           if (there === null || there === here) return;
+          // Written over by nobody the host can name: yours stay, and are the draft again, those beside them.
+          if (d?.by?.kind === 'unknown' && here.trim() && whose.current !== NAMELESS) {
+            const w = keepWords({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current, over: there });
+            if (settle(client, target, w, d) === 'mine') save({ client, target, text: here, parts: partsRef.current, at: w.at });
+            return;
+          }
           // Written over from another device by something else altogether: yours is kept beside it.
           if (there && typed.has(target) && !holds(there, here)) keepOther({ kind: 'draft', base: client.base, uid: target, text: here, parts: partsRef.current });
           synced.set(target, there);

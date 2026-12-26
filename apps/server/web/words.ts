@@ -35,6 +35,8 @@ export type Words = {
   lost?: string[];
   /** Written elsewhere, on this device. */
   from?: string;
+  /** The host has no name for who wrote them: said wherever they stand. */
+  unknown?: boolean;
   /** The machine its session runs on. */
   on?: string;
   /** Its session's conversation, once that's known: a relaunch goes on with it under a new id (`goesOn`). */
