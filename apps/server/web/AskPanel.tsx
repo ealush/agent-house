@@ -324,13 +324,13 @@ function ApproveDeny({ keys, may, onApprove, onDeny }: { keys: AskKeys; may: May
   useAskKeys(keys, move);
   return (
     <div className="actions" ref={box} onKeyDown={move}>
-      {/* Felt as the app's: Approve a success, Deny a firm tap (an answer, not a failure). */}
+      {/* Felt as pressed, not as taken: the host may still refuse it. Approve a tap, Deny a firm one. */}
       <Pressable
         className="btn primary"
         title={shortcutTitle('Approve', 'approve')}
         onClick={() => {
           if (!may()) return;
-          haptic('success');
+          haptic('tap');
           onApprove();
         }}
       >
