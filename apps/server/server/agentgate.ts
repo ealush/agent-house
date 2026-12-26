@@ -114,8 +114,8 @@ export function readGate(tail: string[], gates: CompiledGates, above: string[] =
 
 /** A row's letters: what moves in a screen that waits (a spinner, a clock) has none, or the same ones. */
 const letters = (row: string) => row.replace(/[^\p{L}]/gu, '');
-/** A row that asks something, or offers an answer. */
-const ASKING = /\?\s*(?:[[(][^\])]*[\])])?\s*:?\s*$|^[\s│┃]*[❯›>⟩]?\s*\d{1,2}[.)]\s/;
+/** A row that only says a sign-in is at work. */
+const AT_WORK = /^[^\p{L}]*(?:checking|verifying|validating|waiting|loading|signing in|connecting)\b[^?[\]$:]*$/iu;
 
 /** Whether `row` shows some of `typed`, or the signs a field hides it behind, alone or after what stood there before (`were`, unboxed). */
 function showsTyped(row: string, typed: string, were: string[]): boolean {
@@ -132,19 +132,20 @@ export const typedShows = (before: string[], now: string[], typed: string): bool
 
 /**
  * After `typed` went into the field of the screen `before`: whether the Enter that sends it still goes to that screen.
- * It does while the same field is there and nothing new asks anything, or while the screen is what it was but for the
- * text in its field: some fields aren't known for one any more once something stands in them. What moves beside them
- * (a spinner, a clock) doesn't count.
+ * It does while no word on the screen is new but that text, whether or not the field is still known for one with something
+ * in it: a request may be drawn under the sign-in, and ask without a "?" or a row to pick. What moves beside the field (a
+ * spinner, a clock) isn't a new word, and a row that only says it's at work is let by.
  */
-export function takesStill(before: string[], now: string[], typed: string, gates: CompiledGates): boolean {
+export function takesStill(before: string[], now: string[], typed: string): boolean {
   const filled = now.filter((l) => l.trim());
   if (!filled.length || (parsePicker(filled) && !parsePicker(before.filter((l) => l.trim())))) return false;
   const were = before.map(unbox);
   const known = new Set(before.map(letters));
-  const strange = filled.filter((l) => !known.has(letters(l)) && !showsTyped(l, typed, were));
-  if (!strange.length) return true;
-  const [was, is] = [before, now].map((l) => readGate(l, gates)?.gate.input);
-  return !!was && !!is?.startsWith(was) && !strange.some((l) => ASKING.test(l));
+  // Most of it stands yet: an emptied screen has no new words either.
+  const stood = [...known].filter(Boolean);
+  const stands = new Set(filled.map(letters));
+  if (stood.filter((l) => stands.has(l)).length * 2 < stood.length) return false;
+  return filled.every((l) => known.has(letters(l)) || showsTyped(l, typed, were) || AT_WORK.test(l));
 }
 
 const RULE = /^\s*[─━]{10,}\s*$/;

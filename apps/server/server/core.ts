@@ -2556,7 +2556,7 @@ export class Core {
         }
         return;
       }
-      await this.typeAtGate(w, (o as { text: string }).text, lines.slice(-40), compileGates(preset ?? {}));
+      await this.typeAtGate(w, (o as { text: string }).text, lines.slice(-40));
     });
     this.tick().catch(() => {});
     return status === undefined ? {} : { status };
@@ -2567,7 +2567,7 @@ export class Core {
    * whose Yes is an Enter: so the screen is read once more right before the key, and only the one typed into gets it.
    * `before`: its lines as they were. Never the text in an error or a log: it's a code or a key.
    */
-  private async typeAtGate(w: WindowView, text: string, before: string[], gates: ReturnType<typeof compileGates>): Promise<void> {
+  private async typeAtGate(w: WindowView, text: string, before: string[]): Promise<void> {
     const read = async () => (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
     const mark = createHash('sha256').update(text).digest('hex');
     const left = this.unsentAtGate.get(w.uid);
@@ -2583,7 +2583,7 @@ export class Core {
     for (const wait of [150, 60, 60, 120]) {
       await new Promise((r) => setTimeout(r, wait));
       const now = await read();
-      if (!takesStill(was, now, text, gates)) continue;
+      if (!takesStill(was, now, text)) continue;
       // tmux looks for a line of it once more as it types: how the lowest one began before the text went in, so none of the
       // text is in it, and no more than a narrow window shows in one row.
       const row = was.map((l) => l.trimEnd().slice(0, 36)).findLast((l) => /\p{L}{3}/u.test(l) && now.some((x) => x.startsWith(l)));
