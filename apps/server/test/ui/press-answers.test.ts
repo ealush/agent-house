@@ -146,6 +146,11 @@ const PLACES: Array<[what: string, state: Change, at: string, answer: string, wr
   ['a session, writing in its side chat', { chat: true }, '#bbe90020', '.gui .approval .ask-option', '.sidechat-field textarea'],
   ['the side chat’s own “Send to session”', { sessions: { A: 'busy' }, chat: true }, '#bbe90020', '.sidechat-msg.assistant .msg-actions .btn:last-child', '.sidechat-field textarea'],
 ];
+/** For an answer that must come: a busy machine may take longer over it than the short wait before this. (None at all, or one too many, is for the line after it to say.) */
+const answered = async (sent: string[], times: number) => {
+  for (const end = Date.now() + 5_000; sent.length < times && Date.now() < end; ) await new Promise((r) => setTimeout(r, 25));
+};
+
 for (const [name, , path] of ENGINES) for (const [what, state, at, answer, write, view] of PLACES) test(`${name}, ${what}: a press that gave nothing leaves the keyboard where it was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
   const { ctx, page, sent } = await open(name, state, at, answer, view);
   const box = page.locator(write ?? 'nothing').first();
@@ -232,6 +237,7 @@ for (const [name, , path] of ENGINES) test(`${name}: what the keyboard and a cli
     await page.waitForTimeout(700);
     await page.keyboard.press('Space');
     await page.waitForTimeout(150);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], 'Space gives it');
     await ctx.close();
   }
@@ -252,6 +258,7 @@ for (const [name, , path] of ENGINES) test(`${name}: what the keyboard and a cli
     const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
     await page.evaluate(() => (document.querySelector('.gui .ask-option') as HTMLElement).click());
     await page.waitForTimeout(150);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose']);
     await ctx.close();
   }
@@ -266,6 +273,7 @@ for (const [name, , path] of ENGINES) test(`${name}: what the keyboard and a cli
     await page.waitForTimeout(700);
     await page.keyboard.type(' tag it', { delay: 20 });
     await page.waitForTimeout(150);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], 'sent once');
     assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Then tag it');
     await ctx.close();
@@ -294,6 +302,7 @@ for (const [name, , path] of ENGINES) test(`${name}: an answer the host refused 
     await page.waitForTimeout(700);
     assert.equal(await on(page), null, 'on no answer');
     for (const key of ['Space', 'Enter', '2']) (await page.keyboard.press(key), await page.waitForTimeout(650));
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], 'sent once');
     // The arrows go to a choice again, and there a key gives it.
     await page.keyboard.press('ArrowDown');
@@ -301,6 +310,7 @@ for (const [name, , path] of ENGINES) test(`${name}: an answer the host refused 
     await page.waitForTimeout(650);
     await page.keyboard.press('Space');
     await page.waitForTimeout(150);
+    await answered(sent, 2);
     assert.deepEqual(sent, ['choose', 'choose']);
     await ctx.close();
   }
@@ -395,6 +405,7 @@ for (const [name, , path] of ENGINES) test(`${name}: once the answer you clicked
     await page.waitForTimeout(100);
     await page.locator('.gui .ask-option').first().click();
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], was);
     await page.evaluate((next) => (window as any).says(next), stateOf({ sessions: { A: 'busy' } }));
     await page.locator('.gui .approval').waitFor({ state: 'detached' });
@@ -430,6 +441,7 @@ for (const [name, , path] of ENGINES) test(`${name}: the keyboard is on the card
     await page.waitForTimeout(650);
     await page.keyboard.press('2');
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose']);
     await ctx.close();
   }
@@ -457,6 +469,7 @@ for (const [name, , path] of ENGINES) test(`${name}: the keyboard is on the card
     await page.waitForTimeout(650);
     await page.keyboard.press('2');
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], 'an arrow brings them back');
     await ctx.close();
   }
@@ -525,6 +538,7 @@ for (const [name, , path] of ENGINES) test(`${name}: after a mouse's answer the 
     if (by === 'Tab') (await tabTo(page, inbox ? '.need-open .ask-option' : '.gui .approval .ask-option'), await page.waitForTimeout(650));
     await page.locator('.ask-panel .ask-option').nth(by === 'Tab' ? 1 : 0).click();
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose']);
     // The same session asks again; in the Inbox, then its next card.
     for (const next of [second({ A: 'waiting', B: inbox ? 'waiting' : 'busy' }, 'publish'), ...(inbox ? [second({ A: 'busy', B: 'waiting' }, 'archive')] : [])]) {
@@ -534,6 +548,7 @@ for (const [name, , path] of ENGINES) test(`${name}: after a mouse's answer the 
       await page.waitForTimeout(900);
       await page.keyboard.type('Take 2 of them', { delay: 15 });
       await page.waitForTimeout(100);
+      await answered(sent, 1);
       assert.deepEqual(sent, ['choose'], `${by} ${at}`);
     }
     if (by === 'arrow' && !inbox) {
@@ -541,6 +556,7 @@ for (const [name, , path] of ENGINES) test(`${name}: after a mouse's answer the 
       await page.waitForTimeout(650);
       await page.keyboard.press('2');
       await page.waitForTimeout(100);
+      await answered(sent, 2);
       assert.deepEqual(sent, ['choose', 'choose'], 'an arrow wakes them');
     }
     await ctx.close();
@@ -578,6 +594,7 @@ for (const [name, , path] of ENGINES) test(`${name}: a waiting session opened by
     assert.equal(await onAsk(page), true, how);
     await page.keyboard.press('2');
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], how);
     await ctx.close();
   }
@@ -615,6 +632,7 @@ for (const [name, , path] of ENGINES) for (const [way, state, at, go] of OPENING
   const inBox = await page.evaluate(() => document.activeElement!.matches('.composer textarea'));
   await yes.click();
   await page.waitForTimeout(100);
+  await answered(sent, 1);
   assert.deepEqual(sent, ['choose']);
   const next = stateOf(state);
   Object.assign(next.windows[1], { askId: 'ask-next', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Publish the keys\n\nDo you want to proceed?', options: ANSWERS } });
@@ -623,6 +641,7 @@ for (const [name, , path] of ENGINES) for (const [way, state, at, go] of OPENING
   await page.waitForTimeout(1500);
   await page.keyboard.type('Take 2 of them', { delay: 15 });
   await page.waitForTimeout(100);
+  await answered(sent, 1);
   assert.deepEqual(sent, ['choose']);
   assert.equal(await page.locator(MESSAGE).first().inputValue(), 'Take 2 of them');
   assert.equal(inBox, true, 'the message box had the keyboard once it was open');
@@ -648,6 +667,7 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
     await page.locator('.need-open .ask-option').first().click();
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], why);
     await page.evaluate((next) => (window as any).says(next), next);
     await page.locator('.need-open:not([inert])', { hasText: 'publish.sh' }).waitFor();
@@ -657,6 +677,7 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed
     await page.waitForTimeout(700);
     await page.keyboard.press('2');
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], `${why}: words and a digit`);
     const digit = () => page.locator('.need-open .ask-option kbd').first().evaluate((e) => getComputedStyle(e).opacity);
     assert.equal(await digit(), '0', `${why}: no digit shows that would answer nothing`);
@@ -664,6 +685,7 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed
     await page.waitForTimeout(700);
     await page.keyboard.press('2');
     await page.waitForTimeout(100);
+    await answered(sent, 2);
     assert.deepEqual(sent, ['choose', 'choose'], `${why}: asked for by a key`);
     await ctx.close();
   }
@@ -696,6 +718,7 @@ for (const [name, , path] of ENGINES) test(`${name}: a key right behind a press 
     else if (went.includes('ask-option')) await page.keyboard.press('Space');
     else assert.notEqual(name, 'Chromium', `${key} goes to an answer: ${went}`);
     await page.waitForTimeout(150);
+    if (key === 'Control+Alt+r' || went.includes('ask-option')) await answered(sent, 1);
     assert.deepEqual(sent, key === 'Control+Alt+r' || went.includes('ask-option') ? ['choose'] : [], `${key}: ${went}`);
     await ctx.close();
   }
@@ -714,6 +737,7 @@ for (const [name, , path] of ENGINES) for (const view of ['gui', 'terminal']) te
     if (by === 'mouse') await page.locator('.ask-panel .ask-option').first().click();
     else await page.keyboard.press('1');
     await page.waitForTimeout(100);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], why);
     await page.evaluate((next) => (window as any).says(next), next);
     await page.locator(view === 'gui' ? '.approval' : '.ask-banner', { hasText: /publish/i }).first().waitFor();
@@ -723,12 +747,14 @@ for (const [name, , path] of ENGINES) for (const view of ['gui', 'terminal']) te
       await page.waitForTimeout(700);
       await page.keyboard.press('2');
       await page.waitForTimeout(100);
+      await answered(sent, 1);
       assert.deepEqual(sent, ['choose'], why);
       await page.keyboard.press('ArrowDown');
       await page.waitForTimeout(700);
     }
     await page.keyboard.press('2');
     await page.waitForTimeout(100);
+    await answered(sent, 2);
     assert.deepEqual(sent, ['choose', 'choose'], `${why}: asked for by a key`);
     await ctx.close();
   }
@@ -856,6 +882,7 @@ for (const [name, , path] of ENGINES) for (const [what, state, at, answer, , vie
     await page.waitForTimeout(700);
     await page.keyboard.press('Space');
     await page.waitForTimeout(150);
+    await answered(sent, 1);
     assert.deepEqual(sent, ['choose'], 'the one it is on, with its ring');
   }
   await ctx.close();
