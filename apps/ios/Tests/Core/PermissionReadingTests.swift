@@ -135,3 +135,11 @@ private func ask(_ text: String, kind: AskDTO.Kind = .command, cut: Bool? = fals
     #expect(parts.approves == nil, "it's the host's word, not the agent's")
     #expect(parts.line == AskParts.cutLine)
 }
+
+@Test func aHostsWordThatPartMayBeMissingIsNoPartOfTheRequest() {
+    let text = "(Part of this may be missing: read it in the terminal before you answer.)\nEdit file\n  README.md\nDo you want to proceed?"
+    let parts = AskParts(ask(text, kind: .tool, cut: true), detail: nil)
+    #expect(parts.cut && parts.command == nil)
+    #expect(parts.approves?.contains("README.md") == true, "what is on the screen is shown")
+    #expect(parts.approves?.contains("may be missing") == false, "the card says it its own way")
+}

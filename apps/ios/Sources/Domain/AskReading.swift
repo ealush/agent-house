@@ -391,7 +391,7 @@ private struct PermissionDialog {
 
     init(_ text: String, question: String?) {
         // What the host says of a cut request in words, for apps that know no `cut`.
-        var lines = text.split(separator: "\n").map(String.init).filter { $0.range(of: #"^\(The beginning has scrolled off: .*\)$"#, options: .regularExpression) == nil }
+        var lines = text.split(separator: "\n").map(String.init).filter { $0.range(of: #"^\((?:The beginning has scrolled off|Part of this may be missing): .*\)$"#, options: .regularExpression) == nil }
         unread = lines.count == 1 && lines[0].hasPrefix("Needs your permission, for something ah can't read")
         // Under its question stand its answers, which are buttons here.
         if let question, let at = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == question }) {
