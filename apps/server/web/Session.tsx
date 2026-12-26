@@ -65,6 +65,7 @@ import { runCommand } from './shortcuts.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useBriefly } from './useBriefly.ts';
 import { Glide } from './Glide.tsx';
+import { leaving } from './motion.ts';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
@@ -481,6 +482,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const claim = () => {
       // Not from under a press, which gives it back itself.
       if (pressingWords() && performance.now() < until) return void (raf = requestAnimationFrame(claim));
+      // Nor while it's being left, or something chosen in a dialog is still to come: opened a moment ago, it would take back
+      // the keyboard that was just let go of.
+      if ((leaving() || document.querySelector('dialog[data-leaving]')) && performance.now() < until) return void (raf = requestAnimationFrame(claim));
       // A screen over the session (New session) owns the keyboard: stop, or keys
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
