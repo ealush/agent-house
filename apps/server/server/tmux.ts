@@ -879,7 +879,7 @@ async function whileShell(target: string, command: string): Promise<void> {
 export async function pasteText(target: string, text: string, enter: boolean, o: { agent?: boolean; shell?: boolean } = {}): Promise<void> {
   const fail = (typed: boolean) => (err: unknown) => {
     if (err instanceof ShellBehind || err instanceof NotItsShell) throw err;
-    throw new PasteError((err as Error)?.message ?? String(err), typed);
+    throw new PasteError((err as Error)?.message ?? String(err), typed || (err instanceof PasteError && err.typed));
   };
   await leaveCopyMode(target).catch(fail(false));
   const boxed = enter && (await screen(target).catch(() => null)) !== null;
@@ -925,9 +925,15 @@ const imageTags = (box: string | null) => box?.match(/\[Image #\d+\]/g)?.length 
  */
 export const typeable = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
 
-/** One bracketed paste (if the app asked for it) through a buffer of its own. */
+/**
+ * One bracketed paste (if the app asked for it) through a buffer of its own. tmux may have done it and its
+ * answer been lost (a loaded machine answers too late): the paste takes its buffer along in the same step, so
+ * the buffer says which. Still there to be taken away, nothing was typed, nor will be by a paste that comes
+ * late; gone, the text is in. Typed again on a lost answer, it went in twice, as one message.
+ */
 async function pasteOnce(target: string, text: string, { agent = false, shell = false } = {}): Promise<void> {
   const buffer = `ah-${process.pid}-${randomUUID()}`;
+  const drop = () => tmux('delete-buffer', '-b', buffer).then(() => 'was there', (err) => (/\b(?:unknown|no) buffer\b/.test(String(err?.stderr ?? err)) ? 'gone' : 'no answer'));
   await new Promise<void>((resolve, reject) => {
     const p = spawn('tmux', ['load-buffer', '-b', buffer, '-'], { env: cleanEnv(), stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
@@ -935,13 +941,15 @@ async function pasteOnce(target: string, text: string, { agent = false, shell = 
     p.on('error', reject);
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim() || `load-buffer exited ${code}`))));
     p.stdin.end(typeable(text));
+  }).catch(async (err) => {
+    await drop();
+    throw err;
   });
-  try {
-    const paste = `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`;
-    if (shell) await whileShell(target, paste);
-    else if (agent) await whileAgent(target, paste);
-    else await tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target);
-  } finally {
-    await tmux('delete-buffer', '-b', buffer).catch(() => {});
-  }
+  const paste = `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`;
+  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
+  const left = await drop();
+  if (failed instanceof ShellBehind || failed instanceof NotItsShell) throw failed;
+  if (left === 'gone') return void (failed && console.warn(`${target}: tmux's answer to a paste was lost (${failed.message.trim().split('\n')[0]}); the text is in, so it isn't typed again`));
+  if (left === 'was there') throw failed ?? (agent ? new ShellBehind() : new PasteError('nothing was typed', false));
+  if (failed) throw new PasteError(failed.message, true);
 }
