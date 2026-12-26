@@ -266,7 +266,8 @@ test('two requests cut off at the same end are two, once the hook has told of th
 // One rule offers Approve and sends it (`approves`): what's offered is never refused on a screen that stands still.
 const waits = (o: Parameters<typeof dialog>[1] = {}, command = 'pnpm test') => dialog(command, o);
 const BARE = ' Remove the folder build/old?\n Do you want to proceed? [y/N]';
-const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'none']> = [
+const STEPS = Array.from({ length: 14 }, (_, i) => `step ${i + 1} of 14 done`).join('\n');
+const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'cut']> = [
   ['a plain yes highlighted', 'claude', waits(), 'approve'],
   ['more than a yes highlighted', 'claude', waits({ on: 2 }), 'deny'],
   ['a command that ends in a no-break space', 'claude', waits({}, 'sh run.sh\u00a0'), 'approve'],
@@ -275,10 +276,13 @@ const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'none']> = [
   ['no rows, and its yes is Enter', 'claude', waits({ rows: [] }), 'deny'],
   ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'approve'],
   ['no rows, and its yes is a digit', 'asks-1', waits({ rows: [] }), 'deny'],
-  // As a plain tool asks: no box, no heading, and no way to tell where it begins.
-  ['a bare y or n', 'asks-y', BARE, 'approve'],
-  ['a bare y or n under what was there before', 'asks-y', `${Array.from({ length: 14 }, (_, i) => `step ${i + 1} of 14 done`).join('\n')}\n${BARE}`, 'approve'],
-  ['a bare y or n, and its yes is Enter', 'claude', BARE, 'deny'],
+  // As a plain tool asks: no box and no heading. With a line free over it, or a rule, its beginning is in sight.
+  ['a bare y or n, a line free over it', 'asks-y', `\n${BARE}`, 'approve'],
+  ['a bare y or n, under what was there before', 'asks-y', `${STEPS}\n\n${BARE}`, 'approve'],
+  ['a bare y or n, under a rule', 'asks-y', `${STEPS}\n${'─'.repeat(60)}\n${BARE}`, 'approve'],
+  ['a bare y or n, from the top row on', 'asks-y', BARE, 'cut'],
+  ['a bare y or n, its block filling the window from the top row', 'asks-y', `${Array.from({ length: 43 }, (_, i) => ` and remove build/old-${i + 1}`).join('\n')}\n${BARE}`, 'cut'],
+  ['a bare y or n, and its yes is Enter', 'claude', `\n${BARE}`, 'deny'],
   ['rows, none of them its y', 'asks-y', waits(), 'deny'],
   ['one row left in sight, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n 2. No, and stop', 'deny'],
   ['a row drawn another way, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n ( ) Always', 'deny'],
@@ -291,10 +295,12 @@ for (const [name, preset, screen, offers] of OFFERS)
       return { s, w };
     };
     const [yes, no] = await Promise.all([at(), at()]);
-    assert.deepEqual([yes.w.answerable, yes.w.denies], offers === 'approve' ? [true, undefined] : [false, offers === 'deny' ? true : undefined]);
+    assert.deepEqual([yes.w.answerable, yes.w.denies], offers === 'approve' ? [true, undefined] : [false, true]);
+    assert.equal(yes.w.ask.unseen, offers === 'cut' ? true : undefined);
     const said = await yes.s.post('answer', { answer: 'approve', prompt: yes.w.askId });
     assert.equal(said.status, offers === 'approve' ? 200 : 409, said.body);
     if (offers !== 'approve') assert.equal(said.json().code, 'not_a_yes', said.body);
+    if (offers === 'cut') assert.match(said.json().error, /only part of this request is on its screen/);
     const denied = await no.s.post('answer', { answer: 'deny', prompt: no.w.askId });
     assert.equal(denied.status, 200, denied.body);
     await sleep(300);

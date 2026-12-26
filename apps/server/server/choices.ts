@@ -188,6 +188,26 @@ function parseHotkeyList(lines: string[], max: number): { options: ScreenOption[
 }
 
 /** A line that asks: its question mark, or the letters it takes, end it. */
+/** A row that is only a rule or a box's edge. */
+const EDGE = /^\s*[─━╭╮╰╯][^\p{L}\p{N}]*$/u;
+
+/** The last lines of a screen without its blank ones, and how many of the first of them stand together from the top row read: more of those may be above it. */
+export function screenLines(text: string, last = Infinity): { lines: string[]; top: number } {
+  const all = text.split('\n').map((l) => l.trimEnd());
+  const filled = all.flatMap((l, i) => (l.trim() ? [i] : [])).slice(-last);
+  // More rows than are read: the first one read is the top. Otherwise that's the screen's own first row.
+  const from = filled.length === last ? filled[0] : 0;
+  let end = from;
+  while (end < all.length && all[end].trim() && !EDGE.test(all[end])) end++;
+  return { lines: filled.map((i) => all[i]), top: end - from };
+}
+
+/** Whether a request without rows stands in the block that runs up to the top row read (`top`, screenLines). */
+export function fromTheTop(lines: string[], top: number): boolean {
+  const asks = lines.findLastIndex((l, i) => i >= lines.length - 8 && ASKS.test(l));
+  return (asks < 0 ? lines.length - 1 : asks) < top;
+}
+
 const ASKS = /\?\s*$|[([]\s*y(?:es)?\s*\/\s*n(?:o)?\s*[)\]]\s*:?\s*$/i;
 
 /**
@@ -196,7 +216,7 @@ const ASKS = /\?\s*$|[([]\s*y(?:es)?\s*\/\s*n(?:o)?\s*[)\]]\s*:?\s*$/i;
  * question in the last `max` lines it's those lines, and `cut` says something may be missing.
  */
 export function promptAbove(lines: string[], max = 8): { context: string; cut: boolean } {
-  const words = lines.map((l) => (/^\s*[─━╭╮╰╯][^\p{L}\p{N}]*$/u.test(l) ? '' : (l.match(BOXED)?.[1] ?? l).trimEnd()));
+  const words = lines.map((l) => (EDGE.test(l) ? '' : (l.match(BOXED)?.[1] ?? l).trimEnd()));
   const last = words.flatMap((l, i) => (l.trim() ? [i] : [])).slice(-max);
   const asks = last.findLast((i) => ASKS.test(words[i]));
   if (asks === undefined) return { context: dedent(last.map((i) => words[i])).join('\n'), cut: true };

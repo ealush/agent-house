@@ -164,8 +164,10 @@ A request whose beginning has scrolled off its screen (`ask.cut`) gets a yes onl
 where the agent's hook told the whole command and the rows still in sight end as it
 does. Otherwise `ask.unseen` is set: its rows that say yes aren't given, Deny is, and
 the page says that only part of it is in sight. A bare "Go on? [y/N]", with neither
-rows nor a hook, never shows where it begins: it keeps its Approve, though never
-for another session's yes, and the card says that part of it may be missing.
+rows nor a hook, begins in sight where a blank line or a rule stands over its block of
+lines: it keeps its Approve, though never for another session's yes, and the card says
+that part of it may be missing. Where that block runs up to the top row, more of it
+may be above: that's cut off like any other.
 
 An answer goes only to the request it was given for. Right before its key the
 screen and the hook's report are read once more, in one answer from tmux, and
