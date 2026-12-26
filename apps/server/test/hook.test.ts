@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -218,6 +219,41 @@ test("the Codex hook takes the conversation's own turn end, not its subagents' o
     try {
       tmux('kill-server');
     } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Claude Code's PermissionRequest names the very call it asks about, a subagent's too (recorded with 2.1.358).
+test('what needs permission is told as a digest, and says nothing about the turn', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-hook-'));
+  const sock = join(dir, 's');
+  const env = { ...process.env };
+  delete env.TMUX;
+  const tmux = (...args: string[]) => execFileSync('tmux', ['-S', sock, ...args], { env, encoding: 'utf8' });
+  try {
+    tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'hooktest');
+    const pane = tmux('display-message', '-p', '-t', 'hooktest', '#{pane_id}').trim();
+    const pid = tmux('display-message', '-p', '#{pid}').trim();
+    const told = (command: unknown, more: object = {}) => {
+      const r = spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: 'c1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command }, ...more }), env: { ...env, TMUX: `${sock},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'it decides nothing, and holds up nothing');
+      return tmux('show-options', '-w', '-v', '-q', '-t', pane, '@ah-told').trim();
+    };
+    const sha = (bare: string) => createHash('sha256').update(bare).digest('hex');
+    assert.ok(told('sleep 1 &&\n\techo "a  b"').startsWith(`main:16:${sha('sleep1&&echo"ab"')}:`), 'without its spaces and line breaks');
+    assert.ok(told('ls', { agent_id: 'a1', agent_type: 'general-purpose' }).startsWith(`sub:2:${sha('ls')}:`), 'and whose it is');
+    assert.equal(tmux('show-options', '-w', '-t', pane).includes('@ah-state'), false, "a subagent's says nothing about the turn, nor does the main agent's");
+    const long = `echo ${'x '.repeat(200_000)}`;
+    assert.ok(told(long).startsWith(`main:200004:${sha(long.replaceAll(' ', ''))}:`), 'however long it is');
+    // Signs that show as nothing, or turn the writing round; another tool; nothing: whatever was told before is gone too.
+    for (const [command, more] of [['ls \u202e x'], ['ls \u200b'], ['ls \x1b[2K'], ['ls\rrm x'], ['']] as Array<[string, object?]>) {
+      assert.ok(told('ls'));
+      assert.equal(told(command, more), '', JSON.stringify(command));
+    }
+    assert.ok(told('ls'));
+    assert.equal(told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } }), '');
+  } finally {
+    tmux('kill-server');
     rmSync(dir, { recursive: true, force: true });
   }
 });

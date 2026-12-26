@@ -194,6 +194,9 @@ touches only its own entries. The hook writes state, conversation id, model,
 what the agent is doing, and what it is blocked on into the window's options.
 It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
+  `PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
+  command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
+  command. A yes from anyone but the owner needs that digest to match the rows on screen.
 
 ## FND-13 · Hosts — shipped
 

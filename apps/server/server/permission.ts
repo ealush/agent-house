@@ -5,6 +5,7 @@
 // `rm -rf`. So the screen says what is asked. The hook's call is used only where it is the same
 // command to the letter, for its line breaks (the screen has the window's); where the screen can't
 // be read whole, that is what's said, never another command.
+import { createHash } from 'node:crypto';
 import { parsePicker } from './choices.ts';
 import type { Ask } from './sessions.ts';
 
@@ -17,12 +18,14 @@ const RULE = /^\s*[╌╍┄┅┈┉]{3,}\s*$/;
 const QUESTION = /^\s*(?:do|would) you (?:want|like) to\b/i;
 /** Its other half, set at the window's right edge: "ctrl+x r to report unwanted prompt". */
 const REPORT = /\s{2,}ctrl\+x r to report\b.*$/;
+/** Which of several requests that wait at once it is, at the same edge: "1 of 2". */
+const WHICH = /\s{2,}\d+ of \d+$/;
 
 type Heading = { command: boolean; from: string; rows: number };
 
 /** "Bash command · from the general-purpose agent", in two columns where the window is narrow. */
 function heading(lines: string[]): Heading | null {
-  const first = (lines[0] ?? '').replace(REPORT, '');
+  const first = (lines[0] ?? '').trimEnd().replace(REPORT, '').replace(WHICH, '');
   const flat = /^\s*bash command(?:\s+·\s+(\S.*))?$/i.exec(first);
   if (flat) return { command: true, from: flat[1]?.trim() ?? '', rows: 1 };
   const [left, more] = [/^\s*bash\s+·\s+(\S.*)$/i.exec(first), /^\s*command\b\s*(.*)$/i.exec(lines[1] ?? '')];
@@ -74,28 +77,41 @@ export type Permission = {
 };
 
 /**
- * What a hook told of the command that waits, for the guard alone (`guarded`): on no wire, and never shown as what is asked.
- * `proven`: that very command is what stands on the screen, all of it, from Claude Code's own rule down to its question.
+ * What's known of the command a request asks about, for the guard alone (`guarded`): on no wire, and never shown as what is asked.
+ * `command`: the main agent's last one, as its hook told it. `proven`: all of the very command that's asked about stands on the screen.
  */
 export type Told = { command: string; proven: boolean };
 const told = new WeakMap<Ask, Told>();
-/** By the request as `readPermission` read it, so what was told of one before it never speaks for this one. */
+/** By the request as it was read, so what was told of one before it never speaks for this one. */
 export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && told.get(ask)) || null;
 
 /** The rule Claude Code draws over a request: at the screen's edge and as wide as the window. A command's own rows are always set in. */
 const overRequest = (row: string, width: number) => row.length === width && /^[─━]+$|^╭[─━]+╮$/.test(row);
+const bare = (text: string) => text.replace(/[ \t\n]+/g, '');
 
 /**
- * Whether `said`, whole as a hook told it, is what `rows` ask about, to the letter, wherever the window broke it. Never for a
- * subagent's request, which names it: hooks tell the main agent's calls. `rows`: those of the screen; `read`: those of the request.
+ * Whether the screen shows all of the request its hook told last (`said`, bin/ah-hook.js: whose it is, how long its command is
+ * without spaces, and that command's digest). From Claude Code's own rule over the request down to its question, nothing may
+ * be missing: the rows of the command are what was told, but for spaces and line breaks. What's judged is `asked`, so they stand in it.
  */
-function provenBy(rows: string[], width: number, read: string[], command: string | null, said: string): boolean {
+function proves(rows: string[], width: number, said: string, asked: string): boolean {
+  const [whose, length, digest] = said.split(':');
   const question = rows.findLastIndex((l) => QUESTION.test(l));
   const top = rows.findLastIndex((l, i) => i < question && overRequest(l, width));
-  if (top < 0 || said.endsWith('…') || command !== said) return false;
-  const head = heading(rows.slice(top + 1));
-  // The request was read from that very rule: no line of the command's own passed for its top.
-  return !!head && !head.from && read.findLastIndex((l) => QUESTION.test(l)) === question - top - 1;
+  const head = top < 0 ? null : heading(rows.slice(top + 1));
+  if (!digest || !head || !!head.from !== (whose === 'sub')) return false;
+  const body = rows.slice(top + 1 + head.rows, question);
+  let drawn = body.slice(body.findIndex((l) => RULE.test(l)) + 1, Math.max(0, body.findLastIndex((l) => RULE.test(l))));
+  // A bar down its side, where it runs over several rows.
+  if (drawn.every((l) => /^\s*│/.test(l))) drawn = drawn.map((l) => l.replace(/^\s*│/, ''));
+  const text = bare(drawn.join('\n'));
+  return text.length === Number(length) && createHash('sha256').update(text).digest('hex') === digest && bare(asked).includes(text);
+}
+
+/** Keeps with `ask` what its agent's hooks told of it: `hook`, the last call; `said`, the request itself (`RawWindow.told`). */
+export function tellOf(ask: Ask, tail: string[], width: number, hook: Ask | null, said: string): void {
+  const command = hook?.kind === 'command' ? hook.text.trim() : '';
+  if (command || said) told.set(ask, { command, proven: proves(tail, width, said, ask.text ?? '') });
 }
 
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
@@ -108,15 +124,7 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
  * agent's. A command is given first, then what the agent and Claude Code say about it: the order
  * every client reads one in.
  */
-export function readPermission(tail: string[], hook: Ask | null, width = 0): Permission {
-  const read = readDialog(tail, hook);
-  const said = hook?.kind === 'command' ? hook.text.trim() : '';
-  // An edit, or another tool's call: its hook tells no more than its name.
-  if (said || read.ask.kind === 'command' || read.names) told.set(read.ask, { command: said, proven: !!said && provenBy(tail, width, read.rows ?? [], read.command, said) });
-  return { ask: read.ask, command: read.command, ...(read.unread ? { unread: true } : {}) };
-}
-
-function readDialog(tail: string[], hook: Ask | null): Permission & { rows?: string[]; names?: boolean } {
+export function readPermission(tail: string[], hook: Ask | null): Permission {
   const picker = parsePicker(tail);
   if (!picker || !picker.context.trim()) return { ask: { kind: 'tool', text: UNREAD, cut: true }, command: null, unread: true };
   // Some of the rows only, the others a scroll away: none is offered, Approve and Deny answer it.
@@ -124,8 +132,7 @@ function readDialog(tail: string[], hook: Ask | null): Permission & { rows?: str
   const lines = picker.context.split('\n');
   if (picker.cut) return { ask: { kind: 'tool', text: `${CUT_NOTE}\n${picker.context}`, cut: true, ...options }, command: null };
   const head = heading(lines);
-  // "Edit file · from the general-purpose agent": whose it is, on any tool's request.
-  if (!head) return { ask: { kind: 'tool', text: picker.context, cut: false, ...options }, command: null, names: /\S\s+·\s+from\s/i.test(lines[0] ?? '') };
+  if (!head) return { ask: { kind: 'tool', text: picker.context, cut: false, ...options }, command: null };
 
   const said = hook?.kind === 'command' && !hook.text.endsWith('…') ? hook.text.trim() : null;
   const asked = lines.findLastIndex((l) => QUESTION.test(l));
@@ -148,5 +155,5 @@ function readDialog(tail: string[], hook: Ask | null): Permission & { rows?: str
   }
   const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
   const text = ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...question].join('\n');
-  return { ask: { kind: 'command', text, cut: false, ...options }, command: command || null, rows: lines };
+  return { ask: { kind: 'command', text, cut: false, ...options }, command: command || null };
 }

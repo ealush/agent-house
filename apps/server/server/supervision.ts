@@ -309,21 +309,21 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
 /** Claude Code's heading over a command, or over a subagent's request of any kind. */
 const CALLS = /^\s*bash command\b|\S\s+·\s+from\s/im;
 
-/** Its agent says that it left lines out; or it asks for a command, and it isn't proven that the one its hook told is what stands there. */
+/** Its agent says that it left lines out; or it asks for a command, and it isn't proven that all of it stands there. */
 const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its screen shows all of what it asks: forward this prompt to the user instead" };
 
 /**
- * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and what its agent's hook told of
- * it (`told`, permission.ts), either one enough to refuse. So is a request that isn't known to be all on the screen: it can't be
- * judged. `tells`: its agent's hooks tell its commands (Claude Code), so one that wasn't told isn't known. An agent's question to its
- * user isn't one to approve.
+ * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and nobody can judge what isn't known to
+ * be all there. `told` (permission.ts) proves that of a command; without the proof the last command its hook told is judged as
+ * well. `tells`: its agent's hooks tell its commands (Claude Code), so one that wasn't told isn't known. Of any other request only
+ * the agent's own signs for lines left out tell. An agent's question to its user isn't one to approve.
  */
 export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = null, places = NO_PLACES, tells = false }: { cwd?: string | null; places?: Places; tells?: boolean } = {}): { rule: string; reason: string } | null {
   const drawn = checkApprovalGuardrail(ask, cwd, places);
-  if (drawn || !ask) return drawn;
+  if (drawn || !ask || told?.proven) return drawn;
   const said = told?.command && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
   if (said) return said;
-  if (told ? !told.proven : tells && (ask.kind === 'command' || CALLS.test(ask.text ?? ''))) return UNSEEN;
+  if (told?.command || (tells && (ask.kind === 'command' || CALLS.test(ask.text ?? '')))) return UNSEEN;
   return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : null;
 }
 
