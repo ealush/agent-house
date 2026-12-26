@@ -20,6 +20,15 @@ export const scratch = dir;
 // A host's `gh` leaves a process of its own behind to report its use, which writes under the host's
 // state folder: after the run had removed it, now and then, and so made it again.
 process.env.GH_TELEMETRY = 'false';
+// A page test can crash a tab on purpose (CDP's Page.crash), and each crash left a core dump: 2,000
+// in a day on a machine with systemd-coredump, pushing out real ones. A limit of exactly 1 has the
+// kernel skip a dump it would pipe to a handler; 0 doesn't (core(5)). Every process started from
+// here inherits it. AH_TEST_CORES=1 keeps the dumps, to look into a crash that wasn't meant.
+if (process.platform === 'linux' && process.env.AH_TEST_CORES !== '1') {
+  try {
+    execFileSync('prlimit', ['--pid', String(process.pid), '--core=1:1'], { stdio: 'ignore', timeout: 5000 });
+  } catch {} // no prlimit here: the dumps stay, the tests don't mind
+}
 
 const teardowns: (() => void)[] = [];
 /**

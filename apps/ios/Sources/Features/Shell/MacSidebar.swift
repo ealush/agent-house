@@ -177,7 +177,11 @@ struct MacSessionRow: View {
         if row.dto.pinned { glyph("pin.fill") }
         if SessionSnippet.showsDraft(row.dto, open: isOpen) { glyph("pencil") }
         if row.dto.queued > 0 {
-            Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
+            if tight {
+                HStack(spacing: 3) { glyph("text.line.last.and.arrowtriangle.forward"); Text("\(row.dto.queued)").font(.ah(.caption)).foregroundStyle(theme.muted) }.fixedSize()
+            } else {
+                Text("\(row.dto.queued) queued").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize()
+            }
         }
         if row.unavailable { Text("Offline").font(.ah(.caption)).foregroundStyle(theme.muted).fixedSize() } else { MacStatusMark(row: row, tight: tight) }
     }

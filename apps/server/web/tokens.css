@@ -111,6 +111,12 @@
   --ask-muted: #a2a4b3;
   --ask-faint: #9698aa;
   --ask-link: #f47199;
+  --queue: #2c2939;
+  --queue-tint: #443245;
+  --queue-tint-over: #50364a;
+  --queue-ink: #f686a8;
+  --queue-muted: #a2a4b3;
+  --queue-danger: #ff8a80;
   --ask-chip: 2%;
   --ask-chip-ink: #f47199;
   --line: rgba(255, 255, 255, 0.08);
@@ -461,6 +467,12 @@
   --ask-muted: #5f6272;
   --ask-faint: #686b7a;
   --ask-link: #c2185b;
+  --queue: #f7ecf1;
+  --queue-tint: #f1d3df;
+  --queue-tint-over: #edc6d6;
+  --queue-ink: #ac1954;
+  --queue-muted: #5f6272;
+  --queue-danger: #c62828;
   --ask-chip: 12%;
   --ask-chip-ink: #c2185b;
   --line: rgba(0, 0, 0, 0.08);

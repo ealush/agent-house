@@ -1369,6 +1369,10 @@ struct EmptyState: View {
                 #endif
             }
         }
+        #if targetEnvironment(macCatalyst)
+        // In a list's row the Mac leaves it as wide as its words, at the row's start.
+        .frame(maxWidth: .infinity)
+        #endif
     }
 }
 

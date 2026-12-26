@@ -58,9 +58,20 @@
 .gui .jump-mark {
   --peak: 0.16;
   position: relative;
-  border-radius: var(--corner-tile);
-  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+  isolation: isolate;
   animation: jump-mark var(--dur-mark) var(--ease-settle) both;
+}
+
+/* The wash reaches a little past the message, so the bar stands beside its words and not in them. It's
+   laid under them and takes no room: nothing moves as it comes or goes. */
+.gui .jump-mark::after {
+  content: '';
+  position: absolute;
+  inset: -6px -12px;
+  z-index: -1;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+  pointer-events: none;
 }
 
 .gui .jump-mark.deep {
@@ -72,9 +83,9 @@
 .gui .jump-mark::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 4px;
-  bottom: 4px;
+  left: -12px;
+  top: -2px;
+  bottom: -2px;
   width: 3px;
   border-radius: var(--radius-full);
   background: var(--accent);
@@ -1469,11 +1480,16 @@
   min-width: 0;
 }
 
-/* Opening a step unfolds it: the rows below move down with it instead of jumping. */
+/* Opening a step unfolds it: the rows below move down with it instead of jumping. So does one that comes in open
+   while you watch, or in a run you unfold. One already open as the conversation is drawn is open (StepBody). */
 @media (prefers-reduced-motion: no-preference) {
   .gui .tool-body {
     interpolate-size: allow-keywords;
     overflow: clip;
+  }
+
+  .gui .tool-body.pressed,
+  .gui :is(.fresh, .tool-fold-steps) .tool-body.arrives {
     animation: unfold var(--dur-2) var(--ease);
   }
 }
@@ -2184,10 +2200,6 @@
   bottom: calc(var(--mobile-composer-height, 112px) - 16px);
 }
 
-.gui .msg.user.pending .bubble {
-  white-space: pre-wrap;
-}
-
 /* Browsing messages by keyboard: the focused message is the cursor. */
 .gui .msg:focus {
   outline: none;
@@ -2556,8 +2568,8 @@
 }
 
 /* Reacting to a reply's block (BlockReactions.tsx, VIEW-5). A pointer resting on a block: Quote and
-   React at its end, small, over the page. The reactions: a pill over the block (under it when
-   there's no room), the block lit while they're open. */
+   React at its end, small, over the page. The reactions: a pill right over React, or over the block
+   a finger swiped (under it when there's no room), the block lit while they're open. */
 .gui .md .reacting {
   border-radius: var(--corner-mark);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -2591,7 +2603,8 @@
 }
 
 :where(:root:not([data-touch])) .block-act:hover,
-.block-act:focus-visible {
+.block-act:focus-visible,
+.block-act[aria-expanded='true'] {
   background: var(--line);
   color: var(--text);
 }

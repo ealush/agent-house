@@ -13,3 +13,5 @@ allowBuilds:
 overrides:
   deepmerge-ts: 8.0.0
   effect: 3.22.5
+  # Prisma's own, for a database ah doesn't use (GHSA-f763-mv98-7rv9).
+  mysql2: 3.25.0

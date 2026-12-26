@@ -15,7 +15,18 @@ import { plain } from './replies.ts';
  * back, and one that doesn't still has the whole message (`draftParts`).
  */
 export type DraftPart = { kind: 'quote' | 'reuse' | 'paste'; body: string; source?: string };
-export type Draft = { text: string; at: number; device: string; client: string; parts?: DraftPart[] };
+/**
+ * Who put the words in the box, as ah knows them, never as they say. `you`: a person signed in, on
+ * `device`; `here` on the way out, when that's the sign-in asking. `unknown`: nobody ah can name (a
+ * session that names itself is refused). Not there: sign-in is off, or it's from before ah kept this.
+ */
+export type DraftBy = { kind: 'you'; here?: true } | { kind: 'unknown' };
+/** `device`: for a client from before `by`, whose line is "Continued from <device>": whoever it is, by the name ah has for them. */
+export type Draft = { text: string; at: number; device: string; client: string; parts?: DraftPart[]; by?: DraftBy };
+/** Who a PUT is from: `signin` is the person's own, kept so the same one isn't told of itself. */
+export type DraftWriter = { by: DraftBy; name: string; signin?: string } | null;
+type Kept = Draft & { said?: string; signin?: string };
+const named = (name: string) => name.replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40);
 
 const PART_KINDS = new Set(['quote', 'reuse', 'paste']);
 const PARTS_MAX = 20;
@@ -38,7 +49,7 @@ const FILE = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state
 const KEEP_MS = 14 * 86400_000;
 
 export class Drafts {
-  private map = new Map<string, Draft>();
+  private map = new Map<string, Kept>();
   private timer: NodeJS.Timeout | null = null;
   private file: string;
 
@@ -46,15 +57,19 @@ export class Drafts {
     this.file = file;
     try {
       if (existsSync(file)) {
-        const rows = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Draft>;
+        const rows = JSON.parse(readFileSync(file, 'utf8')) as Record<string, Kept>;
         const cutoff = Date.now() - KEEP_MS;
         for (const [uid, d] of Object.entries(rows)) if (d && typeof d.text === 'string' && d.at > cutoff) this.map.set(uid, d);
       }
     } catch {}
   }
 
-  get(uid: string): Draft | null {
-    return this.map.get(uid) ?? null;
+  /** `signin`: the one asking, if it's a person's. Its own draft names the device as its page did, which an older page compares. */
+  get(uid: string, signin?: string): Draft | null {
+    const kept = this.map.get(uid);
+    if (!kept) return null;
+    const { said, signin: by, ...draft } = kept;
+    return by && by === signin ? { ...draft, device: said ?? draft.device, by: { kind: 'you', here: true } } : draft;
   }
 
   /** What lists show of it (`WindowView.draft`): its words plain and clipped, as a last message is. */
@@ -65,11 +80,17 @@ export class Drafts {
   }
 
   /** Blank text clears the draft. Saved without `parts` (a client with no chips), it has none. */
-  set(uid: string, text: string, device: string, client: string, parts?: DraftPart[]): Draft | null {
+  set(uid: string, text: string, device: string, client: string, parts?: DraftPart[], writer: DraftWriter = null): Draft | null {
     if (!text.trim()) this.map.delete(uid);
-    else this.map.set(uid, { text: text.slice(0, MESSAGE_MAX), at: Date.now(), device: device.replace(/[^\w .-]/g, '').slice(0, 24) || 'browser', client: client.slice(0, 40), ...(parts ? { parts } : {}) });
+    else {
+      const said = device.replace(/[^\w .-]/g, '').slice(0, 24) || 'browser';
+      this.map.set(uid, {
+        text: text.slice(0, MESSAGE_MAX), at: Date.now(), device: writer ? named(writer.name) || 'another device' : said, client: client.slice(0, 40),
+        ...(parts ? { parts } : {}), ...(writer ? { by: writer.by } : {}), ...(writer?.signin ? { said, signin: writer.signin } : {}),
+      });
+    }
     this.schedule();
-    return this.get(uid);
+    return this.get(uid, writer?.signin);
   }
 
   private schedule() {

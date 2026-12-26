@@ -119,6 +119,10 @@ for (const [how, key, held] of [
     const { page, answers } = await asking(name);
     await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
     const panel = page.locator('.approval .ask-panel');
+    // Opened by its address, the message box has the keyboard; Reply takes it to the question.
+    await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA', null, { timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    await page.keyboard.press('Control+Alt+r');
     await page.waitForFunction(() => document.activeElement?.classList.contains('ask-panel'), null, { timeout: 10_000 });
     // Read, then answered.
     await page.waitForTimeout(700);
@@ -233,8 +237,8 @@ for (const [how, plain] of [['1 and Enter on the question after a click beside t
     const yes = plain ? page.locator('.ask-banner').getByRole('button', { name: 'Approve' }) : on(page, 1).locator('.ask-option', { hasText: 'Yes' });
     await yes.waitFor({ timeout: 30_000 });
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
-    // The question takes the keyboard as it comes: only then is it ours to put.
-    if (!plain) await page.waitForFunction(() => document.activeElement?.classList.contains('ask-panel'), null, { timeout: 10_000 });
+    // The message box takes the keyboard as the session opens: only then is it ours to put.
+    if (!plain) await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA', null, { timeout: 10_000 });
     if (words) await box.click();
     else await yes.focus();
     await page.waitForTimeout(PAUSE_MS + 100);
@@ -468,7 +472,11 @@ for (const [how, mode, questions] of [
         const panel = page.locator('.gui .ask-panel');
         const more = panel.getByRole('button', { name: 'More ways to answer' });
         await more.waitFor({ timeout: 20_000 });
+        // Opened by its address, the message box has the keyboard; Reply takes it to the question.
+        await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA', null, { timeout: 10_000 });
         await page.waitForTimeout(700);
+        await page.keyboard.press('Control+Alt+r');
+        await page.waitForFunction(() => document.activeElement?.classList.contains('ask-panel'), null, { timeout: 10_000 });
         await more.click();
         const menu = page.getByRole('menu', { name: 'More ways to answer' });
         await menu.getByRole('menuitem', { name: 'Answer in terminal' }).waitFor();
@@ -481,7 +489,9 @@ for (const [how, mode, questions] of [
         const declined = page.waitForResponse((r) => r.url().endsWith('/questions'));
         await menu.getByRole('menuitem', { name: 'Chat about this' }).click();
         const answer = await declined;
-        assert.deepEqual(answer.request().postDataJSON(), { chat: true, question: 'Pick toppings' });
+        const { askId } = await window();
+        assert.ok(askId);
+        assert.deepEqual(answer.request().postDataJSON(), { chat: true, question: 'Pick toppings', prompt: askId });
         assert.equal(answer.status(), 200, await answer.text());
         const typed = () => readFileSync(join(dir, 'keys.log'), 'utf8');
         await until(() => typed().trimEnd().endsWith(`KEY:${JSON.stringify('\x1b')}`), 5000, 'the dialog closed without an answer');
