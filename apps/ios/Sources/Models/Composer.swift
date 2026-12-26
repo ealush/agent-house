@@ -1635,7 +1635,8 @@ final class ComposerModel {
             if attempt > 0 { try? await Task.sleep(for: apart) }
             read = true
             if inQueue {
-                if let queued = try? await api.queue(uid) {
+                // With what the agent never took: the host lists that itself, to send again or let go.
+                if let queued = try? await api.queueAndUnsent(uid) {
                     if queued.contains(where: { $0.id == id || (twin != true && $0.at >= since - slack && Outbox.sameText($0.text, text)) }) { return (.queued, true) }
                 } else { read = false }
             }
