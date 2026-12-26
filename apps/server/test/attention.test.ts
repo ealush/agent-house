@@ -91,22 +91,47 @@ test('away, a notification tells it; with none to make, it is held and shown onc
   );
 });
 
-test('at most three, newest last; Undo puts one back unless it is on screen or nudged again', () => {
+const keysOf = (a: Attention) => a.nudges.map((n) => n.key);
+
+test('at most three, the newest in front; one put away is gone, and so is a whole stack', () => {
   const a = new Attention();
   const keys = ['a', 'b', 'c', 'd'];
   a.notice(keys.map((k) => row(k, 'busy')), 0, front);
   a.notice(keys.map((k) => row(k, 'waiting')), 1, front);
-  assert.deepEqual(
-    a.nudges.map((n) => n.key),
-    ['b', 'c', 'd'],
-  );
-  const d = a.nudges[2];
-  a.dismiss(d.id);
-  a.restore(d, (k) => k === 'd');
-  assert.equal(a.nudges.length, 2, 'on screen now: not back');
-  a.restore(d, nothing);
-  assert.deepEqual(
-    a.nudges.map((n) => n.key),
-    ['b', 'c', 'd'],
-  );
+  assert.deepEqual(keysOf(a), ['d', 'c', 'b']);
+  a.dismiss([a.nudges[1].id]);
+  assert.deepEqual(keysOf(a), ['d', 'b']);
+  a.dismiss(a.nudges.map((n) => n.id));
+  assert.deepEqual(keysOf(a), []);
+});
+
+/** `a` needs you, then `b`, `c` and `d` finish, one after the other. */
+function oneNeedsThreeFinish(between: (a: Attention) => void = () => {}) {
+  const a = new Attention(new Finishes(0, 0));
+  const now = { a: 'busy', b: 'busy', c: 'busy', d: 'busy' };
+  let at = 0;
+  const say = (to: Partial<typeof now>) => a.notice(Object.entries(Object.assign(now, to)).map(([k, s]) => row(k, s)), at++, front);
+  say({});
+  say({ a: 'waiting' });
+  say({ b: 'attention' });
+  between(a);
+  say({ c: 'attention' });
+  say({ d: 'attention' });
+  return { a, say };
+}
+
+test('one that needs you stands before any that finished, and none of them pushes it out', () => {
+  const { a } = oneNeedsThreeFinish();
+  assert.deepEqual(keysOf(a), ['a', 'd', 'c']);
+});
+
+test('fanned out, each stays in its place: one that comes joins at the end, one that changes does so where it is; in order again after', () => {
+  const { a, say } = oneNeedsThreeFinish((a) => a.hold(true));
+  assert.deepEqual(keysOf(a), ['a', 'b', 'c', 'd'], 'none moved, none pushed out');
+  say({ b: 'busy' });
+  say({ b: 'waiting' });
+  assert.deepEqual(keysOf(a), ['a', 'b', 'c', 'd'], 'the same place');
+  assert.equal(a.nudges[1].kind, 'needs');
+  a.hold(false);
+  assert.deepEqual(keysOf(a), ['b', 'a', 'd'], 'what needs you, the newest first; then the newest finished');
 });

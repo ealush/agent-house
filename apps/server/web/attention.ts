@@ -15,7 +15,6 @@ import type { HapticKind } from './haptic.ts';
 export type Kit = {
   say: (text: string) => void;
   notify: typeof import('./notify.ts').notifyFromPage;
-  toast: typeof import('./toast.tsx').toast;
   haptic: (kind: HapticKind) => void;
   AgentLogo: typeof import('./logos.tsx').AgentLogo;
   Pressable: typeof import('./Pressable.tsx').Pressable;
@@ -28,12 +27,15 @@ export type Row = { key: string; title: string; agent: string | null; status: st
 /** What became of one alert: a nudge, the device's notification, held until the page is back, or nothing (on screen). */
 export type Told = { row: Row; kind: NudgeKind; how: 'nudge' | 'notify' | 'held' | 'none' };
 
-/** At most this many nudges at once, newest last. */
+/** At most this many nudges at once. */
 const MAX = 3;
+/** The one in front first: what needs you before what's finished, then the newest. */
+const ahead = (a: Nudge, b: Nudge) => Number(b.kind === 'needs') - Number(a.kind === 'needs') || b.id - a.id;
 
 /** Which sessions to tell about, and how. No DOM: test/attention.test.ts drives it. */
 export class Attention {
   nudges: Nudge[] = [];
+  private still = false;
   private held: Nudge[] = [];
   private seen = new Map<string, string>();
   private finishes: Finishes;
@@ -61,11 +63,13 @@ export class Attention {
         told.push({ row, kind, how: 'none' });
         continue;
       }
-      this.nudges = this.nudges.filter((n) => n.key !== row.key);
       this.held = this.held.filter((n) => n.key !== row.key);
       const nudge = { id: ++this.id, key: row.key, title: row.title, agent: row.agent, kind };
       if (o.front) this.show([nudge]);
-      else if (!o.notifies) this.held.push(nudge);
+      else {
+        this.nudges = this.nudges.filter((n) => n.key !== row.key);
+        if (!o.notifies) this.held.push(nudge);
+      }
       told.push({ row, kind, how: o.front ? 'nudge' : o.notifies ? 'notify' : 'held' });
     }
     this.seen = new Map(rows.map((r) => [r.key, r.status]));
@@ -93,18 +97,25 @@ export class Attention {
     return this.finishes.next();
   }
 
-  dismiss(id: number) {
-    this.nudges = this.nudges.filter((n) => n.id !== id);
+  dismiss(ids: readonly number[]) {
+    this.nudges = this.nudges.filter((n) => !ids.includes(n.id));
   }
 
-  /** Undo of a dismiss: back, unless its session is on screen now or was nudged again. */
-  restore(nudge: Nudge, shown: (key: string) => boolean) {
-    if (shown(nudge.key) || this.nudges.some((n) => n.key === nudge.key)) return;
-    this.show([nudge]);
+  /** Fanned out, under a finger or a mouse: each stays where it is, and one that comes joins at the end. In order, and three, once that's over. */
+  hold(still: boolean) {
+    if (this.still === still) return;
+    this.still = still;
+    if (!still) this.show([]);
   }
 
   private show(fresh: Nudge[]) {
-    this.nudges = [...this.nudges, ...fresh].slice(-MAX);
+    const all = [...this.nudges];
+    for (const n of fresh) {
+      const at = all.findIndex((o) => o.key === n.key);
+      if (at < 0) all.push(n);
+      else all[at] = n;
+    }
+    this.nudges = this.still ? all : all.sort(ahead).slice(0, MAX);
   }
 }
 
@@ -135,16 +146,16 @@ export const nudges = {
   },
   get: () => core.nudges,
   open(n: Nudge) {
-    core.dismiss(n.id);
+    core.dismiss([n.id]);
     emit();
     openKey(n.key);
   },
-  dismiss(id: number) {
-    core.dismiss(id);
+  dismiss(ids: readonly number[]) {
+    core.dismiss(ids);
     emit();
   },
-  restore(n: Nudge) {
-    core.restore(n, shown);
+  hold(still: boolean) {
+    core.hold(still);
     emit();
   },
 };

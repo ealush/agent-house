@@ -11646,23 +11646,38 @@ select:not([multiple]) {
 
 /* Nudges (Nudges.tsx): a card for a session you aren't looking at that needs you or finished,
    as the app's NudgeStack: in the bottom corner with the toasts (corner.ts), below a phone's
-   header, in the top layer (a popover) so it shows over an open sheet. Up to three, newest last. */
+   header, in the top layer (a popover) so it shows over an open sheet. Folded, the front card and the
+   others' edges past it; fanned out (`data-fan`), one after the other: away from the window's edge. */
 .nudge-stack {
   position: fixed;
   top: calc(64px + var(--safe-top));
   right: 16px;
   left: auto;
   width: min(380px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
   z-index: calc(var(--layer-notice) - 1);
+}
+
+.nudge-cards {
+  --way: 1;
+  --edge: 9px;
+  --open-edge: color-mix(in srgb, var(--muted) 95%, var(--surface));
+  position: relative;
+  /* The box is what's to be seen: toasts sit past it (corner.ts). */
+  height: calc(var(--card, 0px) + (var(--n) - 1) * var(--edge));
+}
+
+[data-corner] > .nudge-cards {
+  --way: -1;
+}
+
+[data-fan] > .nudge-cards {
+  height: calc(var(--n) * (var(--card, 0px) + 8px) - 8px);
 }
 
 .nudge-stack[data-corner] {
   top: auto;
-  width: 320px;
+  /* 320 px, and as much more as the text is larger. */
+  width: min(calc(320rem / 14), calc(100vw - 32px));
 }
 
 .narrow .nudge-stack {
@@ -11682,17 +11697,31 @@ select:not([multiple]) {
   color: var(--text);
 }
 
+/* More than fits (a short window, the largest text): the list scrolls. */
+.nudge-stack[popover][data-scroll] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .nudge {
   --tint: var(--accent);
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: calc(9 - var(--i));
+  /* Past the front one by an edge, and as much smaller; `transform` is the finger's (Nudges.tsx). */
+  translate: 0 calc(var(--way) * var(--i) * var(--edge));
+  scale: calc(1 - 0.05 * var(--i));
+  transform-origin: 50% 100%;
+  transition:
+    translate var(--dur-snappy) var(--spring-snappy),
+    scale var(--dur-snappy) var(--spring-snappy);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px 8px 10px;
+  padding: 8px 10px;
   border-radius: var(--corner-card);
-  /* Near solid: read over whatever is under it. */
-  background: var(--glass-bar-fill);
-  -webkit-backdrop-filter: var(--material-blur);
-  backdrop-filter: var(--material-blur);
+  /* Solid: it lies over a list, and three of them over a whole request. */
+  background: var(--glass-sheen) var(--surface);
   box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--tint) 35%, transparent), var(--glass-elev-1);
   /* A finger swipes it away; the page under it doesn't scroll. */
   touch-action: none;
@@ -11701,8 +11730,87 @@ select:not([multiple]) {
   --muted: var(--glass-secondary);
 }
 
-.nudge.finished {
+[data-corner] .nudge {
+  inset: auto 0 0;
+  transform-origin: 50% 0;
+}
+
+[data-fan] .nudge {
+  translate: 0 calc(var(--way) * var(--i) * (var(--card, 0px) + 8px));
+  scale: 1;
+}
+
+[data-scroll] .nudge {
+  touch-action: pan-y;
+}
+
+/* Behind the front one, and as tall, there's only an edge to see: off its ground, lighter in the dark and darker
+   in the light, so that it's a stack at a glance. It comes over the card as it slides under, and goes as it slides out. */
+.nudge[inert] {
+  min-height: var(--card);
+}
+
+.nudge::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--text) calc(10% + 6% * var(--i)), var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent);
+  opacity: 0;
+  transition: opacity var(--dur-snappy) var(--spring-snappy);
+  content: '';
+  pointer-events: none;
+}
+
+.nudge[inert]::after {
+  opacity: 1;
+}
+
+.nudge.finished,
+.nudge-kind .finished {
   --tint: var(--done);
+}
+
+.nudge-kind .needs {
+  --tint: var(--accent);
+}
+
+/* What's in the stack, a dot between. Too much for one line, each has its own: what would start a line with
+   the dot has it past the edge, clipped. */
+button.nudge-text .nudge-kind {
+  --dot: calc(11rem / 14);
+  flex-wrap: wrap;
+  gap: 0;
+  margin-inline-start: calc(-1 * var(--dot));
+}
+
+.nudge-kind > span {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-inline-start: var(--dot);
+  color: var(--tint);
+}
+
+.nudge-kind > span::before {
+  position: absolute;
+  inset-inline-start: 0;
+  width: var(--dot);
+  color: var(--muted);
+  content: '·';
+  text-align: center;
+}
+
+button.nudge-text {
+  overflow: clip;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
 .nudge-text {
@@ -11728,12 +11836,13 @@ select:not([multiple]) {
   color: var(--tint);
   font-size: var(--type-12);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .nudge-open {
   flex: none;
   min-height: 30px;
-  padding: 4px 14px;
+  padding: 4px 12px;
   border: 0;
   border-radius: var(--radius-full);
   background: var(--accent-strong);
@@ -11744,9 +11853,30 @@ select:not([multiple]) {
   cursor: pointer;
 }
 
+/* A finished one can wait: only what needs you has the accent. */
+.nudge.finished .nudge-open {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--open-edge);
+  color: var(--text);
+}
+
+:where(:root:not([data-touch])) .nudge.finished .nudge-open:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+}
+
+.nudge.finished .nudge-open:active {
+  background: color-mix(in srgb, var(--text) 12%, var(--surface));
+}
+
+@media (prefers-contrast: more) {
+  .nudge-cards {
+    --open-edge: color-mix(in srgb, var(--text) 85%, var(--surface));
+  }
+}
+
 .nudge-x {
   flex: none;
-  margin-right: -4px;
+  margin-inline: -4px;
   color: var(--glass-secondary);
 }
 
