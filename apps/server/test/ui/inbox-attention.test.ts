@@ -92,7 +92,12 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
 /** The page's own clock stands still from here, but for the time let pass: a pause of 600 ms can't run out between two looks from out here. */
 async function still(page: Page) {
   await page.clock.install();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 50);
+  const now = () => page.evaluate(() => Date.now());
+  await page.clock.pauseAt(await now() + 50).catch(async (e: Error) => {
+    // On a busy machine those 50 ms are over before it's asked. The clock stands still by then all the same: the time it shows can't be over.
+    if (!e.message.includes('Cannot fast-forward to the past')) throw e;
+    await page.clock.pauseAt(await now());
+  });
   return (ms: number) => page.clock.runFor(ms);
 }
 
@@ -584,6 +589,32 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     assert.equal(await next({ A: 'waiting' }, asks(part(0)), 'Part 1'), true, 'another question, at its first part');
     await page.locator('.need-open:not([inert])').waitFor();
     assert.equal(sent.length, 3, 'the tap on the look back before it could be read sent nothing');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  await t.test('on a busy page too, the next question’s title has the keyboard once it takes a press', async () => {
+    const { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { asks: { A: 'Read the file?' } });
+    // Whatever waits as long as a card does runs in one go, as on a page that was busy when it came due.
+    await page.evaluate(() => {
+      const real = window.setTimeout;
+      let due: Array<() => void> = [];
+      window.setTimeout = ((f: () => void, ms = 0, ...rest: unknown[]) => {
+        if (ms <= 300 || ms > 400) return real(f, ms, ...rest);
+        if (due.push(f) === 1) real(() => due.splice(0).forEach((g) => g()), ms + 20);
+        return 0;
+      }) as typeof window.setTimeout;
+    });
+    await page.locator('.card-needs .card-title').focus();
+    await page.keyboard.press('1');
+    await until(() => sent.length === 1, 'answered');
+    await push({ A: 'waiting' }, { asks: { A: 'Write the file?' } });
+    const card = page.locator('.need-open', { hasText: 'Write the file?' });
+    await card.waitFor();
+    await page.locator('.need-open[inert]').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => !!document.activeElement?.closest('.need-open'));
+    assert.match(await page.evaluate(() => document.activeElement!.className), /card-title/);
+    assert.equal(sent.length, 1);
     assert.deepEqual(errors, []);
     await ctx.close();
   });

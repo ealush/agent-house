@@ -197,6 +197,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const own = useRef(false);
   const inside = held ?? own;
   const hold = useCallback(() => {
+    // In a card that takes no press yet, the keyboard is the card's to give back (Inbox.tsx OpenNeed). Kept here too,
+    // whichever of the two came first would have it.
+    if (root.current?.closest('[inert]')) inside.current = false;
     if (!inside.current || !adrift()) return;
     root.current?.focus({ preventScroll: true });
     takesBack(root.current);
