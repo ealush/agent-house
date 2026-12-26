@@ -38,6 +38,17 @@ export function posesAs(name: string): boolean {
   return poses(words) || (TURNS.test(name) && poses(words.map((w) => [...w].reverse().join('')).reverse()));
 }
 
+/** Its beginning, at most `max` long, cut between characters as they're drawn: never inside an emoji. */
+export function clipped(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let end = 0;
+  for (const { segment, index } of new Intl.Segmenter().segment(text.slice(0, max + 64))) {
+    if (index + segment.length > max) break;
+    end = index + segment.length;
+  }
+  return text.slice(0, end);
+}
+
 const LONGEST = 60;
 /** One line of a title that can't end a quote or a tag around it, cut where a title still is one. */
 export function titleLine(title: string): string {

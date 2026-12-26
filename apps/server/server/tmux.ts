@@ -810,9 +810,29 @@ async function whileAgent(target: string, command: string, orElse = ''): Promise
   if ((await tmux('display-message', '-p', '-t', target, '#{@ah-refused}').catch(() => '')).trim() === mark) throw new ShellBehind();
 }
 
-export async function pasteText(target: string, text: string, enter: boolean, o: { agent?: boolean } = {}): Promise<void> {
+/** Something else than the pane's own shell has it: what's left there would be that one's. */
+export class NotItsShell extends PasteError {
+  constructor() {
+    super('its shell isn’t at its prompt', false);
+    this.name = 'NotItsShell';
+  }
+}
+
+/**
+ * Runs `command` in `target` only while the pane's own shell is in front, else NotItsShell: tmux names what's in
+ * front, and the system says whether that is the shell itself or something it runs, both as the command goes in.
+ */
+async function whileShell(target: string, command: string): Promise<void> {
+  const mark = randomUUID().slice(0, 8);
+  const no = `set-option -p -t ${q(target)} @ah-refused ${mark}`;
+  const own = `test "$(ps -o tpgid= -p #{pane_pid} | tr -d " ")" = "#{pane_pid}"`;
+  await tmux('if-shell', '-F', '-t', target, AGENT_UP, no, `if-shell -t ${q(target)} ${q(own)} ${q(command)} ${q(no)}`);
+  if ((await tmux('display-message', '-p', '-t', target, '#{@ah-refused}').catch(() => '')).trim() === mark) throw new NotItsShell();
+}
+
+export async function pasteText(target: string, text: string, enter: boolean, o: { agent?: boolean; shell?: boolean } = {}): Promise<void> {
   const fail = (typed: boolean) => (err: unknown) => {
-    if (err instanceof ShellBehind) throw err;
+    if (err instanceof ShellBehind || err instanceof NotItsShell) throw err;
     throw new PasteError((err as Error)?.message ?? String(err), typed);
   };
   await leaveCopyMode(target).catch(fail(false));
@@ -821,7 +841,7 @@ export async function pasteText(target: string, text: string, enter: boolean, o:
   let typed = false;
   for (const piece of pieces) {
     const before = piece.images ? imageTags(await screen(target)) : 0;
-    await pasteOnce(target, piece.text, o.agent).catch(fail(typed));
+    await pasteOnce(target, piece.text, o).catch(fail(typed));
     typed = true;
     // Not there in time (a file it couldn't read stays a path): the words go in anyway.
     if (piece.images) await watchInput(target, (s) => imageTags(s) >= before + piece.images, 3000);
@@ -852,8 +872,15 @@ export async function pasteText(target: string, text: string, enter: boolean, o:
 /** How many "[Image #N]" an input box shows. */
 const imageTags = (box: string | null) => box?.match(/\[Image #\d+\]/g)?.length ?? 0;
 
+/**
+ * Words as they may be typed into a window: line breaks and tabs, and no other control character.
+ * tmux pastes them as they come, so a paste's own end mark in them ended it, and what followed was
+ * keys: a line cleared, a sentence, Enter, from nobody.
+ */
+export const typeable = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+
 /** One bracketed paste (if the app asked for it) through a buffer of its own. */
-async function pasteOnce(target: string, text: string, agent = false): Promise<void> {
+async function pasteOnce(target: string, text: string, { agent = false, shell = false } = {}): Promise<void> {
   const buffer = `ah-${process.pid}-${randomUUID()}`;
   await new Promise<void>((resolve, reject) => {
     const p = spawn('tmux', ['load-buffer', '-b', buffer, '-'], { env: cleanEnv(), stdio: ['pipe', 'ignore', 'pipe'] });
@@ -861,10 +888,12 @@ async function pasteOnce(target: string, text: string, agent = false): Promise<v
     p.stderr.on('data', (d) => (err += d));
     p.on('error', reject);
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim() || `load-buffer exited ${code}`))));
-    p.stdin.end(text);
+    p.stdin.end(typeable(text));
   });
   try {
-    if (agent) await whileAgent(target, `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`);
+    const paste = `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`;
+    if (shell) await whileShell(target, paste);
+    else if (agent) await whileAgent(target, paste);
     else await tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target);
   } finally {
     await tmux('delete-buffer', '-b', buffer).catch(() => {});

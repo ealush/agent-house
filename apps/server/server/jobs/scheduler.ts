@@ -26,7 +26,7 @@ import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, 
 import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
-import { asSession, titleAsSender } from '../names.ts';
+import { asSession, clipped, titleAsSender } from '../names.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
 /**
@@ -686,7 +686,7 @@ export class Scheduler {
     const from = this.askedBy(job);
     const body = parse<{ body?: string }>(run.outcomeJson, {}).body || (put.options ?? []).join(' · ') || (from && isQuestion(put) ? '' : job.name);
     const who = from ? `${from.title ? asSession(from.title, from.uid) : 'An agent'} asks` : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : 'Decide';
-    return { title: `${who}: ${put.title}`, body: body.slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' };
+    return { title: `${who}: ${put.title}`, body: clipped(body, 180), tag: `job-${job.id}`, url: '/#jobs' };
   }
 
   /** The session a decision comes from, when one made it. */
@@ -1169,7 +1169,7 @@ export class Scheduler {
       const maker = this.askedBy(job);
       const whose = maker ? (maker.title ? asSession(maker.title, maker.uid) : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
       const ended = how === 'succeeded' ? 'done' : how;
-      const said = (how === 'failed' ? (run.error ?? '') : (out.reply ?? '')).slice(0, 180);
+      const said = clipped(how === 'failed' ? (run.error ?? '') : (out.reply ?? ''), 180);
       this.deps.alert({ title: whose ? `${whose}: job ${ended}` : `${job.name}: ${ended}`, body: whose ? [job.name, said].filter(Boolean).join(' · ') : said || job.name, tag: `job-${job.id}`, url: '/#jobs' });
     }
     this.deps.changed();

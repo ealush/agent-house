@@ -14,7 +14,7 @@ import { repoIdentity } from '../checkouts/git.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
 import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, ownerAsks, readJson, saysWho, send, str } from '../http.ts';
 import { sessionName } from '../names.ts';
-import { buildLaunch, loosens, resolvePermissionMode } from '../launch.ts';
+import { buildLaunch, loosens, resolvePermissionMode, plainArgs } from '../launch.ts';
 import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
 import { givesControl, houseRole, resolveSpawnSupervision, supervisionOf, PERSON_ONLY } from '../supervision.ts';
 import { spaceName } from '../spaces/model.ts';
@@ -274,19 +274,12 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
   const refuseForAgent = (actor: string, preset: Preset | null, body: Record<string, unknown>, hostId: string | null) => {
     if (body.preset === 'shell' && !decision.getStore()) core.assertShellAt(actor, hostId);
     const mode = typeof body.mode === 'string' ? body.mode : undefined;
-    const extraArgs = typeof body.extraArgs === 'string' ? body.extraArgs : undefined;
     const resolvedMode = preset && resolvePermissionMode(preset, mode);
     if (resolvedMode?.dangerous) {
       throw new HttpError(403, 'only the human user may launch a session in a dangerous/bypass permission mode', 'upward_control_denied');
     }
-    if (
-      extraArgs &&
-      /dangerously-skip-permissions|dangerously-bypass-approvals|bypassPermissions|--yolo\b|(?:^|\s)-y(?:\s|$)|--approval-mode(?:=|\s+)yolo|--full-auto\b|--sandbox(?:=|\s+)danger-full-access/i.test(
-        extraArgs,
-      )
-    ) {
-      throw new HttpError(403, 'only the human user may pass permission-bypass flags in extraArgs', 'upward_control_denied');
-    }
+    // The folder's last conversation, whoever's it is: one it may take up, it resumes by its id.
+    if (body.resume) throw new HttpError(403, yoursOnly('go on with a folder’s last conversation'), PERSON_ONLY);
     const actorSup = core.supervisionGraph().get(actor);
     if (body.trust === true && actorSup?.managedBy && actorSup.role !== 'chief') {
       throw new HttpError(403, 'supervised worker sessions cannot auto-accept folder trust prompts', 'upward_control_denied');
@@ -315,6 +308,14 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     route('POST', /^\/api\/windows$/, async ({ req, res }) => {
       const body = await readJson(req);
       handsControl(req, null, body.supervision);
+      // An agent takes its first message, a conversation, its settings as arguments: free ones are the owner's.
+      if (body.extraArgs !== undefined && !ownerAsks(req)) {
+        const preset = config.presets.find((p) => p.id === body.preset);
+        const plain = preset && plainArgs(preset, str(body.extraArgs, 'extraArgs', 2048));
+        if (!plain) throw new HttpError(403, yoursOnly('start an agent with arguments of your own'), PERSON_ONLY);
+        delete body.extraArgs;
+        Object.assign(body, plain);
+      }
       // Going on with a conversation from here in a looser mode than its agent's own.
       if (body.resume && typeof body.mode === 'string' && !ownerAsks(req)) {
         const preset = config.presets.find((p) => p.id === body.preset);

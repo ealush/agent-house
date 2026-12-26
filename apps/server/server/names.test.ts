@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { asSession, namedSession, posesAs, sessionName, titleAsSender } from './names.ts';
+import { asSession, clipped, namedSession, posesAs, sessionName, titleAsSender } from './names.ts';
 import { madeByUnknown, SENDER_UNKNOWN, saysOf } from './envelope.ts';
 
 test('a name that reads as Agent House, you or nobody is refused, however it is written', () => {
@@ -59,4 +59,12 @@ test('rows from before ah kept who are marked so as the database moves on; one m
   const rows = (sql: string) => db.prepare(sql).all().map((r) => Object.values(r)[0] as string);
   assert.deepEqual(rows('SELECT "createdBy" FROM "Job"'), ['before', 'device:Phone', 'session:a1']);
   for (const table of ['ReviewDispatch', 'ReviewDecision']) assert.deepEqual(rows(`SELECT "by" FROM "${table}"`).map((tag) => saysOf(tag) === 'owner'), [true, false], table);
+});
+
+test('a text cut for an alert ends between characters as they’re drawn', () => {
+  for (const c of ['😀', '👩‍👩‍👧', '🇮🇱', 'é']) for (let max = 0; max < 40; max++) {
+    const cut = clipped(c.repeat(40), max);
+    assert.ok(cut.length <= max && cut === c.repeat(cut.length / c.length), `${c} at ${max}: ${JSON.stringify(cut)}`);
+  }
+  assert.deepEqual([clipped('abc', 3), clipped('abcd', 3), clipped('', 3)], ['abc', 'abc', '']);
 });

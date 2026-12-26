@@ -15,9 +15,10 @@ Link makes it (`https://…/#<uid>`; another host's is refused: run it there).
 for structured scripting and orchestration.
 
 A session's link in a message sent to an agent (it can't open the link, which
-is behind a sign-in) gets a line after the message: `[ah: <link> is the ah
-session "<title>". Print its conversation with: ah conversation <uid>]`, with
-the full path to `bin/ah.js` when `ah` isn't on PATH. Transcripts are read back
+is behind a sign-in) gets a line after the message: `[ah: <link> is a
+session here. Print its conversation with: ah conversation <uid>]`, with the full
+path to `bin/ah.js` when `ah` isn't on PATH. It doesn't say the session's name: an
+agent names itself, and the line goes in under your words. Transcripts are read back
 without that line, so lists, bubbles and delivery see the message as typed.
 
 | Command | Does | Web equivalent |

@@ -240,6 +240,9 @@ export function slugMemoryFile(title: string): string {
   return `${base || 'knowledge'}.md`;
 }
 
+/** A title or a file's name in a list an agent reads: one line, and it closes no code around it. */
+const inLine = (s: string) => s.replace(/`/g, "'").replace(/[\p{Cc}\u2028\u2029\s]+/gu, ' ').trim();
+
 function clipText(s: string, max: number): string {
   const trimmed = s.trim();
   if (trimmed.length <= max) return trimmed;
@@ -324,7 +327,7 @@ export function renderSpaceContextMarkdown(o: {
     if (extra.length > 0) {
       lines.push('Topic files:');
       for (const f of extra.slice(0, 40)) {
-        lines.push(`- \`${o.memoryDir}/${f.name}\` — ${f.summary}`);
+        lines.push(`- \`${o.memoryDir}/${inLine(f.name)}\` — ${inLine(f.summary)}`);
       }
       lines.push('');
     }
@@ -332,14 +335,14 @@ export function renderSpaceContextMarkdown(o: {
   if (o.artifacts.length > 0) {
     lines.push('## Space Artifacts (`artifacts/`)', '');
     for (const a of o.artifacts.slice(0, 50)) {
-      lines.push(`- \`${a.path}\` (${a.bytes} B)`);
+      lines.push(`- \`${inLine(a.path)}\` (${a.bytes} B)`);
     }
     lines.push('');
   }
   if (o.notes.length > 0) {
     lines.push('## Space Notes', '');
     for (const n of o.notes.slice(0, 20)) {
-      lines.push(`- ${n.title} (\`${n.id}\`)`);
+      lines.push(`- ${inLine(n.title)} (\`${n.id}\`)`);
     }
     lines.push('');
   }

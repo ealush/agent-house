@@ -81,9 +81,9 @@ import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
-import { namedSession, titleAsSender } from './names.ts';
+import { clipped, namedSession, titleAsSender } from './names.ts';
 import { DomainError } from './errors.ts';
-import { ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
+import { jobSession, ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
 export type { LaunchChange, QueueItem } from './queue.ts';
 
@@ -348,6 +348,9 @@ function shownItem(q: QueueItem): QueueItem {
 
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
 type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; stale: string; tries?: number };
+
+/** How much of a note goes on an alert, after what's asked. */
+const NOTE_ROOM = 140;
 
 export class Core {
   readonly registry: Registry;
@@ -1572,6 +1575,7 @@ export class Core {
     /** ah's own word, or the session's or nobody's it's from: never the owner's. */
     const from0 = said ?? (typeof by === 'string' ? null : by);
     const owner = 'said' in o ? o.owner : by === 'owner' && !actorUid;
+    text = t.typeable(text);
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
     const resolvedTarget = this.registry.uidOf(ref) ?? ref;
     const controlMode = this.assertControl(actorUid, resolvedTarget, 'send');
@@ -1592,6 +1596,9 @@ export class Core {
     const again = o.id ? this.namedAgain(ref, o.id) : null;
     if (again) return again;
     const there = this.registry.get(resolvedTarget);
+    // Left in an agent's box, they'd go in with your next message, as yours.
+    const left = () => yoursOnly('leave words in an agent’s message box');
+    if (!enter && !owner && (there?.harness !== 'shell' || (await this.windowAnywhere(resolvedTarget))?.agent)) throw new CoreError(403, left(), PERSON_ONLY);
     if (there && this.moving(there.id)) throw new CoreError(409, 'it’s being moved to another machine: send it again in a moment', 'session_moving');
     if (there && !this.registry.isLocal(there)) {
       if (launchChange || !this.sayElsewhere) this.here(there);
@@ -1619,7 +1626,7 @@ export class Core {
     const from = !toAgent || !enter ? null : said !== undefined ? said : this.senderOf(from0, state, target.uid);
     if (o.remember !== false && yours(o)) this.remember(text);
     // A session's link in a message to an agent: which session it is, and how to read it.
-    if (toAgent) text = linkHints(text, (uid) => state.windows.find((x) => x.uid === uid)?.title ?? this.registry.get(uid)?.title ?? null, this.ahCommand);
+    if (toAgent) text = linkHints(text, (uid) => state.windows.some((x) => x.uid === uid) || !!this.registry.get(uid), this.ahCommand);
     const words = text;
     if (from) text = wrapMessage(from, text, this.senderHints(from));
     return this.withInput<SendResult>(target.uid, async () => {
@@ -1692,8 +1699,9 @@ export class Core {
           await this.queues.kept(target.uid);
         }
         try {
-          await this.typeInto(w, text, enter, sent.id);
+          await this.typeInto(w, text, enter, sent.id, !enter && !owner);
         } catch (err) {
+          if (err instanceof t.NotItsShell) throw new CoreError(403, left(), PERSON_ONLY);
           // Its sender is told that it failed.
           if (mark) this.queues.leave(target.uid, sent);
           const typedNothing = err instanceof t.PasteError && !err.typed;
@@ -1715,6 +1723,8 @@ export class Core {
           return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
         }
       }
+      // Later, whatever runs there by then would have them.
+      if (!enter && !owner) throw new CoreError(403, left(), PERSON_ONLY);
       const item: QueueItem = {
         id: o.id ?? randomUUID().slice(0, 8),
         ...(o.id ? { named: true } : {}),
@@ -1998,9 +2008,9 @@ export class Core {
    * box, where it'd go in with the next message: it's taken out of there too, when it can be.
    * How many were still waiting: none when the agent has the message already.
    */
-  async clearQueue(uid: string, itemId?: string): Promise<number> {
+  async clearQueue(uid: string, itemId?: string, by?: string): Promise<number> {
     const stuck = this.queues.unsent(uid).filter((q) => itemId === undefined || q.id === itemId);
-    const removed = this.queues.clear(uid, itemId).length;
+    const removed = this.queues.clear(uid, itemId, by).length;
     const w = stuck.length ? this.state?.windows.find((x) => x.uid === uid) : undefined;
     if (!w?.agent || (w.status !== 'idle' && w.status !== 'attention')) return removed;
     await this.withInput(uid, async () => {
@@ -2010,8 +2020,10 @@ export class Core {
     return removed;
   }
 
-  /** Undo for one just taken out of the queue: the same message, where it stood. */
-  restoreQueued(uid: string, itemId: string): QueueItem {
+  /** Undo for one just taken out of the queue: the same message, where it stood. What you took back only you put back; what a session did, it may too. */
+  restoreQueued(uid: string, itemId: string, by: string, owner: boolean): QueueItem {
+    const took = this.queues.removedBy(uid, itemId);
+    if (took !== null && !owner && !(jobSession(took) && took === by)) throw new CoreError(403, yoursOnly('put back a message taken out of the queue'), PERSON_ONLY);
     const item = this.registry.get(uid) ? this.queues.restore(uid, itemId) : null;
     if (!item) throw new CoreError(404, "that message can't go back in the queue any more", 'queue_item_gone');
     return shownItem(item);
@@ -2289,7 +2301,7 @@ export class Core {
    * Types a message into a session's terminal: the one way messages go in (a send, Send Now, a
    * queued delivery), where what must hold before typing is checked.
    */
-  private async typeInto(w: WindowView, text: string, enter: boolean, _id?: string): Promise<void> {
+  private async typeInto(w: WindowView, text: string, enter: boolean, _id?: string, /** Only while its shell is at its prompt. */ shell = false): Promise<void> {
     if (await this.exitedSince(w)) throw new t.ShellBehind();
     // Codex's hook says neither that it asks nor that a turn starts (codexTurn.ts). Its screen is
     // read once more here: a dialog drawn since the last pass would take the Enter as a yes. And
@@ -2303,7 +2315,7 @@ export class Core {
     }
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
-      await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid) });
+      await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell });
     } catch (err) {
       if ((err as { typed?: boolean }).typed !== false) this.askedAt.set(w.uid, now());
       throw err;
@@ -2766,7 +2778,7 @@ export class Core {
         }
         if (!ok) throw new CoreError(409, group.stale);
         for (const step of typeof group.steps === 'function' ? group.steps() : group.steps) {
-          if ('text' in step) await t.sendKeys(w.id, '-l', step.text);
+          if ('text' in step) await t.sendKeys(w.id, '-l', t.typeable(step.text));
           else await t.sendKeys(w.id, ...step.keys);
           // Ink redraws between keys; a key that lands mid-render can be dropped.
           await sleep(90);
@@ -3156,12 +3168,15 @@ export class Core {
     const sessionTitle = w.title || w.name;
     // The title is ah's, with the session's name; anyone's own words are in the body, and whose they are.
     const title = `${titleAsSender(sessionTitle, w.uid)} needs you`;
-    const words = [opts.title?.trim(), opts.note?.trim()].filter(Boolean).join(': ');
     const by = opts.by;
-    const whose = by === 'owner' || (typeof by === 'object' && by.session === w.uid) ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `${namedSession(this.registry.get(by.session)?.title, by.session)}: `;
-    const askText = askLine(w.ask);
-    const parts = [w.project, words && whose + words, askText || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean);
-    const body = parts.join(' · ').slice(0, 300);
+    const whose = by === 'owner' ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `${namedSession(this.registry.get(by.session)?.title, by.session)}: `;
+    // What's asked first, whole: others' words come after it, short, and can't push it out.
+    const all = [w.project, askLine(w.ask) || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean).join(' · ');
+    const asked = clipped(all, 300);
+    const words = [opts.title?.trim(), opts.note?.trim()].filter(Boolean).join(': ').replace(/\s+/g, ' ');
+    const room = Math.min(NOTE_ROOM, 300 - asked.length - 3 - whose.length);
+    const note = words.length > room ? `${clipped(words, Math.max(0, room - 1)).trimEnd()}…` : words;
+    const body = words && room > 1 ? `${asked} · ${whose}${note}` : asked;
     this.push.alert({
       title,
       body,
