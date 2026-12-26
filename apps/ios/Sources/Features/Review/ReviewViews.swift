@@ -673,6 +673,8 @@ struct StackCockpitView: View {
             }
             // Turned to where both have room and back, the page is what you looked at last: a layer picked there is its code.
             .onChange(of: model.selectedPR) { if !folded { shown = .code } }
+            .onChange(of: listAlone, initial: true) { scene.stackListKeys = listAlone ? { listTook($0) } : nil }
+            .onDisappear { scene.stackListKeys = nil }
         }
         // Come to from elsewhere (a link, the Inbox), it's the layer that was asked for.
         .onChange(of: route) { shown = .code }
@@ -845,18 +847,11 @@ struct StackCockpitView: View {
         .contentMargins(.top, 0, for: .scrollContent)
         // j/k walk the layers when not typing, as on the web. They only reach a view that
         // has the keyboard: on the page around the list they never arrived.
-        .focusable(!scene.narrow)
+        .focusable(!scene.narrow && !alone)
         .focused($spineFocused)
         .focusEffectDisabled()
         .onKeyPress(phases: .down) { press in
-            guard !scene.narrow, let current = model.selectedPR, let index = stack.layers.firstIndex(where: { $0.pr == current }) else { return .ignored }
-            switch press.key {
-            // The newest is on top: they go the way they point.
-            case .upArrow where alone: if index + 1 < stack.layers.count { Task { await model.select(stack.layers[index + 1].pr) } }; return .handled
-            case .downArrow where alone: if index > 0 { Task { await model.select(stack.layers[index - 1].pr) } }; return .handled
-            case .return where alone: picked(stack.layers[index]); return .handled
-            default: break
-            }
+            guard !scene.narrow, !alone, let current = model.selectedPR, let index = stack.layers.firstIndex(where: { $0.pr == current }) else { return .ignored }
             switch press.characters {
             case "j": if index + 1 < stack.layers.count { Task { await model.select(stack.layers[index + 1].pr) } }
             case "k": if index > 0 { Task { await model.select(stack.layers[index - 1].pr) } }
@@ -865,16 +860,26 @@ struct StackCockpitView: View {
             return .handled
         }
         .onAppear {
-            if scene.hardwareKeyboard && !scene.narrow { spineFocused = true }
-            if alone, let pr = model.selectedPR { proxy.scrollTo(pr, anchor: .center) }
+            guard alone else { if scene.hardwareKeyboard && !scene.narrow { spineFocused = true }; return }
+            if let pr = model.selectedPR { proxy.scrollTo(pr, anchor: .center) }
         }
         .onChange(of: model.selectedPR) { _, pr in if alone, let pr { proxy.scrollTo(pr) } }
-        .background {
-            if alone {
-                Button("Back to the code") { picked(nil) }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
-            }
         }
+    }
+
+    /// A key while the list has the page to itself, from the window: a touch takes the keyboard from any view that had
+    /// it. The newest layer is on top, so the arrows go the way they point; j and k are next and previous.
+    private func listTook(_ press: KeyPress) -> Bool {
+        guard !mergingStack, !managing, !showingReviewer, reviewerDispatch == nil, !(UIResponder.current is any UITextInput) else { return false }
+        func walk(_ step: Int) { if let layer = model.neighbor(step) { Task { await model.select(layer.pr) } } }
+        switch press.key {
+        case "ArrowUp", "j": walk(1)
+        case "ArrowDown", "k": walk(-1)
+        case "Enter": picked(model.layer)
+        case "Escape": picked(nil)
+        default: return false
         }
+        return true
     }
 
     /// A layer pressed in the list that has the page to itself: its code comes. With none, the code you came from.

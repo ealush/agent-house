@@ -1157,6 +1157,8 @@ final class SceneModel {
 
     /// The stack's details are up rather than one of its layers (the Mac's rail).
     var reviewAbout = false
+    /// What an iPad's list of a stack's layers does with a plain key, while it has the page to itself.
+    @ObservationIgnored var stackListKeys: ((KeyPress) -> Bool)?
     /// One of the stack's own actions, asked for from the window's bar: the page opens it, once.
     enum ReviewAsk { case reviewer, merge, manage }
     var reviewAsked: ReviewAsk?
@@ -1477,7 +1479,7 @@ final class SceneModel {
             beginChord(chord)
             return true
         }
-        return false
+        return scope == .app && press.modifiers.isEmpty && !modalShown && stackListKeys?(press) == true
     }
 
     /// The first key of a two-key chord: wait (with a legend of what can follow) up to 2 s.
