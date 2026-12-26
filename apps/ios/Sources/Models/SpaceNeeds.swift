@@ -58,6 +58,13 @@ struct SpaceNeeds: Equatable, Sendable {
         return SpacePlacement.attachedSpace(folder: root, spaces: spaces, home: home).map { InboxProject(host: host, name: $0) } ?? .outside
     }
 
+    /// How many of the hub's own belong to a session or project it knows: its block's, where the list has one per
+    /// host. The rest is in the whole Inbox alone.
+    var placed: Int {
+        decisions.filter { place(session: $0.from?.uid) != nil }.count + reviews.filter { place($0) != nil }.count
+            + interrupted.filter { !$0.sessions.isEmpty }.count
+    }
+
     // MARK: One Space's
 
     /// What belongs to `project`; nil: all of it.

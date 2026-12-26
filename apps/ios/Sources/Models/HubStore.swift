@@ -448,7 +448,7 @@ final class HubStore {
     func needsYou(in section: SessionOrdering.Section, _ needs: SpaceNeeds) -> Int {
         guard let lead = section.rows.first else { return 0 }
         guard multiHost else { return SpaceNeeds.place(lead).flatMap { needs.counts[$0] } ?? 0 }
-        return needs.asks.filter { $0.host == lead.host }.count + (lead.isLocal ? needs.asked + needs.reviews.count : 0)
+        return needs.asks.filter { $0.host == lead.host }.count + (lead.isLocal ? needs.placed : 0)
     }
     /// What agents want you to know (`features.notices`): nil from a host without it, or with none.
     var notices: NoticesStateDTO? {

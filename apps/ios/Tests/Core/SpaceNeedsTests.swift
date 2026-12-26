@@ -192,6 +192,8 @@ private func notice(_ id: String, from uid: String?) -> String {
     #expect(both.narrowed(to: orchard).decisions.isEmpty)
     let elsewhere = SpaceNeeds(decisions: [asked], sessions: [try row("shed", local: false, "Orchard")])
     #expect(elsewhere.counts.isEmpty, "the other host's session isn't the one that asked")
+    #expect(both.placed == 1, "on the hub's own block")
+    #expect(elsewhere.placed == 0)
 }
 
 @Test func theMenuSaysHowManyNeedYouInWords() {
