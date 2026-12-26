@@ -9,6 +9,7 @@ import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
 import { landing, mayAnswer, useSettling, useMayAnswer } from './askGuard.ts';
+import { quiet } from './pressAnswers.ts';
 import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
@@ -760,7 +761,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       onKeyDown={(e) => {
         // The keys drawn on the choices answer from anywhere on the card, the title
         // included (where ↓ lands), not only once Tab has reached the choices.
-        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key)) return;
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !/^[1-9]$/.test(e.key) || quiet(e.target)) return;
         if ((e.target as HTMLElement).closest('.ask-options, input, textarea, [contenteditable="true"]')) return;
         const option = e.currentTarget.querySelectorAll<HTMLButtonElement>('.ask-options .ask-option')[Number(e.key) - 1];
         if (!option || option.getAttribute('aria-disabled') === 'true') return;

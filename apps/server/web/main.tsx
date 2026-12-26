@@ -33,9 +33,10 @@ installSlide();
 installEdges();
 installHardwareKeyboard();
 installWindowControls();
+// A mouse takes the keyboard to no answer it didn't give (pressAnswers.ts); before the next, which takes the ring away.
+installPressAnswers();
 // Hover is the trackpad's and the Pencil's, never a finger's tap left behind (pointer.ts).
 installPointer();
-installPressAnswers();
 installSwitch();
 // The caret stands at the end of a Hebrew or Arabic line that's written next (caretDir.ts).
 installCaretDirection();

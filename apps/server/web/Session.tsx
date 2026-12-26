@@ -1,5 +1,6 @@
 import { workingSince } from './activity.ts';
 import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
+import { pressingWords } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyRetry } from './hostReach.ts';
@@ -476,6 +477,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     // Watched until the deadline, not just until it lands: a surface still loading can
     // replace the element that took focus (the composer remounts once the feed is in).
     const claim = () => {
+      // Not from under a press, which gives it back itself.
+      if (pressingWords() && performance.now() < until) return void (raf = requestAnimationFrame(claim));
       // A screen over the session (New session) owns the keyboard: stop, or keys
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
