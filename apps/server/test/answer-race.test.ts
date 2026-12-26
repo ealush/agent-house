@@ -18,8 +18,8 @@ before(async () => {
   // SIGUSR2: its next screen. Each row is cleared before it's drawn, as Claude Code does: tmux holds one it once wrapped for wrapped until then. "{t}": the seconds it has stood there, drawn again ten times a second.
   writeFileSync(join(dir, 'dialog.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';
 const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0;
-const draw = () => process.stdout.write('\\x1b[H' + screens[at].replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
-process.stdin.setRawMode(true); process.stdin.on('data', (d) => appendFileSync(log, (at + 1) + JSON.stringify(d.toString()) + '\\n'));
+const draw = () => process.stdout.write('\\x1b[H' + screens[at].replace('{next}', '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
+process.stdin.setRawMode(true); process.stdin.on('data', (d) => { appendFileSync(log, (at + 1) + JSON.stringify(d.toString()) + '\\n'); if (screens[at].includes('{next}')) { at++; draw(); } });
 process.stdout.on('resize', draw); process.on('SIGUSR2', () => { at = (at + 1) % screens.length; draw(); });
 setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100); draw();
 `);
@@ -169,4 +169,16 @@ test('an answer to a question goes to the row it was given for, or nowhere', { t
   console.log(`  [question] ${seen.join(' | ')}`);
   assert.deepEqual(seen.filter((l) => /, 2"/.test(l)), []);
   assert.ok(seen.some((l) => /: 200, 1"1"/.test(l)), 'none was taken: nothing is shown');
+});
+
+test('a question that changes with part of its answer in says so, never that nothing was sent', { timeout: 60_000 }, async () => {
+  const many = { ...QUESTION, multiSelect: true };
+  const drawn = (question: string) => ['─'.repeat(100), ' ☐ Names', '', question, '', ...many.options.flatMap((o, i) => [`${i ? ' ' : '❯'} ${i + 1}. [ ] ${o.label}`, `     ${o.description}`]), '  3. [ ] Type something', '     Submit', '─'.repeat(100), '  4. Chat about this', '', 'Enter to select · ↑/↓ to navigate · Esc to cancel'].join('\n');
+  const s = await asking([`${drawn(QUESTION.question)}{next}`, drawn('Which of these may be deleted?')], many);
+  const { askId } = await s.waiting();
+  const r = await s.post('questions', { answers: [{ picked: [0, 1] }], prompt: askId });
+  assert.equal(r.status, 409, r.body);
+  assert.deepEqual(s.keys(), ['1"1"'], 'one key went in, and none to the next question');
+  assert.notEqual(r.json().code, 'prompt_changed', 'which a client takes for: nothing was sent');
+  assert.match(r.json().error, /part of your answer went in/);
 });

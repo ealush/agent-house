@@ -2752,6 +2752,11 @@ export class Core {
    */
   private async typeChecked(w: WindowView, groups: KeyGroup[]) {
     const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    // `prompt_changed` says that nothing was typed. Once a key is in, the answer stopped half way: no code, and said.
+    let typed = false;
+    const stopped = (stale: string) => typed
+      ? new CoreError(409, stale === groups[0].stale ? 'the question changed as you answered: part of your answer went in; look at it in the terminal' : stale)
+      : new CoreError(409, stale, 'prompt_changed');
     await this.withInput(w.uid, async () => {
       for (const group of groups) {
         let now: AskingNow | null = null;
@@ -2762,12 +2767,13 @@ export class Core {
           asks = !!read && (group !== groups[0] || [read.askId, read.unnamedId].includes(w.askId));
           if (read && asks && group.ready(read.screen)) now = read;
         }
-        if (!now) throw new CoreError(409, group.stale, asks ? undefined : 'prompt_changed');
+        if (!now) throw asks ? new CoreError(409, group.stale) : stopped(group.stale);
         const steps = typeof group.steps === 'function' ? group.steps() : group.steps;
         for (const [i, step] of steps.entries()) {
           const at = i ? await askingNow(w, this.config).catch(() => null) : now;
-          if (!at || (i && !sameQuestion(now, at))) throw new CoreError(409, group.stale, 'prompt_changed');
-          if (!(await t.sendKeysWhile(w.id, at.drawn, i ? [] : at.rows, ...('text' in step ? ['-l', step.text] : step.keys)))) throw new CoreError(409, group.stale, 'prompt_changed');
+          if (!at || (i && !sameQuestion(now, at))) throw stopped(group.stale);
+          if (!(await t.sendKeysWhile(w.id, at.drawn, i ? [] : at.rows, ...('text' in step ? ['-l', step.text] : step.keys)))) throw stopped(group.stale);
+          typed = true;
           // Ink redraws between keys; a key that lands mid-render can be dropped.
           await sleep(90);
         }
