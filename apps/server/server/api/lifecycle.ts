@@ -116,7 +116,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     const cwd = await resolveDir(asked);
     const session = t.sanitizeSessionName(str(body.session || config.defaultSession, 'session', 64));
     if (!session) throw new HttpError(400, 'invalid session');
-    const name = sessionName(body.label ?? '', 'label') || defaultName(preset, cwd);
+    const name = sessionName(body.label ?? '', 'label', ownerAsks(req)) || defaultName(preset, cwd);
     // Structured launch options (F42): mode/model ids plus a free-form tail.
     const mode = body.mode === undefined ? undefined : str(body.mode, 'mode', 40);
     const model = body.model === undefined ? undefined : str(body.model, 'model', 80);
@@ -369,7 +369,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const requestId = requestIdOf(body);
       const uid = namedByHub(body).uid ?? core.registry.freshId();
       const fork = async () => {
-        const out = await core.fork(m[1], { name: body.name === undefined ? undefined : sessionName(body.name, 'name') || undefined, prompt: opt('prompt', MESSAGE_MAX), by: saysWho(req), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
+        const out = await core.fork(m[1], { name: body.name === undefined ? undefined : sessionName(body.name, 'name', ownerAsks(req)) || undefined, prompt: opt('prompt', MESSAGE_MAX), by: saysWho(req), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
         audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
         return out;
       };

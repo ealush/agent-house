@@ -56,6 +56,7 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 - saying which session supervises another (a supervisor does among its own workers);
 - merging and marking a layer reviewed in Review, and what counts there as your decision: one a session adds
   carries its name, and holds nobody;
+- writing in a session's side chat, and the models you connected for it;
 - changing what a job of yours does, or a Space's rules (a Space's own Chief changes its rules too);
 - seeing who is signed in, and making or ending a sign-in, a device, a passkey or an API token.
 
@@ -71,7 +72,8 @@ that came without a session, and from no one signed in, reads "Sender unknown", 
 it's for. It's never passed off as yours, nor as whoever it says it is, and isn't kept among your recent
 prompts. That includes `ah send` from your own terminal, and a job somebody else reworded: its words are from whoever
 last changed them. A session ah has no record of is nobody it can name either. A session can't be called
-"Agent House", "ah", "You", "Me", "User", "Owner" or "Sender unknown", nor by a session's id, nor anything that looks the same. Who wrote in a session's message box is said
+"Agent House", "ah", "You", "Me", "User", "Owner" or "Sender unknown", nor by a session's id, nor anything that looks the same or puts more behind it ("You (iPhone)"). One called as another
+live session is told with its id. Who wrote in a session's message box is said
 over it, by what ah knows of the call. Keys typed straight into a terminal carry no sender.
 
 A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:
