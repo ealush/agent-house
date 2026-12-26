@@ -74,10 +74,18 @@ export class MuxClient {
   private heardAt = 0;
   private every = 0;
   private retryMs: number;
+  /** Whether the host is there, asked before it's dialled again; and the one such question that counts. */
+  private there: () => Promise<boolean>;
+  private asking: object | null = null;
 
-  constructor(dial: Dial, retryMs = RETRY_MS) {
+  /**
+   * `there`: a plain request the host answers. Dialled while it's away, a browser counts each try against it, for all
+   * its tabs together, and holds the next ones back (Firefox: 6 s after eight), long after it's there again.
+   */
+  constructor(dial: Dial, retryMs = RETRY_MS, there: () => Promise<boolean> = async () => true) {
     this.dial = dial;
     this.retryMs = retryMs;
+    this.there = there;
   }
 
   open(path: string | (() => string)): MuxSource {
@@ -106,14 +114,15 @@ export class MuxClient {
   answered() {
     if (this.isUp || !this.sources.size) return;
     if (this.line && Date.now() - this.heardAt > WAKE_MS) this.lose?.();
-    if (!this.retry) return;
+    if (!this.retry && !this.asking) return;
     const pause = Math.max(0, this.dialledAt + this.retryMs - Date.now()) + (this.retryMs * Math.random()) / 4;
-    if (Date.now() + pause < this.retryAt) this.after(pause);
+    if (this.asking || Date.now() + pause < this.retryAt) this.after(pause, true);
   }
 
   private connect() {
     clearTimeout(this.retry);
     this.retry = undefined;
+    this.asking = null;
     let mine: ReturnType<Dial> | null = null;
     let over = false;
     const current = () => !over && (mine === null || this.line === mine);
@@ -169,13 +178,27 @@ export class MuxClient {
     this.after(pause * (0.75 + Math.random() / 2));
   }
 
-  private after(ms: number) {
+  /** `sure`: it's known to be there. */
+  private after(ms: number, sure = false) {
     clearTimeout(this.retry);
+    this.asking = null;
     this.retryAt = Date.now() + ms;
     this.retry = setTimeout(() => {
       this.retry = undefined;
-      if (this.sources.size) this.connect();
+      if (!this.sources.size) return;
+      if (sure) this.connect();
+      else void this.again();
     }, ms);
+  }
+
+  private async again() {
+    const mine = (this.asking = {});
+    const there = await this.there();
+    // Dialled meanwhile, or nobody listens any more.
+    if (this.asking !== mine) return;
+    this.asking = null;
+    if (there) this.connect();
+    else this.later();
   }
 
   private ask(s: MuxSource) {
@@ -233,6 +256,7 @@ export class MuxClient {
     clearTimeout(this.retry);
     clearInterval(this.watch);
     this.retry = undefined;
+    this.asking = null;
     const line = this.line;
     this.line = null;
     this.isUp = false;
