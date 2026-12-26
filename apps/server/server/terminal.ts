@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import * as pty from 'node-pty';
 import type { WebSocket } from 'ws';
 import { markCommand } from './terminalCommands.ts';
-import { cleanEnv, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
+import { cleanEnv, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
 
 /** windowId → labels of the devices currently looking at it ("iPad", "Mac"), one per page. */
 export const viewers = new Map<string, string[]>();
@@ -55,6 +55,9 @@ function syncViewers(windowId: string) {
   else viewers.delete(windowId);
 }
 
+/** After its last terminal closes, before a window gets its size back: a page loaded again, or a phone back from another app, is there by then. */
+const SIZE_BACK_MS = 3000;
+
 const HIGH_WATER = 4 * 1024 * 1024;
 const LOW_WATER = 512 * 1024;
 
@@ -88,7 +91,10 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
 export async function attach(ws: WebSocket, windowId: string, cols: number, rows: number, device: string, client: string | null = null): Promise<void> {
   // Held until it's listened to: keys typed while we look aren't lost.
   ws.pause();
-  const target = await windowExists(windowId).finally(() => ws.resume());
+  const target = await windowExists(windowId).then(async (found) => {
+    if (found) await noteSize(windowId).catch(() => {});
+    return found;
+  }).finally(() => ws.resume());
   // Closed while we looked (a quick tab switch): its 'close' already fired, before the
   // handler below exists, so a tmux client and viewer started now would never be released.
   if (ws.readyState !== ws.OPEN) return;
@@ -232,5 +238,6 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
     closed = true;
     leave();
     tmux('kill-session', '-t', `=${viewer}`).catch(() => {});
+    setTimeout(() => void giveSizeBack(windowId).catch(() => {}), SIZE_BACK_MS).unref();
   }
 }
