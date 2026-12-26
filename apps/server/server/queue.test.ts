@@ -1128,6 +1128,23 @@ async function talking(rt: Partial<QueueRuntime> = {}) {
 /** Where its conversation ends now. */
 const talkingMark = (q: QueueManager, win: () => any) => q.markFor(win(), { id: 'x', text: 'Plan for the week', enter: true, at: 0 });
 
+test('two that went in as one, a prompt handed back too late in front of the next: both there, neither shown nor typed again, across a restart', async () => {
+  const [first, next] = ['Paint the fence green.', 'Then water the plants'];
+  for (const again of [false, true]) {
+    const { q, win, says, typed, ticks, restart } = await talking();
+    const item: QueueItem = { id: 'n', text: next, enter: true, at: 0 };
+    const mark = (await talkingMark(q, win))!;
+    // As Send Now has it: typed in, the first one possibly in front of it...
+    q.delivered('u1', { ...item, since: { mark, beside: first } }, mark);
+    // ...and the first back in line, where its turn had only just begun.
+    if (again) q.requeue('u1', { id: 'f', text: first, enter: true, at: 0, since: { mark, beside: next } });
+    says(first + next);
+    const after = restart();
+    await ticks(3, after);
+    assert.deepEqual([typed, after.items('u1'), after.unsent('u1'), after.watching('u1')], [[], [], [], false]);
+  }
+});
+
 test("a turn that says more than the message doesn't confirm it: shown as not confirmed, never typed again unasked", async () => {
   const { q, ask, ticks, says, typed, queued, unsent, restart } = await talking();
   ask('m', 'merge PR #801');

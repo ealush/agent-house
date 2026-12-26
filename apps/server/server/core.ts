@@ -37,7 +37,7 @@ import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
 import { boxHoldsOnly, leftStands, showsEnd, QueueManager, starting, type LaunchChange, type QueueItem } from './queue.ts';
-import { confirms, conversationAnswered, findLanded, markConversation, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
+import { confirms, conversationAnswered, findLanded, markConversation, mayComeBack, type ConversationMark, type Landing, type Sought } from './feed/landed.ts';
 import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
@@ -299,6 +299,8 @@ async function screenSettles(target: string, quietMs: number, ms: number): Promi
 const WRITING_MS = 2000;
 /** How long a Stop waits for a send in progress to finish typing before it goes in anyway. */
 const STOP_WAIT_MS = 1000;
+/** How long Send Now waits for a prompt its stop hands back to be drawn, where nothing says it won't be (handedBack). */
+const HAND_BACK_MS = 5000;
 
 
 /** Nothing typed: the session's agent had exited, its shell left in the window (ah's look, or tmux's). */
@@ -3476,6 +3478,26 @@ export class Core {
   }
 
   /**
+   * What a stop put back in a box that was empty before it, once it's there. Claude Code draws it a moment after
+   * its turn reads as over, on a loaded machine a second and more: waited for while the turn the stop ended, the
+   * one of `sought` (typed in last), may still come back, and no longer.
+   */
+  private async handedBack(w: WindowView, sought: Sought[] | undefined): Promise<string | null> {
+    const until = Date.now() + HAND_BACK_MS;
+    for (;;) {
+      const back = await this.inputBox(w.id);
+      if (back || !sought || Date.now() >= until || !(await this.comesBack(w.uid, sought))) return back;
+      await sleep(100);
+    }
+  }
+
+  /** Whether the first of `sought` may still be handed back by a stop (yes when there's no conversation yet). */
+  private async comesBack(uid: string, sought: Sought[]): Promise<boolean> {
+    const file = sought[0].mark.file ?? (await this.transcriptFile(uid));
+    return !file || mayComeBack(file, sought).catch(() => false);
+  }
+
+  /**
    * How many half-seconds to wait for a Stop to show. An agent whose hooks report its turn's
    * end (or ah's pi bridge) says so at once; one read from its screen (Grok, Muse, agy, …)
    * only reads as stopped once the screen has been quiet `idleAfter` seconds, so it gets that
@@ -3610,6 +3632,9 @@ export class Core {
       const stopping = live.status === 'busy' || live.status === 'waiting' || this.justSent(uid);
       let text = next.text;
       let cutOff: QueueItem | null = null;
+      // Another message this one could still go in as one with: handed back later than anyone waited.
+      let beside: string | undefined;
+      let late: () => Promise<void> = async () => {};
       if (stopping && live.agent) {
         // Stop the live turn so the urgent message replaces it, then wait
         // for the stop to land: pasting into the teardown redraw drops the
@@ -3622,7 +3647,8 @@ export class Core {
         // A message typed in a moment ago, whose turn this stop ends before it's answered: the
         // one the queue moved on to as Send Now was pressed (it still showed queued), or the
         // last Send Now's, by a second one right after it.
-        const fresh = this.justSent(uid) ? this.queues.watchedDelivery(uid) : null;
+        const last = this.queues.watchedDelivery(uid);
+        const fresh = this.justSent(uid) ? last : null;
         await this.sendInterrupt(live);
         this.sentAt.delete(uid);
         const tries = this.stopWaits(live);
@@ -3642,19 +3668,30 @@ export class Core {
         // and all. It goes in again with the urgent one, as sent when ah has it.
         // (Held messages somebody typed in the terminal come back too: left where they are, the
         // urgent one goes in behind them.)
-        const back = box === '' && !held && !requeued ? await this.inputBox(live.id) : null;
-        if (box === '') await this.clearHandedBack(live, 0, held);
-        if (back) {
+        const cut = fresh && !requeued && Date.now() - fresh.at < 5000 ? fresh : null;
+        const takeBack = async (sought?: Sought[]): Promise<boolean> => {
+          const back = box === '' && !held ? await this.handedBack(live, sought) : null;
+          if (box === '') await this.clearHandedBack(live, 0, held);
+          if (!back || requeued) return !!back;
           const again = owed && boxHolds(back, owed.text) ? owed.text : back;
           console.log(`send-now: ${live.id}'s stop handed back a prompt it never answered; it goes in with the urgent message`);
           text = `${again}\n\n${next.text}`;
           // Not shown as not confirmed as well, when a turn before this one had left it in doubt.
           if (owed && again === owed.text) this.queues.clear(uid, owed.id);
+          return true;
+        };
+        const back = await takeBack(last?.sought);
+        if (!back && last && box === '' && !held && (await this.comesBack(uid, last.sought))) {
+          beside = last.item.text;
+          // Read once more right before typing: what comes first (the turn's snapshot) can take seconds.
+          late = async () => {
+            if (await takeBack()) [beside, cutOff] = [undefined, null];
+          };
         }
         // Taken into the conversation and stopped before a word of answer (Codex keeps it and
         // ends the turn): it goes back first in line, to go in after the urgent one. Never
         // lost; typed twice, once to no answer, as a prompt Claude hands back is.
-        else if (fresh && !requeued && Date.now() - fresh.at < 5000 && !(await this.answered(uid, fresh.sought))) cutOff = fresh.item;
+        if (!back && cut && !(await this.answered(uid, cut.sought))) cutOff = cut.item;
       } else if (stopping) {
         await t.sendKeys(live.id, ...this.interruptKeys(live));
       }
@@ -3665,8 +3702,10 @@ export class Core {
         if (next.enter) this.clocks.begin(uid);
         if (next.enter) await this.snapshots.turnStart(uid, text);
       }
-      const going = text === next.text ? next : { ...next, text };
-      const mark = live.agent ? await this.queues.markFor(live, going) : null;
+      await late();
+      const said = text === next.text ? next : { ...next, text };
+      const mark = live.agent ? await this.queues.markFor(live, said) : null;
+      const going = mark && beside ? { ...said, since: { ...(said.since ?? { mark }), beside } } : said;
       // Only now out of the queue. Gone already: removed meanwhile (another device).
       if (!this.queues.take(uid, itemId, mark && { item: going, mark })) throw new CoreError(404, 'queued message not found', 'queue_item_gone');
       try {
@@ -3675,7 +3714,7 @@ export class Core {
         this.queues.delivered(uid, going, mark);
         if (cutOff) {
           console.log(`send-now: ${live.id}'s stop ended a follow-up's turn before its answer; it's queued again, first`);
-          this.queues.requeue(uid, cutOff);
+          this.queues.requeue(uid, going.since?.beside ? { ...cutOff, since: { mark: mark!, beside: text } } : cutOff);
         }
       } catch (err) {
         // Nothing reached the window: the follow-up is still owed, so it

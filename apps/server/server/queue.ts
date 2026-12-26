@@ -15,6 +15,10 @@ import { Removed } from './removed.ts';
 
 export type LaunchChange = { model?: string; effort?: string };
 
+/** Where in its conversation to look for a message: Sought's own `mark`, `taken` and `beside`. */
+type Place = Pick<Sought, 'mark' | 'taken' | 'beside'>;
+const placed = ({ mark, taken, beside }: Place): Place => ({ mark, ...(taken?.length ? { taken } : {}), ...(beside ? { beside } : {}) });
+
 export type QueueItem = {
   id: string;
   text: string;
@@ -28,7 +32,7 @@ export type QueueItem = {
   /** Times ah typed it again because its conversation never showed it: kept with it, across restarts. */
   retyped?: number;
   /** Where its conversation was when it was first typed, for one typed again: what's written late still counts (never sent out). */
-  since?: { mark: ConversationMark; taken?: number[] };
+  since?: Place;
   /** Lists only (Core.queue): who a message ah typed for someone else is from (server/envelope.ts). */
   from?: MessageFrom;
 };
@@ -125,7 +129,7 @@ export type QueueRuntime = {
  * `taken`: turns that were other messages of ah's. `half`: typing it failed after some of it was in,
  * so nobody knows whether it was sent: never typed again unasked (QueueManager.owe).
  */
-type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: number[]; half?: boolean };
+type Watched = Place & { item: QueueItem; at: number; half?: boolean };
 /**
  * A session's deliveries being watched. `after`: those typed in behind the first, into the turn it
  * started or one that ran already (QueueManager.typeBehind), oldest first. `seen`: the
@@ -134,7 +138,7 @@ type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: nu
  */
 type Unconfirmed = Watched & { nudged?: boolean; after?: Watched[]; seen?: boolean; lookedAt?: number; inherited?: boolean };
 
-const asWatched = (d: Watched): Watched => ({ item: d.item, mark: d.mark, at: d.at, ...(d.taken?.length ? { taken: d.taken } : {}), ...(d.half ? { half: true } : {}) });
+const asWatched = (d: Watched): Watched => ({ item: d.item, at: d.at, ...placed(d), ...(d.half ? { half: true } : {}) });
 const isWatched = (d: Watched | undefined): d is Watched => typeof d?.item?.id === 'string' && typeof d.item.text === 'string' && !!d.mark;
 /** Those of a session's deliveries its conversation hasn't shown yet, oldest first. */
 const unseen = (d: Unconfirmed | undefined): Watched[] => (d ? [...(d.seen ? [] : [d]), ...(d.after ?? [])] : []);
@@ -272,9 +276,9 @@ const TYPING_MS = 5000;
 const STEPS_WITHOUT = 3;
 
 /** A message shown as not sent: as it was typed, where its conversation was then, and the turns since that were others of ah's. */
-type NotSent = { item: QueueItem; mark: ConversationMark; taken?: number[] };
+type NotSent = Place & { item: QueueItem };
 
-const sought = ({ item, mark, taken }: { item: QueueItem; mark: ConversationMark; taken?: number[] }): Sought => ({ text: item.text, mark, times: 1 + (item.retyped ?? 0), taken });
+const sought = ({ item, ...place }: NotSent): Sought => ({ text: item.text, ...placed(place), times: 1 + (item.retyped ?? 0) });
 const UNSURE: Landing = { landed: 'unsure' };
 /** Times a delivery its conversation never showed is typed again before it's shown as not sent. */
 const UNSEEN_RETRIES = 1;
@@ -598,11 +602,11 @@ export class QueueManager {
   }
 
   /** It may be in the conversation, in a turn that says more, or one ah can't read: shown as not confirmed, to send again by hand. */
-  private doubt(uid: string, { item, mark, taken }: NotSent, why = 'a turn holds it with more around it, or the conversation could not be read'): void {
+  private doubt(uid: string, { item, ...place }: NotSent, why = 'a turn holds it with more around it, or the conversation could not be read'): void {
     console.warn(`queue: can't tell whether ${uid}'s follow-up is in its conversation; shown as not confirmed`);
     devlog.event('queue', { action: 'not-sent', uid, item: item.id, why });
     this.mayBeLeft(uid, item.text);
-    this.showNotSent(uid, { item, mark, taken });
+    this.showNotSent(uid, { item, ...place });
   }
 
   /**
@@ -626,8 +630,8 @@ export class QueueManager {
     if (this.registry.get(uid)) this.registry.setMeta(uid, 'ah.left', [...this.leftIn(uid).filter((t) => t !== text), text].slice(-8));
   }
 
-  private showNotSent(uid: string, { item, mark, taken }: NotSent): void {
-    this.setNotSent(uid, [...this.notSentOf(uid).filter((u) => u.item.id !== item.id), { item, mark, ...(taken?.length ? { taken } : {}) }]);
+  private showNotSent(uid: string, { item, ...place }: NotSent): void {
+    this.setNotSent(uid, [...this.notSentOf(uid).filter((u) => u.item.id !== item.id), { item, ...placed(place) }]);
   }
 
   /**
@@ -637,19 +641,19 @@ export class QueueManager {
    * its own started another). Counted on the item itself: it goes with the session's queue,
    * and survives ah restarting.
    */
-  private owe(uid: string, { item: owed, mark, taken, half }: NotSent & { half?: boolean }): QueueItem | null {
+  private owe(uid: string, { item: owed, half, ...place }: NotSent & { half?: boolean }): QueueItem | null {
     if (half) {
-      this.doubt(uid, { item: owed, mark, taken }, 'typing it failed halfway, and its conversation never showed it');
+      this.doubt(uid, { item: owed, ...place }, 'typing it failed halfway, and its conversation never showed it');
       return null;
     }
     const again = owed.retyped ?? 0;
     if (again >= UNSEEN_RETRIES) {
       console.warn(`queue: ${uid}'s follow-up still isn't in its conversation after it was typed again; shown as not sent`);
       devlog.event('queue', { action: 'not-sent', uid, item: owed.id, why: 'never reached the conversation, typed again' });
-      this.showNotSent(uid, { item: owed, mark, taken });
+      this.showNotSent(uid, { item: owed, ...place });
       return null;
     }
-    const item: QueueItem = { ...owed, retyped: again + 1, since: { mark, ...(taken?.length ? { taken } : {}) } };
+    const item: QueueItem = { ...owed, retyped: again + 1, since: placed(place) };
     console.warn(`queue: ${uid}'s delivered follow-up never reached the conversation; it's queued again`);
     devlog.event('queue', { action: 'requeued', uid, item: item.id, why: 'never reached the conversation' });
     this.requeue(uid, item);
