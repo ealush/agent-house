@@ -116,9 +116,9 @@ final class Outbox {
         var message = message
         message.answered = true
         unsent.put(message, owner: self)
-        Task { [unsent, seenAfter] in
+        Task { [unsent, seenAfter, lookAgainAfter] in
             try? await Task.sleep(for: seenAfter)
-            guard await ComposerModel.landed(message, api: api, uid: uid) != nil else { return }
+            guard await ComposerModel.landed(message, api: api, uid: uid, apart: lookAgainAfter) != nil else { return }
             unsent.remove([message.id])
         }
     }
@@ -134,6 +134,8 @@ final class Outbox {
 
     /// How long after its answer a message is looked for: past what a host needs to write it down.
     @ObservationIgnored var seenAfter: Duration = .seconds(1)
+    /// Not found, it's looked for again after this long: a turn takes a moment to be written.
+    @ObservationIgnored var lookAgainAfter: Duration = .seconds(2)
 
     /// Sends a message written outside a box (an alert's reply, a shortcut, a new session's first). Kept as a box's is, and
     /// over its session's box if it doesn't go. `keeps` false: an answer to what's asked now, and to nothing else.
@@ -1559,7 +1561,7 @@ final class ComposerModel {
                 // when you sent it again. As the host has it: a row in its queue, or your turn in the
                 // conversation (shown as sent while also queued, it was there twice).
                 message.asked = message.asked && Self.mayHaveArrived(error, before: sent.asked)
-                if message.asked, let state = await Self.landed(message, api: api, uid: uid) {
+                if message.asked, let state = await Self.landed(message, api: api, uid: uid, apart: outbox.lookAgainAfter) {
                     outbox.unsent.remove([message.id])
                     outbox.update(id, state: state, confirmedAt: Date().timeIntervalSince1970)
                     return
@@ -1600,7 +1602,7 @@ final class ComposerModel {
         outbox.unsent.put(message, owner: outbox)
         let id = outbox.add(key: key, text: message.text, state: .sending, message: message.id, at: message.at)
         chain = Task { [weak self, api, uid, outbox] in
-            let state = await Self.landed(message, api: api, uid: uid)
+            let state = await Self.landed(message, api: api, uid: uid, apart: outbox.lookAgainAfter)
             outbox.remove([id])
             if state == nil {
                 Self.failed(message, APIError.transport("The app was closed before it was answered"), box: self, outbox: outbox)
