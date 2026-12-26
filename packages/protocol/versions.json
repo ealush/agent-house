@@ -3,7 +3,7 @@
   "features": {
     "activityPush": 1,
     "answerOnce": 1,
-    "askUser": 1,
+    "askUser": 2,
     "attachedTerminal": 2,
     "capabilities": 1,
     "checkouts": 1,

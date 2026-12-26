@@ -87,3 +87,9 @@ export function tellAsker(asker: string, runId: string, title: string, a: Partia
   if (a.decision === 'declined') return { text: `Your question "${about.question}" was closed without an answer. Go on with your best judgment, or leave out what depended on it.${note}`, from: ahSays(asker, { kind: 'event', event: 'closed', ...about }) };
   return { text: `${a.answer ?? a.choice ?? ''}${note}`, from: ahSays(asker, a.person ? { kind: 'answer', ...about } : { kind: 'event', event: 'answered', ...about }) };
 }
+
+/** One the session took back, or that went with it: nobody is told, so only its conversation on your devices says it. */
+export const takenBack = (asker: string, runId: string, title: string): { text: string; from: MessageFrom } => ({
+  text: 'It was taken back before you answered.',
+  from: ahSays(asker, { kind: 'event', event: 'withdrawn', question: oneLine(title), run: runId }),
+});

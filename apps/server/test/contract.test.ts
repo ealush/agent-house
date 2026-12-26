@@ -246,6 +246,10 @@ test('the shapes clients read are still all there', async () => {
   const own = await http(ah, 'POST', '/api/jobs/ask', { cookie, headers: await identityOf(ah, asking, cookie), body: { question: 'Ship it today?', options: ['Yes', 'Tomorrow'], expiresSeconds: 86_400 } });
   assert.equal(own.status, 201, own.body);
   take('ask.json', 'POST /api/jobs/ask', own.json());
+  // …and one it took back, which only the state tells of.
+  const back = await http(ah, 'POST', '/api/jobs/ask', { cookie, headers: await identityOf(ah, asking, cookie), body: { question: 'Tag it as well?' } });
+  assert.equal((await http(ah, 'POST', `/api/jobs/runs/${back.json().id}/withdraw`, { cookie, headers: await identityOf(ah, asking, cookie) })).status, 200);
+  await until(async () => (await state()).jobs.over?.some((o: { runId: string }) => o.runId === back.json().id), 15000, 'the one taken back');
   await until(async () => (await state()).jobs.waiting.filter((w: { runId: string }) => [question, own.json().id].includes(w.runId)).length === 2, 15000, 'both questions waiting');
   await until(async () => (await state()).windows.find((w: { uid: string }) => w.uid === uid)?.busySince, 15000, 'the shell working');
   take('hello.json', 'GET /api/hello', (await http(ah, 'GET', '/api/hello')).json());
@@ -340,5 +344,5 @@ test('the shapes clients read are still all there', async () => {
   }
   assert.deepEqual(broken, []);
   // What this scenario has to cover, or the manifest pins less than it claims.
-  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/state.jobs.waiting[].options[]', 'GET /api/state.jobs.waiting[].from.uid', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId', 'House GET /api/state.jobs.next[].at']) assert.ok(seen.has(p), `not covered: ${p}`);
+  for (const p of ['GET /api/state.windows[].ask.options[].label', 'GET /api/state.windows[].askId', 'GET /api/state.jobs.waiting[].options[]', 'GET /api/state.jobs.over[].from.event', 'GET /api/state.jobs.over[].text', 'GET /api/state.jobs.waiting[].from.uid', 'GET /api/sessions/:uid/queue[].id', 'GET /api/sessions/:uid/queue[].named', 'error.code', 'House GET /api/state.executionHosts[].id', 'House GET /api/state.windows[].host.id', 'House GET /api/state.history[].host.id', 'House GET /api/hosts.hosts[].id', 'House POST /api/jobs.action.hostId', 'House GET /api/state.jobs.next[].at']) assert.ok(seen.has(p), `not covered: ${p}`);
 });
