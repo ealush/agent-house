@@ -371,7 +371,9 @@ final class AnswerUITests: XCTestCase {
         let question = "Which tomatoes first?"
         try launch(touch: true)
         asked = try await host.question(question, by: Self.session)
-        try open()
+        // By its link: its row may fold into "2 more" as another session finishes.
+        guard let link = URL(string: "agenthub://local/\(try await host.uid(Self.session))?view=gui") else { throw Failure("no link to \(Self.session)") }
+        app.open(link)
         let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Your answer to \(question)")).firstMatch
         guard field.waitForExistence(timeout: 15) else { throw Failure("its conversation doesn't show the question") }
         // A card that has just come up takes no answer for a moment (`AnswerGate`).
