@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { goesOnFromChoice } from './askGuard.ts';
 import { keyboardFirst } from './hardwareKeyboard.ts';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -156,6 +157,11 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
 
   // Copy a local (shift/option-drag) selection instead of sending ^C.
   t.attachCustomKeyEventHandler((e) => {
+    // The second Enter of a choice in the palette or Search or jump: nothing was read here yet.
+    if (e.type === 'keydown' && e.key === 'Enter' && goesOnFromChoice()) {
+      e.preventDefault(); // else its keypress types it
+      return false;
+    }
     const copy = (e.metaKey && e.key === 'c') || (e.ctrlKey && e.shiftKey && e.key === 'C');
     if (e.type === 'keydown' && copy && t.hasSelection()) {
       void copyText(t.getSelection());

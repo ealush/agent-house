@@ -21,8 +21,20 @@ let repeat = false;
  *  method and a phone's keyboard say instead of the letter. */
 const WRITES = new Set(['Enter', 'Backspace', 'Delete', 'Process', 'Unidentified', 'Dead']);
 
+/** Keys that only change another one. */
+const HELD_WITH = new Set(['Shift', 'Control', 'Alt', 'Meta', 'CapsLock']);
+
+/** When Enter last chose something in a dialog that takes you somewhere, if nothing else was pressed since. */
+let choice = -Infinity;
+/** Say it as that Enter is handled. */
+export const chose = (): void => void (choice = landing());
+/** Whether the Enter pressed now goes on with the one that chose where you are: a second press, or the same held.
+ *  A terminal can't tell what it would do there: send what was begun, or say yes. Not after a pause, any other key or a click. */
+export const goesOnFromChoice = (): boolean => choice !== -Infinity && began <= choice;
+
 /** What a key says: letters, digits, Enter and Space act or type; arrows, Tab and Escape only move you. */
 export function pressed(key: string, at: number, repeating = false): void {
+  if (key !== 'Enter' && !HELD_WITH.has(key)) choice = -Infinity;
   if (key.length !== 1 && !WRITES.has(key)) return;
   // A repeating key goes on with what it began, however late its first repeat; one held since before
   // anything here was pressed is older than any question.
@@ -47,6 +59,7 @@ export const cameWith = (box: Element): boolean => {
 /** What's written changed, by whatever means: words composed, pasted, cut, dictated, corrected. */
 export function edited(at: number): void {
   written = at;
+  choice = -Infinity;
   if (at - last > PAUSE_MS || began === Infinity) began = at;
   last = at;
   by = 'key';
