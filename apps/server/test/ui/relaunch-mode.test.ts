@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { bedDir, fakePresets, launch, say, transcriptOf, windows } from '../fake-agents.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -35,7 +36,7 @@ before(async () => {
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
   }
-  browser = await chromium.launch({ executablePath: chrome });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
   if (shots) mkdirSync(shots, { recursive: true });
 });
 
