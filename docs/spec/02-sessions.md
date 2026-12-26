@@ -319,7 +319,10 @@ Session menu row of agent marks, phone action sheet with names, palette.
 Hand something from this session to another one (or a new one): the last
 reply, or a summary written by a chat subscription. Prefers an agent in the
 same project, then any agent, then New session; never preselects a shell.
-⌃⌥T, session menu, palette.
+On the web that choice is made once, as it opens, and is then yours: sessions
+that work, move or end never change it. If the one chosen ends, or its host
+can't be reached, the dialog says so and Send waits for another choice; a note
+handed to a session does the same. ⌃⌥T, session menu, palette.
 
 ## SES-19 · Terminate — shipped
 
