@@ -87,7 +87,6 @@ import type { MenuEntry } from './AhMenu.tsx';
 import { errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
 import { reviewHash } from './reviewCalls.ts';
-import { CreatingReview } from './CreatingReview.tsx';
 import { ReviewContext } from './reviewContext.ts';
 import { notesHere, withNotes, withNotesLater } from './notesLater.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
@@ -111,6 +110,7 @@ const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ def
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
 // Not needed at first paint: they load right after, off the critical path.
+const CreatingReview = lazyRetry(() => import('./CreatingReview.tsx').then((m) => ({ default: m.CreatingReview })));
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
 const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
 const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
@@ -2249,7 +2249,9 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
 
-      <CreatingReview />
+      <Suspense fallback={null}>
+        <CreatingReview />
+      </Suspense>
       <Suspense fallback={null}>
         <UpdateOffer />
         <Reach error={error} host={state?.hostname ?? null} />
