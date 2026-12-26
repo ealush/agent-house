@@ -269,6 +269,20 @@ export function inputBoxUp(tail: string[]): boolean {
   return !under.some((l) => /\besc to cancel\b|^\s*[❯↑↓]?\s*\d{1,2}\.\s|^\s*(?:do|would) you (?:want|like) to\b|^\s*↑ \d+ more line/i.test(l));
 }
 
+/**
+ * Claude Code asks nothing: its input box is up, drawn from edge to edge as only it draws, with nothing that waits over it. The
+ * box alone is no proof: with words of yours in it a request stands over it ("Send or clear your message to answer"), and a view
+ * that lies over a request ("dialog waiting · Showing detailed transcript") may hold rows that look like a box.
+ */
+export function asksNothing(tail: string[], width: number): boolean {
+  const lines = tail.filter((l) => l.trim());
+  const edge = (l: string | undefined) => !!l && l.length === width && BOX_TOP.test(l) && !/^\s/.test(l);
+  const foot = lines.findLastIndex((l) => RULE.test(l));
+  const top = lines.slice(0, Math.max(0, foot)).findLastIndex((l) => BOX_TOP.test(l));
+  if (top < 1 || !edge(lines[foot]) || !edge(lines[top]) || !/^[❯!#]/.test(lines[top + 1]!) || !inputBoxUp(tail)) return false;
+  return !lines.slice(Math.max(0, top - 2), top).some((l) => /\bto answer\b|\bmore lines?\s*$/.test(l)) && !lines.slice(foot + 1).some((l) => /\bdialog waiting\b|\bShowing detailed transcript\b/.test(l));
+}
+
 /** What only a request says under a box: how to pick a row of it, its rows, its question, Grok's keys for it. */
 const ASKED_BELOW = /\bto (?:navigate|select|confirm)\b|↑\/↓|\benter (?:select|submit|confirm)\b|^\s*[❯›>↑↓]?\s*\d{1,2}[.)]\s|^\s*┃|^\s*(?:do|would) you (?:want|like) to\b|^\s*(?:requesting permission for:|run this command\?)|\d+\/\d+:select\b|\btab:next answer\b|\ba:approve\b/i;
 /**

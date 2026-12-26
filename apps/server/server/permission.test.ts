@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parsePicker } from './choices.ts';
-import { CUT_NOTE, readPermission, tellOf, toldOf, UNREAD } from './permission.ts';
-import { inputBoxUp } from './agentgate.ts';
+import { CUT_NOTE, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
+import { asksNothing, inputBoxUp } from './agentgate.ts';
 import { askFingerprint } from './sessions.ts';
 import { checkApprovalGuardrail, guarded } from './supervision.ts';
 import { askLine } from './push.ts';
@@ -139,6 +139,25 @@ test("only the agent's own input box, seen, says that a request has gone", () =>
   // No proof: nothing read, a box above a dialog (a reply that quotes one), a pane that shows a part of it.
   for (const lines of [[], ['', ''], [rule], [rule, '❯ '], ['✻ Worked for 3s', rule], [rule, '❯ hi', rule, rule, ' Bash command', '   ls', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'], [rule, '❯ hi', rule, ' Do you want to proceed?'], [rule, 'text', rule]])
     assert.equal(inputBoxUp(lines), false, JSON.stringify(lines));
+});
+
+test('that nothing is asked is known by its input box alone: not from a view over a request, nor from a box with a request over it', () => {
+  const wide = (name: string) => Number(/(\d+)x\d+$/.exec(name)![1]);
+  for (const name of ['turned-down-100x45', 'answered-subagent-running-100x45', 'answered-main-running-80x24', 'prompt-49x10']) assert.equal(asksNothing(screen(name), wide(name)), true, name);
+  // The transcript lies over a request; with words of yours in the box, the request stands over that.
+  for (const name of ['transcript-over-request-100x45', 'typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-agents-100x20', 'subagent-100x45', 'subagent-49x8', 'long-80x24', 'edit-49x37'])
+    assert.equal(asksNothing(screen(name), wide(name)), false, name);
+  const [rule, foot] = ['─'.repeat(60), '  dialog waiting · Showing detailed transcript · ctrl+o to toggle'];
+  assert.equal(asksNothing(['● Done.', rule, '❯ first line', '  second', rule, '  ? for shortcuts'], 60), true, 'a draft of several lines');
+  assert.equal(asksNothing(['● Done.', `──── billing ${'─'.repeat(47)}`, '❯ ', rule], 60), true, 'its rule may carry a name');
+  for (const [what, rows] of [
+    ['a box a command wrote, in the transcript', ['● Bash(cat box)', `  ⎿  ${rule.slice(5)}`, '     ❯ ', rule, foot]],
+    ['one from edge to edge there', ['● Bash(cat box)', rule, '❯ ', rule, foot]],
+    ['a rule that is not as wide as the window', ['● Done.', rule.slice(1), '❯ ', rule.slice(1)]],
+    ['nothing seen over the box', [rule, '❯ ', rule]],
+    ['a request that runs on over it', ['  4. No', ' ↓ 7 more lines', rule, '❯ and then', rule]],
+    ['nothing read', []],
+  ] as const) assert.equal(asksNothing([...rows], 60), false, what);
 });
 
 test('the same words from another agent are another request', () => {
@@ -298,6 +317,21 @@ test('several that wait at once: the owner is warned unless one of those told is
     assert.equal(owners(rows, said, 100).warns, true, what);
     assert.equal(refused(rows, said, 100), 'not_on_screen', what);
   }
+});
+
+test('more told than is kept: only the owner says yes until nothing is left of it', () => {
+  const [one, two] = [tells('mkdir of-alpha'), tells('mkdir of-beta', 'sub')];
+  const rows = drawn('', 'mkdir of-alpha', 100);
+  assert.equal(refused(rows, one, 100), null, 'all that was told is there');
+  assert.equal(refused(rows, `full ${one}`, 100), 'not_on_screen', 'one that waits may have been cut off');
+  assert.equal(owners(rows, `full ${one}`, 100).warns, false, 'the owner sees all of it');
+  assert.deepEqual([someAsked('tells'), someAsked(`tells ${one}`), someAsked('tells full')], [false, true, true]);
+  assert.equal(onlyAsked(`tells ${one}`), one);
+  assert.equal(onlyAsked(`tells ${two.replace('sub', 'SUB')}`), two, 'one that may still wait counts as itself');
+  for (const said of [`tells ${one} ${two}`, `tells full ${one}`, 'tells']) assert.equal(onlyAsked(said), null, said.replace(/[0-9a-f]{64}/g, '#'));
+  const ago = (s: number) => String(Math.floor(Date.now() / 1000) - s);
+  const [begun, stale] = [one.replace('main', 'Main').replace(/\d+$/, ago(9)), one.replace('main', 'Sub-0123abcd').replace(/\d+$/, ago(700))];
+  assert.equal(onlyBegun(`tells full ${one} ${begun} ${stale} ${two.replace('sub', 'SUB')}`), `tells ${begun}`, 'one that has begun may ask yet, unless that is long ago');
 });
 
 test('while a command has begun, a sign for lines left out holds up a yes, though what is asked has those very words', () => {
