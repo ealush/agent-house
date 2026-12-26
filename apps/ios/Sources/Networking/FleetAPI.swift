@@ -126,16 +126,30 @@ enum FleetTaskStatus: String, Codable, CaseIterable, Equatable, Hashable, Sendab
 struct FleetVerifyRecordDTO: Codable, Equatable, Hashable, Sendable {
     let at: Double
     let command: String
-    let exitCode: Int
+    let exitCode: Int?
     let ok: Bool
     let output: String?
+}
+
+extension FleetVerifyRecordDTO {
+    /// A session may have written the record itself, and left something out: what doesn't say it
+    /// passed didn't. Never throws: dropped, a failed check would leave its task plainly done.
+    init(from decoder: any Decoder) {
+        let c = try? decoder.container(keyedBy: CodingKeys.self)
+        at = (try? c?.decode(Double.self, forKey: .at)) ?? 0
+        command = (try? c?.decode(String.self, forKey: .command)) ?? ""
+        exitCode = try? c?.decode(Int.self, forKey: .exitCode)
+        ok = (try? c?.decode(Bool.self, forKey: .ok)) ?? false
+        output = try? c?.decode(String.self, forKey: .output)
+    }
 }
 
 extension FleetVerifyRecordDTO {
     /// What the check came to, and when. A session runs it and says how it went (`ah verify --task`);
     /// ah only keeps that, so it's said as reported. The web page says the same.
     func words(now: Double) -> String {
-        let said = "Check \(ok ? "passed" : "failed (exit\u{a0}\(exitCode))"), reported"
+        let exit = exitCode.map { " (exit\u{a0}\($0))" } ?? ""
+        let said = "Check \(ok ? "passed" : "failed\(exit)"), reported"
         guard at > 0 else { return said }
         let age = ElapsedWords.short(since: at, now: now)
         return "\(said) \(age == "now" ? "just now" : "\(age) ago")"
@@ -203,7 +217,7 @@ struct FleetTaskDTO: Codable, Equatable, Hashable, Sendable, Identifiable {
         checkoutId = try c.decodeIfPresent(String.self, forKey: .checkoutId)
         dependsOn = (try? c.decodeIfPresent([String].self, forKey: .dependsOn)) ?? []
         verifyCmd = try c.decodeIfPresent(String.self, forKey: .verifyCmd)
-        lastVerify = try? c.decodeIfPresent(FleetVerifyRecordDTO.self, forKey: .lastVerify)
+        lastVerify = try c.decodeIfPresent(FleetVerifyRecordDTO.self, forKey: .lastVerify)
         result = try c.decodeIfPresent(String.self, forKey: .result)
         createdAt = try c.decodeIfPresent(Double.self, forKey: .createdAt) ?? 0
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0

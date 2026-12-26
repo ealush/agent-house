@@ -342,6 +342,26 @@ private func makeSessionRow(
     #expect(tasks.map(\.stateLabel) == ["To do", "In progress", "Done", "Says done, check failed", "Done", "Cancelled"])
 }
 
+@Test func aCheckWithSomethingLeftOutNeverReadsAsPassed() throws {
+    func task(_ record: String) throws -> FleetTaskDTO {
+        try JSONDecoder().decode(FleetTaskDTO.self, from: Data(#"{"id":"tk-1","title":"a","status":"done","lastVerify":\#(record)}"#.utf8))
+    }
+    for (record, words) in [
+        (#"{"at":0,"command":"x","exitCode":0}"#, "Check failed (exit\u{a0}0), reported"),
+        (#"{"ok":false,"exitCode":null}"#, "Check failed, reported"),
+        (#"{"ok":null}"#, "Check failed, reported"),
+        (#"{"ok":"true","at":"now"}"#, "Check failed, reported"),
+        ("{}", "Check failed, reported"),
+        (#""failed""#, "Check failed, reported"),
+    ] {
+        let task = try task(record)
+        #expect(task.doneButFailed && !task.closed, "\(record)")
+        #expect(task.lastVerify?.words(now: 1_700_000_000) == words)
+    }
+    #expect(try task(#"{"ok":true}"#).closed, "it says it passed")
+    #expect(try task("null").closed, "never checked")
+}
+
 @Test func aCheckSaysHowItWentWhenAndThatItWasReported() {
     let now = 1_700_000_000.0
     func said(_ ago: Double, _ exitCode: Int = 0) -> String {
