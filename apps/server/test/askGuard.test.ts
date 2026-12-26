@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS, readable, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -36,6 +36,69 @@ test('words being typed are a burst too; arrows are not; a press of the pointer 
   assert.equal(mayAnswer(30_150), true);
   assert.equal(mayAnswer(30_150, 30_210), true, 'pressing a choice brings the keyboard to its card, just after');
   assert.equal(mayAnswer(30_250), false, 'replaced under the finger');
+});
+
+test('a key answers only what has stood long enough to be read; a pointer has its own rule', () => {
+  for (const [key, from] of [['1', 5_000_000], ['Enter', 5_100_000], [' ', 5_200_000]] as const) {
+    pressed('ArrowDown', from);
+    pressed(key, from + 40);
+    assert.equal(readable(from), false, `${key}, 40 ms after it came`);
+    pressed(key, from + 300);
+    assert.equal(readable(from), false, `${key}, pressed again too early`);
+    pressed(key, from + 300 + PAUSE_MS + 1);
+    assert.equal(readable(from), true, `${key}, after a pause`);
+  }
+  pressed('1', 5_300_000 + SETTLE_MS);
+  assert.equal(readable(5_300_000), true, 'just long enough');
+  assert.equal(readable(-Infinity), true, 'nothing is asked');
+  pointed(5_400_000);
+  assert.equal(readable(5_399_990), true);
+});
+
+test('the same key pressed again and again counts by each press: the first after 0.4 s is taken', () => {
+  let from = 6_000_000;
+  for (const [key, chord] of [['2', ''], ['Enter', '^⌥'], ['Enter', ''], [' ', '']] as const) for (const every of [250, 450, 550]) {
+    from += 100_000;
+    const taken: number[] = [];
+    for (let t = 100; t < 5000; t += every) {
+      pressed(key, from + t, false, chord);
+      if (readable(from) && mayAnswer(from)) taken.push(t);
+    }
+    const first = [100, 100 + every, 100 + 2 * every].find((t) => t >= SETTLE_MS);
+    assert.equal(taken[0], first, `${chord}${key} every ${every} ms`);
+  }
+});
+
+test('anything else in the burst and it is words, however long they go on', () => {
+  // (Each from a clean start: a press of the pointer ends what was typed.)
+  const says = (from: number, words: string, every: number, start = 100) => (pointed(from - 10_000), [...words]).map((k, i) => (pressed(k, from + start + i * every), readable(from) && mayAnswer(from))).includes(true);
+  for (const every of [60, 120, 180, 240, 300, 500]) assert.equal(says(6_900_000 + every * 1000, 'Take 2 of them', every), false, `every ${every} ms`);
+  // The second 2 of "22 things" may come after the 0.4 s: as fast as one writes it, it's in doubt and refused.
+  for (const every of [60, 120, 180, TWICE_MS - 1]) for (const start of [100, 200, 300, 390]) assert.equal(says(7_500_000 + every * 1000 + start * 10, '22 things', every, start), false, `22 things, ${start} ms, every ${every} ms`);
+  const more: Array<[string, () => void]> = [
+    ['another chord of it', () => (pressed('Enter', 8_000_100), pressed('Enter', 8_000_500, false, '^⌥'))],
+    ['something typed or pasted between', () => (pressed('2', 8_000_100), edited(8_000_200), pressed('2', 8_000_500))],
+    ["a phone's keyboard, which names no letter", () => (pressed('Unidentified', 8_000_100), pressed('Unidentified', 8_000_500))],
+  ];
+  for (const [what, press] of more) {
+    pointed(7_990_000);
+    press();
+    assert.equal(readable(8_000_000), false, what);
+  }
+});
+
+test('begun on the last request, a key pressed again and again never answers the next; held down, it is no new press', () => {
+  pointed(8_990_000);
+  for (let t = 9_000_000; t < 9_003_000; t += 300) pressed('2', t);
+  assert.equal(readable(9_001_000) && mayAnswer(9_001_000), false);
+  pressed('2', 9_100_100);
+  for (let t = 9_100_600; t < 9_103_000; t += 30) {
+    pressed('2', t, true);
+    assert.equal(readable(9_100_000), false, 'its repeats');
+  }
+  pressed('2', 9_103_050);
+  assert.equal(readable(9_100_000), false, 'let go and pressed again at once');
+  pointed(9_200_000);
 });
 
 test('a repeating key never starts a burst, however late its first repeat comes', () => {
