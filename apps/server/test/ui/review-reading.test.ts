@@ -218,6 +218,93 @@ test('desktop: a reviewer question that failed is asked again with its own layer
   await ctx.close();
 });
 
+/** A layer with its reviewer asked something while the conversation is still being read; the read and the answer come when let go. */
+async function askedEarly(answer: 'ok' | 'fails', list: { messages: unknown[]; findings: unknown[] }) {
+  await fetched(2);
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, 'review');
+  await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
+  const gate = () => {
+    let open = () => {};
+    return { shut: new Promise<void>((r) => (open = r)), open: () => open() };
+  };
+  const [read, reply] = [gate(), gate()];
+  let answered = false;
+  await page.route(`**/stacks/${host.stackId}/chat`, async (route) => {
+    const method = route.request().method();
+    if (method === 'DELETE') return route.fulfill({ json: { ok: true } });
+    if (method === 'GET') {
+      // Read before it was asked: a list read after the answer has both, as the host's has.
+      const late = answered && !list.messages.includes(QUESTION);
+      await read.shut;
+      return route.fulfill({ json: { messages: late ? [...list.messages, QUESTION, ANSWER] : list.messages, findings: late ? [...list.findings, CARD] : list.findings, subscriptionId: null } });
+    }
+    await reply.shut;
+    answered = answer === 'ok';
+    return answer === 'fails' ? route.fulfill({ status: 502, json: { error: 'The model had trouble answering' } }) : route.fulfill({ json: { asked: QUESTION, message: ANSWER, followups: [], findings: [CARD] } });
+  });
+  await page.goto(`http://localhost:${host.ah.port}/#review/${host.stackId}/2`);
+  await page.getByRole('button', { name: 'Discuss c.ts with the reviewer' }).click({ timeout: 20_000 });
+  const panel = page.getByRole('complementary', { name: 'Reviewer' });
+  await panel.getByRole('textbox').fill(QUESTION.text);
+  await panel.getByRole('textbox').press('Enter');
+  await panel.getByText(QUESTION.text).waitFor({ timeout: 20_000 });
+  const counts = async () => ({ question: await panel.getByText(QUESTION.text).count(), answer: await panel.getByText(ANSWER.text).count(), card: await panel.getByText(CARD.title).count() });
+  return { ctx, page, panel, errors, read, reply, counts };
+}
+const said = (id: number, role: string, text: string) => ({ id, role, text, at: 1, pr: 2, context: [] });
+const [EARLIER, QUESTION, ANSWER] = [said(1, 'user', 'Asked last week'), said(11, 'user', 'Why does it return 1?'), said(12, 'assistant', 'It was a stand-in.')];
+const CARD = { id: 5, ownerPr: 2, foundOnPr: 2, title: 'Return the real count', body: '', severity: 'should', state: 'proposed', source: 'reviewer', path: null, lineStart: null, lineEnd: null, ghUrl: null, ghThread: false, note: null, messageId: 12, dispatchId: null, createdAt: 1, stateBy: null, stateAt: 1, stateHead: null };
+
+test('desktop: a question asked before the conversation was read stays, with its Retry, once it is read', { skip, timeout: 120_000 }, async () => {
+  const { ctx, panel, errors, read, reply, counts } = await askedEarly('fails', { messages: [EARLIER], findings: [] });
+  reply.open();
+  const retry = panel.locator('.msg-meta.failed').getByRole('button', { name: 'Retry' });
+  await retry.waitFor({ timeout: 20_000 });
+  read.open();
+  await panel.getByText(EARLIER.text).waitFor({ timeout: 20_000 });
+  assert.equal(await retry.count(), 1, 'still there to ask again');
+  assert.equal((await counts()).question, 1);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: an answer that came before the conversation was read stays with its findings; one the list has already is there once', { skip, timeout: 120_000 }, async () => {
+  const first = await askedEarly('ok', { messages: [EARLIER], findings: [] });
+  first.reply.open();
+  await first.panel.getByText(CARD.title).waitFor({ timeout: 20_000 });
+  first.read.open();
+  await first.panel.getByText(EARLIER.text).waitFor({ timeout: 20_000 });
+  assert.deepEqual(await first.counts(), { question: 1, answer: 1, card: 1 });
+  assert.deepEqual(first.errors, []);
+  await first.ctx.close();
+
+  const after = await askedEarly('ok', { messages: [EARLIER, QUESTION, ANSWER], findings: [CARD] });
+  after.read.open();
+  await after.panel.getByText(ANSWER.text).waitFor({ timeout: 20_000 });
+  after.reply.open();
+  await until(async () => (await after.counts()).question === 1, 10_000, 'the question once');
+  assert.deepEqual(await after.counts(), { question: 1, answer: 1, card: 1 });
+  assert.deepEqual(after.errors, []);
+  await after.ctx.close();
+});
+
+test('desktop: a conversation read before Clear does not come back after it', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, panel, errors, read, reply, counts } = await askedEarly('ok', { messages: [EARLIER], findings: [] });
+  reply.open();
+  await panel.getByText(CARD.title).waitFor({ timeout: 20_000 });
+  await panel.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.locator('dialog[open]').getByRole('button', { name: 'Clear', exact: true }).click();
+  await panel.getByText(ANSWER.text).waitFor({ state: 'detached', timeout: 20_000 });
+  const landed = page.waitForResponse((r) => r.url().endsWith(`/stacks/${host.stackId}/chat`) && r.request().method() === 'GET', { timeout: 20_000 });
+  read.open();
+  await landed;
+  await page.waitForTimeout(500);
+  assert.equal(await panel.getByText(EARLIER.text).count(), 0);
+  assert.deepEqual(await counts(), { question: 0, answer: 0, card: 0 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("desktop: the reviewer's box takes a long paste as a chip, sent before the question, as a session's box does", { skip, timeout: 120_000 }, async () => {
   await fetched(2);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
