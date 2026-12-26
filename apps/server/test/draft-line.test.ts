@@ -13,6 +13,7 @@ test('the box says who wrote its words, also under this device’s own name', ()
   assert.equal(draft(here, { kind: 'unknown' }), 'Sender unknown · read it before you send');
   assert.equal(draft(here, { kind: 'you' }), `Continued from ${here}`, 'another of yours by the same name');
   assert.equal(draft(here, { kind: 'you', here: true }), null, 'this one’s own');
+  assert.equal(draft('iPhone', { kind: 'later' }), 'Sender unknown · read it before you send', 'a kind from a later host is nobody this page can name');
   // A host from before says a device's name and no more.
   assert.deepEqual([draft('iPhone'), draft(here)], ['Continued from iPhone', null]);
 });

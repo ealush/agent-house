@@ -81,7 +81,7 @@ import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
-import { titleAsSender } from './names.ts';
+import { namedSession, titleAsSender } from './names.ts';
 import { DomainError } from './errors.ts';
 import { ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
@@ -1910,7 +1910,7 @@ export class Core {
   private askedBy(by: Says): string {
     if (by === 'owner') return ' by the user';
     if (typeof by === 'string' || by.by === 'ah') return '';
-    return isUnknown(by) ? ' (who asked for it isn’t known)' : ` by session "${this.registry.get(by.session)?.title || by.session}"`;
+    return isUnknown(by) ? ' (who asked for it isn’t known)' : ` by ${namedSession(this.registry.get(by.session)?.title, by.session)}`;
   }
 
   private senderOf(sender: Sender | null | undefined, state: State, into: string): MessageFrom | null {
@@ -3158,7 +3158,7 @@ export class Core {
     const title = `${titleAsSender(sessionTitle, w.uid)} needs you`;
     const words = [opts.title?.trim(), opts.note?.trim()].filter(Boolean).join(': ');
     const by = opts.by;
-    const whose = by === 'owner' || (typeof by === 'object' && by.session === w.uid) ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `session ${this.registry.get(by.session)?.title || by.session}: `;
+    const whose = by === 'owner' || (typeof by === 'object' && by.session === w.uid) ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `${namedSession(this.registry.get(by.session)?.title, by.session)}: `;
     const askText = askLine(w.ask);
     const parts = [w.project, words && whose + words, askText || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean);
     const body = parts.join(' · ').slice(0, 300);

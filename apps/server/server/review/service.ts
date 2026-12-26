@@ -74,8 +74,12 @@ import { jobSession, saysOf, type Says } from '../envelope.ts';
 import { yoursOnly } from '../hosts/decision.ts';
 import { PERSON_ONLY } from '../supervision.ts';
 import type { BranchCommit } from './git.ts';
+import { namedSession } from '../names.ts';
 
 export class ReviewError extends DomainError {}
+
+/** Who raises a finding, when it's Review's own reviewer: no caller has this tag. */
+const REVIEWER = 'reviewer';
 
 /** One step of a confirmed stack merge: every layer you confirmed, the ones this step is to land, and the head each must still be at. */
 type MergeStep = { confirmed: ReadonlySet<number>; run: number[]; heads: ReadonlyMap<number, string> };
@@ -1731,7 +1735,7 @@ export class ReviewService {
 
   async addFinding(
     id: string,
-    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; /** Who raises it (`callerTag`), when it's no reviewer. */ by?: string; source?: string; state?: string; messageId?: number | null },
+    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; /** Who raises it (`callerTag`), or Review's own reviewer. */ by: string; state?: string; messageId?: number | null },
   ): Promise<FindingView> {
     await this.layer(id, input.ownerPr);
     const title = input.title.trim();
@@ -1751,9 +1755,9 @@ export class ReviewService {
         path: input.path ?? null,
         lineStart: input.lineStart ?? null,
         lineEnd: input.lineEnd ?? input.lineStart ?? null,
-        source: input.source ?? from,
+        source: from,
         state: input.state ?? 'open',
-        stateBy: input.source === 'reviewer' ? 'reviewer' : from,
+        stateBy: from,
         stateRevId: l.currentRevId,
         createdAt: now(),
         updatedAt: now(),
@@ -1763,9 +1767,9 @@ export class ReviewService {
     return findingView(f);
   }
 
-  /** A finding's `source` and `stateBy`, by who asked: `you`, or whose word it is. */
-  private async raisedBy(by: string | undefined): Promise<string> {
-    return saysOf(by) === 'owner' ? 'you' : whoSaid(by!, await this.deps.sessions());
+  /** A finding's `source` and `stateBy`, by who asked: `you`, `reviewer`, or whose word it is. */
+  private async raisedBy(by: string): Promise<string> {
+    return by === REVIEWER ? REVIEWER : saysOf(by) === 'owner' ? 'you' : whoSaid(by, await this.deps.sessions());
   }
 
   async updateFinding(id: string, fid: number, patch: { /** Who changes it (`callerTag`). */ by: string; state?: string; severity?: string; title?: string; body?: string; ownerPr?: number; note?: string | null }): Promise<FindingView> {
@@ -2732,7 +2736,7 @@ export class ReviewService {
         ),
       decisions: async () => (await this.rules(s.id)).map((d) => d.text),
       threads: (pr): Promise<ReviewThread[]> => reviewThreads(s.repoRoot, s.repo, pr),
-      originTitle: s.originUid || s.originKey ? ((await this.originSession(s))?.title ?? null) : null,
+      originTitle: s.originUid || s.originKey ? await this.originSession(s).then((o) => o && namedSession(o.title, o.uid)) : null,
       origin: (query) => this.originText(s, query),
     };
   }
@@ -2750,7 +2754,7 @@ export class ReviewService {
     const t = await this.deps.transcript(uid).catch(() => null);
     if (!t) return null;
     const when = (at: number) => (at ? new Date(at).toISOString().slice(0, 16).replace('T', ' ') : '');
-    const head = `Session "${sess?.title ?? 'ended session'}"${sess?.agent ? ` (${sess.agent})` : ''}.`;
+    const head = `${sess ? namedSession(sess.title, sess.uid).replace(/^s/, 'S') : 'An ended session'}${sess?.agent ? ` (${sess.agent})` : ''}.`;
     if (!query) return [head, 'What the human asked it, oldest first:', ...t.prompts.map((p) => `- ${when(p.at)} ${p.text.replace(/\s+/g, ' ')}`)].join('\n');
     const q = query.toLowerCase();
     const hits = t.entries.filter((e) => e.text.toLowerCase().includes(q));
@@ -2960,7 +2964,7 @@ export class ReviewService {
     for (const f of reply.findings) {
       const owner = f.ownerPr ?? pr ?? env.order.find((n) => env.layers.find((x) => x.pr === n)?.state === 'open') ?? env.order[0];
       findings.push(
-        await this.addFinding(id, { ownerPr: owner, foundOnPr: pr ?? owner, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd, source: 'reviewer', state: 'proposed', messageId: saved.id }),
+        await this.addFinding(id, { ownerPr: owner, foundOnPr: pr ?? owner, title: f.title, body: f.body, severity: f.severity, path: f.path, lineStart: f.lineStart, lineEnd: f.lineEnd, by: REVIEWER, state: 'proposed', messageId: saved.id }),
       );
     }
     return { asked: threadMessage(asked), message: threadMessage(saved), followups: reply.followups, findings };

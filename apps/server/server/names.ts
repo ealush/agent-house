@@ -1,14 +1,14 @@
 // What a session may be called. A name says whose words something is (a message's sender, an alert, a
 // question in the Inbox), so none may read as Agent House's, yours, or as nobody's: not in other
 // letters that look the same, and not written backwards behind a mark that turns the line round.
-import { HttpError, str } from './http.ts';
+import { DomainError } from './errors.ts';
 import { SENDER_UNKNOWN } from './envelope.ts';
 
 /** Letters of other alphabets drawn as these Latin ones, small and capital: only those the names below are made of. */
 const ALIKE: Record<string, string> = Object.fromEntries(
   Object.entries({
     a: 'аАαΑɑАᴀ', g: 'ɡցԌ', e: 'еЕεΕҽєᴇ', n: 'ոպΝᴎɴ', t: 'тТτΤᴛ', h: 'һНΗհʜнԋ', o: 'оОοΟօՕσ0ᴏ〇', u: 'υսʋцᴜ', s: 'ѕЅʂꜱՏ',
-    r: 'гᴦʀ', d: 'ԁժɗᴅ', k: 'кКκΚᴋ', w: 'ԝωѡᴡ', y: 'уУγΥүҮʏ',
+    m: 'мМΜᴍ', r: 'гᴦʀ', d: 'ԁժɗᴅ', k: 'кКκΚᴋ', w: 'ԝωѡᴡ', y: 'уУγΥүҮʏ',
   }).flatMap(([latin, others]) => [...others].map((c) => [c, latin])),
 );
 /** Marks that turn the direction of what follows them. */
@@ -18,7 +18,7 @@ const TURNS = /[\u200f\u061c\u202b\u202d\u202e\u2066-\u2069]/;
 const seen = (name: string): string =>
   [...name.normalize('NFKC')].map((c) => ALIKE[c] ?? c).join('').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
-const TAKEN = new Set(['Agent House', SENDER_UNKNOWN, 'You', 'User'].map(seen));
+const TAKEN = new Set(['Agent House', 'ah', SENDER_UNKNOWN, 'You', 'User', 'Owner', 'Me'].map(seen));
 
 /** It reads as Agent House's, as yours, or as nobody's. */
 export function posesAs(name: string): boolean {
@@ -26,13 +26,32 @@ export function posesAs(name: string): boolean {
   return TAKEN.has(read) || (TURNS.test(name) && TAKEN.has([...read].reverse().join('')));
 }
 
-/** A session's title where it says who something is from: an agent titles its own conversation, so one that poses is told by its id. */
-export const titleAsSender = (title: string, uid: string): string => (posesAs(title) ? `session ${uid}` : title);
+const LONGEST = 60;
+/** One line of a title that can't end a quote or a tag around it, cut where a title still is one. */
+export function titleLine(title: string): string {
+  const line = title.replace(/["“”„‟«»〝〞＂<>‹›＜＞]/g, '').replace(/[\p{Cc}\p{Cf}\u2028\u2029\s]+/gu, ' ').trim();
+  const letters = [...line];
+  return letters.length > LONGEST ? `${letters.slice(0, LONGEST - 1).join('').trimEnd()}…` : line;
+}
+
+/** A session's title where it says who something is from: an agent titles its own conversation, so one that poses, or says nothing, is told by its id. */
+export function titleAsSender(title: string | null | undefined, uid: string): string {
+  const line = titleLine(title ?? '');
+  return !line || posesAs(title!) || posesAs(line) ? `session ${uid}` : line;
+}
+
+/** The same inside a sentence of ah's own ("rolled back by …"): in quotes it can't close, its id beside it. */
+export function namedSession(title: string | null | undefined, uid: string): string {
+  const line = titleAsSender(title, uid);
+  return line === `session ${uid}` ? line : `session "${line}" (${uid})`;
+}
 
 /** A session's name as asked for: one line, and nobody else's. '' when there's none. */
 export function sessionName(v: unknown, field: string): string {
-  const name = str(v, field, 80).trim();
-  if (/[\p{Cc}\u2028\u2029]/u.test(name)) throw new HttpError(400, `${field} is one line of text`, 'invalid_name');
-  if (posesAs(name)) throw new HttpError(400, `a session can't be called "${name.replace(/\p{Cf}/gu, '')}": it would read as someone else's word`, 'invalid_name');
+  if (typeof v !== 'string') throw new DomainError(400, `invalid ${field}`);
+  if (v.length > 80) throw new DomainError(400, `${field} too long: ${v.length} characters, at most 80`, 'too_long');
+  const name = v.trim();
+  if (/[\p{Cc}\u2028\u2029]/u.test(name)) throw new DomainError(400, `${field} is one line of text`, 'invalid_name');
+  if (posesAs(name)) throw new DomainError(400, `a session can't be called "${name.replace(/\p{Cf}/gu, '')}": it would read as someone else's word`, 'invalid_name');
   return name;
 }

@@ -4,7 +4,7 @@ import { stat } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { basename } from 'node:path';
 import { actorUid, assertOwner, HttpError, readBody, send, sessionAsking } from '../http.ts';
-import { titleAsSender } from '../names.ts';
+import { namedSession } from '../names.ts';
 import type { Config } from '../config.ts';
 import { receive } from '../files.ts';
 import { vouched } from '../hosts/asks.ts';
@@ -115,7 +115,7 @@ export function spacesRoutes({ audit, spaces, graph, sessionsInSpace, whereIs, r
     const actor = sessionAsking(req);
     if (!actor) return assertOwner(req, 'change a Space’s memory'), null;
     const title = (await whereIs?.(actor))?.title;
-    return `session ${title ? `"${titleAsSender(title, actor)}" (${actor})` : actor}`;
+    return namedSession(title, actor);
   };
   return [
     route('GET', /^\/api\/spaces$/, async ({ req, res }) => {

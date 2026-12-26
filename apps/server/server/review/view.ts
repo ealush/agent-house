@@ -10,6 +10,7 @@ import type { DispatchView, Gate, LayerStatus, LayerView, Owner, RevView, Sessio
 import { resolveSession } from './owners.ts';
 import { titleRole } from './stack.ts';
 import { jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN } from '../envelope.ts';
+import { namedSession } from '../names.ts';
 
 export const OPEN_FINDING = ['open', 'sent'];
 export const ACTIVE_DISPATCH = ['sent', 'working'];
@@ -88,13 +89,13 @@ export function linkPlan(layers: Pick<LayerView, 'pr' | 'role' | 'state' | 'head
   return { ok: true, prs: rest.map((l) => l.pr), onto: stacks[0] ?? null, why: null };
 }
 
-/** A stack's rows, as the database has them. */
 /** Who said something in a review (`callerTag`), as its lists name them. */
 export function whoSaid(by: string, sessions: readonly SessionLite[]): string {
   const uid = jobSession(by);
-  return uid ? `session ${sessions.find((x) => x.uid === uid)?.title || uid}` : madeByUnknown(by) ? SENDER_UNKNOWN : 'You';
+  return uid ? namedSession(sessions.find((x) => x.uid === uid)?.title, uid) : madeByUnknown(by) ? SENDER_UNKNOWN : 'You';
 }
 
+/** A stack's rows, as the database has them. */
 export type StackRows = { layers: ReviewLayer[]; revs: ReviewRevision[]; findings: ReviewFinding[]; dispatches: ReviewDispatch[]; decisions: ReviewDecision[] };
 
 /** What else a view shows: the sessions that could own it, GitHub's stacks, the repo's merge methods, a sync in flight. */

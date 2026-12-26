@@ -112,7 +112,7 @@ test('review: stack from a PR tree, fix loop through the owner, re-review, merge
     assert.match((await t.svc.layerDiff(v.id, 2, 'cumulative')).text, /b\.ts/);
 
     // A finding, sent to the owner with the restack of the layer above.
-    const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', body: 'c should return 2.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
+    const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return 2', body: 'c should return 2.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
     const text = await t.svc.dispatchText(v.id, 2, [f.id]);
     assert.match(text, /\[blocking\] Return 2\. c\.ts:1/);
     assert.match(text, /restack the layers above it.*docs \(#3, [0-9a-f]{8}\) on feat/);
@@ -445,7 +445,7 @@ test('review: the whole stack merges in order, marking it reviewed if you say so
     await t.svc.sync(v.id);
     v = await t.svc.view(v.id);
     assert.deepEqual(v.layers.map((l) => l.pr), [1, 4, 2, 3]);
-    const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', severity: 'blocking' });
+    const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return 2', severity: 'blocking' });
     await assert.rejects(t.svc.mergeStack(v.id, { markReviewed: true, heads: shown(v) }), /#2: 1 blocking/, 'a blocking finding holds the whole stack back');
     await assert.rejects(t.svc.mergeStack(v.id, { upTo: 4 }), /#1: not marked reviewed/, 'without the review mark, nothing goes');
     // Up to #4: the layers above it stay open, findings and all.
@@ -513,7 +513,7 @@ test('review: the agent can be asked to merge the stack, told how each layer lan
     assert.match(text, /\n- #1: gh stack merge 1 --squash --yes lands it with the rest of GitHub stack #7 under 1/);
     assert.match(text, /\n- #4: point it at main \(gh pr edit 4 --base main\), rebase its own commits onto origin\/main \(git rebase --onto origin\/main [0-9a-f]{12} fix\), run the tests, push with --force-with-lease and wait for its checks, then gh pr merge 4 --squash --match-head-commit <its new head>\./);
     assert.match(text, /\n- #2, #3: gh stack merge 3 --squash --yes/);
-    await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', severity: 'blocking' });
+    await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return 2', severity: 'blocking' });
     text = await t.svc.mergeText(v.id, 'merge');
     assert.match(text, /\n- #4: point it at main \(gh pr edit 4 --base main\), then gh pr merge 4 --merge --match-head-commit [0-9a-f]{40}\./);
     assert.match(text, /\n- Stop before #2: 1 blocking\. Tell me what's left instead of merging past it\./);
@@ -602,7 +602,7 @@ test('review: a stack has one conversation that follows you between layers, with
     // A question from the time each layer had its own thread.
     await t.db.chatMessage.create({ data: { uid: `review:${v.id}:2`, role: 'user', text: 'Old question', at: 1 } });
     await t.db.chatMessage.create({ data: { uid: `review:${v.id}:2`, role: 'assistant', text: 'Old answer', at: 1 } });
-    const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return a name', body: 'Callers need it.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
+    const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return a name', body: 'Callers need it.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
     const seen: { role: string; content: string }[][] = [];
     await withFetch(
       (body) => {
@@ -675,7 +675,7 @@ test('review: a layer\'s context reads who, when and why from GitHub, its conver
   await withGh(t.w, async () => {
     const v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id);
-    await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', severity: 'blocking', path: 'c.ts', lineStart: 1 });
+    await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return 2', severity: 'blocking', path: 'c.ts', lineStart: 1 });
     const c = await t.svc.context(v.id, 2);
     const g = c.github!;
     assert.equal(g.author.login, 'me');
@@ -734,7 +734,7 @@ test('review: a PR no agent here is fixing gets its review on GitHub: changes re
   await withGh(t.w, async () => {
     const v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id);
-    const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', body: 'c should return 2.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
+    const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return 2', body: 'c should return 2.', severity: 'blocking', path: 'c.ts', lineStart: 1 });
 
     // Changes requested from the author: posted as REQUEST_CHANGES, the finding is theirs now, the layer waits on them.
     const asked = await t.svc.reviewOnGitHub(v.id, 2, { event: 'REQUEST_CHANGES', body: 'Two things.', findingIds: [f.id] });
@@ -821,7 +821,7 @@ test("review: threads GitHub couldn't be asked for are a failure with its reason
       await assert.rejects(t.svc.importThreads(v.id, 2), (e: Error & { status?: number }) => e.status === 502 && /^GitHub had trouble answering \(HTTP 502\)$/.test(e.message), 'no sync asks again for these');
       assert.equal((await t.svc.findings(v.id, 2)).length, 0);
       // Sent, then its threads can't be looked up: it went out, and saying it hadn't would have you send it twice.
-      const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Say what c returns', severity: 'should', path: 'c.ts', lineStart: 1, lineEnd: 1 });
+      const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Say what c returns', severity: 'should', path: 'c.ts', lineStart: 1, lineEnd: 1 });
       const said = await t.svc.reviewOnGitHub(v.id, 2, { event: 'COMMENT', body: 'One thing.', findingIds: [f.id] });
       assert.deepEqual([said.github.posted, said.github.error], [true, null]);
       assert.equal(JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews.length, 1);
@@ -967,7 +967,7 @@ test('review: a stack you pick keeps your PRs in your order; PRs join only when 
     assert.deepEqual(v.layers.map((l) => l.pr), [1, 4, 9, 2]);
     await assert.rejects(t.svc.addLayers(v.id, [2]), /already in this stack/);
 
-    await t.svc.addFinding(v.id, { ownerPr: 4, title: 'Gone with its layer' });
+    await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 4, title: 'Gone with its layer' });
     v = await t.svc.removeLayer(v.id, 4);
     assert.deepEqual(v.layers.map((l) => l.pr), [1, 9, 2]);
     assert.equal((await t.svc.findings(v.id)).length, 0);
@@ -983,7 +983,7 @@ test('review: waiving a blocking finding takes a reason; every state change says
   await withGh(t.w, async () => {
     let v = await t.svc.create(t.w.local, { pr: 1 });
     await t.svc.sync(v.id);
-    const block = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Blocks it', severity: 'blocking' });
+    const block = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Blocks it', severity: 'blocking' });
     assert.equal(block.stateBy, 'you');
     await assert.rejects(t.svc.updateFinding(v.id, block.id, { by: 'device:Mac', state: 'wontfix' }), /say why/);
     const waived = await t.svc.updateFinding(v.id, block.id, { by: 'device:Mac', state: 'wontfix', note: 'Covered by the F3 refactor' });
@@ -993,11 +993,11 @@ test('review: waiving a blocking finding takes a reason; every state change says
     assert.equal(listed.stateBy, 'you');
     assert.equal(listed.stateHead, t.heads.h2.slice(0, 7));
     // A non-blocking one needs no reason.
-    const nit = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Nit', severity: 'nit' });
+    const nit = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Nit', severity: 'nit' });
     assert.equal((await t.svc.updateFinding(v.id, nit.id, { by: 'device:Mac', state: 'wontfix' })).state, 'wontfix');
 
     // #1 merges with a finding still open on it: the next open layer gets it as a follow-up.
-    const left = await t.svc.addFinding(v.id, { ownerPr: 1, title: 'Name the base type' });
+    const left = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 1, title: 'Name the base type' });
     await t.setState((st) => {
       st.prs.find((p) => p.number === 1)!.state = 'MERGED';
     });
@@ -1395,9 +1395,9 @@ test('review: a stack remembers the session that made it, and the reviewer reads
     assert.ok(owners[0].origin);
 
     const env = await (t.svc as unknown as { env(s: unknown): Promise<Parameters<typeof runReviewTool>[0]> }).env(await (t.svc as unknown as { stack(id: string): Promise<unknown> }).stack(v.id));
-    assert.equal(env.originTitle, 'Relationships stack');
+    assert.equal(env.originTitle, 'session "Relationships stack" (u-old)');
     const asked = await runReviewTool(env, 'origin', {});
-    assert.match(asked, /Session "Relationships stack" \(claude\)\.\nWhat the human asked it, oldest first:\n- 2026-10-16 09:00 Build schema relationships as a stack of small PRs\.\n- 2026-10-16 10:00 Keep the planner pure/);
+    assert.match(asked, /Session "Relationships stack" \(u-old\) \(claude\)\.\nWhat the human asked it, oldest first:\n- 2026-10-16 09:00 Build schema relationships as a stack of small PRs\.\n- 2026-10-16 10:00 Keep the planner pure/);
     assert.match(await runReviewTool(env, 'origin', { query: 'PURE' }), /1 passage mentions "PURE"[\s\S]*\[assistant[^\]]*\] I split it in four\. The planner stays pure/);
     assert.match(await runReviewTool(env, 'origin', { query: 'memoize' }), /Nothing in its transcript mentions "memoize"/);
     await t.svc.remove(v.id);
@@ -1648,11 +1648,11 @@ test('review: fixes can go to a new agent session, in a worktree at the layer, t
   t.transcripts.set('u-agent', { prompts: [{ at: Date.parse('2026-10-16T09:00:00Z'), text: 'Stack the relationships work; keep the planner pure.' }], entries: [] });
   await withGh(t.w, async () => {
     let v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
-    const f = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Return 2', severity: 'blocking', path: 'c.ts', lineStart: 1 });
+    const f = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Return 2', severity: 'blocking', path: 'c.ts', lineStart: 1 });
     const text = await t.svc.dispatchText(v.id, 2, [f.id], '', true);
     assert.match(text, /^You're a new session, started to fix a pull request in me\/proj, in a fresh worktree at feat's head \([0-9a-f]{8}\)/);
     assert.match(text, /git push --force-with-lease origin HEAD:feat/);
-    assert.match(text, /Background, from that conversation:\nSession "Feature work" \(claude\)\.\nWhat the human asked it, oldest first:\n- 2026-10-16 09:00 Stack the relationships work; keep the planner pure\./);
+    assert.match(text, /Background, from that conversation:\nSession "Feature work" \([\w-]+\) \(claude\)\.\nWhat the human asked it, oldest first:\n- 2026-10-16 09:00 Stack the relationships work; keep the planner pure\./);
     assert.match(text, /1\. \[blocking\] Return 2\. c\.ts:1/);
     assert.doesNotMatch(await t.svc.dispatchText(v.id, 2, [f.id]), /new session/, 'not for a session that has the context');
     // Even in a GitHub stack, a new worktree restacks by hand: gh stack would check out branches another checkout holds.
@@ -1887,8 +1887,8 @@ test('review: what you send goes on the PR as a review, findings on their lines,
     const v = await t.svc.create(t.w.local, { prs: [4] }, undefined, 'u-agent');
     await t.svc.sync(v.id, true);
     const reviews = async () => JSON.parse(await readFile(t.w.stateFile, 'utf8')).reviews ?? [];
-    const onLine = await t.svc.addFinding(v.id, { ownerPr: 4, title: 'Handle empty input', body: 'Return early when empty.', severity: 'blocking', path: 'd.ts', lineStart: 1 });
-    const loose = await t.svc.addFinding(v.id, { ownerPr: 4, title: 'Name the helper', severity: 'nit' });
+    const onLine = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 4, title: 'Handle empty input', body: 'Return early when empty.', severity: 'blocking', path: 'd.ts', lineStart: 1 });
+    const loose = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 4, title: 'Name the helper', severity: 'nit' });
 
     // Not asked: nothing on GitHub.
     const quiet = await t.svc.dispatch(v.id, 4, { by: 'device:Mac', findingIds: [], text: 'Just a word.' });
@@ -1919,7 +1919,7 @@ test('review: what you send goes on the PR as a review, findings on their lines,
 
     // GitHub can't place the line (outside its diff): all of it goes in the review's body.
     await t.setState((st) => ((st as Record<string, unknown>).reviewRefuseLines = true));
-    const other = await t.svc.addFinding(v.id, { ownerPr: 4, title: 'Off the diff', severity: 'should', path: 'd.ts', lineStart: 40 });
+    const other = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 4, title: 'Off the diff', severity: 'should', path: 'd.ts', lineStart: 40 });
     const moved = await t.svc.dispatch(v.id, 4, { by: 'device:Mac', findingIds: [other.id], text: 'See the note.', postToGitHub: true });
     assert.equal(moved.github?.posted, true);
     assert.equal(moved.github?.inline, 0);
@@ -1977,8 +1977,8 @@ test('review: two dispatches to the same busy session — the first settles as s
   await withGh(t.w, async () => {
     const v = await t.svc.create(t.w.local, { pr: 1 }, undefined, 'u-agent');
     await t.svc.sync(v.id, true);
-    const f1 = await t.svc.addFinding(v.id, { ownerPr: 1, title: 'Fix layer 1', severity: 'blocking' });
-    const f2 = await t.svc.addFinding(v.id, { ownerPr: 2, title: 'Fix layer 2', severity: 'blocking' });
+    const f1 = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 1, title: 'Fix layer 1', severity: 'blocking' });
+    const f2 = await t.svc.addFinding(v.id, { by: 'device:Mac', ownerPr: 2, title: 'Fix layer 2', severity: 'blocking' });
     await t.svc.dispatch(v.id, 1, { by: 'device:Mac', findingIds: [f1.id], text: 'Fix 1.' });
     await t.svc.dispatch(v.id, 2, { by: 'device:Mac', findingIds: [f2.id], text: 'Fix 2.' });
     // Session is busy working through both dispatches.

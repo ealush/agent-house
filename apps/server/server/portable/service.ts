@@ -21,6 +21,7 @@ import { buildHandoff, DEFAULT_BUDGET, type Segment } from './handoff.ts';
 import { conversationId, extract, prefixSha, PortableError } from './extract.ts';
 import { PortableStore, type Link } from './store.ts';
 import type { Limitation, LineageRef, LinkKind, PortableConversation, Strategy } from './schema.ts';
+import { titleLine } from '../names.ts';
 
 /** A conversation ah can find on this host: a session record, or a transcript on disk. */
 export type Resolved = {
@@ -373,7 +374,7 @@ export class PortableService {
     limitations.push(...plan.limitations);
     if (!worktree && r.live && destCwd === r.cwd && !recreate) limitations.push({ code: 'same_checkout', message: `The ${this.name(r.harness)} session is still running in this checkout; don't let both edit at once.` });
     const transfers = ancestor
-      ? [`Your earlier ${dest.name} conversation ("${ancestor.title}"), copied natively as it was when it branched off: ${dest.name} re-reads all of it.`, `What happened since, in ${segments.map((s) => s.harnessName).join(', ')}, as a reconstructed record (${plan.messagesIncluded} messages).`, 'The originals stay as they are.']
+      ? [`Your earlier ${dest.name} conversation ("${titleLine(ancestor.title)}"), copied natively as it was when it branched off: ${dest.name} re-reads all of it.`, `What happened since, in ${segments.map((s) => s.harnessName).join(', ')}, as a reconstructed record (${plan.messagesIncluded} messages).`, 'The originals stay as they are.']
       : [`A new ${dest.name} session primed with a record of the conversation (${plan.messagesIncluded} messages${plan.messagesOmitted ? `, ${plan.messagesOmitted} older ones left out` : ''}), reconstructed from ${this.name(r.harness)}'s transcript.`, `${this.name(r.harness)}'s own memory of it does not transfer: ${dest.name} starts from the record.`, 'The original conversation stays as it is.'];
     return {
       ...base,

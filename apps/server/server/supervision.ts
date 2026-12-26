@@ -3,6 +3,7 @@
 // Zero I/O: tested directly with plain values.
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
+import { titleAsSender } from './names.ts';
 
 export type SessionRole = 'chief' | 'worker' | 'reviewer';
 export const SESSION_ROLES: readonly SessionRole[] = ['chief', 'worker', 'reviewer'];
@@ -521,7 +522,7 @@ export function buildChiefBrief(o: {
   if (o.sessions?.length) {
     lines.push('', `Live sessions currently in "${o.spaceName}":`);
     for (const s of o.sessions) {
-      lines.push(`- ${s.uid}  "${s.title}" (${s.agent ?? 'shell'}, ${s.status})`);
+      lines.push(`- ${s.uid}  "${titleAsSender(s.title, s.uid)}" (${s.agent ?? 'shell'}, ${s.status})`);
     }
   }
   if (o.customInstructions?.trim()) {

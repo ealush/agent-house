@@ -65,7 +65,7 @@ that came without a session, and from no one signed in, reads "Sender unknown", 
 it's for. It's never passed off as yours, nor as whoever it says it is, and isn't kept among your recent
 prompts. That includes `ah send` from your own terminal, and a job somebody else reworded: its words are from whoever
 last changed them. A session ah has no record of is nobody it can name either. A session can't be called
-"Agent House", "You", "User" or "Sender unknown", nor anything that looks the same. Who wrote in a session's message box is said
+"Agent House", "ah", "You", "Me", "User", "Owner" or "Sender unknown", nor anything that looks the same. Who wrote in a session's message box is said
 over it, by what ah knows of the call. Keys typed straight into a terminal carry no sender.
 
 A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:

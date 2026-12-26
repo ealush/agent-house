@@ -26,6 +26,7 @@ import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, 
 import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
+import { titleAsSender } from '../names.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
 /**
@@ -1387,7 +1388,7 @@ export class Scheduler {
         event: {
           kind,
           uid: w?.uid ?? rec?.id ?? trig.uid,
-          title: w?.title ?? w?.name ?? rec?.title ?? '',
+          title: titleAsSender(w?.title ?? w?.name ?? rec?.title, w?.uid ?? rec?.id ?? trig.uid),
           agent: w?.agent ?? rec?.harness ?? null,
           ...(w?.ask ? { ask: w.ask.text.slice(0, 2000) } : {}),
           ...(w?.askId ? { askId: w.askId } : {}),
@@ -1733,7 +1734,7 @@ export class Scheduler {
           ...(put?.freeText ? { freeText: true } : {}),
           ...(put?.expiresAt !== undefined ? { expiresAt: put.expiresAt } : {}),
           askedAt: r.createdAt,
-          ...(from ? { from } : madeByUnknown(job ? wordsOf(job) : undefined) ? { unknown: true as const } : {}),
+          ...(from ? { from } : job && madeByUnknown(wordsOf(job)) ? { unknown: true as const } : {}),
         });
       }
     }

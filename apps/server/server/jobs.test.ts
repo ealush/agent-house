@@ -116,7 +116,7 @@ const launchAction = { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'Run
 
 test('scheduler: a one-time job launches once, finishes when the agent answers, and is done', async () => {
   const b = await bed();
-  const job = await b.sched.create({ name: 'Report', action: launchAction, trigger: { kind: 'at', at: Math.floor(Date.now() / 1000) - 1 }, createdBy: 't' });
+  const job = await b.sched.create({ name: 'Report', action: launchAction, trigger: { kind: 'at', at: Math.floor(Date.now() / 1000) - 1 }, createdBy: 'device:Mac' });
   await b.settle();
   const out = await b.sched.get(job.id);
   assert.equal(out.state, 'done');
@@ -132,7 +132,7 @@ test('scheduler: a one-time job launches once, finishes when the agent answers, 
 test('scheduler: a recurring schedule runs per slot, catches up once after downtime, and stops at maxRuns', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T06:00:00Z') });
   const b = await bed();
-  const job = await b.sched.create({ name: 'Morning', action: launchAction, trigger: { kind: 'cron', expr: '0 9 * * *', tz: 'Asia/Jerusalem' }, policy: { maxRuns: 2 }, createdBy: 't' });
+  const job = await b.sched.create({ name: 'Morning', action: launchAction, trigger: { kind: 'cron', expr: '0 9 * * *', tz: 'Asia/Jerusalem' }, policy: { maxRuns: 2 }, createdBy: 'device:Mac' });
   assert.equal(job.nextRunAt, Date.parse('2026-11-16T07:00:00Z') / 1000);
   t.mock.timers.setTime(Date.parse('2026-11-16T07:00:30Z'));
   await b.settle();
@@ -149,7 +149,7 @@ test('scheduler: a recurring schedule runs per slot, catches up once after downt
 
 test('scheduler: duplicate triggers and a second worker on the same database never double a run', async () => {
   const b = await bed();
-  const job = await b.sched.create({ name: 'Once', action: launchAction, trigger: { kind: 'at', at: Math.floor(Date.now() / 1000) - 1 }, createdBy: 't' });
+  const job = await b.sched.create({ name: 'Once', action: launchAction, trigger: { kind: 'at', at: Math.floor(Date.now() / 1000) - 1 }, createdBy: 'device:Mac' });
   const other = new Scheduler(b.db, b.deps);
   await Promise.all([b.sched.tick(b.windows()), other.tick(b.windows()), b.sched.tick(b.windows()), other.tick(b.windows())]);
   await b.settle();
@@ -164,8 +164,8 @@ test('scheduler: dependents run after success, are skipped after failure, and re
     if (text.includes('FAIL')) s.ended = true; // the agent dies on it
     else s.transcript.push({ role: 'user', text, at: Date.now() }, { role: 'assistant', text: `Got: ${text}`, at: Date.now() });
   });
-  const impl = await b.sched.create({ name: 'Implement', action: { ...launchAction, prompt: 'Build it' }, trigger: { kind: 'manual' }, createdBy: 't' });
-  const review = await b.sched.create({ name: 'Review', action: { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'Review what {{trigger.session}} did' }, trigger: { kind: 'after', job: impl.id, on: 'success' }, createdBy: 't' });
+  const impl = await b.sched.create({ name: 'Implement', action: { ...launchAction, prompt: 'Build it' }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
+  const review = await b.sched.create({ name: 'Review', action: { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'Review what {{trigger.session}} did' }, trigger: { kind: 'after', job: impl.id, on: 'success' }, createdBy: 'device:Mac' });
   await b.sched.runNow(impl.id);
   await b.settle();
   const r = await b.sched.get(review.id);
@@ -173,8 +173,8 @@ test('scheduler: dependents run after success, are skipped after failure, and re
   assert.equal(r.runs[0].state, 'succeeded');
   assert.match(b.sent.at(-1)!.text, /^Review what u1 did$/, 'templated with the upstream session, as data');
 
-  const flaky = await b.sched.create({ name: 'Flaky', action: { ...launchAction, prompt: 'FAIL please' }, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 't' });
-  const after = await b.sched.create({ name: 'After flaky', action: launchAction, trigger: { kind: 'after', job: flaky.id, on: 'success' }, createdBy: 't' });
+  const flaky = await b.sched.create({ name: 'Flaky', action: { ...launchAction, prompt: 'FAIL please' }, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 'device:Mac' });
+  const after = await b.sched.create({ name: 'After flaky', action: launchAction, trigger: { kind: 'after', job: flaky.id, on: 'success' }, createdBy: 'device:Mac' });
   await b.sched.runNow(flaky.id);
   for (let i = 0; i < 4; i++) await b.settle();
   const f = await b.sched.get(flaky.id);
@@ -190,7 +190,7 @@ test('scheduler: limits hold runs back instead of dropping them; cancel stops wh
   const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 2, maxRetriesPerMinute: 10 });
   b.setBehave((s, text) => s.transcript.push({ role: 'user', text, at: Date.now() })); // takes it, never answers
   const jobs = [];
-  for (let i = 0; i < 4; i++) jobs.push(await b.sched.create({ name: `J${i}`, action: { ...launchAction, prompt: `job ${i}` }, trigger: { kind: 'manual' }, createdBy: 't' }));
+  for (let i = 0; i < 4; i++) jobs.push(await b.sched.create({ name: `J${i}`, action: { ...launchAction, prompt: `job ${i}` }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' }));
   for (const j of jobs) await b.sched.runNow(j.id);
   await b.settle();
   assert.equal(b.launched.length, 1, 'one at a time');
@@ -210,7 +210,7 @@ async function fullBed(waiting: number) {
   const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 100, maxRetriesPerMinute: 10 });
   b.setBehave((s, text) => s.transcript.push({ role: 'user', text, at: Date.now() })); // takes it, never answers
   const order = async (id: string, at: number) => void (await b.db.jobRun.update({ where: { id }, data: { scheduledFor: at } }));
-  const run = async (name: string, action: Record<string, unknown>) => b.sched.runNow((await b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 't' })).id);
+  const run = async (name: string, action: Record<string, unknown>) => b.sched.runNow((await b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id);
   await run('At work', { ...launchAction, prompt: 'at work' });
   await b.settle();
   const held: string[] = [];
@@ -254,7 +254,7 @@ test('scheduler: your answer goes back to the session that asked, whatever waits
 test('scheduler: a decision waits for you; approving runs its follow-up, declining stops', async () => {
   const b = await bed();
   b.sessions.set('impl', { uid: 'impl', status: 'idle', queue: [], transcript: [] });
-  const ask = await b.sched.create({ name: 'Findings', action: { kind: 'decide', title: 'Send the review to the implementer?', body: 'Reviewer said: X is wrong', then: { kind: 'send', target: 'impl', text: 'Address these: X is wrong' } }, trigger: { kind: 'manual' }, createdBy: 't' });
+  const ask = await b.sched.create({ name: 'Findings', action: { kind: 'decide', title: 'Send the review to the implementer?', body: 'Reviewer said: X is wrong', then: { kind: 'send', target: 'impl', text: 'Address these: X is wrong' } }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   const run = await b.sched.runNow(ask.id);
   await b.settle();
   assert.equal((await b.sched.run(run.id)).state, 'waiting');
@@ -270,14 +270,14 @@ test('scheduler: a decision waits for you; approving runs its follow-up, declini
   await b.sched.decide(no.id, { approve: false, note: 'not now' });
   assert.equal((await b.sched.run(no.id)).state, 'cancelled');
   assert.equal(b.sent.filter((x) => x.uid === 'impl').length, 1, 'declined: nothing sent');
-  await assert.rejects(b.sched.create({ name: 'x', action: { ...launchAction, mode: 'yolo' }, trigger: { kind: 'manual' }, createdBy: 't' }), /allowDangerous/);
+  await assert.rejects(b.sched.create({ name: 'x', action: { ...launchAction, mode: 'yolo' }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' }), /allowDangerous/);
 });
 
 test('scheduler: a question is answered once, with one of its options or in words, and its follow-up quotes the answer', async () => {
   const b = await bed();
   b.sessions.set('impl', { uid: 'impl', status: 'idle', queue: [], transcript: [] });
   const put = async (action: object) => {
-    const job = await b.sched.create({ name: 'Ask', action: { kind: 'decide', title: 'Which database?', then: { kind: 'send', target: 'impl', text: 'Use: {{answer}}' }, ...action }, trigger: { kind: 'manual' }, createdBy: 't' });
+    const job = await b.sched.create({ name: 'Ask', action: { kind: 'decide', title: 'Which database?', then: { kind: 'send', target: 'impl', text: 'Use: {{answer}}' }, ...action }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
     const run = await b.sched.runNow(job.id);
     await b.settle();
     return run.id;
@@ -315,7 +315,7 @@ test('scheduler: a decision expires only when it says so, and its follow-up has 
   const b = await bed();
   b.sessions.set('impl', { uid: 'impl', status: 'busy', queue: [], transcript: [] });
   const put = async (action: object) => {
-    const job = await b.sched.create({ name: 'Ask', action: { kind: 'decide', title: 'Ship it?', then: { kind: 'send', target: 'impl', text: 'go' }, ...action }, trigger: { kind: 'manual' }, createdBy: 't' });
+    const job = await b.sched.create({ name: 'Ask', action: { kind: 'decide', title: 'Ship it?', then: { kind: 'send', target: 'impl', text: 'go' }, ...action }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
     const run = await b.sched.runNow(job.id);
     await b.settle();
     return run.id;
@@ -510,7 +510,7 @@ test('scheduler: an answer whose machine went quiet, and whose session has a pro
 
 test('scheduler: after a crash the evidence decides: relaunch what never started, keep watching what arrived, ask about the rest', async () => {
   const b = await bed();
-  const mk = async (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 't' });
+  const mk = async (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   b.sessions.set('x', { uid: 'x', status: 'busy', queue: [], transcript: [] });
   b.sessions.set('y', { uid: 'y', status: 'idle', queue: [], transcript: [] });
   // Four runs a dead process held, at different points.
@@ -545,7 +545,7 @@ test('scheduler: work for an agent at a stated limit waits for the reset (no oth
   const b = await bed();
   let until: number | null = Math.floor(Date.now() / 1000) + 3600;
   b.deps.capacity = async (h) => (h === 'claude' && until ? { until, why: 'session limit' } : null);
-  const job = await b.sched.create({ name: 'Held', action: launchAction, trigger: { kind: 'manual' }, createdBy: 't' });
+  const job = await b.sched.create({ name: 'Held', action: launchAction, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   const run = await b.sched.runNow(job.id);
   await b.settle();
   assert.equal(b.launched.length, 0, 'not launched into a known limit');
@@ -562,13 +562,13 @@ test('scheduler: every interval heartbeats fire periodically, catch up once, ski
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-11-16T06:00:00Z') });
   const b = await bed();
   b.sessions.set('cos', { uid: 'cos', status: 'idle', queue: [], transcript: [] });
-  await assert.rejects(() => b.sched.create({ name: 'Too fast', action: { kind: 'send', target: 'cos', text: 'ping' }, trigger: { kind: 'every', seconds: 5 }, createdBy: 't' }), /between 10/);
+  await assert.rejects(() => b.sched.create({ name: 'Too fast', action: { kind: 'send', target: 'cos', text: 'ping' }, trigger: { kind: 'every', seconds: 5 }, createdBy: 'device:Mac' }), /between 10/);
   const job = await b.sched.create({
     name: 'Heartbeat',
     action: { kind: 'send', target: 'cos', text: 'Heartbeat check' },
     trigger: { kind: 'every', seconds: 60 },
     policy: { skipIfBusy: true, ifLive: true, maxRuns: 4 },
-    createdBy: 't',
+    createdBy: 'device:Mac',
   });
   assert.equal(job.nextRunAt, Date.parse('2026-11-16T06:01:00Z') / 1000);
 
@@ -634,7 +634,7 @@ test('scheduler: fleet session trigger watches any waiting session, excludes tar
     name: 'Fleet prompts',
     action: { kind: 'send', target: 'cos', text: 'Event={{trigger.event}} Session={{trigger.session}} Title={{trigger.title}} Agent={{trigger.agent}} Ask={{trigger.ask}}' },
     trigger: { kind: 'session', uid: '*', on: 'waiting', repeat: true },
-    createdBy: 't',
+    createdBy: 'device:Mac',
   });
 
   // Target itself going waiting must NOT trigger itself.
@@ -671,7 +671,7 @@ test('scheduler: countdown ticks on the same parsed permission prompt wake the m
       name: 'Worker waiting',
       action: { kind: 'send', target: 'manager', text: '{{trigger.event}}: {{trigger.ask}}' },
       trigger: { kind: 'session', uid, on: 'waiting', repeat: true },
-      createdBy: 't',
+      createdBy: 'device:Mac',
     });
     const screen = (countdown: string, command = 'sleep 112') => [
       'Bash command',
@@ -714,7 +714,7 @@ test('scheduler: a turn too quick to be seen at work is told when its background
         let reply: WindowView['reply'] = null;
         const windows = () => b.windows().map((w) => (w.uid === 'worker' ? { ...w, feed: 'claude', reply } : w));
         const told = () => b.sent.filter((s) => s.uid === 'manager').map((s) => s.text);
-        await b.sched.create({ name: 'Worker finished', action: { kind: 'send', target: 'manager', text: '{{trigger.reply}}' }, trigger: { kind: 'session', uid, on: 'idle', repeat: true }, createdBy: 't' });
+        await b.sched.create({ name: 'Worker finished', action: { kind: 'send', target: 'manager', text: '{{trigger.reply}}' }, trigger: { kind: 'session', uid, on: 'idle', repeat: true }, createdBy: 'device:Mac' });
         const pass = async (n = 1) => {
           for (let i = 0; i < n; i++) {
             await b.sched.tick(windows());
@@ -761,7 +761,7 @@ test("scheduler: what a session said before it was its Chief's is old news; what
     let reply: WindowView['reply'] = null;
     const windows = () => b.windows().map((w) => (w.uid === 'worker' ? { ...w, feed: 'claude', reply, supervision: managedBy ? { managedBy } : undefined } : w) as WindowView);
     const told = () => b.sent.filter((s) => s.uid === 'manager').map((s) => s.text);
-    await b.sched.create({ name: 'Worker finished', action: { kind: 'send', target: 'manager', text: '{{trigger.reply}}' }, trigger: { kind: 'session', uid: '*', managedBy: 'manager', on: 'idle', repeat: true }, createdBy: 't' });
+    await b.sched.create({ name: 'Worker finished', action: { kind: 'send', target: 'manager', text: '{{trigger.reply}}' }, trigger: { kind: 'session', uid: '*', managedBy: 'manager', on: 'idle', repeat: true }, createdBy: 'device:Mac' });
     const pass = async (n = 1) => {
       for (let i = 0; i < n; i++) {
         await b.sched.tick(windows());
@@ -820,7 +820,7 @@ test('scheduler: a turn that ends on the reply it started with (a background wak
         name: 'Worker finished',
         action: { kind: 'send', target: 'manager', text: 'Finished. Latest reply: {{trigger.reply}}' },
         trigger: { kind: 'session', uid, on: 'idle', repeat: true },
-        createdBy: 't',
+        createdBy: 'device:Mac',
       });
       /** A turn: working for a few seconds, then settled with `said` as its last message. */
       const turn = async (said: WindowView['reply']) => {
@@ -865,7 +865,7 @@ test("scheduler: a sign-in screen's spinner turning wakes the manager once", asy
       name: 'Worker waiting',
       action: { kind: 'send', target: 'manager', text: '{{trigger.event}}: {{trigger.ask}}' },
       trigger: { kind: 'session', uid, on: 'waiting', repeat: true },
-      createdBy: 't',
+      createdBy: 'device:Mac',
     });
     const show = async (frame: string) => {
       const ask = { kind: 'screen' as const, text: `Welcome to the Antigravity CLI. You are currently not signed in.\n${frame}  Signing in...` };
@@ -956,7 +956,7 @@ test('scheduler: non-transcript harnesses settle cleanly without hanging on read
     action: { kind: 'send', target: 'shell1', text: 'echo hello' },
     trigger: { kind: 'manual' },
     policy: { until: 'delivered' },
-    createdBy: 't',
+    createdBy: 'device:Mac',
   });
   const run = await b.sched.runNow(job.id);
   await b.settle();
@@ -995,7 +995,7 @@ test('scheduler: stalled trigger fires when a busy session makes no screen progr
       name: 'Stall watchdog',
       action: { kind: 'send', target: 'cos', text: 'Stalled {{trigger.session}} for {{trigger.stalledSeconds}}s ({{trigger.event}})' },
       trigger: { kind: 'session', uid: '*', on: 'stalled', afterSeconds: 120, repeat: true },
-      createdBy: 't',
+      createdBy: 'device:Mac',
     });
 
     // At +90s: not stalled yet.
@@ -1031,7 +1031,7 @@ test('scheduler: overlap trigger fires when active checkouts edit the same file(
     name: 'Overlap watch',
     action: { kind: 'send', target: 'cos', text: 'Overlap in {{trigger.repo}} between {{trigger.sessions}} on {{trigger.files}}' },
     trigger: { kind: 'overlap', repo: 'agent-house', repeat: true },
-    createdBy: 't',
+    createdBy: 'device:Mac',
   });
 
   // Different repo doesn't trigger.
@@ -1242,7 +1242,7 @@ test('scheduler: a worker that waits while its Chief is at a prompt is told once
   assert.equal(b.told().length, 1, 'once');
   // The policy by itself, on a job of your own: the same, with neither ifLive nor skipIfBusy beside it.
   b.set('chief', 'waiting');
-  const own = await b.sched.create({ name: 'Mine', action: { kind: 'send', target: 'chief', text: 'Mine' }, trigger: { kind: 'manual' }, policy: { waitIfBusy: true, until: 'delivered' }, createdBy: 't' });
+  const own = await b.sched.create({ name: 'Mine', action: { kind: 'send', target: 'chief', text: 'Mine' }, trigger: { kind: 'manual' }, policy: { waitIfBusy: true, until: 'delivered' }, createdBy: 'device:Mac' });
   await b.sched.runNow(own.id);
   await b.settle();
   assert.equal(b.told().length, 1, 'never typed at a prompt');
@@ -1535,7 +1535,7 @@ test('scheduler: a start another machine never answered for is asked about as th
     if (say === 'never') { b.sessions.delete(o.uid); throw error('host_unavailable'); }
     return real(o);
   };
-  const go = async (name: string) => (await b.sched.runNow((await b.sched.create({ name, action: { ...launchAction, hostId: 'mac' }, trigger: { kind: 'manual' }, policy: { retries: 1, backoffSeconds: 0 }, createdBy: 't' })).id)).id;
+  const go = async (name: string) => (await b.sched.runNow((await b.sched.create({ name, action: { ...launchAction, hostId: 'mac' }, trigger: { kind: 'manual' }, policy: { retries: 1, backoffSeconds: 0 }, createdBy: 'device:Mac' })).id)).id;
   const later = async (id: string) => {
     const d = JSON.parse((await b.db.jobRun.findUniqueOrThrow({ where: { id } })).deliveryJson);
     await b.db.jobRun.update({ where: { id }, data: { deliveryJson: JSON.stringify({ ...d, unsureAt: 1 }) } });
@@ -1593,7 +1593,7 @@ test('scheduler: a job changed while a run is out is changed for its next run; t
     return send(uid, text, id, actor, by);
   };
   for (const uid of ['A', 'B']) b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
-  const manual = (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 't' });
+  const manual = (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 'device:Mac' });
   const soon = async (id: string, s = b.sched) => {
     const d = JSON.parse((await b.db.jobRun.findUniqueOrThrow({ where: { id } })).deliveryJson);
     await b.db.jobRun.update({ where: { id }, data: { deliveryJson: JSON.stringify({ ...d, unsureAt: 1 }) } });
@@ -1664,7 +1664,7 @@ test('scheduler: a job edited while the session it started is at work is still s
     s.status = 'busy';
     finish = () => void (s.transcript.push({ role: 'user', text, at: Date.now() }, { role: 'assistant', text: 'All good', at: Date.now() }), (s.status = 'idle'));
   });
-  const job = await b.sched.create({ name: 'Nightly', action: launchAction, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 't' });
+  const job = await b.sched.create({ name: 'Nightly', action: launchAction, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 'device:Mac' });
   const run = (await b.sched.runNow(job.id)).id;
   await b.settle();
   await b.sched.update(job.id, { by: 'device:Mac', action: { ...launchAction, prompt: 'Something else' } });
@@ -1687,7 +1687,7 @@ test('scheduler: what was done and couldn’t be written down is written later, 
   console.warn = () => {};
   for (const action of [launchAction, { kind: 'send', target: 'A', text: 'Only once' }]) {
     locked = true;
-    const job = await b.sched.create({ name: 'n', action, trigger: { kind: 'manual' }, policy: { retries: 3, backoffSeconds: 0 }, createdBy: 't' });
+    const job = await b.sched.create({ name: 'n', action, trigger: { kind: 'manual' }, policy: { retries: 3, backoffSeconds: 0 }, createdBy: 'device:Mac' });
     runs.push((await b.sched.runNow(job.id)).id);
     await b.settle();
     assert.equal((await b.sched.run(runs.at(-1)!)).state, 'running');
@@ -1706,7 +1706,7 @@ test('scheduler: your yes is to what the decision put to you, whatever the job s
   const { launch } = b.deps;
   b.deps.launch = async (o) => (started.push(`${o.hostId ?? 'here'}: ${o.prompt}`), launch(o));
   const on = (hostId: string | undefined, prompt: string) => ({ ...launchAction, prompt, ...(hostId ? { hostId } : {}) });
-  const job = await b.sched.create({ name: 'Start there', action: { kind: 'decide', title: 'Start A on the Mac?', then: on('mac', 'A') }, trigger: { kind: 'manual' }, createdBy: 't' });
+  const job = await b.sched.create({ name: 'Start there', action: { kind: 'decide', title: 'Start A on the Mac?', then: on('mac', 'A') }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   const run = await b.sched.runNow(job.id);
   await b.settle();
   await b.sched.update(job.id, { by: 'device:Mac', action: { kind: 'decide', title: 'Start B here?', then: on(undefined, 'B') } });
@@ -1724,7 +1724,7 @@ test('scheduler: your yes is to what the decision put to you, whatever the job s
 
   // A message that was to go to a session started again since goes to it as it is now.
   for (const uid of ['old', 'new']) b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
-  const send = await later.create({ name: 'Tell it', action: { kind: 'decide', title: 'Tell it?', then: { kind: 'send', target: 'old', text: 'go' } }, trigger: { kind: 'manual' }, createdBy: 't' });
+  const send = await later.create({ name: 'Tell it', action: { kind: 'decide', title: 'Tell it?', then: { kind: 'send', target: 'old', text: 'go' } }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   const tell = await later.runNow(send.id);
   await b.settle(later);
   await later.rekey('old', 'new');
@@ -1735,7 +1735,7 @@ test('scheduler: your yes is to what the decision put to you, whatever the job s
 test('scheduler: work for another machine can’t be started here by an older ah, and this machine by its own id is none', async () => {
   const b = await bed();
   b.deps.self = () => 'hub';
-  const make = (action: object) => b.sched.create({ name: 'n', action, trigger: { kind: 'manual' }, createdBy: 't' });
+  const make = (action: object) => b.sched.create({ name: 'n', action, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   const there = { ...launchAction, hostId: 'mac' };
   for (const [action, kind] of [[there, 'launch-on'], [{ kind: 'decide', title: 'Go?', then: there }, 'launch-on'], [{ ...launchAction, hostId: 'hub' }, 'launch']] as const) {
     const job = await make(action);
@@ -1761,7 +1761,7 @@ test('scheduler: a start that never reached the other machine is tried again as 
     if (asked.length === 2) throw Object.assign(new Error('it never reached mac'), { code: 'never_started', status: 503 });
     return launch(o);
   };
-  const job = await b.sched.create({ name: 'There', action: { ...launchAction, hostId: 'mac' }, trigger: { kind: 'manual' }, policy: { retries: 1, backoffSeconds: 0 }, createdBy: 't' });
+  const job = await b.sched.create({ name: 'There', action: { ...launchAction, hostId: 'mac' }, trigger: { kind: 'manual' }, policy: { retries: 1, backoffSeconds: 0 }, createdBy: 'device:Mac' });
   const run = await b.sched.runNow(job.id);
   await b.settle();
   const row = await b.db.jobRun.findUniqueOrThrow({ where: { id: run.id } });
@@ -1783,7 +1783,7 @@ test('scheduler: messages waiting on another machine keep a session busy, and on
       await new Promise((r) => setTimeout(r, 5));
     }
   };
-  const make = (policy: object) => b.sched.create({ name: 'n', action: { kind: 'send', target: 'far', text: 'x' }, trigger: { kind: 'manual' }, policy, createdBy: 't' });
+  const make = (policy: object) => b.sched.create({ name: 'n', action: { kind: 'send', target: 'far', text: 'x' }, trigger: { kind: 'manual' }, policy, createdBy: 'device:Mac' });
   const skipped = await b.sched.runNow((await make({ skipIfBusy: true })).id);
   await pass();
   assert.equal((await b.sched.run(skipped.id)).state, 'skipped');
@@ -1813,7 +1813,7 @@ test('scheduler: what a Chief is to be told while its machine is away is told on
   assert.deepEqual([(await run()).state, (await run()).error], ['eligible', 'mac is unavailable. Nothing was sent.']);
   const soon = async () => void (await b.db.jobRun.updateMany({ data: { scheduledFor: 1 } }));
   // Changed while it waits: that's for its next run (found in review: it went to the new session, in the new words).
-  const told = await b.sched.create({ name: 'Tells', action: { kind: 'send', target: 'chief', text: 'Original' }, trigger: { kind: 'manual' }, createdBy: 't' });
+  const told = await b.sched.create({ name: 'Tells', action: { kind: 'send', target: 'chief', text: 'Original' }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   await b.sched.runNow(told.id);
   await b.settle();
   assert.equal((await b.sched.get(told.id)).lastRun!.state, 'eligible');
@@ -1827,7 +1827,7 @@ test('scheduler: what a Chief is to be told while its machine is away is told on
 
   // A schedule's is for its time: the next one comes.
   away = true;
-  const beat = await b.sched.create({ name: 'Beat', action: { kind: 'send', target: 'chief', text: 'tick' }, trigger: { kind: 'every', seconds: 60 }, createdBy: 't' });
+  const beat = await b.sched.create({ name: 'Beat', action: { kind: 'send', target: 'chief', text: 'tick' }, trigger: { kind: 'every', seconds: 60 }, createdBy: 'device:Mac' });
   await b.db.job.update({ where: { id: beat.id }, data: { nextRunAt: 1 } });
   await b.settle();
   assert.equal((await b.sched.get(beat.id)).lastRun!.state, 'failed');
@@ -1844,7 +1844,7 @@ test('scheduler: what a session set to be said to itself is ah’s word; to anot
   };
   assert.deepEqual(await say('session:w1', 'w1', 'Look at the build'), { kind: 'event', event: 'scheduled', session: 'w1', title: 'Agent House', by: 'ah' });
   assert.deepEqual(await say('session:w1', 'w2', 'Look at mine'), { kind: 'message', session: 'w1' }, 'that session’s message');
-  assert.equal(await say('you', 'w1', 'Every morning: triage'), undefined, 'your own words');
+  assert.equal(await say('device:Mac', 'w1', 'Every morning: triage'), undefined, 'your own words');
   // Whoever last changed what it says is whose words they are; its name or its times changed, they stay.
   const reworded = async (createdBy: string, by: string, text: string) => {
     const job = await b.sched.create({ name: text, action: { kind: 'send', target: 'w1', text: 'Before' }, trigger: { kind: 'manual' }, createdBy });

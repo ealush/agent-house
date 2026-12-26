@@ -28,7 +28,7 @@ import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
 import { attach, clientId, viewers } from './terminal.ts';
 import { Drafts } from './drafts.ts';
-import { titleAsSender } from './names.ts';
+import { namedSession, titleAsSender } from './names.ts';
 import { ahSays, isUnknown, jobSession, recallPlain, setEnvelopeKey, type Says } from './envelope.ts';
 import { feedPage, feedPrompts } from './feed/stream.ts';
 import type { Part } from './feed/schema.ts';
@@ -261,7 +261,7 @@ async function transcriptHere(uid: string): Promise<Transcript | null> {
   const [prompts, page] = await Promise.all([feedPrompts(resolve), feedPage(resolve, Infinity, 1000)]);
   if (!prompts || !page) return null;
   const text = (p: Part) => (p.type === 'text' || p.type === 'reasoning' ? p.text : p.type === 'tool_call' ? `${p.call.name} ${JSON.stringify(p.call.args).slice(0, 400)}` : p.type === 'tool_result' ? p.result.text.slice(0, 800) : '');
-  return { prompts, entries: page.entries.map((e) => ({ role: e.from ? `${e.role} (not the human: from ${e.from.title || e.from.session})` : e.role, at: e.at, text: e.parts.map(text).filter(Boolean).join('\n') })).filter((e) => e.text) };
+  return { prompts, entries: page.entries.map((e) => ({ role: e.from ? `${e.role} (not the human: from ${e.from.by === 'ah' ? 'Agent House' : isUnknown(e.from) ? 'a sender nobody can name' : namedSession(e.from.title, e.from.session)})` : e.role, at: e.at, text: e.parts.map(text).filter(Boolean).join('\n') })).filter((e) => e.text) };
 }
 
 // Stack review (docs/spec/12-review.md): sessions it can send findings to are the live

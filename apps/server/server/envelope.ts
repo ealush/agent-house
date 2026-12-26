@@ -54,18 +54,21 @@ export type Says = 'owner' | 'command' | Sender;
 /** The words of a session, as its own message. */
 export const saidBySession = (session: string): Sender => ({ kind: 'message', session });
 /**
- * Who asked, as it's kept in a row (`callerTag`, http.ts): `device:<label>`, `open`, `session:<uid>`,
- * `system:chief:<uid>` (ah's own watch for a Chief), `local`, `token:<name>`, `preview:<device>`,
- * `unknown`. Null: no session.
+ * Who asked, as it's kept in a row (`callerTag`, http.ts): `device:<label>`, `open` (sign-in off),
+ * `session:<uid>`, `system:chief:<uid>` (ah's own watch for a Chief), `local`, `token:<name>`,
+ * `preview:<device>`, `unknown`. `before`: a row from before this was kept, as the migration that
+ * added it marked them (20261226010000_whose_words); nothing writes it today.
  */
 export const jobSession = (tag: string | undefined): string | null => tag?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
-/** Kept as from someone ah couldn't name: this host's own token with no session, an API token, a preview. */
-export const madeByUnknown = (tag: string | undefined): boolean => /^(?:local|unknown|(?:token|preview):.*)$/s.test(tag ?? '');
+/** The only tags that are the owner's. Any other, one ah doesn't know or none at all, is nobody ah can name. */
+const isOwners = (tag: string | undefined): boolean => tag === 'open' || tag === 'before' || !!tag?.startsWith('device:');
 /** Whose words are those of who asked, by what was kept of them. */
-export function saysOf(tag: string | undefined): Says {
+export function saysOf(tag: string): Says {
   const session = jobSession(tag);
-  return session ? saidBySession(session) : madeByUnknown(tag) ? unknownSender() : 'owner';
+  return session ? saidBySession(session) : isOwners(tag) ? 'owner' : unknownSender();
 }
+/** Kept as from someone ah can't name: not a session, and not the owner. */
+export const madeByUnknown = (tag: string): boolean => !jobSession(tag) && !isOwners(tag);
 
 export const isUnknown = (from: Pick<MessageFrom, 'kind' | 'event'> | null | undefined): boolean => from?.kind === 'message' && from.event === 'unknown';
 
