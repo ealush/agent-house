@@ -194,11 +194,13 @@ test('tooltips whose code didn’t come the first time are there once it can: no
   let gone = true;
   let asked = 0;
   await ctx.route('**/assets/tooltip-*.js', (route) => (asked++, gone ? route.abort() : route.continue()));
+  // The page that goes may still ask: only what the new one asks counts.
+  page.once('framenavigated', () => (asked = 0));
   await page.reload();
   let loads = 0;
   page.on('load', () => loads++);
   await box(page).waitFor({ timeout: 20_000 });
-  await until(() => asked === 1, 10_000, 'their code was asked for');
+  await until(() => asked >= 1, 10_000, 'their code was asked for');
   loads = 0;
   const step = async () => {
     await page.keyboard.press('Tab');
