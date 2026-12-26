@@ -101,6 +101,19 @@ export type StackRows = { layers: ReviewLayer[]; revs: ReviewRevision[]; finding
 /** What else a view shows: the sessions that could own it, GitHub's stacks, the repo's merge methods, a sync in flight. */
 export type StackContext = { sessions: readonly SessionLite[]; natives: NativeStack[]; methods: MergeMethod[]; syncing: boolean; /** Why a layer's running merge can't be read about, if it can't. */ mergeUnread?: (pr: number) => string | undefined };
 
+/**
+ * What a fix is compared with where you have reviewed nothing of its layer: the revision the last
+ * words about it were sent at, until what they carried is settled. It's nobody's review.
+ * `dispatches` newest first.
+ */
+export function sentAt(pr: number, dispatches: ReviewDispatch[], findings: ReviewFinding[]): number | null {
+  const sent = findings.filter((f) => f.ownerPr === pr && f.state === 'sent');
+  const d = dispatches.find((x) => x.pr === pr && x.kind !== 'merge');
+  if (d && (sent.some((f) => f.dispatchId === d.id) || !findings.some((f) => f.dispatchId === d.id))) return d.fromRevId;
+  // Sent in a comment on GitHub, which leaves no dispatch.
+  return Math.max(0, ...sent.map((f) => f.stateRevId ?? 0)) || null;
+}
+
 /** `rows.layers` in position order and `rows.dispatches` newest first, as ReviewService reads them. */
 export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContext): StackView {
   const { layers, revs, findings, dispatches, decisions } = rows;
@@ -121,6 +134,9 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     const samePatch = !!current && !!reviewed && (sameChangeAs(current, reviewed) || (l.state === 'merged' && current.patchId === reviewed.patchId));
     const rebased = samePatch && (current!.headSha !== reviewed!.headSha || current!.baseSha !== reviewed!.baseSha);
     const active = !!d && ACTIVE_DISPATCH.includes(d.state);
+    // Reviewed by you or not: something came since words about it were sent.
+    const from = reviewed ?? revById.get(sentAt(l.pr, dispatches, findings) ?? 0);
+    const cameBack = !!from && !(reviewed ? samePatch : !!current && sameChangeAs(current, from));
     // Reviewed holds only while no finding beyond a nit waits to be sent: one filed after you
     // marked it reviewed takes it back to "changes", and the stack stops counting it as done. A
     // sent one is with whoever fixes it; approving what they pushed settles it.
@@ -129,7 +145,7 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
         ? (l.state as LayerStatus)
         : active
           ? 'fixing'
-          : reviewed && !samePatch
+          : cameBack
             ? 'rereview'
             : l.approved && samePatch && !mine.some((f) => f.state === 'open' && f.severity !== 'nit')
               ? 'approved'

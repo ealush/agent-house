@@ -179,7 +179,7 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
           <Icon name="reload" size={16} />
           <span className="grow">
             {d ? `${who} pushed fixes` : 'Pushed'}
-            {d?.doneAt ? ` ${when(d.doneAt)}` : ''} · {since ? `${since.lines} line${since.lines === 1 ? '' : 's'} in ${since.files} file${since.files === 1 ? '' : 's'} since your review` : 'changed since your review'}
+            {d?.doneAt ? ` ${when(d.doneAt)}` : ''} · {since ? `${since.lines} line${since.lines === 1 ? '' : 's'} in ${since.files} file${since.files === 1 ? '' : 's'} since your review` : layer.reviewed ? 'changed since your review' : "you haven't reviewed this layer yet"}
           </span>
           {verdict && <span className="hint" title="A model read the fixes against each finding. It can be wrong: it has called a finding fixed with one of its cases still failing. Check before you accept.">The reviewer model's verdict: check before you accept</span>}
         </div>
@@ -1048,7 +1048,7 @@ export function LayerView({
     narrow && newPush,
     cameBack && (
       <span key="came-back" className="glance-pill came-back">
-        {since?.pr === layer.pr ? plural(since.lines, 'line') : 'Changed'} since your review
+        {!layer.reviewed ? 'Pushed · not reviewed yet' : `${since?.pr === layer.pr ? plural(since.lines, 'line') : 'Changed'} since your review`}
       </span>
     ),
     narrow && linkedSession && (

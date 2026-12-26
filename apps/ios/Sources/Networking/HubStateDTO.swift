@@ -689,6 +689,8 @@ struct ReviewStateDTO: Codable, Equatable, Sendable {
         let role: String
         let title: String
         let at: Double
+        /// `rereview`: you have reviewed nothing of the layer yet. Older hosts don't say.
+        var firstReview: Bool?
 
         enum Kind: String, Codable, Sendable { case rereview, nopush, ready, restack }
     }

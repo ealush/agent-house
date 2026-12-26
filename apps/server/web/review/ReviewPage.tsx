@@ -195,9 +195,9 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
       return {
         tone: 'needs',
         title: `${name(al)} came back from ${who(al)}`,
-        body: v ? `The reviewer checked the push: ${v.summary || `${fixed} fixed${partly ? `, ${partly} not fully` : ''}.`}` : "It changed since your review. The diff shows what's new.",
+        body: v ? `The reviewer checked the push: ${v.summary || `${fixed} fixed${partly ? `, ${partly} not fully` : ''}.`}` : al.reviewed ? "It changed since your review. The diff shows what's new." : "You haven't reviewed this layer yet, so it opens whole.",
         pr: al.pr,
-        action: `Re-review ${name(al)}`,
+        action: `${al.reviewed ? 'Re-review' : 'Review'} ${name(al)}`,
       };
     }
     if (a.kind === 'nopush') return { tone: 'needs', title: `${who(al)} finished ${name(al)} without pushing`, body: 'Look at the session, or send the findings again.', pr: al.pr, action: `Open ${name(al)}` };

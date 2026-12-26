@@ -66,7 +66,7 @@ import {
 } from './reviewer.ts';
 import { defaultOrder, descendants, forest, planRoles, subtree, titleRole, validOrder, type Tree } from './stack.ts';
 import { resolveSession } from './owners.ts';
-import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, readLoosely, sameChangeAs, verdictOf, whoSaid } from './view.ts';
+import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, readLoosely, sameChangeAs, verdictOf, sentAt, whoSaid } from './view.ts';
 import { githubLimit } from '../githubLimit.ts';
 export { linkPlan } from './view.ts';
 import { DomainError } from '../errors.ts';
@@ -322,7 +322,7 @@ export type StackSummary = {
   checks: Checks;
   readyToMerge: boolean;
 };
-export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** nopush: the message asked it to merge, not to fix. */ merge?: boolean };
+export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** nopush: the message asked it to merge, not to fix. */ merge?: boolean; /** rereview: a fix came for a layer you have reviewed nothing of: it's to be read whole. */ firstReview?: boolean };
 export type SessionReviewLink = {
   uid: string;
   key: string;
@@ -1524,7 +1524,7 @@ export class ReviewService {
         if (native && !needs && !settling && l.baseRef !== s.trunk && base !== baseTip) needs = 'restack';
         const { rev, fresh } = await this.revisionAt(s.repoRoot, id, l.pr, base, head);
         // A restack is done once the layer no longer repeats a merged parent: its patch is its own again.
-        const reviewed = fresh && l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
+        const reviewed = fresh ? await this.before(l) : null;
         const done = !native && needs === 'restack' && !!reviewed && sameChangeAs(reviewed, rev);
         await this.db.reviewLayer.updateMany({ where: { stackId: id, pr: l.pr }, data: { currentRevId: rev.id, baseSha: base, needs: done ? '' : needs } });
         if (reviewed && !sameChangeAs(reviewed, rev)) void this.recheck(id, l.pr).catch((err) => console.error(`review recheck #${l.pr}:`, err));
@@ -1762,15 +1762,26 @@ export class ReviewService {
    * What you sent words about is the checkpoint a fix is compared with: the revision you were shown,
    * or the current one for a client that doesn't say. Moving it reviews nothing: a layer marked
    * reviewed at another change loses the mark. Somebody else's words (`by`) leave yours where it is,
-   * mark and all; where you have none, they set the first, so that the fix is still compared.
+   * mark and all, and are no review where you have none: the fix is compared with what they were
+   * sent at (`before`).
    */
   private async checkpoint(l: ReviewLayer, by: string, shown: Shown = {}): Promise<void> {
-    if (l.reviewedRevId && saysOf(by) !== 'owner') return;
+    if (saysOf(by) !== 'owner') return;
     const rev = shown.head ? await this.heldRevision(l.stackId, l.pr, shown) : (l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null);
     if (!rev) return;
     const was = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
     const same = !!was && sameChangeAs(was, rev);
     await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: l.stackId, pr: l.pr } }, data: { reviewedRevId: rev.id, ...(same ? {} : { approved: false }) } });
+  }
+
+  /** What a new push of the layer is compared with: the revision you reviewed, else the one the last words about it were sent at. */
+  private async before(l: ReviewLayer): Promise<ReviewRevision | null> {
+    let id = l.reviewedRevId;
+    if (!id) {
+      const [dispatches, findings] = await Promise.all([this.db.reviewDispatch.findMany({ where: { stackId: l.stackId, pr: l.pr }, orderBy: { id: 'desc' } }), this.db.reviewFinding.findMany({ where: { stackId: l.stackId, ownerPr: l.pr } })]);
+      id = sentAt(l.pr, dispatches, findings);
+    }
+    return id ? await this.db.reviewRevision.findUnique({ where: { id } }) : null;
   }
 
   /** Marks each layer reviewed at the head named for it, all of them or none: one that has moved on refuses the rest. */
@@ -2784,8 +2795,7 @@ export class ReviewService {
         `(ah review ${s.id}/${pr})`,
       ].join('\n');
     }
-    const reviewed = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
-    const old = reviewed?.baseSha ?? l.baseSha;
+    const old = (await this.before(l))?.baseSha ?? l.baseSha;
     return [
       `${label(l)} (${l.headRef}) now targets ${s.trunk}, but still carries the commits of the layer below, which was merged as a ${s.mergeMethod}.`,
       `Rebase only its own commits onto ${s.trunk}: git fetch, then git rebase --onto origin/${s.trunk} ${old.slice(0, 12)} ${l.headRef}. Resolve conflicts, run the tests, and push with --force-with-lease.`,
@@ -3145,7 +3155,7 @@ export class ReviewService {
       const env = await this.env(s);
       const sub = await this.chat.subscription(await this.summaryModel());
       const lite = sent.map((f): FindingLite => ({ id: f.id, ownerPr: f.ownerPr, title: f.title, body: f.body, severity: f.severity, state: f.state, path: f.path, lineStart: f.lineStart, source: f.source }));
-      const raw = await this.chat.converse(sub, await recheckMessages(env, pr, lite), REVIEW_TOOLS, (n, a) => runReviewTool(env, n, a), { rounds: 4, timeoutMs: 180_000 });
+      const raw = await this.chat.converse(sub, await recheckMessages(env, pr, lite, await this.before(await this.layer(id, pr))), REVIEW_TOOLS, (n, a) => runReviewTool(env, n, a), { rounds: 4, timeoutMs: 180_000 });
       const verdict = parseVerdict(raw, sent.map((f) => f.id));
       if (verdict) await this.db.reviewRevision.update({ where: { id: cur.id }, data: { verdictJson: JSON.stringify(verdict) } });
     } finally {
@@ -3174,7 +3184,8 @@ export class ReviewService {
       await this.db.reviewFinding.update({ where: { id: f.id }, data: { state, note: v?.evidence || f.note, stateBy: overrides[f.id] ? 'you' : 'reviewer', stateRevId: cur?.id ?? null, updatedAt: now() } });
     }
     // Accepting the fixes reviews the new revision, the one named: a sync meanwhile may have read a newer.
-    if (shown.head) await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
+    // Not where you have reviewed nothing: you saw the fix, not the layer.
+    if (shown.head && l.reviewedRevId) await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId } });
     await this.refreshState();
     return this.view(id);
   }
@@ -3208,7 +3219,7 @@ export class ReviewService {
           const base = { stackId: s.id, stackTitle: s.title, pr: l.pr, role: l.role, title: l.title };
           if (l.dispatch && ACTIVE_DISPATCH.includes(l.dispatch.state)) next.fixing.push({ uid: l.dispatch.targetUid, stackId: s.id, pr: l.pr, role: l.role, count: l.dispatch.findings.length, ...(l.dispatch.kind === 'merge' ? { merge: true } : {}) });
           if (l.state !== 'open') continue;
-          if (l.status === 'rereview') stackAlerts.push({ ...base, kind: 'rereview', at: l.current ? (await this.db.reviewRevision.findUnique({ where: { id: l.current.id } }))?.createdAt ?? 0 : 0 });
+          if (l.status === 'rereview') stackAlerts.push({ ...base, kind: 'rereview', at: l.current ? (await this.db.reviewRevision.findUnique({ where: { id: l.current.id } }))?.createdAt ?? 0 : 0, ...(l.reviewed ? {} : { firstReview: true }) });
           else if (l.dispatch?.state === 'no-push') stackAlerts.push({ ...base, kind: 'nopush', at: l.dispatch.doneAt ?? 0, ...(l.dispatch.kind === 'merge' ? { merge: true } : {}) });
           else if (l.needs === 'restack') stackAlerts.push({ ...base, kind: 'restack', at: s.syncedAt });
           else if (v.next === l.pr && l.gates.every((g) => g.ok)) stackAlerts.push({ ...base, kind: 'ready', at: s.syncedAt });
@@ -3258,7 +3269,7 @@ export class ReviewService {
         this.alerted.add(tag);
         if (!this.snapshotPrimed) continue;
         const who = a.role || `#${a.pr}`;
-        const title = a.kind === 'rereview' ? `${who} updated: ready to re-review` : a.kind === 'nopush' ? `${who}: the agent finished without ${a.merge ? 'merging' : 'pushing'}` : a.kind === 'restack' ? `${who} needs a restack` : `${who} is ready to merge`;
+        const title = a.kind === 'rereview' ? `${who} updated: ready to ${a.firstReview ? 'review' : 're-review'}` : a.kind === 'nopush' ? `${who}: the agent finished without ${a.merge ? 'merging' : 'pushing'}` : a.kind === 'restack' ? `${who} needs a restack` : `${who} is ready to merge`;
         this.deps.alert({ title, body: `${a.stackTitle} · ${a.title}`, tag: `review-${a.stackId}-${a.pr}`, url: `/#review/${a.stackId}/${a.pr}` });
       }
       this.snapshotPrimed = true;
