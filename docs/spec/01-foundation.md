@@ -155,7 +155,7 @@ row that the agent's keys pick has to be in sight and say a plain yes and nothin
 ("Yes" for Claude Code, never "No, exit" or "Yes, and don't ask again"). With no rows
 at all ("Allow? (y/n)") nothing shows what a key does, and there's no Approve. Where it
 isn't offered, `denies` says that Deny can still be given, and the page says that the yes
-is given in the terminal. An Approve that comes too late is refused (`not_a_yes`)
+is given in the terminal and has a button beside Deny that opens it. An Approve that comes too late is refused (`not_a_yes`)
 and nothing is typed.
 
 A request gets a yes only where its beginning is proved to be in sight, never because
@@ -167,8 +167,9 @@ Grok by the bar its dialog stands on. A preset of your own that runs Claude Code
 Codex or Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
 the top, in the middle or at the end, it isn't whole either (`ask.cut`), whatever a hook
 told of the command, which may be another agent's. Without that proof `ask.unseen` is set:
-its rows that say yes aren't given, Deny is, and the page says that the yes is given in the
-terminal.
+its rows that say yes aren't given, Deny is, and the page says where all of it can be seen and
+approved: in the terminal, or on a phone, where only Claude Code's dialog is known to scroll up
+to its beginning, on a computer (and then without the button).
 
 Two requests that are cut off and show the same rows are one to ah: a Deny given for the
 first can reach the second, which then asks again. A yes can't: neither has one.

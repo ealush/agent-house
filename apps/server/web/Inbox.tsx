@@ -25,6 +25,7 @@ import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrde
 import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
+import { handPlace } from './place.ts';
 import { needsYou, statusWord, unseen } from './status.ts';
 import { FINISHED_SHOWN, placeOf, useFocusFollows, useHeldLayout, type InboxPlace } from './inboxLayout.ts';
 import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
@@ -753,6 +754,10 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
   // screen in front of its prompt (its link, code and box).
   const inline = !!ask && ((ask.kind === 'choice' && (!!ask.questions?.length || !!ask.dialog)) || !!ask.options?.length || !!ask.gate);
   const form = ask?.kind === 'choice' && inline;
+  const inTerminal = () => {
+    handPlace(w.key, { view: 'terminal' });
+    onOpen(w);
+  };
   return (
     <article
       className="card card-needs"
@@ -796,8 +801,8 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
       {ask && !form && <AskSummary w={w} />}
-      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded />}
-      {!inline && w.denies && <DenyOnly unseen={w.ask?.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} />}
+      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded onUseTerminal={w.denies ? inTerminal : undefined} />}
+      {!inline && w.denies && <DenyOnly w={w} may={may} onDeny={() => onAnswer(w, 'deny')} onTerminal={inTerminal} />}
       {!inline && !w.denies && (
         <div className="card-foot">
           {w.answerable ? (

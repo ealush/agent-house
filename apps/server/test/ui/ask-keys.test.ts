@@ -35,6 +35,13 @@ while true; do
 done
 `;
 
+/** Codex, whose terminal is too short for its command: it says how many lines it leaves out. */
+const CODEX = `#!/bin/bash
+printf '\\033[2J\\033[H\\n  Would you like to run the following command?\\n\\n  $ ./rotate.sh --step 1\\n  [… 9 lines] ^a view all\\n    ./rotate.sh --step 11\\n\\n› 1. Yes, proceed (y)\\n  2. No, and tell Codex what to do differently (esc)\\n\\n  Press enter to confirm or esc to cancel'
+read -rsn1 key
+sleep 600
+`;
+
 let ah: Ah;
 let browser: Browser;
 let scratch: string;
@@ -52,13 +59,15 @@ before(async () => {
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), AGENT);
   chmodSync(join(bin, 'claude'), 0o755);
-  writeFileSync(join(bin, 'asker'), AGENT);
-  chmodSync(join(bin, 'asker'), 0o755);
+  for (const [name, does] of [['asker', AGENT], ['bare', AGENT], ['codex', CODEX]] as const) {
+    writeFileSync(join(bin, name), does);
+    chmodSync(join(bin, name), 0o755);
+  }
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], questions: 'claude', approveKeys: ['Enter'], denyKeys: ['n'] }] });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], questions: 'claude', approveKeys: ['Enter'], denyKeys: ['n'] }, { id: 'bare', name: 'Bare', command: 'bare', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
@@ -555,16 +564,68 @@ for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui'
     assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
     const left = async (l: Locator) => (await l.boundingBox())!.x;
     assert.ok(Math.abs(await left(card.getByRole('button', { name: 'Deny', exact: true })) - await left(card.locator('.ask-asked').last())) < 2, 'Deny begins where the words over it do');
-    if (how === 'cutoff') assert.equal(await card.getByText('Part of this may be missing').count(), 0, 'said once');
     if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
       await page.setViewportSize(viewport);
       await page.waitForTimeout(700);
       await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${how === 'cutoff' ? 'cut-' : ''}${name.slice(10)}-${size}.png`) });
       await page.setViewportSize({ width: 1440, height: 900 });
     }
+    const terminal = card.getByRole('button', { name: 'Open terminal', exact: true });
+    assert.equal(await terminal.count(), where === 'the Terminal view' ? 0 : 1, 'a way there, unless you are there');
+    assert.equal(await card.getByText('Part of this may be missing').count(), 0, 'one sentence says it');
     await page.waitForTimeout(700);
     await card.getByRole('button', { name: 'Deny', exact: true }).click();
     await until(async () => answers().length > 0, 10_000, 'the no');
     assert.deepEqual(answers(), ['1:\x1b']);
     await page.context().close();
+  });
+
+for (const [where, how, phone] of [['the Inbox', 'unseen', false], ['the Inbox', 'cutoff', false], ['Chat', 'unseen', false], ['the Inbox', 'cutoff', true], ['Chat', 'cutoff', true]] as const)
+  test(`where Approve is withheld, Open terminal goes to it: ${where}, ${how === 'cutoff' ? 'cut off' : 'no answers in sight'}, ${phone ? 'phone' : 'computer'}`, { skip, timeout: 60_000 }, async () => {
+    alone();
+    const name = `zz-to-${how}-${where.split(' ').at(-1)!.toLowerCase()}-${phone ? 'p' : 'd'}`;
+    const log = join(scratch, `${name}.log`);
+    writeFileSync(log, '');
+    ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' ${how === 'cutoff' ? 'cut' : 'plain'}`);
+    const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+    await page.addInitScript(() => localStorage.getItem('ah.view') ?? localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+    let card = page.locator('.card-needs', { hasText: name });
+    await card.waitFor({ timeout: 30_000 });
+    if (where === 'Chat') {
+      await card.locator('.card-title').click();
+      card = page.locator('.gui .approval');
+    }
+    const [deny, go] = [card.getByRole('button', { name: 'Deny', exact: true }), card.getByRole('button', { name: 'Open terminal', exact: true })];
+    await go.waitFor();
+    // In one look: Chat still settles as it opens.
+    const [a, b] = await deny.evaluate((el) => [el, el.nextElementSibling!].map((x) => { const { x: left, y, height } = x.getBoundingClientRect(); return { x: left, y, height }; }));
+    assert.ok(a.x < b.x && Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1, `Deny first, beside it, as tall: ${JSON.stringify([a, b])}`);
+    if (phone) assert.ok(a.height >= 44, `${a.height} px for a finger`);
+    if (how === 'cutoff') await card.getByText(`${phone ? 'Scroll up in its terminal' : 'Open its terminal wider'} to see the whole request, then approve it there: only part of it is in sight here.`).waitFor();
+    await go.click();
+    await page.locator('.xterm-rows, .xterm-screen').first().waitFor({ timeout: 15_000 });
+    await page.locator('.ask-banner').waitFor();
+    if (!phone) await page.waitForFunction(() => !!document.activeElement?.closest('.xterm'), undefined, { timeout: 5000 });
+    assert.equal(readFileSync(log, 'utf8'), '', 'nothing answered on the way');
+    await page.context().close();
+  });
+
+// Nobody has seen these scroll to their beginning under a finger, nor is a wider window known to be enough: no page promises either.
+for (const [agent, why] of [['codex', 'only part of it is in sight here'], ['bare', 'part of it may be missing here']] as const)
+  test(`${agent}: a phone sends you to a computer, a computer to its terminal`, { skip, timeout: 60_000 }, async () => {
+    alone();
+    const name = `zz-where-${agent}`;
+    ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${join(scratch, `${name}.log`)}`);
+    for (const phone of [false, true]) {
+      const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+      await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+      const card = page.locator('.card-needs', { hasText: name });
+      await card.getByText(phone ? `See the whole request and approve it on a computer: ${why}.` : `See the whole request in its terminal, then approve it there: ${why}.`, { exact: true }).waitFor({ timeout: 30_000 });
+      assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|Y)/ }).count(), 0, 'no yes');
+      assert.equal(await card.getByRole('button', { name: 'Deny', exact: true }).count(), 1);
+      assert.equal(await card.getByRole('button', { name: 'Open terminal', exact: true }).count(), phone ? 0 : 1);
+      if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `where-${agent}-${phone ? 'phone' : 'desk'}.png`) });
+      await page.context().close();
+    }
   });

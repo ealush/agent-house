@@ -111,7 +111,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
             <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
           ) : (
             <div {...standing}>
-              {w.denies ? <DenyOnly unseen={w.ask?.unseen} key={w.askId ?? ''} may={may} onDeny={() => onAnswer(w, 'deny')} /> : <div className="actions">
+              {w.denies ? <DenyOnly w={w} key={w.askId ?? ''} may={may} onDeny={() => onAnswer(w, 'deny')} /> : <div className="actions">
                 {w.answerable ? (
                   <>
                     <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
