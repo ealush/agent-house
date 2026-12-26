@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { AskHost } from './ask.tsx';
 import { Toasts } from './toast.tsx';
-import { authApi, type AuthStatus } from './auth.ts';
+import { authStatus, type AuthStatus } from './authStatus.ts';
 import { hubSpaces, openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
 import { installClientLog } from './clientLog.ts';
@@ -100,8 +100,7 @@ function Gate() {
   /** The host can't be reached (nor asked whether this device is signed in): ah's own screen. */
   const [away, setAway] = useState(false);
   const check = () =>
-    authApi
-      .status()
+    authStatus()
       .then((s) => {
         // Signed out, refused or revoked: nothing read while it was signed in is kept for the next.
         if (s.enabled && !s.authenticated) hubSpaces.list = null;

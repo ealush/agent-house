@@ -1,9 +1,8 @@
 // The WebAuthn helper loads only when a passkey is created or used, not with every page.
 const webauthn = () => import('@simplewebauthn/browser');
 import { deviceName } from './api.ts';
+import { authCall as call } from './authStatus.ts';
 import { clearFeedCache } from './gui/feedCache.ts';
-
-export type AuthStatus = { enabled: boolean; enrolled: boolean; authenticated: boolean; password: boolean };
 
 export type Overview = {
   passkeys: Array<{ id: string; label: string; rpID: string; createdAt: number; lastUsedAt: number }>;
@@ -20,18 +19,6 @@ export type Overview = {
   /** Where another device opens ah: the https name Tailscale Serve publishes it at, null when it doesn't. */
   address?: string | null;
 };
-
-async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    signal,
-    headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error ?? res.statusText);
-  return json as T;
-}
 
 /** "iPhone · Safari": how this device appears in the signed-in list. */
 export function deviceLabel(): string {
@@ -58,9 +45,6 @@ export function passkeysAvailable(): { ok: boolean; why?: string; here?: string 
 }
 
 export const authApi = {
-  /** Asked first on every launch: a host that doesn't answer in 8 s is taken as out of reach. */
-  status: () => call<AuthStatus>('GET', '/api/auth/status', undefined, AbortSignal.timeout(8000)),
-
   /** Creates a passkey for this device: with a host-issued setup code, or while signed in. */
   async addPasskey(code?: string, label = deviceLabel()) {
     const { challengeId, options } = await call<{ challengeId: string; options: never }>('POST', '/api/auth/register/options', { code });
