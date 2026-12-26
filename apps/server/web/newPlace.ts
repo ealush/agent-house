@@ -80,7 +80,7 @@ export async function folderOn(machine: string, from: Place, folders: Record<str
   }
 }
 
-type Press = { asked: string; id: string; body?: object };
+export type Press = { asked: string; id: string; body?: object };
 /**
  * One press of Start, or of Fork: what it asks, under an id. Pressed again for the same thing after an answer
  * that may not be the last word (lost, or `launch_uncertain`), it keeps its id, and the host says
@@ -110,6 +110,15 @@ export class Presses {
     const requestId = this.id(chosen);
     const body = (this.open!.body ??= asked) as T;
     return { ...body, requestId };
+  }
+  /** Those nobody may be able to tell of, the one on its way among them, for a page that opens after this one: `of`. */
+  unanswered(): Press[] {
+    return [...this.lost.values(), ...(this.open?.body && !this.lost.has(this.open.asked) ? [this.open] : [])];
+  }
+  static of(kept: Press[]): Presses {
+    const p = new Presses();
+    for (const k of kept) p.lost.set(k.asked, k);
+    return p;
   }
   /** What the last press started has ended: pressed again, it's a new one. */
   over() {

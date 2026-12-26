@@ -96,6 +96,15 @@ test('two closed windows with words for one box: the newer is in it, the other i
   assert.deepEqual(words.othersOf('draft', '', 'u1').map((w) => w.text), ['the older words']);
 });
 
+test('the same where the newer is free only later, and New session hasn’t been opened yet', async () => {
+  page({ kind: 'new', uid: '', text: 'the older words', at: Date.now() - 5000, page: 'a' });
+  await words.takeOver();
+  page({ kind: 'new', uid: '', text: 'the newer words', at: Date.now() - 1000, page: 'b' });
+  await words.takeOver();
+  assert.equal(words.wordsOf('new', '', '')!.text, 'the newer words');
+  assert.deepEqual(words.othersOf('new', '', '').map((w) => w.text), ['the older words']);
+});
+
 test('what you’re writing here stays in its box, however new a closed window’s words are', async () => {
   words.keepWords({ kind: 'draft', base: '', uid: 'u1', text: 'being written here', at: Date.now() - 9000 });
   page({ text: 'newer, from a closed tab', page: 'a' });
@@ -107,6 +116,24 @@ test('what you’re writing here stays in its box, however new a closed window�
   page({ kind: 'answer', uid: 'q1', text: 'another', page: 'a' });
   assert.deepEqual(await words.takeOver(), []);
   assert.deepEqual(stored().filter((w) => w.kind === 'answer').map((w) => [w.text, w.page === words.WINDOW]), [['mine', true], ['another', false]]);
+});
+
+test('words that come after their box was drawn are not written over by its next key', async () => {
+  page({ kind: 'answer', uid: 'q1', text: 'never shown', page: 'a' });
+  page({ kind: 'new', uid: '', text: 'never shown either', page: 'a' });
+  await words.takeOver();
+  words.keepWords({ kind: 'answer', base: '', uid: 'q1', text: 'typed here' });
+  words.keepWords({ kind: 'new', base: '', uid: '', text: 'typed here' });
+  assert.deepEqual(stored().filter((w) => w.kind === 'answer').map((w) => [w.text, w.page === words.WINDOW]).sort(), [['never shown', false], ['typed here', true]]);
+  assert.equal(words.wordsOf('new', '', '')!.text, 'typed here');
+  assert.deepEqual(words.othersOf('new', '', '').map((w) => w.text), ['never shown either']);
+  // Read by its box, they're its own: emptied, they go.
+  words.clearWords();
+  page({ kind: 'answer', uid: 'q1', text: 'shown', page: 'a' });
+  await words.takeOver();
+  assert.equal(words.wordsOf('answer', '', 'q1')!.text, 'shown');
+  words.dropWords('answer', '', 'q1');
+  assert.deepEqual(stored(), []);
 });
 
 const DAY = 86400_000;

@@ -1,5 +1,6 @@
 import { withCaret } from '../withCaret.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useKeptWords } from '../useKeptWords.ts';
 import type { HostApi, Subscription } from '../api.ts';
 import type { Attachment, Finding, Followup, Layer, ReviewApi, ThreadMsg } from '../reviewApi.ts';
 import { askReviewer, askedOf, dropAsked, isAsking, keepWriting, onAsked, writingOf, type Asked, type Question } from './questions.ts';
@@ -117,7 +118,7 @@ export function Thread({
   const [read, setRead] = useState(false);
   const [subs, setSubs] = useState<Subscription[] | null>(null);
   const [subId, setSubId] = useState<string | undefined>(undefined);
-  const [draft, setDraft] = useState(() => writingOf(stackId).draft);
+  const [draft, setDraft] = useKeptWords('review', client.base, stackId);
   // The box's chips (a long paste) and its mic: the same box as a session's (CMP-05, the app's ComposerBox).
   const [snippets, setSnippets] = useState<Snippet[]>(() => writingOf(stackId).snippets);
   // The layer you're on is the question's scope until you take its chip off; a new layer puts it back.
