@@ -556,6 +556,8 @@ final class NewSessionDraft {
         withAnimation(animated ? .smooth(duration: 0.4) : nil) {
             phase = .starting
             box?.hold(true)
+            // One begun meanwhile has a box of its own.
+            if scene.newSessionBox?.box === box { scene.newSessionBox = nil }
             // The files said in words ("1 image · …"): their tiles come with the conversation.
             let shown = Uploads.summary(images: files?.attachments.count { $0.image } ?? 0, files: files?.attachments.count { !$0.image } ?? 0, words: message ?? "")
             sent = shown.isEmpty ? nil : shown
@@ -570,6 +572,7 @@ final class NewSessionDraft {
                 sent = nil
             }
             box?.hold(false)
+            if scene.newSessionBox == nil, let box { scene.newSessionBox = (host, box) }
             return
         }
         attempt.ended(nil)
@@ -597,8 +600,6 @@ final class NewSessionDraft {
             box?.movedOut()
         }
         if let noteId = context.noteId { scene.noteStarted(noteId, key: key, host: host) }
-        // Started: the next New session's box starts empty.
-        if scene.newSessionBox?.box === box { scene.newSessionBox = nil }
         scene.newSessionStarted(key)
     }
 }

@@ -31,6 +31,9 @@ actor WordsHost {
     private var waiting: [Sent] = []
     var queues = false
     func queue(_ on: Bool) { queues = on }
+    /// What it's asked to take out of the queue is out, and the answer lost.
+    private var losesAnswers = false
+    func loseAnswers(_ on: Bool) { losesAnswers = on }
     func restart() { waiting = [] }
 
     private func type(_ sent: Sent) {
@@ -108,6 +111,11 @@ actor WordsHost {
             // As the request of an app that has ended: never answered, and never failed either.
             while !answers { try? await Task.sleep(for: .seconds(30)) }
             return Data(#"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"#.utf8)
+        }
+        if request.httpMethod == "DELETE", parts.dropLast().last == "queue" {
+            waiting.removeAll { $0.id == parts.last }
+            if losesAnswers { throw URLError(.networkConnectionLost) }
+            return Data("{}".utf8)
         }
         if path.hasSuffix("/queue") {
             return try JSONSerialization.data(withJSONObject: waiting.filter { $0.session == session }.map { ["id": $0.id ?? "x", "text": $0.text, "enter": true, "at": Date().timeIntervalSince1970] as [String: Any] })
@@ -355,6 +363,104 @@ private func aMoment() async { try? await Task.sleep(for: .milliseconds(120)) }
     box.text = "Typed after"
     await eventually("the host has these") { await host.draft("u1") == "Typed after" }
     #expect(box.aside.map(\.words) == ["From the iPad: ask about the index"])
+}
+
+// E's list on the browser's drafts (2026-12-26), where the app could do the same.
+
+@MainActor
+@Test(arguments: [false, true])
+func editingAQueuedMessageLosesNothing(answerLost: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.queue(true)
+    box.text = "Queued: run the checks"
+    box.submit(working: true)
+    await box.settle()
+    let queue = QueueModel(api: box.api, outbox: device.app.outbox, uid: "u1", key: "u1")
+    await queue.load()
+    let item = try #require(queue.listed.first)
+    box.text = "Half a thought"
+    await host.loseAnswers(answerLost)
+    await queue.edit(item, into: box)
+    #expect(box.text == "Queued: run the checks")
+    #expect(box.aside.map(\.words) == ["Half a thought"], "what was in the box")
+    #expect(queue.listed.isEmpty)
+}
+
+@MainActor
+@Test func whatsUnsentGoesOnWithASessionStartedAgain() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    await host.set(here: false)
+    box.text = "Didn't go"
+    box.submit(working: false)
+    await box.settle()
+    await host.set(here: true)
+    box.text = "On the host, as typed"
+    await eventually("the host has it") { box.drafts.has("On the host, as typed") }
+    await host.write("From the iPad", in: "u1", device: "iPad", at: .now + 1)
+    box.hasCaret = true
+    await box.foreground()
+    #expect(box.aside.count == 1 && box.failures.count == 1)
+    // Another model: the host ends it and starts it again under an id of its own.
+    box.goOn(as: "u2")
+    let next = device.box("u2", on: host)
+    #expect(next.text == "On the host, as typed")
+    #expect(next.failures.map(\.words) == ["Didn't go"])
+    #expect(next.aside.map(\.words) == ["From the iPad"])
+    await next.open()
+    await eventually("under its new id") { await host.draft("u2") == "On the host, as typed" }
+    #expect(box.isEmpty && box.failures.isEmpty && box.aside.isEmpty)
+}
+
+@MainActor
+@Test func theSameWordsTwiceArentTakenForOne() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let box = device.box("u1", on: host)
+    box.text = "go on"
+    box.submit(working: false)
+    await box.settle()
+    await host.set(answers: false, takes: false)
+    box.text = "go on"
+    box.submit(working: false)
+    await eventually("it set out") { await host.sends == 2 }
+    #expect(await host.typed.count == 1, "and never arrived")
+
+    try device.launch()
+    await host.set(answers: true, takes: true)
+    let again = device.box("u1", on: host)
+    await again.open()
+    await eventually("nobody can tell, so it says so") { again.failures.map(\.words) == ["go on"] }
+    #expect(again.failures.first?.asked == true)
+}
+
+@MainActor
+@Test(arguments: [("no", true), ("not", false), ("not now", false), ("not no", true)])
+func onlyWordsTheBoxHoldsWholeGiveWay(theirs: String, areKept: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    await host.write(theirs, in: "u1", device: "iPad")
+    let box = device.box("u1", on: host)
+    box.text = "not now"
+    await eventually("the host has these") { await host.draft("u1") == "not now" && box.drafts.has("not now") }
+    #expect(box.aside.map(\.words) == (areKept ? [theirs] : []))
+}
+
+// New session is starting with these when the next one is begun there; then the first doesn't start.
+@MainActor
+@Test func theNextNewSessionsWordsArentWrittenOver() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let first = device.box("new", on: host)
+    first.text = "Fix the login page"
+    first.hold(true)
+    first.text = ""
+    let next = device.box("new", on: host)
+    #expect(next.isEmpty, "those are on their way")
+    next.text = "And the footer"
+    first.text = "Fix the login page"
+    first.hold(false)
+    await aMoment()
+    #expect(next.text == "And the footer")
+    #expect(Set(device.app.outbox.unsent.everything(origin: "https://desk.example.ts.net").map(\.words)) == ["Fix the login page", "And the footer"])
 }
 
 // The ✕ over the box, and its Undo: what was attached and isn't up yet comes back with it.

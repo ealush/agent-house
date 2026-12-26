@@ -35,7 +35,9 @@ what's attached to them. They're there after the app was ended, with the host aw
 too, until the host has them. Opened again with words on both sides, the newer are
 in the box and the others in a line over it, with where and when they were
 written (Use, or delete): neither goes without a press, unless the box begins with
-all of the other's words. While the caret is in the box nothing in it is swapped:
+all of the other's words, whole ("not now" isn't "no" with more behind it). A queued
+message taken back to edit sets aside what's in the box, too. A session started again
+here with another model takes its box, and what's over it, along to its new id. While the caret is in the box nothing in it is swapped:
 its words stay, and the newer ones are in the line. A box writes over the host's draft
 only once it has read it: when it opens, after a time without the host, and when the
 state lists a draft newer than the last one read or saved here. Each session
@@ -55,7 +57,8 @@ One that waited for its files to go up isn't sent if the session asked or was
 answered something meanwhile. The app never sends one again by itself, however short the wait: the
 agent may ask something else by now and take it for the answer. Before one that may
 have been sent goes again, the host's queue and conversation are read back to when it
-was sent; there, it isn't sent. Otherwise it goes under the id it had, which the host
+was sent; there, it isn't sent (the same words sent twice within seconds can't be told
+apart there: then only its id counts). Otherwise it goes under the id it had, which the host
 answers for among a session's last 64, over its own restarts and the session's move to
 another machine. A session that ended keeps its words where it was. A message that
 only picks a row of what's asked on screen ("2") is an answer to that and to nothing

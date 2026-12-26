@@ -47,6 +47,8 @@ struct UnsentWords: Codable, Equatable, Sendable, Identifiable {
     /// A message: the host said it has it, and it hasn't been seen in its queue or conversation yet (a host that ends
     /// just after may not have written it down).
     var answered = false
+    /// A message: the same words went to its session just before it.
+    var twin: Bool?
     /// A message: why it didn't go.
     var reason: String?
     /// Words set aside: the device they were written on, when it's another one.
