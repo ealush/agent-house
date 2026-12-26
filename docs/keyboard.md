@@ -104,3 +104,6 @@ After **Ctrl+Shift+Space**, use single keys. **Esc** leaves.
 
 On a Mac whose layout writes `[ ] | { }` with Option and a digit (German, French), or `#` (British), those keys write where you
 type and in a terminal. The palette, or the same keys outside a text box, still go to that workspace.
+
+In a terminal, Option is Meta on a Mac, except where your layout writes an ASCII character with it, as a German one does `@`:
+that key writes there. Escape, then the key, is Meta for any of them.

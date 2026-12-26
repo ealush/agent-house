@@ -54,15 +54,17 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
-/** Option with these digits, as the keyboard sends them: the character, where its key is, and Shift. */
-async function option(...keys: [string, number, boolean?][]) {
+/** Option with these digits. */
+const option = (...keys: [string, number, boolean?][]) => optionKeys(...keys.map(([k, digit, shift]) => [k, `Digit${digit}`, 48 + digit, shift] as [string, string, number, boolean?]));
+/** Option with these keys, as the keyboard sends them: the character, where its key is, its number, and Shift. */
+async function optionKeys(...keys: [string, string, number, boolean?][]) {
   const cdp = await page.context().newCDPSession(page);
   const key = (type: string, k: string, code: string, vk: number, more = {}) => cdp.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, ...more } as never);
   await key('rawKeyDown', 'Alt', 'AltLeft', 18, { modifiers: 1 });
-  for (const [k, digit, shift] of keys) {
-    const at = [k, `Digit${digit}`, 48 + digit] as const;
+  for (const [k, code, vk, shift] of keys) {
+    const at = [k, code, vk] as const;
     const modifiers = shift ? 9 : 1;
-    await key('keyDown', ...at, { modifiers, text: k, unmodifiedText: String(digit) });
+    await key(k === 'Dead' ? 'rawKeyDown' : 'keyDown', ...at, { modifiers, ...(k === 'Dead' ? {} : { text: k }) });
     await key('keyUp', ...at, { modifiers });
   }
   await key('keyUp', 'Alt', 'AltLeft', 18);
@@ -103,4 +105,23 @@ test('they write in a terminal, once each and without Escape in front', { skip, 
   await until(async () => typed.join('').length >= 7, 5000, 'what was typed');
   await page.waitForTimeout(200);
   assert.equal(typed.join(''), '[]|{}{[');
+});
+
+test('in a terminal @ and | write wherever a layout has them; the rest of Option is Meta, and Escape before a key always is', { skip, timeout: 60_000 }, async () => {
+  await page.goto(`http://localhost:${ah.port}/#${shell}`);
+  await page.locator('.xterm').first().click();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('xterm-helper-textarea'));
+  await page.waitForTimeout(500);
+  const gives = async (what: () => Promise<unknown>) => {
+    typed.length = 0;
+    await what();
+    await page.waitForTimeout(250);
+    return typed.join('');
+  };
+  assert.equal(await gives(() => optionKeys(['@', 'KeyL', 76])), '@', 'German Option+L');
+  assert.equal(await gives(() => optionKeys(['|', 'KeyL', 76, true])), '|', 'French Option+Shift+L');
+  assert.equal(await gives(async () => { await page.keyboard.press('Escape'); await page.keyboard.press('l'); }), '\x1bl', 'what Option+L was there');
+  assert.equal(await gives(() => optionKeys(['∫', 'KeyB', 66])), '\x1bb', 'a word back');
+  assert.equal(await gives(() => optionKeys(['-', 'Minus', 189])), '\x1b-', 'Hebrew');
+  assert.equal(await gives(() => optionKeys(['Dead', 'KeyN', 78])), '\x1bn', 'half of ñ or ~');
 });
