@@ -659,29 +659,70 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a line 
   await ctx.close();
 });
 
-for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: answered by you, the next one comes up into its place, and a second press there gives none`, { skip, timeout: 60_000 }, () => inTime(async () => {
-  const { ctx, page, sent, go } = await open(phone, false, waits('ACD'));
+/** Every kind of request, its answer pressed in its card: what it asks, and the button. */
+const OWN: Array<[string, Change, string]> = [
+  ['a choice', {}, '.ask-option'],
+  ['Approve', { ask: { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n\nDo you want to proceed?' } }, '.btn.primary'],
+  ['a question', { part: 0 }, '[data-row]'],
+  ['cut-off sessions', { interrupted: true }, '.btn.primary'],
+];
+for (const phone of [true, false]) for (const [what, asks, button] of OWN) test(`${phone ? 'phone' : 'desktop'}: ${what} answered by you: the next one comes up into its place, and a second press there gives none`, { skip, timeout: 60_000 }, () => inTime(async () => {
+  const cut = !!asks.interrupted;
+  const { ctx, page, sent, go } = await open(phone, false, { ...waits(cut ? 'C' : 'ACD'), ...asks }, { at: '', for: '.need-open .btn.primary, .need-open .ask-option, .need-open [data-row]' });
+  let posts = 0;
+  page.on('request', (r) => void (r.method() === 'POST' && /\/(choose|answer|questions|interruptions?|restore)\b/.test(r.url()) && posts++));
   await touched(page, phone);
   await rest(page);
-  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
-  const press = () => (phone ? page.touchscreen.tap(yes.x + yes.w / 2, yes.y + yes.h / 2) : page.mouse.click(yes.x + yes.w / 2, yes.y + yes.h / 2));
-  const stood = await need(page, 'A');
+  const first = await page.evaluate(() => (document.querySelector('.need-open .card-title') as HTMLElement).innerText);
+  const at = (await page.locator(`.need-open ${button}`).first().boundingBox())!;
+  const press = () => (phone ? page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2) : page.mouse.click(at.x + at.width / 2, at.y + at.height / 2));
+  const stood = await need(page, first);
   await press();
-  await until(() => sent.length === 1, 'answered');
+  await until(() => posts > 0, 'answered');
   await page.waitForTimeout(900);
-  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === 'A')`);
-  go(waits('CD'));
-  await change(page, waits('CD'));
+  sent.length = 0;
+  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === ${JSON.stringify(first)})`);
+  const to = waits(cut ? 'C' : 'CD');
+  go(to);
+  await change(page, to);
   await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'C');
   await press();
   await page.waitForTimeout(100);
-  await givesNone(page, () => sent.slice(1));
+  await givesNone(page, () => sent);
   await page.waitForTimeout(500);
   const now = await need(page, 'C');
   assert.ok(now.open && Math.abs(now.y - stood.y) <= 2, `its title is at ${now.y}, the answered one's was at ${stood.y}`);
   assert.deepEqual(await roomSays(page), []);
   await ctx.close();
 }));
+
+// Only an answer makes it yours: what opens, ticks or selects something in the card is none.
+for (const [phone, what, press] of [
+  [true, 'its command', (page) => page.locator('.need-open .ask-context, .need-open pre, .need-open code').first().tap()],
+  [false, 'its command', (page) => page.locator('.need-open .ask-context, .need-open pre, .need-open code').first().click()],
+  [false, 'Show terminal text', (page) => page.locator('.need-open summary').first().click()],
+] as Array<[boolean, string, (page: Page) => Promise<void>]>) test(`${phone ? 'phone' : 'desktop'}: ${what} pressed in the open card is no answer: it ends elsewhere right after, and the next one opens where its line stood`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent, go } = await open(phone, false, waits('AC'));
+  await touched(page, phone);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  await press(page);
+  await page.waitForTimeout(900);
+  assert.deepEqual(sent, []);
+  const stood = await need(page, 'C');
+  go(waits('C'));
+  await change(page, waits('C'));
+  await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'C');
+  await page.waitForTimeout(500);
+  await (phone ? page.touchscreen.tap(yes.x + 60, yes.y + yes.h / 2) : page.mouse.click(yes.x + 60, yes.y + yes.h / 2));
+  await page.waitForTimeout(300);
+  assert.deepEqual(sent, [], 'a press where its Yes was');
+  // From the very bottom the page scrolls for its question: never down.
+  const now = await need(page, 'C');
+  assert.ok(now.open && now.y <= stood.y + 10 && now.y > yes.y + yes.h, `its title is at ${now.y}, its line's was at ${stood.y}`);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
+  await ctx.close();
+});
 
 // Opened, it would reach down to where the one that went had its answers.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: only lines over the open one that ends elsewhere: they stay lines till you open one`, { skip, timeout: 60_000 }, async () => {

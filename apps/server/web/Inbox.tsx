@@ -251,12 +251,14 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const order = [by, ...[asking, running, finished, quiet].map((l) => l.map((w) => w.key).join(',')), quietOpen, moreOpen, reviews.map((r) => `${r.stackId}:${r.pr}:${r.kind}`).join(',')].join('|');
   const needs = asking.length + cards;
   // What needs you, most urgent first: the first open, each other one line that opens in place.
+  const answered = useRef({ key: '', at: -Infinity });
+  const answers = (key: string) => () => void (answered.current = { key, at: performance.now() });
   const asks: Need[] = [
     ...incidents.map((i): Need => ({
       key: `interrupted:${i.id}`,
       mark: <Icon name="reload" size={14} />,
       title: i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`,
-      card: <InterruptedCard incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
+      card: <InterruptedCard incident={i} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={answering(clientFor(state.hostname), answers(`interrupted:${i.id}`))} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
     })),
     ...asking.map((w): Need => ({
       key: w.key,
@@ -266,7 +268,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       title: w.title,
       line: snippet(w),
       at: lastActive(w),
-      card: <AskCard inSpace={!!chosen} w={w} client={clientFor(w.host)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={onAnswer} />,
+      card: <AskCard inSpace={!!chosen} w={w} client={answering(clientFor(w.host), answers(w.key))} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={(w, a) => (answers(w.key)(), onAnswer(w, a))} />,
     })),
     ...reviews.map((r): Need => ({
       key: `${r.stackId}:${r.pr}:${r.kind}`,
@@ -282,11 +284,11 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       title: d.title,
       line: d.from?.title || d.name,
       at: d.askedAt || undefined,
-      card: <DecisionCard d={d} client={clientFor(state.hostname)} onOpen={d.from && opener(d.from.uid)} />,
+      card: <DecisionCard d={d} client={answering(clientFor(state.hostname), answers(`decision:${d.runId}`))} onOpen={d.from && opener(d.from.uid)} />,
     })),
   ];
   const steady = useSteadyOrder(asks);
-  const openAsks = useOpenNeeds(steady, chosen ? `${chosen.host}\n${chosen.name}` : '');
+  const openAsks = useOpenNeeds(steady, chosen ? `${chosen.host}\n${chosen.name}` : '', answered);
   const flip = useFlip<HTMLDivElement>(order);
   useStay(flip, '.need-open', '.need-line');
   const follow = useFocusFollows(flip, order);
@@ -651,8 +653,20 @@ function useSteadyOrder(items: Need[]): Need[] {
   return steady;
 }
 
-/** A card that goes this soon after your press in it went by your answer. */
+/** The request you last sent an answer to from its card here, and when. */
+type Answered = { current: { key: string; at: number } };
+/** A card that goes this soon after went by your answer. */
 const ANSWERED_MS = 5000;
+/** The same host, and `sent` told of each answer that goes to it: only that is one, not a press that opens or ticks something in the card. */
+function answering(client: HostApi, sent: () => void): HostApi {
+  const told = <A extends unknown[], R>(send: (...a: A) => R) => (...a: A): R => (sent(), send(...a));
+  const { choose, answerGate, answerQuestion, answerQuestions, decideRun, restore, restoreInterrupted, dismissInterrupted } = client;
+  return {
+    ...client,
+    choose: told(choose), answerGate: told(answerGate), answerQuestion: told(answerQuestion), answerQuestions: told(answerQuestions), decideRun: told(decideRun),
+    restore: told(restore), restoreInterrupted: told(restoreInterrupted), dismissInterrupted: told(dismissInterrupted),
+  };
+}
 
 /**
  * Which cards are open: the ones you opened, and always at least one. An open card stays open
@@ -660,16 +674,15 @@ const ANSWERED_MS = 5000;
  * by itself, there may be a finger on its way to it: the next one opens where its line stands (`inPlace`, stay.ts), and
  * one over it, which would open down to where that finger lands, stays a line. `page`: whose requests these are.
  */
-function useOpenNeeds(items: Need[], page: string) {
+function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   const keys = items.map((n) => n.key);
   const [opened, setOpened] = useState<string[]>([]);
   const was = useRef<{ page: string; keys: string[]; shown: string[]; inPlace: string | null; closed: boolean }>({ page, keys: [], shown: [], inPlace: null, closed: false });
-  const pressed = useRef({ key: '', at: -Infinity });
   const before = was.current.page === page ? was.current : null;
   const mine = opened.filter((k) => keys.includes(k));
   const still = mine.length ? mine : (before?.shown.filter((k) => keys.includes(k)) ?? []);
   const gone = before?.shown.filter((k) => !keys.includes(k)) ?? [];
-  const byItself = !still.length && gone.length > 0 && !(gone.includes(pressed.current.key) && performance.now() - pressed.current.at < ANSWERED_MS);
+  const byItself = !still.length && gone.length > 0 && !(gone.includes(answered.current.key) && performance.now() - answered.current.at < ANSWERED_MS);
   const next = byItself ? (before!.keys.slice(before!.keys.indexOf(gone[0]!) + 1).find((k) => keys.includes(k)) ?? null) : null;
   const closed = !still.length && keys.length > 0 && (byItself ? !next : !gone.length && !!before?.closed);
   const lead = still.length || !keys.length || closed ? null : (next ?? keys[0]!);
@@ -693,7 +706,7 @@ function useOpenNeeds(items: Need[], page: string) {
   useEffect(() => {
     setOpened((was) => (was.join('\n') === now ? was : now ? now.split('\n') : []));
   }, [now]);
-  return { shown, settling: settling.current, inPlace, stood, open: (key: string) => setOpened([...shown, key]), used: (key: string) => void (pressed.current = { key, at: performance.now() }) };
+  return { shown, settling: settling.current, inPlace, stood, open: (key: string) => setOpened([...shown, key]) };
 }
 
 /** The open cards that went from over one that's still open, by that one's key: it stays where it is (stay.ts), and the room says whose it was. */
@@ -726,7 +739,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} inPlace={open.inPlace === n.key} onUsed={open.used} before={open.stood.current.get(n.key)} onSettled={onSettled}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} inPlace={open.inPlace === n.key} before={open.stood.current.get(n.key)} onSettled={onSettled}>
             {!!gone.get(n.key)?.length && (
               <div className="need-gone">
                 {gone.get(n.key)!.map((g) => (
@@ -768,7 +781,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
 const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
 
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
-function OpenNeed({ id, asks, settle, inPlace, onUsed, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It opened where its line stood. */ inPlace: boolean; /** You pressed something in it. */ onUsed: (id: string) => void; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
+function OpenNeed({ id, asks, settle, inPlace, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It opened where its line stood. */ inPlace: boolean; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
   const { asked, held, used } = useSettling(asks, settle, before);
   const came = useAskCame(asks);
@@ -789,14 +802,11 @@ function OpenNeed({ id, asks, settle, inPlace, onUsed, before, onSettled, childr
       data-in-place={inPlace || undefined}
       inert={held || undefined}
       onFocusCapture={() => void (landed.current = landing())}
-      onKeyDownCapture={(e) => {
-        used();
-        if (e.key === 'Enter' && !(e.target as Element).closest('a[href]')) onUsed(id);
-      }}
+      onKeyDownCapture={used}
       onClickCapture={(e) => {
         // A link opens its page, and is no press on the request.
         if (!(e.target as Element).closest('a[href]')) used();
-        if (readable(Math.max(opened, came())) && mayAnswer(Math.max(opened, asked), landed.current)) return (e.target as Element).closest('a[href]') ? undefined : onUsed(id);
+        if (readable(Math.max(opened, came())) && mayAnswer(Math.max(opened, asked), landed.current)) return;
         e.preventDefault();
         e.stopPropagation();
       }}
