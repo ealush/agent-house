@@ -20,17 +20,17 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "139b8f10",
+      "uid": "e3dc7c6c",
       "agent": null,
       "harnessId": null,
       "model": null,
       "statusSource": "activity",
       "command": "bash",
-      "cwd": "/repo/apps/server",
-      "project": "agent-house",
-      "projectPath": "/home/me/code/agent-house",
-      "branch": "ah/automatic-messages",
-      "worktree": true,
+      "cwd": "~",
+      "project": "Home",
+      "projectPath": "~",
+      "branch": null,
+      "worktree": false,
       "status": "idle",
       "detail": null,
       "limit": null,
@@ -40,8 +40,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798055919,
-      "createdAt": 1798055920,
+      "activity": 1798320660,
+      "createdAt": 1798320666,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -56,14 +56,11 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1798055919,
+      "contentAt": 1798320661,
       "terminal": null,
       "reply": null,
       "draft": null,
-      "scm": {
-        "dirty": 10,
-        "pull": null
-      }
+      "scm": null
     },
     {
       "index": 0,
@@ -72,26 +69,26 @@
       "devices": [],
       "queued": 0,
       "unsent": 0,
-      "worktree": true,
+      "worktree": false,
       "answerable": false,
       "pinned": false,
       "statusSource": "activity",
-      "projectPath": "/home/me/code/agent-house",
+      "projectPath": "~",
       "id": "@1000000001",
-      "uid": "1e4812f4",
+      "uid": "2c025c98",
       "title": "bash",
       "name": "bash",
-      "cwd": "/repo/apps/server",
-      "project": "agent-house",
+      "cwd": "~",
+      "project": "Home",
       "session": "_harness",
       "command": "bash",
-      "createdAt": 1798055922,
-      "activity": 1798055921,
+      "createdAt": 1798320674,
+      "activity": 1798320666,
       "status": "idle",
       "agent": null,
       "harnessId": null,
       "model": null,
-      "branch": "ah/automatic-messages",
+      "branch": null,
       "detail": null,
       "limit": null,
       "limitResetsAt": null,
@@ -107,16 +104,13 @@
       "fork": null,
       "continued": null,
       "reply": null,
-      "scm": {
-        "dirty": 10,
-        "pull": null
-      },
-      "contentAt": 1798055921,
+      "scm": null,
+      "contentAt": 1798320667,
       "order": null,
       "terminal": null,
       "draft": null,
       "host": {
-        "id": "fb5f743d-b3ce-4275-9557-ba0e3602af1a",
+        "id": "e2d399c0-012e-4e7b-9e15-4a2e3fc5af00",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -135,18 +129,18 @@
       "statusSource": "hook",
       "projectPath": "/home/me/far-host/files/proj",
       "id": "@1000000002",
-      "uid": "3465a814",
+      "uid": "6fc1e93c",
       "title": "stays",
       "name": "stays",
       "cwd": "/home/me/far-host/files/proj",
       "project": "proj",
       "session": "it",
       "command": "node",
-      "createdAt": 1798055922,
-      "activity": 1798055923,
+      "createdAt": 1798320675,
+      "activity": 1798320679,
       "status": "attention",
       "agent": "claude",
-      "harnessId": "bb9008a3-ca4e-4704-8f4b-222592082869",
+      "harnessId": "ca27c5dc-0483-4d45-9542-69f365afc906",
       "model": null,
       "branch": "main",
       "detail": null,
@@ -167,7 +161,7 @@
       "reply": {
         "role": "assistant",
         "text": "Got: The number is forty one",
-        "at": 1798055923661
+        "at": 1798320679347
       },
       "subagents": {
         "total": 0,
@@ -181,12 +175,12 @@
         "pull": null
       },
       "turnSince": null,
-      "contentAt": 1798055925,
+      "contentAt": 1798320680,
       "order": 100,
       "terminal": null,
       "draft": null,
       "host": {
-        "id": "fb5f743d-b3ce-4275-9557-ba0e3602af1a",
+        "id": "e2d399c0-012e-4e7b-9e15-4a2e3fc5af00",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -205,18 +199,18 @@
       "statusSource": "hook",
       "projectPath": "/home/me/far-host/files/proj",
       "id": "@1000000004",
-      "uid": "909304af",
+      "uid": "6b4da310",
       "title": "goes",
       "name": "goes",
       "cwd": "/home/me/far-host/files/proj",
       "project": "proj",
       "session": "it",
       "command": "node",
-      "createdAt": 1798055922,
-      "activity": 1798055923,
+      "createdAt": 1798320675,
+      "activity": 1798320679,
       "status": "attention",
       "agent": "claude",
-      "harnessId": "2c211318-d9ea-42fb-b9d2-6e34357f4c24",
+      "harnessId": "7b027b7f-673c-416e-bc89-a55bb09cbcb1",
       "model": null,
       "branch": "main",
       "detail": null,
@@ -237,7 +231,7 @@
       "reply": {
         "role": "assistant",
         "text": "Got: The number is forty one",
-        "at": 1798055923768
+        "at": 1798320679921
       },
       "subagents": {
         "total": 0,
@@ -251,12 +245,12 @@
         "pull": null
       },
       "turnSince": null,
-      "contentAt": 1798055925,
+      "contentAt": 1798320680,
       "order": 300,
       "terminal": null,
       "draft": null,
       "host": {
-        "id": "fb5f743d-b3ce-4275-9557-ba0e3602af1a",
+        "id": "e2d399c0-012e-4e7b-9e15-4a2e3fc5af00",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -265,21 +259,21 @@
   ],
   "history": [
     {
-      "ref": "15194c9b",
+      "ref": "032f96e9",
       "kind": "ended",
       "harness": "claude",
-      "harnessId": "65c41545-eb56-4576-892a-3d83a77254a6",
+      "harnessId": "a607d2dd-f147-4907-ad0c-20d98bbd741f",
       "title": "ended",
       "cwd": "/home/me/far-host/files/proj",
       "project": "proj",
       "model": null,
-      "at": 1798055927,
+      "at": 1798320682,
       "pinned": false,
       "worktree": null,
       "fork": null,
       "continued": null,
       "host": {
-        "id": "fb5f743d-b3ce-4275-9557-ba0e3602af1a",
+        "id": "e2d399c0-012e-4e7b-9e15-4a2e3fc5af00",
         "name": "far",
         "online": true,
         "lastSeenAt": null
@@ -373,6 +367,7 @@
     "reviewShownCommit": 1,
     "usage": 1,
     "activityPush": 1,
+    "pushRelay": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
@@ -384,7 +379,6 @@
     "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
-    "pushRelay": 1,
     "queueHeld": 1,
     "cwdGone": 1,
     "sendId": 1,
@@ -405,19 +399,19 @@
     "houseUpdate": 1,
     "movePrepare": 1,
     "moveAccepted": 1,
-    "moveWork": 1,
     "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
     "replyUserAt": 1,
-    "live": 1
+    "live": 1,
+    "moveWork": 1
   },
   "jobs": {
     "next": [
       {
-        "id": "jb-43b6b4a8",
+        "id": "jb-5f4fd99c",
         "name": "Nightly there",
-        "at": 1798084800
+        "at": 1798344000
       }
     ],
     "running": [],
@@ -438,8 +432,8 @@
   },
   "checkouts": {
     "revision": 0,
-    "active": 1,
-    "overlaps": 299,
+    "active": 0,
+    "overlaps": 0,
     "reclaimableCount": 0,
     "reclaimableBytes": 0
   },
@@ -452,7 +446,7 @@
   },
   "executionHosts": [
     {
-      "id": "ad6d49d2-3d3a-40cc-ae6e-3d2e14b3c655",
+      "id": "dfc143fc-f9ae-4251-b9db-20f46a76f4fe",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -462,7 +456,7 @@
       "problem": null
     },
     {
-      "id": "fb5f743d-b3ce-4275-9557-ba0e3602af1a",
+      "id": "e2d399c0-012e-4e7b-9e15-4a2e3fc5af00",
       "name": "far",
       "kind": "runner",
       "os": "linux",

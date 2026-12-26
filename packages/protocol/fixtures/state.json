@@ -21,17 +21,17 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "dc87c2ab",
+      "uid": "9758a596",
       "agent": null,
       "harnessId": null,
       "model": null,
       "statusSource": "activity",
       "command": "bash",
-      "cwd": "/repo/apps/server",
-      "project": "agent-house",
-      "projectPath": "/home/me/code/agent-house",
-      "branch": "ah/automatic-messages",
-      "worktree": true,
+      "cwd": "~",
+      "project": "Home",
+      "projectPath": "~",
+      "branch": null,
+      "worktree": false,
       "status": "idle",
       "detail": null,
       "limit": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798055912,
-      "createdAt": 1798055913,
+      "activity": 1798320647,
+      "createdAt": 1798320655,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,14 +57,11 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1798055912,
+      "contentAt": 1798320648,
       "terminal": null,
       "reply": null,
       "draft": null,
-      "scm": {
-        "dirty": 10,
-        "pull": null
-      }
+      "scm": null
     },
     {
       "id": "@1",
@@ -72,19 +69,19 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "a76c2116",
+      "uid": "86a5509c",
       "agent": null,
       "harnessId": null,
       "model": null,
       "statusSource": "activity",
-      "command": "bash",
+      "command": "sleep",
       "cwd": "/home/me/ah-host/repo",
       "project": "repo",
       "projectPath": "/home/me/ah-host/repo",
       "branch": "main",
       "worktree": false,
       "status": "busy",
-      "detail": "$ true",
+      "detail": ".",
       "limit": null,
       "limitResetsAt": null,
       "ask": null,
@@ -92,8 +89,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798055915,
-      "createdAt": 1798055913,
+      "activity": 1798320658,
+      "createdAt": 1798320655,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -108,13 +105,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1798055913,
-      "contentAt": 1798055915,
+      "busySince": 1798320655,
+      "contentAt": 1798320658,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1798055915520
+        "at": 1798320657858
       },
       "scm": {
         "dirty": 0,
@@ -128,7 +125,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "e5a766f3",
+      "uid": "e833050c",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -166,8 +163,8 @@
       "askId": "91e328242b5c5fcc",
       "viewers": 0,
       "devices": [],
-      "activity": 1798055913,
-      "createdAt": 1798055913,
+      "activity": 1798320656,
+      "createdAt": 1798320656,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -175,7 +172,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1798055915
+        "since": 1798320657
       },
       "order": 200,
       "launch": null,
@@ -185,13 +182,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "waitingSince": 1798055915,
-      "contentAt": 1798055915,
+      "waitingSince": 1798320657,
+      "contentAt": 1798320656,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1798055913,
+      "turnSince": 1798320656,
       "recovery": null
     }
   ],
@@ -588,7 +585,7 @@
       "resume": "codex resume --last",
       "resumeId": "codex resume {id}",
       "fork": "codex fork {id} -c 'tui.resume_cwd=\"current\"'",
-      "match": "^codex",
+      "match": "^codex(-(x86_64|aarch64)-[\\w-]+)?$",
       "trust": {
         "pattern": "Trust this folder\\? Codex can",
         "accept": "^Trust and continue"
@@ -1739,6 +1736,7 @@
     "reviewShownCommit": 1,
     "usage": 1,
     "activityPush": 1,
+    "pushRelay": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
@@ -1750,7 +1748,6 @@
     "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
-    "pushRelay": 1,
     "queueHeld": 1,
     "cwdGone": 1,
     "sendId": 1,
@@ -1771,21 +1768,21 @@
     "houseUpdate": 1,
     "movePrepare": 1,
     "moveAccepted": 1,
-    "moveWork": 1,
     "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
     "replyUserAt": 1,
-    "live": 1
+    "live": 1,
+    "moveWork": 1
   },
   "jobs": {
     "next": [],
     "running": [],
     "waiting": [
       {
-        "id": "jb-766ebd0c",
+        "id": "jb-d093d565",
         "name": "Storage",
-        "runId": "jr-bb134f0f",
+        "runId": "jr-36925d74",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1793,13 +1790,13 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798142316,
-        "askedAt": 1798055916
+        "expiresAt": 1798407058,
+        "askedAt": 1798320658
       },
       {
-        "id": "jb-a051ff50",
+        "id": "jb-334629ad",
         "name": "Ship it today?",
-        "runId": "jr-d1300b4e",
+        "runId": "jr-118ffa88",
         "title": "Ship it today?",
         "body": "",
         "options": [
@@ -1807,10 +1804,10 @@
           "Tomorrow"
         ],
         "freeText": true,
-        "expiresAt": 1798142316,
-        "askedAt": 1798055916,
+        "expiresAt": 1798407058,
+        "askedAt": 1798320658,
         "from": {
-          "uid": "e5a766f3",
+          "uid": "e833050c",
           "title": "test-asker",
           "agent": "test-asker"
         }
@@ -1832,7 +1829,7 @@
   },
   "checkouts": {
     "revision": 0,
-    "active": 0,
+    "active": 1,
     "overlaps": 0,
     "reclaimableCount": 0,
     "reclaimableBytes": 0
