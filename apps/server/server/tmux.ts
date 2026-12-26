@@ -8,6 +8,7 @@ import { existsSync, readdirSync, readFileSync, readlinkSync, realpathSync } fro
 import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { DomainError } from './errors.ts';
 import { imagePieces } from './imagePaths.ts';
 
 const run = promisify(execFile);
@@ -174,6 +175,18 @@ export function livePath(path: string): string {
 }
 
 /**
+ * The windows couldn't be read (a list cut short twice, tmux too slow to answer): `cause` says
+ * why, for the log. `untyped`: this look came before any key, so nothing went in. Elsewhere
+ * nothing is said of that: a stop may have gone in before this look.
+ */
+export class UnseenError extends DomainError {
+  constructor(why: unknown, untyped = false) {
+    super(503, untyped ? "its screen couldn't be read just now and nothing was typed: try again" : "ah couldn't look at its sessions just now: try again", 'look_again');
+    this.cause = why;
+  }
+}
+
+/**
  * Every window, or an error when tmux's answer isn't whole twice in a row: a window or a uid
  * that's missing because the answer was cut must never read as one that's gone.
  */
@@ -195,7 +208,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       throw new Error(`tmux's window list came back cut short, twice: ${n === undefined ? 'rows are missing' : `${n} fields in a row of ${WINDOW_FIELDS.length}`}, ${out.length} characters in all`);
     }
   } catch (err) {
-    if (!isNoServer(err)) throw err;
+    if (!isNoServer(err)) throw new UnseenError(err);
     if (!/no current target/.test(String((err as { stderr?: string }).stderr ?? err))) server = { pid: 0, gone: true, empty: false };
     else if (!server.empty || !server.pid) {
       // Alive but empty: its pid once (it may be a new server), then while it stays empty, as is.

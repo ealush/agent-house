@@ -2422,7 +2422,7 @@ export class Core {
       if (answer === 'approve') this.guard(w, actorUid, owner);
       return w;
     };
-    const w = check((await this.tick()).windows.find((w) => w.uid === uid));
+    const w = check((await this.beforeTyping(this.tick())).windows.find((w) => w.uid === uid));
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
     await this.withInput(uid, async () => {
@@ -2445,6 +2445,13 @@ export class Core {
     const told = toldOf(ask);
     const over = told?.entry ?? onlyAsked(told?.said ?? '');
     if (over) t.forgetTold(id, over).catch(() => {});
+  }
+
+  /** An answer's look at the screen before its first key: when it fails, nothing was typed, and the caller is told so. */
+  private beforeTyping<T>(look: Promise<T>): Promise<T> {
+    return look.catch((err) => {
+      throw err instanceof t.UnseenError ? new t.UnseenError(err.cause, true) : err;
+    });
   }
 
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
@@ -2516,7 +2523,7 @@ export class Core {
    */
   async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false, device: string | null = null, owner = person) {
     this.assertControl(actorUid, uid, 'choose');
-    const state = await this.tick();
+    const state = await this.beforeTyping(this.tick());
     const w = state.windows.find((w) => w.uid === uid);
     if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting') throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
@@ -2589,7 +2596,7 @@ export class Core {
    */
   async answerGate(uid: string, o: { text: string } | { back: true } | { callback: string }, actorUid?: string | null, owner = false): Promise<{ status?: number }> {
     this.assertControl(actorUid, uid, 'gate');
-    const state = await this.tick();
+    const state = await this.beforeTyping(this.tick());
     const w = state.windows.find((w) => w.uid === uid);
     if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
     const back = 'back' in o;
@@ -2955,7 +2962,7 @@ export class Core {
   }
 
   private async askingWindow(uid: string, prompt?: string) {
-    const state = await this.tick();
+    const state = await this.beforeTyping(this.tick());
     const w = state.windows.find((w) => w.uid === uid);
     if (!w?.agent) throw new CoreError(404, 'session not found', 'session_not_found');
     if (w.status !== 'waiting' || w.ask?.kind !== 'choice') throw new CoreError(409, 'it is no longer asking', 'not_waiting');
