@@ -130,8 +130,11 @@ const tmux = (args) => new Promise((done) => execFile('tmux', args, { timeout: 2
 const retell = (to) => ['set-option', '-w', '-q', '-F', '-t', pane, '@ah-told', to];
 /** `@ah-told` without what `pattern` finds. In it dots stand for colons, which end a pattern of tmux's. */
 const without = (pattern, of = '@ah-told') => `#{s/${pattern} ?//:${of}}`;
+/** The most that's kept of it. What's more is cut off its end, and "full" says so from then on, until nothing is left of it: what was lost may still wait. */
+const KEPT = 2000;
+const FULL = `#{?#{||:#{!=:#{=${KEPT}:@ah-told},#{@ah-told}},#{&&:#{m:tells full*,#{@ah-told}},#{m:*[0-9]*,#{@ah-told}}}},full ,}`;
 /** With one more in front, after the word that this agent's hooks tell at all (`tells`): from then on a request nothing was told of isn't taken for an older hook's. */
-const before = (name, p, rest) => `tells ${[name, ...callOf(p), Math.floor(Date.now() / 1000)].join(':')} #{=2000:#{s/^tells ?//:${rest}}}`;
+const before = (name, p, rest) => `tells ${FULL}${[name, ...callOf(p), Math.floor(Date.now() / 1000)].join(':')} #{=${KEPT}:#{s/^tells ?(full ?)?//:${rest}}}`;
 
 /** What Claude asks permission for, before what it asked last: several may wait at once, and the first of them is drawn. */
 async function tellRequest(p) {
@@ -143,7 +146,7 @@ async function tellRequest(p) {
  * Changes what was told as the turn goes on. Claude Code waits for this before a call, and draws a request while the hook that
  * tells it still runs: so a command is told of as it begins, and until that one is over the request on the screen may be its. What
  * the same agent asked before may be over then (a no in the terminal tells no hook), or still be drawn: it's kept as that (`asked`).
- * A call that ended takes its own along, the main agent's turn all of that one's, and another agent that starts here everything.
+ * A call that ended takes its own along, an agent's end or the main agent's turn all of that one's, and another agent that starts here everything.
  */
 function untell(p) {
   const event = p.hook_event_name;
@@ -151,7 +154,7 @@ function untell(p) {
   if (event === 'PreToolUse' && p.tool_name === 'Bash') return retell(`#{?@ah-told,${before(begun(p), p, `#{s/${whose(p)}/${asked(p)}/:@ah-told}`)},}`);
   const any = `(${[whose(p), begun(p), asked(p)].join('|')})`;
   if (/^PostToolUse/.test(event)) return retell(without(p.tool_input ? `${any}.${callOf(p).join('.')}.[0-9]+` : `${any}.[^ ]*`));
-  if (!p.agent_id && /^(?:Stop|UserPromptSubmit)$/.test(event)) return retell(without(`${any}.[^ ]*`));
+  if (p.agent_id ? event === 'SubagentStop' : /^(?:Stop|UserPromptSubmit)$/.test(event)) return retell(without(`${any}.[^ ]*`));
   return !p.agent_id && ((event === 'SessionEnd' && p.reason !== 'clear') || (event === 'SessionStart' && !['compact', 'clear'].includes(p.source))) ? ['set-option', '-w', '-q', '-u', '-t', pane, '@ah-told'] : null;
 }
 

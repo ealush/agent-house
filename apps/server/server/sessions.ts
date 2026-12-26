@@ -10,7 +10,7 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { imagePieces } from './imagePaths.ts';
-import { captureHistory, capturePane, forgetTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
+import { captureHistory, capturePane, forgetTold, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -18,8 +18,8 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, readPermission, tellOf, toldOf } from './permission.ts';
-import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
+import { asksLeave, onlyBegun, readPermission, someAsked, tellOf, toldOf } from './permission.ts';
+import { asksNothing, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
@@ -1114,15 +1114,14 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // Only Claude Code's hooks tell; what one left that was killed isn't about the agent that came after it.
       const told = agent === 'claude' || config.presets.find((p) => p.id === agent)?.feed === 'claude' ? w.told : '';
       if (ask && !gate && ask.kind !== 'choice' && ask.kind !== 'question') ask = tellOf(ask, tail, w.width, hookAsk, told);
-      // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment, unless it was drawn already: it may not be yet.
-      if (/ (?:main|sub|MAIN|SUB)/.test(w.told) && tail.length) {
+      // Its input box is back with nothing over it, so what it asked is over (a no in the terminal tells no hook). No request in sight is no proof: a view may lie over it. Not one told this very moment, unless it was drawn already: it may not be yet.
+      if (someAsked(w.told) && tail.length) {
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
-          if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, w.told, was).catch(() => {});
+          if (was && entry && was !== entry && w.told.toLowerCase().includes(was)) forgetTold(w.windowId, was).catch(() => {});
           drawnTold.set(w.windowId, { said: w.told, entry: entry ?? was });
-        }
-        else if (drawnTold.get(w.windowId)?.said === w.told || Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) > 2) forgetTold(w.windowId, w.told).catch(() => {});
+        } else if (asksNothing(tail, w.width) && (drawnTold.get(w.windowId)?.said === w.told || !(Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) <= 2))) keepTold(w.windowId, w.told, onlyBegun(w.told)).catch(() => {});
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
       // The mode on screen beats the launch flag: Shift+Tab in the terminal, or a
