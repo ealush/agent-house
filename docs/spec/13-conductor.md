@@ -680,18 +680,20 @@ survive an ah restart.
 ```ts
 { phase: 'working' | 'waiting' | 'finished' | 'limited' | 'starting' | 'failed',
   detail: string | null,   // one line, ≤ 120 chars; null under a private preview
-  answerable: boolean,     // an ask the Lock Screen can approve or deny
+  answerable: boolean,     // always false: apps before `whole` cut `detail` at two lines and drew Approve under it
+  whole?: true,            // `detail` says all that a yes would do: Approve may stand under it, all of it in sight
+  prompt?: string,         // with `whole`: the request it's about, sent back with the answer
   since: number,           // when this phase began (epoch seconds)
   until?: number | null }  // limited: the reset, or when ah will carry on
 ```
 
-`starting`, `failed`, `interrupted` and `until` are newer than the first app build: a client that
-doesn't know a phase shows its name, and ignores `until`.
+`starting`, `failed`, `interrupted`, `until` and `whole` are newer than the first app build: a client that
+doesn't know a phase shows its name, and ignores `until` and `whole`.
 
 | The session | Phase | Ends it |
 |---|---|---|
 | working (`busy`) | `working`, with what it's doing | |
-| asking (`waiting`) | `waiting`, with the ask; `answerable` when it can be answered there | |
+| asking (`waiting`) | `waiting`, with the ask; `whole` when it can be answered there | |
 | at a limit, automatic recovery planned (`recovery.state` `scheduled`) | `limited`, "Going on after the reset", `until` = the attempt | no |
 | at a limit, no plan | `limited`, the notice, `until` = its reset | yes |
 | another failure with a retry planned | `limited`, "Trying again", `until` | no |

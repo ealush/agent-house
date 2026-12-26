@@ -23,8 +23,9 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `not_waiting` | 409 | It stopped waiting (answered elsewhere, or moved on). | Refresh, don't retry. |
 | `prompt_changed` | 409 | It's asking something else than what you answered. | Show the new prompt. |
 | `already_answered` | 409 | That prompt was just answered (here or on another device). | Don't retry. |
+| `look_again` | 503 | tmux's list of windows couldn't be read just then, so ah doesn't know what's on screen. | Try again. |
 | `choice_gone` | 409 | The picker row isn't on screen any more. | Refresh. |
-| `not_a_yes` | 409 | Approving would press Enter on a highlighted row that doesn't say yes (a trust prompt's "No, exit"). | Pick the row you mean. |
+| `not_a_yes` | 409 | Approving would pick a row that isn't a plain yes ("Yes, and don't ask again", a trust prompt's "No, exit"), or no row can be read. | Pick the row you mean. |
 | `answer_first` | 409 | A prompt is on screen in front of what you asked for. | Show the prompt. |
 | `gate_first` | 409 | A sign-in, trust or setup screen is in front of the agent. | Show the gate. |
 | `busy` | 409 | It's working; this needs it idle (relaunch, fork, restore without interrupt). | Offer to wait or stop. |

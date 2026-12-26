@@ -1,6 +1,7 @@
 // The command palette and the shortcut table: what opens with ⌘⇧P and ⌘/ (and Settings →
 // Shortcuts), loaded when one opens, not with the page (App and Settings import it on demand).
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { chose } from './askGuard.ts';
 import { DETAILS } from './commandDetails.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
@@ -525,10 +526,9 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
           up();
         } else if (e.key === 'Backspace' && !query && stack.length > 1) {
           up();
-        } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-          choose(selected, true);
         } else if (e.key === 'Enter') {
-          choose(selected);
+          chose();
+          choose(selected, e.metaKey || e.ctrlKey);
         } else if (e.key === 'Escape' && query) {
           // Escape steps back one level: the search, then out of a category, then the palette closes.
           setQuery('');

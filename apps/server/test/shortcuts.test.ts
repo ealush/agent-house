@@ -1,3 +1,4 @@
+import { OPTION, PLACES } from './fixtures/mac-option.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -11,6 +12,7 @@ import {
   handleShortcutKey,
   hintChord,
   matchShortcut,
+  optionWrites,
   readOverrides,
   registerCommand,
   resolveChords,
@@ -302,4 +304,49 @@ test('an open menu keeps the keys to itself, as a dialog does', () => {
   const root = (open: string) => ({ querySelector: (sel: string) => (sel.split(', ').includes(open) ? {} : null) });
   assert.equal(shortcutContext(null, root('[role="menu"]')), 'dialog');
   assert.equal(shortcutContext(null, root('none')), 'app');
+});
+
+test('on a Mac whose layout writes [ ] | { } with Option and a digit, they write; ™ and the like leave it a shortcut', () => {
+  const was = Object.getOwnPropertyDescriptor(navigator, 'platform');
+  const on = (platform: string) => Object.defineProperty(navigator, 'platform', { value: platform, configurable: true });
+  const option = (key: string, digit: number, scope: Scope, more = {}) => matchShortcut({ key, code: `Digit${digit}`, metaKey: false, ctrlKey: false, altKey: true, shiftKey: false, ...more }, scope);
+  try {
+    on('MacIntel');
+    for (const scope of ['field', 'terminal'] as Scope[]) {
+      for (const [i, key] of [...'[]|{}'].entries()) assert.equal(option(key, i + 5, scope), null, `German ${key}`);
+      assert.equal(option('{', 5, scope), null, 'French {');
+      assert.equal(option('[', 5, scope, { shiftKey: true }), null, 'French [');
+      assert.equal(option('™', 2, scope), 'workspace-2');
+      assert.equal(option('5', 5, scope), 'workspace-5', 'a layout that gives the digit itself');
+      assert.equal(option('ﬁ', 5, scope, { shiftKey: true }), 'to-workspace-5');
+    }
+    assert.equal(option('#', 3, 'field'), null, 'British #');
+    assert.equal(option('[', 5, 'app'), 'workspace-5', 'nothing to write in');
+    const german5 = { key: '[', code: 'Digit5', metaKey: false, ctrlKey: false, altKey: true, shiftKey: false };
+    assert.equal(matchShortcut(german5, 'field', { 'go-inbox': [{ key: '5', alt: true }] }), 'go-inbox', 'chosen by hand');
+    on('Linux x86_64');
+    assert.equal(option('[', 5, 'field'), 'workspace-5');
+  } finally {
+    if (was) Object.defineProperty(navigator, 'platform', was);
+    else delete (navigator as { platform?: string }).platform;
+  }
+});
+
+test('of all the keys of a layout, Option writes in a terminal only where it gives a character its key has not got', () => {
+  const was = Object.getOwnPropertyDescriptor(navigator, 'platform');
+  Object.defineProperty(navigator, 'platform', { value: 'MacIntel', configurable: true });
+  const written = (layout: keyof typeof OPTION) => (['alone', 'shift'] as const).flatMap((how) => PLACES.flatMap((code, i) => {
+    const key = OPTION[layout][how][i];
+    return optionWrites({ key, code, altKey: true, ctrlKey: false, metaKey: false }) ? [`${how === 'shift' ? '⇧' : ''}${code} ${key}`] : [];
+  }));
+  try {
+    // Every key stays Meta: ` with Option and Shift on a US one, - and ; on a Hebrew one are those keys' own.
+    assert.deepEqual(written('US'), []);
+    assert.deepEqual(written('Hebrew'), []);
+    assert.deepEqual(written('German'), ['Digit5 [', 'Digit6 ]', 'Digit7 |', 'Digit8 {', 'Digit9 }', "Equal '", 'KeyL @', '⇧Digit3 #', '⇧Digit7 \\']);
+    assert.deepEqual(written('French'), ['Digit5 {', 'Minus }', 'Backslash @', '⇧Digit5 [', '⇧Minus ]', '⇧Backslash #', '⇧KeyL |', '⇧Period \\']);
+  } finally {
+    if (was) Object.defineProperty(navigator, 'platform', was);
+    else delete (navigator as { platform?: string }).platform;
+  }
 });

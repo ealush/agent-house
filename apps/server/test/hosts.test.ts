@@ -442,7 +442,7 @@ test('Run on: supervision is the hub’s, and a session there can’t speak as i
 test('Run on: a prompt there is answered from the hub, and the guardrail reads that host’s screen', async () => {
   const picker = fileURLToPath(new URL('./fixtures/picker.js', import.meta.url));
   const dir = mkdtempSync(join(tmpdir(), 'ah-keys-'));
-  const house = await startHouse({ agents: [{ id: 'asker', name: 'Asker', command: `exec ${process.execPath} ${picker} push ${dir}/keys.log`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }] });
+  const house = await startHouse({ agents: [{ id: 'asker', name: 'Asker', command: `exec ${process.execPath} ${picker} push ${dir}/keys.log`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }] });
   try {
     const { hub, farId, farProject, project } = house;
     const typed = () => (existsSync(`${dir}/keys.log`) ? readFileSync(`${dir}/keys.log`, 'utf8').trim().split('\n').map((l) => JSON.parse(l.slice(4))).join('') : '');

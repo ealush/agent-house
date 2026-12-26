@@ -10,9 +10,8 @@ import { attachedSpaceFor, spaceToSend, type HostSpaces } from './spaces.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesFor, worksFor } from './machines.ts';
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
-import { showError } from './ask.tsx';
-import { toast as showToast, toastHolds } from './toast.tsx';
-import { copyText } from './selection.ts';
+import { sayNotStarted, showError } from './ask.tsx';
+import { toast } from './toast.tsx';
 import { frontAgents, look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { EffortPicker, ModelPicker, Popover, effortName, type Pick } from './ModelPicker.tsx';
@@ -56,13 +55,14 @@ type Props = {
   onClose: () => void;
   /** `here`: this New session is still open. Started and left, it takes nobody to it. */
   onCreated: (host: string, id: string, uid: string, here: boolean) => void;
+  /** Opened again, with what it was opened with: closed with changes, over a message left here. */
+  onAgain?: () => void;
   /** Queue flash for that first message. */
   onSent?: (r: SendResult) => void;
 };
 
 const NEW_SESSION = '\u0000new';
 
-const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -88,10 +88,17 @@ type Chosen = {
   session: string;
   newSession: string;
 };
-type DraftKey = 'session';
+/** 'given': opened with words of its own (a note's, Send to…) over a message left here, which stays set aside meanwhile. */
+type DraftKey = 'session' | 'given';
 const kept = new Map<DraftKey, Kept>();
 alsoUnsent(() => [...kept.values()].some((k) => !!k.prompt.trim()), 'page');
-alsoUnsent(toastHolds, 'page');
+/** A message left here, for the next New session opened without words of its own. */
+const leftOne = () => {
+  const draft = kept.get('session');
+  return !!draft && (!!draft.prompt.trim() || draft.files.length > 0);
+};
+/** A 'given' one closed with changes, coming back by its notice. */
+let comingBack: Kept | undefined;
 /** The open screen's files, told of an upload that finished into its draft. */
 const showing = new Map<DraftKey, (files: Attachment[]) => void>();
 function editKept(key: DraftKey, host: string, edit: (files: Attachment[]) => Attachment[]) {
@@ -219,18 +226,12 @@ function countLaunch(id: string) {
   }
 }
 
-
-/** A session that didn't start, and the message it was to have, which is nowhere else: there until it's taken or closed. */
-function sayWithWords(why: string, words: string) {
-  const copy = () => void copyText(words).then((ok) => (ok ? showToast('Copied its message') : sayWithWords("Couldn't copy it.", words)));
-  showToast({ text: "Couldn't start the session", detail: why, tone: 'error', stays: true, action: { label: 'Copy its message', run: copy } });
-}
-
-export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, spaceContext = null, spaces = [], onClose, onCreated, onSent }: Props) {
-  const draftKey: DraftKey = 'session';
+export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd, initialPrompt = '', initialPreset, initialMachine, placed = false, spaceContext = null, spaces = [], onClose, onAgain, onCreated, onSent }: Props) {
+  const [draftKey] = useState<DraftKey>(() => (initialPrompt && leftOne() ? 'given' : 'session'));
   // Opened again with nothing of its own to say (a note's words): as it was left, on the host its files are on.
   const [left] = useState(() => {
-    const draft = initialPrompt ? undefined : kept.get(draftKey);
+    const draft = initialPrompt ? comingBack : kept.get(draftKey);
+    comingBack = undefined;
     return draft && hosts.includes(draft.host) && !draft.sent ? draft : undefined;
   });
   const [host, setHost] = useState(left?.host ?? initialHost);
@@ -426,6 +427,12 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
     stillOpen.current = true;
     return () => {
       stillOpen.current = false;
+      // It doesn't take the place of the one set aside. Started, its press still counts on it (submitWith).
+      const draft = kept.get('given');
+      if (draftKey !== 'given' || !draft || sent.current) return;
+      kept.delete(draftKey);
+      if (draft.prompt !== initial.text || draft.files.length !== initial.uploads.length)
+        toast({ text: 'Message closed', ms: 10_000, action: { label: 'Open', run: () => ((comingBack = draft), onAgain?.()) } });
     };
   }, []);
   useEffect(() => {
@@ -741,10 +748,18 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       const now = kept.get(draftKey);
       return now?.sent === press ? now : undefined;
     };
+    /** Closed, one that was opened over a message left here has nowhere to come back to. */
+    const over = () => draftKey === 'given' && !stillOpen.current;
     /** It's a draft again. */
     const back = (draft: Kept | undefined) => {
       sent.current = null;
-      if (draft) kept.set(draftKey, { ...draft, sent: undefined });
+      if (over()) {
+        if (mineNow()) kept.delete(draftKey);
+      } else if (draft) kept.set(draftKey, { ...draft, sent: undefined });
+    };
+    /** Closed by now: said where you are, with its words when they're kept nowhere else. */
+    const say = (why: string, keptHere: boolean) => {
+      if (!stillOpen.current) sayNotStarted(why, keptHere ? '' : withAttachments((asLeft?.files ?? []).filter((f) => f.path), prompt.trim()));
     };
     try {
       // Pressed Start before the path was checked: if it means a new folder, say so first.
@@ -754,7 +769,9 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
         dirState = d?.state ?? null;
         if (dirState) setPlace({ host: where, cwd: path, state: dirState, git: d?.git, hasHead: d?.hasHead });
         if (dirState === 'new') {
-          back(mineNow());
+          const own = mineNow();
+          back(own);
+          say(`There’s no folder ${path} yet. New session asks before it makes one.`, !!own && !over());
           setBusy(false);
           return;
         }
@@ -845,17 +862,13 @@ export function NewDialog({ hosts, initialHost, hostState, clientFor, initialCwd
       // Back in the form, open or not. Something else begun there since keeps its place, and its words go with what's said.
       const now = kept.get(draftKey);
       const own = mineNow();
-      const free = !!own || !now || (!showing.has(draftKey) && !now.prompt.trim() && !now.files.length);
+      const free = !over() && (!!own || !now || (!showing.has(draftKey) && !now.prompt.trim() && !now.files.length));
       const mine = own ?? asLeft;
       // In the folder it was sent for, wherever it's opened again from.
       if (unsure) touched.current = true;
       const folder = { machine, cwd, origin: { ...origin.current }, hub: hubFolder };
       back(free && mine ? { ...mine, ...(mine.chosen ? { chosen: { ...mine.chosen, folder } } : {}), again: again.current } : undefined);
-      if (!stillOpen.current) {
-        const words = withAttachments((asLeft?.files ?? []).filter((f) => f.path), prompt.trim());
-        if (!free && words) sayWithWords(why, words);
-        else showToast({ text: "Couldn't start the session", detail: why, tone: 'error' });
-      }
+      say(why, free);
       setError(why);
       if ((err as { code?: string } | null)?.code === 'checkout_owned') setOwnershipConflict(true);
       setBusy(false);

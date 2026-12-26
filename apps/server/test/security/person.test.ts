@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_PRESETS } from '../../server/config.ts';
-import { cleanup, http, signIn, startAh, until, type Ah, type Res } from '../helpers.ts';
+import { cleanup, http, signIn, startAh, tellsOf, until, type Ah, type Res } from '../helpers.ts';
 import { fakePresets } from '../fake-agents.ts';
 import { identityOf, startHouse } from '../hosts-bed.ts';
 
@@ -57,12 +57,16 @@ before(async () => {
   copyFileSync(path('../fixtures/drawn-dialog.js'), drawn);
   const forced = join(logs, 'forced.txt');
   writeFileSync(forced, readFileSync(screen('command-80x24'), 'utf8').replaceAll('mkdir -p build/x && cp README.md build/x/', 'git push --force origin main'));
+  // The same, taller than its window: what stands over its question is gone, its line too.
+  const cut = join(logs, 'cut.txt');
+  const rows = readFileSync(forced, 'utf8').split('\n');
+  writeFileSync(cut, [' │ && git push --force origin main', ...rows.slice(rows.findIndex((l) => /Do you want to proceed/.test(l)) - 1)].join('\n'));
   copyFileSync(path('../fixtures/picker.js'), asker);
   for (const [agent] of TRUST) copyFileSync(path('../fixtures/drawn-dialog.js'), join(logs, `trusts-${agent}.js`));
   ah = await startAh({
     idleAfter: 4,
     presets: [
-      claude(drawn, join(logs, 'keys.log'), screen('command-80x24'), forced),
+      claude(drawn, join(logs, 'keys.log'), screen('command-80x24'), cut, forced),
       { id: 'asker', name: 'Asker', command: `${process.execPath} ${asker} question ${logs}/asks.log`, match: '^asker$', questions: 'claude' },
       ...TRUST.map(([agent, shot]) => ({ id: `trusts-${agent}`, name: agent, command: `exec ${process.execPath} ${join(logs, `trusts-${agent}.js`)} ${logs}/trusts-${agent}.log ${path(`../../server/fixtures/gates/${shot}.txt`)}`, match: `^trusts-${agent}$`, trust: DEFAULT_PRESETS.find((p) => p.id === agent)!.trust })),
     ],
@@ -91,11 +95,14 @@ const refused = (r: Res, code: string, what: string) => {
 };
 const audited = async (event: string) => (await http(ah, 'GET', '/api/auth/overview', { cookie })).json().audit.find((a: any) => a.event === event);
 
+/** A key is there for its agent once ah has answered. The stand-in reads it, and writes it down, in its own time. */
+const arrived = (log: string, what: string) => until(() => existsSync(log) && /KEY:/.test(readFileSync(log, 'utf8')), 10_000, what);
+
 async function launch(preset: string): Promise<{ uid: string; id: string; w: () => Promise<any>; keys: () => string; hook: (p: object) => void; next: () => void }> {
   const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset, cwd: `${ah.dir}/files` } });
   assert.equal(made.status, 201, made.body);
   const { id, uid } = made.json();
-  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  if (preset === 'claude') ah.tmux('resize-window', '-t', id, '-x', '80', '-y', '45'); // As wide as its screens: the line over a request goes from edge to edge.
   const w = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid);
   await until(async () => (await w())?.agent === preset, 15_000, `${preset} up`).catch(async (err) => assert.fail(`${err.message}: ${JSON.stringify(await w())?.slice(0, 600)} ${ah.tmux('capture-pane', '-p', '-t', id)}`));
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
@@ -163,24 +170,41 @@ test('a session that names itself decides none of these either', async () => {
 
 test("a dangerous command, and a yes that lasts, are approved by a person; a plain one as before", async () => {
   const s = await launch('claude');
-  const prompted = async (drawn: RegExp) => {
+  const prompted = async (drawn: RegExp, command: string, again = true) => {
     s.hook({ hook_event_name: 'UserPromptSubmit' });
+    tellsOf(ah, s.id, command);
     s.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+    // Drawn once its hooks have run: a pass in between would name the new screen by the old report.
+    if (again) s.next();
     await until(() => drawn.test(ah.tmux('capture-pane', '-p', '-J', '-t', s.id)), 10_000, 'its prompt drawn');
     return until(async () => {
       const w = await s.w();
       return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null;
     }, 10_000, 'needs you');
   };
-  let w = await prompted(/mkdir -p/);
+  let w = await prompted(/mkdir -p/, 'mkdir -p build/x && cp README.md build/x/', false);
   const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
   for (const [who, call] of others()) {
     for (const key of ['2', '3']) refused(await http(ah, 'POST', at('choose'), { ...call, body: { key, prompt: w.askId } }), 'person_only', `${who}, row ${key}`);
     refused(await http(ah, 'POST', at('send'), { ...call, body: { text: '2' } }), 'person_only', `${who}, typed`);
   }
   assert.equal(s.keys(), '', 'nothing typed');
-  s.next();
-  w = await prompted(/git push --force/);
+  // Two rules, in this order (Core.answer, Core.choose): who may give a yes, then whether one can be given at all. Out of
+  // sight in part, it can't be, so a person hears that; anyone else hears first that it isn't theirs to give.
+  w = await prompted(/&& git push --force/, 'pnpm test && git push --force origin main');
+  await until(async () => (await s.w())?.ask?.unseen, 10_000, 'known to be cut');
+  w = await s.w();
+  for (const [who, call] of others()) {
+    const r = await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } });
+    assert.deepEqual([r.status, r.json().code], [403, 'guardrail_blocked'], `${who}, cut off: ${r.body}`);
+    assert.match(r.json().error, /^only you can approve this: it can't be checked that its screen shows all of it/, who);
+  }
+  for (const [who, call] of people()) for (const [how, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) {
+    const r = await http(ah, 'POST', at(how), { ...call, body: { ...body, prompt: w.askId } });
+    assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], `${who}, cut off: ${r.body}`);
+  }
+  assert.equal(s.keys(), '', 'nothing typed');
+  w = await prompted(/^(?![\s\S]*&& git push)[\s\S]*git push --force/, 'git push --force origin main');
   for (const [who, call] of others()) {
     refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', who);
     refused(await http(ah, 'POST', at('choose'), { ...call, body: { key: '1', prompt: w.askId } }), 'guardrail_blocked', who);
@@ -191,7 +215,7 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
   assert.equal(s.keys(), '', 'nothing typed');
   const yes = await http(ah, 'POST', at('choose'), { token: app, origin: null, body: { key: '2', prompt: w.askId } });
   assert.equal(yes.status, 200, yes.body);
-  assert.match(s.keys(), /KEY:/, 'and it was typed');
+  await arrived(join(logs, 'keys.log'), 'the yes, typed');
   assert.deepEqual((await audited('session.choose')).asker, { kind: 'person', device: 'iPhone' });
 });
 
@@ -214,7 +238,7 @@ test("an agent's own question to its user isn't answered by a caller nobody can 
   // How a whole answer goes in is choices.test.ts's: here, that a person's does.
   const yours = await http(ah, 'POST', `/api/sessions/${s.uid}/questions`, { token: app, origin: null, body });
   assert.notEqual(yours.status, 403, yours.body);
-  assert.match(readFileSync(typed, 'utf8'), /KEY:/);
+  await arrived(typed, 'the answers, typed');
 });
 
 test("a yes to a folder's question lets that one start go on, whoever says it, and only a person's is remembered", async () => {
@@ -225,7 +249,7 @@ test("a yes to a folder's question lets that one start go on, whoever says it, a
     const w = await until(async () => { const w = await s.w(); return w?.ask?.trust ? w : null; }, 10_000, `${agent}'s question`);
     const r = await http(ah, 'POST', `/api/sessions/${s.uid}/choose`, { ...call, body: { key: w.ask.trust.accept, prompt: w.askId } });
     assert.equal(r.status, 200, `${agent}, ${who}: ${r.body}`);
-    assert.match(readFileSync(join(logs, `trusts-${agent}.log`), 'utf8'), /KEY:/, `${agent}: typed`);
+    await arrived(join(logs, `trusts-${agent}.log`), `${agent}: typed`);
   }));
   assert.equal(await known(), 0, "not remembered as the owner's");
 });

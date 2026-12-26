@@ -1,0 +1,24 @@
+▝▜██████▀  API Usage Billing
+  ▝▝   ▝▝   ~/code/orbit
+
+
+❯ go ask
+
+──────────────────────────────────────
+  Ask · Color
+
+  │ Which color should the orbit
+  │ page have?
+    1. Blue
+       Calm
+    2. Green
+       Fresh
+    3. Type something else
+
+
+  Send or clear your message to answe…
+
+──────────────────────────────────────
+❯ and then
+──────────────────────────────────────
+  ⏸ manual mode on

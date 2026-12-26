@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import palettes from '../../../../packages/design/palettes.json' with { type: 'json' };
+import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { openLevel } from './menus.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -23,8 +24,8 @@ const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 // A stand-in agent: named `claude` so ah detects it, drawing Claude's permission prompt.
 const FAKE_CLAUDE = `#!/bin/bash
 sleep "\${FAKE_DELAY:-0}"
-printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
-IFS= read -rsn1 key
+${ASKS}draw() { printf '\\033[2J\\033[H'; edge; printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'; }
+ask
 printf '\\033[2J\\033[Hanswered\\n'
 sleep 600
 `;

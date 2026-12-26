@@ -20,6 +20,8 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
     /// 409 `not_waiting` or `already_answered`: what was answered is over (answered here or on
     /// another device, or the agent moved on). Nothing was typed.
     case notWaiting(String)
+    /// 409 `not_a_yes`: it still waits, but Approve would pick something else than a plain yes. Nothing was typed.
+    case notAYes(String)
     /// 409 `stack_changed`: what would land isn't the list that was confirmed. Nothing merged.
     case stackChanged(String)
     /// 409 `layer_moved_on`: it was about another commit than the layer's newest. Nothing was marked,
@@ -55,6 +57,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
             case "agent_gone": self = .agentGone(message)
             case "prompt_changed": self = .promptChanged(message)
             case "not_waiting", "already_answered": self = .notWaiting(message)
+            case "not_a_yes": self = .notAYes(message)
             case "stack_changed": self = .stackChanged(message)
             case "layer_moved_on": self = .layerMovedOn(message)
             case "needs_confirmation": self = .needsConfirmation(message)
@@ -93,7 +96,7 @@ enum APIError: Error, Equatable, Sendable, LocalizedError {
         switch self {
         case .unauthorized(let m): return m.isEmpty ? "Signed out. Sign in again to continue." : m
         case .forbidden(let m): return m == "forbidden" ? "The host refused this request." : m
-        case .notFound(let m), .conflict(let m), .agentGone(let m), .promptChanged(let m), .notWaiting(let m), .stackChanged(let m), .layerMovedOn(let m), .needsConfirmation(let m), .tooManyAttempts(let m): return m
+        case .notFound(let m), .conflict(let m), .agentGone(let m), .promptChanged(let m), .notWaiting(let m), .notAYes(let m), .stackChanged(let m), .layerMovedOn(let m), .needsConfirmation(let m), .tooManyAttempts(let m): return m
         // The host's own words for an upload it won't take ("body too large") aren't a sentence.
         case .server(413, _): return "It’s larger than your host accepts."
         case .server(_, let m): return m

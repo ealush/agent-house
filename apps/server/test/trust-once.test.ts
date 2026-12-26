@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,6 +11,7 @@ import { asOwner, cleanup, http as request, signIn, sleep, startAh, until, type 
 import { bedDir, fakePresets } from './fake-agents.ts';
 import { identityOf, startHouse } from './hosts-bed.ts';
 import { WebSocket } from 'ws';
+import { DEFAULT_PRESETS } from '../server/config.ts';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/move-picker.js', import.meta.url));
 
@@ -22,9 +23,11 @@ let ah: Ah;
 // Two agents that open on a trust question (Codex's), each a program of its own.
 const asks = ['asker', 'other'].map((id) => {
   copyFileSync(FIXTURE, join(bed.bin, `${id}.js`));
-  return { id, name: id, command: `${process.execPath} ${join(bed.bin, `${id}.js`)}`, match: `^${id}$`, trust: { pattern: 'Trust this folder\\? Codex can', accept: '^Trust and continue' }, approveKeys: ['Enter'], denyKeys: ['Escape'] };
+  return { id, name: id, command: `${process.execPath} ${join(bed.bin, `${id}.js`)}`, resume: `${process.execPath} ${join(bed.bin, `${id}.js`)} --continue`, match: `^${id}$`, trust: { pattern: 'Trust this folder\\? Codex can', accept: '^Trust and continue' }, approveKeys: ['Enter'], denyKeys: ['Escape'] };
 });
-const host = () => startAh({ idleAfter: 1, presets: [...fakePresets(bed.bin), ...asks] }, bed.dir);
+// Claude Code's own trust question: a list, its cursor on No.
+const list = { id: 'list', name: 'list', command: `${process.execPath} ${fileURLToPath(new URL('./fixtures/added-folder.js', import.meta.url))} --screen gates/trust-claude-2-folder.txt`, match: '^node$', trust: DEFAULT_PRESETS.find((p) => p.id === 'claude')!.trust };
+const host = () => startAh({ idleAfter: 1, presets: [...fakePresets(bed.bin), ...asks, list] }, bed.dir);
 
 /** Your browser's sign-in. */
 let you: string;
@@ -278,6 +281,51 @@ test("on another machine of the House your yes counts there, and one its hub can
   } finally {
     await house.close();
   }
+});
+
+test('an agent that asks at every start is answered at every start, until you take the yes back', async () => {
+  // Claude Code in your home folder: it keeps no yes there, and asks again each time it's started.
+  const home = folder('home');
+  await yes(await start(home));
+  const [on, off] = [await start(home), await start(home, { trust: undefined })];
+  await trusted(on, 'its first start');
+  await yes(off);
+  const again = async (s: Session): Promise<Session> => {
+    assert.ok((await http(ah, 'DELETE', `/api/windows/${(await view(s)).id}`)).status < 300);
+    await until(async () => !(await view(s)), 10_000, 'ended');
+    const r = await http(ah, 'POST', `/api/sessions/${s.uid}/resume`, { body: {} });
+    assert.ok(r.status < 300, r.body);
+    return { uid: s.uid, id: (await until(() => view(s), 10_000, 'back')).id };
+  };
+  await Promise.all([again(on).then((s) => trusted(s, 'resumed')), again(off).then((s) => leftToYou(s, 'the checkbox off'))]);
+  await trusted(await again(on), 'and once more');
+  const body = { path: home };
+  const taken = await request(ah, 'DELETE', '/api/trust', { cookie: you, body, headers: { 'content-length': String(Buffer.byteLength(JSON.stringify(body))) } });
+  assert.equal(taken.status, 200, taken.body);
+  await leftToYou(await again(on), 'taken back');
+});
+
+test("a key lost while the agent starts is pressed again; one that never listens keeps its question, and nothing says ah answered", async () => {
+  const early = folder('early');
+  const one = await start(early, { preset: 'list' });
+  const key = (await asking(one)).ask.options.find((o: any) => /^Yes/.test(o.label)).key;
+  assert.equal((await choose(one, key)).status, 200);
+  await until(() => screen(one).includes('ADDED'), 10_000, 'your yes');
+  const loses = async (n: number) => {
+    writeFileSync(join(early, '.loses'), String(n));
+    const s = await start(early, { preset: 'list' });
+    await until(() => screen(s).includes('Trust this folder') || /ADDED|WITHOUT/.test(screen(s)), 20_000, 'it asks');
+    return s;
+  };
+  for (const n of [1, 2]) {
+    const s = await loses(n);
+    await until(() => /ADDED|WITHOUT/.test(screen(s)), 20_000, `${n} lost: answered`);
+    assert.match(screen(s), /ADDED/, `${n} lost`);
+  }
+  const never = await loses(1000);
+  await until(() => ah.log().includes(`trusting the folder for ${never.id} failed: Error: its question is still there`), 20_000, 'ah gives up');
+  assert.equal((await view(never)).ask.gate.kind, 'trust');
+  assert.doesNotMatch((await http(ah, 'GET', `/api/sessions/${never.uid}/feed`)).body, /Agent House trusted/);
 });
 
 test('what you trusted outlives a restart, and a host from before this knows where your agents have worked', async () => {

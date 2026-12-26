@@ -114,7 +114,7 @@ type Props = {
   onNotice?: (msg: string) => void;
   onSettingsOpen?: () => void;
   /** Hot swap finished: open the replacement window id on this host. */
-  onRelaunched?: (uid: string) => void;
+  onRelaunch?: () => (uid: string) => void;
   /** Bumped to pull focus here (e.g. "Reply" on an ask). */
   focusKey?: number;
   /** The focused pane's composer takes the model/effort commands. */
@@ -150,7 +150,7 @@ const cameBack = new Map<string, { text: string; id: string; notice: number }>()
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
-export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ queueSlot, client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunched, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
+export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBar({ queueSlot, client: hub, target, agent, w, onSent, onChange, onNotice = toast, onSettingsOpen, onRelaunch, focusKey, active = false, compact = false, sessions, chief = false }, ref) {
   // A hardware keyboard on a touch screen has keys to name.
   const hardwareKeyboard = useHardwareKeyboard();
   const touchOnly = TOUCH_SCREEN && !hardwareKeyboard;
@@ -732,7 +732,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   // ---------- model / effort / mode chip
 
-  const launch = useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched });
+  const launch = useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunch });
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;

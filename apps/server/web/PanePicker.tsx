@@ -3,7 +3,7 @@ import type { Win } from './api.ts';
 import { look } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { Icon } from './icons.tsx';
-import { score } from './fuzzy.ts';
+import { closeness, score } from './fuzzy.ts';
 import { sessionLine } from './sessionLine.tsx';
 import { StatusDot } from './states.tsx';
 import { useCombobox } from './combobox.ts';
@@ -65,17 +65,17 @@ export function PanePicker({
   const others = windows.filter((w) => !onScreen.includes(w.key) || w.key === replacing?.key).filter((w) => w.key !== replacing?.key);
   const matched = q.trim()
     ? others
-        .map((w) => ({ w, s: Math.max(score(q, w.title), score(q, `${w.project} ${look(w.agent).name}`) * 0.6) }))
+        .map((w) => ({ w, near: closeness(q, w.title, `${w.title} ${w.project} ${look(w.agent).name}`), s: Math.max(score(q, w.title), score(q, `${w.project} ${look(w.agent).name}`) * 0.6) }))
         .filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s)
+        .sort((a, b) => b.near - a.near || b.s - a.s)
         .map((x) => x.w)
     : others;
   const shownNotes = notes.filter((n) => !onScreen.includes(n.key));
   const notesMatched = q.trim()
     ? shownNotes
-        .map((n) => ({ n, s: score(q, n.title) }))
+        .map((n) => ({ n, near: closeness(q, n.title, ''), s: score(q, n.title) }))
         .filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s)
+        .sort((a, b) => b.near - a.near || b.s - a.s)
         .map((x) => x.n)
     : shownNotes;
   const rows: Row[] = [{ kind: 'shell' }, { kind: 'new' }, ...matched.map((w) => ({ kind: 'win' as const, w })), ...notesMatched.map((n) => ({ kind: 'note' as const, ...n }))];

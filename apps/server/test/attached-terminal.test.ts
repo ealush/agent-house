@@ -252,8 +252,9 @@ test('the first snippet into a shell still starting is typed at its prompt, and 
   const ah = await startAh();
   try {
     const cookie = await signIn(ah);
-    // A shell that takes a while to start, all of it in the shell itself (nothing in the foreground).
-    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "i=0; while [ $i -lt 400000 ]; do i=$((i+1)); done\nPS1='slow $ '\n");
+    // A shell that takes one to two seconds to start, all of it in the shell itself (nothing in the foreground).
+    // By the clock: counting took a busy machine past the 5 s a prompt is waited for (attachedTerminal.ts).
+    for (const f of ['.bashrc', '.bash_profile']) writeFileSync(join(ah.dir, 'home', f), "end=$((SECONDS+2)); while [ $SECONDS -lt $end ]; do :; done\nPS1='slow $ '\n");
     const uid = (await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'shell', cwd: `${ah.dir}/files` } })).json().uid as string;
     const route = `/api/sessions/${uid}/terminal`;
     assert.equal((await http(ah, 'POST', route, { cookie, body: { command: 'echo first-ran' } })).status, 200);

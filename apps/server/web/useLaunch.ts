@@ -24,11 +24,11 @@ type Opts = {
   onSent?: (r: SendResult) => void;
   /** The agent's own picker was typed in: show its terminal. */
   onSettingsOpen?: () => void;
-  /** A relaunch finished: open the replacement window id on this host. */
-  onRelaunched?: (uid: string) => void;
+  /** A relaunch starts; what it returns opens the replacement window id on this host, once that's there. */
+  onRelaunch?: () => (uid: string) => void;
 };
 
-export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched }: Opts) {
+export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunch }: Opts) {
   const agentPreset = usePreset(w?.host ?? '', agent, w?.runsOn);
   // An ah too old to restart a session on a joined host: only what the agent takes as it runs.
   const restarts = useWorks(w)(SESSION_THERE);
@@ -109,9 +109,10 @@ export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, 
     });
     if (!ok) return;
     try {
+      const back = onRelaunch?.();
       const r = await client.relaunch(w.uid, change, interrupt);
       onNotice(`Relaunched with ${what}`);
-      onRelaunched?.(r.uid);
+      back?.(r.uid);
     } catch (e) {
       showError(e, "Couldn't relaunch");
     }

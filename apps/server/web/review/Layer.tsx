@@ -2,7 +2,6 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import type { HostApi, Subscription } from '../api.ts';
 import { attachKey, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
-import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
 import { SectionLabel } from '../PageHead.tsx';
 import { Popover } from '../ModelPicker.tsx';
@@ -27,8 +26,6 @@ import { ArchitectureSection } from './Architecture.tsx';
 import type { Evidence } from './architecture.ts';
 import { planOf } from './stackMerge.ts';
 import { toast } from '../toast.tsx';
-import { MOD } from '../shortcuts.tsx';
-import { returnKey } from '../shortcuts.ts';
 
 type Mode = 'this' | 'since' | 'cumulative' | 'push';
 type PhoneTab = 'diff' | 'findings' | 'talk' | 'history';
@@ -1013,9 +1010,9 @@ export function LayerView({
             {busyLabel ?? main.text}
           </button>
         ) : (
-          <ConfirmButton className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} title={`${main.text} (${MOD()} ${returnKey()})`} {...behind}>
+          <button className={`btn primary ${main.text === 'Mark reviewed' ? 'calm' : ''}`} disabled={busy} onClick={main.act} {...behind}>
             {busyLabel ?? main.text}
-          </ConfirmButton>
+          </button>
         ))}
     </header>
   );
@@ -1382,9 +1379,9 @@ export function LayerView({
         </button>
       </span>
       {send && (
-        <ConfirmButton className="btn send" disabled={busy} onClick={send.act}>
+        <button className="btn send" disabled={busy} onClick={send.act}>
           {send.text}
-        </ConfirmButton>
+        </button>
       )}
     </footer>
   );

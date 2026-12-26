@@ -7,6 +7,8 @@ export type Resumer = {
   history: HistoryItem[];
   /** Resume without navigating; the session key it came back under, or null when it failed (already reported). */
   resume: (h: HistoryItem) => Promise<string | null>;
+  /** What comes later in this session's place: asked now, it opens that key then. False when you've gone elsewhere since. */
+  insteadOf: (w: Win) => (key: string) => boolean;
   /** Close a session that never started a conversation: no confirmation, no navigation. */
   discard: (w: Win) => void;
 };

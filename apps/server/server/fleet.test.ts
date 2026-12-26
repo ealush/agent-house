@@ -148,3 +148,33 @@ test('TaskStore: create, list filters, priority ordering, update with verificati
   assert.equal(moved.ownerUid, 'cos-new');
   assert.equal(moved.assignedUid, 'cos-new');
 });
+
+test('TaskStore: tasks said to be done whose check failed come first, also past the limit', async () => {
+  const db = await tempDb();
+  const tasks = new TaskStore(db);
+  const check = (ok: boolean, output = '') => ({ at: 1700000000, command: 'pnpm test', exitCode: ok ? 0 : 1, ok, output });
+  const make = async (title: string, priority: number, patch: Parameters<TaskStore['update']>[1] = {}, space = 'Orbit') => {
+    const { id } = await tasks.create({ title, priority, space });
+    await tasks.update(id, patch);
+    return id;
+  };
+  // Last by every other measure: the lowest priority, changed first. What passed is in its output's words only.
+  const failed = await make('failed', 3, { status: 'done', lastVerify: check(false, 'it said {"ok":true} and died') });
+  const unclear = await make('no word on how it went', 3, { status: 'done', lastVerify: { at: 1700000000, command: 'pnpm test' } as never });
+  await make('passed', 3, { status: 'done', lastVerify: check(true) });
+  await make('unchecked', 3, { status: 'done' });
+  await make('cancelled', 3, { status: 'cancelled', lastVerify: check(false) });
+  await make('at work', 3, { status: 'in_progress', lastVerify: check(false) });
+  await make('elsewhere', 3, { status: 'done', lastVerify: check(false) }, 'Atlas');
+  await db.fleetTask.createMany({ data: Array.from({ length: 100 }, (_, i) => ({ id: `tk-${String(i).padStart(8, '0')}`, title: `open ${i}`, status: 'todo', priority: 1, space: 'Orbit', createdAt: 1700000000, updatedAt: 1700000000 })) });
+
+  const sent = await tasks.list({ space: 'Orbit' });
+  assert.equal(sent.length, 100, 'no more than before');
+  assert.deepEqual(new Set(sent.slice(0, 2).map((t) => t.id)), new Set([failed, unclear]), 'both on top');
+  assert.ok(sent.slice(2).every((t) => t.title.startsWith('open')), 'then as before, by priority');
+  assert.equal(new Set(sent.map((t) => t.id)).size, 100, 'none twice');
+
+  assert.deepEqual((await tasks.list({ space: 'Orbit', limit: 1 })).length, 1);
+  assert.deepEqual((await tasks.list({ space: 'Orbit', status: 'done' })).map((t) => t.title).slice(2).sort(), ['passed', 'unchecked'], 'among the done ones too');
+  assert.deepEqual((await tasks.list({ space: 'Orbit', status: 'cancelled' })).map((t) => t.title), ['cancelled'], 'a list of others has none of them');
+});

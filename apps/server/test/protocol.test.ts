@@ -86,6 +86,21 @@ test('versions.json is the API version and the features this server announces', 
   assert.deepEqual(JSON.parse(readFileSync(VERSIONS, 'utf8')), now, 'regenerate with AH_UPDATE_CONTRACT=1 (and read packages/protocol/README.md first: installed apps accept one API version)');
 });
 
+test('every captured answer that lists features lists the ones this server announces', () => {
+  // The app's tests hold these to versions.json too, but only where Swift runs.
+  const lists: [string, Record<string, number>][] = [];
+  const find = (v: unknown, at: string) => {
+    if (!v || typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v)) k === 'features' ? lists.push([at, x]) : find(x, Array.isArray(v) ? `${at}[${k}]` : `${at}.${k}`);
+  };
+  for (const file of Object.keys(PINNED)) find(JSON.parse(readFileSync(`${FIXTURES}${file}`, 'utf8')), file);
+  for (const f of frames(readFileSync(`${FIXTURES}state-stream.sse`, 'utf8'))) find(f.data, `state-stream.sse ${f.event}`);
+  // A host that isn't answering has none.
+  const said = lists.filter(([, f]) => Object.keys(f).length);
+  assert.deepEqual(said.map(([at]) => at).sort(), ['capabilities.json', 'hello.json', 'house-hosts.json.hosts[1]', 'house-state.json', 'state-stream.sse state', 'state.json']);
+  for (const [at, f] of said) assert.deepEqual(f, FEATURES, `${at}: add the feature there by hand, or regenerate every fixture in one run (packages/protocol/README.md)`);
+});
+
 test('the fixtures hold exactly the shapes the manifest pins', () => {
   const files = readdirSync(FIXTURES).sort();
   assert.deepEqual(files, [...Object.keys(PINNED), 'state-stream.sse'].sort(), 'a fixture without a manifest path, or one missing');

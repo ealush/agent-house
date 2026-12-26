@@ -382,7 +382,7 @@
   min-height: 0;
 }
 
-/* Its keys are in the button's tooltip. */
+/* Only a dialog over the page has these: the page's own buttons answer no keys. */
 .review-stack .confirm-keys {
   display: none;
 }
@@ -1338,10 +1338,6 @@
 }
 
 @container layerbox (max-width: 720px) {
-  .layer-head .confirm-keys {
-    display: none;
-  }
-
   .layer-sub .branchline {
     display: none;
   }

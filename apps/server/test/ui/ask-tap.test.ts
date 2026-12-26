@@ -10,31 +10,38 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Locator, type Page } from 'playwright-core';
+import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
+import { ASKS, olderHost } from './asks.ts';
 import { chrome } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
 
 // The next prompt is on screen the moment one is answered, in its place; with $3 the agent works that many
-// seconds first. "plain" has no rows to pick, so ah shows an Approve and a Deny; "questions" asks two, then
+// seconds first. "plain" is "asker", on an older host (olderHost) that shows an Approve and a Deny; "questions" asks two, then
 // whether to send them.
 const AGENT = `#!/bin/bash
-log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$2" = plain ] && rows='\\n'
+${ASKS}log=$1; n=1; what=$2
 foot='\\n────────────\\n  4. Chat about this\\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel\\n'
-while true; do
-  if [ "$2" = questions ]; then
+draw() {
+  if [ "$what" = questions ]; then
+    cols=$(wide)
     case $((n % 3)) in
       1) printf '\\033[2J\\033[H←  ☐ Color  ☐ Size  ✔ Submit  →\\nPick a color\\n❯ 1. Red\\n  2. Green\\n  3. Type something.'"$foot" ;;
       2) printf '\\033[2J\\033[H←  ☒ Color  ☐ Size  ✔ Submit  →\\nPick a size\\n❯ 1. Small\\n  2. Large\\n  3. Type something.'"$foot" ;;
       0) printf '\\033[2J\\033[H←  ☒ Color  ☒ Size  ✔ Submit  →\\nReview your answers\\n ● Pick a color\\n   → Red\\n ● Pick a size\\n   → Small\\nReady to submit your answers?\\n❯ 1. Submit answers\\n  2. Cancel\\n' ;;
     esac
   else
-    printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
+    printf '\\033[2J\\033[H'; edge
+    printf ' Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n' $n
   fi
-  IFS= read -rsn1 key
+}
+while true; do
+  ask
   printf '%s:%s\\n' $n "$key" >> "$log"
   n=$((n+1))
   [ -n "$3" ] && { printf '\\033[2J\\033[H✻ Working… (esc to interrupt)\\n'; sleep $3; }
@@ -55,18 +62,20 @@ before(async () => {
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), AGENT);
   chmodSync(join(bin, 'claude'), 0o755);
+  writeFileSync(join(bin, 'asker'), AGENT);
+  chmodSync(join(bin, 'asker'), 0o755);
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' } });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], questions: 'claude', approveKeys: ['Enter'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved.dist;
   }
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle');
-  browser = await chromium.launch({ executablePath: chrome });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
 });
 
 after(async () => {
@@ -77,14 +86,21 @@ after(async () => {
 });
 
 /** The session of a new stand-in, on screen, with what it was answered. */
-async function asking(name: string, { view = 'gui', asks = 'rows', works = '', phone = false } = {}) {
+async function asking(name: string, { view = 'gui', asks = 'rows', works = '', phone = false, older = asks === 'plain' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} ${asks} ${works}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `${asks === 'plain' ? 'asker' : 'claude'} ${log} ${asks} ${works}`);
   const row = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name);
   await until(async () => !!(await row())?.askId, 20_000, 'its first prompt');
   const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
-  await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
+  if (older) await olderHost(page);
+  await page.addInitScript((v) => {
+    localStorage.setItem('ah.view', v);
+    // What a phone would feel: each pattern the page asks vibrate() for (web/haptic.ts).
+    const w = window as unknown as { felt: string[] };
+    w.felt = [];
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (p: unknown) => (w.felt.push(JSON.stringify(p)), true) });
+  }, view);
   await page.goto(`http://localhost:${ah.port}/#${(await row()).uid}`, { waitUntil: 'domcontentloaded' });
   const press = (x: number, y: number) => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   return { page, row, press, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
@@ -132,6 +148,40 @@ for (const view of ['gui', 'terminal'])
         await until(() => answers().length > had, 5000, 'one press answers');
         await page.context().close();
       });
+
+/** What was felt but for a nudge's warning, which another session may give at any time. */
+const felt = async (page: Page) => (await page.evaluate(() => (window as unknown as { felt: string[] }).felt)).filter((p) => p !== '[12,60,12]');
+
+// Approve and Deny in the chat's card, as beside an older host; the stand-in without rows has only its terminal.
+for (const [what, older, tick] of [['Approve', true, '10'], ['Deny', true, '14'], ['Yes', false, '6']] as const)
+  test(`phone: ${what} is felt as a press, never as "it worked", which the host may still refuse; a press the page ignores isn't felt`, { skip, timeout: 60_000 }, async () => {
+    const it = await asking(`zz-felt-${what}`, { older, phone: true });
+    const { page, press } = it;
+    let sent = 0;
+    let refuse = () => {};
+    const refused = new Promise<void>((ok) => (refuse = ok));
+    await page.route(/\/(choose|answer)$/, async (r) => (sent++, await refused, r.fulfill({ status: 409, json: { error: 'it is asking something else now', code: 'prompt_changed' } })));
+    const button = page.locator('button:visible').filter({ hasText: new RegExp(`^\\s*(1\\s*)?${what}\\s*$`) }).first();
+    const at = async () => {
+      const b = (await button.boundingBox())!;
+      return [b.x + b.width / 2, b.y + b.height / 2] as const;
+    };
+    // At once, as it's drawn: whether that press counts is the page's rule. It's felt if it does, and only then.
+    await button.waitFor({ timeout: 20_000 });
+    await press(...(await at()));
+    await page.waitForTimeout(400);
+    assert.equal((await felt(page)).length, sent, 'felt as often as sent');
+    if (!sent) {
+      await page.waitForTimeout(600);
+      await press(...(await at()));
+      await until(() => sent === 1, 5000, 'sent');
+    }
+    assert.deepEqual(await felt(page), [tick], 'on its way: a press, no more');
+    refuse();
+    await page.waitForTimeout(600);
+    assert.deepEqual(await felt(page), [tick], 'and refused: still no success');
+    await page.context().close();
+  });
 
 for (const [view, asks] of [['gui', 'rows'], ['terminal', 'plain']])
   test(`${view === 'gui' ? 'Chat' : 'Terminal'}: a request that just came doesn’t feel a press, so none looks taken`, { skip, timeout: 60_000 }, async () => {

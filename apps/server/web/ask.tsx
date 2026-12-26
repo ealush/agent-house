@@ -3,6 +3,7 @@ import { ConfirmButton } from './ConfirmButton.tsx';
 import type { HostApi } from './api.ts';
 import { errorText } from './errors.ts';
 import { useAhDialog } from './dialog.tsx';
+import { copyText } from './selection.ts';
 import { toast, toastsShown } from './toast.tsx';
 import { unsent } from './unsent.ts';
 import { settleDrafts } from './useDraftSync.ts';
@@ -65,6 +66,16 @@ export function showError(error: unknown, title = "Couldn't do that"): Promise<v
   if (!toastsShown()) return showNotice(title, errorText(error));
   errorToast(error, title);
   return Promise.resolve();
+}
+
+/**
+ * A session that didn't start, said where you are once the window it was asked in has gone. With the message
+ * it was to have, when that's nowhere else: there until it's taken or closed.
+ */
+export function sayNotStarted(why: string, words = '', title = "Couldn't start the session", copied = true) {
+  if (!words) return void showError(why, title);
+  const copy = () => void copyText(words).then((ok) => (ok ? toast('Copied its message') : sayNotStarted(why, words, title, false)));
+  toast({ text: title, detail: copied ? why : `Couldn't copy it. ${why}`, tone: 'error', stays: true, action: { label: 'Copy its message', run: copy } });
 }
 
 /** Something needs a part of the page that's gone, and loading the page again just now didn't bring it (newBuild.ts). */

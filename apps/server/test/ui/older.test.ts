@@ -311,7 +311,12 @@ for (const phone of [true, false]) {
     const o = await open(phone, { held: come.promise }, { steps: 2000 });
     await o.toTop();
     await until(() => o.asked.length === 1, 5000, 'the first is asked for');
+    // It was asked for from 200 px below the top, by whichever swipe came that near; how many more it took to
+    // the top depends on how far each one glides. So one more, while that page is still out: counted from it.
+    await o.page.waitForTimeout(500); // a wheel turned again within 300 ms is the same gesture
+    await o.up(60);
     const before = await o.rest();
+    assert.equal(o.asked.length, 1, 'one request at a time');
     come.resolve();
     const settled = async () => {
       let n = -1;
@@ -321,13 +326,14 @@ for (const phone of [true, false]) {
       }
       return n;
     };
-    assert.equal(await settled(), 4, 'four pages, then it waits for you');
+    const few = await settled();
+    assert.equal(few - 1, 4, 'four pages, then it waits for you');
     still(before, await o.rest());
     // The next gesture goes on from there, four more at most.
     await o.up(-60);
     await o.up(200);
     const more = await settled();
-    assert.ok(more > 4 && more <= 12, `${more} after another gesture or two`);
+    assert.ok(more > few && more <= few + 8, `${more - few} after another gesture or two`);
     assert.equal(o.out.most, 1, 'one request at a time');
     await o.ctx.close();
   });

@@ -121,8 +121,8 @@ export function buildSpaceChiefBrief(o: {
   return lines.join('\n');
 }
 
-/** A task said to be done whose last check failed: not settled, whatever its state says. */
-export const doneButFailed = (t: Pick<FleetTask, 'status' | 'lastVerify'>): boolean => t.status === 'done' && t.lastVerify?.ok === false;
+/** A task said to be done whose last check failed, or doesn't say it passed: not settled, whatever its state says. */
+export const doneButFailed = (t: Pick<FleetTask, 'status' | 'lastVerify'>): boolean => t.status === 'done' && !!t.lastVerify && t.lastVerify.ok !== true;
 
 /** A task with nothing left to do about it. */
 export const taskClosed = (t: Pick<FleetTask, 'status' | 'lastVerify'>): boolean => t.status === 'cancelled' || (t.status === 'done' && !doneButFailed(t));
@@ -135,7 +135,9 @@ export const tasksInOrder = <T extends Pick<FleetTask, 'status' | 'lastVerify'>>
  * --task`); ah only keeps that, so it's said as reported.
  */
 export function checkWords(v: NonNullable<FleetTask['lastVerify']>, now = Date.now()): string {
-  const a = age(v.at, now);
+  // A session may have written the record itself, and left something out.
+  const a = typeof v.at === 'number' ? age(v.at, now) : '';
   const when = a === 'now' ? 'just now' : /^\d+[mh]$/.test(a) ? `${a} ago` : a.includes(':') ? `at ${a}` : a;
-  return `Check ${v.ok ? 'passed' : `failed (exit\u00a0${v.exitCode})`}, reported${when ? ` ${when}` : ''}`;
+  const exit = typeof v.exitCode === 'number' ? ` (exit\u00a0${v.exitCode})` : '';
+  return `Check ${v.ok === true ? 'passed' : `failed${exit}`}, reported${when ? ` ${when}` : ''}`;
 }

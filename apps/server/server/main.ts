@@ -1574,7 +1574,7 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (reply.internal) {
       failure = (err as Error)?.message ?? String(err);
       console.error(err);
-    }
+    } else if (err instanceof t.UnseenError) console.error(`tmux could not be read: ${(err.cause as Error)?.message ?? err.cause}`);
     // A failure mid-stream (e.g. a download) can't be turned into a JSON error any more.
     if (res.headersSent) return res.destroy();
     if (reply.close) {

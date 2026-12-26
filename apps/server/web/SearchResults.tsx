@@ -12,6 +12,7 @@ import { Highlighted } from './Switcher.tsx';
 import { errorText } from './errors.ts';
 import { dayYear } from './dates.ts';
 import { look } from './agents.ts';
+import { closeness } from './fuzzy.ts';
 import { Rows } from './Inbox.tsx';
 import { HistoryRows } from './HistoryRows.tsx';
 import type { InboxProject } from './inboxProject.ts';
@@ -144,7 +145,8 @@ export function SearchResults({
   const applied = project ? { ...filters, host: null } : filters;
   const live = filterLive(state.windows, applied)
     .filter((w) => !words.length || matches(words, [w.title, w.project, w.agent, look(w.agent).name, w.model, w.host, w.runsOn?.name, w.cwd, w.branch]))
-    .sort((a, b) => lastActive(b) - lastActive(a));
+    // With the words in its name first; the rest have them in the project, folder, branch ….
+    .sort((a, b) => closeness(queryText, b.title, '') - closeness(queryText, a.title, '') || lastActive(b) - lastActive(a));
   const past = filterPast(state.history, applied).filter((h) => !words.length || matches(words, [h.title, h.project, h.harness, h.model, h.host, h.runsOn?.name, h.cwd]));
   // This device's notes, by their words (found offline too); after the live sessions, as the app has them.
   const book = useNotes();
