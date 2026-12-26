@@ -26,10 +26,11 @@ export const wasWord = (i: Pick<Interrupted, 'midTurn' | 'lastStatus'>) => (!i.m
  * Sessions cut off together (server/interruptions): which, what each was doing, and one
  * step to bring them all back. Mid-turn ones go first and are told where they stopped.
  */
-export function InterruptedCard({ incident, sessions, client, onOpen }: { incident: InterruptionsState['incidents'][number]; sessions: HistoryItem[]; client: HostApi; onOpen: (h: HistoryItem) => void }) {
+export function InterruptedCard({ incident, sessions, only, client, onOpen }: { incident: InterruptionsState['incidents'][number]; sessions: HistoryItem[]; /** A Space's page: what's done here is done to these sessions, not to the others cut off with them. */ only?: boolean; client: HostApi; onOpen: (h: HistoryItem) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const n = incident.count;
+  const target = only ? { uids: sessions.map((h) => h.ref) } : { incident: incident.id };
   const act = async (key: string, run: () => Promise<{ failed?: Array<{ error: string }> } | unknown>) => {
     setBusy(key);
     setError(null);
@@ -87,10 +88,10 @@ export function InterruptedCard({ incident, sessions, client, onOpen }: { incide
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="card-foot">
-        <button className="btn primary" disabled={!!busy} onClick={() => void act('all', () => client.restoreInterrupted({ incident: incident.id }))}>
+        <button className="btn primary" disabled={!!busy} onClick={() => void act('all', () => client.restoreInterrupted(target))}>
           {busy === 'all' ? 'Restoring…' : n === 1 ? 'Restore' : 'Restore all'}
         </button>
-        <button className="btn ghost" disabled={!!busy} onClick={() => void act('dismiss', () => client.dismissInterrupted({ incident: incident.id }))}>
+        <button className="btn ghost" disabled={!!busy} onClick={() => void act('dismiss', () => client.dismissInterrupted(target))}>
           Dismiss
         </button>
         {n === 1 && sessions[0]?.interrupted && (
