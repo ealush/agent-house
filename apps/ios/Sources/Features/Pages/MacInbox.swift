@@ -233,7 +233,7 @@ struct MacInbox: View {
         Section {
             heading(group.title, group.rows.count)
             ForEach(shown(group)) { row in
-                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.workers[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
+                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.teams[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
                     .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                     .sessionSwipes(row: row, scene: scene, hub: hub)
                     .modifier(Plain())
@@ -522,7 +522,7 @@ struct MacInboxRow: View {
 
     /// The last thing said in it, and how a Chief of Staff's workers are doing.
     private var said: String? {
-        let team = workers.isEmpty ? nil : "\(workers.count) worker\(workers.count == 1 ? "" : "s"), \(workers.filter { $0.word == .working }.count) working"
+        let team = workers.isEmpty ? nil : "\(workers.count) worker\(workers.count == 1 ? "" : "s"), \(workers.atWork) working"
         let line = [team, SessionSnippet.line(row.dto)].compactMap { $0 }.joined(separator: " · ")
         return line.isEmpty ? nil : line
     }

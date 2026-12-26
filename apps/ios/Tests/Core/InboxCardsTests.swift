@@ -6,12 +6,12 @@ import Testing
 @testable import AgentHubNative
 #endif
 
-private func session(_ uid: String, status: String = "idle", worker: Bool = true, active: Double = 0, queued: Int = 0, host: String = "studio") throws -> SessionRow {
+private func session(_ uid: String, status: String = "idle", worker: Bool = true, active: Double = 0, queued: Int = 0, pinned: Bool = false, host: String = "studio", on machine: [String: Any]? = nil) throws -> SessionRow {
     let dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: [
         "id": "%\(uid)", "uid": uid, "name": uid, "title": uid, "agent": "claude", "statusSource": "hook",
-        "project": "orbit", "projectPath": "/p/orbit", "status": status, "command": "node", "queued": queued, "activity": active,
+        "project": "orbit", "projectPath": "/p/orbit", "status": status, "command": "node", "queued": queued, "activity": active, "pinned": pinned,
         "supervision": worker ? ["role": "worker", "managedBy": "chief"] : ["role": "chief"],
-    ] as [String: Any]))
+    ].merging(machine.map { ["host": $0] } ?? [:]) { $1 } as [String: Any]))
     return SessionRow(key: uid, host: host, isLocal: true, dto: dto)
 }
 
@@ -33,6 +33,40 @@ private func inbox(_ rows: [SessionRow]) -> InboxSections { InboxSections(rows: 
     #expect(try session("far", host: "mini").chief(among: rows) == nil, "another host's Chief isn't its own")
     let moved = try inbox([rows[0], rows[1], session("done-long", status: "busy")])
     #expect(sections.order != moved.order, "a worker that moves among them is a move the list animates")
+}
+
+@Test func aChiefsWorkersAreCountedOneWay() throws {
+    let rows = try [
+        session("chief", status: "attention", worker: false, active: 900),
+        session("works-a", status: "busy", active: 800), session("works-b", status: "busy", active: 700),
+        session("asks", status: "waiting", active: 600), session("queue", active: 500, queued: 1),
+        session("done", status: "attention", active: 400), session("rests", active: 300),
+        session("pinned", active: 200, pinned: true), session("far", status: "busy", host: "mini"),
+    ]
+    let sections = inbox(rows)
+    #expect(sections.running.map(\.key) == ["works-a", "works-b", "far"], "at work while their Chief rests: rows of their own")
+    let team = try #require(sections.teams["chief"])
+    #expect(team.map(\.key) == ["works-a", "works-b", "asks", "done", "queue", "rests", "pinned"],
+            "all of them, wherever each is listed: at work, then with news, then at rest; another host's isn't its own")
+    #expect(Set(team.map(\.key)) == Set(SpacePortalLogic.workersOf(rows, chiefUid: "chief", host: "studio").map(\.key)), "the ones its Space's page and its session count")
+    #expect(sections.workers["chief"]?.map(\.key) == ["done", "rests"], "folded under it: only those with no row of their own")
+    #expect(sections.listed.isDisjoint(with: ["done", "rests"]) && sections.listed.isSuperset(of: ["works-a", "works-b", "asks", "queue", "pinned"]))
+
+    #expect(team.atWork == 2, "a request, a queue or news isn't work")
+
+    // One whose machine can't be reached is a worker still; whether it works, nobody knows (web/status.ts).
+    let away: [String: Any] = ["id": "h-mini", "name": "mini", "online": false], back = away.merging(["online": true]) { $1 }
+    func mixed(_ machine: [String: Any]) throws -> [SessionRow] { try #require(inbox([rows[0], rows[1], session("there", status: "busy", on: machine)]).teams["chief"]) }
+    #expect(try mixed(away).count == 2 && mixed(away).atWork == 1)
+    #expect(try mixed(back).count == 2 && mixed(back).atWork == 2)
+
+    // Narrowed to a Space, a worker that went to another is its Chief's all the same.
+    let narrowed = InboxSections(rows: [rows[0], rows[1]], among: rows, reviews: [], hostsOnline: 1, hostsTotal: 1, narrow: true)
+    #expect(narrowed.teams["chief"]?.count == 7 && narrowed.running.map(\.key) == ["works-a"])
+
+    // A card that has a session twice, on its own and under its Chief, tells the two apart.
+    let both = InboxCardRow.rows([rows[0], rows[1]], on: "working", workers: ["chief": [rows[1], rows[6]]], listed: ["works-a"], open: ["chief"])
+    #expect(both.map(\.id) == ["chief", "team:chief", "chief>works-a", "rests", "works-a"])
 }
 
 @Test func aFamilyIsOneCard() throws {

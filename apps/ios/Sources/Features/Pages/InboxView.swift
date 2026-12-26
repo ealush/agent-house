@@ -100,13 +100,13 @@ struct InboxView: View {
     }
 
     /// A group's sessions, a Chief with its workers under it, all on one card.
-    @ViewBuilder private func group(_ rows: [SessionRow], on name: String, workers: [String: [SessionRow]], space: String?, more: Int = 0) -> some View {
-        let shown = InboxCardRow.rows(rows, on: name, workers: workers, open: expandedTeams, more: more > 0)
+    @ViewBuilder private func group(_ rows: [SessionRow], on name: String, inbox: InboxSections, space: String?, more: Int = 0) -> some View {
+        let shown = InboxCardRow.rows(rows, on: name, workers: inbox.teams, listed: inbox.listed, open: expandedTeams, more: more > 0)
         ForEach(shown) { item in
             switch item.part {
             case .session: sessionLink(item.row, space: space, leads: item.place.joins).inboxRow(item.place)
-            case .worker(let chief): sessionLink(item.row, space: space, under: chief).modifier(UnderNames()).inboxRow(item.place)
-            case .team(let workers, let open): teamLine(workers, of: item.row, open: open).inboxRow(item.place)
+            case .worker(let chief, _): sessionLink(item.row, space: space, under: chief).modifier(UnderNames()).inboxRow(item.place)
+            case .team(let workers, let open): teamLine(workers, folded: inbox.workers[item.row.key] ?? [], of: item.row, open: open).inboxRow(item.place)
             }
         }
         if more > 0 { moreFinished(more, place: CardPlace(shown.count, of: shown.count + 1, on: name)) }
@@ -119,11 +119,11 @@ struct InboxView: View {
             .sessionSwipes(row: row, scene: scene, hub: hub)
     }
 
-    /// "7 workers · 1 working", under its Chief's words, with a green dot while one has news you
-    /// can't see because they're folded.
-    private func teamLine(_ workers: [SessionRow], of chief: SessionRow, open: Bool) -> some View {
-        let running = workers.filter { $0.word == .working }.count
-        let news = open ? 0 : workers.filter { $0.word == .done || $0.word == .newOutput }.count
+    /// "7 workers · 1 working", under its Chief's words: all of them, with a green dot while one has
+    /// news you can't see because it's `folded`, with no row of its own.
+    private func teamLine(_ workers: [SessionRow], folded: [SessionRow], of chief: SessionRow, open: Bool) -> some View {
+        let running = workers.atWork
+        let news = open ? 0 : folded.filter { $0.word == .done || $0.word == .newOutput }.count
         return Button {
             Haptics.selection()
             withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
@@ -286,7 +286,7 @@ struct InboxView: View {
                 } else {
                 if !inbox.held.isEmpty {
                     AhSection {
-                        group(inbox.held, on: "held", workers: inbox.workers, space: space?.name)
+                        group(inbox.held, on: "held", inbox: inbox, space: space?.name)
                     } header: {
                         InboxHeading(title: "Held up", count: inbox.held.count)
                     }
@@ -294,7 +294,7 @@ struct InboxView: View {
                 }
                 if !inbox.running.isEmpty {
                     AhSection {
-                        group(inbox.running, on: "working", workers: inbox.workers, space: space?.name)
+                        group(inbox.running, on: "working", inbox: inbox, space: space?.name)
                     } header: {
                         InboxHeading(title: "Working", count: inbox.running.count)
                     }
@@ -304,7 +304,7 @@ struct InboxView: View {
                     AhSection {
                         // One over the limit is shown, not counted: "1 more" takes its room.
                         let folds = !showsAllFinished && inbox.finished.count > Self.newestFinished + 1
-                        group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, on: "finished", workers: inbox.workers, space: space?.name, more: folds ? inbox.finished.count - Self.newestFinished : 0)
+                        group(folds ? Array(inbox.finished.prefix(Self.newestFinished)) : inbox.finished, on: "finished", inbox: inbox, space: space?.name, more: folds ? inbox.finished.count - Self.newestFinished : 0)
                     } header: {
                         InboxHeading(title: "Finished", count: inbox.finished.count)
                     }
@@ -313,7 +313,7 @@ struct InboxView: View {
                 if !inbox.quiet.isEmpty {
                     AhSection {
                         if showsQuiet {
-                            group(inbox.quiet, on: "quiet", workers: inbox.workers, space: space?.name)
+                            group(inbox.quiet, on: "quiet", inbox: inbox, space: space?.name)
                         }
                     } header: {
                         quietRow(inbox.quiet.count)

@@ -45,7 +45,8 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
     enum Part: Equatable, Sendable {
         case session
         case team([SessionRow], open: Bool)
-        case worker(under: SessionRow)
+        /// `again`: it has a row of its own as well.
+        case worker(under: SessionRow, again: Bool = false)
     }
 
     /// The session; for a team's line, its Chief.
@@ -53,11 +54,17 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
     let part: Part
     let place: CardPlace
 
-    var id: String { if case .team = part { return "team:\(row.key)" } else { return row.key } }
+    var id: String {
+        switch part {
+        case .team: "team:\(row.key)"
+        case .worker(let chief, again: true): "\(chief.key)>\(row.key)"
+        case .session, .worker: row.key
+        }
+    }
 
     /// A group's sessions as the rows of one card, a Chief's workers right under it. `more`: a row
-    /// of its own ends the card ("4 more").
-    static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], open: Set<String>, more: Bool = false) -> [InboxCardRow] {
+    /// of its own ends the card ("4 more"). `listed`: the sessions with a row of their own.
+    static func rows(_ sessions: [SessionRow], on group: String, workers: [String: [SessionRow]], listed: Set<String> = [], open: Set<String>, more: Bool = false) -> [InboxCardRow] {
         var rows: [(row: SessionRow, part: Part, line: CardPlace.Line, joins: Bool)] = []
         for session in sessions {
             let team = workers[session.key] ?? []
@@ -65,12 +72,18 @@ struct InboxCardRow: Identifiable, Equatable, Sendable {
             guard !team.isEmpty else { continue }
             let shown = open.contains(session.key)
             rows.append((session, .team(team, open: shown), .none, false))
-            if shown { for worker in team { rows.append((worker, .worker(under: session), .worker, false)) } }
+            if shown { for worker in team { rows.append((worker, .worker(under: session, again: listed.contains(worker.key)), .worker, false)) } }
         }
         return rows.enumerated().map { index, item in
             InboxCardRow(row: item.row, part: item.part, place: CardPlace(index, of: rows.count + (more ? 1 : 0), on: CardName(group: group), line: item.line, joins: item.joins))
         }
     }
+}
+
+extension Collection where Element == SessionRow {
+    /// How many are at work, as a Chief's line says it. One whose machine can't be reached was when last
+    /// seen; that isn't what it's doing now.
+    var atWork: Int { count { $0.word == .working && !$0.unavailable } }
 }
 
 extension SessionRow {

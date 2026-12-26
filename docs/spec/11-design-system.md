@@ -435,8 +435,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
 - **A Chief and its workers are one card**: the Chief, right under it a 44 pt line ("7 workers · 1
   working"), and opened, the workers, 60 pt each, moved in to the Chief's words with a smaller mark. Those
-  at work come first, then those with news, then the ones at rest; who needs you is on top of the Inbox.
-  Closed, the line has the green dot while a worker has news. A worker's second line leaves out the
+  at work come first, then those with news, then the ones at rest. The line counts and opens to all of
+  them, as the Space's page and the Chief's own bar count them; one with a row of its own (it needs you, is
+  held up or pinned, or works while its Chief rests) keeps it. One whose machine can't be reached is counted,
+  not as working. Closed, the line has the green dot while a
+  worker with no row of its own has news. A worker's second line leaves out the
   Space and project its Chief's row says.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
