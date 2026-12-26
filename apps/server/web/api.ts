@@ -553,7 +553,7 @@ export type State = {
   notices?: NoticesState | null;
 };
 
-export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** rereview: you have reviewed nothing of the layer yet. */ firstReview?: boolean };
+export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** Its repository, as a session of that project says it: the project's name, and the Space it's in (`spaces` 3; absent: none). */ project?: string; space?: string; /** rereview: you have reviewed nothing of the layer yet. */ firstReview?: boolean };
 export type SessionReviewLink = {
   uid: string;
   key: string;

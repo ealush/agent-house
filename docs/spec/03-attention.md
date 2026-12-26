@@ -74,9 +74,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   host ("name — host" with several hosts); then **Space settings…** (with one
   shown) and **New Space…** (SPC-6). The choice is checked, kept per
   device, and falls back to All Spaces when its Space is gone or removed. With one
-  chosen, every list on the page is that project's: the cards of sessions
-  that need you (review and job cards stay, and count: they're the host's, not a
-  project's, so they show whatever the page is narrowed to), the sections, the Project/Host
+  chosen, every list on the page is that project's: what needs you
+  and what agents told you (below), the sections, the Project/Host
   blocks, and the search's Sessions, History and content hits. The title
   is its name in place of "Inbox" ("orbit-api." and the chevron, in the
   accent; a long name ends in an ellipsis), with "On mac" under it with several
@@ -86,6 +85,15 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   conversation, on its host (the global ⌃⇧↵ stays as it was). All Spaces
   brings "Inbox." back. The tab badge and the sidebar's count stay the
   whole Inbox's.
+- **What needs you, by Space**: the main Inbox has all of it; a Space (or *Not in a
+  Space*) only what belongs there. A session's request and its question, and what it
+  told you, are where that session is, also once it has ended (its row in History says
+  where); a review is where its repository's sessions are (the alert's `project` and
+  `space`, placed by the host); of sessions cut off together each Space has its own, and
+  *Restore all* and *Dismiss* there are for those. What can't be placed (a scheduled
+  job's question, a session nobody knows any more, another machine's session with the
+  same id) shows in the main Inbox only. So that nothing is missed, the title's menu
+  says beside each Space how many need you there, and the sidebar beside its block.
   Arrows, Enter and Escape work the menu, as the app's other menus.
 
 - **Group by** Status | Host | Space: at the end of the title's menu, per device

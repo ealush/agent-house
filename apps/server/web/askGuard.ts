@@ -263,3 +263,8 @@ export function listen(target: EventTarget): void {
 }
 
 if (typeof window !== 'undefined') listen(window);
+
+/** How long buttons that now stand for something else rest: a press meant for what stood there may still come. */
+export const REST_MS = 2000;
+/** On a button while it rests: said, faded and pressed by nothing (styles.css), and still there for the keyboard to stay on. */
+export const RESTS = { 'aria-disabled': true, 'data-rests': '' } as const;
