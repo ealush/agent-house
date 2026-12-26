@@ -42,7 +42,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, lastingYes, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -81,8 +81,9 @@ import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
+import { titleAsSender } from './names.ts';
 import { DomainError } from './errors.ts';
-import { ahSays, isUnknown, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom } from './envelope.ts';
+import { ahSays, isUnknown, SENDER_UNKNOWN, unknownSender, unwrapMessage, wrapMessage, type Hints, type MessageFrom, type Says, type Sender } from './envelope.ts';
 
 export type { LaunchChange, QueueItem } from './queue.ts';
 
@@ -312,14 +313,31 @@ const AH_BIN_PATH = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 const TICK_MS = 1500;
 const now = () => Math.floor(Date.now() / 1000);
 
-/** Who a message is from, as its sender names it: the rest (title, agent, role, Space) is looked up. */
-export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail' | 'by' | 'question' | 'run'>;
+export type { Sender } from './envelope.ts';
 
 /** "Trust the folder automatically" was on as it started: `true`, or `used` once its project's question was answered with it. */
 const answersTrust = (meta: Record<string, unknown> | undefined) => meta?.['ah.launch.trust'] === true || meta?.['ah.launch.trust'] === 'used';
 
-/** Your own words, by what `send` was told: no session's, not the host's, and not from who knows where. */
-const yours = (o: { actorUid?: string | null; from?: Sender; said?: MessageFrom | null }) => !o.actorUid && !o.from && !o.said;
+/** What goes with a message. `by` is asked for: whose words these are is never guessed (envelope.ts `Says`). */
+export type SendOptions = {
+  id?: string;
+  remember?: boolean;
+  /** The session whose reach is checked, when it isn't `by`'s own; null when that was settled before. */
+  actorUid?: string | null;
+  /** A person signed in said it, on `device` (`choose`). */
+  person?: boolean;
+  device?: string | null;
+} & ({ by: Says } | { /** From this host's hub: who said it, or null for the owner. */ said: MessageFrom | null; /** The hub says the owner asks. */ owner: boolean });
+
+const saysOf = (o: SendOptions): Says => ('by' in o ? o.by : 'owner');
+/** Whose reach over the session is checked: the one said, or the session whose own words these are. */
+const actorOf = (o: SendOptions): string | null => {
+  if (o.actorUid !== undefined) return o.actorUid;
+  const by = saysOf(o);
+  return typeof by === 'string' || by.by === 'ah' || isUnknown(by) ? null : by.session;
+};
+/** Your own words: no session's, not the host's, and not from who knows where. */
+const yours = (o: SendOptions) => saysOf(o) === 'owner' && !o.actorUid && !('said' in o && o.said);
 
 /** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
 function shownItem(q: QueueItem): QueueItem {
@@ -1328,7 +1346,7 @@ export class Core {
    * A working parent is waited out (its transcript is mid-write); the copy,
    * the worktree and the launch roll back as one if anything fails midway.
    */
-  async fork(ref: string, o: { name?: string; prompt?: string; /** Who its first message is from, when it isn't you. */ from?: Sender; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub> = {}): Promise<ForkResult> {
+  async fork(ref: string, o: { name?: string; prompt?: string; /** Whose words its first message is. */ by: Says; model?: string; effort?: string; mode?: string; /** The owner asks (`ownerAsks`, http.ts). */ owner?: boolean } & ReturnType<typeof namedByHub>): Promise<ForkResult> {
     this.here(this.registry.get(ref));
     const parent = await this.forkParent(ref);
     const of = o.mode && !o.owner ? this.config.presets.find((p) => p.id === parent.harness) : undefined;
@@ -1491,7 +1509,7 @@ export class Core {
 
     let prompt: SendResult['outcome'] | null = null;
     if (o.prompt?.trim()) {
-      prompt = await this.send(out.uid, o.prompt.trim(), true, undefined, { from: o.from }).then((r) => r.outcome).catch(() => null);
+      prompt = await this.send(out.uid, o.prompt.trim(), true, undefined, { by: o.by, actorUid: null }).then((r) => r.outcome).catch(() => null);
     }
     this.tick().catch(() => {});
     // A fork whose conversation its agent makes (Codex forking its own, Muse opening the copy as
@@ -1547,10 +1565,16 @@ export class Core {
    * Delivers a prompt to a session wherever it is: typed in now if the agent is idle,
    * queued until its next idle moment if busy, and resumed first if it isn't running.
    */
-  async send(ref: string, text: string, enter = true, launchChange?: LaunchChange, o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; /** From this host's hub: who said it, or null for you. */ said?: MessageFrom | null; /** A person signed in said it, on `device` (`choose`). */ person?: boolean; /** The owner says it (`ownerAsks`, http.ts): a yes in it is theirs. */ owner?: boolean; device?: string | null } = {}): Promise<SendResult> {
+  async send(ref: string, text: string, enter: boolean, launchChange: LaunchChange | undefined, o: SendOptions): Promise<SendResult> {
+    const by = saysOf(o);
+    const actorUid = actorOf(o);
+    const said = 'said' in o ? o.said : undefined;
+    /** ah's own word, or the session's or nobody's it's from: never the owner's. */
+    const from0 = said ?? (typeof by === 'string' ? null : by);
+    const owner = 'said' in o ? o.owner : by === 'owner' && !actorUid;
     if (!text) throw new CoreError(400, 'empty message', 'empty_message');
     const resolvedTarget = this.registry.uidOf(ref) ?? ref;
-    const controlMode = this.assertControl(o.actorUid, resolvedTarget, 'send');
+    const controlMode = this.assertControl(actorUid, resolvedTarget, 'send');
     if (controlMode === 'upward_communicate') {
       if (!enter) {
         throw new CoreError(403, 'unidirectional control: cannot type raw keystrokes (enter=false) into a supervisor session; use a normal message or `ah mail send`', 'upward_control_denied');
@@ -1571,7 +1595,7 @@ export class Core {
     if (there && this.moving(there.id)) throw new CoreError(409, 'it’s being moved to another machine: send it again in a moment', 'session_moving');
     if (there && !this.registry.isLocal(there)) {
       if (launchChange || !this.sayElsewhere) this.here(there);
-      return this.sendElsewhere(there, text, enter, controlMode, o);
+      return this.sendElsewhere(there, text, enter, controlMode, o, actorUid, owner);
     }
     const target = await this.resume(ref);
     const state = target.resumed ? await this.tick() : await this.current();
@@ -1579,12 +1603,12 @@ export class Core {
     // typing it in the terminal would; anything else waits for the picker to go. Never what ah
     // says itself: your answer to one question ("2") isn't one to whatever it asks now.
     const shown = state.windows.find((w) => w.id === target.windowId);
-    const row = enter && (o.said ?? o.from)?.by !== 'ah' && !target.resumed && shown?.agent && shown.status === 'waiting' ? pickerRow(shown.ask?.options, text) : undefined;
+    const row = enter && from0?.by !== 'ah' && !target.resumed && shown?.agent && shown.status === 'waiting' ? pickerRow(shown.ask?.options, text) : undefined;
     if (row) {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, o.actorUid, undefined, o.person === true && !(o.said ?? o.from), o.device, o.owner === true && !(o.said ?? o.from));
+      await this.choose(shown!.uid, row.key, actorUid, undefined, o.person === true && !from0, o.device, owner && !from0);
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 };
     }
@@ -1592,7 +1616,7 @@ export class Core {
     // too: what's sent waits in its queue for the agent, and goes in as it was meant.
     const toAgent = !!shown?.agent || this.launchedAgent(target.uid);
     // Said by another session or by the host, not by you: it says so (server/envelope.ts).
-    const from = toAgent && enter && o.said !== undefined ? o.said : toAgent && enter ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== target.uid ? { kind: 'message', session: o.actorUid } : null), state, target.uid) : null;
+    const from = !toAgent || !enter ? null : said !== undefined ? said : this.senderOf(from0, state, target.uid);
     if (o.remember !== false && yours(o)) this.remember(text);
     // A session's link in a message to an agent: which session it is, and how to read it.
     if (toAgent) text = linkHints(text, (uid) => state.windows.find((x) => x.uid === uid)?.title ?? this.registry.get(uid)?.title ?? null, this.ahCommand);
@@ -1642,9 +1666,9 @@ export class Core {
         throw new CoreError(403, 'unidirectional control: cannot send directly while supervisor is waiting on a prompt; leave a message with `ah mail send`', 'upward_control_denied');
       }
       if (w?.status === 'waiting') {
-        if (o.actorUid === target.uid) throw new CoreError(403, 'a session cannot answer its own waiting prompt', 'self_control_denied');
+        if (actorUid === target.uid) throw new CoreError(403, 'a session cannot answer its own waiting prompt', 'self_control_denied');
         // Yours from the command line waits in line behind a picker, as ah's own does: only what would answer it now is refused.
-        if (o.actorUid || (asking && (o.said ?? o.from)?.by !== 'ah')) this.guard(w.ask, o.actorUid, o.owner);
+        if (actorUid || (asking && from0?.by !== 'ah')) this.guard(w.ask, actorUid, owner);
       }
       if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now())) throw new CoreError(409, 'that question was just answered', 'already_answered');
       const answering = asking;
@@ -1873,12 +1897,20 @@ export class Core {
    * A message for a session on another host: who it's from is said here, where that's known, and
    * its host types it, queues it or answers the picker with it, as it would one of its own.
    */
-  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: { id?: string; remember?: boolean; actorUid?: string | null; from?: Sender; person?: boolean; owner?: boolean; device?: string | null }): Promise<SendResult> {
-    const from = enter && rec.harness !== 'shell' ? this.senderOf(o.from ?? (o.actorUid && o.actorUid !== rec.id ? { kind: 'message', session: o.actorUid } : null), await this.published(), rec.id) : null;
+  private async sendElsewhere(rec: SessionRecord, text: string, enter: boolean, mode: 'control' | 'upward_communicate', o: SendOptions, actorUid: string | null, owner: boolean): Promise<SendResult> {
+    const by = saysOf(o);
+    const from = enter && rec.harness !== 'shell' && typeof by !== 'string' ? this.senderOf(by, await this.published(), rec.id) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: o.actorUid ?? null, mode, ...(o.actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : o.owner ? { open: true as const } : {}) });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}) });
     if (o.remember !== false && yours(o)) this.remember(text);
     return out;
+  }
+
+  /** Who asked for what ah tells an agent of, as its sentence goes on. */
+  private askedBy(by: Says): string {
+    if (by === 'owner') return ' by the user';
+    if (typeof by === 'string' || by.by === 'ah') return '';
+    return isUnknown(by) ? ' (who asked for it isn’t known)' : ` by session "${this.registry.get(by.session)?.title || by.session}"`;
   }
 
   private senderOf(sender: Sender | null | undefined, state: State, into: string): MessageFrom | null {
@@ -1887,7 +1919,8 @@ export class Core {
     if (sender.by === 'ah') return { ...sender, title: ahSays(sender.session, { kind: 'event' }).title };
     const live = state.windows.find((w) => w.uid === sender.session);
     const rec = this.registry.get(sender.session);
-    const title = live?.title ?? rec?.title;
+    const known = live?.title ?? rec?.title;
+    const title = known && titleAsSender(known, sender.session);
     const agent = live?.agent ?? rec?.harness;
     const role = this.supervisionGraph().get(sender.session)?.role;
     const space = this.spaceOf(sender.session);
@@ -2320,7 +2353,7 @@ export class Core {
       if (answer === 'approve' && keys.includes('Enter')) {
         const on = picker?.cursor === undefined || picker.cursor < 0 ? null : picker.options[picker.cursor];
         if (on && !readsAsYes(on.label)) throw new CoreError(409, `approving would pick "${on.label.slice(0, 60)}", the highlighted row: pick the one you mean`, 'not_a_yes');
-        if (on) this.lasting(w.ask, on.label, owner);
+        if (on) this.lasting(w, on.label, owner);
       }
       await this.answerOnce(uid, w.askId, () => t.sendKeys(w.id, ...keys));
     });
@@ -2340,8 +2373,9 @@ export class Core {
   }
 
   /** Nor is what will never be asked again. An option of an agent's own question only reads like one. */
-  private lasting(ask: WindowView['ask'] | undefined, label: string, owner: boolean): void {
-    if (!owner && ask?.kind !== 'choice' && lastingYes(label)) throw new CoreError(403, yoursOnly(`answer "${label.trim().slice(0, 60)}", which says more than yes`), PERSON_ONLY);
+  private lasting(w: WindowView, label: string, owner: boolean): void {
+    const folder = w.ask?.trust || w.ask?.gate?.kind === 'trust' ? basename(expandHome(w.cwd)) : null;
+    if (!owner && w.ask && w.ask.kind !== 'choice' && onlyYours(w.ask.options ?? [], label, asksLeave(w.ask) || !!folder, folder)) throw new CoreError(403, yoursOnly(`answer "${label.trim().slice(0, 60)}", which isn’t a plain yes or no`), PERSON_ONLY);
   }
 
   /**
@@ -2387,7 +2421,7 @@ export class Core {
     const opt = w.ask?.options?.find((o) => o.key === key);
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
     if (!/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) this.guard(w.ask, actorUid, owner);
-    this.lasting(w.ask, opt.label, owner);
+    this.lasting(w, opt.label, owner);
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
@@ -2400,7 +2434,7 @@ export class Core {
       if (requestGone(w.ask, lines)) throw new CoreError(409, 'it is no longer waiting', 'not_waiting');
       const found = picker?.options.find((o) => o.key === key);
       if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-      this.lasting(w.ask, found.label, owner);
+      this.lasting(w, found.label, owner);
       const trusting = !!w.agent && readGate(lines, compileGates(this.preset(w.agent)))?.gate.kind === 'trust';
       const folder = this.registry.get(uid)?.cwd;
       // The folder of its Space, as it was when you said yes to it.
@@ -2775,7 +2809,7 @@ export class Core {
     } else {
       throw new CoreError(400, 'nothing to switch');
     }
-    return this.send(uid, text, true, applied);
+    return this.send(uid, text, true, applied, { by: 'command', remember: false });
   }
 
   /**
@@ -2841,7 +2875,7 @@ export class Core {
     const preset = this.preset(w.agent);
     const command = preset.settingsCommands?.[setting];
     if (!command) throw new CoreError(400, `${preset.name} has no live ${setting} picker configured`);
-    return this.send(uid, command, true);
+    return this.send(uid, command, true, undefined, { by: 'command', remember: false });
   }
 
   /**
@@ -3114,15 +3148,19 @@ export class Core {
    * devices (Web Push and APNs) with deep-link and one-tap answer metadata when
    * applicable. Used by CLI / orchestrator sessions escalating to the user.
    */
-  async forwardPrompt(uid: string, opts: { title?: string; note?: string; actorUid?: string | null } = {}) {
+  async forwardPrompt(uid: string, opts: { title?: string; note?: string; actorUid?: string | null; /** Whose words `title` and `note` are. */ by: Says }) {
     this.assertControl(opts.actorUid, uid, 'forward');
     await this.tick();
     const w = await this.windowAnywhere(uid);
     if (!w) throw new CoreError(404, 'session not found', 'session_not_found');
     const sessionTitle = w.title || w.name;
-    const title = opts.title?.trim() || `${sessionTitle} needs you`;
+    // The title is ah's, with the session's name; anyone's own words are in the body, and whose they are.
+    const title = `${titleAsSender(sessionTitle, w.uid)} needs you`;
+    const words = [opts.title?.trim(), opts.note?.trim()].filter(Boolean).join(': ');
+    const by = opts.by;
+    const whose = by === 'owner' || (typeof by === 'object' && by.session === w.uid) ? '' : typeof by === 'string' || isUnknown(by) ? `${SENDER_UNKNOWN}: ` : `session ${this.registry.get(by.session)?.title || by.session}: `;
     const askText = askLine(w.ask);
-    const parts = [w.project, opts.note?.trim(), askText || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean);
+    const parts = [w.project, words && whose + words, askText || w.detail || (w.agent ? this.config.presets.find((p) => p.id === w.agent)?.name ?? w.agent : 'Shell')].filter(Boolean);
     const body = parts.join(' · ').slice(0, 300);
     this.push.alert({
       title,
@@ -3396,7 +3434,7 @@ export class Core {
    * Serialized with sends through the per-session input lock; a working agent
    * must be stopped first, or the caller confirms the interrupt.
    */
-  async restoreSnapshot(uid: string, turn: number, opts: { interrupt?: boolean } = {}): Promise<{ safety: SnapshotInfo; restored: SnapshotInfo; notified: boolean }> {
+  async restoreSnapshot(uid: string, turn: number, opts: { interrupt?: boolean; /** Who asks: its agent is told. */ by: Says }): Promise<{ safety: SnapshotInfo; restored: SnapshotInfo; notified: boolean }> {
     const rec = this.registry.get(uid);
     if (!rec) throw new CoreError(404, 'session not found', 'session_not_found');
     const target = await this.snapshots.get(uid, turn);
@@ -3447,7 +3485,7 @@ export class Core {
     // failure to tell it is reported rather than dropped.
     let notified = true;
     if (w?.agent) {
-      notified = await this.send(uid, `Your files were rolled back to the state before turn ${turn} by the user. Run git status and re-read changed files before continuing.`, true).then(
+      notified = await this.send(uid, `Your files were rolled back to the state before turn ${turn}${this.askedBy(opts.by)}. Run git status and re-read changed files before continuing.`, true, undefined, { by: ahSays(uid, { kind: 'event', event: 'rollback' }) }).then(
         () => true,
         (err) => (console.warn(`telling ${uid} about its rollback failed:`, err), false),
       );

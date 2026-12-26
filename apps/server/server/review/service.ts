@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { Removed } from '../removed.ts';
-import type { PrismaClient, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '../../generated/prisma/client.ts';
+import type { PrismaClient, ReviewDecision, ReviewFinding, ReviewLayer, ReviewRevision, ReviewStack } from '../../generated/prisma/client.ts';
 import { mainRepo } from '../git.ts';
 import { expandHome } from '../config.ts';
 import type { SideChatStore } from '../sidechat.ts';
@@ -66,10 +66,13 @@ import {
 } from './reviewer.ts';
 import { defaultOrder, descendants, forest, planRoles, subtree, titleRole, validOrder, type Tree } from './stack.ts';
 import { resolveSession } from './owners.ts';
-import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, readLoosely, sameChangeAs, verdictOf } from './view.ts';
+import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, readLoosely, sameChangeAs, verdictOf, whoSaid } from './view.ts';
 import { githubLimit } from '../githubLimit.ts';
 export { linkPlan } from './view.ts';
 import { DomainError } from '../errors.ts';
+import { jobSession, saysOf, type Says } from '../envelope.ts';
+import { yoursOnly } from '../hosts/decision.ts';
+import { PERSON_ONLY } from '../supervision.ts';
 import type { BranchCommit } from './git.ts';
 
 export class ReviewError extends DomainError {}
@@ -152,7 +155,9 @@ export type Transcript = { prompts: { at: number; text: string }[]; entries: { r
 export type ReviewDeps = {
   sessions: () => Promise<SessionLite[]>;
   /** `id` names the message: asked again with it, the session answers rather than types it twice. */
-  send: (uid: string, text: string, id: string) => Promise<{ outcome: string; queueId?: string }>;
+  send: (uid: string, text: string, id: string, by: Says) => Promise<{ outcome: string; queueId?: string }>;
+  /** Throws when whoever asks may not write to that session (supervision.ts): asked before anything is kept. */
+  maySend: (uid: string, by: Says) => void;
   /** A needs-you push to devices that asked for those. */
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   /** Recompute the streamed state (the Inbox reads review alerts from it). */
@@ -163,7 +168,7 @@ export type ReviewDeps = {
    * Start an agent session for fixes: a new worktree of the repo at `fromRef`
    * (the layer's head), so it never shares a checkout with another agent.
    */
-  launch: (p: { preset: string; root: string; label: string; fromRef: string }) => Promise<SessionLite>;
+  launch: (p: { preset: string; root: string; label: string; fromRef: string; by: Says }) => Promise<SessionLite>;
   /** A session's transcript as text: the human's messages, and the latest entries. null when there's none to read. */
   transcript: (uid: string) => Promise<Transcript | null>;
   /** Configured project / Space git roots to offer even when no agent session runs in them yet. */
@@ -274,7 +279,8 @@ export type StackView = {
   owner: Owner;
   layers: LayerView[];
   next: number | null;
-  decisions: { id: number; text: string; fromPr: number | null; at: number }[];
+  /** `from`: who put it there when it wasn't you, by name; such a one holds nobody. */
+  decisions: { id: number; text: string; fromPr: number | null; at: number; from?: string }[];
 };
 /** What a merge did: the PRs that landed, those GitHub retargeted onto the trunk, and whether GitHub is still at it. */
 export type MergeOutcome = { next: number | null; retargeted: number[]; restack: number[]; merged: number[]; waiting: 'github' | 'queue' | null };
@@ -1725,12 +1731,13 @@ export class ReviewService {
 
   async addFinding(
     id: string,
-    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; source?: string; state?: string; messageId?: number | null },
+    input: { ownerPr: number; foundOnPr?: number; title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null; /** Who raises it (`callerTag`), when it's no reviewer. */ by?: string; source?: string; state?: string; messageId?: number | null },
   ): Promise<FindingView> {
     await this.layer(id, input.ownerPr);
     const title = input.title.trim();
     if (!title) throw new ReviewError(400, 'title required');
     const l = await this.layer(id, input.foundOnPr ?? input.ownerPr);
+    const from = await this.raisedBy(input.by);
     const f = await this.db.reviewFinding.create({
       data: {
         stackId: id,
@@ -1744,9 +1751,9 @@ export class ReviewService {
         path: input.path ?? null,
         lineStart: input.lineStart ?? null,
         lineEnd: input.lineEnd ?? input.lineStart ?? null,
-        source: input.source ?? 'you',
+        source: input.source ?? from,
         state: input.state ?? 'open',
-        stateBy: input.source === 'reviewer' ? 'reviewer' : 'you',
+        stateBy: input.source === 'reviewer' ? 'reviewer' : from,
         stateRevId: l.currentRevId,
         createdAt: now(),
         updatedAt: now(),
@@ -1756,10 +1763,18 @@ export class ReviewService {
     return findingView(f);
   }
 
-  async updateFinding(id: string, fid: number, patch: { state?: string; severity?: string; title?: string; body?: string; ownerPr?: number; note?: string | null }): Promise<FindingView> {
+  /** A finding's `source` and `stateBy`, by who asked: `you`, or whose word it is. */
+  private async raisedBy(by: string | undefined): Promise<string> {
+    return saysOf(by) === 'owner' ? 'you' : whoSaid(by!, await this.deps.sessions());
+  }
+
+  async updateFinding(id: string, fid: number, patch: { /** Who changes it (`callerTag`). */ by: string; state?: string; severity?: string; title?: string; body?: string; ownerPr?: number; note?: string | null }): Promise<FindingView> {
     const f = await this.db.reviewFinding.findFirst({ where: { id: fid, stackId: id } });
     if (!f) throw new ReviewError(404, 'finding not found');
     const data: Partial<ReviewFinding> = { updatedAt: now() };
+    const from = await this.raisedBy(patch.by);
+    // Reworded, its words are whoever's did it.
+    if ((patch.title !== undefined && patch.title.trim() !== f.title) || (patch.body !== undefined && patch.body !== f.body)) data.source = from;
     if (patch.state !== undefined) {
       if (!['open', 'sent', 'addressed', 'wontfix', 'dismissed'].includes(patch.state)) throw new ReviewError(400, 'invalid state');
       // Waiving a blocking finding lets the layer merge, so it takes a reason, kept on the finding.
@@ -1767,7 +1782,7 @@ export class ReviewService {
       if (patch.state === 'wontfix' && (patch.severity ?? f.severity) === 'blocking' && !note?.trim()) throw new ReviewError(400, 'say why to waive a blocking finding');
       if (patch.state !== f.state) {
         data.state = patch.state;
-        data.stateBy = 'you';
+        data.stateBy = from;
         data.stateRevId = (await this.layer(id, f.ownerPr)).currentRevId;
       }
     }
@@ -1864,15 +1879,18 @@ export class ReviewService {
 
   // ---------- decisions
 
-  async addDecision(id: string, text: string, fromPr: number | null): Promise<StackView> {
+  /** `by`: who makes it (`callerTag`). Only the owner's is a rule; another's is shown with its name. */
+  async addDecision(id: string, text: string, fromPr: number | null, by: string): Promise<StackView> {
     await this.stack(id);
     const t = text.trim();
     if (!t) throw new ReviewError(400, 'text required');
-    await this.db.reviewDecision.create({ data: { stackId: id, text: t.slice(0, 500), fromPr, at: now() } });
+    await this.db.reviewDecision.create({ data: { stackId: id, text: t.slice(0, 500), fromPr, at: now(), by } });
     return this.view(id);
   }
 
-  async removeDecision(id: string, did: number): Promise<StackView> {
+  async removeDecision(id: string, did: number, by: string): Promise<StackView> {
+    const d = await this.db.reviewDecision.findFirst({ where: { id: did, stackId: id } });
+    if (d && saysOf(by) !== 'owner' && (saysOf(d.by) === 'owner' || jobSession(d.by) !== jobSession(by))) throw new ReviewError(403, yoursOnly('unpin this decision'), PERSON_ONLY);
     await this.db.reviewDecision.deleteMany({ where: { id: did, stackId: id } });
     return this.view(id);
   }
@@ -1919,12 +1937,17 @@ export class ReviewService {
   }
 
   /** The message for the agent: findings with locations, the plan's constraints, and the restack of the layers above. */
+  /** What the owner decided: what the agent and the reviewer are held to. What a session or a caller nobody can name put there isn't. */
+  private async rules(id: string): Promise<ReviewDecision[]> {
+    return (await this.db.reviewDecision.findMany({ where: { stackId: id }, orderBy: { id: 'asc' } })).filter((d) => saysOf(d.by) === 'owner');
+  }
+
   async dispatchText(id: string, pr: number, findingIds: number[], extra = '', fresh = false): Promise<string> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
     const layers = await this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
     const picked = findingIds.length ? await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: findingIds } }, orderBy: { id: 'asc' } }) : [];
-    const decisions = await this.db.reviewDecision.findMany({ where: { stackId: id }, orderBy: { id: 'asc' } });
+    const decisions = await this.rules(id);
     const short = l.headSha.slice(0, 8);
     const lines: string[] = [];
     // A session started for this knows nothing yet: where it is, how to push, and why the stack exists.
@@ -1993,6 +2016,8 @@ export class ReviewService {
       text?: string;
       targetUid?: string;
       newSession?: { preset: string };
+      /** Who sends it (`callerTag`): the agent is told, unless it's the owner. */
+      by: string;
       kind?: 'fix' | 'merge';
       comment?: { title: string; body?: string; severity?: string; path?: string | null; lineStart?: number | null; lineEnd?: number | null };
       /** Also post what went (the findings, your own words) on the layer's PR, as a review. */
@@ -2003,6 +2028,11 @@ export class ReviewService {
   ): Promise<{ dispatch: DispatchView; outcome: string; finding?: FindingView; github?: GitHubPost }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
+    const by = saysOf(input.by);
+    if (!input.newSession) {
+      const to = input.targetUid ?? (await this.target(s, l))?.uid;
+      if (to) this.deps.maySend(to, by);
+    }
     let createdFinding: FindingView | undefined;
     const findingIds = [...input.findingIds];
     if (input.comment) {
@@ -2011,6 +2041,7 @@ export class ReviewService {
         foundOnPr: pr,
         title: input.comment.title,
         body: input.comment.body,
+        by: input.by,
         severity: input.comment.severity,
         path: input.comment.path ?? null,
         lineStart: input.comment.lineStart ?? null,
@@ -2031,7 +2062,9 @@ export class ReviewService {
     if (input.newSession) {
       // A new agent session for this layer's fixes: they go to it from now on, through the normal send path.
       if (!validSha(l.headSha)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
-      target = await this.deps.launch({ preset: input.newSession.preset, root: s.repoRoot, label: `Fix ${label(l)}`, fromRef: l.headSha }).catch((err) => {
+      target = await this.deps.launch({ preset: input.newSession.preset, root: s.repoRoot, label: `Fix ${label(l)}`, fromRef: l.headSha, by }).catch((err) => {
+        if (createdFinding) void this.db.reviewFinding.delete({ where: { id: createdFinding.id } }).catch(() => {});
+        if (err instanceof DomainError && err.status === 403) throw err;
         throw new ReviewError(502, `couldn't start the session: ${(err as Error).message}`);
       });
       if (!s.ownerKey) await this.db.reviewStack.update({ where: { id }, data: { ownerUid: target.uid, ownerKey: target.key } });
@@ -2050,11 +2083,11 @@ export class ReviewService {
     // agent is never unrecorded (and so never sent twice by a retry), and one that
     // fails to go out leaves nothing behind.
     let d = await this.db.reviewDispatch.create({
-      data: { stackId: id, pr, kind: input.kind ?? 'fix', targetUid: target.uid, targetKey: target.key, text, fromRevId: l.currentRevId, fromHead: l.headSha, queueId: null, sentAt: now() },
+      data: { stackId: id, pr, kind: input.kind ?? 'fix', targetUid: target.uid, targetKey: target.key, text, by: input.by, fromRevId: l.currentRevId, fromHead: l.headSha, queueId: null, sentAt: now() },
     });
     let sent: { outcome: string; queueId?: string };
     try {
-      sent = await this.deps.send(target.uid, text, `rd-${d.id}`);
+      sent = await this.deps.send(target.uid, text, `rd-${d.id}`, by);
     } catch (err) {
       // Refused, or nothing typed: nothing went out, so no dispatch. Some of it landed
       // (a paste that failed half way): the agent has it, so the record stays.
@@ -2070,7 +2103,7 @@ export class ReviewService {
     if (input.kind !== 'merge') await this.db.reviewLayer.update({ where: { stackId_pr: { stackId: id, pr } }, data: { reviewedRevId: l.currentRevId ?? l.reviewedRevId } });
     if (findingIds.length) {
       // Sent to this layer, they're its to fix: a follow-up from a merged layer moves here.
-      await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: findingIds } }, data: { state: 'sent', ownerPr: pr, dispatchId: d.id, stateBy: 'you', stateRevId: l.currentRevId, updatedAt: now() } });
+      await this.db.reviewFinding.updateMany({ where: { stackId: id, id: { in: findingIds } }, data: { state: 'sent', ownerPr: pr, dispatchId: d.id, stateBy: await this.raisedBy(input.by), stateRevId: l.currentRevId, updatedAt: now() } });
     }
     // After it went: a message that didn't reach the agent isn't posted, and GitHub saying no
     // doesn't undo a message the agent already has.
@@ -2697,7 +2730,7 @@ export class ReviewService {
         (await this.db.reviewFinding.findMany({ where: { stackId: s.id, state: { not: 'proposed' } }, orderBy: { id: 'asc' } })).map(
           (f): FindingLite => ({ id: f.id, ownerPr: f.ownerPr, title: f.title, body: f.body, severity: f.severity, state: f.state, path: f.path, lineStart: f.lineStart, source: f.source }),
         ),
-      decisions: async () => (await this.db.reviewDecision.findMany({ where: { stackId: s.id }, orderBy: { id: 'asc' } })).map((d) => d.text),
+      decisions: async () => (await this.rules(s.id)).map((d) => d.text),
       threads: (pr): Promise<ReviewThread[]> => reviewThreads(s.repoRoot, s.repo, pr),
       originTitle: s.originUid || s.originKey ? ((await this.originSession(s))?.title ?? null) : null,
       origin: (query) => this.originText(s, query),
@@ -2772,6 +2805,7 @@ export class ReviewService {
       this.bodies.set(`${id}:${pr}`, github.body);
     }
     const iso = (t: number) => new Date(t * 1000).toISOString();
+    const sessions = await this.deps.sessions();
     const [revs, found, sent, decided] = await Promise.all([
       this.db.reviewRevision.findMany({ where: { stackId: id, pr }, orderBy: { id: 'asc' } }),
       this.db.reviewFinding.findMany({ where: { stackId: id, ownerPr: pr }, orderBy: { id: 'asc' } }),
@@ -2792,10 +2826,10 @@ export class ReviewService {
     }
     for (const d of sent) {
       const author = d.kind === 'github';
-      if (d.sentAt) review.push({ source: 'review', at: iso(d.sentAt), kind: 'dispatch', who: 'You', bot: false, text: author ? 'requested changes from its author on GitHub' : d.kind === 'merge' ? 'asked the agent to merge it' : d.kind === 'restack' ? 'asked the agent to restack it' : 'sent fixes to the agent', body: d.text, url: null, state: d.state, ref: null });
+      if (d.sentAt) review.push({ source: 'review', at: iso(d.sentAt), kind: 'dispatch', who: whoSaid(d.by, sessions), bot: false, text: author ? 'requested changes from its author on GitHub' : d.kind === 'merge' ? 'asked the agent to merge it' : d.kind === 'restack' ? 'asked the agent to restack it' : 'sent fixes to the agent', body: d.text, url: null, state: d.state, ref: null });
       if (d.doneAt) review.push({ source: 'review', at: iso(d.doneAt), kind: 'dispatch', who: author ? 'The author' : 'The agent', bot: false, text: d.state === 'done' ? (author ? 'pushed a new revision' : 'pushed its fix') : d.state === 'no-push' ? 'finished without pushing' : `finished (${d.state})`, body: '', url: null, state: d.state, ref: null });
     }
-    for (const x of decided) if (x.at) review.push({ source: 'review', at: iso(x.at), kind: 'decision', who: 'You', bot: false, text: 'decided', body: x.text, url: null, state: null, ref: null });
+    for (const x of decided) if (x.at) review.push({ source: 'review', at: iso(x.at), kind: 'decision', who: whoSaid(x.by, sessions), bot: false, text: saysOf(x.by) === 'owner' ? 'decided' : 'suggested', body: x.text, url: null, state: null, ref: null });
     const events = [...(github?.events ?? []).map((e): ContextEvent => ({ ...e, source: 'github' })), ...review].sort((a, b) => a.at.localeCompare(b.at));
     const about = github ? (({ events: _events, ...rest }) => rest)(github) : null;
     return { pr, url: l.url, github: about, ...(githubError ? { githubError } : {}), events, viewer: await ghViewer(s.repoRoot) };

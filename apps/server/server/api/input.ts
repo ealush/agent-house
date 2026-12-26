@@ -4,8 +4,8 @@ import type { IncomingMessage } from 'node:http';
 import type { Caller } from '../auth.ts';
 import { projectFiles, slashCommands } from '../complete.ts';
 import { devlog, messageDetail } from '../devlog.ts';
-import { SENDER_UNKNOWN, unknownSender } from '../envelope.ts';
-import { actorUid, askerOf, byPerson, nobodyKnown, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, send, str } from '../http.ts';
+import { SENDER_UNKNOWN } from '../envelope.ts';
+import { actorUid, askerOf, byPerson, ownerAsks, personDevice, HttpError, MESSAGE_BODY, MESSAGE_MAX, readJson, saysWho, send, str } from '../http.ts';
 import { namedByHub, yoursOnly } from '../hosts/decision.ts';
 import { PERSON_ONLY } from '../supervision.ts';
 import type { Core } from '../core.ts';
@@ -45,7 +45,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const text = str(body.text, 'text', MESSAGE_MAX);
       let out;
       try {
-        out = await core.send(m[1], text, body.enter !== false, undefined, { id, actorUid: actorUid(req), from: nobodyKnown(req) ? unknownSender() : undefined, person: byPerson(req, caller), owner: ownerAsks(req), device: personDevice(req, caller) });
+        out = await core.send(m[1], text, body.enter !== false, undefined, { id, by: saysWho(req), actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
       } catch (err) {
         audit(req, 'session.send.failed', { ref: m[1], ...failure(err) });
         if (devlog.enabled) devlog.event('send', { ref: m[1], id, outcome: 'failed', error: (err as Error).message, ...(await messageDetail(text)) });
@@ -172,7 +172,7 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const body = await readJson(req);
       const title = body.title === undefined ? undefined : str(body.title, 'title', 200);
       const note = body.note === undefined ? undefined : str(body.note, 'note', 1000);
-      const out = await core.forwardPrompt(m[1], { title, note, actorUid: actorUid(req) });
+      const out = await core.forwardPrompt(m[1], { title, note, actorUid: actorUid(req), by: saysWho(req) });
       audit(req, 'session.forward', { uid: m[1], hasAsk: !!out.ask, answerable: out.answerable });
       return send(res, 200, out);
     }),

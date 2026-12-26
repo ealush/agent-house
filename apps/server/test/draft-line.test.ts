@@ -10,7 +10,7 @@ const draft = (device: string, by?: object) => draftLine({ text: 'Push it', at: 
 
 test('the box says who wrote its words, also under this device’s own name', () => {
   const here = deviceName();
-  assert.equal(draft(here, { kind: 'unknown' }), 'Sender unknown');
+  assert.equal(draft(here, { kind: 'unknown' }), 'Sender unknown · read it before you send');
   assert.equal(draft(here, { kind: 'you' }), `Continued from ${here}`, 'another of yours by the same name');
   assert.equal(draft(here, { kind: 'you', here: true }), null, 'this one’s own');
   // A host from before says a device's name and no more.

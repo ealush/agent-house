@@ -48,7 +48,9 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 - a dangerous command, and what lands on the trunk: a merge, or a push to `main`;
 - putting a session in a mode that lets it do more without asking than the one it has;
 - saying which session supervises another (a supervisor does among its own workers);
-- merging and marking a layer reviewed in Review;
+- merging and marking a layer reviewed in Review, and what counts there as your decision: one a session adds
+  carries its name, and holds nobody;
+- changing what a job of yours does, or a Space's rules (a Space's own Chief changes its rules too);
 - seeing who is signed in, and making or ending a sign-in, a device, a passkey or an API token.
 
 A session is refused, and so are an agent's own page previewed in the app, an API token, and any call
@@ -61,10 +63,17 @@ the command line or an API token.
 **What nobody can be named for says so.** A message, a mail, a question, a notice, a job's words or a draft
 that came without a session, and from no one signed in, reads "Sender unknown", to you and to the agent
 it's for. It's never passed off as yours, nor as whoever it says it is, and isn't kept among your recent
-prompts. That includes `ah send` from your own terminal. Who wrote in a session's message box is said
+prompts. That includes `ah send` from your own terminal, and a job somebody else reworded: its words are from whoever
+last changed them. A session ah has no record of is nobody it can name either. A session can't be called
+"Agent House", "You", "User" or "Sender unknown", nor anything that looks the same. Who wrote in a session's message box is said
 over it, by what ah knows of the call. Keys typed straight into a terminal carry no sender.
 
-This raises the bar; it isn't a wall. A program running as you can type into a session's terminal, read
+A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:
+none of these lands anything. Queued messages may be moved, dropped or sent at once by a call nobody can name;
+the log says so, and the words stay whose they were.
+
+This raises the bar; it isn't a wall. A Space's rules and memory are files in its folder: whoever can write files
+as you can write them. A program running as you can type into a session's terminal, read
 ah's files, or make itself a sign-in with `ah auth code`. Anything it signs in shows in Settings → Security.
 Commands are told by how they're written: a merge inside a script, behind an alias, or a plain `git push`
 while on `main` isn't recognized.

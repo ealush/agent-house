@@ -80,7 +80,7 @@ async function bed(limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetri
     },
     send: async (target, text, id, _actor, from) => {
       const s = sessions.get(target)!;
-      sent.push({ uid: target, text, id, ...(from ? { from } : {}) });
+      sent.push({ uid: target, text, id, ...(from !== 'owner' ? { from } : {}) });
       behave(s, text);
       return { outcome: 'delivered', uid: target };
     },
@@ -1587,10 +1587,10 @@ test('scheduler: a job changed while a run is out is changed for its next run; t
     if (lost) throw error('launch_uncertain');
     return launch(o);
   };
-  b.deps.send = async (uid, text, id) => {
+  b.deps.send = async (uid, text, id, actor, by) => {
     asked.push({ id, to: uid, text });
     if (lost) throw error('host_lost');
-    return send(uid, text, id);
+    return send(uid, text, id, actor, by);
   };
   for (const uid of ['A', 'B']) b.sessions.set(uid, { uid, status: 'idle', queue: [], transcript: [] });
   const manual = (name: string, action: object) => b.sched.create({ name, action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 't' });
@@ -1611,8 +1611,8 @@ test('scheduler: a job changed while a run is out is changed for its next run; t
   const told = (await b.sched.runNow(tell.id)).id;
   await b.settle();
   assert.equal(await b.sched.unanswered('A'), true);
-  await b.sched.update(tell.id, { action: { kind: 'send', target: 'B', text: 'Next' } });
-  await b.sched.update(quoted.id, { action: { kind: 'send', target: 'B', text: 'second' } });
+  await b.sched.update(tell.id, { by: 'device:Mac', action: { kind: 'send', target: 'B', text: 'Next' } });
+  await b.sched.update(quoted.id, { by: 'device:Mac', action: { kind: 'send', target: 'B', text: 'second' } });
   lost = false;
   await b.sched.runNow(quoted.id);
   await b.settle();
@@ -1632,7 +1632,7 @@ test('scheduler: a job changed while a run is out is changed for its next run; t
   const make = await manual('Make', { ...launchAction, hostId: 'mac' });
   const made = (await b.sched.runNow(make.id)).id;
   await b.settle();
-  await b.sched.update(make.id, { name: 'Other', action: { kind: 'send', target: 'B', text: 'Other' } });
+  await b.sched.update(make.id, { by: 'device:Mac', name: 'Other', action: { kind: 'send', target: 'B', text: 'Other' } });
   const restarted = new Scheduler(b.db, b.deps);
   await restarted.reconcile(b.windows());
   lost = false;
@@ -1647,7 +1647,7 @@ test('scheduler: a job changed while a run is out is changed for its next run; t
   const gone = await manual('Gone', { kind: 'send', target: 'A', text: 'This one' });
   const silent = (await b.sched.runNow(gone.id)).id;
   await b.settle();
-  await b.sched.update(gone.id, { action: { kind: 'send', target: 'B', text: 'Not this' } });
+  await b.sched.update(gone.id, { by: 'device:Mac', action: { kind: 'send', target: 'B', text: 'Not this' } });
   await b.db.jobRun.update({ where: { id: silent }, data: { startedAt: 1 } });
   await soon(silent);
   assert.equal((await b.sched.run(silent)).state, 'uncertain');
@@ -1667,7 +1667,7 @@ test('scheduler: a job edited while the session it started is at work is still s
   const job = await b.sched.create({ name: 'Nightly', action: launchAction, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0 }, createdBy: 't' });
   const run = (await b.sched.runNow(job.id)).id;
   await b.settle();
-  await b.sched.update(job.id, { action: { ...launchAction, prompt: 'Something else' } });
+  await b.sched.update(job.id, { by: 'device:Mac', action: { ...launchAction, prompt: 'Something else' } });
   finish();
   await b.settle();
   const r = await b.sched.run(run);
@@ -1709,7 +1709,7 @@ test('scheduler: your yes is to what the decision put to you, whatever the job s
   const job = await b.sched.create({ name: 'Start there', action: { kind: 'decide', title: 'Start A on the Mac?', then: on('mac', 'A') }, trigger: { kind: 'manual' }, createdBy: 't' });
   const run = await b.sched.runNow(job.id);
   await b.settle();
-  await b.sched.update(job.id, { action: { kind: 'decide', title: 'Start B here?', then: on(undefined, 'B') } });
+  await b.sched.update(job.id, { by: 'device:Mac', action: { kind: 'decide', title: 'Start B here?', then: on(undefined, 'B') } });
   // After a restart too.
   const later = new Scheduler(b.db, b.deps);
   await b.settle(later);
@@ -1746,7 +1746,7 @@ test('scheduler: work for another machine can’t be started here by an older ah
     if (kind === 'launch-on') assert.equal(await b.deps.resolveTarget(run.target), null);
     const { hostId, ...plain } = launchAction as { hostId?: string };
     assert.deepEqual((await b.sched.get(job.id)).action, kind === 'launch' ? plain : action, 'as it was asked for');
-    assert.equal((await b.sched.update(job.id, { name: 'm' })).name, 'm');
+    assert.equal((await b.sched.update(job.id, { by: 'device:Mac', name: 'm' })).name, 'm');
   }
 });
 
@@ -1817,7 +1817,7 @@ test('scheduler: what a Chief is to be told while its machine is away is told on
   await b.sched.runNow(told.id);
   await b.settle();
   assert.equal((await b.sched.get(told.id)).lastRun!.state, 'eligible');
-  await b.sched.update(told.id, { action: { kind: 'send', target: 'worker', text: 'Next' } });
+  await b.sched.update(told.id, { by: 'device:Mac', action: { kind: 'send', target: 'worker', text: 'Next' } });
   away = false;
   const at = (await run()).scheduledFor - Math.floor(Date.now() / 1000);
   assert.ok(at > 5, 'not asked of it all the time');
@@ -1843,8 +1843,22 @@ test('scheduler: what a session set to be said to itself is ah’s word; to anot
     return b.sent.find((x) => x.text === text)?.from;
   };
   assert.deepEqual(await say('session:w1', 'w1', 'Look at the build'), { kind: 'event', event: 'scheduled', session: 'w1', title: 'Agent House', by: 'ah' });
-  assert.equal(await say('session:w1', 'w2', 'Look at mine'), undefined, 'that session’s message, by who acts (Core.send)');
+  assert.deepEqual(await say('session:w1', 'w2', 'Look at mine'), { kind: 'message', session: 'w1' }, 'that session’s message');
   assert.equal(await say('you', 'w1', 'Every morning: triage'), undefined, 'your own words');
+  // Whoever last changed what it says is whose words they are; its name or its times changed, they stay.
+  const reworded = async (createdBy: string, by: string, text: string) => {
+    const job = await b.sched.create({ name: text, action: { kind: 'send', target: 'w1', text: 'Before' }, trigger: { kind: 'manual' }, createdBy });
+    await b.sched.update(job.id, { by, action: { kind: 'send', target: 'w1', text } });
+    await b.sched.update(job.id, { by: 'device:Mac', name: 'Renamed' });
+    assert.deepEqual(await b.sched.madeBy(job.id), { createdBy, wordsBy: by });
+    await b.sched.runNow(job.id);
+    await b.settle();
+    return b.sent.find((x) => x.text === text)?.from as { kind?: string; event?: string; by?: string; session?: string } | undefined;
+  };
+  assert.equal((await reworded('device:Mac', 'local', 'Reworded by nobody known'))?.event, 'unknown');
+  assert.equal((await reworded('session:w1', 'token:script', 'A reminder reworded'))?.event, 'unknown', 'never as ah’s own word');
+  assert.deepEqual(await reworded('session:w1', 'session:w2', 'Reworded by another'), { kind: 'message', session: 'w2' });
+  assert.equal(await reworded('session:w1', 'device:Mac', 'Reworded by you'), undefined);
   // What follows a decision of yours says so, and which.
   const job = await b.sched.create({ name: 'Ship', action: { kind: 'decide', title: 'Ship it?', then: { kind: 'send', target: 'w1', text: 'Go: ship it' } }, trigger: { kind: 'manual' }, createdBy: 'session:w1' });
   await b.sched.runNow(job.id);

@@ -24,7 +24,7 @@ import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
 import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
-import { ahSays, SENDER_UNKNOWN, unknownSender, type MessageFrom } from '../envelope.ts';
+import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
@@ -95,9 +95,9 @@ export type OverlapFact = {
 
 export type SchedulerDeps = {
   /** Starts an agent session under `uid` and queues `prompt` with queue id `id`. */
-  launch: (o: { preset: string; cwd: string; name: string; uid: string; prompt: string; id: string; model?: string; effort?: string; mode?: string; worktree?: boolean; hostId?: string; meta: Record<string, unknown>; createdBy?: string }) => Promise<void>;
+  launch: (o: { preset: string; cwd: string; name: string; uid: string; prompt: string; id: string; model?: string; effort?: string; mode?: string; worktree?: boolean; hostId?: string; meta: Record<string, unknown>; createdBy?: string; /** Whose words `prompt` is. */ by: Says }) => Promise<void>;
   /** Types (or queues, or resumes then queues) `text` into `target`; `id` names the queue item. */
-  send: (target: string, text: string, id: string, actorUid?: string | null, from?: Sender) => Promise<{ outcome: string; uid: string }>;
+  send: (target: string, text: string, id: string, actorUid: string | null, by: Says) => Promise<{ outcome: string; uid: string }>;
   /** A session's uid for a target the person named (uid or harness:harnessId), if it exists. */
   resolveTarget: (ref: string) => Promise<string | null>;
   checkLaunch: (preset: string, o: { model?: string; effort?: string; mode?: string }, hostId?: string) => Promise<{ dangerous: boolean }>;
@@ -165,10 +165,8 @@ const eventIn = (run: { outcomeJson: string }): SessionEventOutcome | null => {
 };
 const TOLD_LATER = 'a later event tells of the same session';
 
-/** The session a job is for, and acts as: the one that made it, or the Chief whose own it is (it may change it). */
-/** Made by a call that named no session and that no one was signed in for (jobs/api.ts `who`): whose words it says isn't known. */
-export const madeByUnknown = (createdBy: string | undefined): boolean => /^(?:local|unknown|(?:token|preview):.*)$/s.test(createdBy ?? '');
-export const jobSession = (createdBy: string | undefined): string | null => createdBy?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
+/** Whose words a job says: whoever last changed them, else its maker's (envelope.ts `saysOf`). */
+const wordsOf = (job: { createdBy: string; wordsBy: string }): string => job.wordsBy || job.createdBy;
 /**
  * A job's action as it's kept. One placed on another machine is kept as another kind, which an ah
  * from before there were any (rolled back to, by hand or by a failed update) can't run: it says
@@ -234,7 +232,7 @@ export type Delivery = { mark?: number; dispatchingAt?: number; acceptedAt?: num
  * Kept with the run before anything is done, and asked again word for word: a job changed
  * meanwhile, or another run's reply it quotes, is for the next run.
  */
-type Asked = { action: LaunchAction | SendAction; name: string; createdBy: string; autoRecover?: boolean; from?: Sender };
+type Asked = { action: LaunchAction | SendAction; name: string; createdBy: string; /** Whose words they are, when not its maker's (`wordsOf`). */ wordsBy?: string; autoRecover?: boolean; from?: Sender };
 /** `expiresAt`: when it stops waiting for you, if it does. `held`: your devices haven't been told yet (its supervisor has it first). */
 type Put = Pick<DecideAction, 'title' | 'then' | 'options' | 'freeText'> & { expiresAt?: number; held?: boolean };
 type Kept = Delivery & { text?: string; asked?: Asked; decide?: Put };
@@ -434,17 +432,23 @@ export class Scheduler {
     return this.view(row);
   }
 
-  async update(jobId: string, o: { name?: string; action?: unknown; trigger?: unknown; policy?: unknown }): Promise<JobView> {
+  async update(jobId: string, o: { /** Who changes it (`callerTag`): what it says is theirs from here. */ by: string; name?: string; action?: unknown; trigger?: unknown; policy?: unknown }): Promise<JobView> {
     const row = await this.job(jobId);
     if (['done', 'cancelled'].includes(row.state)) throw new JobError(409, 'finished', `it is ${row.state}`);
     const v = await this.validate(o.action ?? actionOf(row.actionJson), o.trigger ?? JSON.parse(row.triggerJson), o.policy ?? JSON.parse(row.policyJson));
     const changedTrigger = o.trigger !== undefined;
     const next = await this.db.job.update({
       where: { id: jobId },
-      data: { name: o.name?.trim().slice(0, 120) || row.name, actionJson: keep(v.action), triggerJson: JSON.stringify(v.trigger), policyJson: JSON.stringify(v.policy), ...(changedTrigger ? { nextRunAt: this.firstRunAt(v.trigger), armedAt: now(), sawBusyAt: null } : {}), updatedAt: now() },
+      data: { name: o.name?.trim().slice(0, 120) || row.name, actionJson: keep(v.action), ...(keep(v.action) !== row.actionJson ? { wordsBy: o.by } : {}), triggerJson: JSON.stringify(v.trigger), policyJson: JSON.stringify(v.policy), ...(changedTrigger ? { nextRunAt: this.firstRunAt(v.trigger), armedAt: now(), sawBusyAt: null } : {}), updatedAt: now() },
     });
     this.kick();
     return this.view(next);
+  }
+
+  /** Who made it and who last changed its words (`callerTag`). */
+  async madeBy(jobId: string): Promise<{ createdBy: string; wordsBy: string }> {
+    const { createdBy, wordsBy } = await this.job(jobId);
+    return { createdBy, wordsBy };
   }
 
   async pause(jobId: string): Promise<JobView> {
@@ -678,9 +682,9 @@ export class Scheduler {
 
   /** What a decision says on your devices. */
   private alertOf(run: RunRow, job: JobRow, put: Put): Alert {
-    const from = isQuestion(put) ? this.askedBy(job) : null;
-    const body = parse<{ body?: string }>(run.outcomeJson, {}).body || (put.options ?? []).join(' · ') || (from ? '' : job.name);
-    const who = from ? `${from.title || 'An agent'} asks` : madeByUnknown(job.createdBy) ? SENDER_UNKNOWN : 'Decide';
+    const from = this.askedBy(job);
+    const body = parse<{ body?: string }>(run.outcomeJson, {}).body || (put.options ?? []).join(' · ') || (from && isQuestion(put) ? '' : job.name);
+    const who = from ? `${from.title ? `Session ${from.title}` : 'An agent'} asks` : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : 'Decide';
     return { title: `${who}: ${put.title}`, body: body.slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' };
   }
 
@@ -1000,7 +1004,7 @@ export class Scheduler {
 
   /** A job's action as this run asks for it: the words filled in, who it goes to found. */
   private async resolve(run: RunRow, job: JobRow, action: LaunchAction | SendAction): Promise<Asked> {
-    const by = { name: job.name, createdBy: job.createdBy };
+    const by = { name: job.name, createdBy: job.createdBy, ...(job.wordsBy ? { wordsBy: job.wordsBy } : {}) };
     if (action.kind === 'launch') {
       const prompt = await this.fill(action.prompt, run);
       return { ...by, name: action.name || job.name, action: { ...action, prompt }, ...(parse<Policy>(job.policyJson, {}).autoRecover ? { autoRecover: true } : {}) };
@@ -1019,7 +1023,7 @@ export class Scheduler {
 
   /** What a session (or a Chief's own watch) set to be said to itself comes from ah, on time or after your decision: you didn't type it. */
   private ownWords(run: RunRow, job: JobRow, target: string): Sender | null {
-    if (jobSession(job.createdBy) !== target) return null;
+    if (jobSession(job.createdBy) !== target || jobSession(wordsOf(job)) !== target) return null;
     const put = decided(run) ? putTo(run, actionOf(job.actionJson)) : null;
     return ahSays(target, put ? { kind: 'event', event: parse<Partial<Answered>>(run.outcomeJson, {}).person ? 'decided' : 'answered', question: put.title, run: run.id } : { kind: 'event', event: 'scheduled' });
   }
@@ -1034,7 +1038,7 @@ export class Scheduler {
       // The uid first: a restart finds out whether the launch happened by looking for it.
       const uid = run.sessionUid ?? this.deps.freshUid();
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark: 0 }) });
-      await this.deps.launch({ preset: a.preset, cwd: a.cwd, name: asked.name, uid, prompt: a.prompt, id: run.id, model: a.model, effort: a.effort, mode: a.mode, worktree: a.worktree, hostId: a.hostId, createdBy: asked.createdBy, meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(asked.autoRecover ? { 'ah.recovery.auto': true } : {}) } });
+      await this.deps.launch({ preset: a.preset, cwd: a.cwd, name: asked.name, uid, prompt: a.prompt, id: run.id, model: a.model, effort: a.effort, mode: a.mode, worktree: a.worktree, hostId: a.hostId, createdBy: asked.createdBy, by: saysOf(asked.wordsBy || asked.createdBy), meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(asked.autoRecover ? { 'ah.recovery.auto': true } : {}) } });
       await this.accepted(run, { launchedAt: now(), queuedAt: now(), outcome: 'queued' });
     } else {
       const { target: uid, text } = asked.action;
@@ -1053,7 +1057,7 @@ export class Scheduler {
         await this.skip(run, 'the same event was told just before, with nothing said since');
         return;
       }
-      const out = await this.deps.send(uid, text, run.id, jobActor, from ?? (madeByUnknown(asked.createdBy) ? unknownSender(uid) : undefined));
+      const out = await this.deps.send(uid, text, run.id, jobActor, from ?? saysOf(asked.wordsBy || asked.createdBy));
       if (told) {
         if (this.toldIdle.size > 1000) this.toldIdle.clear();
         this.toldIdle.set(told, { text, said, at: now() });
@@ -1160,7 +1164,12 @@ export class Scheduler {
     if (how !== 'skipped') await this.cascade(run, how);
     if (how !== 'skipped' && (policy.notify || how === 'failed')) {
       const out = parse<{ reply?: string }>(run.outcomeJson, {});
-      this.deps.alert({ title: `${job.name}: ${how === 'succeeded' ? 'done' : how}`, body: (how === 'failed' ? (run.error ?? '') : (out.reply ?? '')).slice(0, 180) || job.name, tag: `job-${job.id}`, url: '/#jobs' });
+      // The name is its maker's words: a session's, or nobody's ah can name, says whose job it is first.
+      const maker = this.askedBy(job);
+      const whose = maker ? (maker.title ? `Session ${maker.title}` : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
+      const ended = how === 'succeeded' ? 'done' : how;
+      const said = (how === 'failed' ? (run.error ?? '') : (out.reply ?? '')).slice(0, 180);
+      this.deps.alert({ title: whose ? `${whose}: job ${ended}` : `${job.name}: ${ended}`, body: whose ? [job.name, said].filter(Boolean).join(' · ') : said || job.name, tag: `job-${job.id}`, url: '/#jobs' });
     }
     this.deps.changed();
   }
@@ -1682,8 +1691,7 @@ export class Scheduler {
         // The session started but its prompt is nowhere: not queued, not typed, not in the
         // transcript. Queue it again under the same id (a second copy can't be queued).
         await adopt();
-        const by = jobSession(job.createdBy);
-        await this.deps.send(uid!, asked ? act.prompt : await this.fill(act.prompt, run), run.id, null, by ? { kind: 'message', session: by } : undefined).catch(() => {});
+        await this.deps.send(uid!, asked ? act.prompt : await this.fill(act.prompt, run), run.id, null, saysOf(asked ? asked.wordsBy || asked.createdBy : wordsOf(job))).catch(() => {});
         await this.setDelivery(run, { acceptedAt: now(), outcome: 'queued' });
         resumed++;
         continue;
@@ -1725,7 +1733,7 @@ export class Scheduler {
           ...(put?.freeText ? { freeText: true } : {}),
           ...(put?.expiresAt !== undefined ? { expiresAt: put.expiresAt } : {}),
           askedAt: r.createdAt,
-          ...(from ? { from } : madeByUnknown(job?.createdBy) ? { unknown: true as const } : {}),
+          ...(from ? { from } : madeByUnknown(job ? wordsOf(job) : undefined) ? { unknown: true as const } : {}),
         });
       }
     }
@@ -1757,6 +1765,7 @@ export class Scheduler {
     if (!oldUid || !newUid || oldUid === newUid) return;
     await Promise.all([
       this.db.job.updateMany({ where: { createdBy: `session:${oldUid}` }, data: { createdBy: `session:${newUid}` } }),
+      this.db.job.updateMany({ where: { wordsBy: `session:${oldUid}` }, data: { wordsBy: `session:${newUid}` } }),
       this.db.job.updateMany({ where: { createdBy: `system:chief:${oldUid}` }, data: { createdBy: `system:chief:${newUid}` } }),
     ]);
     for (const r of await this.db.jobRun.findMany({ where: { state: 'waiting', deliveryJson: { contains: oldUid } } })) {

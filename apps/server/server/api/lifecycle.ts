@@ -12,8 +12,8 @@ import { dirStatus, makeDir } from '../files.ts';
 import { initRepo, projectId } from '../git.ts';
 import { repoIdentity } from '../checkouts/git.ts';
 import type { CheckoutsService } from '../checkouts/service.ts';
-import { unknownSender } from '../envelope.ts';
-import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, nobodyKnown, ownerAsks, readJson, send, str } from '../http.ts';
+import { actorUid, byPerson, HttpError, MESSAGE_BODY, MESSAGE_MAX, ownerAsks, readJson, saysWho, send, str } from '../http.ts';
+import { sessionName } from '../names.ts';
 import { buildLaunch, loosens, resolvePermissionMode } from '../launch.ts';
 import { canonicalProjectDir, projectOf, shortPath } from '../sessions.ts';
 import { givesControl, houseRole, resolveSpawnSupervision, supervisionOf, PERSON_ONLY } from '../supervision.ts';
@@ -116,7 +116,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
     const cwd = await resolveDir(asked);
     const session = t.sanitizeSessionName(str(body.session || config.defaultSession, 'session', 64));
     if (!session) throw new HttpError(400, 'invalid session');
-    const name = str(body.label ?? '', 'label', 80).trim() || defaultName(preset, cwd);
+    const name = sessionName(body.label ?? '', 'label') || defaultName(preset, cwd);
     // Structured launch options (F42): mode/model ids plus a free-form tail.
     const mode = body.mode === undefined ? undefined : str(body.mode, 'mode', 40);
     const model = body.model === undefined ? undefined : str(body.model, 'model', 80);
@@ -368,7 +368,7 @@ export function lifecycleRoutes({ audit, checkouts, config, core, elsewhere, pla
       const requestId = requestIdOf(body);
       const uid = namedByHub(body).uid ?? core.registry.freshId();
       const fork = async () => {
-        const out = await core.fork(m[1], { name: opt('name', 80), prompt: opt('prompt', MESSAGE_MAX), from: actor ? { kind: 'message', session: actor } : nobodyKnown(req) ? unknownSender() : undefined, model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
+        const out = await core.fork(m[1], { name: body.name === undefined ? undefined : sessionName(body.name, 'name') || undefined, prompt: opt('prompt', MESSAGE_MAX), by: saysWho(req), model: opt('model', 80), effort: opt('effort', 20), mode, owner: ownerAsks(req), ...namedByHub(body), uid });
         audit(req, 'session.fork', { ref: m[1], uid: out.uid, window: out.id, branch: out.branch });
         return out;
       };

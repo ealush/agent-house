@@ -1,12 +1,12 @@
 // HTTP sub-router for cross-session coordination under /api/fleet:
 // asynchronous mailbox (/api/fleet/mailbox) and durable task ledger (/api/fleet/tasks).
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { actorUid, HttpError, ownerAsks, readJson, send } from '../http.ts';
-import { checkMailSend, hierarchyRelation, isAncestor, siblingGroupOf, type SupervisionGraph } from '../supervision.ts';
+import { actorUid, HttpError, ownerAsks, readJson, send, sessionAsking } from '../http.ts';
+import { yoursOnly } from '../hosts/decision.ts';
+import { checkMailSend, hierarchyRelation, isAncestor, PERSON_ONLY, siblingGroupOf, type SupervisionGraph } from '../supervision.ts';
 import type { MailboxStore } from './mailbox.ts';
 import type { TaskStore } from './tasks.ts';
-import type { Sender } from '../core.ts';
-import { ahSays } from '../envelope.ts';
+import { ahSays, type Sender } from '../envelope.ts';
 
 /** How much of a mail its wake-up note carries: the rest is a command away. */
 const MAIL_PREVIEW = 600;
@@ -65,7 +65,7 @@ export async function fleetApi(
     spaceOf?: (uid: string) => string | null;
     /** What a Space is called now, by any name it had. */
     spaceNow?: (name: string) => string;
-    wake?: (uid: string, text: string, actorUid: string | null, from?: Sender) => Promise<void>;
+    wake?: (uid: string, text: string, actorUid: string | null, from: Sender) => Promise<void>;
     audit: Audit;
   },
 ): Promise<void> {
@@ -111,9 +111,9 @@ export async function fleetApi(
     const g = supGraph();
     // The sender is what the call shows, never what its body says: a session that names itself, or you
     // signed in. A body's `fromUid` without either is kept as a claim.
-    const fromUid = actor;
+    const fromUid = sessionAsking(req);
     const you = !actor && ownerAsks(req);
-    const claimed = !actor && !you && typeof body.fromUid === 'string' ? body.fromUid.trim() : '';
+    const claimed = fromUid || you ? '' : (actor ?? (typeof body.fromUid === 'string' ? body.fromUid.trim() : ''));
     if (claimed && !/^[\w-]{1,40}$/.test(claimed)) throw new HttpError(400, 'invalid fromUid', 'invalid_sender');
     const rawTo = String(body.toUid ?? '');
     const kind = typeof body.kind === 'string' ? body.kind : undefined;
@@ -140,7 +140,7 @@ export async function fleetApi(
           ? `${clip(msg.body, MAIL_PREVIEW)}\n\n(It goes on: ah mail show ${msg.id})`
           : msg.body || `(No words: ah mail show ${msg.id})`
         : `You have mail${msg.sender === 'unknown' ? ', sender unknown' : ''}${msg.subject ? `: ${msg.subject}` : ''}. Read it with: ah mail show ${msg.id}`;
-      const from: Sender | undefined = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : ahSays(msg.toUid, { kind: 'event', event: 'mail', mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) });
+      const from: Sender = msg.fromUid ? { kind: 'mail', session: msg.fromUid, mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) } : ahSays(msg.toUid, { kind: 'event', event: 'mail', mail: msg.id, ...(msg.subject ? { subject: msg.subject } : {}) });
       await o.wake(msg.toUid, note, actor, from).catch(() => {});
     }
     return send(res, 201, msg);
@@ -238,7 +238,11 @@ export async function fleetApi(
       }
       if (assignedUid) checkTaskAssign(actor, assignedUid, g, o.spaceOf);
     }
-    const ownerUid = actor ?? (typeof body.ownerUid === 'string' ? body.ownerUid : null);
+    // Whose it is, as a mail's sender: the session that asks, or whom you name. Anyone else's word for it is a claim.
+    const forWhom = typeof body.ownerUid === 'string' && body.ownerUid.trim() ? body.ownerUid.trim() : null;
+    const owner = sessionAsking(req);
+    const ownerUid = owner ?? (ownerAsks(req) ? forWhom : null);
+    const claimedOwner = ownerUid ? null : (actor ?? forWhom);
     const space = requestedSpace ?? (actor ? g.get(actor)?.space ?? o.spaceOf?.(actor) ?? null : null);
     const task = await o.tasks.create({
       title: typeof body.title === 'string' ? body.title : '',
@@ -246,6 +250,7 @@ export async function fleetApi(
       status: typeof body.status === 'string' ? body.status : undefined,
       priority: typeof body.priority === 'number' ? body.priority : undefined,
       ownerUid,
+      claimedOwner,
       assignedUid,
       space,
       checkoutId: typeof body.checkoutId === 'string' ? body.checkoutId : null,
@@ -300,6 +305,12 @@ export async function fleetApi(
         checkTaskAssign(actor, body.assignedUid.trim(), g, o.spaceOf);
       }
     }
+    // Nor is it handed to another by a word: a session gives it to itself or to one it supervises.
+    if (body.ownerUid !== undefined && body.ownerUid !== null && !ownerAsks(req)) {
+      const to = String(body.ownerUid).trim();
+      if (!actor || (to !== actor && !isAncestor(actor, to, supGraph()))) throw new HttpError(403, yoursOnly('make a task another session’s'), PERSON_ONLY);
+    }
+    delete body.claimedOwner;
     const task = await o.tasks.update(m[1], body as never);
     o.audit(req, 'fleet.task.update', { id: task.id, status: task.status, assigned: task.assignedUid });
     return send(res, 200, task);

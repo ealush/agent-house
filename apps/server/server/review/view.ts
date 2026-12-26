@@ -9,6 +9,7 @@ import type { Verdict } from './reviewer.ts';
 import type { DispatchView, Gate, LayerStatus, LayerView, Owner, RevView, SessionLite, StackView } from './service.ts';
 import { resolveSession } from './owners.ts';
 import { titleRole } from './stack.ts';
+import { jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN } from '../envelope.ts';
 
 export const OPEN_FINDING = ['open', 'sent'];
 export const ACTIVE_DISPATCH = ['sent', 'working'];
@@ -88,6 +89,12 @@ export function linkPlan(layers: Pick<LayerView, 'pr' | 'role' | 'state' | 'head
 }
 
 /** A stack's rows, as the database has them. */
+/** Who said something in a review (`callerTag`), as its lists name them. */
+export function whoSaid(by: string, sessions: readonly SessionLite[]): string {
+  const uid = jobSession(by);
+  return uid ? `session ${sessions.find((x) => x.uid === uid)?.title || uid}` : madeByUnknown(by) ? SENDER_UNKNOWN : 'You';
+}
+
 export type StackRows = { layers: ReviewLayer[]; revs: ReviewRevision[]; findings: ReviewFinding[]; dispatches: ReviewDispatch[]; decisions: ReviewDecision[] };
 
 /** What else a view shows: the sessions that could own it, GitHub's stacks, the repo's merge methods, a sync in flight. */
@@ -249,6 +256,6 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     owner: ownerOf(s.ownerUid, s.ownerKey),
     layers: views,
     next: firstOpen,
-    decisions: decisions.map((d) => ({ id: d.id, text: d.text, fromPr: d.fromPr, at: d.at })),
+    decisions: decisions.map((d) => ({ id: d.id, text: d.text, fromPr: d.fromPr, at: d.at, ...(saysOf(d.by) === 'owner' ? {} : { from: whoSaid(d.by, sessions) }) })),
   };
 }

@@ -42,6 +42,31 @@ export const ahSays = (session: string, o: { kind: 'event' | 'answer' } & Pick<M
  */
 export const SENDER_UNKNOWN = 'Sender unknown';
 export const unknownSender = (session = ''): MessageFrom => ({ kind: 'message', event: 'unknown', session, title: SENDER_UNKNOWN });
+/** Who a message is from, as its sender names it: the rest (title, agent, role, Space) is looked up. */
+export type Sender = Pick<MessageFrom, 'kind' | 'session' | 'event' | 'subject' | 'mail' | 'by' | 'question' | 'run'>;
+/**
+ * Whose words are being sent. Everything that sends must say (there's no default): the owner's go in
+ * bare, so words whose sender was left out would read as theirs.
+ * `command`: ah's own typing for the agent's program (`/model opus`), which works only bare. Nobody's
+ * words, and never an answer of the owner's.
+ */
+export type Says = 'owner' | 'command' | Sender;
+/** The words of a session, as its own message. */
+export const saidBySession = (session: string): Sender => ({ kind: 'message', session });
+/**
+ * Who asked, as it's kept in a row (`callerTag`, http.ts): `device:<label>`, `open`, `session:<uid>`,
+ * `system:chief:<uid>` (ah's own watch for a Chief), `local`, `token:<name>`, `preview:<device>`,
+ * `unknown`. Null: no session.
+ */
+export const jobSession = (tag: string | undefined): string | null => tag?.match(/^(?:session|system:chief):(.+)$/)?.[1] ?? null;
+/** Kept as from someone ah couldn't name: this host's own token with no session, an API token, a preview. */
+export const madeByUnknown = (tag: string | undefined): boolean => /^(?:local|unknown|(?:token|preview):.*)$/s.test(tag ?? '');
+/** Whose words are those of who asked, by what was kept of them. */
+export function saysOf(tag: string | undefined): Says {
+  const session = jobSession(tag);
+  return session ? saidBySession(session) : madeByUnknown(tag) ? unknownSender() : 'owner';
+}
+
 export const isUnknown = (from: Pick<MessageFrom, 'kind' | 'event'> | null | undefined): boolean => from?.kind === 'message' && from.event === 'unknown';
 
 const OPEN = /^<ah-message((?:\s+[a-z-]+="[^"]*")*)\s*>[ \t]*\n/;

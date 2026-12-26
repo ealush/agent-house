@@ -6,6 +6,7 @@ import { DomainError } from './errors.ts';
 import { signedIn, type Caller } from './auth.ts';
 import { decision, yoursOnly } from './hosts/decision.ts';
 import { PERSON_ONLY } from './supervision.ts';
+import { saysOf, type Says } from './envelope.ts';
 
 /** The HTTP layer's own refusals (a malformed body, a missing route): a DomainError like any other. */
 export class HttpError extends DomainError {}
@@ -199,9 +200,16 @@ const callers = new WeakMap<object, Caller | null>();
 /** Kept for the request's life, for whoever asks who it's from (`askerOf`). */
 export const calledBy = (req: object, caller: Caller | null) => void callers.set(req, caller);
 
+/** Requests that name a session this ah has no record of (`stranger`). */
+const strangers = new WeakSet<object>();
+/** A session named that ah doesn't know: nobody known, though what it may reach is still checked as a session's. */
+export const stranger = (req: object) => void strangers.add(req);
+/** The session that asks, when it's one ah knows: whose name goes on what it says. */
+export const sessionAsking = (req: Parameters<typeof actorUid>[0] & object): string | null => (strangers.has(req) ? null : actorUid(req));
+
 export function askerOf(req: { headers: Record<string, string | string[] | undefined> }): Asker {
   const uid = actorUid(req);
-  if (uid) return { kind: 'session', uid };
+  if (uid) return strangers.has(req) ? { kind: 'unknown' } : { kind: 'session', uid };
   if (req.headers['x-ah-session'] !== undefined) return { kind: 'unknown' };
   const hub = decision.getStore();
   if (hub) return hub.person ? { kind: 'person', device: hub.device ?? null } : hub.open ? { kind: 'open' } : { kind: 'unknown' };
@@ -217,6 +225,22 @@ export const ownerAsks = (req: Parameters<typeof askerOf>[0]): boolean => ['pers
 
 /** Whether ah can't say who asks: no session named, and no person signed in where sign-in is on. */
 export const nobodyKnown = (req: Parameters<typeof askerOf>[0]): boolean => !['person', 'open', 'session'].includes(askerOf(req).kind);
+
+/** Who asks, as it's kept in a row (envelope.ts `saysOf` reads it). `local`: this host's own token and no session named. */
+export function callerTag(req: Parameters<typeof askerOf>[0]): string {
+  const asker = askerOf(req);
+  switch (asker.kind) {
+    case 'session': return `session:${asker.uid}`;
+    case 'person': return `device:${asker.device ?? ''}`;
+    case 'preview': return `preview:${asker.device}`;
+    case 'token': return `token:${asker.name}`;
+    case 'terminal': return 'local';
+    default: return asker.kind;
+  }
+}
+
+/** Whose words a request carries, for what sends them (`Core.send`): the owner's, the session's that asks, or nobody ah can name's. */
+export const saysWho = (req: Parameters<typeof askerOf>[0]): Says => saysOf(callerTag(req));
 
 export function assertOwner(req: Parameters<typeof askerOf>[0], what: string): void {
   if (!ownerAsks(req)) throw new HttpError(403, yoursOnly(what), PERSON_ONLY);

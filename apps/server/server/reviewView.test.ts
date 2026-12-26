@@ -38,7 +38,7 @@ test('a layer’s status: unreviewed, changes, approved, rereview, fixing', () =
   assert.equal(rebased.layers[0].status, 'approved');
   assert.equal(rebased.layers[0].rebased, true);
   assert.equal(gate(rebased, 1, 'reviewed')?.detail, 'Rebased since your review, same patch');
-  const fixing = { id: 5, stackId: 'st1', pr: 2, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', fromRevId: null, fromHead: '', queueId: null, state: 'working', sawWork: true, sentAt: 0, doneAt: null } satisfies ReviewDispatch;
+  const fixing = { id: 5, stackId: 'st1', pr: 2, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', by: '', fromRevId: null, fromHead: '', queueId: null, state: 'working', sawWork: true, sentAt: 0, doneAt: null } satisfies ReviewDispatch;
   assert.equal(buildStackView(stack(), rows({ layers: two, revs, findings: [finding(1, 2)], dispatches: [fixing] }), ctx()).layers[1].status, 'fixing');
 });
 
@@ -84,7 +84,7 @@ test('a layer’s role: yours or the plan’s, else the tag its title ends with'
 });
 
 test('a fix that needed no push is over once you settle what it carried', () => {
-  const noPush = { id: 5, stackId: 'st1', pr: 1, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', fromRevId: null, fromHead: 'h1', queueId: null, state: 'no-push', sawWork: true, sentAt: 0, doneAt: 1 } satisfies ReviewDispatch;
+  const noPush = { id: 5, stackId: 'st1', pr: 1, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', by: '', fromRevId: null, fromHead: 'h1', queueId: null, state: 'no-push', sawWork: true, sentAt: 0, doneAt: 1 } satisfies ReviewDispatch;
   const at = (state: string, d: ReviewDispatch = noPush) => buildStackView(stack(), rows({ layers: [layer(1, 0)], revs: [rev(10, 1)], findings: [finding(1, 1, { state, dispatchId: 5 })], dispatches: [d] }), ctx()).layers[0].dispatch?.state;
   // Still with the agent: the agent finished and nothing came back, which needs you.
   assert.equal(at('sent'), 'no-push');

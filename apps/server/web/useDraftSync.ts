@@ -10,7 +10,8 @@ import type { DraftPart } from './snippets.ts';
 export function draftLine(d: Draft): string | null {
   if (!d.by) return d.device !== deviceName() ? `Continued from ${d.device}` : null;
   if (d.by.kind === 'you') return d.by.here ? null : `Continued from ${d.device}`;
-  return SENDER_UNKNOWN;
+  // One press sends them as yours.
+  return `${SENDER_UNKNOWN} · read it before you send`;
 }
 
 /** Per session: the text the host has, as far as we know (saved there, or loaded from it). */

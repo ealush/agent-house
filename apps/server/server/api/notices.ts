@@ -1,5 +1,5 @@
 // Notices (docs/spec/03-attention.md): what an agent wants you to know, and your dismissing it.
-import { actorUid, HttpError, readJson, send } from '../http.ts';
+import { actorUid, HttpError, readJson, send, sessionAsking } from '../http.ts';
 import type { NoticesStore } from '../notices/store.ts';
 import { route, type Audit, type Route } from './router.ts';
 
@@ -10,7 +10,7 @@ export function noticesRoutes({ audit, notices }: NoticesRouteDeps): Route[] {
     route('GET', /^\/api\/notices$/, ({ res }) => send(res, 200, notices.state())),
     route('POST', /^\/api\/notices$/, async ({ req, res }) => {
       const body = await readJson(req, 64 * 1024);
-      const from = actorUid(req);
+      const from = sessionAsking(req);
       const { notice, existed } = await notices.add({ text: body.text, level: body.level, fromUid: from });
       if (!existed) audit(req, 'notice.add', { id: notice.id, level: notice.level, from });
       send(res, existed ? 200 : 201, { id: notice.id, level: notice.level, existed });

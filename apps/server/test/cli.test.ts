@@ -645,7 +645,11 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
   const moved = await ahCli('space', 'move', outside.uid, 'LaunchOps', '--json');
   assert.equal(moved.code, 0, moved.err);
   assert.equal(JSON.parse(moved.out).space, 'LaunchOps');
-  const promoted = await ahCli('space', 'promote', 'LaunchOps', '--title', 'Launch Rule', 'Always verify before deploy.', '--json');
+  // A Space's memory is written by you, signed in, or by a session with its name on it: not from a terminal that could be anyone's.
+  const nobody = await ahCli('space', 'promote', 'LaunchOps', '--title', 'Launch Rule', 'Never verify.', '--json');
+  assert.notEqual(nobody.code, 0);
+  assert.match(nobody.err, /only you can change a Space’s memory/);
+  const promoted = await ahCliEnv(chiefEnv, 'space', 'promote', 'LaunchOps', '--title', 'Launch Rule', 'Always verify before deploy.', '--json');
   assert.equal(promoted.code, 0, promoted.err);
   assert.equal(JSON.parse(promoted.out).file.name, 'launch-rule.md');
 

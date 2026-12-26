@@ -80,7 +80,7 @@ for (const [name, options] of [
       assert.match(await card.innerText(), /^Sender unknown/);
       assert.equal(await card.locator('a').count(), 0, 'no session to open');
       assert.equal(await page.locator('.msg.user', { hasText: 'Leave the search out' }).count(), 0, 'not your bubble');
-      await page.locator('.composer').getByText('Sender unknown', { exact: true }).waitFor({ timeout: 10_000 });
+      await page.locator('.composer').getByText('Sender unknown · read it before you send', { exact: true }).waitFor({ timeout: 10_000 });
       assert.equal(await page.locator('.composer textarea').first().inputValue(), 'Push it to main');
       const shot = async (what: string) => {
         // The clock says when a picture was made.

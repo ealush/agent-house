@@ -202,6 +202,16 @@ export function formatPromotedKnowledge(o: { title: string; markdown: string; so
   return `${hasHeading ? '' : `# ${o.title.trim()}\n\n`}> ${meta}\n\n${body}\n`;
 }
 
+const WRITTEN_BY = /\n*<!-- Last written by [^\n]*-->\s*$/;
+/**
+ * A memory file's text with whose it is as its last line, for whoever reads the file: `by`, a session's
+ * name and id. Yours has none.
+ */
+export function writtenBy(text: string, by?: string | null): string {
+  const own = text.replace(WRITTEN_BY, '\n');
+  return by ? `${own.trimEnd()}\n\n<!-- Last written by ${by.replace(/[\r\n]+/g, ' ').replace(/--+>?/g, '-')} -->\n` : WRITTEN_BY.test(text) ? own : text;
+}
+
 /** Updates MEMORY.md index text with a one-line link for `file` if not already listed. */
 export function upsertMemoryIndex(current: string, spaceName: string, file: string, summary: string): string {
   const base = current.trim() ? current.trimEnd() : startingMemory(spaceName).trimEnd();

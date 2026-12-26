@@ -3,6 +3,7 @@
 // device opts in per event. Requires HTTPS (pnpm serve) and, on iOS, the
 // home-screen app.
 import type { GateKind } from './agentgate.ts';
+import { titleAsSender } from './names.ts';
 import webpush from 'web-push';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -163,7 +164,7 @@ export class Push {
       }
       this.lastSent.set(w.uid, now);
       // The session's title, as every screen names it ("Fix Safari login flash"), not its tmux window ("claude").
-      const title = w.title || w.name;
+      const title = titleAsSender(w.title || w.name, w.uid);
       if (event === 'waiting') this.alerted.add(w.uid);
       this.titles.set(w.uid, title);
       this.send(event, {
@@ -235,7 +236,7 @@ export class Push {
       const waited = Math.round((now - since) / 60);
       const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
       this.alert({
-        title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${w.title || w.name}`,
+        title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${titleAsSender(w.title || w.name, w.uid)}`,
         body: `${w.project} · ${holdWords(held.reason)}`,
         tag: `${w.uid}:queue`,
         url: `/#${w.uid}`,

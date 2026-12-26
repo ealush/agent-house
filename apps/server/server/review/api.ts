@@ -1,7 +1,7 @@
 // HTTP for stack review, under /api/review. Thin: validation here, behavior in
 // service.ts. Every GitHub write and every send to an agent is audited.
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { assertOwner, HttpError, readJson, send, str } from '../http.ts';
+import { assertOwner, callerTag, HttpError, readJson, send, str } from '../http.ts';
 
 import { KNOWN_PULLS_MAX } from './gh.ts';
 import { type AskContext, type MergePlan, type ReviewService } from './service.ts';
@@ -343,7 +343,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
           return path;
         })
       : undefined;
-    const out = await svc.dispatch(m[1], Number(m[2]), { findingIds: ids, text, targetUid: opt(body.targetUid, (x) => str(x, 'targetUid', 80)), newSession: fresh, kind, comment, postToGitHub: body.postToGitHub === true, attachments });
+    const out = await svc.dispatch(m[1], Number(m[2]), { by: callerTag(req), findingIds: ids, text, targetUid: opt(body.targetUid, (x) => str(x, 'targetUid', 80)), newSession: fresh, kind, comment, postToGitHub: body.postToGitHub === true, attachments });
     if (fresh) audit(req, 'session.create', { uid: out.dispatch.targetUid, preset: fresh.preset, for: `review ${m[1]}/${m[2]}` });
     audit(req, 'review.dispatch', { stack: m[1], pr: Number(m[2]), to: out.dispatch.targetUid, findings: ids.length + (comment ? 1 : 0), new: !!fresh, ...(kind ? { kind } : {}), ...(out.github ? { github: out.github.posted ? 'posted' : 'failed' } : {}) });
     return send(res, 200, out);
@@ -361,6 +361,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
       res,
       200,
       await svc.addFinding(m[1], {
+        by: callerTag(req),
         ownerPr: int(body.ownerPr, 'ownerPr'),
         foundOnPr: body.foundOnPr === undefined ? undefined : int(body.foundOnPr, 'foundOnPr'),
         title: str(body.title, 'title', 140),
@@ -379,6 +380,7 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
       res,
       200,
       await svc.updateFinding(m[1], Number(m[2]), {
+        by: callerTag(req),
         state: opt(body.state, (x) => str(x, 'state', 12)),
         severity: opt(body.severity, (x) => str(x, 'severity', 10)),
         title: opt(body.title, (x) => str(x, 'title', 140)),
@@ -407,10 +409,10 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
 
   if ((m = route('POST', `/stacks/${ID}/decisions`))) {
     const body = await readJson(req);
-    return send(res, 200, await svc.addDecision(m[1], str(body.text, 'text', 500), body.fromPr === undefined || body.fromPr === null ? null : int(body.fromPr, 'fromPr')));
+    return send(res, 200, await svc.addDecision(m[1], str(body.text, 'text', 500), body.fromPr === undefined || body.fromPr === null ? null : int(body.fromPr, 'fromPr'), callerTag(req)));
   }
 
-  if ((m = route('DELETE', `/stacks/${ID}/decisions/(\\d{1,9})`))) return send(res, 200, await svc.removeDecision(m[1], Number(m[2])));
+  if ((m = route('DELETE', `/stacks/${ID}/decisions/(\\d{1,9})`))) return send(res, 200, await svc.removeDecision(m[1], Number(m[2]), callerTag(req)));
 
   // The stack's one conversation with the reviewer. `pr` on a question is the layer you're on.
   if ((m = route('GET', `/stacks/${ID}/chat`))) return send(res, 200, await svc.thread(m[1]));
