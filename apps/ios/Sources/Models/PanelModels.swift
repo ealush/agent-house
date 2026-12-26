@@ -1,6 +1,23 @@
 import Foundation
 import Observation
 
+/// A comment on a line of a session's changes, half-written: its words, and its line as it read (VIEW-9).
+struct UnsentComment: Equatable, Sendable {
+    var text: String
+    var file: String
+    var index: Int
+    var line: DiffLine
+
+    /// Where that line is now: only if it still says the same, and no other in its file does.
+    func place(in files: [FileDiff]) -> (file: Int, line: Int)? {
+        guard let at = files.firstIndex(where: { $0.path == file }) else { return nil }
+        let lines = files[at].lines
+        if lines.indices.contains(index), lines[index] == line { return (at, index) }
+        let same = lines.indices.filter { lines[$0].kind == line.kind && lines[$0].text == line.text }
+        return same.count == 1 ? (at, same[0]) : nil
+    }
+}
+
 /// Working changes beside a session (`apps/server/web/Git.tsx`), polled while shown, with a
 /// line-anchored comment that goes to the agent as an ordinary message.
 @MainActor
@@ -14,10 +31,22 @@ final class DiffModel {
     private(set) var branches: BranchList?
     private(set) var pull: PullInfo?
     @ObservationIgnored private var poll: Task<Void, Never>?
+    /// A comment is open on a line. The changes stand still until it's sent or closed, so the line it's on
+    /// stays where you saw it, whatever the agent writes above it (VIEW-9).
+    @ObservationIgnored var commenting = false { didSet { if commenting != oldValue { heldChanged() } } }
+    /// Comments on their way: one that doesn't go comes back on its line.
+    @ObservationIgnored private var sending = 0
+    /// Counts what made the changes stand still: a read from before that is dropped, however late it comes.
+    @ObservationIgnored private var holds = 0
+    private var held: Bool { commenting || sending > 0 }
 
     init(api: APIClient, uid: String) {
         self.api = api
         self.uid = uid
+    }
+
+    private func heldChanged() {
+        if held { holds += 1 } else if poll != nil { Task { await load() } }
     }
 
     var untracked: [Changes.File] { changes?.files.filter { $0.code == "??" || $0.code == "?" } ?? [] }
@@ -37,12 +66,16 @@ final class DiffModel {
     }
 
     func load() async {
+        guard !held else { return }
+        let before = holds
         do {
             let c = try await settled { [api, uid] in try await api.changes(uid) }
+            guard holds == before else { return }
             changes = c
             files = FileDiff.files(in: c.patch)
             error = nil
         } catch {
+            guard holds == before else { return }
             self.error = APIError.shown(error)
         }
     }
@@ -71,6 +104,12 @@ final class DiffModel {
 
     func send(comment: String, file: String, line: DiffLine) async -> SendResult? {
         guard !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        sending += 1
+        heldChanged()
+        defer {
+            sending -= 1
+            heldChanged()
+        }
         do {
             return try await api.send(uid, text: Self.comment(file: file, line: line, text: comment))
         } catch {
