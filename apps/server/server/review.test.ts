@@ -536,6 +536,58 @@ test('review: the agent can be asked to merge the stack, told how each layer lan
   });
 });
 
+test('review: a turn never seen working is over when its agent says so, and what it pushed as it ended counts', async () => {
+  const t = await setup();
+  let turn: 'waits' | 'ended' | null = null;
+  const asked: unknown[] = [];
+  Object.assign((t.svc as unknown as { deps: object }).deps, { turnFor: async (...a: unknown[]) => (asked.push(a), turn) });
+  const watch = () => (t.svc as unknown as { watch(): Promise<void> }).watch();
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 1 });
+    await t.svc.sync(v.id, true);
+    const send = async () => (await t.svc.dispatch(v.id, 4, { by: 'device:Mac', findingIds: [], text: 'Is it used?', targetUid: 'u-agent' })).dispatch.id;
+    const state = async (id: number) => (await t.db.reviewDispatch.findUnique({ where: { id } }))!.state;
+    t.sessions[0].status = 'idle';
+    const first = await send();
+    await watch();
+    assert.equal(await state(first), 'sent', 'idle, and nothing said: it may not have begun');
+    assert.deepEqual((asked[0] as unknown[]).slice(0, 2), ['u-agent', `rd-${first}`], 'asked about this very message');
+    // Work was seen, on the message before this one: this one still waits its turn.
+    t.sessions[0].status = 'busy';
+    await watch();
+    t.sessions[0].status = 'idle';
+    turn = 'waits';
+    await watch();
+    assert.equal(await state(first), 'working');
+    turn = 'ended';
+    await watch();
+    assert.equal(await state(first), 'no-push');
+    // The next one pushes as it ends, while a sync that asked GitHub before the push still runs.
+    turn = null;
+    const second = await send();
+    const lists = async () => (await readFile(`${t.w.stateFile}.log`, 'utf8')).split('\n').filter((x) => x.startsWith('pr list')).length;
+    const n = await lists();
+    const running = t.svc.sync(v.id);
+    while ((await lists()) === n) await new Promise((f) => setTimeout(f, 5));
+    t.w.g('checkout', '-q', 'fix');
+    await t.w.commit('d.ts', 'export const d = 2;\n', 'answer in code');
+    const head = t.w.publish('fix', 4);
+    await t.setState((s) => void (s.prs.find((p) => p.number === 4)!.headRefOid = head));
+    turn = 'ended';
+    await watch();
+    await running;
+    assert.equal(await state(second), 'done');
+    // An agent that never says: over once it was seen working and stopped, as ever.
+    turn = null;
+    const third = await send();
+    t.sessions[0].status = 'busy';
+    await watch();
+    t.sessions[0].status = 'idle';
+    await watch();
+    assert.equal(await state(third), 'no-push');
+  });
+});
+
 test('review: the reviewer reads pinned revisions through tools and proposes findings you keep or dismiss', async () => {
   const t = await setup();
   await withGh(t.w, async () => {

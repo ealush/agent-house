@@ -20,6 +20,20 @@ export function tickClock(prev: TurnClock | null, working: boolean, ended: boole
   return now - idleAt < PAUSE ? { since: prev.since, idleAt } : null;
 }
 
+/** How long after a hook said a turn began a pass over the sessions may still not have seen it. Seconds. */
+const BEGUN = 10;
+
+/**
+ * What the agent's own hook says of the turn for the last message typed in, at `typed` (ms; null: it
+ * wasn't). `ended`: a turn ended since. The hook keeps whole seconds, so an answer within the second it
+ * was asked in counts; the end of the turn before may fall in that second too, and then a turn that has
+ * begun just now `waits` for its own. Null where it says neither. Pure.
+ */
+export function turnSaid(hook: { state: string; at: number; doneAt: number }, typed: number | null, now: number): 'waits' | 'ended' | null {
+  if (hook.state === 'working' || hook.state === 'waiting') return now / 1000 - hook.at < BEGUN ? 'waits' : null;
+  return typed !== null && hook.doneAt > 0 && hook.doneAt >= Math.floor(typed / 1000) ? 'ended' : null;
+}
+
 type Meta = { get(id: string): { meta: Record<string, unknown> } | null | undefined; setMeta(id: string, key: string, value: unknown): void };
 
 export class TurnClocks {

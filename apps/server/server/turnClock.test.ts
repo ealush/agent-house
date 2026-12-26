@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TurnClocks } from './turnClock.ts';
+import { turnSaid, TurnClocks } from './turnClock.ts';
 
 function setup() {
   const rec = { meta: {} as Record<string, unknown> };
@@ -33,4 +33,15 @@ test('the next turn has a clock of its own', () => {
   assert.equal(clocks.tick('u', true, false, 97), 97, 'quiet too long to be a pause');
   clocks.tick('u', false, true, 98);
   assert.equal(restart().tick('u', false, true, 99), null);
+});
+
+test('a message’s turn is over only when its agent’s hook said so since the message was typed in', () => {
+  const said = (state: string, at: number, doneAt: number, typed: number | null = 10_200) => turnSaid({ state, at, doneAt }, typed, 30_000);
+  assert.equal(said('', 0, 0), null, 'an agent that never says');
+  assert.equal(said('done', 9, 9), null, 'the turn before it, ended while the message waited its turn');
+  assert.equal(said('done', 10, 10), 'ended', 'within the very second');
+  assert.equal(said('idle', 14, 12), 'ended', 'cleared since');
+  assert.equal(said('done', 12, 12, null), null, 'not typed in');
+  assert.equal(said('working', 25, 10), 'waits', 'begun just now: that end is the turn before it');
+  assert.equal(said('working', 12, 12), null, 'long begun: the session’s own status says it works');
 });
