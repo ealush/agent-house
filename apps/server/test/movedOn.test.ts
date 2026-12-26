@@ -6,6 +6,8 @@ const heard: string[] = [];
 const page = new EventTarget();
 page.addEventListener('ah:moved-on', (e) => heard.push(`${(e as CustomEvent).detail.code}${(e as CustomEvent).detail.answered ? ', answered before' : ''}`));
 Object.assign(globalThis, { window: page });
+// With a window there, the page's tabs open a channel to one another (web/otherTabs.ts), and an open one keeps Node from ending.
+Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: undefined });
 const { ApiError } = await import('../web/api.ts');
 const { tellMovedOn, TWICE_MS } = await import('../web/movedOn.ts');
 
