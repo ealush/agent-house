@@ -183,3 +183,37 @@ test('desktop: panes that would be under 300×220 show one at a time, as tabs, a
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('desktop: a page that opens with a split shows its bar and its panes’ frames at once, and nothing moves when the panes come', { skip, timeout: 60_000 }, async () => {
+  const first = await desktop();
+  await splitTwo(first.page);
+  await first.page.waitForTimeout(400);
+  // The split, in a browser that has none of the page yet. The panes' code (Workspace.tsx) stays on its way till `come()`.
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: await first.ctx.storageState() });
+  await first.ctx.close();
+  let come!: () => void;
+  const here = new Promise<void>((r) => (come = r));
+  await ctx.route('**/assets/Workspace-*.js', async (route) => (await here, route.continue()));
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(`http://localhost:${ah.port}/`);
+  await page.locator('.ws-root > .pane').nth(1).waitFor();
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator('.ws-root .session-head').count(), 0, 'only their frames yet');
+  const where = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.ws-bar, .ws-bar .hint, .ws-bar .btn, .ws-root, .ws-root > .pane')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return [el.classList[0], ...[r.left, r.top, r.width, r.height].map((n) => Math.round(n * 10) / 10)].join(' ');
+      }),
+    );
+  const before = await where();
+  assert.ok(before.length >= 4, `the bar and two panes: ${before}`);
+  come();
+  await page.locator('.ws-root .session-head').nth(1).waitFor();
+  await page.waitForTimeout(600);
+  assert.deepEqual(await where(), before);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

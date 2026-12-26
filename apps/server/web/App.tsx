@@ -50,7 +50,8 @@ import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
-import { Workspace, focusPaneNow } from './Workspace.tsx';
+import { focusPaneNow } from './paneFocus.ts';
+import { PaneFrames } from './paneFrames.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
 import { onItsWayOut } from './letGo.ts';
@@ -94,6 +95,7 @@ import { Pressable } from './Pressable.tsx';
 import { isSessionKey, readHash, type LinkPlace } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
+const Workspace = lazyPage(() => import('./Workspace.tsx').then((m) => ({ default: m.Workspace })));
 const Settings = lazyPage(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
 // New session and the switcher (⌘K): fetched once the page is idle, not in its first load, and drawn as
 // soon as they're asked for, so the words typed right after their keys land in them.
@@ -115,6 +117,8 @@ const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ d
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
 whenIdle(Switcher.fetch);
 whenIdle(NewDialog.fetch);
+// Split panes: once idle too, so the first split draws at once.
+whenIdle(Workspace.fetch);
 // The pages too, so the first visit to one isn't a blank page; not where data is being saved.
 if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData)
   whenIdle(() => {
@@ -329,6 +333,8 @@ export function App({ onLock }: { onLock: () => void }) {
     try {
       const parsed = parseLayout(JSON.parse(readLayout() ?? 'null'));
       const split = normalizeSplit(parsed);
+      // Panes are up as the page opens: their code is asked for now, not once the page is idle.
+      if (split) Workspace.fetch();
       if (parsed && !split) resumeSolo.current = paneLeaves(parsed)[0]?.sessionKey ?? null;
       return split;
     } catch {
@@ -336,6 +342,14 @@ export function App({ onLock }: { onLock: () => void }) {
     }
   });
   const [focusPath, setFocusPath] = useState<Path | null>(null);
+  // A page that opens with a split shows its panes' frames till their code is here. A split made before that waits for it:
+  // the session stays as it is, and what you go on typing lands in its box.
+  const [opensSplit] = useState(!!layout);
+  const [came, panesCame] = useState(false);
+  const panesReady = opensSplit || came || Workspace.here();
+  useEffect(() => {
+    if (layout && !panesReady) void Workspace.wait().then(() => panesCame(true), () => panesCame(true));
+  }, [layout, panesReady]);
   // The single session a split was just made from, so its pane grows out of the full view.
   const splitOrigin = useRef<string | null>(null);
   /** The session open last, which a note opened as a pane goes beside. */
@@ -1704,55 +1718,57 @@ export function App({ onLock }: { onLock: () => void }) {
             </button>
           </div>
         )}
-        {layout && state ? (
-          <Workspace
-            layout={layout}
-            fold={fold}
-            state={state}
-            onNoteSession={(o) => setCreating(o)}
-            windows={state.windows}
-            narrow={narrow}
-            touch={touch}
-            multiHost={state.hosts.length > 1}
-            home={state.home}
-            replyKey={replyKey}
-            focusPath={focusPath}
-            clientFor={clientFor}
-            hostHome={(host) => hostState(host)?.home ?? state.home}
-            onFocus={setFocusPath}
-            onLayout={setLayout}
-            onAnswer={answer}
-            onSent={sent}
-            onTerminate={terminate}
-            endedFor={endedFor}
-            feedFor={(host, harness) => presetFor(host, harness)?.feed ?? null}
-            onResume={(h) => resume(h.host, h.ref, { navigate: false })}
-            onStartSession={(w, prompt, preset) => setCreating({ cwd: w.projectPath, host: w.host, prompt, preset })}
-            refresh={refresh}
-            onExit={exitSplit}
-            zoom={zoom}
-            origin={splitOrigin.current}
-            onUnzoom={() => setZoom(false)}
-            onNewShell={(path) => void newShellInto(path)}
-            renderNew={(path, onCancel) => (
-              <Suspense fallback={null}>
-              <NewDialog
-                hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
-                initialHost={nearPane(path)?.host ?? state.hostname}
-                hostState={hostState}
-                clientFor={clientFor}
-                initialCwd={nearPane(path)?.projectPath ?? lastCwd(nearPane(path)?.host ?? state.hostname)}
-                spaces={madeSpaces.lists}
-                onClose={onCancel}
-                onSent={sent}
-                onCreated={async (host, id, uid) => {
-                  await waitForWindow(() => refresh(host), { id, uid });
-                  fillPane(path, keyFor(host, uid));
-                }}
-              />
-              </Suspense>
-            )}
-          />
+        {layout && state && panesReady ? (
+          <Suspense fallback={<PaneFrames layout={layout} fold={fold} narrow={narrow} onExit={exitSplit} />}>
+            <Workspace
+              layout={layout}
+              fold={fold}
+              state={state}
+              onNoteSession={(o) => setCreating(o)}
+              windows={state.windows}
+              narrow={narrow}
+              touch={touch}
+              multiHost={state.hosts.length > 1}
+              home={state.home}
+              replyKey={replyKey}
+              focusPath={focusPath}
+              clientFor={clientFor}
+              hostHome={(host) => hostState(host)?.home ?? state.home}
+              onFocus={setFocusPath}
+              onLayout={setLayout}
+              onAnswer={answer}
+              onSent={sent}
+              onTerminate={terminate}
+              endedFor={endedFor}
+              feedFor={(host, harness) => presetFor(host, harness)?.feed ?? null}
+              onResume={(h) => resume(h.host, h.ref, { navigate: false })}
+              onStartSession={(w, prompt, preset) => setCreating({ cwd: w.projectPath, host: w.host, prompt, preset })}
+              refresh={refresh}
+              onExit={exitSplit}
+              zoom={zoom}
+              origin={splitOrigin.current}
+              onUnzoom={() => setZoom(false)}
+              onNewShell={(path) => void newShellInto(path)}
+              renderNew={(path, onCancel) => (
+                <Suspense fallback={null}>
+                <NewDialog
+                  hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
+                  initialHost={nearPane(path)?.host ?? state.hostname}
+                  hostState={hostState}
+                  clientFor={clientFor}
+                  initialCwd={nearPane(path)?.projectPath ?? lastCwd(nearPane(path)?.host ?? state.hostname)}
+                  spaces={madeSpaces.lists}
+                  onClose={onCancel}
+                  onSent={sent}
+                  onCreated={async (host, id, uid) => {
+                    await waitForWindow(() => refresh(host), { id, uid });
+                    fillPane(path, keyFor(host, uid));
+                  }}
+                />
+                </Suspense>
+              )}
+            />
+          </Suspense>
         ) : current && state ? (
           <Session
             key={current.key}
