@@ -637,8 +637,10 @@ export async function sendKeys(target: string, ...keys: string[]): Promise<void>
   await tmux('if-shell', '-F', '-t', target, '#{pane_in_mode}', `send-keys -t ${q(target)} -X cancel`, ';', 'send-keys', '-t', target, ...keys);
 }
 
+/** A row without the blanks its window ends it in. Not trimEnd(), which takes a no-break space off too: tmux doesn't. */
+const drawnRow = (row: string) => row.replace(/ +$/, '');
 /** A row as tmux looks for it: the whole of it, to the letter in ASCII. What tmux would read as its own is any character; a mark ("❯") is any but a space. */
-const rowPattern = (row: string) => `^${row.trimEnd().replace(/[^\x20-\x7e]+/g, '\u0000').replace(/[^\w \u0000/-]/g, '.').replace(/\u0000/g, '[^ ]+')}$`;
+const rowPattern = (row: string) => `^${drawnRow(row).replace(/[^\x20-\x7e]+/g, '\u0000').replace(/[^\w \u0000/-]/g, '.').replace(/\u0000/g, '[^ ]+')}$`;
 
 /**
  * Keys for what was read on a screen: tmux looks once more, in the same step as it types, that each of
@@ -647,7 +649,7 @@ const rowPattern = (row: string) => `^${row.trimEnd().replace(/[^\x20-\x7e]+/g, 
  * milliseconds on a busy machine, long enough for the next request to be drawn.
  */
 export async function sendKeysWhile(target: string, screen: string[], rows: string[], ...keys: string[]): Promise<boolean> {
-  const looks = [...new Set(rows.map(rowPattern))].map((p) => ({ p, line: screen.findIndex((l) => new RegExp(p).test(l.trimEnd())) + 1 }));
+  const looks = [...new Set(rows.map(rowPattern))].map((p) => ({ p, line: screen.findIndex((l) => new RegExp(p).test(drawnRow(l))) + 1 }));
   const holds = `#{==:${looks.map((l) => `#{C/r:${l.p}}`).join(' ')},${looks.map((l) => l.line).join(' ')}}`;
   const type = `if-shell -F -t ${q(target)} '#{pane_in_mode}' ${q(`send-keys -t ${q(target)} -X cancel`)} ; send-keys -t ${q(target)} ${keys.map(q).join(' ')} ; display-message -p typed`;
   return (await tmux('if-shell', '-F', '-t', target, holds, type, 'display-message -p refused')).trim() === 'typed';

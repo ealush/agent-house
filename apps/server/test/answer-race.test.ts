@@ -191,6 +191,8 @@ const waits = (o: Parameters<typeof dialog>[1] = {}, command = 'pnpm test') => d
 const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'none']> = [
   ['a plain yes highlighted', 'claude', waits(), 'approve'],
   ['more than a yes highlighted', 'claude', waits({ on: 2 }), 'deny'],
+  ['a command that ends in a no-break space', 'claude', waits({}, 'sh run.sh\u00a0'), 'approve'],
+  ['a command that ends in plain spaces', 'claude', waits({}, 'sh run.sh   '), 'approve'],
   ['no highlighted', 'claude', waits({ on: 4 }), 'deny'],
   ['no rows, and its yes is Enter', 'claude', waits({ rows: [] }), 'deny'],
   ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'approve'],
@@ -229,3 +231,26 @@ test("another session's yes needs an answer in sight, even where a person's y go
   assert.deepEqual(s.keys(), []);
   assert.equal((await s.post('answer', { answer: 'approve', prompt: w.askId })).status, 200);
 });
+
+// Every step of a question's dialog as Claude Code draws it: what ah offers there goes in. `rows`: a row picked by its key.
+const FIX = fileURLToPath(new URL('../server/fixtures/question-dialog/', import.meta.url));
+const drawn = (name: string) => readFileSync(join(FIX, `${name}.txt`), 'utf8').trimEnd();
+const OLD_REVIEW = ['─'.repeat(100), '←  ☒ Color  ☒ Size  ✔ Submit  →', '', 'Review your answers', '', ' ● Pick a color', '   → Red', ' ● Pick a size', '   → Small', '', 'Ready to submit your answers?', '', '❯ 1. Submit answers', '  2. Cancel'].join('\n');
+const REVIEWS: Array<[string, string, number, number]> = [
+  ['2.1.346, tall', drawn('claude-2.1.346-two-review-49x20'), 49, 20],
+  ['2.1.346, short', drawn('claude-2.1.346-two-review-49x9'), 49, 9],
+  ['older', OLD_REVIEW, 100, 45],
+];
+for (const [name, screen, cols, height] of REVIEWS)
+  for (const hooked of [true, false])
+    test(`the review's "Submit answers" goes in: ${name}, ${hooked ? 'with a hook' : 'without'}`, { timeout: 60_000 }, async () => {
+      const s = await asking([screen], hooked ? QUESTION : null);
+      ah.tmux('resize-window', '-t', s.id, '-x', String(cols), '-y', String(height));
+      const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' ? w : null; }, 10_000, 'the review');
+      const row = (w.ask.options ?? w.ask.dialog?.options ?? []).find((o: any) => o.label === 'Submit answers');
+      assert.ok(row, JSON.stringify(w.ask));
+      const r = await s.post('choose', { key: row.key, prompt: w.askId });
+      assert.equal(r.status, 200, r.body);
+      await sleep(200);
+      assert.deepEqual(s.keys(), ['1"1"']);
+    });

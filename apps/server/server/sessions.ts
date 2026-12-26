@@ -619,6 +619,17 @@ export function footerMode(tail: string[], detect: Record<string, string>, unnam
 }
 
 /** A prompt the terminal rules know is drawn: the question dialog, its review, or a rule over a picker. */
+/**
+ * Whether a screen has something up that waits for an answer, in an agent without hooks: the one
+ * reading a pass and the look right before a key (askingNow) both go by. `drawn` is unmistakable (a dialog,
+ * its review, a rule's words over rows to pick); `asks` counts once the screen has gone quiet.
+ */
+const screenWaits = (tail: string[], rules: RegExp[]) => ({
+  drawn: rules.length > 0 && promptDrawn(tail, rules),
+  asks: (rules.length > 0 && screenAsks(tail, rules)) || (pickerAtBottom(tail) && !ownBoxUp(tail)),
+});
+/** A question its hook reported has gone from the screen: cancelling it with Esc sends no hook. */
+const questionGone = (asked: Ask | null, tail: string[]) => asked?.kind === 'choice' && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2';
 const promptDrawn = (tail: string[], rules: RegExp[]) => isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail));
 
 /**
@@ -717,7 +728,8 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
   const gate = preset ? readGate(lines, compileGates(preset), above, { hooked: !!hook }) : null;
   const rules = (preset?.waitingPatterns ?? []).map((p) => new RegExp(p, 'm'));
-  const waits = gate || (hook ? said.state === 'waiting' : screenAsks(lines, rules) || (pickerAtBottom(lines) && !ownBoxUp(lines)));
+  const shows = hook ? null : screenWaits(lines, rules);
+  const waits = gate || (hook ? said.state === 'waiting' && !questionGone(hook.ask, lines) : shows!.drawn || shows!.asks);
   const request = waits ? readRequest({ tail: lines, agent: w.agent, gate, hook, asked }) : null;
   return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ tail: lines, agent: w.agent, gate, hook, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, rows: request ? rowsOf(request.ask, drawn) : [] };
 }
@@ -1045,7 +1057,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let hookState = w.hookState;
       // A 2.1.346 footer at the bottom is enough here: the hook already says a question is up,
       // and Esc takes the footer away with the dialog.
-      if (hooked && hookState === 'waiting' && hookAsk?.kind === 'choice' && !isQuestionDialog(tail) && !isQuestionReview(tail) && dialogStyle(tail) !== 'v2') hookState = 'working';
+      if (hooked && hookState === 'waiting' && questionGone(hookAsk, tail)) hookState = 'working';
       // A permission prompt ends without a word: a yes to a subagent's is heard only from the
       // subagent (whose events aren't the session's), a no to anyone's from nobody. The screen says
       // so, and only by proof: the agent's input box, where the dialog was, a moment after the hook
@@ -1064,8 +1076,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // Any other picker drawn at the bottom of a hookless agent's screen is a question
       // too (an update offer, a first-run choice): its rules may not know it, and a
       // message typed into it would be lost the same way.
-      const picked = !hooked && !!agent && !gate && pickerAtBottom(tail) && !ownBoxUp(tail);
-      const asks = !hooked && !!agent && quiet && ((rules.length > 0 && screenAsks(tail, rules)) || picked);
+      const waits = !hooked && !!agent ? screenWaits(tail, rules) : null;
+      const asks = !!waits?.asks && quiet;
       // A prompt the hook reports is a free test of the screen rules hookless sessions use
       // (server/audit.ts). Its first moments are skipped: the TUI may not have drawn it yet.
       if (hooked && agent && hookState === 'waiting' && now - w.hookAt >= 1.5) {
@@ -1077,7 +1089,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A drawn picker is unambiguous, so it needs no quiet period (Claude redraws
       // a permission prompt every second, which would otherwise read as working):
       // the question dialog, its review step, or a prompt rule over a numbered picker.
-      const dialog = !!gate || (!hooked && !!agent && rules.length > 0 && promptDrawn(tail, rules));
+      const dialog = !!gate || !!waits?.drawn;
       const inTurn = onlyEnds && turnRowShows(tail, now - content.at);
       // Started and still loading: working, as the start of a turn is. Its hooks, once they speak, know better.
       const line = agent && !reported && now - w.createdAt < DRAW_WAIT ? launchLine.get(w.windowId) : undefined;
