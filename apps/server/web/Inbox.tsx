@@ -694,7 +694,8 @@ function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   const gone = before?.shown.filter((k) => !keys.includes(k)) ?? [];
   const byItself = !still.length && gone.length > 0 && !(gone.includes(answered.current.key) && performance.now() - answered.current.at < ANSWERED_MS);
   const next = byItself ? (before!.keys.slice(before!.keys.indexOf(gone[0]!) + 1).find((k) => keys.includes(k)) ?? null) : null;
-  const closed = !still.length && keys.length > 0 && (byItself ? !next : !gone.length && !!before?.closed);
+  // (One that only comes now was no line there: it opens, as on an empty page.)
+  const closed = !still.length && keys.some((k) => before?.keys.includes(k)) && (byItself ? !next : !gone.length && !!before?.closed);
   const lead = still.length || !keys.length || closed ? null : (next ?? keys[0]!);
   const shown = lead ? [lead] : still;
   const inPlace = next ?? (before?.inPlace && shown.includes(before.inPlace) ? before.inPlace : null);

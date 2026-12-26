@@ -821,6 +821,21 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: only li
   await ctx.close();
 });
 
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the only request ends elsewhere as another session asks: that one opens at once, and no press right then answers it`, { skip, timeout: 60_000 }, () => inTime(async () => {
+  const { ctx, page, sent, go } = await open(phone, false, waits('A'));
+  await touched(page, phone);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  await sees(page, `[...document.querySelectorAll('.need-open .card-title')].some((e) => e.innerText === 'A')`);
+  go(waits('D'));
+  await change(page, waits('D'));
+  await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'D', null, { timeout: 2000 });
+  await pressAt(page, phone, yes.x + 60, yes.y + yes.h / 2);
+  await page.waitForTimeout(100);
+  await givesNone(page, () => sent);
+  await ctx.close();
+}));
+
 // The room goes once you've scrolled it away, and nothing you see moves for that.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room a card left goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
   const many = Object.fromEntries('EFGHIJKLMNOPQRST'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
