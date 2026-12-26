@@ -51,7 +51,7 @@ function stateOf(k: Kinds) {
     ref, host: state.hostname, kind: 'ended', harness: 'claude', harnessId: ref, title, cwd: '/w/studio', project: 'studio', space: space ?? undefined, model: null, at: now - 900, pinned: false, worktree: null, fork: null,
     ...(k.cut?.includes(ref) ? { interrupted: { cause: 'host_restart', at: now - 60, lastSeenAt: now - 90, incident: 'i', lastStatus: 'busy', midTurn: true } } : {}),
   }));
-  state.jobs = { next: [], running: [], uncertain: [], waiting: (k.questions ?? []).map(([title, uid], i) => ({ id: `j${i}`, runId: `r${i}`, name: title, title, body: 'Both would do.', options: ['The first', 'The second'], askedAt: now - 60, ...from(uid) })) };
+  state.jobs = { next: [], running: [], uncertain: [], waiting: (k.questions ?? []).map(([title, uid], i) => ({ id: `j${i}`, runId: `r${i}`, name: title, title, body: 'Both would do.', options: ['The first', 'The second'], freeText: true, askedAt: now - 60, ...from(uid) })) };
   state.review = { fixing: [], branches: [], sessions: [], alerts: (k.reviews ?? []).map(([title, at], i) => ({ kind: 'ready', stackId: `s${i}`, stackTitle: title, pr: i + 1, role: '', title, at: now - 60, ...at })) };
   state.notices = k.told?.length ? { count: k.told.length, open: k.told.map(([text, uid], i) => ({ id: `n${i}`, level: 'info', text, at: now - 60, ...(uid ? from(uid) : { unknown: true }) })) } : null;
   state.interruptions = k.cut?.length ? { count: k.cut.length, midTurn: k.cut.length, incidents: [{ id: 'i', cause: 'host_restart', at: now - 60, count: k.cut.length, midTurn: k.cut.length }] } : null;
@@ -61,20 +61,25 @@ function stateOf(k: Kinds) {
 
 const SPACES = { root: '~/spaces', projects: [], removed: [], spaces: ['Atlas', 'Orbit'].map((name) => ({ id: name, name, kind: 'space', path: `~/spaces/${name}`, contextPath: `~/spaces/${name}`, exists: true, live: 1, conversations: 1, lastActivityAt: now, roots: [], projects: [] })) };
 
-async function open(phone: boolean, k: Kinds) {
+async function open(phone: boolean, k: Kinds, at = '', stored?: string) {
   const ctx = await browser.newContext(phone ? { viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true, deviceScaleFactor: SHOTS ? 2 : 1 } : { viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const posts: Array<[string, unknown]> = [];
-  const state = stateOf(k);
+  let state = stateOf(k);
+  let spaces = SPACES;
+  if (stored) await page.addInitScript((name) => localStorage.setItem('ah.inboxProject', JSON.stringify({ name, host: 'host' })), stored);
   await page.addInitScript(() => {
+    const lists: EventTarget[] = [];
+    (window as unknown as { push: (s: unknown) => void }).push = (s) => lists.forEach((l) => l.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(s) })));
     class Events extends EventTarget {
       static CLOSED = 2;
       readyState = 1;
       constructor(url: string) {
         super();
+        if (!url.includes('/feed/')) lists.push(this);
         setTimeout(async () => {
           this.dispatchEvent(new Event('open'));
           if (!url.includes('/feed/')) this.dispatchEvent(new MessageEvent('state', { data: await (await fetch('/api/state')).text() }));
@@ -92,11 +97,11 @@ async function open(phone: boolean, k: Kinds) {
     const api = url.pathname;
     if (route.request().method() === 'POST') posts.push([api, route.request().postDataJSON()]);
     return route.fulfill({ json: api.endsWith('/state') ? state : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities')
-      : api.endsWith('/prompts') ? (api === '/api/prompts' ? [] : { prompts: [] }) : api.endsWith('/spaces') ? SPACES : api.endsWith('/interruptions/restore') ? { restored: [], failed: [] }
+      : api.endsWith('/prompts') ? (api === '/api/prompts' ? [] : { prompts: [] }) : api.endsWith('/spaces') ? spaces : api.endsWith('/interruptions/restore') ? { restored: [], failed: [] }
         // What a Space's own page asks for besides.
         : api.endsWith('/fleet/tasks') ? { tasks: [] } : api.endsWith('/notes') ? { notes: [], total: 0 } : api.endsWith('/jobs') ? { jobs: [] } : {} });
   });
-  await page.goto('https://ah.test/');
+  await page.goto(`https://ah.test/${at}`);
   await page.locator('h1.page-title').waitFor();
   /** The title's menu, open: each entry with its count (0: none shown). */
   const menu = async () => {
@@ -117,7 +122,14 @@ async function open(phone: boolean, k: Kinds) {
     await page.waitForTimeout(150);
     return (await page.locator('.inbox-lists').locator('.card-needs .card-title, .card-decision .card-title, .need-title, .notice p').allInnerTexts()).map((t) => t.trim()).sort();
   };
-  return { ctx, page, errors, posts, menu, goTo, shown };
+  /** Orbit gets another name, elsewhere. */
+  const renamed = async (name: string) => {
+    const said = (x: { space?: string }) => (x.space === 'Orbit' ? { ...x, space: name } : x);
+    state = { ...state, windows: state.windows.map(said), history: state.history.map(said), spaces: { ...state.spaces, revision: 'later' } };
+    spaces = { ...SPACES, spaces: SPACES.spaces.map((s) => (s.name === 'Orbit' ? { ...s, name, path: `~/spaces/${name}` } : s)) };
+    await page.evaluate((s) => (window as unknown as { push: (s: unknown) => void }).push(s), state);
+  };
+  return { ctx, page, errors, posts, menu, goTo, shown, renamed };
 }
 
 const cutWords = (n: number) => `${n} sessions were interrupted`;
@@ -176,6 +188,50 @@ for (const verb of ['Restore all', 'Dismiss']) test(`${verb} on a Space's page i
   for (const end = Date.now() + 5000; !posts.some(([p]) => p.includes('/interruptions/')); await page.waitForTimeout(30)) assert.ok(Date.now() < end, 'sent');
   const [, body] = posts.find(([p]) => p.includes('/interruptions/'))!;
   assert.deepEqual((body as { uids?: string[] }).uids?.sort(), ['bbbb0002', 'bbbb0003']);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const phone of [true, false]) for (const at of ['#all', '#interrupted']) test(`${phone ? 'phone' : 'desktop'}: an alert that leads to the Inbox (${at}) shows all of it, though the page was left on one Space; also a second one`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, goTo, shown } = await open(phone, { questions: [['Which database?', 'aaaa0002']] }, at, 'Orbit');
+  assert.deepEqual(await shown(), ['Which database?']);
+  await goTo('Orbit');
+  assert.deepEqual(await shown(), []);
+  await page.evaluate((at) => void (location.hash = at), at);
+  await page.locator('.title-name', { hasText: 'Inbox' }).waitFor();
+  assert.deepEqual(await shown(), ['Which database?']);
+  assert.equal(new URL(page.url()).hash, '');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('the Space on the page gets another name elsewhere: Restore all is for all of them now, and a press right then restores none', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, posts, goTo, renamed } = await open(false, { cut: ['bbbb0001', 'bbbb0002', 'bbbb0003'] });
+  await goTo('Orbit');
+  await page.waitForTimeout(700);
+  const all = page.locator('.card-interrupted').getByRole('button', { name: 'Restore all', exact: true });
+  await renamed('Comet');
+  await page.locator('.card-interrupted .card-title', { hasText: '3 sessions' }).waitFor();
+  for (const wait of [100, 500, 600]) {
+    await page.waitForTimeout(wait);
+    const b = (await all.boundingBox())!;
+    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  }
+  assert.deepEqual(posts.filter(([p]) => p.includes('/interruptions/')), []);
+  await page.locator('.card-interrupted .btn.primary:not([data-rests])').waitFor();
+  await all.click();
+  for (const end = Date.now() + 5000; !posts.some(([p]) => p.includes('/interruptions/')); await page.waitForTimeout(30)) assert.ok(Date.now() < end, 'sent');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: words begun in a question are there again after a look into another Space`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, goTo } = await open(phone, { questions: [['Which database?', 'aaaa0002']] });
+  await page.locator('.card-decision input').fill('The small one');
+  await goTo('Orbit');
+  assert.equal(await page.locator('.card-decision').count(), 0);
+  await goTo('Atlas');
+  assert.equal(await page.locator('.card-decision input').inputValue(), 'The small one');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

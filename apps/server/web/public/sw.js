@@ -217,7 +217,8 @@ self.addEventListener('notificationclick', (event) => {
   const data = n.data || {};
   if (event.action === 'deny' && data.uid && data.ask) return void keep(event, deny(data, n));
   // A tap, or Approve…: ah on the session (which never puts Approve under your finger).
-  keep(event, openAt(new URL(data.url || '/', self.location.origin).href));
+  // The Inbox itself: all of it, though the page was left on one Space (App.tsx).
+  keep(event, openAt(new URL(!data.url || data.url === '/' ? '/#all' : data.url, self.location.origin).href));
 });
 
 /** Deny, answered on the host for the prompt this alert was about; it says so if that didn't take. */
