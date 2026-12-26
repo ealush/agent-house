@@ -102,8 +102,13 @@ function toolWords(tool) {
 function describe(tool, input = {}, cwd = '') {
   const rel = (p) => (typeof p === 'string' && cwd && p.startsWith(cwd + '/') ? p.slice(cwd.length + 1) : p);
   switch (tool) {
-    case 'Bash':
-      return { kind: 'command', text: short(String(input.command ?? '').trim()) };
+    case 'Bash': {
+      const command = String(input.command ?? '');
+      const text = short(command.trim());
+      // To the letter, but for spaces and line breaks at its end, which run nothing: anything else that
+      // trim() takes off (a no-break space, a carriage return) the shell reads, and nobody is shown.
+      return { kind: 'command', text, exact: text === command.replace(/[ \n]+$/, '') };
+    }
     case 'Edit':
     case 'MultiEdit':
     case 'Write':

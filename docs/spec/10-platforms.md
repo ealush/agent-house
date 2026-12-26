@@ -193,7 +193,8 @@ you once the session moved on, finished once you open it. Android shows a
 one-colour badge. The app's **Approve** (an alert, a Live Activity) answers without
 opening anything, so the host offers it only for a short
 list of what is proven: a command Claude Code draws on one row, alone between its two rules
-with the question right under them; the hook's own words for it the same to the letter;
+with the question right under them and the highlight on a plain yes; the hook's own words for it the
+same to the letter, with nothing cut off but plain space at the end (an older hook doesn't say, so has none);
 plain ASCII, one space at a time; 60 characters at most with "Wants to run" (chosen short,
 not yet measured on a phone); a project name before it that is as plain, cut at 40. Another agent's
 command names that agent in the line, or has no Approve; nor has one under a heading ah doesn't

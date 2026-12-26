@@ -6,7 +6,7 @@
 // command to the letter, for its line breaks (the screen has the window's); where the screen can't
 // be read whole, that is what's said, never another command.
 import { plain, WHOLE_MAX } from './askLine.ts';
-import { leftOut, parsePicker, type Begins } from './choices.ts';
+import { approveRow, leftOut, parsePicker, type Begins } from './choices.ts';
 import type { Ask } from './sessions.ts';
 import { noticeSteady } from './steady.ts';
 
@@ -85,7 +85,7 @@ export type Permission = {
  * never a guess less one more exception; anything else is null, and a tap opens the session. As Claude
  * Code draws a command of one row: at the left edge, alone between two rules as wide as the window, its
  * question right under them and the answers under that. More rows, wrapped or not, hang on a bar ("│"),
- * so none of them can pass for this. The hook's own word for it must be the same to the letter. Another
+ * so none of them can pass for this. The hook's own word for it must be the same to the letter, and say it cut nothing off (`exact`). Another
  * agent's says so in the line, or isn't said whole; nor is one under a heading not known here.
  */
 function proven(tail: string[], lines: string[], said: string | null): string | null {
@@ -95,9 +95,10 @@ function proven(tail: string[], lines: string[], said: string | null): string | 
   // Its question is the last thing said, and no row that reads as one stands anywhere else.
   if (lines.findIndex((l) => QUESTION.test(l)) !== lines.length - 1) return null;
   const title = TITLE.exec(lines[0]);
-  // Between it and the rule, what the agent says of it: prose, set in by one. Never what looks like more of a heading.
+  // Between it and the rule, one row at most, what the agent says of it: prose, set in by one. A second may be
+  // Claude Code's own warning; so may the only one, which no screen seen has (the hook would have to say which).
   const about = lines.slice(1, -4);
-  if (!title || !about.every((l) => /^(?: \S+)+$/.test(l) && !/·|^ from the .*\bagent$/i.test(l))) return null;
+  if (!title || about.length > 1 || !about.every((l) => /^(?: \S+)+$/.test(l) && !/·|^ from the .*\bagent$/i.test(l))) return null;
   const line = `${title[1] ? `The ${title[1]} agent wants` : 'Wants'} to run ${said}`;
   return line.length <= WHOLE_MAX && plain(line) ? line : null;
 }
@@ -151,6 +152,6 @@ export function readPermission(tail: string[], hook: Ask | null, begins?: Begins
   const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
   const text = (drawn: string[]) => ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...drawn.slice(under)].join('\n');
   // `cut` stays unsaid where the screen doesn't show the command's end: nobody may take it for all of it.
-  const whole = ended && !picker.clipped ? proven(tail, lines, said) : null;
+  const whole = ended && !picker.clipped && hook?.exact && approveRow(picker, ['Enter'])?.plain ? proven(tail, lines, hook.text) : null;
   return { ask: { kind: 'command', text: text(lines), ...(whole ? { whole } : {}), ...(ended ? { cut: false } : {}), ...options }, still: text(steadied), command: command || null };
 }

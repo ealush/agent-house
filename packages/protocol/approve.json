@@ -17,7 +17,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -59,7 +60,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "git status\nrm -rf ./data"
+   "text": "git status\nrm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -100,7 +102,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "echo ok rm -rf ./data"
+   "text": "echo ok rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -138,7 +141,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "echo ok rm -rf ./data"
+   "text": "echo ok rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -179,7 +183,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls # only looks rm -rf ./data"
+   "text": "ls # only looks rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -220,7 +225,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./data"
+   "text": "rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -261,7 +267,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -299,7 +306,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -338,7 +346,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -379,7 +388,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "echo ok"
+   "text": "echo ok",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -419,7 +429,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./dataㅤ"
+   "text": "rm -rf ./dataㅤ",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -459,7 +470,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀; rm -rf ./data"
+   "text": "ls⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀; rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -499,7 +511,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　; rm -rf ./data"
+   "text": "ls　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　　; rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -539,7 +552,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls \t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t; rm -rf ./data"
+   "text": "ls \t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t; rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -579,7 +593,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./da͏ta"
+   "text": "rm -rf ./da͏ta",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -619,7 +634,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./dаta"
+   "text": "rm -rf ./dаta",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -965,7 +981,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./data"
+   "text": "rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1008,7 +1025,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls"
+   "text": "ls",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1048,7 +1066,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls"
+   "text": "ls",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1091,7 +1110,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls\n╌╌╌╌╌╌\nrm -rf ./data\n╌╌╌╌╌╌"
+   "text": "ls\n╌╌╌╌╌╌\nrm -rf ./data\n╌╌╌╌╌╌",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1133,7 +1153,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "echo; echo\ndo you want to proceed?\nrm -rf ./data"
+   "text": "echo; echo\ndo you want to proceed?\nrm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1175,7 +1196,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "git status"
+   "text": "git status",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1214,7 +1236,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls"
+   "text": "ls",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1236,6 +1259,528 @@
   "alert": "orbit · Wants to run ls …"
  },
  {
+  "name": "a no-break space after it, cut off by the reading",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " sh run.sh ",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "sh run.sh ",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sh run.sh\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ sh run.sh"
+  },
+  "alert": "orbit · Wants to run sh run.sh"
+ },
+ {
+  "name": "a carriage return after it, cut off by the reading",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " sh run.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "sh run.sh\r",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sh run.sh\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ sh run.sh"
+  },
+  "alert": "orbit · Wants to run sh run.sh"
+ },
+ {
+  "name": "a line separator after it",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " sh run.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "sh run.sh ",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sh run.sh\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ sh run.sh"
+  },
+  "alert": "orbit · Wants to run sh run.sh"
+ },
+ {
+  "name": "the highlighted row is \"Yes, and don't ask again\"",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   "   1. Yes",
+   " ❯ 2. Yes, and don't ask again for pnpm commands",
+   "   3. Yes, and switch to auto mode · auto mode handles these prompts for you",
+   "   4. No",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "Yes, and don't ask again for pnpm commands"
+     },
+     {
+      "key": "3",
+      "label": "Yes, and switch to auto mode · auto mode handles these prompts for you"
+     },
+     {
+      "key": "4",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "the first row itself gives more",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes, and don't ask again for pnpm commands",
+   "   2. No",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes, and don't ask again for pnpm commands"
+     },
+     {
+      "key": "2",
+      "label": "No"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "the heading says it runs outside the sandbox",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command (unsandboxed)",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "tool",
+    "text": " Bash command (unsandboxed)\n What the agent says it does\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n pnpm test\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": null
+  },
+  "alert": "orbit · Bash command (unsandboxed)"
+ },
+ {
+  "name": "a warning over the command, where what the agent says stands",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   " This command runs outside the sandbox",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test\n  What the agent says it does\n  This command runs outside the sandbox\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test"
+  },
+  "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "a dialog imitated over the real one",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   " Bash command",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " ls",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No",
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ git status",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  git status\n  rm -rf ./data\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ git status\nrm -rf ./data"
+  },
+  "alert": "orbit · Wants to run git status … and more"
+ },
+ {
+  "name": "a dialog imitated in what the agent says it does",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " x",
+   " Bash command",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " ls",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ git status",
+   " │  rm -rf ./data",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n   ls\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n   Do you want to proceed?\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n  git status\n   rm -rf ./data\n  x\n  Bash command\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$  ls\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n Do you want to proceed?\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\ngit status\n rm -rf ./data"
+  },
+  "alert": "orbit · Wants to run ls … and more"
+ },
+ {
+  "name": "a dialog imitated within the command",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │ cat <<X",
+   " │  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │  ls",
+   " │  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " │  Do you want to proceed?",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "ls",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  cat <<X\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n  ls\n  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\n  Do you want to proceed?\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ cat <<X\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nls\n╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌\nDo you want to proceed?"
+  },
+  "alert": "orbit · Wants to run cat <<X … and more"
+ },
+ {
+  "name": "one row cut at the window's edge, the hook knows all of it",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test && rm -r",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test && rm -rf ./data",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test && rm -r\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test && rm -r"
+  },
+  "alert": "orbit · Wants to run pnpm test && rm -r"
+ },
+ {
+  "name": "the hook's words cut at the same place",
+  "approve": true,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " pnpm test && rm -r",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "pnpm test && rm -r",
+   "exact": true
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  pnpm test && rm -r\n  What the agent says it does\n Do you want to proceed?",
+    "whole": "Wants to run pnpm test && rm -r",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ pnpm test && rm -r"
+  },
+  "alert": "orbit · Wants to run pnpm test && rm -r"
+ },
+ {
   "name": "a command of 47 letters: 60 with what stands before it",
   "approve": true,
   "project": "orbit",
@@ -1253,7 +1798,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1294,7 +1840,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1334,7 +1881,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test # only the api"
+   "text": "pnpm test # only the api",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1376,7 +1924,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test \\\n  --filter api"
+   "text": "pnpm test \\\n  --filter api",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1418,7 +1967,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "cat > run.sh <<EOF\nrm -rf ./data\nEOF"
+   "text": "cat > run.sh <<EOF\nrm -rf ./data\nEOF",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1460,7 +2010,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "git status\n\nrm -rf ./data"
+   "text": "git status\n\nrm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1500,7 +2051,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "git status rm -rf ./data"
+   "text": "git status rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1540,7 +2092,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./‏data"
+   "text": "rm -rf ./‏data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1580,7 +2133,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "git status  ; rm -rf x"
+   "text": "git status  ; rm -rf x",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1621,7 +2175,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test --filter api"
+   "text": "pnpm test --filter api",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1658,7 +2213,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1738,7 +2294,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "git status"
+   "text": "git status",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1778,7 +2335,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "git status"
+   "text": "git status",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1816,7 +2374,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls"
+   "text": "ls",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1857,7 +2416,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1897,7 +2457,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1937,7 +2498,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls"
+   "text": "ls",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -1978,7 +2540,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "ls"
+   "text": "ls",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2019,7 +2582,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./data"
+   "text": "rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2060,7 +2624,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "rm -rf ./data"
+   "text": "rm -rf ./data",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2101,7 +2666,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm --filter api test --run"
+   "text": "pnpm --filter api test --run",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2141,7 +2707,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test --run api"
+   "text": "pnpm test --run api",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2182,7 +2749,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2223,7 +2791,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2264,7 +2833,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2304,7 +2874,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2344,7 +2915,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2384,7 +2956,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2425,7 +2998,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2466,7 +3040,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2507,7 +3082,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2548,7 +3124,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
@@ -2572,7 +3149,7 @@
  },
  {
   "name": "what the agent says of it, on two rows",
-  "approve": true,
+  "approve": false,
   "project": "orbit",
   "screen": [
    "────────────────────────────────────────────────────────────",
@@ -2589,13 +3166,13 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {
     "kind": "command",
     "text": "Bash command\n  pnpm test\n  What the agent says it does\n  and why it does\n Do you want to proceed?",
-    "whole": "Wants to run pnpm test",
     "cut": false,
     "options": [
      {
@@ -2611,6 +3188,169 @@
    "detail": "$ pnpm test"
   },
   "alert": "orbit · Wants to run pnpm test"
+ },
+ {
+  "name": "a no-break space at its end, which the screen doesn't show",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " sh run.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "sh run.sh",
+   "exact": false
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sh run.sh\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ sh run.sh"
+  },
+  "alert": "orbit · Wants to run sh run.sh"
+ },
+ {
+  "name": "a carriage return at its end",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " sh run.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "sh run.sh",
+   "exact": false
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sh run.sh\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ sh run.sh"
+  },
+  "alert": "orbit · Wants to run sh run.sh"
+ },
+ {
+  "name": "a tab at its start",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " sh run.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "sh run.sh",
+   "exact": false
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sh run.sh\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ sh run.sh"
+  },
+  "alert": "orbit · Wants to run sh run.sh"
+ },
+ {
+  "name": "a hook of an older ah, which says nothing of what it cut off",
+  "approve": false,
+  "project": "orbit",
+  "screen": [
+   "────────────────────────────────────────────────────────────",
+   " Bash command",
+   " What the agent says it does",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " sh run.sh",
+   "╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌",
+   " Do you want to proceed?",
+   " ❯ 1. Yes",
+   "   2. No, and tell Claude what to do differently (esc)",
+   " Esc to cancel"
+  ],
+  "hook": {
+   "kind": "command",
+   "text": "sh run.sh"
+  },
+  "session": {
+   "ask": {
+    "kind": "command",
+    "text": "Bash command\n  sh run.sh\n  What the agent says it does\n Do you want to proceed?",
+    "cut": false,
+    "options": [
+     {
+      "key": "1",
+      "label": "Yes"
+     },
+     {
+      "key": "2",
+      "label": "No, and tell Claude what to do differently (esc) Esc to cancel"
+     }
+    ]
+   },
+   "detail": "$ sh run.sh"
+  },
+  "alert": "orbit · Wants to run sh run.sh"
  },
  {
   "name": "nothing said of it",
@@ -2629,7 +3369,8 @@
   ],
   "hook": {
    "kind": "command",
-   "text": "pnpm test"
+   "text": "pnpm test",
+   "exact": true
   },
   "session": {
    "ask": {

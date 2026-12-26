@@ -9,7 +9,7 @@ import { readPermission } from './permission.ts';
 // `alert` are what this host sends the app: its own tests read them (AlertApproveTests.swift), so the two
 // can't part. After a change here: AH_UPDATE_CONTRACT=1, then look at the difference.
 const FILE = new URL('../../../packages/protocol/approve.json', import.meta.url);
-type Case = { name: string; approve: boolean; project: string; screen: string[]; hook: { kind: 'command' | 'tool'; text: string }; session?: { ask: object; detail: string | null }; alert?: string };
+type Case = { name: string; approve: boolean; project: string; screen: string[]; hook: { kind: 'command' | 'tool'; text: string; exact?: boolean }; session?: { ask: object; detail: string | null }; alert?: string };
 const cases: Case[] = JSON.parse(readFileSync(FILE, 'utf8'));
 
 function sent(c: Case) {

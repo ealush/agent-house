@@ -41,14 +41,15 @@ before(async () => {
 after(async () => (await cleanup(ah), apple.close()));
 
 /** Claude Code 2.1.358's own screen, with another command in it, drawn as it draws one. */
-function screen(rows: string[]): string {
+function screen(rows: string[] | string): string {
+  if (typeof rows === 'string') return rows;
   const real = readFileSync(path('../../server/fixtures/permission/claude-2.1.358-subagent-100x45.txt'), 'utf8').split('\n');
   const [a, b] = [real.findIndex((l) => l.startsWith('╌')), real.findLastIndex((l) => l.startsWith('╌'))];
   const drawn = rows.length > 1 ? rows.map((r, i) => ` │ ${i ? ' ' : ''}${r}`) : [` ${rows[0]}`];
   return [...real.slice(0, a + 1), ...drawn, ...real.slice(b)].join('\n');
 }
 
-async function ask(rows: string[], hooked: string, o: { folder?: string; then?: string[] } = {}) {
+async function ask(rows: string[] | string, hooked: string, o: { folder?: string; then?: string[] } = {}) {
   const cwd = join(dir, 'files', o.folder ?? `orbit${++n}`);
   mkdirSync(cwd, { recursive: true });
   writeFileSync(join(cwd, 'one.txt'), screen(rows));
@@ -113,4 +114,15 @@ for (const [name, body] of [
     assert.equal(r.status, 200, r.body);
     const alert = await until(() => got.slice(before).find((g) => g.ah?.route === s.uid), 5000, 'the forwarded alert');
     assert.notEqual(alert.aps.category, 'AH_APPROVAL');
+  });
+
+/** Drawn at a width, as 2.1.358 does: rules as wide as the window. */
+const at = (cols: number, command: string, agent = false, o: { cursor?: number; over?: string } = {}) =>
+  ['─'.repeat(cols), ` Bash command${agent ? ' · from the general-purpose agent' : ''}`, ' Runs it', ...(o.over ? [o.over] : []), '', '╌'.repeat(cols), ` ${command}`, '╌'.repeat(cols), '', ' Do you want to proceed?',
+    ...['Yes', "Yes, and don't ask again for pnpm commands", 'Yes, and switch to auto mode', 'No'].map((l, i) => ` ${i + 1 === (o.cursor ?? 1) ? '❯' : ' '} ${i + 1}. ${l}`), '', ' tab to amend · esc to cancel'].join('\n');
+
+for (const [name, end] of [['a no-break space', '\u00a0'], ['a carriage return', '\r']])
+  test(`${name} at the end of the command`, { timeout: 60_000 }, async () => {
+    const s = await ask(at(100, `sh run.sh${end === '\r' ? '' : end}`), `sh run.sh${end}`);
+    assert.notEqual(s.alert.aps.category, 'AH_APPROVAL');
   });

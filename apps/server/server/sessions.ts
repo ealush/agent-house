@@ -170,6 +170,8 @@ export type Ask = {
   cut?: boolean;
   /** Its beginning is off the screen and no hook told it whole: no yes from outside its terminal, and none of its rows that say one. */
   unseen?: true;
+  /** A hook's command: `text` is it to the letter, nothing cut off but plain space at its end. An older hook doesn't say. */
+  exact?: boolean;
   /** One line that says all a yes would run, where the screen proves it (permission.ts): what an alert may put Approve beside. */
   whole?: string;
   /** `choice`: the agent's multiple-choice questions (Claude's AskUserQuestion), answerable from the GUI. */
