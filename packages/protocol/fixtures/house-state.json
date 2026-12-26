@@ -405,7 +405,7 @@
     "movePrepare": 1,
     "moveAccepted": 1,
     "moveWork": 1,
-    "messageFrom": 2,
+    "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
     "replyUserAt": 1

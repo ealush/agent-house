@@ -101,7 +101,7 @@ async function session(label: string) {
   git(cwd, 'commit', '-qm', 'Retry a payment');
   writeFileSync(join(cwd, 'retry.ts'), 'export const tries = 5;\n');
   for (const [name, text] of [['notes.md', '# Payments\n'], ['.env', 'A=1\n'], ['.env.local', 'A=2\n'], ['deploy.pem', 'not one really']]) writeFileSync(join(cwd, name), text);
-  assert.equal((await http(h.hub, 'POST', `/api/sessions/${uid}/send`, { token, body: { text: 'Review the payments refactor on this branch before I open the PR.' } })).status, 200);
+  assert.equal((await http(h.hub, 'POST', `/api/sessions/${uid}/send`, { cookie, body: { text: 'Review the payments refactor on this branch before I open the PR.' } })).status, 200);
   // Just sent, it reads as working for five seconds.
   await sleep(6000);
   await until(async () => ['idle', 'attention'].includes((await win())?.status), 20_000, 'answered');

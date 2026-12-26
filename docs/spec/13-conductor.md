@@ -233,7 +233,7 @@ re-homed to the destination's folder. A running session stays where it is
 (409 `source_running`); live hand-off of a running process is not offered.
 
 **Trust.** The source pushes, with the token the destination issued it
-(`ah auth token <source>` on the destination, `ah peers trust <dest> <token>` on the
+(made in Settings → Security on the destination, `ah peers trust <dest> <token>` on the
 source): the same trust as the multi-host proxy. The destination's
 `/api/migrations/incoming/*` routes take only such a machine token (a device's
 sign-in gets 403 `machine_only`), and validate everything sent.
@@ -484,7 +484,7 @@ A session that ends first fails the run (retryable); so does the timeout.
 | `GET /api/jobs` | | `{ jobs: [Job], state: JobsState }` |
 | `POST /api/jobs` | `{ name, action, trigger, policy? }` | 201 `Job`; 400 `invalid_action` / `invalid_launch` / `invalid_trigger` / `invalid_policy` / `unknown_target` / `dangerous_mode` |
 | `GET /api/jobs/:id` | | `Job & { runs: [Run] }` (newest 100) |
-| `PATCH /api/jobs/:id` | `{ name?, action?, trigger?, policy? }` | `Job` (a new trigger re-arms it) |
+| `PATCH /api/jobs/:id` | `{ name?, action?, trigger?, policy? }` | `Job` (a new trigger re-arms it). A job of a person's is changed by a person, a session's by itself or a person: 403. What it says is from whoever last changed its `action` |
 | `POST /api/jobs/:id/pause` · `resume` · `cancel` · `run` | | `Job` (`run`: the new `Run`) |
 | `GET /api/jobs/runs/:run` | | `Run` |
 | `POST /api/jobs/runs/:run/decide` | one of `{ approve: boolean }`, `{ choice }`, `{ text }`; `note?` | `Run`; 400 `choice_required` / `unknown_choice` / `invalid_decision`, 409 `not_waiting` |
@@ -512,6 +512,10 @@ Decisions and failures notify your devices (Web Push and APNs, as "needs you").
 - **CLI:** `ah jobs`, `ah job add … [--at|--in|--daily|--cron|--after|--when-idle|--when-ended]`,
   `ah job show|pause|resume|cancel|run <id>`, `ah job decide <run> yes|no|--choice …|--text …`,
   `ah job resolve <run> resend|leave`.
+- **Who decides:** a person signed in, in the browser or the app, and nobody else: a session, an API
+  token and a call that names nobody (`ah job decide` in a terminal) get `person_only`. Where sign-in is
+  off anyone decides, since ah can't tell who asks; the session that asked is then told it was answered,
+  and that who did isn't known, never that it's your own answer.
 
 ## CND-5 Recovery from limits, provider errors and crashes (`recovery` v1)
 
