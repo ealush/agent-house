@@ -480,6 +480,21 @@ export function App({ onLock }: { onLock: () => void }) {
   const going = useRef({ page, selected });
   const creatingNow = useRef(creating);
   creatingNow.current = creating;
+  const layoutNow = useRef(layout);
+  layoutNow.current = layout;
+  const paneNow = useRef(focusPath);
+  paneNow.current = focusPath;
+  /**
+   * For what takes a while to come: asked here, it says later whether you're still there, with nothing opened
+   * over it since. In a split that's the same pane of the same panes, unless what comes knows its own (`anyPane`).
+   */
+  function fromHere(anyPane = false) {
+    const at = going.current;
+    const over = creatingNow.current;
+    const [split, pane] = [layoutNow.current, paneNow.current?.join('/')];
+    const samePane = () => layoutNow.current === split && paneNow.current?.join('/') === pane;
+    return () => sameRoute(going.current, at) && creatingNow.current === over && (anyPane || samePane());
+  }
   /** New session gives way to where you go. What was typed and chosen in it is there when it opens again (NewDialog.tsx). */
   const leaveNew = (open: typeof creating) => setCreating((now) => (now === open ? null : now));
   function go(next: { page?: Page; selected?: string | null }, how: { still?: boolean; history?: 'push' | 'replace' | 'none'; path?: string; /** Whether it leaves New session, which stands over the page: going somewhere does (even to the page under it), setting the address right doesn't. */ leaves?: boolean } = {}) {
@@ -891,11 +906,14 @@ export function App({ onLock }: { onLock: () => void }) {
     } catch {}
     if (!key || !state.windows.some((w) => w.key === key)) {
       const host = state.hostname;
+      const still = fromHere();
       try {
         const out = await clientFor(host).create({ preset: 'shell', cwd: '~', session: state.defaultSession, label: 'scratch', resume: false });
         await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
         key = keyFor(host, out.uid);
         localStorage.setItem('ah.scratch', key);
+        // Gone elsewhere: it's there for the next press.
+        if (!still()) return;
       } catch (e) {
         return showError(e, "Couldn't start the scratchpad shell");
       }
@@ -931,14 +949,16 @@ export function App({ onLock }: { onLock: () => void }) {
           label: `New ${p.name}`,
           agent: p.id === 'shell' ? null : p.id,
           detail: 'Starts at once with its defaults',
-          run: () =>
+          run: () => {
+            const still = fromHere();
             void clientFor(host)
               .create({ preset: p.id, cwd: path, session: state.defaultSession, label: '', resume: false })
               .then(async (out) => {
                 await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
-                open(keyFor(host, out.uid));
+                if (still()) open(keyFor(host, out.uid));
               })
-              .catch((e) => showError(e, `Couldn't start ${p.name}`)),
+              .catch((e) => showError(e, `Couldn't start ${p.name}`));
+          },
         })),
         { key: 'custom', label: 'New session with options…', icon: 'plus' as const, run: () => setCreating({ cwd: path, host }) },
       ],
@@ -1070,19 +1090,31 @@ export function App({ onLock }: { onLock: () => void }) {
     return current ?? null;
   }
 
-  function fillPane(path: Path, key: string) {
-    if (!layout) return open(key);
-    setLayout(replaceLeaf(layout, path, key));
-    setFocusPath(path);
+  /**
+   * For what takes a while to come into a chooser pane: asked now, it goes there later as the panes are by then.
+   * The chooser closed or used for something else, or the split left: it's in the list, and nothing moves.
+   */
+  function fillLater(path: Path) {
+    const still = fromHere(true);
+    const asked = layout && nodeAt(layout, path);
+    const pick = asked?.type === 'session' ? asked.sessionKey : null;
+    return (key: string) => {
+      const now = layoutNow.current;
+      if (!still() || !now || !pick) return;
+      const same = paneLeaves(now).filter((p) => p.sessionKey === pick);
+      const at = same.find((p) => p.path.join('/') === path.join('/')) ?? (same.length === 1 ? same[0] : null);
+      if (at) setLayout(replaceLeaf(now, at.path, key));
+    };
   }
 
   async function newShellInto(path: Path) {
     const near = nearPane(path);
+    const fill = fillLater(path);
     const host = near?.host ?? state?.hostname ?? '';
     try {
       const out = await clientFor(host).create({ preset: 'shell', cwd: near?.projectPath ?? '~', session: near?.session ?? state?.defaultSession ?? '', label: '', resume: false, ...(near?.runsOn ? { placement: { hostId: near.runsOn.id } } : {}) });
       await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
-      fillPane(path, keyFor(host, out.uid));
+      fill(keyFor(host, out.uid));
     } catch (e) {
       showError(e, "Couldn't open a shell");
     }
@@ -1296,6 +1328,7 @@ export function App({ onLock }: { onLock: () => void }) {
   }
 
   async function resume(host: string, ref: string, opts: { navigate?: boolean } = {}) {
+    const still = fromHere();
     // It takes a moment, and what's typed meanwhile isn't for the session you leave.
     if (opts.navigate !== false) flushSync(() => setSwitching(false));
     const on = document.activeElement;
@@ -1304,7 +1337,7 @@ export function App({ onLock }: { onLock: () => void }) {
     const key = await resumeKey(host, ref);
     if (!key && document.activeElement === document.body) was?.focus({ preventScroll: true });
     // A pane resuming its own session keeps its key; it turns live where it is.
-    if (key && opts.navigate !== false) open(key);
+    if (key && opts.navigate !== false && still()) open(key);
   }
 
   /**
@@ -1349,9 +1382,12 @@ export function App({ onLock }: { onLock: () => void }) {
       flash('Session not found.');
       return;
     }
+    const still = fromHere();
     try {
       const out = await clientFor(host).resume(ref);
       await refresh(host);
+      if (out.resumed) flash('Resuming…');
+      if (!still()) return;
       if (seq != null) {
         try {
           sessionStorage.setItem('ah.seqJump', JSON.stringify({ host, uid: out.uid, seq }));
@@ -1359,7 +1395,6 @@ export function App({ onLock }: { onLock: () => void }) {
         } catch {}
       }
       open(keyFor(host, out.uid));
-      if (out.resumed) flash('Resuming…');
     } catch (e) {
       showError(e, "Couldn't open that session");
     }
@@ -1558,6 +1593,7 @@ export function App({ onLock }: { onLock: () => void }) {
             if (reply) setReplyKey((n) => n + 1);
           }}
           onOpenKey={open}
+          fromHere={() => fromHere()}
           onAnswer={answer}
           clientFor={clientFor}
           onNew={(where) => setCreating(where ?? {})}
@@ -1797,8 +1833,9 @@ export function App({ onLock }: { onLock: () => void }) {
                 onSent={sent}
                 onCreated={async (host, id, uid, here) => {
                   if (!here) return;
+                  const fill = fillLater(path);
                   await waitForWindow(() => refresh(host), { id, uid });
-                  fillPane(path, keyFor(host, uid));
+                  fill(keyFor(host, uid));
                 }}
               />
               </Suspense>

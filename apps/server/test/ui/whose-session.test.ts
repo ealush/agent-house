@@ -373,13 +373,14 @@ test('desktop: a start whose answer was lost comes back with its words and why, 
   await message.waitFor();
   assert.equal(await message.inputValue(), 'Count the boats');
   // In sight beside Start wherever the form is scrolled, before it's pressed: anything chosen differently is another session.
-  await page.setViewportSize({ width: 393, height: 600 });
+  await page.setViewportSize({ width: 390, height: 600 });
   await page.evaluate(() => document.querySelectorAll('.ns-screen, .ns-screen *').forEach((e) => (e.scrollTop = 0)));
-  const seen = () =>
+  const place = () =>
     form(page).getByText('It may have started').evaluate((e) => {
-      const r = e.getBoundingClientRect();
-      const at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      return at && e.contains(at) ? 'in sight' : `${at ? `under ${at.tagName}.${at.className}` : 'outside the window'}, at ${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}×${Math.round(r.height)}`;
+      const line = e.getBoundingClientRect();
+      const start = [...document.querySelectorAll('.ns-screen button')].find((b) => /^Start /.test(b.getAttribute('aria-label') ?? ''))!.getBoundingClientRect();
+      const shown = (r: DOMRect, el: Element) => el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      return { inSight: shown(line, e), above: Math.round(start.top - line.bottom) };
     });
   // Once the sheet it is there has come up: the same twice, a while apart.
   let was = '';
@@ -391,7 +392,10 @@ test('desktop: a start whose answer was lost comes back with its words and why, 
     return still;
   }, 10_000, 'the sheet stands still');
   if (process.env.AH_SHOTS) await page.screenshot({ path: `${process.env.AH_SHOTS}/beside-start.png` });
-  assert.equal(await seen(), 'in sight', 'with the form at its top');
+  const { inSight, above } = await place();
+  assert.equal(inSight, true, 'without scrolling');
+  // Next to Start, not up among what it asks: the box's own edge is all that is between them.
+  assert.ok(above >= 0 && above <= 48, `${above} px above Start`);
   await page.setViewportSize({ width: 1440, height: 900 });
   await form(page).getByRole('button', { name: /^Start / }).click();
   await form(page).waitFor({ state: 'detached' });

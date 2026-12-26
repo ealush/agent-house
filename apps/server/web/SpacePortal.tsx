@@ -137,6 +137,8 @@ type Props = {
   narrow: boolean;
   onOpen: (w: Win) => void;
   onOpenKey: (key: string) => void;
+  /** Asked now, it says later whether you're still where you are (App.tsx). */
+  fromHere?: () => () => boolean;
   onNewSession: () => void;
   /** A session started from one of its notes (the note its first message). */
   onNoteSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
@@ -226,6 +228,7 @@ export function SpacePortal({
   narrow,
   onOpen,
   onOpenKey,
+  fromHere,
   onNewSession,
   onNoteSession,
   onOpenNote,
@@ -236,6 +239,11 @@ export function SpacePortal({
 }: Props) {
   const effectiveHostState = hostState ?? state;
   const tabKey = `${host}\n${spaceName}`;
+  const shown = useRef<string | null>(tabKey);
+  useEffect(() => {
+    shown.current = tabKey;
+    return () => void (shown.current = null);
+  }, [tabKey]);
   const [tab, setTabState] = useState<PortalTab>(() => lastTab.get(tabKey) ?? 'overview');
   const setTab = (t: PortalTab) => {
     lastTab.set(tabKey, t);
@@ -447,9 +455,11 @@ export function SpacePortal({
           unmanaged={unmanaged}
           onClose={close}
           onStarted={async (id, uid) => {
+            const still = fromHere?.();
             close();
             await waitForWindow(() => refresh(host), { id, uid });
-            onOpenKey(host === state.hostname ? uid : `${host}/${uid}`);
+            // Another page or Space by now: you stay there, and the Chief is on this one.
+            if (shown.current === tabKey && still?.() !== false) onOpenKey(host === state.hostname ? uid : `${host}/${uid}`);
           }}
         />
       )}
@@ -1248,7 +1258,8 @@ function StartChiefDialog({
         });
       }
       await client.send(created.uid, brief, true);
-      await onStarted(created.id, created.uid);
+      // Closed since: it has started, and you've gone on.
+      if (dialog.current) await onStarted(created.id, created.uid);
     } catch (err) {
       setError(errorText(err));
       setBusy(false);

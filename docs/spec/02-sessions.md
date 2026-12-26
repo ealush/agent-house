@@ -50,7 +50,8 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
    couldn't start, everything is as you left it. Gone elsewhere while it starts, you stay there, and it's
-   in the list once it's up.
+   in the list once it's up. The same goes for whatever else opens a session once the host has answered:
+   a resume, the palette, a search hit, the scratchpad, a split's new shell, a Space's Chief.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
