@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
+import { PROGRESS_ROW, steady } from './steady.ts';
 import { captureAsking, captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
@@ -211,7 +212,7 @@ export function askFingerprint(ask: Ask | null, asked?: Question[], since?: numb
   if (!ask) return null;
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
   const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
-  return createHash('sha256').update(`${ask.kind}\u0000${promptText(ask.text)}\u0000${options}${rows && `\u0000${rows}`}${since ? `\u0000${since}` : ''}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`${ask.kind}\u0000${steady(ask.text)}\u0000${options}${rows && `\u0000${rows}`}${since ? `\u0000${since}` : ''}`).digest('hex').slice(0, 16);
 }
 
 /**
@@ -224,7 +225,7 @@ export function requestOf(ask: Ask, hook: { ask: Ask | null; at: number } | null
   const bare = (...words: string[]) => words.join('').replace(/\s+/g, '');
   if (ask.gate) return { key: `gate:${ask.gate.kind}`, drawn: true };
   if (hook) return { key: `hook:${asksLeave(hook.ask) ? hook.at : bare(hook.ask?.text ?? '', ...(hook.ask?.questions ?? []).map((q) => q.question))}`, at: hook.at };
-  const words = ask.dialog ? [ask.dialog.question, ...ask.dialog.options.map((o) => o.label)] : [promptText(ask.text)];
+  const words = ask.dialog ? [ask.dialog.question, ...ask.dialog.options.map((o) => o.label)] : [steady(ask.text)];
   return { key: bare(...words), drawn: true, ...(ask.cut ? { cut: true } : {}) };
 }
 
@@ -240,40 +241,6 @@ function askRows({ questions, dialog }: Ask, asked = questions): string {
   const shown = theirs ? asked : dialog ? [dialog] : [];
   return shown.map((q) => [q.question, ...q.options.map((o) => `${o.label}${o.description ?? ''}`)].map(bare).join('\u0001')).join('\u0002');
 }
-
-/**
- * Claude's auto-deny notice, its countdown ticking, through the countdown's line, however a
- * narrow pane wraps it ("⚠ Claude Code will automatically deny this" / "request in 1:09, to
- * avoid blocking progress on"). Claude Code 2.1.353 says "block" for "deny" ("… automatically
- * block this request in 1:32, to avoid holding up an unattended session"): both are it. Only
- * from a line's start: a command that quotes it keeps it.
- */
-const COUNTDOWN = /^[ \t]*(?:⚠[ \t]*)?Claude\s+Code\s+will\s+automatically\s+(?:deny|block)\s+this\s+request\s+in\s+\d+:\d{2}\b[^|&;<>$`\n]*(?:\n|$)/gmu;
-
-/** A sign that has a shell run something. */
-const RUNS = /[|&;<>$`]/;
-
-/**
- * Strip only whole TUI status rows, never times or numbers inside a command/question: nor a row that has a shell run
- * something, as a line of a command can look like one ("· || rm … (3s)"). All else that was read is in the id, so a
- * request read short is another one.
- */
-function promptText(text: string): string {
-  return text.replace(COUNTDOWN, '').split('\n').filter((line) => {
-    // An animated progress glyph and elapsed time/token count (or interrupt hint), Claude's.
-    if (PROGRESS_ROW.test(line) && !RUNS.test(line)) return false;
-    return true;
-  }).map((line) => line.replace(SPINNER_FRAME, '$1')).join('\n');
-}
-
-/** A spinner's glyphs: any braille frame (Antigravity's ⣟, the ⠋ dots), Claude's ✻, the turning circles. */
-const SPINNER = String.raw`[\u2800-\u28FF·✢✳✶✻✽◐◓◑◒◴◵◶◷]`;
-const PROGRESS_ROW = new RegExp(String.raw`^\s*${SPINNER}\s+.*(?:…|\.\.\.)\s*\((?=[^)]*(?:\d+(?:\.\d+)?[hms]\b|esc to interrupt\b))[^)]*\)\s*$`, 'u');
-/**
- * A spinner's frame alone at the start of a line ("⣟  Signing in..."): it turns with each
- * redraw. Only the glyph goes; the words beside it stay the prompt's.
- */
-const SPINNER_FRAME = new RegExp(String.raw`^(\s*)${SPINNER}(?:\s+|$)`, 'u');
 
 /**
  * Claude Code's question dialog: its footer, and the free-text row only that dialog has; or,
@@ -717,14 +684,15 @@ export function offered(ask: Ask | null, tail: string[], preset: Pick<Preset, 'a
 
 /**
  * The rows of a screen that say what is asked: its words and its answers, the highlighted one as such.
- * Not what moves beside them: a spinner, a clock, a countdown (promptText).
+ * What moves in them (a spinner, a clock, a countdown) is told apart from their words (server/steady.ts).
  */
 function rowsOf(ask: Ask, drawn: string[]): string[] {
   const bare = (s: string) => s.replace(/[│\s]+/g, '');
-  const said = bare(promptText([ask.text, ask.dialog?.question ?? ''].join('\n')));
+  const said = bare(steady([ask.text, ask.dialog?.question ?? ''].join('\n')));
   const answers = bare([...(ask.options ?? []), ...(ask.dialog?.options ?? [])].map((o) => `${o.label}\n${'description' in o ? (o.description ?? '') : ''}`).join('\n'));
-  return drawn.filter((l) => {
-    const row = bare(l);
+  const rows = steady(drawn.join('\n')).split('\n');
+  return drawn.filter((_, i) => {
+    const row = bare(rows[i]);
     const answer = row.replace(/^[❯›>▶●⟩]?\d{1,2}[.)]?(?:\[[^\]]?\])?/, '').replace(/\(\w\)$/, '');
     return row.length > 1 && (said.includes(row) || (!!answer && answers.includes(answer)));
   });

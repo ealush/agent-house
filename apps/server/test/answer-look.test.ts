@@ -27,7 +27,7 @@ async function shows(screen: string[]) {
 const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + readFileSync(${JSON.stringify(`${at}.txt`)}, 'utf8'));
 process.stdin.setRawMode(true); process.stdin.on('data', (d) => appendFileSync(${JSON.stringify(`${at}.log`)}, d)); process.on('SIGUSR2', draw); draw();
 `);
-  const [id, pid] = ah.tmux('new-session', '-d', '-P', '-F', '#{window_id} #{pane_pid}', '-x', '60', '-y', '50', `exec ${process.execPath} ${at}.mjs`).trim().split(' ');
+  const [id, pid] = ah.tmux('new-session', '-d', '-P', '-F', '#{window_id} #{pane_pid}', '-x', '100', '-y', '50', `exec ${process.execPath} ${at}.mjs`).trim().split(' ');
   const drawn = (rows: string[]) => until(async () => { const { drawn } = await look.captureAsking(id); return rows.every((r, i) => drawn[i].trimEnd() === r.trimEnd()) || null; }, 10_000, 'drawn');
   await drawn(screen);
   return { id, keys: () => (existsSync(`${at}.log`) ? readFileSync(`${at}.log`, 'utf8') : ''), turns: async (rows: string[]) => { draw(rows); process.kill(Number(pid), 'SIGUSR2'); await drawn(rows); } };
@@ -80,4 +80,29 @@ test('a row that was never there, or none to look at: no key', { timeout: 30_000
   assert.deepEqual([await look.sendKeysWhile(w.id, seen, [], 'x'), await look.sendKeysWhile(w.id, seen, ['2. No'], 'x')], [false, false]);
   await sleep(200);
   assert.equal(w.keys(), '');
+});
+
+test('a clock in a row goes on and the key goes in; another word in that row, and it does not', { timeout: 60_000 }, async () => {
+  const { steady } = await import('../server/steady.ts');
+  const notice = (at: string, to = 'to avoid') => [`⚠ Claude Code will automatically deny this request in ${at}, ${to}`, 'Yes'];
+  const wrapped = (at: string, to = 'to avoid') => ['│ ⚠ Claude Code will automatically deny this', `│ request in ${at}, ${to}`, 'Yes'];
+  const row = (glyph: string, t: string, words = 'Reading files') => ['rm -rf ./build \\', `${glyph} ${words}… (${t} · ↓ 3 tokens)`, 'Yes'];
+  await Promise.all(([
+    ['the countdown', notice('1:09'), notice('0:58'), true],
+    ['the countdown, wrapped in a box', wrapped('1:09'), wrapped('0:58'), true],
+    ['a progress row', row('✻', '9s'), row('·', '1m 2s'), true],
+    ['two of them', [...row('✻', '9s'), ...row('✻', '9s')], [...row('✽', '10s'), ...row('✽', '10s')], true],
+    ['a word behind the countdown', notice('1:09'), notice('0:58', '~/work'), false],
+    ['the same, wrapped', wrapped('1:09'), wrapped('0:58', '~/work'), false],
+    ['a word in the progress row', row('✻', '9s'), row('✻', '9s', '~/work'), false],
+    ['no sign in front of it', row('·', '9s'), ['rm -rf ./build \\', '  Reading files… (9s · ↓ 3 tokens)', 'Yes'], false],
+  ] as Array<[string, string[], string[], boolean]>).map(async ([what, was, then, sent]) => {
+    const w = await shows(was);
+    const seen = await look.captureAsking(w.id);
+    await w.turns(then);
+    assert.equal(steady(was.join('\n')) === steady(then.join('\n')), sent, `${what}: the id goes by the same rule`);
+    assert.equal(await look.sendKeysWhile(w.id, seen, was, 'x'), sent, what);
+    await sleep(200);
+    assert.equal(w.keys(), sent ? 'x' : '', what);
+  }));
 });

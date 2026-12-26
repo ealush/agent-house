@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { imagePieces } from './imagePaths.ts';
+import { steady, steadyPattern } from './steady.ts';
 
 const run = promisify(execFile);
 /**
@@ -641,8 +642,8 @@ export async function sendKeys(target: string, ...keys: string[]): Promise<void>
 const drawnRow = (row: string) => row.replace(/ +$/, '');
 /** Words as a tmux format reads them back: its own signs told apart from ours. */
 const literal = (s: string) => s.replace(/[#,}]/g, '#$&');
-/** A row as tmux looks for it: the whole of it, every sign to the letter ("&&" is not "||"). */
-const rowPattern = (row: string) => literal(`^${row.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}$`);
+/** A row as tmux looks for it: the whole of it, every sign to the letter ("&&" is not "||"), but for a clock's numbers. */
+const rowPattern = (row: string) => literal(`^${steadyPattern(row, (words) => words.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&'))}$`);
 /** What an agent's hook reports on its window, all of it at once: a report by its second, so its words count too. */
 const REPORT = ['@ah-state', '@ah-state-at', '@ah-harness', '@ah-ask'];
 /** Past this many bytes a report is compared by its length: tmux takes 16 KB in one command, and it shares them with the rows. */
@@ -660,7 +661,9 @@ export type Seen = { drawn: string[]; report: string[] };
  */
 export async function sendKeysWhile(target: string, seen: Seen, rows: string[], ...keys: string[]): Promise<boolean> {
   const drawn = seen.drawn.map(drawnRow);
-  const looks = [...new Set(rows.map(drawnRow))].map((row) => ({ row, line: drawn.indexOf(row) + 1 }));
+  // A clock in a row may have gone on since: the row without it, at the first place that reads the same.
+  const still = steady(drawn.join('\n')).split('\n');
+  const looks = [...new Set(rows.map((row) => still[drawn.indexOf(drawnRow(row))]))].map((row) => ({ row, line: still.indexOf(row) + 1 }));
   // Nothing to hold on to, or a row that wasn't there: any screen would do.
   if (!looks.length || looks.some((l) => !l.line)) return false;
   const told = seen.report.map((v, i) => (Buffer.byteLength(v) > REPORT_WHOLE ? [`#{n:${REPORT[i]}}`, String(Buffer.byteLength(v))] : [`#{${REPORT[i]}}`, literal(v)]));

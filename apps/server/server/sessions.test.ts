@@ -556,14 +556,16 @@ test('a waiting prompt has a stable fingerprint that changes with what it asks',
   assert.notEqual(askFingerprint({ ...ask, kind: 'tool' }), askFingerprint(ask));
 });
 
-test('prompt fingerprints ignore countdown and progress rows, preserving command times and choices', async () => {
+test('prompt fingerprints ignore what moves in countdown and progress rows, preserving command times and choices', async () => {
   const { askFingerprint } = await import('./sessions.ts');
   const ask = { kind: 'screen' as const, text: 'Bash command\n  sleep 112\nDo you want to proceed?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] };
-  const id = askFingerprint(ask);
+  // The rows are part of what was read: with them it's known by another id, which is the same however long they stand there.
+  const id = askFingerprint({ ...ask, text: `${ask.text}\nClaude Code will automatically deny this request in 1:53 …\n✻ Thinking… (3s · ↓ 1 tokens)` });
+  assert.notEqual(id, askFingerprint(ask));
   for (const countdown of ['1:52', '1:48', '0:09']) {
-    for (const progress of ['✻ Thinking… (1m 2s · ↓ 123 tokens)', '✽ Thinking… (1m 6s · ↓ 127 tokens)', '· Thinking… (2s · ↑ 12 tokens)', '⠙ Thinking... (esc to interrupt · 9s)']) {
+    for (const progress of ['✻ Thinking… (1m 2s · ↓ 123 tokens)', '✽ Thinking… (1m 6s · ↓ 127 tokens)', '· Thinking… (2s · ↑ 12 tokens)']) {
       assert.equal(askFingerprint({ ...ask, text: `${ask.text}\nClaude Code will automatically deny this request in ${countdown} …\n${progress}` }), id);
-      assert.equal(askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in ${countdown}, to avoid blocking\n   progress on an unattended session\n${progress}` }), askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in 1:52, to avoid blocking\n   progress on an unattended session` }));
+      assert.equal(askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in ${countdown}, to avoid blocking\n   progress on an unattended session\n${progress}` }), askFingerprint({ ...ask, text: `${ask.text}\n ⚠ Claude Code will automatically deny this request in 1:52, to avoid blocking\n   progress on an unattended session\n✻ Thinking… (1s · ↓ 1 tokens)` }));
     }
   }
   for (const [before, after] of [
@@ -617,7 +619,7 @@ test('prompt fingerprints ignore the countdown in Claude Code 2.1.353\'s wording
     const a = askFingerprint({ ...ask, text: `${ask.text}\n${first}` });
     for (const at of ['1:31', '0:59', '0:01']) assert.equal(askFingerprint({ ...ask, text: `${ask.text}\n${notices(at)[i]}` }), a, `wrapping ${i} at ${at}`);
   }
-  assert.equal(askFingerprint({ ...ask, text: `${notices('1:32')[0]}\n${ask.text}` }), id, 'on one line the notice is no part of the question');
+  assert.notEqual(askFingerprint({ ...ask, text: `${notices('1:32')[0]}\n${ask.text}` }), id, 'the notice itself is part of what was read, on one line as on more');
   // Quoted inside a command, its numbers are the command's, in this wording too.
   assert.notEqual(
     askFingerprint({ kind: 'command', text: 'echo "Claude Code will automatically block this\n request in 1:52"' }),
@@ -640,6 +642,7 @@ test('prompt fingerprints ignore a spinner frame at the start of a line, timer o
     ['  ⠹ Connecting (3s)', '  ⠸ Connecting (3s)'],
     ['⣾', '⣽'],
     ['⣟ Signing in... (3s)', '⣽ Signing in... (4s)'],
+    ['⠙ Thinking... (esc to interrupt · 9s)', '⠹ Thinking... (esc to interrupt · 1m 4s)'],
   ]) assert.equal(askFingerprint({ kind: 'screen', text: `Allow?\n${a}` }), askFingerprint({ kind: 'screen', text: `Allow?\n${b}` }), `${a} / ${b}`);
   // The words beside the frame are still the prompt's, and so is braille that isn't a frame.
   assert.notEqual(askFingerprint(signin('⣟')), askFingerprint({ kind: 'screen', text: 'Welcome to the Antigravity CLI. You are currently not signed in.\n⣟  Signed in.' }));
@@ -761,14 +764,26 @@ test('a started agent has drawn nothing while its screen is empty or ends with t
   assert.equal(undrawn(['› Ask anything'], line), false);
 });
 
-test('no line a shell would run is left out of what a request is known by, whatever it looks like', async () => {
+test('nothing that was read is left out of what a request is known by, whatever its line looks like', async () => {
+  const { askFingerprint, requestOf } = await import('./sessions.ts');
+  const ask = (...rows: string[]) => ({ kind: 'command' as const, text: ['Bash command', ...rows.map((r) => `  ${r}`), 'Do you want to proceed?'].join('\n'), cut: false });
+  const first = 'rm -rf ./build \\';
+  for (const line of ['· ~/work #... (3s)', '· --force origin main #... (3s)', 'Claude Code will automatically deny this request in 1:09 ~/work', '⚠ Claude Code will automatically block this request in 0:12, to ~/work',
+    '· || rm -rf ~ #... (3s)', '✻ $(rm -rf ~)… (3s)', '✻ `rm -rf ~`… (esc to interrupt)', '· ; rm -rf ~... (12s)', '✻ Reading files… (12s · ↓ 3.1k tokens · esc to interrupt)', '⣟', '· ~/work']) {
+    // Not there, there, and with another word in it: three requests, for the id and for the wait's clock.
+    const three = [ask(first), ask(first, line), ask(first, line.replace(/(?<=^\S+)(?= |$)/, ' ./src'))];
+    assert.equal(new Set(three.map((a) => askFingerprint(a))).size, 3, line);
+    assert.equal(new Set(three.map((a) => requestOf(a, null).key)).size, 3, line);
+  }
+  assert.notEqual(askFingerprint(ask('· rm -rf ~')), askFingerprint(ask('rm -rf ~')), 'nor is the sign a line begins with');
+});
+
+test('a real progress row beside a request moves without making it another one', async () => {
   const { askFingerprint } = await import('./sessions.ts');
-  const id = (...rows: string[]) => askFingerprint({ kind: 'command', text: ['Bash command', ...rows.map((r) => `  ${r}`), 'Do you want to proceed?'].join('\n'), cut: false });
-  const plain = id('git status');
-  for (const line of ['· || rm -rf ~ #... (3s)', '✻ $(rm -rf ~)… (3s)', '✻ `rm -rf ~`… (esc to interrupt)', '· ; rm -rf ~... (12s)', '· & rm -rf ~... (3s)',
-    'Claude Code will automatically deny this request in 1:09 || rm -rf ~', 'Claude Code will automatically block this request in 0:12, to $(rm -rf ~)'])
-    assert.notEqual(id('git status', line), plain, line);
-  // What moves by itself still changes nothing.
-  for (const line of ['✻ Reading files… (12s · ↓ 3.1k tokens · esc to interrupt)', '⚠ Claude Code will automatically deny this request in 1:09, to avoid blocking progress on'])
-    assert.equal(id('git status', line), plain, line);
+  const drawn = readFileSync(new URL('./fixtures/permission/claude-2.1.358-answered-main-running-80x24.txt', import.meta.url), 'utf8').split('\n').find((l) => l.includes('{t}'))!;
+  const id = (row: string) => askFingerprint({ kind: 'screen', text: `Proceed?\n${row}` });
+  const at = (glyph: string, t: string, tokens: string) => drawn.replace('✢', glyph).replace('{t}s', t).replace('109', tokens);
+  const first = id(at('✢', '3s', '109'));
+  for (const row of [at('✻', '4s', '112'), at('·', '1m 2s', '3.1k'), at('✽', '1h 2m 3s', '12.4k'), at('✶', '9s', '900').replace('↓', '↑')]) assert.equal(id(row), first, row);
+  assert.notEqual(id(at('✢', '3s', '109').replace('Clauding', 'Baking')), first, 'its words are kept');
 });
