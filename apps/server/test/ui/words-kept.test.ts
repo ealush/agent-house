@@ -606,6 +606,19 @@ test('two tabs with other words in each, both gone at once: both are there again
   }
 });
 
+test("a tab crashes beside an open one: its words stand over that one's box, and are still there once that has crashed too", { skip, timeout: 60_000 }, async () => {
+  const ctx = await fresh();
+  const { one, two, back } = await twoTabs(ctx, await away(ctx));
+  await gone(one);
+  await both(two);
+  await gone(two);
+  const page = await visit(ctx);
+  await both(page);
+  await back();
+  await until(async () => (await draft()) === 'written in the second', 10_000, 'the newer on the host');
+  await both(page);
+});
+
 // The host hasn't the first ones yet as the second tab's come free: they're in the box, and still only on this device.
 for (const yours of ['nothing', 'the caret', 'a word'])
   test(`two tabs crash, the newer words free only once the older are in the box and not on the host, ${yours} of yours in it: ${yours === 'nothing' ? 'the newer in it' : 'it stays as it is'}`, { skip, timeout: 60_000 }, async () => {
@@ -620,8 +633,9 @@ for (const yours of ['nothing', 'the caret', 'a word'])
       void navigator.locks.request(`ah-page-${page}`, () => new Promise(() => {}));
       while (!(await navigator.locks.query()).pending?.some((l) => l.name === `ah-page-${page}`)) await new Promise((r) => setTimeout(r, 20));
     });
-    await gone(one);
+    // The held one first: while it lives it would take the other's words over, as it should.
     await gone(two);
+    await gone(one);
     const page = await visit(ctx);
     await inBox(page, 'written in the first tab', 'the words that are free');
     if (yours !== 'nothing') await box(page).click();
@@ -659,8 +673,8 @@ for (const [last, when] of [['first', 'open'], ['second', 'open'], ['second', 'o
       void navigator.locks.request(`ah-page-${page}`, () => new Promise(() => {}));
       while (!(await navigator.locks.query()).pending?.some((l) => l.name === `ah-page-${page}`)) await new Promise((r) => setTimeout(r, 20));
     }, last === 'first' ? 'written in the first tab' : 'written in the second');
-    await gone(one);
-    await gone(two);
+    // The held one first: while it lives it would take the other's words over, as it should.
+    for (const p of last === 'first' ? [one, two] : [two, one]) await gone(p);
     await back();
     const page = await visit(ctx, elsewhere);
     const free = last === 'first' ? 'written in the second' : 'written in the first tab';
