@@ -715,7 +715,9 @@ function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   const asksNow = (key: string) => items[keys.indexOf(key)]!.asks;
   // Its session asks something else in the same moment. Alone, the card goes under its own place; with others open, which stay where they are, it's a line.
   // Not after a yes of yours the host refused: there the new one stands in its place, says so and rests (askGuard.ts).
+  // (Only of what was open: a line you've just pressed may last have stood open with an older request.)
   const again = open.filter((k) => {
+    if (!before?.shown.includes(k)) return false;
     const [a, b] = [stood.current.get(k), asksNow(k)];
     return !!a?.askId && !!b?.askId && a.askId !== b.askId && !youAnswered([k]) && !yourNextPart(a, b) && restsUntil(b, now) <= now;
   });

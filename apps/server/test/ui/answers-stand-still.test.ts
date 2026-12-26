@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, firefox, webkit, type Browser, type Page } from 'playwright-core';
+import { chromium, firefox, webkit, type Browser, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { stood } from './stood.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -43,6 +43,8 @@ type Change = {
   queue?: string[]; draft?: string;
   /** The first session's request, by name; or which part of one question it's at, of three. */
   asks?: string; part?: number;
+  /** Every session's request is a new one, by name. */
+  anew?: string;
   /** Or the first session asks this instead. */
   ask?: { kind: string; text: string; options?: typeof ANSWERS };
   /** Two sessions were cut off. */
@@ -75,7 +77,7 @@ function stateOf(c: Change) {
   state.windows = Object.entries(c.sessions ?? ONE).map(([name, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name, title: (i === 0 && c.title) || name, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`, status, limit: null,
     queued: i ? 0 : (c.queue?.length ?? 0), unsent: 0, draft: null, supervision: null, pinned: c.pinned === name, lastActive: now - 60 * (i + 1), busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'idle' ? null : now - 300,
-    askId: status === 'waiting' ? `ask-${name}${i ? '' : `${c.asks ?? ''}${c.part ?? ''}`}` : null, answerable: status === 'waiting',
+    askId: status === 'waiting' ? `ask-${name}${c.anew ?? ''}${i ? '' : `${c.asks ?? ''}${c.part ?? ''}`}` : null, answerable: status === 'waiting',
     ask: status !== 'waiting' ? null : i === 0 && c.ask ? c.ask : i === 0 && c.part !== undefined ? { kind: 'choice', text: 'Which?', dialog: { question: `Part ${c.part + 1}: ${'which of these should it be, and why? '.repeat(c.part ? 6 : 1)}`, multiSelect: false, options: [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }], total: 3, answered: c.part } } : { kind: 'command', text: `Bash command\n\n  ${(i === 0 && c.command) || './keys/rotate.sh'}\n  Rotate the keys\n\nDo you want to proceed?`, options: ANSWERS },
   }));
   return state;
@@ -928,6 +930,50 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two ope
   await page.waitForTimeout(150);
   assert.deepEqual(sent, [], 'nothing answers where the gone one was');
   assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['A', false], ['C', true]]);
+  assert.ok(Math.abs((await need(page, 'C')).y - lower.y) <= 1, 'the lower one has not moved');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+// A card that stood open before, with an older request, is a line like any other.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two that stood open ask again later: the line of the second opens at a press`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, sent, go } = await open(phone, false, waits('AC'));
+  const press = (on: Locator) => (phone ? on.tap() : on.click());
+  await press(page.locator('.need-line'));
+  await page.waitForFunction(() => document.querySelectorAll('.need-open').length === 2);
+  await page.waitForTimeout(300);
+  for (const to of [waits(''), { ...waits('AC'), anew: '-later' }]) {
+    go(to);
+    await change(page, to);
+    await page.waitForTimeout(700);
+  }
+  assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['A', true], ['C', false]]);
+  await press(page.locator('.need-line'));
+  await page.waitForTimeout(500);
+  assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['A', true], ['C', true]]);
+  assert.deepEqual(sent, []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: two open, the upper one goes for a moment and comes back asking something else: a line, and nothing answers where it was`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, sent, go } = await open(phone, false, waits('AC'));
+  await page.locator('.need-line').click();
+  await touched(page, phone);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  const lower = await need(page, 'C');
+  for (const [wait, to] of [[0, waits('C')], [300, { ...waits('AC'), asks: '-next' }]] as Array<[number, Change]>) {
+    await page.waitForTimeout(wait);
+    go(to);
+    await change(page, to);
+  }
+  for (const wait of [150, 500, 800]) {
+    await page.waitForTimeout(wait);
+    await pressAt(page, phone, yes.x + 60, yes.y + yes.h / 2);
+  }
+  await page.waitForTimeout(150);
+  assert.deepEqual(sent, [], 'nothing answers where the gone one was');
+  assert.deepEqual((await needs(page)).map((n) => [n.title, n.open]), [['C', true], ['A', false]]);
   assert.ok(Math.abs((await need(page, 'C')).y - lower.y) <= 1, 'the lower one has not moved');
   assert.deepEqual(errors, []);
   await ctx.close();
