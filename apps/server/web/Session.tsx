@@ -503,11 +503,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     // Watched until the deadline, not just until it lands: a surface still loading can
     // replace the element that took focus (the composer remounts once the feed is in).
     const claim = () => {
-      // Not from under a press, which gives it back itself.
-      if (pressingWords() && performance.now() < until) return void (raf = requestAnimationFrame(claim));
-      // Nor while it's being left, or something chosen in a dialog is still to come: it would take back the keyboard that
-      // was just let go of. A crowded machine's first frame since the dialog opened may come only now, its time long past.
-      if (leaving() || document.querySelector('dialog[data-leaving]')) return performance.now() < until ? void (raf = requestAnimationFrame(claim)) : release();
+      // Not from under a press, which gives it back itself. Nor while it's being left, or something chosen in a dialog is
+      // still to come: it would take back the keyboard that was just let go of. With its time up it stands down there: a
+      // crowded machine's first frame since the dialog opened may come only then.
+      if (pressingWords() || leaving() || document.querySelector('dialog[data-leaving]')) return performance.now() < until ? void (raf = requestAnimationFrame(claim)) : release();
       // A screen over the session (New session) owns the keyboard: stop, or keys
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
