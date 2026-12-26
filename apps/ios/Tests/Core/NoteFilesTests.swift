@@ -52,7 +52,7 @@ private actor FilesHostState {
     private var open = false
     func letGo() { open = true }
     func record(_ line: String) { asked.append(line) }
-    func waitToOpen() async { while !open { try? await Task.sleep(for: .milliseconds(5)) } }
+    func waitToOpen() async throws { try await comes("the upload, let go") { open } }
 }
 
 private struct FilesHostTransport: HTTPTransport {
@@ -77,7 +77,7 @@ private struct FilesHostTransport: HTTPTransport {
     }
 
     func upload(for request: URLRequest, body: UploadBody, progress: @escaping @Sendable (Double) -> Void) async throws -> (Data, HTTPURLResponse) {
-        await state.waitToOpen()
+        try await state.waitToOpen()
         let name = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "name" }?.value ?? "upload"
         return (try JSONSerialization.data(withJSONObject: ["path": up(name, "2026-11-22T11-00-00-000Z")]), HTTPURLResponse(url: request.url!, statusCode: 201, httpVersion: nil, headerFields: nil)!)
     }

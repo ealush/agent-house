@@ -230,6 +230,7 @@ private func onDisk(_ device: Device, _ id: String, _ done: (Note?) -> Bool) asy
     #expect(host.requests().filter { $0.hasPrefix("PUT") }.count == 3 - 1, "one lost, one answered")
 }
 
+/// Synced in the same breath as the typing: a pass takes what's in an open box before it sends or reads anything.
 @MainActor
 @Test func twoDevicesEditingTheSameRevisionKeepBothVersionsUntilYouChoose() async throws {
     let host = NotesHost()
@@ -241,7 +242,6 @@ private func onDisk(_ device: Device, _ id: String, _ done: (Note?) -> Bool) asy
 
     phone.notes.document(note.id)!.box.text = "phone’s idea"
     ipad.notes.document(note.id)!.box.text = "iPad’s idea"
-    await settle()
     await phone.notes.sync(origin)
     await ipad.notes.sync(origin)
     #expect(ipad.notes.summary(note.id)?.sync == .conflict)
@@ -258,7 +258,6 @@ private func onDisk(_ device: Device, _ id: String, _ done: (Note?) -> Bool) asy
 
     // Keep Mine writes on top of the host's revision.
     phone.notes.document(note.id)!.box.text = "phone again"
-    await settle()
     await ipad.notes.sync(origin)
     host.write(note.id, markdown: "someone else")
     await phone.notes.sync(origin)
@@ -296,7 +295,6 @@ private func onDisk(_ device: Device, _ id: String, _ done: (Note?) -> Bool) asy
     // The iPad edits offline while the phone deletes.
     host.offline = true
     ipad.notes.document(note.id)!.box.text = "draft, improved offline"
-    await settle()
     await ipad.notes.sync(origin)
     host.offline = false
     phone.notes.delete(note.id)
