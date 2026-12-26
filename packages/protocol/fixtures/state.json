@@ -1775,7 +1775,8 @@
     "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
-    "replyUserAt": 1
+    "replyUserAt": 1,
+    "passkeySignIns": 1
   },
   "jobs": {
     "next": [],

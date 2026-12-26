@@ -44,6 +44,7 @@ GET /api/capabilities.features.moveWork: number
 GET /api/capabilities.features.multiHostExecution: number
 GET /api/capabilities.features.notes: number
 GET /api/capabilities.features.notices: number
+GET /api/capabilities.features.passkeySignIns: number
 GET /api/capabilities.features.portable: number
 GET /api/capabilities.features.pushRelay: number
 GET /api/capabilities.features.queueHeld: number
@@ -145,6 +146,7 @@ GET /api/hello.features.moveWork: number
 GET /api/hello.features.multiHostExecution: number
 GET /api/hello.features.notes: number
 GET /api/hello.features.notices: number
+GET /api/hello.features.passkeySignIns: number
 GET /api/hello.features.portable: number
 GET /api/hello.features.pushRelay: number
 GET /api/hello.features.queueHeld: number
@@ -286,6 +288,7 @@ GET /api/state.features.moveWork: number
 GET /api/state.features.multiHostExecution: number
 GET /api/state.features.notes: number
 GET /api/state.features.notices: number
+GET /api/state.features.passkeySignIns: number
 GET /api/state.features.portable: number
 GET /api/state.features.pushRelay: number
 GET /api/state.features.queueHeld: number
@@ -641,6 +644,7 @@ House GET /api/state.features.moveWork: number
 House GET /api/state.features.multiHostExecution: number
 House GET /api/state.features.notes: number
 House GET /api/state.features.notices: number
+House GET /api/state.features.passkeySignIns: number
 House GET /api/state.features.portable: number
 House GET /api/state.features.pushRelay: number
 House GET /api/state.features.queueHeld: number
@@ -1080,6 +1084,7 @@ SSE /api/events state.features.moveWork: number
 SSE /api/events state.features.multiHostExecution: number
 SSE /api/events state.features.notes: number
 SSE /api/events state.features.notices: number
+SSE /api/events state.features.passkeySignIns: number
 SSE /api/events state.features.portable: number
 SSE /api/events state.features.pushRelay: number
 SSE /api/events state.features.queueHeld: number

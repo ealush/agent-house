@@ -156,6 +156,8 @@ export const FEATURES: Record<string, number> = {
   trustList: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
+  /** DELETE /api/auth/passkeys/:id ends every sign-in made with it (`ended`: how many); GET /api/auth/overview's sessions say which passkeys can have made each (`madeWith`), and `?unsure=1` ends those with more than one too. */
+  passkeySignIns: 1,
 };
 
 /**
