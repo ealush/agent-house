@@ -160,11 +160,19 @@ offered, `denies` says that Deny can still be given, and the page says that the 
 is given in the terminal. An Approve that comes too late is refused (`not_a_yes`)
 and nothing is typed.
 
+A request whose beginning has scrolled off its screen (`ask.cut`) gets a yes only
+where the agent's hook told the whole command and the rows still in sight end as it
+does. Otherwise `ask.unseen` is set: its rows that say yes aren't given, Deny is, and
+the page says that only part of it is in sight.
+
 An answer goes only to the request it was given for. Right before its key the
 screen and the hook's report are read once more, in one answer from tmux, and
 the request's `askId` is worked out from them again; tmux itself looks, in the
-same step as it types, that the request's rows still stand where they were read
-(`sendKeysWhile`). Another request by then: `prompt_changed`, and nothing is
+same step as it types, that the request's rows still stand where they were read,
+every sign and accent to the letter, and that the hook has reported nothing since
+(`sendKeysWhile`). An answer of several keys (ticks, words of your own, Enter) looks
+again before each: the question's own rows must still stand there, and before the
+last Enter the words typed too. With no question on the screen, no further key goes in. Another request by then: `prompt_changed`, and nothing is
 typed. What can't be seen is an agent that has moved on and not drawn it yet. On a list picked with the arrows,
 `ah answer yes` takes the one row that says yes.
 

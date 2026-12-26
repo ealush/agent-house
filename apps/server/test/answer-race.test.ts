@@ -17,12 +17,16 @@ let ah: Ah;
 let n = 0;
 before(async () => {
   // SIGUSR2: its next screen. Each row is cleared before it's drawn, as Claude Code does: tmux holds one it once wrapped for wrapped until then. "{t}": the seconds it has stood there, drawn again ten times a second.
-  // The same stand-in under each name: an agent is known by the script it runs.
+  // The same stand-in under each name: an agent is known by the script it runs. It asks the terminal where
+  // the cursor is as it turns to another screen: a key ahead of that answer was typed before the terminal
+  // had read the new screen, which nobody outside the agent can know, and is written down as "2~".
   for (const name of ['dialog', 'asks-y', 'asks-1']) writeFileSync(join(dir, `${name}.mjs`), `import { appendFileSync, readFileSync } from 'node:fs';
-const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0;
+const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0, shown = true;
 const draw = () => process.stdout.write('\\x1b[H' + screens[at].replace('{next}', '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
-process.stdin.setRawMode(true); process.stdin.on('data', (d) => { appendFileSync(log, (at + 1) + JSON.stringify(d.toString()) + '\\n'); if (screens[at].includes('{next}')) { at++; draw(); } });
-process.stdout.on('resize', draw); process.on('SIGUSR2', () => { at = (at + 1) % screens.length; draw(); });
+const turn = (to) => { at = to; shown = false; draw(); process.stdout.write('\\x1b[6n'); };
+const typed = (key) => { appendFileSync(log, (at + 1) + (shown ? '' : '~') + JSON.stringify(key) + '\\n'); if (screens[at].includes('{next}')) turn(at + 1); };
+process.stdin.setRawMode(true); process.stdin.on('data', (d) => d.toString().split(/(\\x1b\\[\\d+;\\d+R)/).filter(Boolean).forEach((k) => (/^\\x1b\\[\\d+;\\d+R$/.test(k) ? shown = true : typed(k))));
+process.stdout.on('resize', draw); process.on('SIGUSR2', () => turn((at + 1) % screens.length));
 setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100); draw();
 `);
   const runs = (name: string) => ({ command: `exec ${process.execPath} ${join(dir, name)}.mjs keys.log screens.json`, match: `^${name}(\\.mjs)?$` });
