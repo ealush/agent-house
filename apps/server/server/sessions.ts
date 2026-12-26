@@ -19,7 +19,7 @@ import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { asksLeave, readPermission, type Permission } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { approves, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { approves, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -673,7 +673,11 @@ function readRequest(o: { tail: string[]; agent: string | null; gate: ReturnType
     ask = permission.ask;
   } else {
     ask = hook ? (hook.ask ?? { kind: 'question', text: 'Waiting for your input' }) : asksOnScreen(tail);
-    if (agent && isQuestionDialog(tail)) {
+    const review = agent ? v2Review(tail) : null;
+    if (review) {
+      // Not its questions again: they're answered, and what's left is to send them or not.
+      ask = { kind: 'screen', text: review.context, options: review.options, cut: false };
+    } else if (agent && isQuestionDialog(tail)) {
       // Answered from the questions, never by its first row's digit. The hook's
       // full set answers in one go while the dialog is untouched; otherwise the
       // question on screen is answered on its own, and the next one follows.

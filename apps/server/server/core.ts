@@ -43,7 +43,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -2422,7 +2422,7 @@ export class Core {
     const option = await this.withInput(uid, async () => {
       const { lines } = await this.asksStill(w);
       const pickedIn = (l: string[]) => {
-        const picker = parsePicker(l);
+        const picker = parsePicker(l) ?? v2Review(l);
         const found = picker?.options.find((o) => o.key === key && o.label === opt.label);
         if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
         return { picker, found };

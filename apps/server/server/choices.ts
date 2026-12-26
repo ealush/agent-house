@@ -700,6 +700,17 @@ export function isV2Review(lines: string[]): boolean {
   return v2Box(lines, footer).some((l) => /^\s*(?:❯\s*)?\d\.\s+(?:Submit answers|Cancel)$/.test(l));
 }
 
+/** The 2.1.346 review as a request: the answers it goes over, and those of its rows that are in sight ("1" submits). */
+export function v2Review(lines: string[]): Picker | null {
+  if (!isV2Review(lines)) return null;
+  const row = /^\s*(?:❯\s*)?(\d)\.\s+(Submit answers|Cancel)$/;
+  const foot = v2Footer(lines);
+  const box = v2Box(lines, foot);
+  const options = box.flatMap((l) => { const m = row.exec(l); return m ? [{ key: m[1], label: m[2] }] : []; });
+  const context = box.filter((l) => l.trim() && !row.test(l) && !V2_HEADER.test(l)).map((l) => l.trim()).join('\n') || 'Submit your answers?';
+  return { options, context, cut: false, end: foot - 1 };
+}
+
 /**
  * The 2.1.346 dialog's question (see parseQuestionDialog). Null when what's on screen can't say
  * the whole question and every option: its header scrolled off, its options cut ("↓ 3 more"),

@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,19 +39,19 @@ const dialog = (command: string, o: { cols?: number; on?: number; above?: string
 };
 
 /** `asked`: what its hook reports; null: it has no hook, and ah has only its screen. */
-async function asking(screens: string[], asked: string | object | null = 'pnpm test', preset = 'claude') {
+async function asking(screens: string[], asked: string | object | null = 'pnpm test', preset = 'claude', [cols, rows] = [100, 45]) {
   const cwd = join(dir, 'files', `orbit${++n}`);
   mkdirSync(cwd, { recursive: true });
   writeFileSync(join(cwd, 'screens.json'), JSON.stringify(screens));
   const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset, cwd } })).json();
-  ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '45');
+  ah.tmux('resize-window', '-t', id, '-x', String(cols), '-y', String(rows));
   const window = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
   await until(async () => (await window())?.agent === preset, 15_000, 'agent detected');
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
   const hook = (payload: object) => spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
   if (asked) hook({ hook_event_name: 'UserPromptSubmit' });
   const asks = (cmd: string | object) => {
-    if (typeof cmd === 'object') return hook({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [cmd] }, tool_use_id: `t${n}` });
+    if (typeof cmd === 'object') return hook({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: 'all' in cmd ? cmd.all : [cmd] }, tool_use_id: `t${n}` });
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: `t${n}` });
     hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
   };
@@ -246,7 +246,7 @@ for (const [name, screen, cols, height] of REVIEWS)
     test(`the review's "Submit answers" goes in: ${name}, ${hooked ? 'with a hook' : 'without'}`, { timeout: 60_000 }, async () => {
       const s = await asking([screen], hooked ? QUESTION : null);
       ah.tmux('resize-window', '-t', s.id, '-x', String(cols), '-y', String(height));
-      const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' ? w : null; }, 10_000, 'the review');
+      const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' && (!hooked || w.statusSource === 'hook') ? w : null; }, 10_000, 'the review');
       const row = (w.ask.options ?? w.ask.dialog?.options ?? []).find((o: any) => o.label === 'Submit answers');
       assert.ok(row, JSON.stringify(w.ask));
       const r = await s.post('choose', { key: row.key, prompt: w.askId });
@@ -254,3 +254,38 @@ for (const [name, screen, cols, height] of REVIEWS)
       await sleep(200);
       assert.deepEqual(s.keys(), ['1"1"']);
     });
+
+// What ah offers for a screen Claude Code really drew goes in, on a screen that stands still: each step of a question,
+// the reviews, the permission dialogs, at the size they were captured in.
+const SCREENS = fileURLToPath(new URL('../server/fixtures/', import.meta.url));
+const real = ['question-dialog', 'permission'].flatMap((d) => readdirSync(join(SCREENS, d)).filter((f) => /^claude-.*\d+x\d+\.txt$/.test(f)).map((f) => join(d, f)));
+for (const hooked of [true, false])
+  test(`every answer offered for a real Claude Code screen goes in: ${real.length} screens, ${hooked ? 'reported by a hook' : 'known from the screen alone'}`, { timeout: 110_000 }, async () => {
+    const wrong: string[] = [];
+    const ways: Record<string, number> = {};
+    const todo = [...real];
+    await Promise.all(Array.from({ length: 6 }, async () => {
+      for (let f = todo.shift(); f; f = todo.shift()) {
+        const [, cols, rows] = /(\d+)x(\d+)\.txt$/.exec(f)!;
+        const question = f.startsWith('question');
+        const file = join(SCREENS, 'question-dialog', /-multi-/.test(f) ? 'ask-multi.json' : /-two-/.test(f) ? 'ask-two.json' : 'ask.json');
+        const s = await asking([readFileSync(join(SCREENS, f), 'utf8').trimEnd()], !hooked ? null : question ? { all: JSON.parse(readFileSync(file, 'utf8')) } : 'pnpm test', 'claude', [Number(cols), Number(rows)]);
+        await sleep(900);
+        const w = await s.window();
+        const prompt = w.askId;
+        const [way, sent] = w.status !== 'waiting' ? ['not waiting']
+          : w.ask.options?.length ? ['a row', s.post('choose', { key: w.ask.options[0].key, prompt })]
+          : w.ask.dialog ? ['the question on screen', s.post('questions', { current: { question: w.ask.dialog.question, answer: { picked: [0] } }, prompt })]
+          : w.answerable ? ['Approve', s.post('answer', { answer: 'approve', prompt })] : ['nothing offered'];
+        ways[way as string] = (ways[way as string] ?? 0) + 1;
+        if (sent) {
+          const r = await (sent as ReturnType<typeof http>);
+          await sleep(200);
+          if (r.status !== 200 || !s.keys().length) wrong.push(`${f}: ${way}: ${r.status} ${r.body} ${s.keys().join(' ') || 'no key'}`);
+        }
+        await s.end();
+      }
+    }));
+    console.log(`  [${hooked ? 'hook' : 'screen'}] ${JSON.stringify(ways)}`);
+    assert.deepEqual(wrong, []);
+  });
