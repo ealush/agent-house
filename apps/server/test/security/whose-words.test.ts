@@ -12,6 +12,7 @@ let ah: Ah & { project: string };
 let cookie: string;
 let one: any, two: any, chief: any;
 let root: string, stack: string;
+let repo: Awaited<ReturnType<typeof world>>;
 
 type Call = Parameters<typeof http>[3];
 const you = (): Call => ({ cookie });
@@ -46,7 +47,7 @@ const never = async (uid: string, words: string) => assert.ok(!((await transcrip
 const manual = { trigger: { kind: 'manual' } };
 
 before(async () => {
-  const w = await world();
+  const w = (repo = await world());
   w.g('checkout', '-q', '-b', 'base');
   await w.commit('b.ts', 'export const b = 1;\n', 'base');
   putState(w.stateFile, { prs: [pr(1, 'base', 'main', w.publish('base', 1), { title: 'Add b' })], threads: [], remote: w.remote });
@@ -117,6 +118,62 @@ test('a decision in Review is yours only when you made it; another’s says whos
   await refused(403, 'person_only', 'DELETE', `${S}/decisions/${its.id}`, as(two));
   await ok('DELETE', `${S}/decisions/${its.id}`, as(one));
   await ok('DELETE', `${S}/decisions/${mine.id}`, you());
+});
+
+test('the right commit doesn’t make a person: naming the one shown, nobody else marks, accepts or gives a verdict', async () => {
+  const S = `/api/review/stacks/${stack}`;
+  const gh = () => JSON.parse(readFileSync(repo.stateFile, 'utf8'));
+  const put = (change: object) => putState(repo.stateFile, { ...gh(), ...change });
+  // Somebody else's pull request: GitHub takes no verdict on your own from anyone.
+  put({ viewer: 'someone' });
+  const at = async () => (await ok('POST', `${S}/sync`, you(), {})).layers[0];
+  const first = await at();
+  const f = await ok('POST', `${S}/findings`, you(), { ownerPr: 1, title: 'Name the unit' });
+  await ok('POST', `${layer()}/dispatch`, you(), { findingIds: [f.id], text: 'Name the unit, please', targetUid: chief.uid });
+  await ok('POST', `${layer()}/approve`, you(), { approved: true, head: first.current.headSha, base: first.current.baseSha });
+  const kept = async () => {
+    const l = await at();
+    const mine = (await ok('GET', `${S}/findings`, you())).find((x: any) => x.id === f.id);
+    return { approved: l.approved, status: l.status, reviewed: l.reviewed?.headSha, finding: [mine.state, mine.stateBy], posted: gh().reviews?.length ?? 0 };
+  };
+  const script = { token: (await ok('POST', '/api/auth/tokens', you(), { name: 'script' })).token };
+  const others: Array<[string, Call]> = [['nobody named', unnamed()], ['a session', as(one)], ['its Chief', as(chief)], ['an API token', script]];
+  const all = async (l: any) => {
+    const shown = { head: l.current.headSha, base: l.current.baseSha };
+    const before = await kept();
+    for (const [who, c] of others) {
+      for (const [door, body] of [
+        ['approve', { approved: true, ...shown }],
+        ['approve', { approved: false, ...shown }],
+        ['accept', { overrides: { [f.id]: 'addressed' }, ...shown }],
+        ['github-review', { event: 'APPROVE', body: 'Fine', findingIds: [f.id], ...shown }],
+        ['github-review', { event: 'REQUEST_CHANGES', body: 'No', findingIds: [f.id], ...shown }],
+        // Who asks comes first: what the newest commit is isn't told either.
+        ['approve', { approved: true, head: 'f'.repeat(40) }],
+        ['accept', { head: 'f'.repeat(40) }],
+      ] as const) {
+        const r = await call('POST', `${layer()}/${door}`, c, body);
+        assert.deepEqual([r.status, r.code], [403, 'person_only'], `${who}: ${r.said}`);
+      }
+      assert.deepEqual(await kept(), before, `${who}: nothing was marked, settled or posted`);
+    }
+    return shown;
+  };
+  await all(first);
+  // A push you haven't seen: words anyone else sends about it, naming it, don't mark it reviewed for you.
+  await repo.commit('b.ts', 'export const b = 2;\n', 'more');
+  put({ prs: [pr(1, 'base', 'main', repo.publish('base', 1), { title: 'Add b' })] });
+  const next = await at();
+  assert.notEqual(next.current.headSha, first.current.headSha);
+  const shown = await all(next);
+  await ok('POST', `${layer()}/dispatch`, unnamed(), { text: 'About the newest push', targetUid: chief.uid, ...shown });
+  assert.equal((await kept()).approved, false, 'not reviewed by their words');
+  // The same calls from you are taken.
+  await ok('POST', `${layer()}/accept`, you(), { overrides: { [f.id]: 'addressed' }, ...shown });
+  await ok('POST', `${layer()}/approve`, you(), { approved: true, ...shown });
+  await ok('POST', `${layer()}/github-review`, you(), { event: 'APPROVE', body: 'Fine', findingIds: [], ...shown });
+  const yours = await kept();
+  assert.deepEqual([yours.approved, yours.finding, yours.posted], [true, ['addressed', 'you'], 1]);
 });
 
 test('what a job does is changed by whoever made it, or by you; and its words are whoever’s wrote them last', async () => {
