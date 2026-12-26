@@ -8,7 +8,7 @@ import { DecisionCard } from './DecisionCard.tsx';
 import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
-import { landing, mayAnswer, readable, RESTS, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
+import { landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
 import { useStay } from './stay.ts';
 import { useStill } from './still.ts';
@@ -705,9 +705,10 @@ function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   const youAnswered = (all: string[]) => all.includes(answered.current.key) && now - answered.current.at < ANSWERED_MS;
   const asksNow = (key: string) => items[keys.indexOf(key)]!.asks;
   // Its session asks something else in the same moment. Alone, the card goes under its own place; with others open, which stay where they are, it's a line.
+  // Not after a yes of yours the host refused: there the new one stands in its place, says so and rests (askGuard.ts).
   const again = open.filter((k) => {
     const [a, b] = [stood.current.get(k), asksNow(k)];
-    return !!a?.askId && !!b?.askId && a.askId !== b.askId && !youAnswered([k]) && !yourNextPart(a, b);
+    return !!a?.askId && !!b?.askId && a.askId !== b.askId && !youAnswered([k]) && !yourNextPart(a, b) && restsUntil(b, now) <= now;
   });
   const others = open.filter((k) => !again.includes(k));
   const still = again.length ? (others.length ? others : again.slice(0, 1)) : open;
