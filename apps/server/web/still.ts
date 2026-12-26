@@ -74,9 +74,10 @@ const lay = () => {
 };
 /** Something came or went anywhere on the page. What went is known at once; where the rest lies, once it's drawn. */
 const covers = () => {
+  // Also with no answers on the page: noted only as the next ones come, it would seem to have gone just then.
+  if (press && !press.at.isConnected) went(press, performance.now());
   if (!watched.size) return;
   due = true;
-  if (press && !press.at.isConnected) went(press, performance.now());
   if (over.size) for (const el of over.keys()) if (!el.isConnected) { lay(); break; }
   cancelAnimationFrame(laid);
   laid = requestAnimationFrame(() => setTimeout(lay));
@@ -91,6 +92,7 @@ let press: Press | null = null;
 const went = (p: Press, until: number) => {
   if (p.went) return;
   p.went = true;
+  gone = gone.filter((g) => g.until > performance.now() - SETTLE_MS - LATE_MS);
   gone.push({ el: p.at, until, r: new DOMRect(p.x - AGAIN_PX, p.y - AGAIN_PX, 2 * AGAIN_PX, 2 * AGAIN_PX), boxes: p.boxes });
 };
 /** What a press that wasn't taken says. The fact comes first: half a glance is enough. */
