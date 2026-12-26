@@ -64,13 +64,14 @@ async function asking(screens: string[], asked: string | object | null = 'pnpm t
   };
   if (asked) asks(asked);
   let last = '';
-  let settling = '';
+  const bare = (l: string) => l.replace(/\s+/g, '');
   /** The next request, once ah tells of it. */
   const waiting = () => until(async () => {
     const w = await window();
     if (w?.status !== 'waiting' || w.askId === last || (asked && w.statusSource !== 'hook')) return null;
-    // Known from the screen alone, and still drawn again for its window's size: what a person answers has settled.
-    if (!asked && settling !== w.askId) return void (settling = w.askId);
+    // Known from the screen alone, and that was read half drawn, as its window took its size: a moment later it's another
+    // request to ah, which refuses an answer to the first. Nobody has read it by then, so it isn't what's answered here.
+    if (!asked && !screens.some((l) => bare(l).includes(bare(w.ask.text)))) return null;
     last = w.askId;
     return w;
   }, 10_000, 'needs you');
