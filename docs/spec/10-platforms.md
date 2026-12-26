@@ -242,7 +242,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - Search is the sidebar's field; it's in the bar only while the sidebar is hidden, and
     not on the Search page, which then has the field itself.
   - In a split each pane has a header of its own, one 40 pt line: the agent's mark,
-    the title and its state, project and branch while there's room, then the other
+    the title and its state, project and branch while there's room (as in the bar, each
+    cut on its own when it's short), then the other
     view, the side panel, ··· and close. Too narrow, the view and the panels go in
     ···. The bar has no title. Panes meet at a hairline, with no gutters or rounded
     frames, and the one the keys go to has a line along its top in the text's color.
