@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { beginsOn, parsePicker, screenLines } from './choices.ts';
 import { CUT_NOTE, drawnWhole, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
 import { asksNothing, asksOverBox, inputBoxUp } from './agentgate.ts';
@@ -171,6 +171,11 @@ test('a plan has its yes, and says so where it goes on past its window; nothing 
       const ask = asked(name, told);
       assert.deepEqual([ask.cut, ask.unseen, ask.options?.slice(0, 2).map((o) => o.label)], [true, undefined, ['Yes, and use auto mode', 'Yes, manually approve edits']], name);
       assert.equal(guarded(ask, toldOf(ask))?.rule, 'not_seen_whole', name);
+    }
+    // Cut off at the right while its window got narrower, the arrow with it: a session's yes is refused there too.
+    for (const name of readdirSync(new URL('./fixtures/plan', import.meta.url)).filter((f) => f.includes('narrowing')).map((f) => f.slice('claude-2.1.358-'.length, -'.txt'.length))) {
+      const ask = asked(name, told);
+      assert.deepEqual([ask.cut, ask.options?.[0].label, guarded(ask, toldOf(ask))?.rule], [true, 'Yes, and use auto mode', 'not_seen_whole'], name);
     }
     // In the smallest window not all its answers show either.
     assert.equal(asked('long-49x13', told).options, undefined);
