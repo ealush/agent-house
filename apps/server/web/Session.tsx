@@ -350,7 +350,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const resumer = useContext(ResumeContext);
   const recent = resumer && onOpenKey && w.agent && !w.launch ? recentFor(resumer.history, w) : [];
   const resumeRecent = async (h: HistoryItem) => {
-    if (!(await resumer!.resume(h, w))) return;
+    const take = resumer!.insteadOf(w);
+    const key = await resumer!.resume(h);
+    if (!key || !take(key)) return;
     // Nothing was said in it in the meantime: it would only be left behind, empty.
     if (live.current.status === 'idle' && !w.queued) resumer!.discard(w);
   };
@@ -642,6 +644,14 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // Session keys are the uid, host-prefixed for peers; a fork or relaunch on this
   // host shares the prefix of the session it came from.
   const keyOnThisHost = (uid: string) => w.key.slice(0, w.key.length - w.uid.length) + uid;
+  /** Restarted with another setting, it comes back under another uid: opened in this one's place. */
+  const relaunching = () => {
+    const take = onOpenKey && resumer?.insteadOf(w);
+    return (uid: string) => {
+      refresh();
+      if (take) take(keyOnThisHost(uid));
+    };
+  };
   const forked = (uid: string) => {
     setForking(false);
     refresh();
@@ -771,10 +781,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     agent: w.agent,
     onNotice: onToast,
     onSent,
-    onRelaunched: (uid) => {
-      refresh();
-      onOpenKey?.(keyOnThisHost(uid));
-    },
+    onRelaunch: relaunching,
   });
   useLaunchPalette(launch, active && view !== 'gui' && !!w.agent);
   const terminalPicker = (setting: 'model' | 'effort') =>
@@ -1319,10 +1326,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             <ComposerBar queueSlot={queueSlot} ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
               sessions={hostWindows}
               onSettingsOpen={() => switchView('terminal', true)}
-              onRelaunched={(uid) => {
-                refresh();
-                if (onOpenKey) onOpenKey(keyOnThisHost(uid));
-              }} />
+              onRelaunch={relaunching} />
             </MobileOverlay>
           )}
           {fileDrop.over && <div className="drop-hint">Drop to attach to your message</div>}

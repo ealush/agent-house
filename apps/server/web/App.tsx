@@ -1068,17 +1068,24 @@ export function App({ onLock }: { onLock: () => void }) {
     };
   }
 
-  /** A past session picked in a blank one takes its place, in its own pane of a split; whether it did. */
-  async function resumeInstead(h: HistoryItem, blank: Win): Promise<boolean> {
-    const pane = layout && paneLeaves(layout).find((p) => p.sessionKey === blank.key);
+  /** The session you were on had gone, and the page took you off it: where to. */
+  const sentOff = useRef<{ from: string; to: typeof going.current } | null>(null);
+  /**
+   * What comes later in a session's place, in its own pane of a split: asked now, it opens it then, and says
+   * whether it did. Gone elsewhere since, you stay there.
+   */
+  function insteadOf(w: Win): (key: string) => boolean {
+    const pane = layout && paneLeaves(layout).find((p) => p.sessionKey === w.key);
+    if (pane) return fillLater(pane.path);
     const still = fromHere();
-    const fill = pane && fillLater(pane.path);
-    const key = await resumeKey(h.host, h.ref);
-    if (!key) return false;
-    if (fill) return fill(key);
-    const here = still();
-    if (here) open(key);
-    return here;
+    const over = creatingNow.current;
+    return (key) => {
+      // Gone from the list before the other had come, it left you on the Inbox: that wasn't you.
+      const off = sentOff.current;
+      const here = still() || (off?.from === w.key && off.to === going.current && creatingNow.current === over);
+      if (here) open(key);
+      return here;
+    };
   }
 
   async function newShellInto(path: Path) {
@@ -1269,7 +1276,10 @@ export function App({ onLock }: { onLock: () => void }) {
       missing.current = 0;
       return;
     }
-    if (++missing.current > 1) open(null);
+    if (++missing.current > 1) {
+      open(null);
+      sentOff.current = { from: selected, to: going.current };
+    }
   }, [state, selected, current, ended]);
 
 
@@ -1712,7 +1722,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <PresetsContext.Provider value={presetFor}>
     <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
-    <ResumeContext.Provider value={state ? { history: state.history, resume: resumeInstead, discard: terminate } : null}>
+    <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), insteadOf, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <HandoffContext.Provider value={handoff}>
     <SessionActionsContext.Provider value={sessionActions}>

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Page, type Locator } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -73,6 +73,8 @@ type Late = {
   asks: RegExp;
   /** Offered to a finger only. */
   phone?: boolean;
+  /** How long whoever waits does, when the page changes under them meanwhile. */
+  lasts?: number;
   /** Asks for it, from the session in orbit-web. */
   ask: (page: Page, gone: boolean) => Promise<void>;
   /** It has opened, for whoever waited: `uid` is the session that came. */
@@ -93,6 +95,18 @@ async function ended(label: string) {
   ah.tmux('kill-window', '-t', w.id);
   await until(async () => !(await windows(ah)).some((x) => x.uid === w.uid), 15_000, 'it ended');
   return w;
+}
+/** A Codex, which takes another effort only by a relaunch, with something said in it. */
+async function codex(label: string) {
+  const w = await launch(ah, 'codex', ah.project, label);
+  await say(ah, w.uid, 'Count the boats');
+  return w.uid;
+}
+async function relaunch(page: Page, within: Page | Locator = page) {
+  await within.getByRole('button', { name: 'Session settings', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Effort/ }).click();
+  await page.getByRole('button', { name: /^High/ }).click();
+  await page.getByRole('dialog').filter({ hasText: /Relaunch with .*high/i }).getByRole('button', { name: 'Relaunch' }).click();
 }
 const LATE: Late[] = [
   {
@@ -161,6 +175,18 @@ const LATE: Late[] = [
       await page.waitForTimeout(600);
       await palette(page, 'Continue in Codex');
       await page.locator('dialog.new-session[open]').getByRole('button', { name: 'Continue in Codex' }).click();
+    },
+    opened: isOpen,
+  },
+  {
+    what: 'a session relaunched with another effort',
+    asks: /\/api\/sessions\/[^/]+\/relaunch$/,
+    // The old one has left the list by then, and the page has gone to the Inbox by itself.
+    lasts: 2500,
+    ask: async (page, gone) => {
+      const uid = await codex(`To relaunch ${gone}`);
+      await page.evaluate((uid) => (location.hash = `#${uid}`), uid);
+      await relaunch(page);
     },
     opened: isOpen,
   },
@@ -241,6 +267,7 @@ for (const late of LATE)
         assert.deepEqual(await view(page), was);
         if (late.phone) assert.ok((await windows(ah)).some((w) => w.title === 'Blank true'), 'the blank one is left as it was');
       } else {
+        if (late.lasts) await page.waitForTimeout(late.lasts);
         answer();
         await late.opened(page, uid);
       }
@@ -278,6 +305,27 @@ test('desktop: in a split, a session that comes late takes no pane from who has 
   const was = await view(page);
   await settled();
   assert.deepEqual(await view(page), was);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a session relaunched in a split comes back in its own pane, whichever has the focus by then', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, errors, came, settled } = await asked({ asks: /\/relaunch$/ });
+  const old = await codex('To relaunch in a split');
+  await page.evaluate((uid) => (location.hash = `#${uid}`), old);
+  await page.waitForTimeout(600);
+  await palette(page, 'In orbit-site', 'Meta+Enter');
+  await page.locator('.ws-root > .pane[data-tile]').nth(1).waitFor();
+  await page.waitForTimeout(600);
+  const was = (await view(page)).panes;
+  await relaunch(page, page.locator(`.ws-root > .pane[data-tile*="${old}"]`));
+  const uid = await came();
+  await page.locator('.ws-root > .pane[data-tile]').nth(1).click();
+  await settled();
+  const now = (await view(page)).panes;
+  assert.equal(now.length, was.length, `as many panes: ${was} → ${now}`);
+  assert.equal(now.filter((p) => p!.includes(uid)).length, 1, `it has one of them: ${now}`);
+  assert.equal(now.filter((p) => !was.includes(p)).length, 1, `the other is as it was: ${was} → ${now}`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });
