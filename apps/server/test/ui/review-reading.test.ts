@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { devices, type Locator } from 'playwright-core';
 import { http, until } from '../helpers.ts';
-import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
+import { chrome, markReviewed, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_REVIEW_READING_SHOTS');
@@ -30,7 +30,7 @@ const fetched = (...prs: number[]) => until(async () => (await stack()).layers.f
 async function cameBack() {
   await fetched(2, 3);
   if ((await stack()).layers.find((l) => l.pr === 2)?.status === 'rereview') return;
-  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/2/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(host.ah, host.stackId, 2), 200);
   await host.push(2, 'c.ts', 'export const c = () => 2;\n');
   await until(async () => (await stack()).layers.find((l) => l.pr === 2)?.status === 'rereview', 20_000, '#2 came back');
 }
@@ -727,7 +727,7 @@ new file mode 100644
 /** #2's This PR diff answered with ORBIT, at #2's real head. */
 async function orbit(page: import('playwright-core').Page) {
   const head = (await stack()).layers.find((l) => l.pr === 2) as unknown as { current: { headSha: string } };
-  await page.route('**/layers/2/diff?mode=this', (route) => route.fulfill({ json: { kind: 'patch', text: ORBIT, truncated: false, from: 'base', to: head.current.headSha } }));
+  await page.route('**/layers/2/diff?mode=this*', (route) => route.fulfill({ json: { kind: 'patch', text: ORBIT, truncated: false, from: 'base', to: head.current.headSha } }));
   return head.current.headSha;
 }
 
@@ -847,7 +847,7 @@ test('phone: over a layer’s title, where you are in the stack on every tab, an
 test('phone: Back from a layer opened on its stack’s page is that page, however many layers you went through, then the list', { skip, timeout: 120_000 }, async () => {
   // With nothing waiting on it: a stack that came back from its agent opens straight at that layer.
   await fetched(2);
-  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/2/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(host.ah, host.stackId, 2), 200);
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], 'review', 'dark');
   const at = (hash: string, why: string) => until(async () => page.url().endsWith(hash), 20_000, why);
   await page.locator('.stack-row').first().tap();

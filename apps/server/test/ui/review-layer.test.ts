@@ -9,7 +9,7 @@ import { devices, type Locator } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { contrast } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
-import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
+import { chrome, markReviewed, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_REVIEW_LAYER_SHOTS');
@@ -146,7 +146,7 @@ test('desktop: a finding with the agent closes from where it is, and any finding
 test('desktop: Up next reviews the stack through before the bottom layer, ready, is up to merge', { skip, timeout: 120_000 }, async () => {
   // #1 reviewed with its gates open: ready to merge, while #2 and #3 haven't been read.
   await until(async () => !!(await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json().layers.find((l: { pr: number }) => l.pr === 1)?.current, 20_000, '#1 fetched');
-  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/1/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(host.ah, host.stackId, 1), 200);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}`);
   const next = page.locator('section.up-next');
   await next.waitFor({ timeout: 20_000 });

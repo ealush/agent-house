@@ -22,7 +22,9 @@ export function GitHubReviewDialog({
   findings,
   picked,
   own,
+  behind,
   start,
+  onRefused,
   onClose,
   onPosted,
 }: {
@@ -34,14 +36,17 @@ export function GitHubReviewDialog({
   picked: number[];
   /** Your own PR: GitHub takes only comments. */
   own: boolean;
+  /** Why there can be no verdict now (a newer push than the code shown): only a comment. */
+  behind: string | null;
   start: Verdict;
+  onRefused: () => void;
   onClose: () => void;
   onPosted: (s: Stack, url: string | null, verdict: Verdict) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(dialog, onClose);
   useEffect(() => dialog.current?.showModal(), []);
-  const [verdict, setVerdict] = useState<Verdict>(own ? 'COMMENT' : start);
+  const [verdict, setVerdict] = useState<Verdict>(own || behind ? 'COMMENT' : start);
   const [ids, setIds] = useState<Set<number>>(() => new Set(picked));
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -49,11 +54,12 @@ export function GitHubReviewDialog({
   // The head you opened this on: one that arrives while you write isn't what your verdict is about.
   const [head] = useState(layer.current?.headSha ?? layer.headSha);
   const label = layer.role || `#${layer.pr}`;
+  const off = (v: Verdict) => (own || !!behind) && v !== 'COMMENT';
   const empty = verdict !== 'APPROVE' && !ids.size && !text.trim();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (busy || empty) return;
+    if (busy || empty || off(verdict)) return;
     setBusy(true);
     setError(null);
     try {
@@ -64,6 +70,7 @@ export function GitHubReviewDialog({
     } catch (err) {
       setError(errorText(err));
       setBusy(false);
+      onRefused();
     }
   }
 
@@ -80,10 +87,10 @@ export function GitHubReviewDialog({
         </p>
         <div className="verdicts" role="radiogroup" aria-label="Verdict">
           {(['REQUEST_CHANGES', 'APPROVE', 'COMMENT'] as Verdict[]).map((v) => (
-            <label key={v} className={`verdict ${verdict === v ? 'on' : ''} ${own && v !== 'COMMENT' ? 'off' : ''}`}>
-              <input type="radio" name="verdict" value={v} checked={verdict === v} disabled={own && v !== 'COMMENT'} onChange={() => setVerdict(v)} />
+            <label key={v} className={`verdict ${verdict === v ? 'on' : ''} ${off(v) ? 'off' : ''}`}>
+              <input type="radio" name="verdict" value={v} checked={verdict === v} disabled={off(v)} onChange={() => setVerdict(v)} />
               <span className="verdict-name">{WORDS[v].name}</span>
-              <span className="hint">{WORDS[v].hint}</span>
+              <span className="hint">{behind && !own && v !== 'COMMENT' ? behind : WORDS[v].hint}</span>
             </label>
           ))}
         </div>
@@ -118,7 +125,7 @@ export function GitHubReviewDialog({
           <button type="button" className="btn ghost" onClick={dismiss}>
             Cancel
           </button>
-          <ConfirmButton type="submit" className={`btn ${verdict === 'REQUEST_CHANGES' ? 'danger' : 'primary'}`} disabled={busy || empty}>
+          <ConfirmButton type="submit" className={`btn ${verdict === 'REQUEST_CHANGES' ? 'danger' : 'primary'}`} disabled={busy || empty || off(verdict)} title={(off(verdict) && behind) || undefined}>
             {busy ? 'Posting…' : WORDS[verdict].button}
           </ConfirmButton>
         </div>

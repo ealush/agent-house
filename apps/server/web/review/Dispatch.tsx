@@ -5,7 +5,7 @@ import { SessionActionsContext } from '../PressMenu.tsx';
 import { clientOf, noFilesFor } from '../machines.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
-import type { Layer, OwnerSuggestion, ReviewApi, Stack } from '../reviewApi.ts';
+import { shownAt, type Layer, type OwnerSuggestion, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { look } from '../agents.ts';
 import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
@@ -129,12 +129,12 @@ export function DispatchDialog({
     if (loading || kind || fresh === wasFresh.current) return;
     wasFresh.current = fresh;
     if (text !== drafted) return;
-    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, fresh).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
+    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, fresh, undefined, layer.current).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
   }, [fresh, loading]);
 
   useEffect(() => {
     let live = true;
-    Promise.all([api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, method), api.owners(stack.id)])
+    Promise.all([api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, method, layer.current), api.owners(stack.id)])
       .then(([t, o]) => {
         if (!live) return;
         setText(t.text);
@@ -154,7 +154,7 @@ export function DispatchDialog({
     setHow(m);
     setStale(text !== drafted && m !== method);
     if (text !== drafted) return;
-    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, m).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
+    api.dispatchText(stack.id, layer.pr, findingIds, extra, kind, false, m, layer.current).then((t) => (setText(t.text), setDrafted(t.text)), () => {});
   };
 
   const chosen = owners.find((o) => o.uid === target);
@@ -167,7 +167,7 @@ export function DispatchDialog({
     setError(null);
     try {
       const merge = kind === 'merge' ? { kind: 'merge' as const } : {};
-      const extras = { ...merge, ...(reviewing && post ? { postToGitHub: true } : {}), ...(files.length ? { attachments: files.map((f) => f.path!) } : {}) };
+      const extras = { ...shownAt(layer.current), ...merge, ...(reviewing && post ? { postToGitHub: true } : {}), ...(files.length ? { attachments: files.map((f) => f.path!) } : {}) };
       const out = await api.dispatch(stack.id, layer.pr, fresh ? { findingIds, text, newSession: { preset: target.slice(4) }, ...extras } : { findingIds, text, targetUid: target, ...extras });
       onSent(out.outcome, fresh ? `a new ${look(target.slice(4)).name} session` : (chosen?.title ?? stack.owner?.title ?? 'the agent'));
       // Sent either way; GitHub saying no is its own news.
