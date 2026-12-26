@@ -216,6 +216,8 @@ final class SceneModel {
     @ObservationIgnored private var focusNonce = 0
     /// What last took the keyboard, and when (`rootTookKeyboard`).
     @ObservationIgnored private var lastTook: (target: FocusTarget, at: Date)?
+    /// The request whose pane the pointer moved into, with no key or click since: no key answers it.
+    @ObservationIgnored var passed: (key: String, asking: String)?
     /// When the window's root last took it.
     @ObservationIgnored private var rootTook: Date?
     @ObservationIgnored private var restored = false
@@ -590,6 +592,7 @@ final class SceneModel {
     /// Ask a responder to take the keyboard. While a sheet or the palette is up, the request
     /// waits and is delivered once it's gone, so nothing behind it steals the keyboard.
     func requestFocus(_ target: FocusTarget) {
+        passed = nil
         focusNonce += 1
         if modalShown {
             deferredFocus = target
@@ -655,7 +658,9 @@ final class SceneModel {
               root >= last.at, root.timeIntervalSince(last.at) < Self.rebuildWindow else { return }
         lastTook = nil
         rootTook = nil
+        let passed = passed
         requestFocus(last.target)
+        self.passed = passed
     }
 
     /// How soon after a box takes the keyboard losing it to the root counts as a rebuild: the
@@ -664,7 +669,10 @@ final class SceneModel {
 
     /// Where the keyboard belongs in what the window shows: a chooser's search, the
     /// focused session's remembered spot (its composer in the GUI, else its terminal), or the page.
-    var contentFocusTarget: FocusTarget {
+    var contentFocusTarget: FocusTarget { contentFocusTarget(byPointer: false) }
+
+    /// `byPointer`: it only moved there, which is no word on what's asked: the box gets the caret, never the answers.
+    private func contentFocusTarget(byPointer: Bool) -> FocusTarget {
         if workspace.chooserFocused, let path = workspace.focusPath { return .chooser(path) }
         let key: String? = {
             if let key = workspace.focusedKey { return key }
@@ -674,7 +682,7 @@ final class SceneModel {
         guard let key else { return .page }
         let model = session(key)
         // A waiting session's answer controls come first in the GUI, as Reply does.
-        if let model, model.surface == .gui, let ask = answerFocus(model) { return ask }
+        if !byPointer, let model, model.surface == .gui, let ask = answerFocus(model) { return ask }
         if let remembered = focusMemory[key] {
             if case .attachedTerminal = remembered {
                 if model?.panel == .terminal { return remembered }
@@ -689,10 +697,17 @@ final class SceneModel {
         model.waiting && model.row?.dto.ask != nil ? .ask(model.key) : nil
     }
 
+    /// Whether a plain key in this session's empty box may answer its request (`PlainAnswer`).
+    /// Not one the pointer alone put the caret by.
+    func boxAnswers(_ session: SessionModel) -> Bool {
+        guard let passed, passed.key == session.key else { return true }
+        return passed.asking != session.row?.asking
+    }
+
     /// Put the keyboard where it belongs now (with a hardware keyboard only).
-    func focusContent() {
+    func focusContent(byPointer: Bool = false) {
         guard hardwareKeyboard else { return }
-        requestFocus(contentFocusTarget)
+        requestFocus(contentFocusTarget(byPointer: byPointer))
     }
 
     /// What decides where focus goes: the page, the panes and which one is focused, what's
@@ -713,20 +728,21 @@ final class SceneModel {
     /// or what it shows changed and nothing asked for focus meanwhile, the keyboard goes to the
     /// new pane's spot. A layout change also quiets hover briefly, so a pane sliding under a
     /// still pointer doesn't take the focus.
-    private func following(_ change: () -> Void) {
+    private func following(byPointer: Bool = false, _ change: () -> Void) {
         let before = focusSpot
         let nonce = focusNonce
         change()
         let after = focusSpot
         guard after != before else { return }
         if after.layout != before.layout || after.zoom != before.zoom || after.route != before.route { suppressHover() }
-        if focusNonce == nonce { focusContent() }
+        if focusNonce == nonce { focusContent(byPointer: byPointer) }
     }
 
     /// A pane was tapped or clicked: it's focused. If the tap didn't land in a text box or
     /// terminal of its own, the keyboard follows once the tap settles.
     func tapPane(_ path: LayoutNode.Path) async {
         guard workspace.layout?.node(at: path) != nil else { return }
+        passed = nil
         workspace.focus(path)
         scheduleSave()
         await Task.yield()
@@ -748,7 +764,8 @@ final class SceneModel {
         guard app.preferences.focusFollowsPointer, !modalShown, sheet == nil, palette == nil, switcher == nil, !showingShortcuts,
               !workspace.dragging, !workspace.scratchVisible, workspace.submap == nil, !workspace.zoom, now >= hoverQuietUntil,
               let layout = workspace.layout, layout.node(at: path) != nil, workspace.focusPath != path else { return false }
-        following { workspace.focus(path) }
+        following(byPointer: true) { workspace.focus(path) }
+        passed = workspace.focusedKey.flatMap { key in session(key)?.row?.asking.map { (key, $0) } }
         scheduleSave()
         return true
     }

@@ -74,6 +74,25 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
     #expect(host.answers.isEmpty, "answered before anyone could read it")
 }
 
+/// The pointer passed into the pane and brought the caret: a digit is written, Return does nothing.
+@MainActor
+@Test func aKeyWhereOnlyThePointerBroughtTheCaretAnswersNothing() async throws {
+    let host = AskingHost()
+    let (session, box) = try justAsked(host)
+    try await Task.sleep(for: .milliseconds(700))
+    box.parent.scene.passed = ("s", "a1")
+    #expect(!box.handle(one, in: ComposerTextView()), "the box's own, to write")
+    #expect(box.handle(enter, in: ComposerTextView()))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.answers.isEmpty)
+    // Clicked: as ever.
+    box.parent.scene.passed = nil
+    #expect(box.handle(one, in: ComposerTextView()))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.answers.count == 1)
+    _ = session
+}
+
 /// The next request arrives after the key went down and before its answer is on its way: the answer
 /// says it's for the one that was on screen.
 @MainActor

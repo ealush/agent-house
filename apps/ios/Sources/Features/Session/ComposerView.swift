@@ -1644,6 +1644,11 @@ struct ComposerTextField: UIViewRepresentable {
             // Return approves, Esc denies, a digit picks its choice. With words in it, Return sends.
             if let session, let row = session.row, row.dto.status == .waiting, composer.suggestions.isEmpty,
                let answer = PlainAnswer(key: press.key ?? "", modifiers: mods, ask: row.dto.ask, answerable: row.dto.answerable, boxEmpty: composer.isEmpty) {
+                // Nor is one typed where only the pointer brought the caret: a digit is a character there.
+                guard scene.boxAnswers(session) else {
+                    if case .choose = answer { return false }
+                    return true
+                }
                 // A key from before the prompt was up isn't an answer to it, nor anything else.
                 guard session.keyAnswers() else { return true }
                 Haptics.selection()
