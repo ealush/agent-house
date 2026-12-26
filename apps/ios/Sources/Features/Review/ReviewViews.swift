@@ -509,8 +509,11 @@ struct StackCockpitView: View {
     private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
     private var hostReadiesAll: Bool { scene.hub?.state(host: nil)?.supports("reviewReady") == true }
     @State private var showingReviewer = false
-    /// The list, over a page with no room for it.
-    @State private var showingStack = false
+    /// Which of the two an iPad's page shows with no room for both, the code first (it outlives a turn to where they
+    /// stand side by side, and back), and how far a finger has pulled the list in.
+    private enum Shown { case list, code }
+    @State private var shown: Shown = .code
+    @State private var pulled: CGFloat = 0
     @State private var reviewerDispatch: StackDispatchRequest?
     @State private var decision = ""
     /// The layers' list has the keyboard, for j/k (and the arrows) to walk them.
@@ -554,7 +557,7 @@ struct StackCockpitView: View {
         // the place (a truncated second copy of the title read as a mistake).
         .navigationTitle(scene.narrow ? "Stack" : (model.stack?.title ?? "Stack"))
         // Beside the code too, where the bar says the layer's number: a large one took the presses under it until
-        // the page was scrolled, and the stack's menu stands there.
+        // the page was scrolled, and the way to the list stands there.
         .navigationBarTitleDisplayMode(scene.narrow || besideCode ? .inline : .automatic)
         #if targetEnvironment(macCatalyst)
         // The window's bar has the title and these actions, and asks for them here.
@@ -627,18 +630,20 @@ struct StackCockpitView: View {
 
     #if !targetEnvironment(macCatalyst)
     /// The list beside the layer it picked, where both have room: by the room the page has, as "regular" is also
-    /// said of an upright iPad with its sidebar open, and the code was left some 200 points there. Without it, a
-    /// menu over the layer. The layer's page is the same view either way, so it keeps its place and what's open.
+    /// said of an upright iPad with its sidebar open, and the code was left some 200 points there. Without it, one at
+    /// a time: the list comes over the code. The layer's page is the same view all along, so it keeps its place, what's
+    /// open in it and what's half written.
     private func padPage(_ stack: ReviewStack) -> some View {
         GeometryReader { room in
             let folded = !ReviewStack.listStandsBeside(width: Double(room.size.width))
+            let listAlone = folded && shown == .list
             HStack(spacing: 0) {
                 if !folded {
                     spine(stack).frame(width: 320)
                     Divider()
                 }
                 VStack(spacing: 0) {
-                    if folded { layersMenu(stack) }
+                    if folded { wayToList(stack) }
                     if model.layer != nil {
                         LayerView(scene: scene, model: model)
                     } else {
@@ -647,41 +652,55 @@ struct StackCockpitView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.stackListFolded, folded)
+                .environment(\.stackListAlone, listAlone)
+                // Under the list nothing of it is pressed, by a finger, a key or VoiceOver.
+                .disabled(listAlone)
+                .accessibilityHidden(listAlone)
+                .gesture(CodeTouches(
+                    left: room.frame(in: .global).minX + (folded ? 0 : 321), pulls: folded && !listAlone,
+                    touched: { if !folded { shown = .code } },
+                    pulled: { pulled = min(max(0, $0), room.size.width) },
+                    ended: { opens in withAnimation(.moves(.snappy(duration: 0.25))) { if opens { shown = .list }; pulled = 0 } }
+                ))
             }
-            .onChange(of: folded) { if !folded { showingStack = false } }
-        }
-        .onChange(of: model.selectedPR) { showingStack = false }
-        .sheet(isPresented: $showingStack) {
-            NavigationStack {
-                spine(stack).navigationTitle("Stack").navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { showingStack = false } } }
-            }
-        }
-    }
-
-    private func layersMenu(_ stack: ReviewStack) -> some View {
-        Menu {
-            ForEach(Array(stack.layers.reversed())) { layer in
-                Toggle(isOn: Binding(get: { layer.pr == model.selectedPR }, set: { _ in Task { await model.select(layer.pr) } })) {
-                    Text(layer.title)
-                    Text("#\(String(layer.pr)) · \(layer.status.word)")
+            .overlay {
+                if listAlone || folded && pulled > 0 {
+                    spine(stack, alone: true)
+                        .background(theme.surface.ignoresSafeArea())
+                        .offset(x: listAlone ? 0 : pulled - room.size.width)
+                        .transition(.moves(.move(edge: .leading)))
                 }
             }
-            Divider()
-            Button("Stack Details", systemImage: "list.bullet.below.rectangle") { showingStack = true }
+            // Turned to where both have room and back, the page is what you looked at last: a layer picked there is its code.
+            .onChange(of: model.selectedPR) { if !folded { shown = .code } }
+        }
+        // Come to from elsewhere (a link, the Inbox), it's the layer that was asked for.
+        .onChange(of: route) { shown = .code }
+    }
+
+    private func wayToList(_ stack: ReviewStack) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(.moves(.snappy(duration: 0.25))) { shown = .list }
         } label: {
             HStack(spacing: 6) {
+                Image(systemName: "chevron.left")
                 Text("Stack · \(stack.progress)").monospacedDigit()
-                Image(systemName: "chevron.down").font(.ah(.caption2).weight(.semibold))
             }
-            .font(.ah(.subheadline).weight(.semibold)).foregroundStyle(theme.muted)
+            .font(.ah(.subheadline).weight(.semibold))
             .frame(minHeight: 44).contentShape(Rectangle())
         }
-        .menuOrder(.fixed)
-        .accessibilityLabel("Layers, \(stack.progress)")
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.link)
+        .accessibilityLabel("Stack, \(stack.progress)")
+        .accessibilityHint("Shows its layers")
         .accessibilityIdentifier("review-layers")
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func showCode() {
+        withAnimation(.moves(.snappy(duration: 0.25))) { shown = .code }
     }
     #endif
 
@@ -717,7 +736,9 @@ struct StackCockpitView: View {
     /// What the stack's rows lie on: a phone's card, else the column itself.
     private var ground: Color { scene.standsOnCards ? theme.cards(\.card) : scene.narrow ? theme.card : .clear }
 
-    private func spine(_ stack: ReviewStack) -> some View {
+    /// `alone`: an iPad's page with no room for the code beside it. A layer pressed brings its code.
+    private func spine(_ stack: ReviewStack, alone: Bool = false) -> some View {
+        ScrollViewReader { proxy in
         // On a phone a layer pushes, so no row stays lit after coming back.
         List(selection: Binding(get: { scene.narrow ? nil : model.selectedPR }, set: { pr in if let pr { Task { await model.select(pr) } } })) {
             // The page's title, on its ground: what it is and how far it has come, then the one thing
@@ -752,7 +773,17 @@ struct StackCockpitView: View {
             // The order they land in, from the trunk up: each layer on the one below it.
             Section {
                 ForEach(stack.layers.reversed()) { layer in
-                    LayerRow(layer: layer, top: layer.pr == stack.layers.last?.pr, pushes: scene.narrow)
+                    Group {
+                        let row = LayerRow(layer: layer, top: layer.pr == stack.layers.last?.pr, pushes: scene.narrow || alone)
+                        if alone {
+                            // A button, as pressing the layer you came from goes back to it too: it's picked already.
+                            Button { picked(layer) } label: { row.contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(layer.pr == model.selectedPR ? .isSelected : [])
+                        } else {
+                            row
+                        }
+                    }
                         .environment(\.theme, scene.narrow ? theme.inRow : theme)
                         .tag(layer.pr)
                         // Beside its page a layer is lit as a session is in the sidebar, on the column's ground.
@@ -819,6 +850,13 @@ struct StackCockpitView: View {
         .focusEffectDisabled()
         .onKeyPress(phases: .down) { press in
             guard !scene.narrow, let current = model.selectedPR, let index = stack.layers.firstIndex(where: { $0.pr == current }) else { return .ignored }
+            switch press.key {
+            // The newest is on top: they go the way they point.
+            case .upArrow where alone: if index + 1 < stack.layers.count { Task { await model.select(stack.layers[index + 1].pr) } }; return .handled
+            case .downArrow where alone: if index > 0 { Task { await model.select(stack.layers[index - 1].pr) } }; return .handled
+            case .return where alone: picked(stack.layers[index]); return .handled
+            default: break
+            }
             switch press.characters {
             case "j": if index + 1 < stack.layers.count { Task { await model.select(stack.layers[index + 1].pr) } }
             case "k": if index > 0 { Task { await model.select(stack.layers[index - 1].pr) } }
@@ -826,7 +864,28 @@ struct StackCockpitView: View {
             }
             return .handled
         }
-        .onAppear { if scene.hardwareKeyboard && !scene.narrow { spineFocused = true } }
+        .onAppear {
+            if scene.hardwareKeyboard && !scene.narrow { spineFocused = true }
+            if alone, let pr = model.selectedPR { proxy.scrollTo(pr, anchor: .center) }
+        }
+        .onChange(of: model.selectedPR) { _, pr in if alone, let pr { proxy.scrollTo(pr) } }
+        .background {
+            if alone {
+                Button("Back to the code") { picked(nil) }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
+            }
+        }
+        }
+    }
+
+    /// A layer pressed in the list that has the page to itself: its code comes. With none, the code you came from.
+    private func picked(_ layer: Layer?) {
+        #if !targetEnvironment(macCatalyst)
+        if let layer {
+            Haptics.selection()
+            if layer.pr != model.selectedPR { Task { await model.select(layer.pr) } }
+        }
+        showCode()
+        #endif
     }
 
     /// Everything else about it: drafts still to open on GitHub, who started it and why, a decision
@@ -1191,6 +1250,7 @@ struct LayerView: View {
     @Environment(\.macRailFolded) var railFolded
     #else
     @Environment(\.stackListFolded) private var listFolded
+    @Environment(\.stackListAlone) private var listAlone
     private enum ContextSection: String, CaseIterable { case overview = "Overview", changes = "Changes", conversation = "Conversation", history = "History" }
     @State private var contextSection: ContextSection = .overview
     /// A first read starts on why; a layer that came back starts on what changed.
@@ -1389,7 +1449,11 @@ struct LayerView: View {
             // A push while you read: counted for its line, or gone along with when it's the same change.
             .task(id: "\(layer.pr):\(model.meeting ?? 0)") { await model.meetPush() }
             // The page's heading has the title; the bar keeps the layer's number.
+            #if targetEnvironment(macCatalyst)
             .navigationTitle(layer.name)
+            #else
+            .navigationTitle(listAlone ? "Stack" : layer.name)
+            #endif
             .navigationBarTitleDisplayMode(.inline)
             #if !targetEnvironment(macCatalyst)
             .toolbar {
@@ -4774,4 +4838,60 @@ enum ReviewHeading {
 extension EnvironmentValues {
     /// An iPad's page has no room for the stack's list beside the layer: the layer's page says where it is in it.
     @Entry var stackListFolded = false
+    /// The stack's list is over the layer's page.
+    @Entry var stackListAlone = false
 }
+
+#if !targetEnvironment(macCatalyst)
+/// The code's own touches on an iPad: that there was one, and a finger from its left edge, which pulls the stack's list
+/// in over it as Back does on a phone. UIKit's, to go before the scroll views under it and the sidebar's own swipe.
+private struct CodeTouches: UIGestureRecognizerRepresentable {
+    /// Where the code's left edge is in the window: with the sidebar open, not the screen's.
+    let left: CGFloat
+    let pulls: Bool
+    let touched: () -> Void
+    let pulled: (CGFloat) -> Void
+    /// Whether the list stays.
+    let ended: (Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(self) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { context.coordinator.now = self }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let moved = pan.translation(in: nil).x, speed = pan.velocity(in: nil).x
+        switch pan.state {
+        case .changed: pulled(moved)
+        case .ended: ended(speed > 500 || (moved > 160 && speed > -200))
+        case .cancelled, .failed: ended(false)
+        default: break
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var now: CodeTouches
+        init(_ now: CodeTouches) { self.now = now }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            let x = touch.location(in: nil).x - now.left
+            if x >= 0 { now.touched() }
+            return now.pulls && (0..<24).contains(x)
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let speed = (gesture as? UIPanGestureRecognizer)?.velocity(in: nil) else { return true }
+            return speed.x > abs(speed.y)
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
+    }
+}
+#endif
