@@ -62,7 +62,7 @@ async function open() {
   page.setDefaultTimeout(15_000);
   await page.addInitScript(() => {
     localStorage.setItem('ah.view', 'gui');
-    const w = window as unknown as { hold: number; still: boolean; late: number };
+    const w = window as unknown as { hold: number; still: boolean; late: number; slow: boolean };
     w.hold = 0;
     // No frame comes while `still`, as on a crowded machine; those asked for come after the Enter that ends it.
     const [ask, drop] = [window.requestAnimationFrame.bind(window), window.cancelAnimationFrame.bind(window)];
@@ -70,7 +70,8 @@ async function open() {
     const real = new Map<number, number>();
     let last = 0;
     const later = (id: number, cb: FrameRequestCallback) => real.set(id, ask((t) => (real.delete(id), w.still ? void kept.set(id, cb) : cb(t))));
-    window.requestAnimationFrame = (cb) => (later(++last, cb), last);
+    // `slow`: each comes 300 ms late.
+    window.requestAnimationFrame = (cb) => (w.slow ? setTimeout(() => later(++last, cb), 300) : later(++last, cb), last);
     window.cancelAnimationFrame = (id) => (drop(real.get(id) ?? 0), real.delete(id), void kept.delete(id));
     window.addEventListener('keydown', (e) => {
       if (!w.still || e.key !== 'Enter') return;
@@ -166,6 +167,25 @@ for (const [how, keys] of DIALOGS)
       }
     await ctx.close();
     assert.deepEqual(wrong, []);
+  });
+
+for (const [how, keys] of DIALOGS)
+  test(`${how}: a session has the keyboard as its page comes, not a frame later`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open();
+    for (const to of [1, 2, 0]) {
+      await find(page, keys, NAMES[to]);
+      await page.evaluate(() => void ((window as unknown as { slow: boolean }).slow = true));
+      await page.keyboard.press('Enter');
+      await until(async () => (await shown(page)) === uids[to] && (await page.locator('.session-body').count()) === 1, 5000, 'its page');
+      await page.waitForTimeout(60);
+      await page.keyboard.press('x');
+      await page.evaluate(() => void ((window as unknown as { slow: boolean }).slow = false));
+      assert.equal(await box(page).inputValue(), 'x', NAMES[to]);
+      await box(page).fill('');
+      await until(async () => (await draft(to)) === '', 5000, 'empty again');
+      await page.waitForTimeout(1800);
+    }
+    await ctx.close();
   });
 
 test('New session from the command palette: Enter right behind it sends nothing in the session under it', { skip, timeout: 60_000 }, async () => {

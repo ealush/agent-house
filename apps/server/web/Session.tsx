@@ -505,7 +505,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       if (performance.now() < until) raf = requestAnimationFrame(claim);
       else release();
     };
-    raf = requestAnimationFrame(claim);
+    // At once when nothing has the keyboard: a page change holds back the next frame, and a letter typed until then is lost.
+    // Not with a request there, which a digit would answer that much sooner.
+    if (document.activeElement === document.body && live.current.status !== 'waiting') claim();
+    else raf = requestAnimationFrame(claim);
     return release;
   }
 
