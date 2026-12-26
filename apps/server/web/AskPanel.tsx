@@ -361,13 +361,15 @@ function whereToApprove({ agent, ask }: Pick<Win, 'agent' | 'ask'>): { words: st
 }
 
 /** Where a yes can only be given in the terminal: which answer Enter would pick, or all of what's asked (`unseen`), isn't in sight. Deny's key only says no. */
-export function DenyOnly({ w, may, onDeny, onTerminal }: { w: Pick<Win, 'agent' | 'ask'>; may: May; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
+export function DenyOnly({ w, may, onDeny, onTerminal }: { w: Win; may: May; onDeny: () => void; /** Opens its terminal; none where that's what you're looking at. */ onTerminal?: () => void }) {
   const { words, button } = whereToApprove(w);
+  const rests = useRests(w);
   return (
     <>
       <p className="ask-asked">{words}</p>
       <div className="actions">
         <Pressable
+          {...(rests && RESTS)}
           className="btn"
           title={shortcutTitle('Deny', 'deny')}
           onClick={() => {
@@ -378,7 +380,7 @@ export function DenyOnly({ w, may, onDeny, onTerminal }: { w: Pick<Win, 'agent' 
         >
           Deny
         </Pressable>
-        {onTerminal && button && <Pressable className="btn" onClick={onTerminal}>Open terminal</Pressable>}
+        {onTerminal && button && <Pressable className="btn" data-harmless onClick={onTerminal}>Open terminal</Pressable>}
       </div>
     </>
   );

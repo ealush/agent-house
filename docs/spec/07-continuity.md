@@ -52,7 +52,7 @@ app's lists show it under the title as "Draft: …" once you've stepped out of t
 conversation (not on the iPad sidebar's row for the session on screen), after what a
 waiting session asks and before the last thing said.
 
-What you write is never lost with its page (web; the app keeps the same rules once its own change lands):
+What you write is never lost with its page (web; the app's rules are below):
 
 - Every change to a message box is on the device in the step that made it, before the network; a
   message is there, with its id, before its box empties. They go only when the host has them, or you
