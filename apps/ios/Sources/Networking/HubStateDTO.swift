@@ -442,6 +442,8 @@ struct AskDTO: Codable, Equatable, Sendable {
     /// `text` lacks its beginning, or may: only the terminal has all of it. Nil from a host that
     /// doesn't say.
     var cut: Bool? = nil
+    /// One line that says all a yes would run, where the host's screen proves it: what Approve may stand beside.
+    var whole: String? = nil
 
     struct Trust: Codable, Equatable, Sendable { let accept: String }
 

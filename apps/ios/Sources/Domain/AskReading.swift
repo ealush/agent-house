@@ -315,7 +315,31 @@ struct AskParts: Equatable, Sendable {
         ask.kind == .choice && (!(ask.questions ?? []).isEmpty || ask.dialog != nil) && (reviewed(ask.text).isEmpty || (ask.options ?? []).isEmpty)
     }
 
-    /// One line for a lock screen or a list row (`server/push.ts askLine`).
+    /// Approve on an alert or a Live Activity answers without opening anything, so it stands only beside a
+    /// line proven to say all that a yes would run. Only the host sees the screen that proves it: it writes
+    /// that line (`whole`), and here it's held to the same rules (`server/askLine.ts`; the cases both are
+    /// tested on are in `packages/protocol/approve.json`). A host that sends none has no Approve here.
+    static func said(_ ask: AskDTO?, detail: String? = nil) -> (line: String, whole: Bool) {
+        guard let ask, let whole = ask.whole, ask.kind == .command, ask.gate == nil, ask.cut == false, whole.count <= 60, isPlain(whole), let detail, detail.hasPrefix("$ "),
+              whole.replacingOccurrences(of: #"^(Wants|The [A-Za-z0-9_-]{1,30} agent wants) to run "#, with: "$ ", options: .regularExpression) == detail
+        else { return (line(ask, detail: detail), false) }
+        return (whole, true)
+    }
+
+    /// The project as an alert names it, before what's asked. `plain`: it can't be taken for something asked,
+    /// and it's cut before it could push that away.
+    static func besides(_ project: String) -> (name: String, plain: Bool) {
+        let long = project.unicodeScalars.count > 40
+        let kept = long ? String(String.UnicodeScalarView(project.unicodeScalars.prefix(39))) : project
+        return (long ? kept + "…" : project, isPlain(kept))
+    }
+
+    /// Letters that are what they look like, a space at a time: no other alphabet's, nothing drawn as room or as nothing.
+    private static func isPlain(_ text: String) -> Bool {
+        !text.isEmpty && text.unicodeScalars.allSatisfy { (0x20...0x7E).contains($0.value) } && !text.contains("  ")
+    }
+
+    /// One line for a lock screen or a list row.
     static func line(_ ask: AskDTO?, detail: String? = nil) -> String {
         guard let ask else { return "" }
         if let gate = ask.gate { return gateLabel(gate.kind) }
