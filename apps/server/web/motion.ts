@@ -23,6 +23,8 @@ let owed: (() => void) | null = null;
  * this first, or the one before would land last and leave the page where you no longer are.
  */
 export const landOwed = () => owed?.();
+/** The page shown is being left: the next one is still to come. */
+export const leaving = () => !!owed;
 export function transition(fn: () => void, heading?: Heading | null) {
   const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void>; skipTransition?: () => void } };
   landOwed();
@@ -32,6 +34,9 @@ export function transition(fn: () => void, heading?: Heading | null) {
     return fn();
   }
   running = true;
+  // The keyboard is out of the session you leave: an Enter there would still send its message, a digit answer it.
+  const on = document.activeElement;
+  if (onComputer() && on instanceof HTMLElement && on.closest('.session-body')) on.blur();
   const land = (owed = () => {
     if (owed !== land) return;
     owed = null;
