@@ -91,6 +91,9 @@ const refused = (r: Res, code: string, what: string) => {
 };
 const audited = async (event: string) => (await http(ah, 'GET', '/api/auth/overview', { cookie })).json().audit.find((a: any) => a.event === event);
 
+/** A key is there for its agent once ah has answered. The stand-in reads it, and writes it down, in its own time. */
+const arrived = (log: string, what: string) => until(() => existsSync(log) && /KEY:/.test(readFileSync(log, 'utf8')), 10_000, what);
+
 async function launch(preset: string): Promise<{ uid: string; id: string; w: () => Promise<any>; keys: () => string; hook: (p: object) => void; next: () => void }> {
   const made = await http(ah, 'POST', '/api/windows', { cookie, body: { preset, cwd: `${ah.dir}/files` } });
   assert.equal(made.status, 201, made.body);
@@ -191,7 +194,7 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
   assert.equal(s.keys(), '', 'nothing typed');
   const yes = await http(ah, 'POST', at('choose'), { token: app, origin: null, body: { key: '2', prompt: w.askId } });
   assert.equal(yes.status, 200, yes.body);
-  assert.match(s.keys(), /KEY:/, 'and it was typed');
+  await arrived(join(logs, 'keys.log'), 'the yes, typed');
   assert.deepEqual((await audited('session.choose')).asker, { kind: 'person', device: 'iPhone' });
 });
 
@@ -214,7 +217,7 @@ test("an agent's own question to its user isn't answered by a caller nobody can 
   // How a whole answer goes in is choices.test.ts's: here, that a person's does.
   const yours = await http(ah, 'POST', `/api/sessions/${s.uid}/questions`, { token: app, origin: null, body });
   assert.notEqual(yours.status, 403, yours.body);
-  assert.match(readFileSync(typed, 'utf8'), /KEY:/);
+  await arrived(typed, 'the answers, typed');
 });
 
 test("a yes to a folder's question lets that one start go on, whoever says it, and only a person's is remembered", async () => {
@@ -225,7 +228,7 @@ test("a yes to a folder's question lets that one start go on, whoever says it, a
     const w = await until(async () => { const w = await s.w(); return w?.ask?.trust ? w : null; }, 10_000, `${agent}'s question`);
     const r = await http(ah, 'POST', `/api/sessions/${s.uid}/choose`, { ...call, body: { key: w.ask.trust.accept, prompt: w.askId } });
     assert.equal(r.status, 200, `${agent}, ${who}: ${r.body}`);
-    assert.match(readFileSync(join(logs, `trusts-${agent}.log`), 'utf8'), /KEY:/, `${agent}: typed`);
+    await arrived(join(logs, `trusts-${agent}.log`), `${agent}: typed`);
   }));
   assert.equal(await known(), 0, "not remembered as the owner's");
 });
