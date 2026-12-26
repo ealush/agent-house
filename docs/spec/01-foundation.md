@@ -150,25 +150,28 @@ screen; for an idle shell, the command it last ran) and, when waiting, an
 
 `answerable` is true when one-tap Approve/Deny applies: a permission prompt whose
 Approve is a plain yes. One rule (`approves` in `server/choices.ts`) offers it and
-sends it, so what's offered isn't refused on a screen that stands still. With an
-answer's row in sight, the one the agent's keys pick must say a plain yes and
-nothing more ("Yes" for Claude Code, never "No, exit" or "Yes, and don't ask
-again"). With none at all, a letter goes through, as the agent's own setup says
-that it means yes ("Allow? (y/n)"), but never for another session's yes; Enter
-doesn't, as it takes whatever is highlighted out of sight. Otherwise Approve isn't
-offered, `denies` says that Deny can still be given, and the page says that the yes
+sends it, so what's offered isn't refused on a screen that stands still. The answer's
+row that the agent's keys pick has to be in sight and say a plain yes and nothing more
+("Yes" for Claude Code, never "No, exit" or "Yes, and don't ask again"). With no rows
+at all ("Allow? (y/n)") nothing shows what a key does, and there's no Approve. Where it
+isn't offered, `denies` says that Deny can still be given, and the page says that the yes
 is given in the terminal. An Approve that comes too late is refused (`not_a_yes`)
 and nothing is typed.
 
-A request whose beginning has scrolled off its screen, or of which the agent itself says that
-it left lines out to fit its window (`ask.cut`), gets a yes only
-where the agent's hook told the whole command and the rows still in sight end as it
-does. Otherwise `ask.unseen` is set: its rows that say yes aren't given, Deny is, and
-the page says that only part of it is in sight. A bare "Go on? [y/N]", with neither
-rows nor a hook, begins in sight where a blank line or a rule stands over its block of
-lines: it keeps its Approve, though never for another session's yes, and the card says
-that part of it may be missing. Where that block runs up to the top row, more of it
-may be above: that's cut off like any other.
+A request gets a yes only where its beginning is proved to be in sight, never because
+nothing speaks against it. Each agent shows that its own way (`BEGINS` in
+`server/choices.ts`): Claude Code and Antigravity by the line they draw over a dialog, as
+wide as the window from its very left; Codex by its heading, with an empty row over it;
+Grok by the bar its dialog stands on. A preset of your own that runs Claude Code or
+Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
+the top, in the middle or at the end, it isn't whole either (`ask.cut`), whatever a hook
+told of the command, which may be another agent's. Without that proof `ask.unseen` is set:
+its rows that say yes aren't given, Deny is, and the page says that the yes is given in the
+terminal.
+
+Nothing inside a request is ever taken for something that moves: only a spinner over it or
+under it, and the countdown under the line that ends Claude Code's command. Right before
+the key goes in, every row of the request is compared with the one the answer was given for.
 
 An answer goes only to the request it was given for. Right before its key the
 screen and the hook's report are read once more, in one answer from tmux, and

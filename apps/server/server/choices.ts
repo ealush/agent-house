@@ -82,6 +82,7 @@ function proven(lines: string[], picker: Picker, begins: Begins): Picker {
   return { ...picker, context, cut: leftOut(context), from };
 }
 
+const CODEX_HEADING = /^ {2}Would you like to (?:run the following command|make the following edits)\?$/;
 /** An edge as wide as the window, from its very left: what a command draws stands further in, so it can't be one of its rows. */
 const fullEdge = (line: string, width: number) => width > 0 && line.length === width && /^─+$/.test(line);
 
@@ -93,7 +94,7 @@ const fullEdge = (line: string, width: number) => width > 0 && line.length === w
  * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for.
  *
  * Codex (0.180) draws no edge. It never lets its heading go: a dialog taller than the window loses rows of its command
- * instead, and says how many (`leftOut`); seen from 150x42 down to 40x12, in both its ways of drawing. Its rows are set
+ * instead, and says how many (`leftOut`); seen from 150x42 down to 34 columns, in both its ways of drawing. Its rows are set
  * in by two, so the heading is the first one under whatever else is on the screen, with an empty row over it.
  *
  * Grok (1.0.92): every row of its dialog stands on a bar ("┃"), so it begins under the last row that doesn't.
@@ -106,7 +107,13 @@ const BEGINS: Record<string, (screen: Screen, start: number) => number | null> =
   },
   codex: ({ lines, at }, start) => {
     const over = lines.findLastIndex((l, i) => i < start && /^ ?\S/.test(l));
-    const head = lines.findIndex((l, i) => i > over && i < start && /^ {2}Would you like to (?:run the following command|make the following edits)\?$/.test(l));
+    // In a narrow window it breaks its heading in two.
+    const heads = (i: number) => {
+      let row = lines[i];
+      for (let next = i + 1; !CODEX_HEADING.test(row) && next < start && /^ {2}\S/.test(lines[next]); next++) row += ` ${lines[next].trim()}`;
+      return CODEX_HEADING.test(row);
+    };
+    const head = lines.findIndex((_, i) => i > over && i < start && heads(i));
     return head >= 0 && at[head] > (head ? at[head - 1] + 1 : 0) ? head : null;
   },
   grok: ({ lines }, start) => {

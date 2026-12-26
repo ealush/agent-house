@@ -773,3 +773,21 @@ test('nothing that was read is left out of what a request is known by, whatever 
   assert.notEqual(askFingerprint(ask('· rm -rf ~')), askFingerprint(ask('rm -rf ~')), 'nor is the sign a line begins with');
 });
 
+test('a yes is offered on every recorded request that is whole, and on none that is cut or whose agent has no proof', async () => {
+  const dir = new URL('./fixtures/permission/', import.meta.url);
+  const wrong: string[] = [];
+  let whole = 0;
+  for (const name of readdirSync(dir).filter((f) => /\d+x\d+/.test(f) && !/answered|prompt|moved/.test(f))) {
+    const cols = Number(/(\d+)x\d+/.exec(name)![1]);
+    const rows = readFileSync(new URL(name, dir), 'utf8').split('\n');
+    const cut = rows.some((l) => /↑ \d+ more lines?|\[… \d+ lines?\]/.test(l));
+    const { ask } = await reading(rows, { agent: name.split('-')[0], cols });
+    if (!!ask.unseen !== cut || !!ask.options?.some((o) => /^Yes\b/.test(o.label)) === cut) wrong.push(`${name}: ${JSON.stringify(ask).slice(0, 200)}`);
+    if (!cut) whole++;
+    // The same screen of an agent ah knows no proof of.
+    if (!(await reading(rows, { agent: 'muse', cols })).ask.unseen) wrong.push(`${name}: no proof is known, and it has a yes`);
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(whole >= 7, `${whole} whole ones`);
+  for (const rows of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal((await reading(rows, { agent: 'gemini', cols: 49 })).ask.unseen, true, 'its command is not shown in a narrow window');
+});
