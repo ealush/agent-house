@@ -8,6 +8,14 @@ struct StandingOrder: Equatable, Sendable {
     private(set) var stands: [String]?
     /// The open ones it's held for.
     private var open: Set<String> = []
+    /// The Space the list is narrowed to.
+    private let page: InboxProject?
+
+    init(page: InboxProject? = nil) { self.page = page }
+
+    /// For the list of `page`. Another Space's is another list: held over, what isn't there would stand in it
+    /// as if it had just ended.
+    func on(_ page: InboxProject?) -> StandingOrder { page == self.page ? self : StandingOrder(page: page) }
 
     /// What's drawn for `now`: what stands, ended or not, and under it the others in the host's order.
     func shown(_ now: [String]) -> [String] {
@@ -28,11 +36,11 @@ struct StandingOrder: Equatable, Sendable {
     /// screen, a finger or a pointer near them or not. Pure, so a page draws the new one at once.
     func next(_ now: [String], open: Set<String>, held: Bool) -> StandingOrder {
         let here = open.intersection(now)
-        guard held, !here.isEmpty else { return StandingOrder() }
+        guard held, !here.isEmpty else { return StandingOrder(page: page) }
         // Another one opened, or the open one ended: from the host's order again.
         let drawn = self.open.isDisjoint(with: here) ? now : shown(now)
         let last = drawn.lastIndex(where: here.contains) ?? 0
-        var next = StandingOrder()
+        var next = StandingOrder(page: page)
         next.stands = Array(drawn[...last])
         next.open = here
         return next

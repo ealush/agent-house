@@ -791,12 +791,13 @@ private struct NeedsYouSection: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var project: InboxProject? { scene.shownInboxProject }
     private var first: String? { needs.first(where: \.opens)?.id }
 
     var body: some View {
         let ids = needs.map(\.id)
         let open = standing.open(among: ids, first: first)
-        let shown = standing.shown(needs, open: open, hub: hub)
+        let shown = standing.shown(needs, open: open, hub: hub, in: project)
         let at = shown.firstIndex { $0.id == open }
         AhSection {
             ForEach(shown) { need in
@@ -820,9 +821,10 @@ private struct NeedsYouSection: View {
         }
         .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.
-        .onChange(of: ids, initial: true) { standing.follow(needs, first: first, hub: hub) }
-        .onChange(of: hub.showingCached) { standing.follow(needs, first: first, hub: hub) }
-        .onChange(of: standing.inSight) { standing.follow(needs, first: first, hub: hub) }
+        .onChange(of: ids, initial: true) { standing.follow(needs, first: first, hub: hub, in: project) }
+        .onChange(of: project) { standing.follow(needs, first: first, hub: hub, in: project) }
+        .onChange(of: hub.showingCached) { standing.follow(needs, first: first, hub: hub, in: project) }
+        .onChange(of: standing.inSight) { standing.follow(needs, first: first, hub: hub, in: project) }
     }
 
     /// Among cards the open one stands as far from those over and under it as they do from each other.
@@ -868,7 +870,7 @@ private struct NeedsYouSection: View {
 
     private func choose(_ need: NeedsYou) {
         Haptics.selection()
-        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { standing.choose(need.id, of: needs, hub: hub) }
+        withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) { standing.choose(need.id, of: needs, hub: hub, in: project) }
     }
 }
 

@@ -167,3 +167,15 @@ private struct Stood {
     // One that only came by meanwhile.
     #expect(!Stood([(0, no)], until: 2.2, covers: [(0, []), (2, [toast]), (2.1, [])]).takes(onNo))
 }
+
+/// All of it, then narrowed to one Space with the open request in both: another Space's isn't drawn there as one
+/// that has just ended.
+@Test func anotherSpacesListHoldsNothingOver() {
+    let orbit = InboxProject(host: "box", name: "orbit")
+    let all = StandingOrder().next(["atlas", "triage", "deploy"], open: ["triage"], held: true)
+    #expect(all.on(nil).next(["triage"], open: ["triage"], held: true).shown(["triage"]) == ["atlas", "triage"], "ended, its room stays")
+    let narrowed = all.on(orbit).next(["triage"], open: ["triage"], held: true)
+    #expect(narrowed.shown(["triage"]) == ["triage"])
+    #expect(narrowed.on(orbit).next(["new", "triage"], open: ["triage"], held: true).shown(["new", "triage"]) == ["triage", "new"], "and there it's held as ever")
+    #expect(StandingOrder(page: orbit).next([], open: [], held: false).on(orbit) == StandingOrder(page: orbit))
+}

@@ -93,6 +93,7 @@ struct MacInbox: View {
             .onAppear { here = true }
             .onDisappear { here = false }
             .onChange(of: here) { settle(requests) }
+            .onChange(of: project) { settle(requests) }
             .onChange(of: hub.showingCached) { settle(requests) }
             .onChange(of: opened) { settle(requests) }
             .onChange(of: requests.map(\.id), initial: true) { settle(requests) }
@@ -168,7 +169,7 @@ struct MacInbox: View {
     /// What was interrupted is a line with its two answers on it, so it never takes that place.
     private func cards(_ requests: [Request]) -> Set<String> {
         let opens = requests.filter { if case .interrupted = $0 { false } else { true } }
-        return standing.cards(requests.map(\.id), opens: Set(opens.map(\.id)), chosen: opened)
+        return standing.on(scene.shownInboxProject).cards(requests.map(\.id), opens: Set(opens.map(\.id)), chosen: opened)
     }
 
     private func isOpen(_ request: Request, among cards: Set<String>) -> Bool { cards.contains(request.id) || opened.contains(request.id) }
@@ -176,12 +177,12 @@ struct MacInbox: View {
     /// As drawn: one that has ended over an open card is still among them.
     private func drawn(_ requests: [Request]) -> [Request] {
         let ids = requests.map(\.id), byID = Self.byID(requests)
-        return standing.next(ids, open: cards(requests), held: here && !hub.showingCached).shown(ids).compactMap { byID[$0] ?? seen[$0]?.request }
+        return standing.on(scene.shownInboxProject).next(ids, open: cards(requests), held: here && !hub.showingCached).shown(ids).compactMap { byID[$0] ?? seen[$0]?.request }
     }
 
     private func settle(_ requests: [Request]) {
         let ids = requests.map(\.id), cards = cards(requests)
-        standing = standing.next(ids, open: cards, held: here && !hub.showingCached)
+        standing = standing.on(scene.shownInboxProject).next(ids, open: cards, held: here && !hub.showingCached)
         let kept = Set(standing.shown(ids))
         seen = seen.filter { kept.contains($0.key) }
         for request in requests { seen[request.id] = Seen(request: request, card: cards.contains(request.id)) }

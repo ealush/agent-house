@@ -23,20 +23,20 @@ final class InboxStanding {
 
     func open(among ids: [String], first: String?) -> String? { need.open(among: ids, first: first) }
 
-    func shown(_ needs: [NeedsYou], open: String?, hub: HubStore) -> [NeedsYou] {
+    func shown(_ needs: [NeedsYou], open: String?, hub: HubStore, in project: InboxProject?) -> [NeedsYou] {
         let ids = needs.map(\.id)
         let now = Dictionary(needs.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return next(ids, open: open, hub: hub).shown(ids).compactMap { now[$0] ?? seen[$0] }
+        return next(ids, open: open, hub: hub, in: project).shown(ids).compactMap { now[$0] ?? seen[$0] }
     }
 
-    func follow(_ needs: [NeedsYou], first: String?, hub: HubStore) {
+    func follow(_ needs: [NeedsYou], first: String?, hub: HubStore, in project: InboxProject?) {
         need.follow(needs.map(\.id), first: first)
-        settle(needs, hub: hub)
+        settle(needs, hub: hub, in: project)
     }
 
-    func choose(_ id: String, of needs: [NeedsYou], hub: HubStore) {
+    func choose(_ id: String, of needs: [NeedsYou], hub: HubStore, in project: InboxProject?) {
         need.choose(id)
-        settle(needs, hub: hub)
+        settle(needs, hub: hub, in: project)
     }
 
     /// A card came on screen or went. Without one, nothing is held.
@@ -52,13 +52,13 @@ final class InboxStanding {
     }
 
     /// Not while it's last time's list, at launch: what the host says takes its place whole.
-    private func next(_ ids: [String], open: String?, hub: HubStore) -> StandingOrder {
-        order.next(ids, open: open.map { [$0] } ?? [], held: !hub.showingCached && (open.map(inSight.contains) ?? false))
+    private func next(_ ids: [String], open: String?, hub: HubStore, in project: InboxProject?) -> StandingOrder {
+        order.on(project).next(ids, open: open.map { [$0] } ?? [], held: !hub.showingCached && (open.map(inSight.contains) ?? false))
     }
 
-    private func settle(_ needs: [NeedsYou], hub: HubStore) {
+    private func settle(_ needs: [NeedsYou], hub: HubStore, in project: InboxProject?) {
         let ids = needs.map(\.id)
-        order = next(ids, open: need.open(among: ids, first: nil), hub: hub)
+        order = next(ids, open: need.open(among: ids, first: nil), hub: hub, in: project)
         let kept = Set(order.shown(ids))
         seen = seen.filter { kept.contains($0.key) }
         for need in needs { seen[need.id] = need }
