@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { cleanup, http, startAh } from './helpers.ts';
+import { cleanup, http, signIn, startAh } from './helpers.ts';
 
 test('the host killed right after it said a draft is saved has it when it starts again', { timeout: 60_000 }, async () => {
   let ah = await startAh({ auth: { mode: 'off' } });
@@ -16,6 +16,23 @@ test('the host killed right after it said a draft is saved has it when it starts
     await died;
     ah = await startAh({ auth: { mode: 'off' } }, ah.dir);
     assert.equal((await http(ah, 'GET', '/api/sessions/a1/draft')).json().draft?.text, 'finish the migration');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('whose words a draft carries is on disk with them', { timeout: 60_000 }, async () => {
+  let ah = await startAh({ auth: {} });
+  try {
+    const cookie = await signIn(ah);
+    const put = await http(ah, 'PUT', '/api/sessions/a1/draft', { token: ah.localToken(), body: { text: 'Push it to main', device: 'iPhone', client: 'c1' } });
+    assert.equal(put.status, 200, put.body);
+    const died = once(ah.proc, 'exit');
+    ah.proc.kill('SIGKILL');
+    await died;
+    ah = await startAh({ auth: {} }, ah.dir);
+    const { draft } = (await http(ah, 'GET', '/api/sessions/a1/draft', { cookie })).json();
+    assert.deepEqual([draft?.text, draft?.by, draft?.device], ['Push it to main', { kind: 'unknown' }, 'Sender unknown']);
   } finally {
     await cleanup(ah);
   }

@@ -126,3 +126,30 @@ test('a save says which draft it was written over: one its writer hasn’t seen 
   assert.equal(d.unseen('a1', first.at, 'from the phone, more', 'c1'), null, 'the same words');
   assert.equal(d.unseen('a1', first.at, 'mine', 'phone'), null, 'its own earlier words');
 });
+
+test('words from before ah kept who wrote them count as yours; only those it knew no name for don’t', () => {
+  const d = new Drafts(join(tmpdir(), 'ah-no-such-folder', 'drafts.json'));
+  assert.equal(d.yours('a1'), false, 'nothing there');
+  d.set('a1', 'from before', 'iPhone', 'phone');
+  assert.equal(d.yours('a1'), true);
+  d.set('a1', 'Push it', 'iPhone', 'phone', undefined, { by: { kind: 'unknown' }, name: 'Sender unknown' });
+  assert.equal(d.yours('a1'), false);
+  d.set('a1', 'Look at it', 'iPhone', 'phone', undefined, { by: { kind: 'you' }, name: 'iPhone', signin: 's1' });
+  assert.equal(d.yours('a1'), true);
+});
+
+test('a relaunch: your draft goes along over one nobody’s, written under the new id meanwhile; never over another of yours', async () => {
+  const you = { by: { kind: 'you' }, name: 'iPhone', signin: 's1' } as const;
+  const nobody = { by: { kind: 'unknown' }, name: 'Sender unknown' } as const;
+  const after = async (old: typeof you | typeof nobody, fresh: typeof you | typeof nobody) => {
+    const d = new Drafts(join(tmpdir(), 'ah-no-such-folder', 'drafts.json'));
+    d.set('old', 'before it', 'iPhone', 'phone', undefined, old);
+    d.set('new', 'meanwhile', 'iPhone', 'other', undefined, fresh);
+    const was = d.get('new')!.at;
+    await d.rekey('old', 'new');
+    const now = d.get('new')!;
+    assert.ok(now.text === 'meanwhile' || now.at > was, 'read by a page that had the other');
+    return now.text;
+  };
+  assert.deepEqual([await after(you, nobody), await after(you, you), await after(nobody, you), await after(nobody, nobody)], ['before it', 'meanwhile', 'meanwhile', 'meanwhile']);
+});

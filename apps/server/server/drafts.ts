@@ -110,13 +110,14 @@ export class Drafts {
 
   /**
    * A session that goes on under a new id (a relaunch) takes its draft along. One already written there in the
-   * seconds the relaunch took stays, and the old one is then out of reach: reads of the old id go to the new.
+   * seconds the relaunch took stays (but nobody's doesn't take the place of yours), and the old one is then out of reach: reads of the old id go to the new.
    */
   async rekey(oldUid: string, newUid: string): Promise<void> {
     const d = this.map.get(oldUid);
-    if (!d || this.map.has(newUid)) return;
+    if (!d || (this.map.has(newUid) && !(this.yours(oldUid) && !this.yours(newUid)))) return;
     this.map.delete(oldUid);
-    this.map.set(newUid, d);
+    // Later than the one it takes the place of, so a page that has read that one reads this too.
+    this.map.set(newUid, { ...d, at: Math.max(d.at, (this.map.get(newUid)?.at ?? 0) + 1) });
     await this.save();
   }
 
