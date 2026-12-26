@@ -60,6 +60,7 @@ GET /api/capabilities.features.reviewMergePlan: number
 GET /api/capabilities.features.reviewPost: number
 GET /api/capabilities.features.reviewPulls: number
 GET /api/capabilities.features.reviewReady: number
+GET /api/capabilities.features.reviewShownCommit: number
 GET /api/capabilities.features.reviewVerdict: number
 GET /api/capabilities.features.sendId: number
 GET /api/capabilities.features.serverUpdate: number
@@ -93,6 +94,7 @@ GET /api/fleet/mailbox.messages[].id: string
 GET /api/fleet/mailbox.messages[].kind: string
 GET /api/fleet/mailbox.messages[].meta: object
 GET /api/fleet/mailbox.messages[].readAt: null
+GET /api/fleet/mailbox.messages[].sender: string
 GET /api/fleet/mailbox.messages[].subject: string
 GET /api/fleet/mailbox.messages[].threadId: null
 GET /api/fleet/mailbox.messages[].toUid: string
@@ -160,6 +162,7 @@ GET /api/hello.features.reviewMergePlan: number
 GET /api/hello.features.reviewPost: number
 GET /api/hello.features.reviewPulls: number
 GET /api/hello.features.reviewReady: number
+GET /api/hello.features.reviewShownCommit: number
 GET /api/hello.features.reviewVerdict: number
 GET /api/hello.features.sendId: number
 GET /api/hello.features.serverUpdate: number
@@ -301,6 +304,7 @@ GET /api/state.features.reviewMergePlan: number
 GET /api/state.features.reviewPost: number
 GET /api/state.features.reviewPulls: number
 GET /api/state.features.reviewReady: number
+GET /api/state.features.reviewShownCommit: number
 GET /api/state.features.reviewVerdict: number
 GET /api/state.features.sendId: number
 GET /api/state.features.serverUpdate: number
@@ -656,6 +660,7 @@ House GET /api/state.features.reviewMergePlan: number
 House GET /api/state.features.reviewPost: number
 House GET /api/state.features.reviewPulls: number
 House GET /api/state.features.reviewReady: number
+House GET /api/state.features.reviewShownCommit: number
 House GET /api/state.features.reviewVerdict: number
 House GET /api/state.features.sendId: number
 House GET /api/state.features.serverUpdate: number
@@ -946,6 +951,7 @@ POST /api/fleet/mailbox.id: string
 POST /api/fleet/mailbox.kind: string
 POST /api/fleet/mailbox.meta: object
 POST /api/fleet/mailbox.readAt: null
+POST /api/fleet/mailbox.sender: string
 POST /api/fleet/mailbox.subject: string
 POST /api/fleet/mailbox.threadId: null
 POST /api/fleet/mailbox.toUid: string
@@ -1094,6 +1100,7 @@ SSE /api/events state.features.reviewMergePlan: number
 SSE /api/events state.features.reviewPost: number
 SSE /api/events state.features.reviewPulls: number
 SSE /api/events state.features.reviewReady: number
+SSE /api/events state.features.reviewShownCommit: number
 SSE /api/events state.features.reviewVerdict: number
 SSE /api/events state.features.sendId: number
 SSE /api/events state.features.serverUpdate: number

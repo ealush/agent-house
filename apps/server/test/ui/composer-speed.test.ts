@@ -11,12 +11,10 @@
 // has more such keys. So the 95th percentile is judged on the key's work, that wait left out; the
 // whole time is judged at its median (work put off into the wait shows there) and its slowest. Component counts come from a stand-in React DevTools hook
 // on an unminified build (React's production build still), as test/ui/speed.test.ts does.
-// 4× CPU is a slower phone on a slower runner: over GitHub's a new line took 22 to 58 ms, and a plain
-// key 8 to 28. So a new line is judged against the plain keys typed just before it: what it would take
-// where they take what they usually do (USUAL_KEY), 32 to 56 ms in the same runs. What that catches, as
-// measured: a line made 1.7 times as slow, on 10 runners of 14; 1.6 times, on 6; 1.5 times, on 4. Nothing
-// slower was tried. A change that slows keys and lines alike doesn't show in it: the keys' own limits are
-// for that.
+// 4× CPU is a slower phone on a slower runner: over GitHub's a plain key took 7 to 26 ms there, and a new
+// line 22 to 68. So a new line is judged by what it would take on the usual one (newLineScale.ts, which
+// says what that catches). A change that slows keys and lines alike doesn't show in it: the keys' own
+// limits are for that.
 // AH_COMPOSER_SPEED_OUT=<file> writes the numbers as JSON.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,6 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { ownPageOnly } from './ownPage.ts';
+import { newLineThere, PHONE_NEW_LINE } from './newLineScale.ts';
 import { chrome } from './reviewHost.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -55,9 +54,7 @@ const BUDGET = {
   longTask: 50,
 };
 /** A phone at 4× CPU: what a mid-range phone feels. */
-const PHONE_BUDGET = { key: 50, keyMax: 100, componentsPerKey: 3, suggest: 200, chip: 120, paste: 120, attach: 250, grow: 66, longTask: 100 };
-/** A plain key on the phone, ms: the median of 25 runs on GitHub, where the phone's limits were set. */
-const USUAL_KEY = 18.8;
+const PHONE_BUDGET = { key: 50, keyMax: 100, componentsPerKey: 3, suggest: 200, chip: 120, paste: 120, attach: 250, grow: PHONE_NEW_LINE, longTask: 100 };
 /** Chips timed, each its own quote (the same one twice is one chip). */
 const CHIPS = 5;
 /** Never drawn by a keystroke: the conversation and the screen around the box. */
@@ -348,7 +345,7 @@ async function run(label: string, options: BrowserContextOptions, cpu: number, b
     longTasks: typing.longTasks,
     growP50: r1(pct(grew, 50)),
     growMax: r1(Math.max(0, ...grew)),
-    ...(cpu > 1 ? { growUsual: r1((pct(grew, 50) * USUAL_KEY) / pct(keys, 50)) } : {}),
+    ...(cpu > 1 ? { growUsual: r1(newLineThere(pct(grew, 50), pct(keys, 50))) } : {}),
     growLongTasks: growing.longTasks,
     at: r1(at),
     slash: r1(slash),

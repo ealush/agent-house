@@ -97,7 +97,9 @@ are a Back away. Overview has what the layer changes (files, +/−, its branches
 Briefing, then its findings and Architecture. *Queue* that can't save says why in its own sheet, not
 on the page under it.
 What the diff compares, its files and *Wrap long lines* are in the bar's ··· there: code scrolls
-sideways in its file, its numbers staying put, until you ask for it wrapped.
+sideways in its file, its numbers staying put, until you ask for it wrapped. As the page changes width (the sidebar opens, a
+device turns, a window is made half as wide), the first whole line of code in sight stays the first, wherever the
+lines now wrap.
 
 *Reject* (a layer's ···) asks what you want for it: *Request changes* (it
 stays; you write what should change in the send dialog, REV-8), *Take it out
@@ -122,6 +124,9 @@ touch, a tap picks a line and a second tap stretches the range to it; a bar
 above the tab bar says which lines and offers *Ask reviewer* and *Add finding*.
 On the web a comment you leave half-written, to look at something else, is on its line when you come back
 to the layer, until it's sent, queued or asked.
+So is a question half written to the reviewer, in its box, with what's attached to it and whether it's about the
+whole stack: the panel folded, another page, or the phone's layout in place of the desktop's. One you've asked is
+too, till its answer comes; one that couldn't be asked, till you ask it again or clear the conversation.
 One conversation per stack, which follows you between layers: each question
 records the layer it was asked on (or the whole stack) and what you attached
 to it (findings, lines of a diff, a file), and the reviewer gets those spelled
@@ -182,6 +187,10 @@ is still with the agent, the layers above are restacked on what that leaves, not
 heads about to move) (words of your own are put inside that
 frame, so the agent never has to guess which layer they meant).
 
+What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
+when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
+sends or its reviewer reads until you pin it yourself.
+
 What you send can go on the PR too (*Also post on GitHub*, under the message,
 on until you turn it off, then remembered): one review at the head you reviewed, each finding on its line and the
 rest, with your own words, in the review's body (all of it there when GitHub
@@ -196,11 +205,45 @@ A push after a send brings the layer back with the reviewer's verdict per
 finding (fixed, partly, not) and anything it changed that wasn't asked for;
 *Accept fixes* settles them. Some fixes need no push (a PR's description, a
 reply): when the agent finishes without one, the layer says so until you settle what it
-carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no Inbox card.
+carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no Inbox card. However short the turn: it's over when the
+agent's own hook says one ended after that message went in. The end of the turn before it is not that:
+while the message waits its turn, and for 30 s after it went in unless a later end is said, nothing is settled. An agent with no such hook that was never
+seen working is waited for half an hour.
 
 ## REV-10 · Merge & next, and GitHub's own stacks — shipped
 
-A layer merges only at its reviewed head, through GitHub. In a stack on GitHub
+A layer merges only at its reviewed head, through GitHub.
+
+What you say of a layer is about the commit you were shown. The page stays on the one you opened,
+its code and its button both; when something is pushed it says so (*New push: +1 −1 · Show*), and *Show*
+goes to it, starting on what the push changed. *Mark reviewed*, *Accept fixes* and an approval posted to
+GitHub name that commit, and the host refuses them for any other. A client that names none can't approve;
+its *Accept fixes* settles the findings and leaves the layer to be marked reviewed. Words sent to the
+agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. Words of
+anyone else's (a session's, a caller ah can't name's) leave what you reviewed as it was, and are no review where you
+have none. A fix for a layer you never reviewed still comes back with the reviewer's verdict, compared
+with what the words were sent at; the layer opens whole, says *you haven't reviewed this layer yet*, and
+*Accept fixes* settles its findings without marking it. On a clean rebase, the same change, the page
+goes along by itself.
+
+While a newer push waits, *Mark reviewed*, *Accept fixes*, merging and a verdict on GitHub are off, in
+place, and say why: *A new push came after the code you see. Show it first.* The host's refusal is for a
+push the page hasn't heard of.
+
+A comment on a line belongs to the commit it was written on, and keeps it. Posted to GitHub it goes on
+its line only where that line can be told at the pushed head: the file is the same there, or the change
+is and the line is followed to its place. Otherwise it's in the review's text, with the file, the line and
+the commit. The words to the agent name the commit of lines that aren't the newest's.
+
+*Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
+tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
+rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must
+give exactly what was pushed. What can't be compared (the reviewed commits are gone, git too old to merge
+without a checkout, before 2.38) is reviewed again, never taken for the same. A briefing goes with
+the change it was written about, by the same rule. Reviews from before this rule are
+compared again from their stored commits.
+
+In a stack on GitHub
 the merge goes through GitHub's stack merge (with the layers under it, all or
 none), a gate checks those layers too, the base gate reads *Lands in
 <trunk>*, and *Needs a restack* means the branch no longer sits on the one

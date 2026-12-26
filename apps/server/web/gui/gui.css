@@ -1480,11 +1480,16 @@
   min-width: 0;
 }
 
-/* Opening a step unfolds it: the rows below move down with it instead of jumping. */
+/* Opening a step unfolds it: the rows below move down with it instead of jumping. So does one that comes in open
+   while you watch, or in a run you unfold. One already open as the conversation is drawn is open (StepBody). */
 @media (prefers-reduced-motion: no-preference) {
   .gui .tool-body {
     interpolate-size: allow-keywords;
     overflow: clip;
+  }
+
+  .gui .tool-body.pressed,
+  .gui :is(.fresh, .tool-fold-steps) .tool-body.arrives {
     animation: unfold var(--dur-2) var(--ease);
   }
 }

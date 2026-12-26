@@ -3,8 +3,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { brotliCompress, createGzip, gzip, constants } from 'node:zlib';
 import { pickEncoding } from './compress.ts';
 import { DomainError } from './errors.ts';
-import type { Caller } from './auth.ts';
-import { decision } from './hosts/decision.ts';
+import { signedIn, type Caller } from './auth.ts';
+import { decision, yoursOnly } from './hosts/decision.ts';
+import { PERSON_ONLY } from './supervision.ts';
+import { saysOf, type Says } from './envelope.ts';
 
 /** The HTTP layer's own refusals (a malformed body, a missing route): a DomainError like any other. */
 export class HttpError extends DomainError {}
@@ -171,19 +173,84 @@ export function actorUid(req: { headers: Record<string, string | string[] | unde
 /**
  * Whether a person signed in on a device of theirs (a passkey, a password, the app) asks this.
  * Not a session that says it's one, and not this host's CLI token, an API token or sign-in turned
- * off: any session here can ask that way without saying so. On a joined host its hub says.
+ * off: any session here can ask that way without saying so. Nor the app's preview of a session's
+ * dev server, whose cookie is the person's but whose page is the agent's. On a joined host its hub says.
  */
 export function byPerson(req: { headers: Record<string, string | string[] | undefined> }, caller: Caller | null): boolean {
   if (req.headers['x-ah-session'] !== undefined) return false;
   const hub = decision.getStore();
-  return hub ? hub.person === true : caller?.kind === 'session';
+  return hub ? hub.person === true : signedIn(caller) !== null;
+}
+
+/** Who asks, as well as ah can tell: what may be decided by it, and what the audit log says. */
+export type Asker =
+  /** Signed in on a device of theirs: a browser, or the app. */
+  | { kind: 'person'; device: string | null }
+  /** The app's preview web view: a session's dev server draws the page, so what it asks is anyone's. */
+  | { kind: 'preview'; device: string }
+  /** Sign-in is turned off: nobody can say who they are, and what a person decides is decided by whoever asks. */
+  | { kind: 'open' }
+  | { kind: 'session'; uid: string }
+  /** This host's own token and no session named: the owner's terminal, or any program of theirs. An agent's shell without its identity looks the same. */
+  | { kind: 'terminal' }
+  | { kind: 'token'; name: string }
+  | { kind: 'unknown' };
+
+const callers = new WeakMap<object, Caller | null>();
+/** Kept for the request's life, for whoever asks who it's from (`askerOf`). */
+export const calledBy = (req: object, caller: Caller | null) => void callers.set(req, caller);
+
+/** Requests that name a session this ah has no record of (`stranger`). */
+const strangers = new WeakSet<object>();
+/** A session named that ah doesn't know: nobody known, though what it may reach is still checked as a session's. */
+export const stranger = (req: object) => void strangers.add(req);
+/** The session that asks, when it's one ah knows: whose name goes on what it says. */
+export const sessionAsking = (req: Parameters<typeof actorUid>[0] & object): string | null => (strangers.has(req) ? null : actorUid(req));
+
+export function askerOf(req: { headers: Record<string, string | string[] | undefined> }): Asker {
+  const uid = actorUid(req);
+  if (uid) return strangers.has(req) ? { kind: 'unknown' } : { kind: 'session', uid };
+  if (req.headers['x-ah-session'] !== undefined) return { kind: 'unknown' };
+  const hub = decision.getStore();
+  if (hub) return hub.person ? { kind: 'person', device: hub.device ?? null } : hub.open ? { kind: 'open' } : { kind: 'unknown' };
+  const caller = callers.get(req);
+  if (!caller) return { kind: 'unknown' };
+  if (caller.kind === 'open') return { kind: 'open' };
+  if (caller.kind === 'session') return { kind: signedIn(caller) ? 'person' : 'preview', device: caller.session.label };
+  return caller.token.id === 'local' ? { kind: 'terminal' } : { kind: 'token', name: caller.token.name };
+}
+
+/** Whether what only the owner may decide is decided by this: a person signed in, or anyone where sign-in is off. */
+export const ownerAsks = (req: Parameters<typeof askerOf>[0]): boolean => ['person', 'open'].includes(askerOf(req).kind);
+
+/** Whether ah can't say who asks: no session named, and no person signed in where sign-in is on. */
+export const nobodyKnown = (req: Parameters<typeof askerOf>[0]): boolean => !['person', 'open', 'session'].includes(askerOf(req).kind);
+
+/** Who asks, as it's kept in a row (envelope.ts `saysOf` reads it). `local`: this host's own token and no session named. */
+export function callerTag(req: Parameters<typeof askerOf>[0]): string {
+  const asker = askerOf(req);
+  switch (asker.kind) {
+    case 'session': return `session:${asker.uid}`;
+    case 'person': return `device:${asker.device ?? ''}`;
+    case 'preview': return `preview:${asker.device}`;
+    case 'token': return `token:${asker.name}`;
+    case 'terminal': return 'local';
+    default: return asker.kind;
+  }
+}
+
+/** Whose words a request carries, for what sends them (`Core.send`): the owner's, the session's that asks, or nobody ah can name's. */
+export const saysWho = (req: Parameters<typeof askerOf>[0]): Says => saysOf(callerTag(req));
+
+export function assertOwner(req: Parameters<typeof askerOf>[0], what: string): void {
+  if (!ownerAsks(req)) throw new HttpError(403, yoursOnly(what), PERSON_ONLY);
 }
 
 /** That person's device, by its name in Settings → Security: what's kept of who said yes. Null when it's no person, or an older hub doesn't say which. */
 export function personDevice(req: { headers: Record<string, string | string[] | undefined> }, caller: Caller | null): string | null {
   if (!byPerson(req, caller)) return null;
   const hub = decision.getStore();
-  return hub ? (hub.device ?? null) : caller?.kind === 'session' ? caller.session.label : null;
+  return hub ? (hub.device ?? null) : (signedIn(caller)?.label ?? null);
 }
 
 /** Extracts the per-session launch secret from `X-AH-Session-Token` (when present). */

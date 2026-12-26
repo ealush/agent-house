@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
-import { cleanup, http, signIn, startAh, until, type Ah } from '../helpers.ts';
+import { asOwner, cleanup, http, signIn, startAh, until, type Ah } from '../helpers.ts';
 import { enrollPasskey, signInWith } from '../passkey.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -132,7 +132,7 @@ test("desktop: the app's enrolled devices are listed in Security, and Remove ask
   await row.waitFor({ state: 'detached' });
   await until(async () => (await http(ah, 'GET', '/api/state', { origin: null, token: phone.token })).status === 401, 5000, "the iPhone's sign-in ended");
   assert.deepEqual(
-    ((await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() })).json().devices as Array<{ label: string }>).map((d) => d.label),
+    ((await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) })).json().devices as Array<{ label: string }>).map((d) => d.label),
     ['Test iPad'],
   );
   assert.deepEqual(errors, []);

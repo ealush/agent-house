@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright-core';
+import { chromium, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -14,7 +14,7 @@ const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../pack
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable']
   .find((p): p is string => !!p && existsSync(p));
 
-test("a Chief's sixteen workers take one line, those that need you first; All shows every one", { skip: !executablePath && 'no Chromium' }, async (t) => {
+async function start(t: TestContext) {
   const dist = process.env.AH_UI_DIST ? resolve(root, process.env.AH_UI_DIST) : mkdtempSync(join(tmpdir(), 'ah-chief-strip-'));
   if (!process.env.AH_UI_DIST) {
     t.after(() => rmSync(dist, { recursive: true, force: true }));
@@ -22,6 +22,46 @@ test("a Chief's sixteen workers take one line, those that need you first; All sh
   }
   const browser = withoutWorker(await chromium.launch({ executablePath }));
   t.after(() => browser.close());
+  return { dist, browser };
+}
+
+/** The page over a host that isn't there: this state, and an empty conversation in every session. */
+async function stand(page: Page, dist: string, state: unknown, spaces: unknown = { spaces: [], projects: [], folders: [] }) {
+  const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [] };
+  await page.addInitScript(({ state, feed }) => {
+    localStorage.setItem('ah.view', 'gui');
+    class Events extends EventTarget {
+      static CLOSED = 2;
+      readyState = 1;
+      constructor(url: string) {
+        super();
+        const transcript = url.includes('/feed/');
+        setTimeout(() => {
+          this.dispatchEvent(new Event('open'));
+          this.dispatchEvent(new MessageEvent(transcript ? 'snapshot' : 'state', { data: JSON.stringify(transcript ? feed : state) }));
+        }, 30);
+      }
+      close() { this.readyState = 2; }
+    }
+    window.EventSource = Events as unknown as typeof EventSource;
+  }, { state, feed });
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.host !== 'ah.test') return route.abort();
+    const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (existsSync(path)) return route.fulfill({ path });
+    const api = url.pathname;
+    const json = api.endsWith('/queue') ? [] : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/state') ? state :
+      api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') :
+      api === '/api/prompts' ? [] : api.endsWith('/prompts') ? { prompts: [] } :
+      api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? spaces :
+      api.endsWith('/jobs') ? { jobs: [] } : api.endsWith('/tasks') ? { tasks: [] } : api.endsWith('/notes') ? { notes: [] } : {};
+    return route.fulfill({ json });
+  });
+}
+
+test("a Chief's sixteen workers take one line, those that need you first; All shows every one", { skip: !executablePath && 'no Chromium' }, async (t) => {
+  const { dist, browser } = await start(t);
   const now = Math.floor(Date.now() / 1000);
   const state = fixture('state');
   const chief = { ...state.windows[0], uid: 'bbe90020', id: '@20', name: 'Chief', title: 'Agent house chief of staff', agent: 'claude', launch: 'claude',
@@ -32,40 +72,11 @@ test("a Chief's sixteen workers take one line, those that need you first; All sh
     ...statuses.map((status, i) => ({ ...chief, uid: `bbe901${10 + i}`, id: `@${30 + i}`, name: `w${i}`, title: `Worker number ${i + 1} on a longer task`,
       harnessId: `bbe901${10 + i}`, status, limit: i === 2 ? 'Session limit · resets at 14:00' : null, supervision: { role: 'worker', managedBy: chief.uid } })),
   ];
-  const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [] };
   for (const width of [1440, 980]) {
     const page = await browser.newPage({ viewport: { width, height: 800 } });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.addInitScript(({ state, feed }) => {
-      localStorage.setItem('ah.view', 'gui');
-      class Events extends EventTarget {
-        static CLOSED = 2;
-        readyState = 1;
-        constructor(url: string) {
-          super();
-          const transcript = url.includes('/feed/');
-          setTimeout(() => {
-            this.dispatchEvent(new Event('open'));
-            this.dispatchEvent(new MessageEvent(transcript ? 'snapshot' : 'state', { data: JSON.stringify(transcript ? feed : state) }));
-          }, 30);
-        }
-        close() { this.readyState = 2; }
-      }
-      window.EventSource = Events as unknown as typeof EventSource;
-    }, { state, feed });
-    await page.route('**/*', async (route) => {
-      const url = new URL(route.request().url());
-      if (url.host !== 'ah.test') return route.abort();
-      const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
-      if (existsSync(path)) return route.fulfill({ path });
-      const api = url.pathname;
-      const json = api.endsWith('/queue') ? [] : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/state') ? state :
-        api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') :
-        api === '/api/prompts' ? [] : api.endsWith('/prompts') ? { prompts: [] } :
-        api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {};
-      return route.fulfill({ json });
-    });
+    await stand(page, dist, state);
     await page.goto(`https://ah.test/#${chief.uid}`);
     const bar = page.locator('.chief-subsessions-bar');
     await bar.waitFor();
@@ -112,6 +123,50 @@ test("a Chief's sixteen workers take one line, those that need you first; All sh
     assert.equal(await page.locator('.chief-subsessions-bar').isVisible(), false, `${width}px: no row repeating the Chief`);
     await back.click();
     await page.locator('.session-head .name', { hasText: chief.title }).waitFor();
+    assert.deepEqual(errors, []);
+    await page.close();
+  }
+});
+
+test("a Chief's workers are counted once: its row in the Inbox, its Space's page and its own bar say the same, wherever each is listed", { skip: !executablePath && 'no Chromium' }, async (t) => {
+  const { dist, browser } = await start(t);
+  const state = fixture('state');
+  const spaces = { ...fixture('spaces'), spaces: [{ ...fixture('spaces').spaces[0], name: 'Launch' }] };
+  const chief = { ...state.windows[0], uid: 'bbe90020', id: '@20', name: 'Atlas', title: 'Atlas chief', agent: 'claude', launch: 'claude', feed: 'claude',
+    harnessId: 'bbe90020', status: 'attention', queued: 0, space: 'Launch', supervision: { role: 'chief', space: 'Launch' } };
+  // Its own turn is over, and each worker is where the Inbox puts it: working, asking, with a queue, done, resting.
+  const all = ['busy', 'busy', 'waiting', 'idle', 'attention', 'idle'].map((status, i) => ({ ...chief, uid: `bbe9003${i}`, id: `@${40 + i}`, name: `w${i}`, title: `Worker ${i + 1}`,
+    harnessId: `bbe9003${i}`, status, queued: i === 3 ? 1 : 0, supervision: { role: 'worker', managedBy: chief.uid } }));
+  state.windows = [chief, ...all];
+  state.jobs = null;
+  for (const width of [1440, 393]) {
+    const page = await browser.newPage({ hasTouch: width < 500, viewport: { width, height: 852 } });
+    page.setDefaultTimeout(8000);
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await stand(page, dist, state, spaces);
+    await page.goto('https://ah.test/');
+    const line = page.locator('.team-disclosure');
+    await line.waitFor();
+    assert.equal((await line.innerText()).trim(), '6 workers · 2 working', `${width}: all six, two at work above`);
+    // Opened, it has as many as it says, and those with a place of their own keep it.
+    await line.click();
+    assert.deepEqual((await page.locator('.team-rows .name').allInnerTexts()).map((x) => x.trim()), all.map((w) => w.title));
+    assert.deepEqual(await page.evaluate(() => { const keys = [...document.querySelectorAll<HTMLElement>('.inbox-lists [data-flip]')].map((e) => e.dataset.flip); return keys.filter((k, i) => keys.indexOf(k) !== i); }), [], 'one place each, for what moves');
+    await line.click();
+    assert.match(await page.locator('.section-label', { hasText: 'Working' }).innerText(), /^Working\s*2$/);
+    // Its Space's page.
+    await page.locator('button.title-pick').click();
+    await page.getByRole('menuitemradio', { name: /^Launch/ }).click();
+    const card = page.locator('.space-chief-card');
+    await card.locator('.sub', { hasText: '6 workers' }).waitFor();
+    assert.equal(await card.locator('.worker-chip').count(), 6);
+    assert.equal((await line.innerText()).trim(), '6 workers · 2 working', `${width}: the same in its Space`);
+    // Its own bar.
+    if (width > 500) {
+      await page.goto(`https://ah.test/#${chief.uid}`);
+      await page.locator('.subsessions-label', { hasText: 'Sub-sessions (6)' }).waitFor();
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }

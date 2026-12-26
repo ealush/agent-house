@@ -1,5 +1,6 @@
 // What an agent sets in `backticks` in a question, a permission or an answer: drawn as code (Coded.tsx),
 // never with the ticks.
+import { linkSpans } from './links.ts';
 
 /** Where one is in the text, ticks included, and where its code is within that. */
 type Span = { from: number; to: number; code: [number, number]; block: boolean };
@@ -69,11 +70,18 @@ export function codeSpans(text: string): Array<string | { code: string; block: b
 /** The same words where only text goes: read aloud, a line's summary. */
 export const uncoded = (text: string) => codeSpans(text).map((p) => (typeof p === 'string' ? p : p.block ? `\n${p.code}\n` : p.code)).join('');
 
-/** The first `max` characters. Never half a span, which would show its tick: it ends before one, or, when the text begins with it, inside it with its ticks put back. */
+/** The first `max` characters. Never half a span, which would show its tick: it ends before one, or, when the text begins with it, inside it with its ticks put back. Nor half a link, which would lead elsewhere: before it, or after it when the text begins with it. */
 export function cutText(text: string, max: number): string {
   if (text.length <= max) return text;
-  const inside = spans(text).find((s) => s.from < max && s.to > max);
-  if (!inside) return `${text.slice(0, max)}…`;
+  const all = spans(text);
+  const inside = all.find((s) => s.from < max && s.to > max);
+  if (!inside) {
+    const start = all.findLast((s) => s.to <= max)?.to ?? 0;
+    const words = text.slice(start, all.find((s) => s.from >= max)?.from);
+    const link = linkSpans(words).find((l) => start + l.from < max && start + l.to > max);
+    const end = !link ? max : start + link.from || link.to;
+    return end < text.length ? `${text.slice(0, end)}…` : text;
+  }
   if (inside.from > 0) return `${text.slice(0, inside.from)}…`;
   const [a, b] = inside.code;
   if (b <= max) return `${text.slice(0, inside.to).trimEnd()}…`;

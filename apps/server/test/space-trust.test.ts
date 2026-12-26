@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
+import { asOwner, cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
 import { bedDir, fakePresets } from './fake-agents.ts';
 import { identityOf } from './hosts-bed.ts';
 import { DEFAULT_PRESETS } from '../server/config.ts';
@@ -95,7 +95,7 @@ test("a Space's folder is asked about once: your yes holds for its later session
     leftToYou(await start('Shop', { trust: undefined }), 'the checkbox off'),
   ]);
   // The project it was said in isn't known by it: that question is another.
-  const db = new DatabaseSync(join(bed.dir, 'state', 'ah', 'ah.db'), { readOnly: true });
+  const db = new DatabaseSync(join(bed.dir, 'state', 'ah', 'ah.db'), { readOnly: true, timeout: 5000 });
   try {
     assert.deepEqual(db.prepare('SELECT folder FROM "TrustedSpace"').all().map((r) => r.folder), [realpathSync(join(bed.dir, 'spaces', 'Shop'))]);
     assert.deepEqual(db.prepare('SELECT project FROM "TrustedProject"').all(), []);
@@ -129,7 +129,7 @@ const send = (s: Session, o: object) => http('POST', `/api/sessions/${s.uid}/sen
 
 // (No Chief here: its wake-ups are jobs too, and with many workers waiting they'd hold up this one.)
 test("a yes that doesn't say it's yours makes nothing known: the CLI's, an API token's, a job's, keys put in with tmux, plain Approve", async () => {
-  const token = (await request(ah, 'POST', '/api/auth/tokens', { token: ah.localToken(), body: { name: 'script' } })).json().token as string;
+  const token = (await request(ah, 'POST', '/api/auth/tokens', { ...(await asOwner(ah)), body: { name: 'script' } })).json().token as string;
   assert.ok(token);
   await makesNothingKnown({
     cli: (s) => choose(s, 'Yes, add it', { token: ah.localToken() }),

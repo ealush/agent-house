@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 let ah: Ah;
 let flag: string;
@@ -59,7 +59,7 @@ test('a signed-in device gets 200 and the restart command runs', async () => {
 });
 
 test('the restart is audited', async () => {
-  const overview = await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() });
+  const overview = await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) });
   assert.equal(overview.status, 200);
   assert.ok(overview.json().audit.some((a: { event: string }) => a.event === 'system.restart'));
 });
@@ -90,7 +90,7 @@ test('a signed-in device gets 200 and the rebuild command runs', async () => {
 });
 
 test('the rebuild is audited', async () => {
-  const overview = await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() });
+  const overview = await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) });
   assert.equal(overview.status, 200);
   assert.ok(overview.json().audit.some((a: { event: string }) => a.event === 'system.rebuild'));
 });
@@ -113,7 +113,7 @@ test('a signed-in device clears the uploads folder and nothing beside it', async
 });
 
 test('clearing uploads is audited', async () => {
-  const overview = await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() });
+  const overview = await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) });
   assert.equal(overview.status, 200);
   assert.ok(overview.json().audit.some((a: { event: string }) => a.event === 'system.uploads.clear'));
 });

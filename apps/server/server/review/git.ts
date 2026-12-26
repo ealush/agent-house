@@ -14,8 +14,8 @@ export const REVIEW_REFS = 'refs/ah-review';
 /** Cap on any patch handed to the page or the model. */
 export const PATCH_CAP = 400 * 1024;
 
-async function git(root: string, args: string[], timeout = GIT_TIMEOUT_MS): Promise<string> {
-  const { stdout } = await exec('git', ['-C', root, ...args], { maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' } });
+async function git(root: string, args: string[], timeout = GIT_TIMEOUT_MS, env: NodeJS.ProcessEnv = {}): Promise<string> {
+  const { stdout } = await exec('git', ['-C', root, ...args], { maxBuffer: 64 * 1024 * 1024, timeout, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...env } });
   return stdout;
 }
 
@@ -106,11 +106,13 @@ export async function mergeBase(root: string, a: string, b: string): Promise<str
   }
 }
 
+const PLAIN = ['--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/'];
+const cut = (out: string) => (out.length > PATCH_CAP ? { patch: out.slice(0, PATCH_CAP), truncated: true } : { patch: out, truncated: false });
+
 /** The layer's own patch: what GitHub shows for the PR, base...head with canonical prefixes. */
 export async function diff(root: string, base: string, head: string, paths?: string[]): Promise<{ patch: string; truncated: boolean }> {
   if (!validSha(base) || !validSha(head)) throw new Error('invalid revision');
-  const out = await git(root, ['diff', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', `${base}..${head}`, ...(paths?.length ? ['--', ...paths] : [])]);
-  return out.length > PATCH_CAP ? { patch: out.slice(0, PATCH_CAP), truncated: true } : { patch: out, truncated: false };
+  return cut(await git(root, ['diff', ...PLAIN, `${base}..${head}`, ...(paths?.length ? ['--', ...paths] : [])]));
 }
 
 export type DiffStat = { files: number; additions: number; deletions: number; paths: string[] };
@@ -130,41 +132,101 @@ export async function diffStat(root: string, base: string, head: string): Promis
 }
 
 /**
- * `git patch-id --stable` of the layer's patch: the same change keeps its id
- * when it's rebased onto new commits. "empty" for a layer with no changes.
+ * `git patch-id --verbatim` of the layer's patch: every character of it, spaces included, but not
+ * where its lines are, so two patches with one id may still differ in that (`carried` tells).
+ * "empty" for a layer with no changes; a patch git can't read is an error, never "empty".
  */
 export async function patchId(root: string, base: string, head: string): Promise<string> {
   if (!validSha(base) || !validSha(head)) throw new Error('invalid revision');
   return new Promise((resolve, reject) => {
-    const d = spawn('git', ['-C', root, 'diff', '--no-color', '--no-ext-diff', '--full-index', `${base}..${head}`], { stdio: ['ignore', 'pipe', 'ignore'] });
-    const p = spawn('git', ['-C', root, 'patch-id', '--stable'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const d = spawn('git', ['-C', root, 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none', '--full-index', `${base}..${head}`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn('git', ['-C', root, 'patch-id', '--verbatim'], { stdio: ['pipe', 'pipe', 'ignore'] });
     d.stdout.pipe(p.stdin);
     let out = '';
     p.stdout.on('data', (c) => (out += c));
-    const timer = setTimeout(() => {
+    const stop = (err: Error) => {
+      clearTimeout(timer);
       d.kill();
       p.kill();
-      reject(new Error('patch-id timed out'));
-    }, GIT_TIMEOUT_MS);
-    p.on('error', reject);
-    d.on('error', reject);
-    p.on('close', () => {
+      reject(err);
+    };
+    const timer = setTimeout(() => stop(new Error('patch-id timed out')), GIT_TIMEOUT_MS);
+    p.on('error', stop);
+    d.on('error', stop);
+    // patch-id gone early closes its end of the pipe: its exit says why.
+    p.stdin.on('error', () => {});
+    const left = [d, p].map((c) => new Promise<number | null>((done) => c.on('close', done)));
+    void Promise.all(left).then(([read, hashed]) => {
+      if (read !== 0 || hashed !== 0) return stop(new Error(`git couldn't read the patch ${base.slice(0, 7)}..${head.slice(0, 7)}`));
       clearTimeout(timer);
       resolve(out.trim().split(/\s+/)[0] || 'empty');
     });
   });
 }
 
+type Range = { base: string; head: string };
+
+/**
+ * A layer's change carried from the base it was on to another one, as git's own merge does it: the
+ * tree a clean rebase leaves. Null where it doesn't carry over cleanly, or can't be read (or merged:
+ * `merge-tree --write-tree` is git 2.38's). Checks nothing out; the commits it makes to merge are
+ * named by nothing, and the same ones each time.
+ */
+async function carried(root: string, from: Range, base: string): Promise<string | null> {
+  for (const s of [from.base, from.head, base]) if (!validSha(s)) throw new Error('invalid revision');
+  const who = { GIT_AUTHOR_NAME: 'ah', GIT_AUTHOR_EMAIL: 'ah@localhost', GIT_AUTHOR_DATE: '@0 +0000', GIT_COMMITTER_NAME: 'ah', GIT_COMMITTER_EMAIL: 'ah@localhost', GIT_COMMITTER_DATE: '@0 +0000' };
+  // Both sides on the layer's old base, whatever the history says they share: a squash loses that.
+  const onOldBase = async (sha: string) => (await git(root, ['commit-tree', `${sha}^{tree}`, '-p', from.base, '-m', 'ah review'], GIT_TIMEOUT_MS, who)).trim();
+  try {
+    const [ours, theirs] = await Promise.all([onOldBase(base), onOldBase(from.head)]);
+    return (await git(root, ['merge-tree', '--write-tree', ours, theirs])).trim();
+  } catch {
+    return null;
+  }
+}
+
+/** Whether a layer's change is the same at both revisions: carried to the new base, it's the very tree that was pushed. */
+export async function sameChange(root: string, from: Range, to: Range): Promise<boolean> {
+  if (from.base === to.base && from.head === to.head) return true;
+  const [tree, pushed] = await Promise.all([carried(root, from, to.base), git(root, ['rev-parse', '--verify', '--quiet', `${to.head}^{tree}`]).catch(() => '')]);
+  return !!tree && tree === pushed.trim();
+}
+
+/** Whether git can be asked anything here: a checkout that's gone (or on a drive that is) answers nothing. */
+export const readable = (root: string): Promise<boolean> => git(root, ['rev-parse', '--git-dir']).then(() => true, () => false);
+
+/**
+ * Where lines `start` to `end` of a file at one commit are at another. `same`: the file is the same at
+ * both. Null when they aren't there any more, or something was put between them.
+ */
+export async function lineAt(root: string, from: string, to: string, path: string, start: number, end = start): Promise<{ start: number; end: number; same: boolean } | null> {
+  if (!validSha(from) || !validSha(to)) return null;
+  const out = await git(root, ['diff', ...PLAIN, '--no-renames', '-U0', '--inter-hunk-context=0', from, to, '--', `:(literal)${path}`]);
+  if (!out) return { start, end, same: true };
+  const hunks = [...out.matchAll(/^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/gm)];
+  if (!hunks.length) return null; // a binary file
+  let moved = 0;
+  for (const [, at, was = '1', is = '1'] of hunks) {
+    // Lines `at` on, `was` of them, became `is` lines; with none of them, `is` lines came in after `at`.
+    const first = Number(at) + (Number(was) ? 0 : 1);
+    if (first > end) break;
+    if (first + Number(was) > start && (Number(was) || first > start)) return null;
+    moved += Number(is) - Number(was);
+  }
+  return { start: start + moved, end: end + moved, same: false };
+}
+
 /**
  * What changed in a layer between two revisions. Same base: the plain diff of
  * the heads, exact. Rebased: `git range-diff`, which pairs the commits and shows
  * how each one's patch changed, so the upstream moving doesn't read as the
- * layer changing.
+ * layer changing. It doesn't say where lines are: where it finds no difference though
+ * they moved, what the push is beside the reviewed change carried to the new base.
  */
 export async function sinceReview(
   root: string,
-  from: { base: string; head: string },
-  to: { base: string; head: string },
+  from: Range,
+  to: Range,
 ): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean }> {
   for (const s of [from.base, from.head, to.base, to.head]) if (!validSha(s)) throw new Error('invalid revision');
   if (from.base === to.base) {
@@ -172,6 +234,12 @@ export async function sinceReview(
     return { kind: 'patch', text: d.patch, truncated: d.truncated };
   }
   const out = await git(root, ['range-diff', '--no-color', `${from.base}..${from.head}`, `${to.base}..${to.head}`]);
+  // Each commit's own line begins at the margin ("1:  abc = 1:  def Subject"); "=" in the mark's place is one it finds the same.
+  if (out.split('\n').every((line) => !/^\s*(?:\d+|-):/.test(line) || /^\s*\d+:\s+[0-9a-f]+ = /.test(line))) {
+    const tree = await carried(root, from, to.base);
+    const moved = tree ? cut(await git(root, ['diff', ...PLAIN, tree, to.head])) : null;
+    if (moved?.patch) return { kind: 'patch', text: moved.patch, truncated: moved.truncated };
+  }
   return out.length > PATCH_CAP ? { kind: 'range', text: out.slice(0, PATCH_CAP), truncated: true } : { kind: 'range', text: out, truncated: false };
 }
 

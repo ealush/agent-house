@@ -8,7 +8,7 @@ import type { SessionLite } from './review/service.ts';
 const stack = (o: Partial<ReviewStack> = {}): ReviewStack => ({ id: 'st1', repoRoot: '/r', repo: 'me/r', trunk: 'main', title: 'S', planPath: null, ownerUid: null, ownerKey: null, mergeMethod: 'merge', source: 'tree', ghStack: null, originUid: null, originKey: null, state: 'open', createdAt: 0, syncedAt: 0, syncError: null, ...o });
 const PASS = JSON.stringify({ pass: 2, fail: 0, pending: 0, failing: [] });
 const layer = (pr: number, position: number, o: Partial<ReviewLayer> = {}): ReviewLayer => ({ stackId: 'st1', pr, position, role: '', state: 'open', title: `PR ${pr}`, url: '', author: 'me', headRef: `b${pr}`, baseRef: position === 0 ? 'main' : `b${pr - 1}`, headSha: `h${pr}`, baseSha: `s${pr}`, draft: false, mergeable: 'MERGEABLE', checksJson: PASS, needs: '', currentRevId: pr * 10, reviewedRevId: null, approved: false, ownerUid: null, ownerKey: null, ghStack: null, ghPos: null, ...o });
-const rev = (id: number, pr: number, o: Partial<ReviewRevision> = {}): ReviewRevision => ({ id, stackId: 'st1', pr, baseSha: `s${pr}`, headSha: `h${pr}`, patchId: `p${pr}`, files: 1, additions: 1, deletions: 0, summary: null, summaryAt: null, verdictJson: null, createdAt: 0, ...o });
+const rev = (id: number, pr: number, o: Partial<ReviewRevision> = {}): ReviewRevision => ({ id, stackId: 'st1', pr, baseSha: `s${pr}`, headSha: `h${pr}`, patchId: `2.p${pr}`, files: 1, additions: 1, deletions: 0, summary: null, summaryAt: null, verdictJson: null, createdAt: 0, ...o });
 const finding = (id: number, ownerPr: number, o: Partial<ReviewFinding> = {}): ReviewFinding => ({ id, stackId: 'st1', ownerPr, foundOnPr: ownerPr, revisionId: null, messageId: null, path: null, lineStart: null, lineEnd: null, title: 't', body: '', severity: 'should', source: 'you', ghThread: null, ghUrl: null, state: 'open', stateBy: null, stateRevId: null, note: null, dispatchId: null, createdAt: 0, updatedAt: 0, ...o });
 const ctx = (o: Partial<StackContext> = {}): StackContext => ({ sessions: [], natives: [], methods: ['merge'], syncing: false, ...o });
 const rows = (o: Partial<StackRows>): StackRows => ({ layers: [], revs: [], findings: [], dispatches: [], decisions: [], ...o });
@@ -38,7 +38,7 @@ test('a layer’s status: unreviewed, changes, approved, rereview, fixing', () =
   assert.equal(rebased.layers[0].status, 'approved');
   assert.equal(rebased.layers[0].rebased, true);
   assert.equal(gate(rebased, 1, 'reviewed')?.detail, 'Rebased since your review, same patch');
-  const fixing = { id: 5, stackId: 'st1', pr: 2, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', fromRevId: null, fromHead: '', queueId: null, state: 'working', sawWork: true, sentAt: 0, doneAt: null } satisfies ReviewDispatch;
+  const fixing = { id: 5, stackId: 'st1', pr: 2, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', by: 'device:Mac', fromRevId: null, fromHead: '', queueId: null, state: 'working', sawWork: true, sentAt: 0, doneAt: null } satisfies ReviewDispatch;
   assert.equal(buildStackView(stack(), rows({ layers: two, revs, findings: [finding(1, 2)], dispatches: [fixing] }), ctx()).layers[1].status, 'fixing');
 });
 
@@ -84,7 +84,7 @@ test('a layer’s role: yours or the plan’s, else the tag its title ends with'
 });
 
 test('a fix that needed no push is over once you settle what it carried', () => {
-  const noPush = { id: 5, stackId: 'st1', pr: 1, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', fromRevId: null, fromHead: 'h1', queueId: null, state: 'no-push', sawWork: true, sentAt: 0, doneAt: 1 } satisfies ReviewDispatch;
+  const noPush = { id: 5, stackId: 'st1', pr: 1, targetUid: 'u1', targetKey: 'k', kind: 'fix', text: '', by: 'device:Mac', fromRevId: null, fromHead: 'h1', queueId: null, state: 'no-push', sawWork: true, sentAt: 0, doneAt: 1 } satisfies ReviewDispatch;
   const at = (state: string, d: ReviewDispatch = noPush) => buildStackView(stack(), rows({ layers: [layer(1, 0)], revs: [rev(10, 1)], findings: [finding(1, 1, { state, dispatchId: 5 })], dispatches: [d] }), ctx()).layers[0].dispatch?.state;
   // Still with the agent: the agent finished and nothing came back, which needs you.
   assert.equal(at('sent'), 'no-push');

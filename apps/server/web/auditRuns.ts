@@ -73,6 +73,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'session.supervision': 'Changed who manages a session',
   'session.supervise': 'Changed who manages a session',
   'session.forward': 'Sent a question to your devices',
+  'session.draft': 'Wrote in a session’s message box',
   'queue.move': 'Reordered queued messages',
   'queue.remove': 'Removed a queued message',
   'queue.restore': 'Put a message back in the queue',
@@ -121,6 +122,9 @@ export const EVENT_TEXT: Record<string, string> = {
   'space.knowledge.promote': 'Added to a Space’s memory',
   'space.artifact': 'Added a file to a Space',
   'project.create': 'Created a project',
+  'review.approve': 'Marked a layer reviewed',
+  'review.accept': 'Accepted a verdict',
+  'review.github': 'Reviewed on GitHub',
   'review.stack': 'Started a review',
   'review.pull': 'Opened pull requests',
   'review.link': 'Linked a stack on GitHub',
@@ -191,8 +195,23 @@ export const eventText = (e: string) => EVENT_TEXT[e] ?? (e.charAt(0).toUpperCas
 const PLAIN: Record<string, string> = { local: 'this host', '127.0.0.1': 'this host', '::1': 'this host', '::ffff:127.0.0.1': 'this host', native: 'the app', startup: 'this host', 'host CLI': 'this host' };
 const plain = (said: unknown) => (typeof said === 'string' ? (PLAIN[said] ?? said.replace(/^passkey:/, 'passkey ').replace(/^device /, '')) : said);
 
+/** What kind of caller asked (`Asker`, server/http.ts): `from` can't tell a browser on this machine from a shell on it. */
+function askedBy(asker: unknown): string | null {
+  const a = (asker && typeof asker === 'object' ? asker : {}) as { kind?: string; device?: string | null; name?: string; uid?: string; title?: string };
+  switch (a.kind) {
+    case 'person': return a.device ?? 'you, signed in';
+    case 'preview': return a.device ?? 'a preview in the app';
+    case 'session': return a.uid ? `session “${a.title ?? a.uid}”` : 'a session';
+    case 'terminal': return 'the command line';
+    case 'token': return a.name ? `API token “${a.name}”` : 'API token';
+    case 'open': return 'sign-in off';
+    case 'unknown': return 'unknown caller';
+    default: return null;
+  }
+}
+
 /** Who or what an entry of the security log is about. */
-export const whose = (a: AuditEntry) => [a.device, a.label, plain(a.via), a.reason, plain(a.from), plain(a.by)].filter(Boolean).join(' · ');
+export const whose = (a: AuditEntry) => [askedBy(a.asker), a.device, a.label, plain(a.via), a.reason, plain(a.from), plain(a.by)].filter(Boolean).join(' · ');
 
 /** The log with the same thing over and over as one line: its newest time, and how often in a row. */
 export function inARow(audit: AuditEntry[]): Array<{ a: AuditEntry; n: number }> {
