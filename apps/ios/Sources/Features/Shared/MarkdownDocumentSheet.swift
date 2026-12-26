@@ -202,7 +202,7 @@ private struct MarkdownDocumentPage: View {
 
     private func copy(_ text: String) {
         UIPasteboard.general.string = text
-        Haptics.success()
+        Haptics.tap()
         copied.say()
     }
 }
