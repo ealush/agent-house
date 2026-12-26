@@ -95,6 +95,8 @@ export type RawWindow = {
   /** JSON from hooks: what the agent is doing / what it's blocked on. */
   hookDetail: string;
   hookAsk: string;
+  /** Its pane's cells in a row; 0 if tmux didn't say. */
+  width: number;
 };
 
 const WINDOW_FIELDS = [
@@ -128,6 +130,7 @@ const WINDOW_FIELDS = [
   // How many rows there should be: a list cut between two of them has only whole ones.
   'session_windows',
   'server_sessions',
+  'pane_width',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -230,6 +233,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       hookDetail: f[22] ?? '',
       hookAsk: f[23] ?? '',
       doneAt: Number(f[24]) || 0,
+      width: Number(f[28]) || 0,
     });
   }
   if (pid) {

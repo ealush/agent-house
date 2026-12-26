@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parsePicker } from './choices.ts';
-import { CUT_NOTE, readPermission, UNREAD } from './permission.ts';
+import { CUT_NOTE, readPermission, toldOf, UNREAD } from './permission.ts';
 import { inputBoxUp } from './agentgate.ts';
 import { askFingerprint } from './sessions.ts';
-import { checkApprovalGuardrail } from './supervision.ts';
+import { checkApprovalGuardrail, guarded } from './supervision.ts';
 import { askLine } from './push.ts';
 import { readAsk } from '../web/askView.ts';
 import type { Ask } from './sessions.ts';
@@ -144,4 +144,28 @@ test('the same words from another agent are another request', () => {
   const { ask } = readPermission(screen('subagent-49x37'), DATE);
   assert.equal(askFingerprint(ask, undefined, 1000), askFingerprint(ask, undefined, 1000));
   assert.notEqual(askFingerprint(ask, undefined, 1000), askFingerprint(ask, undefined, 1009));
+});
+
+test("Claude Code's own requests: a yes from another only for the main agent's, told whole and drawn to the letter under its own rule", () => {
+  const said = 'mkdir -p build/x && cp README.md build/x/';
+  const own = screen('command-80x24');
+  const refused = (rows: string[], told: string | null, width: number) => {
+    const { ask } = readPermission(rows, told === null ? { kind: 'tool', text: 'Bash' } : { kind: 'command', text: told }, width);
+    return guarded(ask, toldOf(ask), { tells: true })?.rule ?? null;
+  };
+  assert.equal(refused(own, said, 80), null);
+  const rule = own.findLastIndex((l) => /^─+$/.test(l));
+  for (const [what, rows, told, width] of [
+    ['nothing told', own, null, 80],
+    ['another command', own, 'date', 80],
+    ['a space moved', own, said.replace('build/x &&', 'build/ x &&'), 80],
+    ['only its beginning', own, `${said}…`, 80],
+    ['a wider window than its rule', own, said, 81],
+    ['a width nobody knows', own, said, 0],
+    ['its rule gone', own.slice(rule + 1), said, 80],
+    ['its rule set in', own.with(rule, ` ${own[rule].slice(1)}`), said, 80],
+  ] as const) assert.equal(refused([...rows], told, width), 'not_on_screen', what);
+  // Whatever was told, a subagent's own command to the letter among it, at every size recorded.
+  const whole = 'sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && rm -rf scratch/old && echo cleaned';
+  for (const size of ['100x45', '80x18', '49x37', '49x20', '49x10', '49x8', '40x37']) for (const told of [null, whole, 'date']) assert.ok(refused(screen(`subagent-${size}`), told, parseInt(size)), `${size}, ${told}`);
 });
