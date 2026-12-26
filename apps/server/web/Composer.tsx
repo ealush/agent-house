@@ -711,7 +711,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               const result = await sendAgain(client, target, draft, id, 3, 2000, () => target === current.current && asks.current === asked);
               if (result) return await took(result);
               // Not asked again: it may still have gone the first time.
-              const there = await landed(client, target, { text: draft, at }, 1);
+              const there = await landed(client, target, { id, text: draft, at }, 1);
               if (there) return updateOutgoing(id, { state: there, confirmedAt: Date.now() });
             } else {
               const there = await landed(client, target, { text: draft, at });

@@ -210,8 +210,8 @@ test('one text stands for another only when it goes on from it, in whole words',
 
 type Said = { role: string; at: number; parts: Array<{ type: string; text: string }> };
 /** A host that keeps drafts, a queue and a conversation, reached or not; every write it was sent. */
-function host(o: { drafts?: Record<string, { text: string; at: number; client?: string }>; queue?: Array<{ id: string; text: string; at: number }>; said?: Said[] } = {}) {
-  const h = { away: false, drafts: o.drafts ?? {}, queue: o.queue ?? [], said: o.said ?? [], puts: [] as string[], posts: [] as string[] };
+function host(o: { drafts?: Record<string, { text: string; at: number; client?: string }>; queue?: Array<{ id: string; text: string; at: number; unsent?: boolean }>; said?: Said[]; /** What it types in now, and watches for. */ inHand?: Record<string, { id: string; text: string; at: number }> } = {}) {
+  const h = { away: false, /** Since when it runs. */ since: 0, inHand: o.inHand ?? {}, drafts: o.drafts ?? {}, queue: o.queue ?? [], said: o.said ?? [], puts: [] as string[], posts: [] as string[] };
   globalThis.fetch = (async (url: string, init: { method?: string; body?: string } = {}) => {
     if (h.away) throw new TypeError('Failed to fetch');
     const [, uid, what] = /\/api\/sessions\/([^/]+)\/(\w+)/.exec(String(url)) ?? [];
@@ -224,6 +224,8 @@ function host(o: { drafts?: Record<string, { text: string; at: number; client?: 
     } else if (what === 'draft') out = { draft: h.drafts[uid] ? { device: 'iPhone', client: 'phone', ...h.drafts[uid] } : null };
     else if (what === 'queue') out = h.queue;
     else if (what === 'feed') out = { entries: h.said };
+    else if (String(url) === '/api/state') out = { windows: Object.entries(h.inHand).map(([uid, delivering]) => ({ uid, delivering })) };
+    else if (String(url) === '/api/system/version') out = { running: { commit: 'c', startedAt: new Date(h.since).toISOString() } };
     else if (init.method === 'POST') h.posts.push(String(url));
     return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
   }) as typeof fetch;
@@ -277,6 +279,36 @@ test('a send the page didn’t see answered: found in the conversation it’s go
   const [back] = outbox.failedSends('', 's5');
   assert.deepEqual([back.id, back.text, back.maybe], ['out-2', 'it did not', false]);
   assert.deepEqual(h.posts, []);
+});
+
+test('a send the page didn’t see answered, still in the host’s hand: it isn’t called not sent; nor is one the host itself couldn’t confirm; the same words of a moment before are no proof', async () => {
+  const now = Date.now(), at = Math.floor(now / 1000);
+  host({ inHand: { s51: { id: 'out-51', text: 'being typed in', at }, s52: { id: 'before', text: 'carry on', at } }, queue: [{ id: 'out-53', text: 'never confirmed', at, unsent: true }, { id: 'before', text: 'yes', at, unsent: true }] });
+  for (const [uid, id, text] of [['s51', 'out-51', 'being typed in'], ['s52', 'out-52', 'carry on'], ['s53', 'out-53', 'never confirmed'], ['s54', 'out-54', 'yes']]) page({ kind: 'send', uid, id, text, at: now - 500, page: 'gone', named: true } as never);
+  await bringBack();
+  await until(() => stored().length === 2 && ['s52', 's54'].every((uid) => outbox.failedSends('', uid).length === 1), 'two with the host, and the two it has nothing of said');
+  for (const uid of ['s51', 's53']) assert.deepEqual(outbox.failedSends('', uid), []);
+  assert.deepEqual(outbox.allOutgoing().filter((o) => o.uid === 's51').map((o) => o.state), ['sent'], 'its bubble stays');
+});
+
+test('a host that starts again as it types a send in: no answer isn’t a no, and one it has no trace of may have been sent', { timeout: 20_000 }, async () => {
+  const now = Date.now();
+  const h = host();
+  page({ kind: 'send', uid: 's55', id: 'out-55', text: 'found again', at: now - 500, page: 'gone', named: true } as never);
+  page({ kind: 'send', uid: 's56', id: 'out-56', text: 'no trace', at: now - 500, page: 'gone', named: true } as never);
+  // The first answers are a no, then it's gone for longer than they'd take, and comes back with one of them in hand.
+  await bringBack();
+  await new Promise((r) => setTimeout(r, 2500));
+  h.away = true;
+  await new Promise((r) => setTimeout(r, 5000));
+  assert.deepEqual(['s55', 's56'].flatMap((uid) => outbox.failedSends('', uid)), [], 'nothing said while it can’t be asked');
+  h.inHand = { s55: { id: 'out-55', text: 'found again', at: Math.floor(now / 1000) } };
+  h.since = Date.now();
+  h.away = false;
+  await until(() => outbox.failedSends('', 's56').length === 1, 'said');
+  const [no] = outbox.failedSends('', 's56');
+  assert.deepEqual([no.maybe, no.named], [true, false], 'may have been sent, and its id is no help: look before sending it again');
+  assert.deepEqual([outbox.failedSends('', 's55'), outbox.allOutgoing().find((o) => o.id === 'out-55')?.state], [[], 'sent']);
 });
 
 test('a message is on the device from the press of Send until the host has it, also when it fails', () => {
