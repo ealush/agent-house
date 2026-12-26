@@ -14,6 +14,7 @@ import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
 import { chrome } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -66,7 +67,7 @@ before(async () => {
     else process.env.AH_DIST = saved.dist;
   }
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle');
-  browser = await chromium.launch({ executablePath: chrome });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
 });
 
 after(async () => {
@@ -84,7 +85,13 @@ async function asking(name: string, { view = 'gui', asks = 'rows', works = '', p
   const row = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name);
   await until(async () => !!(await row())?.askId, 20_000, 'its first prompt');
   const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
-  await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
+  await page.addInitScript((v) => {
+    localStorage.setItem('ah.view', v);
+    // What a phone would feel: each pattern the page asks vibrate() for (web/haptic.ts).
+    const w = window as unknown as { felt: string[] };
+    w.felt = [];
+    Object.defineProperty(navigator, 'vibrate', { configurable: true, value: (p: unknown) => (w.felt.push(JSON.stringify(p)), true) });
+  }, view);
   await page.goto(`http://localhost:${ah.port}/#${(await row()).uid}`, { waitUntil: 'domcontentloaded' });
   const press = (x: number, y: number) => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   return { page, row, press, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
@@ -132,6 +139,39 @@ for (const view of ['gui', 'terminal'])
         await until(() => answers().length > had, 5000, 'one press answers');
         await page.context().close();
       });
+
+/** What was felt but for a nudge's warning, which another session may give at any time. */
+const felt = async (page: Page) => (await page.evaluate(() => (window as unknown as { felt: string[] }).felt)).filter((p) => p !== '[12,60,12]');
+
+for (const [what, asks, tick] of [['Approve', 'plain', '10'], ['Deny', 'plain', '14'], ['Yes', 'rows', '6']])
+  test(`phone: ${what} is felt as a press, never as "it worked", which the host may still refuse; a press the page ignores isn't felt`, { skip, timeout: 60_000 }, async () => {
+    const it = await asking(`zz-felt-${what}`, { asks, phone: true });
+    const { page, press } = it;
+    let sent = 0;
+    let refuse = () => {};
+    const refused = new Promise<void>((ok) => (refuse = ok));
+    await page.route(/\/(choose|answer)$/, async (r) => (sent++, await refused, r.fulfill({ status: 409, json: { error: 'it is asking something else now', code: 'prompt_changed' } })));
+    const button = page.locator('button:visible').filter({ hasText: new RegExp(`^\\s*(1\\s*)?${what}\\s*$`) }).first();
+    const at = async () => {
+      const b = (await button.boundingBox())!;
+      return [b.x + b.width / 2, b.y + b.height / 2] as const;
+    };
+    // At once, as it's drawn: whether that press counts is the page's rule. It's felt if it does, and only then.
+    await button.waitFor({ timeout: 20_000 });
+    await press(...(await at()));
+    await page.waitForTimeout(400);
+    assert.equal((await felt(page)).length, sent, 'felt as often as sent');
+    if (!sent) {
+      await page.waitForTimeout(600);
+      await press(...(await at()));
+      await until(() => sent === 1, 5000, 'sent');
+    }
+    assert.deepEqual(await felt(page), [tick], 'on its way: a press, no more');
+    refuse();
+    await page.waitForTimeout(600);
+    assert.deepEqual(await felt(page), [tick], 'and refused: still no success');
+    await page.context().close();
+  });
 
 for (const [view, asks] of [['gui', 'rows'], ['terminal', 'plain']])
   test(`${view === 'gui' ? 'Chat' : 'Terminal'}: a request that just came doesn’t feel a press, so none looks taken`, { skip, timeout: 60_000 }, async () => {
