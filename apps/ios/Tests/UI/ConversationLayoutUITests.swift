@@ -12,10 +12,10 @@ import XCTest
 ///   lists its rows to accessibility;
 /// - what you're reading stays where it is.
 ///
-/// Skipped unless a demo host is given, with its local token for driving the session:
+/// Skipped unless a demo host is given, with its signed-in device's token for driving the session:
 ///
 ///     TEST_RUNNER_AH_LAYOUT=1 TEST_RUNNER_AH_DEMO_ORIGIN=http://127.0.0.1:47691 \
-///     TEST_RUNNER_AH_DEMO_CODE=<scripts/demo/code.mjs> TEST_RUNNER_AH_DEMO_TOKEN=<demo.json localToken> \
+///     TEST_RUNNER_AH_DEMO_CODE=<scripts/demo/code.mjs> TEST_RUNNER_AH_DEMO_TOKEN=<demo.json you> \
 ///     xcodebuild test … -only-testing:AgentHubNativeUITests/ConversationLayoutUITests
 ///
 /// TEST_RUNNER_AH_TOUR_OUT=<folder on the Mac> also keeps the screenshots taken along the way there.
@@ -31,7 +31,7 @@ final class ConversationLayoutUITests: XCTestCase {
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
               let token = environment["AH_DEMO_TOKEN"], environment["AH_DEMO_CODE"] != nil else {
-            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, local token).")
+            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, its device's token).")
         }
         continueAfterFailure = false
         host = DemoHost(origin: origin, token: token)
@@ -1769,7 +1769,8 @@ final class ConversationLayoutUITests: XCTestCase {
     }
 }
 
-/// The demo host's API, with its local token: what another device would do to the session.
+/// The demo host's API, as the device signed in to it (`you` in demo.json): what another device of yours would do
+/// to the session. The host's own token would send as "Sender unknown", and answers nothing for you.
 /// The reactions a swipe left offers (the app's `Reaction.all`), by the label each button is named by.
 enum Reaction {
     static let labels = ["Agree", "Disagree", "Explain", "Do it", "Ship it"]
@@ -1789,7 +1790,6 @@ struct DemoHost {
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("1", forHTTPHeaderField: "X-AH")
-        request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -1849,7 +1849,6 @@ struct DemoHost {
         parts.path = "/ws/\(id)"
         var request = URLRequest(url: parts.url ?? origin)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
         let viewer = URLSession.shared.webSocketTask(with: request)
         viewer.resume()
         try await viewer.send(.string("{\"t\":\"r\",\"c\":\(columns),\"r\":\(rows)}"))

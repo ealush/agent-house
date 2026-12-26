@@ -28,7 +28,7 @@ final class AnswerUITests: XCTestCase {
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
               let token = environment["AH_DEMO_TOKEN"], environment["AH_DEMO_CODE"] != nil else {
-            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, local token).")
+            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, its device's token).")
         }
         host = DemoHost(origin: origin, token: token)
         try await host.reset(Self.session)
