@@ -198,6 +198,8 @@ GET /api/sessions/:uid/queue[].id: string
 GET /api/sessions/:uid/queue[].named: boolean
 GET /api/sessions/:uid/queue[].text: string
 GET /api/sessions/:uid/queue[]: object
+GET /api/sessions/:uid/sent/:id.state: null|string
+GET /api/sessions/:uid/sent/:id: object
 GET /api/spaces.projects: array
 GET /api/spaces.projects[].conversations: number
 GET /api/spaces.projects[].live: number

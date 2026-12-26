@@ -539,6 +539,11 @@ export class QueueManager {
     if (r) this.registry.setMeta(uid, 'ah.delivered', withDelivered((r.meta['ah.delivered'] as string[] | undefined) ?? [], id));
   }
 
+  /** Out of the list, and not yet seen in the conversation: being typed in, or watched for. */
+  inHand(uid: string, id: string): boolean {
+    return this.typing.get(uid)?.id === id || this.unconfirmed.get(uid)?.item.id === id;
+  }
+
   wasDelivered(uid: string, id: string): boolean {
     this.unconfirmed.get(uid);
     return ((this.registry.get(uid)?.meta['ah.delivered'] as string[] | undefined) ?? []).includes(id);

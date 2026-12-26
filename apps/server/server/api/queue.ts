@@ -15,6 +15,8 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
     // `?unsent=1`: what the agent never took first (`unsent: true`). Asked for, so a client that
     // places rows by their index in this list (move) never counts rows it doesn't know.
     route('GET', /^\/api\/sessions\/([\w-]{1,40})\/queue$/, ({ res, m, url }) => send(res, 200, core.queue(m[1], url.searchParams.get('unsent') === '1'))),
+    // By the id its sender gave it, never by its words: a page that lost the answer asks before it says "not sent".
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/sent\/([\w-]{1,40})$/, ({ res, m }) => send(res, 200, { state: core.messageNamed(m[1], m[2]) })),
     route('DELETE', /^\/api\/sessions\/([\w-]{1,40})\/queue(?:\/([\w-]{1,40}))?$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'queue');
       const removed = await core.clearQueue(m[1], m[2], callerTag(req));

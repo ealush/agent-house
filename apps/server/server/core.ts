@@ -1798,6 +1798,14 @@ export class Core {
     return waiting ? answer(waiting, 'queued') : null;
   }
 
+  /** What became of the message its sender named `id`: waiting; being typed in, or watched for; in the conversation; or not here (never arrived, or taken out). */
+  messageNamed(ref: string, id: string): 'queued' | 'delivering' | 'delivered' | null {
+    const uid = this.registry.uidOf(ref);
+    if (uid && this.queues.inHand(uid, id)) return 'delivering';
+    const known = this.namedAgain(ref, id);
+    return known && (known.outcome === 'queued' ? 'queued' : 'delivered');
+  }
+
   private applyLaunchChange(uid: string, change: LaunchChange) {
     if (change.model !== undefined) this.registry.setMeta(uid, 'ah.launch.model', change.model === 'default' ? undefined : change.model);
     if (change.effort !== undefined) this.registry.setMeta(uid, 'ah.launch.effort', change.effort === 'default' ? undefined : change.effort);

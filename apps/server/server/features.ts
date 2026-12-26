@@ -108,8 +108,8 @@ export const FEATURES: Record<string, number> = {
   queueHeld: 1,
   /** Windows' `cwdGone`: true while nothing is at the session's `cwd` any more (its folder was deleted). */
   cwdGone: 1,
-  /** POST /api/sessions/:ref/send takes an optional `id` ([\w-]{1,40}): asking again with it answers, never types twice. */
-  sendId: 1,
+  /** POST /api/sessions/:ref/send takes an optional `id` ([\w-]{1,40}): asking again with it answers, never types twice. 2: GET /api/sessions/:uid/sent/:id says what became of it, sending nothing. */
+  sendId: 2,
   /** Subagents as sessions (server/subagents, docs/spec/16-subagents.md): windows' `subagents` counts, GET /api/sessions/:ref/subagents, child refs' feeds. */
   subagents: 1,
   /** /api/spaces: where sessions belong; Spaces with shared preferences, memory, knowledge promotion & explicit session membership (server/spaces, docs/spec/17-spaces.md). 2: Space-owned context for all Space kinds, PUT /api/sessions/:uid/space, knowledge promote, Chief brief. 3: Spaces are only the ones made (a repository or folder is a project, attached to one with PUT /api/spaces/:name/projects); `space` on sessions and History is the Space each is in (absent: none). 4: the list also has the `projects` sessions run in and, asked by a session, where it is (`you`); PUT /api/spaces/:name/name renames one; a name may be in any script. */
