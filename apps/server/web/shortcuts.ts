@@ -1164,6 +1164,14 @@ export function runCommandSoon(id: CommandId, ms = 1500): void {
   requestAnimationFrame(attempt);
 }
 
+/** Whether this key, where it was pressed, is one of ah's shortcuts or the first of a two-key one. */
+export function hasShortcut(e: KeyboardEvent): boolean {
+  const scope = shortcutContext(e.target);
+  const overrides = loadOverrides();
+  const chord = chordFromEvent(e);
+  return !!chord && (!!matchShortcut(e, scope, overrides, scope === 'field' ? fieldState(e.target) : {}) || startsSequence(chord, scope, overrides));
+}
+
 let capture: ((e: KeyboardEvent) => void) | null = null;
 
 /** While set, the shortcut listener hands the next key here instead of running a command. */

@@ -55,7 +55,7 @@ const row = (page: Page, i: number) => page.locator('a.side-session', { hasText:
 const draft = async (i: number) => (await http(ah, 'GET', `/api/sessions/${uids[i]}/draft`)).json().draft?.text ?? '';
 const shown = (page: Page) => page.evaluate(() => location.hash.slice(1));
 
-async function open(options: { calm?: boolean } = {}) {
+async function open(options: { calm?: boolean; mac?: boolean } = {}) {
   for (const uid of uids) await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '' } });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 }, reducedMotion: options.calm ? 'reduce' : 'no-preference' });
   const page = await ctx.newPage();
@@ -67,6 +67,7 @@ async function open(options: { calm?: boolean } = {}) {
     const start = document.startViewTransition?.bind(document);
     if (start) document.startViewTransition = ((cb: () => void) => start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb)) as typeof document.startViewTransition;
   });
+  if (options.mac) await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
   await page.goto(`http://localhost:${ah.port}/#${uids[0]}`);
   await box(page).waitFor();
   await row(page, 1).waitFor();
@@ -341,6 +342,53 @@ test('a key held and then the keyboard put somewhere outside, as a screen reader
       if (!stays) wrong.push(`${key}, ${how}, after ${wait} ms: ${took.join(' > ')}`);
     }
   await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
+test('on a Mac, a message may begin with an Option letter (é, @); Option with a digit is still ah\'s shortcut, and Alt on another machine', { skip, timeout: 60_000 }, async () => {
+  const wrong: string[] = [];
+  for (const mac of [true, false]) {
+    const { ctx, page } = await open({ mac });
+    const cdp = await ctx.newCDPSession(page);
+    const key = (type: string, k: string, code: string, vk: number, more = {}) => cdp.send('Input.dispatchKeyEvent', { type, key: k, code, windowsVirtualKeyCode: vk, ...more } as never);
+    const option = async (then: () => Promise<unknown>) => {
+      await key('rawKeyDown', 'Alt', 'AltLeft', 18, { modifiers: 1 });
+      await then();
+      await key('keyUp', 'Alt', 'AltLeft', 18);
+    };
+    const cases: Array<[string, () => Promise<unknown>, string]> = [
+      ['Option+L', () => option(() => key('keyDown', '@', 'KeyL', 76, { modifiers: 1, text: '@', unmodifiedText: 'l' })), '@hello'],
+      ['Option+E, e', async () => {
+        await option(async () => {
+          await key('rawKeyDown', 'Dead', 'KeyE', 69, { modifiers: 1 });
+          await cdp.send('Input.imeSetComposition', { text: '´', selectionStart: 1, selectionEnd: 1 });
+        });
+        await cdp.send('Input.insertText', { text: 'é' });
+      }, 'éhello'],
+    ];
+    if (mac) {
+      let at = 0;
+      for (const [name, first, wanted] of cases) {
+        const from = at;
+        at = (at + 1) % 2;
+        await row(page, at).click();
+        await first();
+        await page.keyboard.type('hello', { delay: 15 });
+        await page.waitForTimeout(400);
+        const there = await box(page).inputValue();
+        await box(page).fill('');
+        await page.waitForTimeout(900);
+        if (there !== wanted || (await draft(from))) wrong.push(`${name}: "${there}" there, "${await draft(from)}" left behind`);
+      }
+    }
+    // Its own shortcut (Option+2, a workspace), and any Alt elsewhere: nothing is written.
+    const [k, code, vk] = mac ? ['™', 'Digit2', 50] : ['l', 'KeyL', 76];
+    await row(page, 1).click();
+    await option(() => key('rawKeyDown', k as string, code as string, vk as number, { modifiers: 1 }));
+    await page.waitForTimeout(600);
+    for (const i of [0, 1]) if (await draft(i)) wrong.push(`${mac ? 'Option+2' : 'Alt+L'} wrote "${await draft(i)}"`);
+    await ctx.close();
+  }
   assert.deepEqual(wrong, []);
 });
 
