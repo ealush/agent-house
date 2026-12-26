@@ -1,5 +1,5 @@
 import { inboxRows, teamLine, workingSince } from './activity.ts';
-import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
@@ -8,8 +8,11 @@ import { DecisionCard } from './DecisionCard.tsx';
 import { Notices } from './Notices.tsx';
 import { InterruptedCard } from './InterruptedCard.tsx';
 import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from './api.ts';
-import { landing, mayAnswer, useSettling, useMayAnswer } from './askGuard.ts';
+import { nothingOpen, openNext, type Open, type Place } from './openNeeds.ts';
+import { landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
+import { useStay } from './stay.ts';
+import { useStill } from './still.ts';
 import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
@@ -76,7 +79,8 @@ type Props = {
   onOpenKey?: (key: string) => void;
   /** Asked now, it says later whether you're still where you are (App.tsx). */
   fromHere?: () => () => boolean;
-  onAnswer: (w: Win, answer: 'approve' | 'deny') => void;
+  /** False once it's known that it didn't get there. */
+  onAnswer: (w: Win, answer: 'approve' | 'deny') => void | Promise<boolean>;
   clientFor: (host: string | undefined) => HostApi;
   /** Open New session; in a chosen Space, `where` carries its folder, host and Space Chief context. */
   onNew: (where?: { cwd?: string; host?: string; spaceContext?: { name: string; host: string; chiefs: Win[] }; prompt?: string; noteId?: string }) => void;
@@ -256,12 +260,18 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // For the menu: how many need you in each Space, also in one you're not looking at.
   const needsThere = needsBy(all, (x) => `${x.host}\n${placedSpace(x, spaced)}`);
   // What needs you, most urgent first: the first open, each other one line that opens in place.
+  const answered = useRef({ key: '', at: -Infinity });
+  const answers = (key: string) => (out: unknown) => {
+    const mine = (answered.current = { key, at: performance.now() });
+    const none = () => void (answered.current === mine && (answered.current = { key: '', at: -Infinity }));
+    void Promise.resolve(out).then((went) => went === false && none(), none);
+  };
   const asks: Need[] = [
     ...incidents.map((i): Need => ({
       key: `interrupted:${i.id}`,
       mark: <Icon name="reload" size={14} />,
       title: i.count === 1 ? 'A session was interrupted' : `${i.count} sessions were interrupted`,
-      card: <InterruptedCard incident={i} only={!!chosen} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={clientFor(state.hostname)} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
+      card: <InterruptedCard incident={i} only={!!chosen} sessions={cutOff.filter((h) => h.interrupted!.incident === i.id).sort((a, b) => Number(b.interrupted!.midTurn) - Number(a.interrupted!.midTurn))} client={answering(clientFor(state.hostname), answers(`interrupted:${i.id}`))} onOpen={(h) => (onOpenHistory ?? onResume)?.(h)} />,
     })),
     ...asking.map((w): Need => ({
       key: w.key,
@@ -271,7 +281,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       title: w.title,
       line: snippet(w),
       at: lastActive(w),
-      card: <AskCard inSpace={!!chosen} w={w} client={clientFor(w.host)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={onAnswer} />,
+      card: <AskCard inSpace={!!chosen} w={w} client={answering(clientFor(w.host), answers(w.key), !!w.ask?.dialog && w.ask.dialog.answered + 1 < w.ask.dialog.total)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={(w, a) => answers(w.key)(onAnswer(w, a))} />,
     })),
     ...reviews.map((r): Need => ({
       key: `${r.stackId}:${r.pr}:${r.kind}`,
@@ -287,12 +297,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       title: d.title,
       line: d.from?.title || d.name,
       at: d.askedAt || undefined,
-      card: <DecisionCard d={d} client={clientFor(state.hostname)} onOpen={d.from && opener(d.from.uid)} />,
+      card: <DecisionCard d={d} client={answering(clientFor(state.hostname), answers(`decision:${d.runId}`))} onOpen={d.from && opener(d.from.uid)} />,
     })),
   ];
   const steady = useSteadyOrder(asks);
-  const openAsks = useOpenNeeds(steady);
+  const openAsks = useOpenNeeds(steady, chosen ? `${chosen.host}\n${chosen.name}` : '', answered);
   const flip = useFlip<HTMLDivElement>(order);
+  useStay(flip, '.need-open', '.need-line');
   const follow = useFocusFollows(flip, order);
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
@@ -660,37 +671,79 @@ function useSteadyOrder(items: Need[]): Need[] {
   return steady;
 }
 
-/**
- * Which cards are open: the ones you opened, and always at least the first. An open card stays open
- * until it's answered, whatever arrives.
- */
-function useOpenNeeds(items: Need[]) {
-  const keys = items.map((n) => n.key);
-  const [opened, setOpened] = useState<string[]>([]);
-  const still = opened.filter((k) => keys.includes(k));
-  const lead = !still.length && keys.length ? keys[0] : null;
-  const shown = lead ? [lead] : still;
+/** The request you last sent an answer to from its card here, and when. */
+type Answered = { current: { key: string; at: number } };
+/** The same host, and `sent` told of each answer that goes to it, with how that ends: only an answer that gets there is one, not a press that
+ *  opens or ticks something in the card, a step back, nor a question (`step`) with more of them to come. */
+function answering(client: HostApi, sent: (out: Promise<unknown>) => void, step = false): HostApi {
+  const told = <A extends unknown[], R>(send: (...a: A) => Promise<R>, is: (...a: A) => boolean = () => true) => (...a: A): Promise<R> => {
+    const out = send(...a);
+    if (is(...a)) sent(out);
+    return out;
+  };
+  const { choose, answerGate, answerQuestion, answerQuestions, decideRun, restore, restoreInterrupted, dismissInterrupted } = client;
+  return {
+    ...client,
+    choose: told(choose), answerQuestions: told(answerQuestions), answerQuestion: told(answerQuestion, () => !step), answerGate: told(answerGate, (_, a) => !('back' in a)),
+    decideRun: told(decideRun), restore: told(restore), restoreInterrupted: told(restoreInterrupted), dismissInterrupted: told(dismissInterrupted),
+  };
+}
+
+/** Which cards are open, and where (openNeeds.ts). `page`: whose requests these are. */
+function useOpenNeeds(items: Need[], page: string, answered: Answered) {
+  const was = useRef<Open>(null);
+  was.current ??= nothingOpen(page);
+  // The lines you've pressed that no drawing has opened yet.
+  const pressed = useRef<string[]>([]);
+  const [, draw] = useReducer((n: number) => n + 1, 0);
+  const now = performance.now();
+  const taken = pressed.current;
+  const { stood } = was.current;
+  const { next, lead, after: yours } = openNext(was.current, items, page, { at: now, pressed: taken, answered: answered.current, yourNextPart, rests: (w) => restsUntil(w, now) > now });
+  useLayoutEffect(() => {
+    was.current = next;
+    pressed.current = pressed.current.filter((k) => !taken.includes(k));
+  });
   // One that opens by itself comes under a finger that was after something else: the card before it, a row, Back.
   // Only on a page you haven't touched since it loaded is there no such finger.
   const drawn = useRef(false);
   const settling = useRef<string | null>(null);
   if (lead && (drawn.current || lastPress() > -Infinity)) settling.current = lead;
-  // What each open card asked last: a session works for a moment between two parts of a question, and its card goes and comes back.
-  const stood = useRef(new Map<string, Win | undefined>());
+  const after = useRef<string | null>(null);
+  if (yours) after.current = lead;
   useEffect(() => void (drawn.current = true), []);
-  useEffect(() => {
-    for (const n of items) if (shown.includes(n.key)) stood.current.set(n.key, n.asks);
+  const open = (key: string) => {
+    pressed.current = [...pressed.current, key];
+    draw();
+  };
+  return { shown: next.shown, settling: settling.current, after: after.current, place: next.place, stood, open };
+}
+
+/** The open cards that went from over one that's still open, by that one's key: it stays where it is (stay.ts), and the room says whose it was. */
+function useGoneOver(items: Need[], shown: string[], place: Place | null) {
+  const was = useRef<{ keys: string[]; shown: string[]; titles: Map<string, string>; gone: Map<string, Array<{ key: string; title: string; again?: boolean }>> }>({ keys: [], shown: [], titles: new Map(), gone: new Map() });
+  const here = new Set(items.map((n) => n.key));
+  const { keys, titles } = was.current;
+  const gone = new Map([...was.current.gone].filter(([k]) => shown.includes(k)).map(([k, all]) => [k, all.filter((g) => !here.has(g.key))]));
+  for (const [i, key] of keys.entries()) {
+    if (here.has(key) || !was.current.shown.includes(key)) continue;
+    const next = keys.slice(i + 1).find((k) => here.has(k) && shown.includes(k));
+    if (next) gone.set(next, [...(was.current.gone.get(key) ?? []), ...(gone.get(next) ?? []).filter((g) => g.key !== key), { key, title: titles.get(key)! }]);
+  }
+  if (place?.under && !gone.get(place.key)?.some((g) => g.key === place.under || g.again)) {
+    const again = place.under === place.key;
+    if (again || !here.has(place.under)) gone.set(place.key, [...(gone.get(place.key) ?? []), { key: again ? `${place.key} again` : place.under, title: place.title!, again }]);
+  }
+  useLayoutEffect(() => {
+    was.current = { keys: items.map((n) => n.key), shown, titles: new Map(items.map((n) => [n.key, n.title])), gone };
   });
-  const now = shown.join('\n');
-  useEffect(() => {
-    setOpened((was) => (was.join('\n') === now ? was : now ? now.split('\n') : []));
-  }, [now]);
-  return { shown, settling: settling.current, stood, open: (key: string) => setOpened([...shown, key]) };
+  return gone;
 }
 
 function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType<typeof useOpenNeeds>; onSettled: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const gone = useGoneOver(items, open.shown, open.place);
   // Opened by you: the keyboard goes on to the card's title, where its line was. Never to an answer: Enter pressed twice would give it.
   useLayoutEffect(() => {
     if (picked) box.current?.querySelector<HTMLElement>(`[data-need="${CSS.escape(picked)}"] .card-title`)?.focus({ preventScroll: true });
@@ -700,7 +753,17 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} before={open.stood.current.get(n.key)} onSettled={onSettled}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} after={open.after === n.key} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
+            {!!gone.get(n.key)?.length && (
+              <div className="need-gone">
+                {gone.get(n.key)!.map((g) => (
+                  <p key={g.key}>
+                    <bdi><Coded text={g.title} /></bdi>
+                    <span>· {g.again ? 'asks something else now' : 'no longer needs you'}</span>
+                  </p>
+                ))}
+              </div>
+            )}
             {n.card}
           </OpenNeed>
         ) : (
@@ -708,6 +771,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
             key={n.key}
             type="button"
             className="need-line"
+            data-line={n.key}
             data-flip={n.key}
             aria-expanded={false}
             style={n.color ? ({ '--agent': n.color } as React.CSSProperties) : undefined}
@@ -727,10 +791,16 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
   );
 }
 
+/** Which request it is, and which part of it, for what goes by that (stay.ts). */
+const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
+
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
-function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
+function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It came up into the place of one you've just answered. */ after: boolean; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
-  const { asked, held, used } = useSettling(asks, settle, before);
+  const { asked, held, used } = useSettling(asks, settle, before, after);
+  const came = useAskCame(asks);
+  const box = useRef<HTMLDivElement>(null);
+  useStill(box, asks);
   const landed = useRef(-Infinity);
   const waited = useRef(false);
   useEffect(() => {
@@ -740,14 +810,18 @@ function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: strin
   return (
     <div
       className="need-open"
+      ref={box}
       data-need={id}
+      data-asks={asksOf(asks)}
+      data-in-place={place ? `${place.n} ${place.line ? 'line' : 'under'} ${place.under ?? place.key}` : undefined}
+      data-after={after || undefined}
       inert={held || undefined}
       onFocusCapture={() => void (landed.current = landing())}
       onKeyDownCapture={used}
       onClickCapture={(e) => {
         // A link opens its page, and is no press on the request.
         if (!(e.target as Element).closest('a[href]')) used();
-        if (mayAnswer(Math.max(opened, asked), landed.current)) return;
+        if (readable(Math.max(opened, came())) && mayAnswer(Math.max(opened, asked), landed.current)) return;
         e.preventDefault();
         e.stopPropagation();
       }}
@@ -759,6 +833,7 @@ function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: strin
 
 function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { w: Win; /** On its Space's own page, which already says it. */ inSpace: boolean; client: HostApi; multiHost: boolean; narrow: boolean; onOpen: Props['onOpen']; onAnswer: Props['onAnswer'] }) {
   const may = useMayAnswer(w);
+  const rests = useRests(w);
   const { color, name } = look(w.agent);
   const agent = [name, shortModel(w.model)].filter(Boolean).join(' ');
   const ask = w.ask;
@@ -779,6 +854,8 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
         const option = e.currentTarget.querySelectorAll<HTMLButtonElement>('.ask-options .ask-option')[Number(e.key) - 1];
         if (!option || option.getAttribute('aria-disabled') === 'true') return;
         e.preventDefault();
+        // Too early to have been read: nothing shows for it, the keyboard stays where it was.
+        if (!may()) return;
         option.focus();
         option.click();
       }}
@@ -814,15 +891,15 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
         <div className="card-foot">
           {w.answerable ? (
             <>
-              <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
+              <button className="btn primary" {...(rests && RESTS)} title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
                 Approve
               </button>
-              <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
+              <button className="btn" {...(rests && RESTS)} title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
                 Deny
               </button>
             </>
           ) : (
-            <button className="btn primary" title={shortcutTitle('Reply', 'reply')} onClick={() => onOpen(w, true)}>
+            <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={() => onOpen(w, true)}>
               Reply
             </button>
           )}
@@ -852,7 +929,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
             <Icon name="diff" size={14} />
           </span>
         </span>
-        <button className="card-title" onClick={onOpen}>
+        <button className="card-title" data-harmless onClick={onOpen}>
           {r.role ? `${r.role} · ` : ''}
           <bdi>{r.title}</bdi>
         </button>
@@ -863,7 +940,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
       </div>
       <div className="card-kind">{k.line}</div>
       <div className="card-foot">
-        <button className="btn primary" onClick={onOpen}>
+        <button className="btn primary" data-harmless onClick={onOpen}>
           {k.action}
         </button>
       </div>

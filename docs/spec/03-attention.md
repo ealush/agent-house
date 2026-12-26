@@ -109,12 +109,29 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   opens in place, the keyboard on its title and never on an answer. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
-  one meant for the last card doesn't answer this one. In the iPhone, iPad and Mac app a request is over as soon as the host
+  one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).
+  On the web that's for a card you sent an answer from, there, no more than 5 s before. Opening or ticking something in it is
+  none, nor an answer that didn't get to the host, nor a question with more of its form to come. The next one, in its place,
+  takes no press for a whole second then: a finger pressing twice still means the one you answered. It says so, as a moved
+  answer does. One that goes by itself (answered on another device, in a terminal, or by its agent) may have a finger on
+  its way to it: the next one opens where its own line stood, down from there, and the room over it says whose it was. Its title and question are in sight: from the very bottom the page scrolls
+  just as far as they need. Lines over the card that went stay lines.
+  The place it leaves is given to nobody: one that wasn't there yet, coming with that or up to 5 s after, opens under it
+  (several: the first of them, the others are lines below), and so does what the same session asks next, but for the next part of
+  a question you're answering, and after an answer of yours that was refused (above). With another card open, it's a line. The room stays until you've scrolled it off the top, and
+  nothing on the screen moves as it goes.
+  In the iPhone, iPad and Mac app a request is over as soon as the host
   took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
   comes back if the host still shows the same request 10 s later; another request shows at once. While
   an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
-  another device first, it goes with one quiet line, never as a failure. A card: agent mark, title (the
+  another device first, it goes with one quiet line, never as a failure. In the web client an answer refused
+  because its request has gone makes the page ask the host for the state at once, however live its
+  stream looks: what's there now takes the old card's place, one line says
+  the answer wasn't sent, and for 2 s that session's answers are faded and take no press, tap or key: a second,
+  impatient press on the same spot was meant for the old one. A card that just goes needs neither, and what the
+  agent asks after that is new: it's answered as ever, but for the 2 s from the refusal. The line shows
+  as well when the old card is still there a second later, or the host doesn't say. A card: agent mark, title (the
   link to the session), its place and agent quietly beside the time; the ask's summary
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from

@@ -13,6 +13,7 @@ import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from '../fake-agents.ts';
 import { openLevel } from './menus.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { pressed } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -207,7 +208,8 @@ test("desktop: a decision's long text reads in full on Show all", { skip, timeou
   await shot(page, 'jobs-6-decision-all.png');
   await card.getByRole('button', { name: 'Show less' }).click();
   assert.ok(!(await card.innerText()).includes('THE END.'));
-  await card.getByRole('button', { name: 'Stop here' }).click();
+  // That moved it: it ends something, so it's pressed once it stands there.
+  await pressed(card.getByRole('button', { name: 'Stop here' }));
   await card.waitFor({ state: 'detached' });
   await ctx.close();
 });

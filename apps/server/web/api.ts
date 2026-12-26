@@ -664,8 +664,8 @@ export class ApiError extends Error {
   }
 }
 
-/** An answer to a request that has gone: nothing was typed, and the new one shows by itself. */
-export const askMovedOn = (e: unknown): boolean => e instanceof ApiError && (e.code === 'prompt_changed' || e.code === 'not_waiting');
+/** An answer to a request that has gone: nothing was typed. What's shown is old, however live its stream looks (movedOn.ts). */
+export const askMovedOn = (e: unknown): e is ApiError => e instanceof ApiError && (e.code === 'prompt_changed' || e.code === 'not_waiting');
 
 /** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
 const OUTLIVES_MAX = 48 * 1024;

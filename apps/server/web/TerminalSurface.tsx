@@ -3,7 +3,8 @@ import { showError, showNotice } from './ask.tsx';
 import { clipboardFiles, readClipboard } from './clipboard.ts';
 import { shellQuote } from './api.ts';
 import { useStanding } from './standing.ts';
-import { useMayAnswer } from './askGuard.ts';
+import { RESTS, useMayAnswer, useRests } from './askGuard.ts';
+import { useStill } from './still.ts';
 import { Terminal, type TerminalHandle } from './Terminal.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { applyModifiers } from './keyboard.ts';
@@ -29,7 +30,10 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const askHeld = useRef(false);
   useKeyboardBack(askHeld, w.status === 'waiting' && !!w.ask, () => term.current?.focus());
   const may = useMayAnswer(w);
+  const rests = useRests(w);
   const standing = useStanding(w);
+  const actions = useRef<HTMLDivElement>(null);
+  useStill(actions, w);
 
   useImperativeHandle(ref, () => ({
     insert: (text) => {
@@ -111,18 +115,18 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
             <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
           ) : (
             <>
-              <div className="actions" {...standing}>
+              <div className="actions" ref={actions} {...standing}>
                 {w.answerable ? (
                   <>
-                    <button className="btn primary" title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
+                    <button className="btn primary" {...(rests && RESTS)} title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
                       Approve
                     </button>
-                    <button className="btn" title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
+                    <button className="btn" {...(rests && RESTS)} title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
                       Deny
                     </button>
                   </>
                 ) : (
-                  <button className="btn primary" title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
+                  <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
                     Reply
                   </button>
                 )}

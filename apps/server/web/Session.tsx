@@ -1,5 +1,5 @@
 import { workingSince } from './activity.ts';
-import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
+import { mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
 import { broughtByKey } from './pointer.ts';
 import { pressingWords, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
@@ -707,8 +707,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   }, active);
   // The chord pressed twice doesn't answer the prompt that came in between.
   const shown = useAskShown(w);
-  useCommand('approve', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
+  const came = useAskCame(w);
+  useCommand('approve', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 

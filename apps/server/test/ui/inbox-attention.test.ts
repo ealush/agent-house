@@ -12,6 +12,7 @@ import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { stood } from './stood.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -465,13 +466,14 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     }
 
     // Another request that looks like the next part: a second tap meant for the first answers nothing, however late it stands there.
-    const others: Array<[string, Record<string, Status>, More, string, More?]> = [
-      ['another session, whose question was half answered elsewhere', { A: 'idle', B: 'waiting' }, { dialog: { B: { ...part(1), question: 'B asks part 2?' } } }, 'B asks part 2?'],
-      ['the same session, a new question of as many parts', { A: 'waiting' }, { dialog: { A: { ...part(0), question: 'Something else?' } } }, 'Something else?'],
-      ['the same session a turn later, half answered elsewhere', { A: 'waiting' }, { dialog: { A: { ...part(1), question: 'A later part 2?' } }, turn: now }, 'A later part 2?'],
-      ['a part from an older host, which doesn’t name the turn', { A: 'waiting' }, { ...asks(part(1)), turn: null }, 'Part 2', { turn: null }],
+    // `bare`: it isn't what was asked there, and stands under that place (docs/spec/03-attention.md); a part of the same question stays in it.
+    const others: Array<[string, Record<string, Status>, More, string, boolean, More?]> = [
+      ['another session, whose question was half answered elsewhere', { A: 'idle', B: 'waiting' }, { dialog: { B: { ...part(1), question: 'B asks part 2?' } } }, 'B asks part 2?', true],
+      ['the same session, a new question of as many parts', { A: 'waiting' }, { dialog: { A: { ...part(0), question: 'Something else?' } } }, 'Something else?', true],
+      ['the same session a turn later, half answered elsewhere', { A: 'waiting' }, { dialog: { A: { ...part(1), question: 'A later part 2?' } }, turn: now }, 'A later part 2?', true],
+      ['a part from an older host, which doesn’t name the turn', { A: 'waiting' }, { ...asks(part(1)), turn: null }, 'Part 2', false, { turn: null }],
     ];
-    for (const [what, sessions, more, words, first] of others) {
+    for (const [what, sessions, more, words, bare, first] of others) {
       const { ctx, page, errors, sent, tap, next, under } = await start(first);
       await tap();
       await until(() => sent.length === 1, 'the first answers');
@@ -482,7 +484,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       await tap();
       await page.locator('.need-open:not([inert])').waitFor();
       // Asked now: nothing is under a finger while the card takes no press.
-      assert.ok(await under(), 'an answer is where the finger was');
+      assert.equal(await under(), !bare, `${what}: ${bare ? 'no answer' : 'an answer'} is where the finger was`);
       await page.waitForTimeout(100);
       assert.equal(sent.length, 1, `${what}: not answered by it`);
       assert.deepEqual(errors, []);
@@ -528,6 +530,28 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       await page.locator('.need-open:not([inert])').waitFor();
       await page.waitForTimeout(100);
       assert.equal(sent.length, waits[i] ? 1 : 2, waits[i] ? 'the tap answered nothing' : 'the tap answers it');
+      await ctx.close();
+    });
+
+    // A quick host, or a slow page: the card goes in the very step that sends, with no "Sending" drawn between.
+    await t.test('your answer and its card go in one step: the next part, 600 ms later, takes your tap at once', async () => {
+      const { ctx, page, errors, sent, tap, next } = await start();
+      await page.evaluate((busy) => {
+        const send = window.fetch;
+        window.fetch = (...a) => {
+          if (a[1]?.method === 'POST' && document.querySelector('.need-open')) (window as unknown as { push: (s: unknown) => void }).push(busy);
+          return send(...a);
+        };
+      }, stateOf({ A: 'busy' }));
+      await tap();
+      await until(() => sent.length === 1, 'the first answers');
+      await page.locator('.need-open').waitFor({ state: 'detached' });
+      await page.waitForTimeout(600);
+      assert.equal(await next({ A: 'waiting' }, asks(part(1)), 'Part 2'), false, 'waits for nothing');
+      await tap();
+      await until(() => sent.length === 2, 'the tap answers it');
+      assert.equal(await page.locator('[data-not-sent]').count(), 0);
+      assert.deepEqual(errors, []);
       await ctx.close();
     });
 
@@ -655,6 +679,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       }) as typeof window.setTimeout;
     });
     await page.locator('.card-needs .card-title').focus();
+    await stood(page.locator('.need-open .ask-option').first());
     await page.keyboard.press('1');
     await until(() => sent.length === 1, 'answered');
     await push({ A: 'waiting' }, { asks: { A: 'Write the file?' } });
@@ -707,6 +732,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     // Enter held on a permission's Yes: one answer, whatever has the keyboard while it repeats.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting', B: 'waiting' }));
     await settled(page, 'A').locator('.ask-option').focus();
+    await stood(settled(page, 'A').locator('.ask-option'));
     let release = await hold(page, 'Enter');
     await until(() => sent.length === 1, 'answered');
     await push({ A: 'idle', B: 'waiting' });
@@ -724,6 +750,7 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
     // The same session asks again in the same card: a number held, or pressed again at once, answers only the first.
     ({ ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { asks: { A: 'Read the file?' } }));
     await page.locator('.card-needs .card-title').focus();
+    await stood(page.locator('.need-open .ask-option').first());
     release = await hold(page, '1');
     await until(() => sent.length === 1, 'answered');
     const inert = await page.evaluate(async (s) => {

@@ -266,7 +266,12 @@ with the GUI's own diff.
 
 **A key answers only what you could have read** (`askGuard.ts`): held down, or pressed again within
 0.6 s, it still belongs to what was on screen before, so the question that takes an answered one's
-place, or appears as you type, isn't answered by it. A message in the box that would now be taken as
+place, or appears as you type, isn't answered by it. On the web a key (a digit, Enter, Space, the shortcuts for
+Approve and Deny) answers a request only once that has been on the page for 0.4 s, however you came to it: Alt+Down and
+a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
+The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
+them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
+A message in the box that would now be taken as
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.
 
@@ -275,7 +280,9 @@ off, by another button or on the card's words leaves it where you were writing. 
 press takes it off, as it takes the ring away: no key presses what you can't see it on. (A tick you clicked in a form
 does take the next Space, as any box in a browser: you see it change, and nothing is sent.) After that, or a click that
 answered, Space, Enter and digits give nothing on the card until an arrow or Tab goes to a choice, or **Reply** to the
-question, also for what's asked next, however the keyboard had come there. After an answer by a key the next
+question, also for what's asked next, however the keyboard had come there. The same goes for what else a press does on a card:
+"Show all", the menu of other ways to answer once it's closed again, and the last pick of a form of several questions,
+after which Ctrl+Enter, Tab or the button sends it, and Enter alone doesn't. After an answer by a key the next
 request takes keys as before.
 A waiting session opened by a pointer, a link or a notification has the keyboard in its message box; one opened by a
 key, or reached by **Reply**, has it on the question. The Terminal view has no message box: there it's the terminal's.
@@ -288,6 +295,28 @@ reader's press isn't held back by this. Until then nothing in it shrinks or ligh
 no press looks taken that wasn't. A sign-in stays the same request while the words around its link, code or
 choices move. The decisions on the Jobs page hold the same when one moves up. On the web a request stands
 at the end, over the box, however short the conversation: it's often drawn before that has come, which then moves nothing.
+
+**A press is for what stood under it**, on the web, wherever there is something to answer: the Inbox, a conversation,
+under the terminal, a decision, interrupted sessions, every notice at once, Review's next step, trusting a folder. (What only
+opens, unfolds or puts away one thing takes every press.) As a finger
+or the mouse comes down, the answer there must be the one that has been at that point for 400 ms; if something else
+slid it there (a card above that goes, a machine out of reach, the queue, a command drawn longer), the press is
+nobody's: nothing is sent, and it neither looks nor feels pressed. When the finger came down is what counts, also on
+a page too busy to hear of it at once. And the press stays that answer's, by session, request and answer: lifted over
+another one, or come down on plain words, it gives nothing, however long the other has stood by then. The same goes for
+an answer that was covered: when a toast, a card, a menu or a sheet over it goes, by itself, by a key or by your own
+press, it takes no press there until that's out of
+sight, and for 400 ms more; under a modal, which dims the whole page, no answer does. An answer that moved but is still under the finger
+takes the press, so answers that keep moving never lock, and what the agent goes on writing holds nothing back. Who moved
+it isn't asked: an answer you scrolled to takes its press once it has been under that point for 400 ms, like any other. Keys and a screen reader press no point, and work as always.
+
+**An open request stands still**, on the web, in the Inbox and in a conversation. While it's on the screen, nothing
+that comes, goes or grows round it moves its answers: a machine's line, the bar about an older server, a card above
+that ends, its own command or title drawn longer, what the agent goes on writing. What comes over it goes up, and what
+goes leaves its room empty until the request is over, or until you've scrolled that room off the top. Room a whole card
+left says whose it was, in one quiet line where its title stood: "Orbit · no longer needs you". The queue over the message box keeps the height it had, or
+doesn't show until you've answered, unless you queue something yourself. Your own scroll, keys and presses, and the
+keyboard or a turned phone, move it as ever.
 
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
