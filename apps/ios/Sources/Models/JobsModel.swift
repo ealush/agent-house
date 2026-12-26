@@ -26,26 +26,35 @@ final class JobsModel {
     /// Of those, the ones whose answer was given here.
     private(set) var answeredHere: Set<String> = []
 
-    /// Words of yours for a question that was over before they were its answer: they stay on its card, with
-    /// what counted instead, until you put it away (`letGo`).
+    /// A question that was over before your answer to it: it stays on its card, with what counted instead,
+    /// until you put it away (`letGo`).
     struct Late: Equatable, Sendable {
+        /// Your own words sent, an option pressed, or words begun and not sent.
+        enum Kind: Sendable { case answer, option, begun }
         let run: JobRunDTO
         let words: String
+        let kind: Kind
         /// They're in the session's box too; nil until that's known.
         var inBox: Bool?
 
-        /// How it ended before your words came.
+        /// How it ended before yours came. Who did it isn't in the run.
         var first: String {
             switch run.outcome.decision {
-            case "answered": "Another answer came first"
-            case "approved": "It was told to go ahead first"
-            case "declined": "It was closed before your answer"
-            case "expired": "Its time was up before your answer"
-            default: run.state == "cancelled" ? "It was taken back before your answer" : "It’s over; your host doesn’t say how"
+            case "answered": "It was answered first:"
+            case "approved": "It was told to go ahead first."
+            case "declined": "It was dismissed first, without an answer."
+            case "expired": "Its time ran out first, without an answer."
+            default: run.state == "cancelled" ? "The question was taken back first." : "It was answered or closed first."
             }
         }
         /// The answer that counted.
         var counted: String? { run.outcome.decision == "answered" ? run.outcome.answer ?? run.outcome.choice : nil }
+
+        /// What's over your words.
+        var yours: String {
+            if kind == .begun { return "You had begun:" }
+            return inBox == true ? "Your answer didn’t count. It’s in this session’s message box, to send or delete:" : "Your answer didn’t count:"
+        }
     }
     private(set) var late: [String: Late] = [:]
     /// Puts words in a session's box where nothing is there; says whether it did.
@@ -175,7 +184,7 @@ final class JobsModel {
         } catch {
             let refusal = APIError.wrap(error)
             if case .notWaiting = refusal, let over = try? await api.jobRun(run), over.state != "waiting" {
-                settle(over)
+                settle(over, against: answer)
             } else {
                 // On its card: the Jobs page would say it a second time, whenever it's opened next.
                 refused[run] = refusal.message
@@ -184,19 +193,28 @@ final class JobsModel {
         }
     }
 
-    /// `here`: with the answer just given on this device. Otherwise words written here stay, unless they're
-    /// the answer that counted (the host took them, and the connection went before it could say so).
-    private func settle(_ run: JobRunDTO, here: Bool = false) {
+    /// `here`: with the answer just given on this device. Otherwise what you wrote or pressed (`answer`: what
+    /// was refused for it) stays on the card, unless it's word for word what counted.
+    private func settle(_ run: JobRunDTO, here: Bool = false, against answer: DecisionAnswer? = nil) {
         guard decided[run.id] == nil else { return }
-        let words = written(run.id), yours = here || (!words.isEmpty && run.outcome.answer == words)
+        let begun = written(run.id)
+        let (words, kind): (String, Late.Kind) = switch answer {
+        case .text(let text): (text, .answer)
+        case .choice(let option) where begun.isEmpty: (option, .option)
+        default: (begun, .begun)
+        }
+        let yours = here || (!words.isEmpty && (run.outcome.answer ?? run.outcome.choice) == words)
         if yours { answeredHere.insert(run.id) }
         if !yours, !words.isEmpty {
-            late[run.id] = Late(run: run, words: words)
+            // Only an answer you had sent goes on in the box.
+            late[run.id] = Late(run: run, words: words, kind: kind, inBox: kind == .answer ? nil : false)
             let session = (kept + listed).first { $0.runId == run.id }?.from?.uid
-            Task { [weak self] in
-                guard let self else { return }
-                let put = if let session { await putInBox(words, session) } else { false }
-                late[run.id]?.inBox = put
+            if kind == .answer {
+                Task { [weak self] in
+                    guard let self else { return }
+                    let put = if let session { await putInBox(words, session) } else { false }
+                    late[run.id]?.inBox = put
+                }
             }
         } else {
             kept.removeAll { $0.runId == run.id }

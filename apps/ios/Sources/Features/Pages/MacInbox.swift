@@ -165,6 +165,11 @@ struct MacInbox: View {
         opened.contains(request.id) || request.id == all.first { if case .interrupted = $0 { false } else { true } }?.id
     }
 
+    /// Not a card that only says your answer came second.
+    private func asks(_ request: Request) -> Bool {
+        if case .job(let decision) = request { hub.decisions.late[decision.runId] == nil } else { true }
+    }
+
     private func isCard(_ request: Request, in all: [Request]) -> Bool {
         if case .interrupted = request { false } else { isOpen(request, in: all) }
     }
@@ -172,7 +177,7 @@ struct MacInbox: View {
     @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request]) -> some View {
         if !requests.isEmpty || !inbox.reviews.isEmpty {
             Section {
-                heading("Needs you", requests.count + inbox.reviews.count)
+                heading("Needs you", requests.filter(asks).count + inbox.reviews.count)
                 ForEach(requests) { request in
                     // Lines are told apart by a hairline; a card's own ground does it.
                     let after = requests.firstIndex { $0.id == request.id }.flatMap { $0 > 0 ? requests[$0 - 1] : nil }

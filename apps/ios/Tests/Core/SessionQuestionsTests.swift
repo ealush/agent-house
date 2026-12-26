@@ -199,6 +199,9 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     defer { hub.stop() }
     #expect(await hub.decisions.decide(run: "jr-1", .choice("Postgres")) == false)
     #expect(hub.decisions.refused.isEmpty && hub.decisions.error == nil && session.questions.isEmpty)
+    let late = try #require(hub.decisions.late["jr-1"])
+    #expect(late.words == "Postgres" && late.kind == .option && late.inBox == false && late.counted == "SQLite" && hub.jobDecisions.count == 1)
+    hub.decisions.letGo("jr-1")
     try await soon("the answer that counted") { session.questionsOver.first?.text == "SQLite" }
 }
 
@@ -214,14 +217,14 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     hub.decisions.drafts["jr-1"] = "Neither, a file"
     #expect(await hub.decisions.decide(run: "jr-1", .text("Neither, a file")) == false)
     let late = try #require(hub.decisions.late["jr-1"], "what you wrote is still somewhere")
-    #expect(late.words == "Neither, a file" && late.first == "Another answer came first" && late.counted == "SQLite")
+    #expect(late.words == "Neither, a file" && late.first == "It was answered first:" && late.kind == .answer && late.counted == "SQLite")
     #expect(session.questions.isEmpty && session.questionCards.map(\.runId) == ["jr-1"] && hub.jobDecisions.map(\.runId) == ["jr-1"])
     try await soon("in the box, not sent") { session.composer.text == "Neither, a file" && hub.decisions.late["jr-1"]?.inBox == true }
     #expect(host.kept == "Neither, a file")
     // Off the host's list, the card is still there.
     host.lists([])
     try await soon("off the list") { hub.jobs?.waiting.isEmpty == true }
-    #expect(session.questionCards.count == 1 && hub.jobDecisions.count == 1 && hub.openDecisions.isEmpty && session.questionsOver.isEmpty)
+    #expect(session.questionCards.count == 1 && hub.jobDecisions.count == 1 && hub.openDecisions.isEmpty && hub.needsYou == 0 && session.questionsOver.isEmpty)
     hub.decisions.letGo("jr-1")
     #expect(session.questionCards.isEmpty && hub.jobDecisions.isEmpty)
     try await soon("then the line in the conversation") { session.questionsOver.map(\.text) == ["SQLite"] }
@@ -241,7 +244,7 @@ func wordsThatComeSecondNeverTakeTheBoxesPlace(here: String, there: String, chat
     #expect(await hub.decisions.decide(run: "jr-1", .text("Neither, a file")) == false)
     try await soon("known") { hub.decisions.late["jr-1"]?.inBox != nil }
     let late = try #require(hub.decisions.late["jr-1"])
-    #expect(late.inBox == false && late.words == "Neither, a file" && late.first == "It was closed before your answer" && late.counted == nil)
+    #expect(late.inBox == false && late.words == "Neither, a file" && late.first == "It was dismissed first, without an answer." && late.counted == nil)
     #expect(session.composer.text == here && !host.kept.contains("Neither"))
 }
 
@@ -273,8 +276,8 @@ func wordsThatComeSecondNeverTakeTheBoxesPlace(here: String, there: String, chat
     #expect(session.questions.map(\.runId) == ["jr-1", "jr-2"] && hub.jobDecisions.map(\.runId) == ["jr-1", "jr-2"], "where it stood")
     #expect(hub.decisions.drafts["jr-1"] == "Neither" && hub.decisions.late.isEmpty)
     host.ends("jr-1", "cancelled", #"{"skippedBecause":"withdrawn by the session that asked"}"#)
-    try await soon("how it ended") { hub.decisions.late["jr-1"]?.first == "It was taken back before your answer" }
-    #expect(hub.decisions.late["jr-1"]?.words == "Neither" && session.questions.map(\.runId) == ["jr-2"])
+    try await soon("how it ended") { hub.decisions.late["jr-1"]?.first == "The question was taken back first." }
+    #expect(hub.decisions.late["jr-1"]?.words == "Neither" && hub.decisions.late["jr-1"]?.kind == .begun && session.composer.isEmpty && session.questions.map(\.runId) == ["jr-2"])
 }
 
 /// The host took the words, and the connection went before it said so: they're the answer.

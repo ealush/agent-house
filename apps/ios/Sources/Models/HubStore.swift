@@ -456,7 +456,7 @@ final class HubStore {
     /// Scheduled work on this host (`features.jobs`): nil from a host without it.
     var jobs: JobsStateDTO? { shownState?.supports("jobs") == true ? shownState?.jobs ?? JobsStateDTO() : nil }
     /// Runs waiting for your decision: the Inbox's decision cards. One that's over stays among them while it
-    /// has words of yours that weren't sent.
+    /// has an answer of yours that didn't count.
     var jobDecisions: [JobsStateDTO.Waiting] {
         guard let waiting = jobs?.waiting else { return [] }
         return decisions.cards(waiting)
@@ -469,7 +469,7 @@ final class HubStore {
 
     /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and
     /// that heading count, so they always agree.
-    var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + jobDecisions.count + interruptedIncidents.count }
+    var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + openDecisions.count + interruptedIncidents.count }
     /// What agents want you to know (`features.notices`): nil from a host without it, or with none.
     var notices: NoticesStateDTO? {
         guard shownState?.supports("notices") == true, let notices = shownState?.notices, !notices.open.isEmpty else { return nil }

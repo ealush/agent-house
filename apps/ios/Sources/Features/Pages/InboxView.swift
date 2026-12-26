@@ -229,7 +229,7 @@ struct InboxView: View {
                 #if !targetEnvironment(macCatalyst)
                 // Sessions or notes on the title's line.
                 HStack(spacing: 12) {
-                    InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: decisions.count + interrupted.count))
+                    InboxTitle(scene: scene, hub: hub, project: project, summary: hub.awaitingState ? "Asking your host…" : inbox.summary(asked: hub.openDecisions.count + interrupted.count))
                         .modifier(InboxTextEdge())
                     if switches && !searching {
                         InboxListSwitch(showsNotes: $scene.inboxShowsNotes)
@@ -782,6 +782,10 @@ private struct NeedsYouSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var first: String? { needs.first(where: \.opens)?.id }
+    private var tooLate: Int {
+        let late = hub.decisions.late
+        return needs.filter { if case .decision(let decision) = $0 { late[decision.runId] != nil } else { false } }.count
+    }
 
     var body: some View {
         let ids = needs.map(\.id)
@@ -800,7 +804,8 @@ private struct NeedsYouSection: View {
                 }
             }
         } header: {
-            InboxHeading(title: "Needs you", count: needs.count)
+            // A card that only says yours came second asks for nothing.
+            InboxHeading(title: "Needs you", count: needs.count - tooLate)
         }
         .flatSection()
         // Held where it is: a request that comes in above it doesn't close the one being read.

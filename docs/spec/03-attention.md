@@ -158,10 +158,12 @@ terminal there's one line, "It asks you something", above the terminal's own req
 where the session has no conversation, to the question in the Inbox, with all Spaces shown. A refused answer
 says why on the card.
 
-What you wrote for a question is never dropped because it ended first, answered elsewhere, closed, expired or taken
-back. The card stays, in the conversation, the Inbox and Jobs, with how it ended, the answer that counted and your
-words, until Done. They also go into the session's box, unsent, if nothing is there on this device or the host; else
-the card has Copy. A question the host stops listing keeps its card and your words until the host says how it ended.
+An answer that comes second is never dropped. The card stays in its place, in the conversation, the Inbox and Jobs,
+until Close: how it ended ("It was answered first:", "It was dismissed first, without an answer."), the answer that
+counted, and yours ("Your answer didn't count:"). It no longer counts as something that needs you. Your own words, once sent,
+also go into the session's box, to send or delete, if nothing is there on this device or the host; else the card has Copy.
+Words begun and not sent stay on the card only ("You had begun:"). Word for word the same answer: nothing is said. A
+question the host stops listing keeps its card and your words until the host says how it ended.
 
 A **link** in a question's words or a notice opens its page in a new tab, and does nothing else: no answer, no
 row opened, the keyboard where it was. Only `http` and `https`. It reads as its address, the real host whole

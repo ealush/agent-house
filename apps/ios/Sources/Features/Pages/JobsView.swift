@@ -26,7 +26,7 @@ struct JobsView: View {
                         AhSection {
                             ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
                         } header: {
-                            AhSectionHeader(title: "Needs you", count: decisions.count)
+                            AhSectionHeader(title: "Needs you", count: open.count)
                         }
                     }
                     if !state.uncertain.isEmpty {
@@ -345,7 +345,7 @@ struct JobDecisionCard: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// It was over before your words came: what counted, and the words, which are nowhere else but in the box.
+    /// It was over before your answer came: what counted, and yours, which is nowhere else but in the box.
     private func tooLate(_ late: JobsModel.Late) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
@@ -355,17 +355,17 @@ struct JobDecisionCard: View {
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text(late.inBox == true ? "You wrote this. It wasn’t sent, and is in the session’s box now:" : "You wrote this. It wasn’t sent:")
+                Text(late.yours)
                     .font(.ah(.caption)).foregroundStyle(theme.muted)
                 Text(late.words).font(.ah(.callout)).foregroundStyle(theme.text2).textSelection(.enabled)
             }
             .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: AnswerLayout.apart) {
-                if late.inBox == false {
+                if late.inBox == false, late.kind != .option {
                     Button { UIPasteboard.general.string = late.words; copied = true } label: { Text(copied ? "Copied" : "Copy").lineLimit(1).frame(maxWidth: .infinity) }
                         .buttonStyle(AnswerStyle(centered: true))
                 }
-                Button { model.letGo(decision.runId) } label: { Text("Done").lineLimit(1).frame(maxWidth: .infinity) }
+                Button { model.letGo(decision.runId) } label: { Text("Close").lineLimit(1).frame(maxWidth: .infinity) }
                     .buttonStyle(AnswerStyle(centered: true))
                     .accessibilityHint("Puts this away")
             }
