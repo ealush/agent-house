@@ -671,6 +671,9 @@ final class QueueModel {
         await act("reorder the queue") { listed = try await api.moveQueued(uid, item: id, to: to) }
     }
 
+    /// How long between looks for a message in its conversation, where it takes a moment to be written.
+    @ObservationIgnored var lookAgainAfter: Duration = .seconds(2)
+
     /// Edit: take it out of the queue, its text back into the box. Queued again from there, it
     /// goes back where it was (`place`), not to the end.
     func edit(_ item: QueueItem, into composer: ComposerModel) async {
@@ -678,24 +681,47 @@ final class QueueModel {
         // One that never went in was ahead of everything queued: queued again, it goes first.
         let next = unsent.contains(item) ? shown.first?.id : shown.firstIndex { $0.id == item.id }.flatMap { shown.indices.contains($0 + 1) ? shown[$0 + 1].id : nil }
         // Written down first: once the host lets go of it, it's nowhere else.
-        let copy = composer.keepCopy(of: item.text)
+        let copy = composer.keepCopy(of: item)
+        var refusal: String?
         do {
-            try await api.clearQueue(uid, item: item.id)
-            composer.takeBack(queued: copy, before: next)
-            failed = nil
-            await load()
-        } catch {
-            await load()
-            // Out of its queue all the same: only the answer was lost.
-            if unreadable == nil, !(listed + unsent).contains(where: { $0.id == item.id }) {
+            let removed = try await api.clearQueue(uid, item: item.id)
+            // An older host doesn't say.
+            if removed != 0 {
                 composer.takeBack(queued: copy, before: next)
                 failed = nil
+                await load()
                 return
             }
-            // It says which: there still, or not to be read, and then the copy stays over the box.
-            if unreadable == nil { composer.letGo(copy) }
-            failed = "Couldn’t edit it: \(APIError.wrap(error).message)"
+            // The agent has it: in the box as well, it would go twice.
+            if !unsent.contains(item) {
+                composer.hasGone(copy)
+                failed = nil
+                await load()
+                return
+            }
+        } catch {
+            refusal = APIError.wrap(error).message
         }
+        // Refused, the answer lost, or a row that isn't counted: where it is now is for the host to say.
+        let same = (listed + unsent).contains { $0.id != item.id && Outbox.sameText($0.text, item.text) }
+        let now = try? await hostShowsUnsent() ? api.queueAndUnsent(uid) : api.queue(uid)
+        if let now, now.contains(where: { $0.id == item.id }) {
+            composer.letGo(copy)
+            await load()
+            failed = refusal.map { "Couldn’t edit it: \($0)" }
+            return
+        }
+        let found = now == nil ? (state: nil, read: false)
+            : await ComposerModel.search(item.text, id: item.id, since: item.at, slack: 0, inQueue: false, api: api, uid: uid, tries: refusal == nil ? 1 : 3, apart: lookAgainAfter)
+        if found.state != nil, !same {
+            composer.hasGone(copy)
+        } else if found.state == nil, found.read {
+            composer.takeBack(queued: copy, before: next)
+        } else {
+            composer.mayHaveGone(copy)
+        }
+        failed = nil
+        await load()
     }
 
     /// An edited message queued again: before the one that followed it, if that one's still
@@ -1104,14 +1130,31 @@ final class ComposerModel {
         resumeUploads()
     }
 
-    /// A queued message about to be edited, over the box until it's in it.
-    func keepCopy(of queued: String) -> UnsentWords {
-        var copy = UnsentWords(id: UUID().uuidString.lowercased(), origin: origin, key: key, kind: .aside)
-        copy.words = queued
-        copy.text = queued
+    /// A queued message about to be edited, as one that may have been sent: should the app end before the host has
+    /// answered, the next start asks where it is. It keeps its id, so sent again it isn't typed twice.
+    func keepCopy(of queued: QueueItem) -> UnsentWords {
+        var copy = UnsentWords(id: queued.id, origin: origin, key: key, kind: .sending)
+        copy.words = queued.text
+        copy.text = queued.text
         copy.place = api.scope
-        outbox.unsent.put(copy)
+        copy.asked = true
+        copy.at = queued.at
+        outbox.unsent.put(copy, owner: outbox)
         return copy
+    }
+
+    /// The agent took it before it could be taken out.
+    func hasGone(_ copy: UnsentWords) {
+        letGo(copy)
+        notify("It has just gone to the agent")
+    }
+
+    /// Nobody can say: over the box, until it shows in the conversation or you decide.
+    func mayHaveGone(_ copy: UnsentWords) {
+        var message = copy
+        message.kind = .failed
+        message.reason = "The host didn’t say whether the agent has it"
+        outbox.unsent.put(message)
     }
 
     /// It's out of the queue and in the box; what was there is set aside for it.
@@ -1543,22 +1586,40 @@ final class ComposerModel {
     /// to be written.
     /// `twin`: the same words went just before it, and can't be told from these: only its id says it's there.
     static func landed(_ text: String, id: String, twin: Bool? = nil, since: Double, api: APIClient, uid: String, tries: Int = 3, apart: Duration = .seconds(2)) async -> Outbox.Item.State? {
+        await search(text, id: id, twin: twin, since: since, api: api, uid: uid, tries: tries, apart: apart).state
+    }
+
+    /// `read`: at the last look all of it could be read, so with no `state` the host doesn't have it. `slack`: how far the
+    /// clock behind `since` may be off from the host's; none for a time of the host's own.
+    static func search(_ text: String, id: String, twin: Bool? = nil, since: Double, slack: Double = 10, inQueue: Bool = true, api: APIClient, uid: String,
+                       tries: Int, apart: Duration) async -> (state: Outbox.Item.State?, read: Bool) {
+        let since = since - slack
+        var read = false
         for attempt in 0..<tries {
             if attempt > 0 { try? await Task.sleep(for: apart) }
-            if let queued = try? await api.queue(uid), queued.contains(where: { $0.id == id || (twin != true && $0.at >= since - 10 && Outbox.sameText($0.text, text)) }) { return .queued }
+            read = true
+            if inQueue {
+                if let queued = try? await api.queue(uid) {
+                    if queued.contains(where: { $0.id == id || (twin != true && $0.at >= since && Outbox.sameText($0.text, text)) }) { return (.queued, true) }
+                } else { read = false }
+            }
             if twin == true { continue }
             // Back to when it was sent, however much has been said since (within reason).
-            var before: Int?
+            var before: Int?, whole = false
             for page in 0..<10 {
-                guard let read = try? await api.feedPage(uid, before: before, limit: page == 0 ? 20 : 200) else { break }
-                let turns = FeedProjection.project(read.entries).filter { if case .user = $0 { return true } else { return false } }
+                guard let part = try? await api.feedPage(uid, before: before, limit: page == 0 ? 20 : 200) else { break }
+                let turns = FeedProjection.project(part.entries).filter { if case .user = $0 { return true } else { return false } }
                 // A turn without a time (grok's) can be from any day: only among the last few.
-                if turns.contains(where: { (($0.at == 0 && page == 0) || $0.at / 1000 >= since - 10) && Outbox.sameText($0.text, text) }) { return .sent }
-                guard read.hasOlder, let first = read.entries.first, first.at == 0 || first.at / 1000 >= since - 10 else { break }
+                if turns.contains(where: { (($0.at == 0 && page == 0) || $0.at / 1000 >= since) && Outbox.sameText($0.text, text) }) { return (.sent, true) }
+                guard part.hasOlder, let first = part.entries.first, first.at == 0 || first.at / 1000 >= since else {
+                    whole = true
+                    break
+                }
                 before = first.seq
             }
+            if !whole { read = false }
         }
-        return nil
+        return (nil, read)
     }
 
     /// The files with only this device's copy go up (again): their app ended, or their host was away.

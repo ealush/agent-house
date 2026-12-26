@@ -36,7 +36,8 @@ too, until the host has them. Opened again with words on both sides, the newer a
 in the box and the others in a line over it, with where and when they were
 written (Use, or delete): neither goes without a press, unless the box begins with
 all of the other's words, whole ("not now" isn't "no" with more behind it). A queued
-message taken back to edit sets aside what's in the box, too. A session started again
+message taken back to edit sets aside what's in the box, too; one the agent took just
+then stays with the agent, and it says so. A session started again
 here with another model takes its box, and what's over it, along to its new id. While the caret is in the box nothing in it is swapped:
 its words stay, and the newer ones are in the line. A box writes over the host's draft
 only once it has read it: when it opens, after a time without the host, and when the
