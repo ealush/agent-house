@@ -797,7 +797,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
       {ask && !form && <AskSummary w={w} />}
       {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded />}
-      {!inline && w.denies && <DenyOnly may={may} onDeny={() => onAnswer(w, 'deny')} />}
+      {!inline && w.denies && <DenyOnly unseen={w.ask?.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} />}
       {!inline && !w.denies && (
         <div className="card-foot">
           {w.answerable ? (

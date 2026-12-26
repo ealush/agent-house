@@ -17,9 +17,9 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, readPermission, type Permission } from './permission.ts';
+import { asksLeave, isUnread, readPermission, toldWhole, type Permission } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { approves, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -167,6 +167,8 @@ export type Ask = {
   text: string;
   /** Read off the screen: whether the beginning of `text` may be missing (it had scrolled away). */
   cut?: boolean;
+  /** Its beginning is off the screen and no hook told it whole: no yes from outside its terminal, and none of its rows that say one. */
+  unseen?: true;
   /** `choice`: the agent's multiple-choice questions (Claude's AskUserQuestion), answerable from the GUI. */
   questions?: Question[];
   /** A numbered picker on screen ("1. Yes / 2. Yes, don't ask again / 3. No"); each one is a key to type. */
@@ -205,7 +207,7 @@ function asksOnScreen(tail: string[]): Ask {
  * of them. `since`: when the hook reported the request: Claude Code says each once, so another
  * agent's in the same words is another one. Opaque to clients.
  */
-export function askFingerprint(ask: Ask | null, asked?: Question[], since?: number): string | null {
+export function askFingerprint(ask: Ask | null, asked?: Question[], since?: number | string): string | null {
   if (!ask) return null;
   const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
   const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
@@ -690,14 +692,18 @@ function readRequest(o: { tail: string[]; agent: string | null; gate: ReturnType
       if (picker) ask = { ...ask, options: picker.options, text: wholeQuestion(picker.context) || ask.text, cut: picker.cut };
     }
   }
-  return { ask, permission, askId: askFingerprint(ask, hook?.ask?.questions, permission ? hook!.at : undefined) };
+  // Its beginning is off the screen: a yes is for what the hook told of it, or for nothing anyone could read.
+  const cut = !!ask.cut && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && !isUnread(ask) && (!ask.options?.length || approving(ask.options));
+  const told = cut ? toldWhole(ask.text, hook?.ask ?? null) : null;
+  if (cut && !told) ask = { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) };
+  return { ask, permission, askId: askFingerprint(ask, hook?.ask?.questions, permission ? `${hook!.at}${told ? `\u0000${told}` : ''}` : undefined) };
 }
 
 /** What of Approve and Deny a request can be given from outside its terminal. */
 export function offered(ask: Ask | null, tail: string[], preset: Pick<Preset, 'approveKeys' | 'denyKeys'> | undefined): { answerable: boolean; denies?: true } {
   if (!ask || ask.kind === 'question' || ask.kind === 'choice' || ask.gate || !preset?.approveKeys?.length) return { answerable: false };
   const words = rowsOf(ask, tail);
-  if (approves(tail, words, preset.approveKeys).yes) return { answerable: true };
+  if (approves(tail, words, preset.approveKeys, ask).yes) return { answerable: true };
   return { answerable: false, ...(words.length && onlyDenies(preset.denyKeys) ? { denies: true as const } : {}) };
 }
 

@@ -276,6 +276,8 @@ export type Ask = {
   text: string;
   /** Whether the beginning of `text` may be missing, having scrolled off the agent's screen. Absent from older hosts, which cut at eight lines without a word. */
   cut?: boolean;
+  /** Its beginning is off the screen and nothing told it whole: a yes is given in its terminal. */
+  unseen?: true;
   /** `choice`: the agent's multiple-choice questions, when its hook reported them. */
   questions?: Question[];
   /** Rows of a numbered picker on screen; `key` is what gets typed, `description` the line under it. */

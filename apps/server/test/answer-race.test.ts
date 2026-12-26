@@ -1,7 +1,7 @@
 // An answer goes only to the request it was given for: the screen is read once more right before the key
 // (Core.asksStill), and a yes goes only to a row that says a plain yes. A disposable host, the real hook,
 // Claude Code's own drawing, and a dialog that says which of its screens each key came to.
-import { after, before, test } from 'node:test';
+import { after, afterEach, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,6 +30,9 @@ setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100
     ...['y', '1'].map((key) => ({ id: `asks-${key}`, name: key, ...runs(`asks-${key}`), waitingPatterns: ['Do you want to'], approveKeys: [key], denyKeys: ['n'] }))] }, dir);
 });
 after(() => cleanup(ah));
+/** The windows a test opened, closed as it ends: a stand-in is a whole Node each. */
+const open = new Set<() => Promise<unknown>>();
+afterEach(async () => { await Promise.all([...open].map((end) => end())); });
 
 const ROWS = ['Yes', "Yes, and don't ask again for pnpm commands", 'Yes, and switch to auto mode', 'No'];
 const dialog = (command: string, o: { cols?: number; on?: number; above?: string[]; rows?: string[] } = {}) => {
@@ -66,7 +69,9 @@ async function asking(screens: string[], asked: string | object | null = 'pnpm t
   }, 10_000, 'needs you');
   const keys = () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8').trim().split('\n') : []);
   const post = (path: string, body: object) => http(ah, 'POST', `/api/sessions/${uid}/${path}`, { body });
-  return { id, uid, window, waiting, keys, post, asks, next: () => process.kill(Number(panePid), 'SIGUSR2'), end: () => http(ah, 'DELETE', `/api/sessions/${uid}`) };
+  const end = () => { open.delete(end); return http(ah, 'DELETE', `/api/sessions/${uid}`); };
+  open.add(end);
+  return { id, uid, window, waiting, keys, post, asks, next: () => process.kill(Number(panePid), 'SIGUSR2'), end };
 }
 
 for (const [how, send] of [
@@ -211,6 +216,42 @@ for (const hooked of [true, false])
       if (status === 409) assert.match(r.json().error, /part of your answer went in|finish it in the terminal/);
     });
 
+// A request whose beginning is off the screen: a yes is for what the hook told of it, whole, or it's given in the terminal.
+const WHOLE = 'make test && cp -r out /srv/orbit && echo done';
+const cutOff = (last: string) => [` │ ${last}`, '╌'.repeat(100), ' Do you want to proceed?', ...ROWS.map((l, i) => ` ${i ? ' ' : '❯'} ${i + 1}. ${l}`), ' ↑ 7 more lines', ' Esc to cancel · Tab to amend'].join('\n');
+for (const [name, hook, yes] of [
+  ['told whole by its hook', WHOLE, true],
+  ['the hook shortened it', `${'make test && '.repeat(30)}echo done`, false],
+  ["the hook's open call is another one", 'rm -rf ./data', false],
+  ['no hook', null, false],
+] as Array<[string, string | null, boolean]>)
+  test(`a request cut off the screen: ${name}`, { timeout: 60_000 }, async () => {
+    const [a, b, c] = await Promise.all([0, 1, 2].map(async () => { const s = await asking([cutOff('&& echo done')], hook); return { s, w: await s.waiting() }; }));
+    assert.equal(a.w.ask.cut, true);
+    assert.deepEqual([a.w.answerable, a.w.denies, a.w.ask.unseen, a.w.ask.options.map((o: any) => o.label)], yes ? [true, undefined, undefined, ROWS] : [false, true, true, ['No']]);
+    for (const [{ s, w }, r] of [[a, await a.s.post('answer', { answer: 'approve', prompt: a.w.askId })], [b, await b.s.post('choose', { key: '1', prompt: b.w.askId })]] as const) {
+      assert.deepEqual([r.status, r.json().code], yes ? [200, undefined] : [409, 'not_a_yes'], r.body);
+      if (!yes) assert.match(r.json().error, /only part of this request is on its screen/);
+      await sleep(200);
+      assert.equal(s.keys().length, yes ? 1 : 0, w.askId);
+    }
+    assert.equal((await c.s.post('choose', { key: '4', prompt: c.w.askId })).status, 200);
+    await sleep(200);
+    assert.deepEqual(c.s.keys(), ['1"4"'], 'a no goes in either way');
+  });
+
+test('two requests cut off at the same end are two, once the hook has told of the second', { timeout: 60_000 }, async () => {
+  const s = await asking([cutOff('&& echo done')], WHOLE);
+  const first = await s.waiting();
+  s.asks('rm -rf ./data && echo done');
+  const r = await s.post('answer', { answer: 'approve', prompt: first.askId });
+  assert.deepEqual([r.status, r.json().code], [409, 'prompt_changed'], r.body);
+  assert.deepEqual(s.keys(), []);
+  const second = await s.waiting();
+  assert.notEqual(second.askId, first.askId);
+  assert.equal((await s.post('answer', { answer: 'approve', prompt: second.askId })).status, 200);
+});
+
 // One rule offers Approve and sends it (`approves`): what's offered is never refused on a screen that stands still.
 const waits = (o: Parameters<typeof dialog>[1] = {}, command = 'pnpm test') => dialog(command, o);
 const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'none']> = [
@@ -301,7 +342,8 @@ for (const hooked of [true, false])
         const [way, sent] = w.status !== 'waiting' ? ['not waiting']
           : w.ask.options?.length ? ['a row', s.post('choose', { key: w.ask.options[0].key, prompt })]
           : w.ask.dialog ? ['the question on screen', s.post('questions', { current: { question: w.ask.dialog.question, answer: { picked: [0] } }, prompt })]
-          : w.answerable ? ['Approve', s.post('answer', { answer: 'approve', prompt })] : ['nothing offered'];
+          : w.answerable ? ['Approve', s.post('answer', { answer: 'approve', prompt })]
+          : w.denies ? ['Deny alone', s.post('answer', { answer: 'deny', prompt })] : ['nothing offered'];
         ways[way as string] = (ways[way as string] ?? 0) + 1;
         if (sent) {
           const r = await (sent as ReturnType<typeof http>);

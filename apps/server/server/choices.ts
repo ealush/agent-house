@@ -297,7 +297,7 @@ export function approveRow(picker: { options: ScreenOption[]; cursor?: number } 
 const LIKE_A_ROW = /^\s*[│┃]?\s*(?:[❯›>▶●○◉◯⟩]\s*\S|\(.?\)\s+\S|\[.?\]\s+\S|\(?\d{1,2}[.)]\s+\S)/;
 
 /** `row`: what Approve would pick instead of a plain yes, where that can be read. `sight`: the yes is a row on the screen. */
-export type Approves = { yes: true; sight: boolean } | { yes: false; row: string | null };
+export type Approves = { yes: true; sight: boolean } | { yes: false; row: string | null; unseen?: true };
 
 /**
  * Whether an agent's approve keys mean a plain yes to what `lines` ask: the one rule for offering
@@ -306,7 +306,8 @@ export type Approves = { yes: true; sight: boolean } | { yes: false; row: string
  * plain yes. With none at all, a letter is one, for the agent's own setup says so ("Allow? (y/n)");
  * Enter never, which takes whatever is highlighted out of sight.
  */
-export function approves(lines: string[], words: string[], keys: string[]): Approves {
+export function approves(lines: string[], words: string[], keys: string[], ask?: { unseen?: true } | null): Approves {
+  if (ask?.unseen) return { yes: false, row: null, unseen: true };
   const picker = parsePicker(lines);
   if (picker) {
     const on = approveRow(picker, keys);
@@ -316,11 +317,14 @@ export function approves(lines: string[], words: string[], keys: string[]): Appr
   return letter && words.length && !words.some((l) => LIKE_A_ROW.test(l)) ? { yes: true, sight: false } : { yes: false, row: null };
 }
 
+/** A row that turns a request down and does nothing else. */
+export const readsAsNo = (label: string) => /^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(label.trim());
+
 /** Whether an agent's deny keys can only say no, whatever its screen has highlighted: Esc, or a letter. Never Enter. */
 export const onlyDenies = (keys: string[] | undefined) => keys?.length === 1 && /^(?:Escape|[a-z])$/i.test(keys[0]);
 
 /** Whether one of a list's answers lets the agent go ahead. */
-const approving = (options: ScreenOption[]) => options.some((o) => readsAsYes(o.label));
+export const approving = (options: ScreenOption[]) => options.some((o) => readsAsYes(o.label));
 
 /** Keys that pick row `target` of a cursor list whose cursor is on `cursor`. */
 export function cursorKeys(cursor: number, target: number): string[] {

@@ -43,7 +43,7 @@ import { Push, askLine } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
 import { asksLeave, isUnread } from './permission.ts';
 import { callbackFor, compileGates, readGate, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -327,6 +327,9 @@ function shownItem(q: QueueItem): QueueItem {
 
 /** What picks a picker's option: its key, or for a cursor list the moves and Enter. */
 const pickKeys = (picker: { cursor?: number }, key: string) => (key.startsWith('nav:') ? cursorKeys(picker.cursor ?? 0, Number(key.slice(4))) : [key]);
+
+/** Why there's no yes from here to a request whose beginning is off its screen (Ask.unseen). */
+const UNSEEN = 'only part of this request is on its screen: read all of it in its terminal, and approve it there';
 
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
 type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; /** The question they go to, once `ready`. */ asks: () => Asked; stale: string; tries?: number };
@@ -2343,11 +2346,11 @@ export class Core {
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
     await this.withInput(uid, async () => {
-      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, rows }) => {
+      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, rows, ask: asks }) => {
         // The rule it was offered by (WindowView.answerable), on what stands there now.
         if (answer === 'approve') {
-          const is = approves(lines, rows, keys);
-          if (!is.yes) throw new CoreError(409, is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
+          const is = approves(lines, rows, keys, asks);
+          if (!is.yes) throw new CoreError(409, is.unseen ? UNSEEN : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
           if (actorUid && !is.sight) throw new CoreError(403, "its answers aren't on the screen, so what a yes does can't be checked: forward this prompt to the user instead", 'guardrail_blocked');
         }
         return keys;
@@ -2413,8 +2416,9 @@ export class Core {
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
+    if (!opt && w.ask?.unseen) throw new CoreError(409, UNSEEN, 'not_a_yes');
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
-    if (actorUid && !/^(no|cancel|deny|decline|reject|quit|exit)\b/i.test(opt.label.trim())) {
+    if (actorUid && !readsAsNo(opt.label)) {
       const blocked = checkApprovalGuardrail(w.ask);
       if (blocked) throw new CoreError(403, blocked.reason, 'guardrail_blocked');
     }

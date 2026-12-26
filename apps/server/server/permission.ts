@@ -73,6 +73,25 @@ export type Permission = {
   unread?: true;
 };
 
+/**
+ * Whether `said`, a command the hook reported, is the request whose beginning is off the screen: whole, and
+ * ending as the rows still in sight do. The hook's open call may be another agent's, so words that
+ * nothing on the screen bears out count for nothing.
+ */
+export function toldWhole(context: string, hook: Ask | null): string | null {
+  const said = hook?.kind === 'command' && !hook.text.endsWith('…') ? hook.text.trim() : '';
+  if (!said) return null;
+  const bare = (rows: string[]) => rows.join('').replace(/[│\s]+/g, '');
+  const lines = context.split('\n').filter((l) => l !== CUT_NOTE);
+  const asked = lines.findLastIndex((l) => QUESTION.test(l));
+  const body = asked < 0 ? lines : lines.slice(0, asked);
+  const foot = body.findLastIndex((l) => RULE.test(l));
+  const ends = (rows: string[]) => !!bare(rows) && bare([said]).endsWith(bare(rows));
+  // Between Claude's rules it's the command and nothing else; before it drew them, a line about it follows.
+  if (foot >= 0) return ends(body.slice(body.slice(0, foot).findLastIndex((l) => RULE.test(l)) + 1, foot)) ? said : null;
+  return body.some((_, i) => ends(body.slice(0, i + 1))) ? said : null;
+}
+
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
 export const asksLeave = (ask: Ask | null) => ask?.kind === 'command' || ask?.kind === 'tool';
 

@@ -205,7 +205,8 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const asking = nameOf(w);
   useLayoutEffect(() => asksAnew(root.current), [asking]);
   if (!ask) return null;
-  const options = ask.options ?? [];
+  // Its No is Deny's, where a yes is for the terminal.
+  const options = ask.unseen && w.denies ? [] : (ask.options ?? []);
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
   // Declines the question; the conversation goes on in words, so the box gets the keyboard.
   const asks = dialog?.question ?? ask.questions?.[0]?.question;
@@ -287,7 +288,7 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
             // Keyed by the prompt: the keyboard isn't left on the last one's Approve.
             <ApproveDeny key={w.askId ?? ask.text} keys={keys} may={may} onApprove={() => onAnswer(w, 'approve')} onDeny={() => onAnswer(w, 'deny')} />
           ) : w.denies ? (
-            <DenyOnly key={w.askId ?? ask.text} may={may} onDeny={() => onAnswer(w, 'deny')} />
+            <DenyOnly key={w.askId ?? ask.text} unseen={ask.unseen} may={may} onDeny={() => onAnswer(w, 'deny')} />
           ) : (
             onReply && (
               <div className="actions">
@@ -310,10 +311,10 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
 });
 
 /** Where a yes can only be given in the terminal: which answer Enter would pick there isn't in sight. Deny's key only says no. */
-export function DenyOnly({ may, onDeny }: { may: May; onDeny: () => void }) {
+export function DenyOnly({ unseen, may, onDeny }: { unseen?: true; may: May; onDeny: () => void }) {
   return (
     <>
-      <p className="ask-asked">Approve this one in its terminal: its answers aren't in sight here.</p>
+      <p className="ask-asked">Approve this one in its terminal: {unseen ? 'only part of what it asks is in sight here' : "its answers aren't in sight here"}.</p>
       <div className="actions">
         <Pressable
           className="btn"
