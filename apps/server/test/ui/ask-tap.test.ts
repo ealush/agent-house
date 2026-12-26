@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Locator, type Page } from 'playwright-core';
+import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
@@ -61,7 +62,7 @@ before(async () => {
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' }, presets: [{ id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], approveKeys: ['y'], denyKeys: ['n'] }] });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], approveKeys: ['y'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
