@@ -127,6 +127,8 @@ for (const d of SMALL) {
     assert.equal(sent.length, 2);
     assert.ok(sent[1].includes(d.words), sent[1]);
     assert.deepEqual(errors, [], 'nothing left uncaught');
+    // The page may be asking again: an answer still being read as it closes fails the whole file.
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });
 }
