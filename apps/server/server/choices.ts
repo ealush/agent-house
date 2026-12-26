@@ -78,7 +78,7 @@ function proven(lines: string[], picker: Picker, begins: Begins): Picker {
   const from = picker.start === undefined ? null : begins(picker.start);
   if (from === null) return { ...picker, cut: true, from: undefined };
   if (from === picker.from) return picker;
-  const shown = lines.slice(EDGE.test(lines[from]) ? from + 1 : from, picker.start).map(unboxed).filter((l) => l.trim());
+  const shown = lines.slice(EDGE.test(lines[from]) || /^▔/.test(lines[from]) ? from + 1 : from, picker.start).map(unboxed).filter((l) => l.trim());
   const context = dedent(shown).join('\n');
   return { ...picker, context, cut: leftOut(context), from };
 }
@@ -91,13 +91,16 @@ function proven(lines: string[], picker: Picker, begins: Begins): Picker {
 const CODEX_HEADING = /^ {2}Would you like to (?:run the following command|grant these permissions|send input to (?:terminal \d+|the existing terminal))\?$/;
 /** An edge as wide as the window, from its very left: what a command draws stands further in, so it can't be one of its rows. */
 const fullEdge = (line: string, width: number) => width > 0 && line.length === width && /^─+$/.test(line);
+/** The one Claude Code (2.1.358) draws over a plan. */
+const planEdge = (line: string, width: number) => width > 0 && line.length === width && /^▔+$/.test(line);
 
 /**
  * How each agent's request to approve proves its beginning, by its preset's id: never because nothing speaks against it.
  * An agent that isn't here has none that is known. `lines`, `at`, `width`: screenLines, and its window's.
  *
  * Claude Code (2.1.358) and Antigravity (1.5.23): the edge over the dialog, with more under it than the question. Antigravity's has its heading right under it,
- * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for.
+ * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for. Claude Code's plan has an edge and a heading
+ * of its own; one longer than its window scrolls inside it, with an arrow in the last column for as long as there's more.
  *
  * Codex (0.180) draws no edge. It never lets its heading go: a dialog taller than the window loses rows of its command
  * instead, and says how many (`leftOut`); seen from 150x42 down to 34 columns, in both its ways of drawing. Its rows are set
@@ -107,7 +110,8 @@ const fullEdge = (line: string, width: number) => width > 0 && line.length === w
  */
 const BEGINS: Record<string, (screen: Screen, start: number) => number | null> = {
   claude: ({ lines, width }, start) => {
-    const top = lines.findLastIndex((l, i) => i < start && fullEdge(l, width));
+    const top = lines.findLastIndex((l, i) => i < start && (fullEdge(l, width) || planEdge(l, width)));
+    if (top >= 0 && planEdge(lines[top], width)) return /^\s*Ready to code\?$/.test(lines[top + 1]) && !lines.slice(top, start).some((l) => /[↑↓]$/.test(l)) ? top : null;
     return top >= 0 && top + 1 < start && !/^\s*(?:do|would) you (?:want|like) to\b/i.test(lines[top + 1]) ? top : null;
   },
   gemini: ({ lines, width }, start) => {

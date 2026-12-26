@@ -1,0 +1,24 @@
+
+  ⎿  /plan to preview
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+   52. Step 52 of the move                      ↑
+   53. Step 53 of the move
+   54. Step 54 of the move
+   55. Step 55 of the move
+   56. Step 56 of the move
+   57. Step 57 of the move
+   58. Step 58 of the move
+   59. Step 59 of the move
+   60. Step 60 of the move
+  ╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+
+  ─────────────────────────────────────────────
+   Would you like to proceed?
+   ❯ 1. Yes, and use auto mode
+     2. Yes, manually approve edits
+     3. Tell Claude what to change
+        shift+tab to approve with this
+        feedback
+
+   ctrl+g to edit in Vim · …t-river.md · esc
+   to cancel

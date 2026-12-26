@@ -227,8 +227,10 @@ const cutLines = () => [
   ' ↑ 9 more lines',
   ' tab to amend · esc to cancel',
 ];
+/** The line Claude Code draws over a request, as wide as its window: ah offers a yes only where it sees it. */
+const edge = () => '─'.repeat(process.stdout.columns || 80);
 const promptLines = () => [
-  '',
+  edge(),
   ' Bash command',
   '',
   ...wanted.command.split('\n').flatMap((l) => l.match(new RegExp(`.{1,${Math.max(20, (process.stdout.columns || 80) - 6)}}`, 'g'))).map((l) => `   ${l}`),
@@ -859,18 +861,23 @@ function pickerLines() {
   }
   if (p.kind === 'plan') {
     const rows = ['Yes, and auto-accept edits', 'Yes, and manually approve edits', 'No, keep planning'];
-    return ['', ' Ready to code?', '', ' Here is Claude’s plan:', ` ╭${'─'.repeat(60)}╮`, ...PLAN.split('\n').map((l) => ` │ ${l}`), ` ╰${'─'.repeat(60)}╯`, '', ' Would you like to proceed?', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${r}`), ''];
+    // Its frame as `server/fixtures/plan` has it.
+    const width = process.stdout.columns || 80;
+    return ['▔'.repeat(width), '   Ready to code?', '   Here is Claude\'s plan:', '', `  ${'╌'.repeat(width - 4)}`, ...PLAN.split('\n').map((l) => `   ${l}`), `  ${'╌'.repeat(width - 4)}`, '', `  ${'─'.repeat(width - 4)}`, ' Would you like to proceed?', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${r}`), ''];
   }
   if (p.kind === 'folder') {
     // As `server/fixtures/added-folder/80.txt` has it: what a yes allows is under the question.
-    return ['─'.repeat(80), ' Adding a new directory:', '', ' /srv/spaces/Shop', '', " This session hasn't worked here before. Is this a directory you created or one", ' you trust?',
+    return [edge(), ' Adding a new directory:', '', ' /srv/spaces/Shop', '', " This session hasn't worked here before. Is this a directory you created or one", ' you trust?',
       " Claude Code'll be able to read, edit, and execute files here. Its skills,", ' commands, and agents load and can run commands, and so can the git settings of', ' its repository. Your answer holds for this session.', '',
       ` ${p.cursor === 1 ? '❯' : ' '} No, start without it`, ` ${p.cursor === 2 ? '❯' : ' '} Yes, add it`, '', ' Enter to confirm · Esc to cancel', ''];
   }
   const rows = ['Yes, I trust this folder', 'No, exit'];
-  return ['', ` Do you trust the files in this folder?`, '', `   ${cwd}`, '', ' Claude Code may read, write or run files here.', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${r}`), '', ' Enter to confirm · Esc to cancel', ''];
+  return [edge(), ` Do you trust the files in this folder?`, '', `   ${cwd}`, '', ' Claude Code may read, write or run files here.', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${r}`), '', ' Enter to confirm · Esc to cancel', ''];
 }
 
+const drawPrompt = () => process.stdout.write(`\x1b[2J\x1b[H${(twoIsNo ? cutLines() : promptLines()).join('\n')}\n`);
+// Drawn anew at the window's new width, as Claude Code does.
+process.stdout.on('resize', () => { if (picker) drawPicker(); else if (pending) drawPrompt(); });
 const drawPicker = () => process.stdout.write(`\x1b[2J\x1b[H${pickerLines().join('\r\n')}\r\n`);
 
 function openPicker(kind) {
@@ -1083,7 +1090,7 @@ function keys(chunk) {
       twoIsNo = prompt === '/rotate cut';
       stale = prompt === '/rotate stale' ? false : null;
       approve({ '/rotate wide': WIDE, '/rotate tall': TALL }[prompt]);
-      process.stdout.write('\x1b[2J\x1b[H' + (prompt === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
+      drawPrompt();
       return;
     }
     queue.push(prompt);

@@ -71,7 +71,7 @@ const ah = await startAh({
       modes: [{ id: 'default', name: 'Ask first' }, { id: 'auto', name: 'Run anything', args: ['--auto'], dangerous: true }],
     },
     // A permission prompt Approve/Deny can answer.
-    { id: 'test-claude', name: 'Picker', command: `exec ${pickerNode} ${fixture('picker.js')} permission ${keys}`, match: '^ahit-picker$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] },
+    { id: 'test-claude', name: 'Picker', command: `exec ${pickerNode} ${fixture('picker.js')} permission ${keys}`, match: '^ahit-picker$', waitingPatterns: ['Do you want to proceed'], questions: 'claude', approveKeys: ['Enter'], denyKeys: ['Escape'] },
     // Claude's AskUserQuestion dialog (Color, then multi-select Toppings, then the review),
     // redrawn as keys arrive. Logs every key to question-keys.log.
     { id: 'ask-dialog', name: 'Questions', command: `exec ${questionNode} ${fixture('picker.js')} question ${questionKeys}`, match: '^ahit-question$', waitingPatterns: claudeRules, questions: 'claude' },

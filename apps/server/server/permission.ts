@@ -126,7 +126,7 @@ export const stillTold = (was: Ask, now: Ask): Ask => {
 };
 
 /** The rule Claude Code draws over a request: at the screen's edge and as wide as the window. A command's own rows are always set in. */
-const overRequest = (row: string, width: number) => row.length === width && /^[─━]+$|^╭[─━]+╮$/.test(row);
+const overRequest = (row: string, width: number) => row.length === width && /^(?:[─━]+|▔+)$|^╭[─━]+╮$/.test(row);
 /** And the two of dashes round its command. What the agent says of it is set in, dashes too. */
 const roundCommand = (row: string, width: number) => row.length === width && RULE.test(row) && !row.startsWith(' ');
 const topOf = (rows: string[], width: number) => rows.findLastIndex((l, i) => overRequest(l, width) && i < rows.findLastIndex((q) => QUESTION.test(q)));

@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { parsePicker } from './choices.ts';
+import { beginsOn, parsePicker, screenLines } from './choices.ts';
 import { CUT_NOTE, drawnWhole, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
 import { asksNothing, asksOverBox, inputBoxUp } from './agentgate.ts';
-import { askFingerprint } from './sessions.ts';
+import { askFingerprint, readRequest } from './sessions.ts';
 import { checkApprovalGuardrail, guarded } from './supervision.ts';
 import { asks } from './askLine.ts';
 import { readAsk } from '../web/askView.ts';
@@ -153,6 +153,25 @@ test('a request over words in the box waits, and nothing of it is offered outsid
   const said = '  Send or clear your message to answer · ctrl+s to stash';
   for (const tail of [[rule, `❯ ${said.trim()}`, rule], [said, '● All done.', rule, '❯ hi', rule], [rule, said], ['● Send or clear your message to answer, it says', rule, '❯ ', rule], ['  Send it over…', rule, '❯ ', rule]]) assert.equal(asksOverBox(tail), false, JSON.stringify(tail));
   for (const name of ['answered-main-running-80x24', 'prompt-49x10', 'command-80x24', 'subagent-49x8']) assert.equal(asksOverBox(screen(name)), false, name);
+});
+
+test('a plan has a yes where all of it is in sight, and only a no where it goes on past its window', () => {
+  const asked = (name: string, told?: string) => {
+    const s = screenLines(readFileSync(new URL(`./fixtures/plan/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8'), Infinity, Number(/(\d+)x\d+$/.exec(name)![1]));
+    return readRequest({ screen: s, agent: 'claude', begins: beginsOn({ id: 'claude' }, s), gate: null, hook: { ask: { kind: 'tool', text: 'Proposing a plan' }, at: 1 }, told, asked: null }).ask;
+  };
+  for (const told of [undefined, 'tells']) {
+    for (const name of ['100x45', '49x24', '38x24']) {
+      const ask = asked(name, told);
+      assert.deepEqual([ask.cut, ask.unseen, ask.options?.map((o) => o.label)], [false, undefined, ['Yes, and use auto mode', 'Yes, manually approve edits', 'Tell Claude what to change']], name);
+      assert.match(ask.text, /^ ?Ready to code\?\n[^]*Step 1 of the move[^]*Step 4 of the move/, 'with the plan itself');
+    }
+    // An arrow down at its first rows, up at its last ones; in the smallest window not all its answers show either.
+    for (const name of ['long-100x45', 'long-49x24', 'long-end-49x24', 'long-38x24', 'long-49x13']) {
+      const ask = asked(name, told);
+      assert.deepEqual([ask.cut, (ask.options ?? []).filter((o) => /^yes/i.test(o.label))], [true, []], name);
+    }
+  }
 });
 
 test('that nothing is asked is known by its input box alone: not from a view over a request, nor from a box with a request over it', () => {
