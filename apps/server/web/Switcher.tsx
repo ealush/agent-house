@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { chose } from './askGuard.ts';
 import { plainSnippet } from './snippet.ts';
 import type { HistoryItem, SearchHit, SearchQuery, SearchResponse, Win } from './api.ts';
 import { Keycaps, MOD } from './shortcuts.tsx';
@@ -202,7 +203,10 @@ export function Switcher({ windows, history, hosts, onSearchContent, onPick, onR
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') step(1);
           else if (e.key === 'ArrowUp') step(-1);
-          else if (e.key === 'Enter' && navCount > 0) chooseNav(i, tile || e.metaKey || e.ctrlKey);
+          else if (e.key === 'Enter' && navCount > 0) {
+            chose();
+            chooseNav(i, tile || e.metaKey || e.ctrlKey);
+          }
           else return;
           e.preventDefault();
         }}
