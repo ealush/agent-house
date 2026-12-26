@@ -10,6 +10,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { stood } from './stood.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
@@ -69,6 +70,7 @@ async function open(first: Now, { at = `#${ORBIT}`, view = 'gui', phone = false,
   page.on('pageerror', (e) => errors.push(e.message));
   let is = first;
   const posts: Array<{ path: string; body: any }> = [];
+  await overHttp(page);
   await page.addInitScript(({ feed, view }) => {
     localStorage.setItem('ah.view', view);
     const w = window as unknown as { push: (type: string, data: unknown) => void };

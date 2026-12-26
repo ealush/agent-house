@@ -13,6 +13,7 @@ import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from '../fake-agents.ts';
 import { chrome } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -227,6 +228,7 @@ for (const open of [false, true])
     const { id } = await me();
     const hook = (state: string, ask = '') => ah.tmux('set-option', '-w', '-t', id, '@ah-state', state, ';', 'set-option', '-w', '-t', id, '@ah-state-at', String(Math.floor(Date.now() / 1000)), ';', 'set-option', '-w', '-t', id, '@ah-ask', ask);
     const ctx = await fresh();
+    await overHttp(ctx);
     // Hears nothing from here on, as a page with no line.
     await ctx.addInitScript(() => {
       const on = EventSource.prototype.addEventListener;
