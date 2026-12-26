@@ -15,7 +15,7 @@ import { AgentLogo } from '../logos.tsx';
 import { AhMark, Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
-import { adopt, arrived, asSaid, flights, isDelivering, removeOutgoing, useOutbox, type Outgoing } from '../outbox.ts';
+import { adopt, arrived, flights, isDelivering, removeOutgoing, useOutbox, type Outgoing } from '../outbox.ts';
 import { uploadWords } from '../outboxQueue.ts';
 import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
@@ -558,28 +558,26 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // while passes, for input the agent never records). Queued ones live in the tray.
   const outbox = useOutbox(w.uid);
   const delivering = w.delivering;
-  const outgoing = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
+  const sends = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
   // Once the conversation is here to say whether it has it.
   const loaded = state.status === 'live';
   useLayoutEffect(() => {
     if (delivering && loaded) adopt(w.uid, delivering, blocks.slice(-12).filter((b) => b.kind === 'user').map((b) => ({ at: b.at, text: blockText(b) })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [w.uid, delivering?.id, loaded]);
-  // Your messages the host's copy just replaced (their bubble gone): they come up from its dimness (SES-10),
-  // marked from the first moment they're drawn, while the bubble is still in the outbox.
-  const landedAt = useRef(new Map<string, number>());
-  for (const o of outbox) {
-    if (o.state !== 'sent') continue;
-    for (let i = blocks.length - 1; i >= 0 && i >= blocks.length - 6; i--) {
-      const b = blocks[i];
-      if (b.kind === 'user' && (!b.at || b.at >= o.at - 10_000) && !landedAt.current.has(b.key) && asSaid(blockText(b), o.text)) landedAt.current.set(b.key, Date.now());
-    }
-  }
+  // The bubble goes in the very drawing the host's copy comes in, whether or not the host has answered the send
+  // yet: until it had, both stood there, and the words above went up by a message and came back.
   const answered = useRef(new Map<string, string>());
+  const from = useRef(new Map<string, number>());
+  for (const o of sends) if (!from.current.has(o.id)) from.current.set(o.id, loaded ? parseInt(blocks.at(-1)?.key ?? '-1', 10) : Infinity);
+  const here = useMemo(() => new Set(arrived(sends, blocks.filter((b) => b.kind === 'user').map((b) => ({ key: b.key, at: b.at, text: blockText(b) })), answered.current, from.current)), [sends, blocks]);
+  const outgoing = useMemo(() => (here.size ? sends.filter((o) => !here.has(o.id)) : sends), [sends, here]);
+  // Those copies come up from the bubble's dimness (SES-10), marked from the first moment they're drawn.
+  const landedAt = useRef(new Map<string, number>());
+  for (const [key, id] of answered.current) if (here.has(id) && !landedAt.current.has(key)) landedAt.current.set(key, Date.now());
   useEffect(() => {
-    const sent = outgoing.filter((o) => o.state === 'sent');
+    const sent = sends.filter((o) => o.state === 'sent');
     if (!sent.length) return;
-    const here = new Set(arrived(sent, blocks.filter((b) => b.kind === 'user').map((b) => ({ key: b.key, at: b.at, text: blockText(b) })), answered.current));
     // Never one the host still looks for, nor while the tray has rows to load: it ends in the
     // conversation, or there (QueueTray takes its bubble away as it draws its row).
     const late = (o: Outgoing) => Date.now() - o.at > 30_000 && !isDelivering(o, delivering) && !w.queued && !w.unsent;
@@ -588,7 +586,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const t = setTimeout(() => removeOutgoing(sent.filter(late).map((o) => o.id)), 30_000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocks, outgoing, delivering?.id, !w.queued && !w.unsent]);
+  }, [here, sends, delivering?.id, !w.queued && !w.unsent]);
   // Each of your messages' snapshot, found once per change of either, not per block per render.
   // Snapshot numbers include safety captures and start when ah first runs the session, so a
   // visible-page ordinal is not a turn id.
