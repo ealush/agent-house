@@ -1616,6 +1616,9 @@ test('phone: a queued message has two lines for its words, its buttons beside th
     return { text: el.querySelector('.queue-text')!.textContent, share: words.width / row.width, lines: Math.round(words.height / parseFloat(getComputedStyle(el.querySelector('.queue-text')!).lineHeight)), beside: steer.left >= words.right && Math.abs(steer.top + steer.height / 2 - row.top - row.height / 2) < 2, together: Math.abs(steer.top - bin.top) < 3, high: row.height, out: bin.right > row.right + 1, tap: Math.min(steer.height, bin.height, bin.width) };
   }));
   const [first, ok, last] = await rows();
+  // What stops the turn stands off from what only opens the message.
+  const off = await tray.locator('.queue-row').evaluateAll((els) => els.map((el) => el.querySelector('[aria-label=Edit]')!.getBoundingClientRect().left - el.querySelector('.queue-steer')!.getBoundingClientRect().right));
+  assert.deepEqual(off, [8, 8, 8], 'room between Send this now and Edit');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-rows.png') });
   assert.ok(first.share > 0.45 && first.lines === 2 && first.high < 60, `the long one: ${JSON.stringify(first)}`);
   assert.equal(ok.high, 44, `the short one: ${JSON.stringify(ok)}`);
