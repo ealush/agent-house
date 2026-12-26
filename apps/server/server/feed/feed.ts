@@ -75,7 +75,7 @@ function asTypedEntry(e: Entry | null): Entry | null {
   let changed = !!wrapped;
   const parts = e.parts.map((p) => {
     if (p.type !== 'text') return p;
-    const text = withoutLinkHints(p.text);
+    const text = withoutLinkHints(p.text, !e.from);
     if (text === p.text) return p;
     changed = true;
     return { ...p, text };

@@ -145,6 +145,16 @@ struct Draft: Codable, Equatable, Sendable {
     /// The chips the box held over the words, which the text begins with (`draftParts`); none
     /// from an older host, or a box with no chips (the web's).
     var parts: [DraftPart]? = nil
+    /// Who wrote it, as the host knows it and never as they say; none from an older host, or where
+    /// sign-in is off.
+    var by: Writer? = nil
+
+    struct Writer: Codable, Equatable, Sendable {
+        /// `you` (signed in, on `device`) or `unknown`; a later host may say more.
+        let kind: String
+        /// It's this very sign-in's own.
+        var here: Bool? = nil
+    }
 }
 
 /// A chip in a saved draft: what kind (quote, reuse, paste), its text, and where it came from.

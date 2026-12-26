@@ -390,7 +390,10 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
             <ul className="decisions">
               {stack.decisions.map((d) => (
                 <li key={d.id}>
-                  <span className="grow">{d.text}</span>
+                  <span className="grow">
+                    {d.text}
+                    {d.from && <small className="dim">{d.from}. Not a rule until you pin it yourself.</small>}
+                  </span>
                   <button
                     className="icon-btn small"
                     aria-label="Unpin decision"

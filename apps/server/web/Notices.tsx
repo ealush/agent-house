@@ -3,6 +3,7 @@ import { age } from './agents.ts';
 import type { HostApi, NoticesState } from './api.ts';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
+import { SENDER_UNKNOWN } from './messageFrom.ts';
 import { useStill } from './still.ts';
 
 /** What agents want you to know (server/notices): there until you dismiss it, on every device. */
@@ -39,7 +40,7 @@ export function Notices({ notices, client, first, onOpen }: { notices: NoticesSt
       <ul className="notices">
         {open.map((n) => {
           const go = n.from && onOpen(n.from.uid);
-          const who = n.from?.title || (n.from ? 'An agent' : '');
+          const who = n.from?.title || (n.from ? 'An agent' : n.unknown ? SENDER_UNKNOWN : '');
           return (
             <li key={n.id} className={`notice ${n.level}`} data-flip={`notice:${n.id}`}>
               <Icon name={n.level === 'attention' ? 'flag' : 'bell'} size={14} />
