@@ -197,6 +197,8 @@ actor FeedStream {
                     }
                 }
             }
+            // Let go of (`resync`): the next one may be live by now, and this one's end is no word on it.
+            if Task.isCancelled { return }
             // Only a stream that stayed up a while resets the wait: one that opens and then
             // fails (or sends its snapshot and closes) the same way mustn't come back every half
             // second. Each try re-renders the session, megabytes of snapshot and all.

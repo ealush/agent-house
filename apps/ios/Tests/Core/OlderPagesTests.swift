@@ -260,3 +260,53 @@ private func feed(_ host: SlowHost) async throws -> FeedStream {
     #expect(await feed.current.entries.map(\.seq) == [400])
     await feed.close()
 }
+
+/// A host whose every connection stays open until the test ends it, whoever let go of it meanwhile.
+private final class HeldHost: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var ends: [Int: CheckedContinuation<Void, Never>] = [:]
+    private var count = 0
+    var opened: Int { lock.withLock { count } }
+    func isHeld(_ which: Int) -> Bool { lock.withLock { ends[which] != nil } }
+    func end(_ which: Int) { lock.withLock { ends.removeValue(forKey: which) }?.resume() }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.timedOut) }
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
+        let which = lock.withLock { count += 1; return count }, said = Said()
+        let stream = AsyncThrowingStream<Data, any Error>(unfolding: { [self] in
+            if said.first() { return SlowHost.snapshot(9) }
+            await withCheckedContinuation { go in lock.withLock { ends[which] = go } }
+            return nil
+        })
+        return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!, stream)
+    }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+    private final class Said: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func first() -> Bool { lock.withLock { defer { done = true }; return !done } }
+    }
+}
+
+/// Coming back lets go of the old connection. On a busy device its end came in after the new one was live, and
+/// the session said "Connecting…", with no page before it, until the host happened to send all of it again.
+@Test func aConnectionLetGoOfDoesNotSayTheNewOneIsLost() async throws {
+    let host = HeldHost()
+    let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    let feed = FeedStream(api: api, ref: "s", agent: "claude")
+    await feed.start()
+    try await until { await feed.current.status == .live && host.isHeld(1) }
+    await feed.resync()
+    try await until { await feed.current.status == .live && host.isHeld(2) }
+    host.end(1)
+    // Time for that end to come in; there is nothing to wait for when it says nothing.
+    for _ in 0..<40 where await feed.current.status == .live { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await feed.current.status == .live)
+    #expect(await feed.current.losses == 1, "the old one, once")
+    // The new one's own end does say so.
+    host.end(2)
+    try await until { await feed.current.losses == 2 }
+    await feed.close()
+    try await until { host.opened == 2 || host.isHeld(3) }
+    host.end(3)
+}
