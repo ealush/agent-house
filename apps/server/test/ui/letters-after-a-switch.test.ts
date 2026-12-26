@@ -402,7 +402,7 @@ test('on a Mac, a message may begin with an Option letter (é, @); Option with a
 });
 
 // Enter opens it: that is no staying in the list, whatever page is still coming in. Its letters are for the session it opens.
-for (const how of ['another page still coming in', 'an arrow right behind a click', 'Search or jump', 'the command palette'])
+for (const how of ['its row in the sidebar', 'another page still coming in', 'an arrow right behind a click', 'Search or jump', 'the command palette'])
   test(`Enter opens a session, by ${how}: the keyboard is in its message, and so is what's typed`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page } = await open();
     const wrong: string[] = [];
@@ -425,7 +425,7 @@ for (const how of ['another page still coming in', 'an arrow right behind a clic
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('Enter');
       } else {
-        await page.keyboard.press('Control+Shift+1');
+        if (how === 'another page still coming in') await page.keyboard.press('Control+Shift+1');
         await row(page, to).focus();
         await page.keyboard.press('Enter');
       }
