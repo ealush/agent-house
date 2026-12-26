@@ -15,7 +15,7 @@ import { useClientOf } from './useMachine.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { boxOf, leaveBox, uploadingIn } from './Composer.tsx';
 import { withoutLost } from './OtherWords.tsx';
-import { dropFailed, failedSends, failSend, sendId } from './outbox.ts';
+import { dropFailed, failedSends, failSend, sendId, setBoxed } from './outbox.ts';
 import { dropWords, keepOther, keepWords, onWords, wordsOf, wordsVersion, type Words } from './words.ts';
 
 type Props = {
@@ -90,6 +90,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
   }, [text]);
   function type(next: string) {
     if (unsent) changed.current = unsent;
+    for (const f of failed) setBoxed(f, false);
     setText(next);
   }
   // A new session's first message that couldn't go, its session ended by then.
@@ -109,8 +110,8 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
   const named = (useContext(HostFeaturesContext)(item.host)?.sendId ?? 0) > 0;
   /** The message, on this device until the host has it; its draft let go with it. Refused, it stands as not sent. */
   async function deliver(msg: string, first?: () => Promise<void>) {
-    // Under the id it had, if it's one that couldn't go: the one shown, whatever others say the same.
-    const id = (unsent ?? failed.find((f) => f.text.trim() === msg))?.id ?? sendId();
+    // Under the id it had, if it's one that couldn't go: the one shown, or put in the box, not another that says the same.
+    const id = (unsent ?? failed.find((f) => f.boxed && f.text.trim() === msg))?.id ?? sendId();
     const on = item.runsOn?.id;
     keepWords({ kind: 'send', base: hub.base, uid: item.ref, id, text: msg, named, ...(on ? { on } : {}) });
     setSending(true);

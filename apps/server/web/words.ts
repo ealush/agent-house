@@ -14,8 +14,8 @@
 import { CLIENT_ID } from './api.ts';
 import type { DraftPart } from './snippets.ts';
 
-/** `draft`: a message box's. `send`: a message on its way, or that couldn't go. The other boxes name their own. */
-export type WordsKind = 'draft' | 'send' | 'new' | 'side' | 'handoff' | 'comment' | 'review' | 'answer';
+/** `draft`: a message box's. `send`: a message on its way, or that couldn't go. `edit`: a queued one on its way back to the box. The other boxes name their own. */
+export type WordsKind = 'draft' | 'send' | 'edit' | 'new' | 'side' | 'handoff' | 'comment' | 'review' | 'answer';
 export type Words = {
   kind: WordsKind;
   /** The host's address on this page (`HostApi.base`), and the box there: a session, a layer, a question. */
@@ -46,6 +46,8 @@ export type Words = {
   named?: boolean;
   /** It may have arrived, on a host that couldn't tell a second one from the first. */
   maybe?: boolean;
+  /** It couldn't go, and ah put its words in the box: sent from there as they are, they're this message, not another that says the same. */
+  boxed?: boolean;
   /** What else a box keeps with its words. */
   data?: unknown;
   /** The days, by this device's clock, on which a page found it older than `KEEP_MS`. */
@@ -176,7 +178,8 @@ export function goesOn(base: string, uid: string, conv: string): Array<{ w: Word
       if (w.conv !== conv) write(key, w);
       continue;
     }
-    if (w.conv !== conv) continue;
+    // One ah didn't start has its conversation for a name until it's resumed.
+    if (w.conv !== conv && w.uid !== conv) continue;
     const taken = !w.other && w.kind !== 'send' && !!keyOf({ ...w, uid });
     if (taken && !HAS_LINE.has(w.kind)) continue;
     const was = w.uid;
@@ -290,7 +293,7 @@ export async function takeOver(untouched: (here: Words) => boolean = () => false
       } else delete w.old;
       // A New session's, its page closed before Start was answered: a draft again.
       const taken = { ...w, page: WINDOW, ...(w.kind === 'new' ? { id: '' } : {}) };
-      const goes = w.conv && runsIn.get(`${w.base} ${w.conv}`);
+      const goes = runsIn.get(`${w.base} ${w.conv ?? w.uid}`);
       if (goes) taken.uid = goes;
       const at = w.other || w.kind === 'send' ? undefined : keyOf(taken);
       const here = at && mine.get(at);
@@ -307,8 +310,8 @@ export async function takeOver(untouched: (here: Words) => boolean = () => false
         write(key, taken);
         if (w.other) continue;
         got.push(taken);
-        // A message box and a message on its way are given theirs (bringBack).
-        if (w.kind !== 'draft' && w.kind !== 'send') unread.add(key);
+        // A message box, and a message on its way there or back, are given theirs (bringBack).
+        if (w.kind !== 'draft' && w.kind !== 'send' && w.kind !== 'edit') unread.add(key);
       }
     }
     if (keys.length) tell();

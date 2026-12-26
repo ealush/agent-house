@@ -3,7 +3,7 @@ import { bring } from './askGuard.ts';
 import { ApiError, CLIENT_ID, deviceName, hostApi, type Draft, type HostApi } from './api.ts';
 import { SENDER_UNKNOWN } from './messageFrom.ts';
 import type { DraftPart } from './snippets.ts';
-import { landed, takeBack } from './outbox.ts';
+import { sentSince, takeBack } from './outbox.ts';
 import { dropWords, goesOn, holds, keepOther, keepWords, onCleared, onClosed, stopsIn, takeOver, wordsOf, type Words } from './words.ts';
 
 /**
@@ -121,9 +121,11 @@ function save(next: Save) {
             saw();
             // Typed on meanwhile: the newest is what meets it.
             const now = unsaved.get(s.target) ?? s;
-            const sent = !d && now.again && !!now.text.trim() && !!(await landed(s.client, s.target, now, 1));
+            const sent = !d && now.again && now.text.trim() ? await sentSince(s.client, s.target, { ...now, on: wordsOf('draft', s.client.base, s.target)?.on }) : null;
             if (sent) {
-              // Its save arrived after all, and another device or tab sent it from there.
+              // Its save arrived after all, and another device or tab sent it from there. Where that can't be told from
+              // the same written twice, it's not in the box, and not gone.
+              if (sent === 'unsure') keepOther({ kind: 'draft', base: s.client.base, uid: s.target, text: now.text, parts: now.parts, at: now.at });
               synced.set(s.target, '');
               letGo(s.client.base, s.target, now.text);
               const box = open.get(s.target);
@@ -182,6 +184,19 @@ export function leaveDraft(client: HostApi, target: string, text: string, parts?
   return true;
 }
 
+/** A queued message taken out to edit (`editQueued`): in its box, or for it as it opens, and let go of once it's kept there. */
+export function toBox(w: Words, again = false) {
+  const [before, box] = [(w.data as { before?: string } | undefined)?.before, open.get(w.uid)];
+  // `again`: the page before this one may have put it there.
+  const there = again && !!box && holds(box.text(), w.text);
+  const kept = () => dropWords('edit', w.base, w.uid, w.id);
+  if (there || leaveDraft(hostApi(w.base), w.uid, w.text)) return kept();
+  if (window.dispatchEvent(new CustomEvent('ah:compose', { cancelable: true, detail: { uid: w.uid, text: w.text, before } }))) keepOther({ kind: 'draft', base: w.base, uid: w.uid, text: w.text });
+  // Drawn, it's kept as the box's own (`useDraftSync`).
+  else return void setTimeout(kept, 1000);
+  kept();
+}
+
 /** Tries the failed saves again: one session's, or every one. */
 function retrySaves(target?: string) {
   for (const s of [...unsaved.values()]) if (!target || s.target === target) save(s);
@@ -227,6 +242,10 @@ export async function bringBack() {
   // A closed window's words are yours from your first key in their box, or your caret there; until then a newer one's go before them.
   const got = await takeOver((w) => w.kind === 'draft' && !typed.has(w.uid) && !open.get(w.uid)?.writing());
   for (const w of got) if (w.kind === 'send') takeBack(w, (draft) => got.push(draft), !open.has(w.uid));
+  for (const w of got) {
+    // Where that can't be loaded it isn't known: in its box, as where the host can't tell.
+    if (w.kind === 'edit') void import('./editQueued.ts').then((m) => void m.settleEdit(w, (w) => toBox(w, true)), () => toBox(w, true));
+  }
   for (const w of got) {
     if (w.kind !== 'draft') continue;
     if (arrive(w) && !open.has(w.uid)) save({ client: hostApi(w.base), target: w.uid, text: w.text, parts: w.parts, at: w.at, again: true });

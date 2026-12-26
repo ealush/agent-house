@@ -873,10 +873,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               icon: 'edit' as const,
               detail: 'Take it out of the queue and into the composer',
               run: () => void (async () => {
-                const before = placeOf(items, item.id);
-                if (!(await takeQueued(client, w.uid, item.id))) return refresh();
+                // Its box on the page first: it takes the words, and their place in the queue.
                 if (view !== 'gui') switchView('gui');
-                requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('ah:compose', { detail: { uid: w.uid, text: item.text, before } })));
+                if (!(await takeQueued(client, w.uid, item, placeOf(items, item.id), w.runsOn?.id))) return refresh();
                 onToast('Back in the composer');
                 refresh();
               })().catch((e) => showError(e, "Couldn't change the queue")),

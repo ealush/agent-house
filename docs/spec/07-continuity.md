@@ -50,6 +50,14 @@ What you write is never lost with its page (web; the app keeps the same rules on
   from the other, in whole words.
 - Nothing put in a box goes over what's in it: **Edit** on a queued message, and a new session's first message
   that couldn't go, leave the words you had begun on that line, or stand there themselves.
+- **Edit** on a queued message keeps it on the device before it's taken out. Answer lost, or the page closed before
+  it: still queued, it stays; gone in, it's in the conversation; else its words are in the box.
+- A closed window's words are this one's in the session they were for. A draft it had saved in another session
+  still stands beside yours, on that line.
+- A draft sent from another device leaves the box it was begun in, without a word, unless your caret is still in it. Where this page never heard whether
+  its last save arrived, it goes only if the same words went out after you last typed, by the host's clock. Went out
+  before, they're another message, and the draft stays in the box. Within a second or two, or on a session that runs on
+  another machine (its clock isn't the host's), it can't be told: the draft stands on the line.
 - A session that goes on under a new id (relaunched with another model or mode) takes its draft along on the
   host, and on the device the words, the lines and what's Not sent. A draft saved under the old id reaches it.
 - The page that relaunched it goes on to the new id in the old one's place (its own pane in a split; Back skips
@@ -57,8 +65,9 @@ What you write is never lost with its page (web; the app keeps the same rules on
   answer it follows the running session of the same conversation. Refused, it stays. Whoever went elsewhere stays there.
 - An ended session's page has the session's own box: what was in it, or else a message that couldn't go. That one stays
   kept as **Not sent** while it's shown, until the host has it, you change it (then it's the draft) or you empty it.
-- A message the page never saw answered is looked for in the queue and the conversation. There, it's
-  gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known) with Send,
+- A message is known by its id, never by its words and a time from two clocks: said twice, it's two messages. One
+  the page never saw answered is asked after by that id (`GET /api/sessions/:uid/sent/:id`, `sendId` 2; an older
+  host's queue and conversation are searched for its words, as before). There, it's gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known) with Send,
   Edit and a cross; Send keeps its id, so the host never types it twice. It never goes by itself: the agent
   may be asking something by now. On the page that sent it, a lost answer is asked for again under its id for
   a few seconds, unless the session asks something meanwhile.

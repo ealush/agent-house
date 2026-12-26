@@ -39,6 +39,7 @@ Object.defineProperty(globalThis, 'document', { configurable: true, value: { vis
 const words = await import('../web/words.ts');
 const { bringBack, leaveDraft, meet, settleDrafts } = await import('../web/useDraftSync.ts');
 const outbox = await import('../web/outbox.ts');
+const { editQueued } = await import('../web/editQueued.ts');
 const { api } = await import('../web/api.ts');
 const page = (w: { kind?: string; uid?: string; id?: string; text: string; at?: number; page: string; over?: string; base?: string; on?: string }) =>
   cells.set(`ah.words.${Math.random()}`, JSON.stringify({ kind: 'draft', base: '', uid: 'u1', id: '', at: Date.now(), ...w }));
@@ -271,8 +272,8 @@ test('one text stands for another only when it goes on from it, in whole words',
 
 type Said = { role: string; at: number; parts: Array<{ type: string; text: string }> };
 /** A host that keeps drafts, a queue and a conversation, reached or not; every write it was sent. */
-function host(o: { drafts?: Record<string, { text: string; at: number; client?: string }>; queue?: Array<{ id: string; text: string; at: number; unsent?: boolean }>; said?: Said[]; /** What it types in now, and watches for. */ inHand?: Record<string, { id: string; text: string; at: number }> } = {}) {
-  const h = { away: false, /** Since when it runs. */ since: 0, inHand: o.inHand ?? {}, drafts: o.drafts ?? {}, queue: o.queue ?? [], said: o.said ?? [], puts: [] as string[], posts: [] as string[] };
+function host(o: { /** Its clock; null: it doesn't say. */ time?: (() => number) | null; /** It has no such session (any more). */ gone?: boolean; /** By id (`sendId` 2); without it, a host too old to say. */ sent?: Record<string, 'queued' | 'delivering' | 'delivered'>; drafts?: Record<string, { text: string; at: number; client?: string }>; queue?: Array<{ id: string; text: string; at: number; unsent?: boolean }>; said?: Said[]; /** What it types in now, and watches for. */ inHand?: Record<string, { id: string; text: string; at: number }> } = {}) {
+  const h = { away: false, /** A row taken out, and the answer lost. */ cut: false, /** Since when it runs. */ since: 0, inHand: o.inHand ?? {}, drafts: o.drafts ?? {}, queue: o.queue ?? [], said: o.said ?? [], puts: [] as string[], posts: [] as string[] };
   globalThis.fetch = (async (url: string, init: { method?: string; body?: string } = {}) => {
     if (h.away) throw new TypeError('Failed to fetch');
     const [, uid, what] = /\/api\/sessions\/([^/]+)\/(\w+)/.exec(String(url)) ?? [];
@@ -283,12 +284,21 @@ function host(o: { drafts?: Record<string, { text: string; at: number; client?: 
       if (body.text) h.drafts[uid] = { text: body.text, at: Date.now(), client: body.client };
       else delete h.drafts[uid];
     } else if (what === 'draft') out = { draft: h.drafts[uid] ? { device: 'iPhone', client: 'phone', ...h.drafts[uid] } : null };
-    else if (what === 'queue') out = h.queue;
+    else if (what === 'sent') {
+      if (o.gone) return new Response('{"error":"session not found","code":"session_not_found"}', { status: 404, headers: { 'content-type': 'application/json' } });
+      if (!o.sent) return new Response('{"error":"not found"}', { status: 404, headers: { 'content-type': 'application/json' } });
+      out = { state: o.sent[String(url).split('/').pop()!] ?? null };
+    } else if (what === 'queue' && init.method === 'DELETE') {
+      const n = h.queue.length;
+      h.queue = h.queue.filter((q) => !String(url).endsWith(`/${q.id}`));
+      if (h.cut) throw new TypeError('Failed to fetch');
+      out = { removed: n - h.queue.length };
+    } else if (what === 'queue') out = h.queue;
     else if (what === 'feed') out = { entries: h.said };
     else if (String(url) === '/api/state') out = { windows: Object.entries(h.inHand).map(([uid, delivering]) => ({ uid, delivering })) };
     else if (String(url) === '/api/system/version') out = { running: { commit: 'c', startedAt: new Date(h.since).toISOString() } };
     else if (init.method === 'POST') h.posts.push(String(url));
-    return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json' } });
+    return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json', ...(o.time ? { date: new Date(o.time()).toUTCString() } : {}) } });
   }) as typeof fetch;
   return h;
 }
@@ -349,13 +359,39 @@ for (const away of [true, false])
     assert.deepEqual(words.othersOf('draft', '', 's51').map((w) => w.text), ['the older words']);
   });
 
-test('a draft another device sent meanwhile doesn’t come back', async () => {
-  const h = host({ said: [{ role: 'user', at: Date.now(), parts: [{ type: 'text', text: 'ship it' }] }] });
-  page({ uid: 's4', text: 'ship it', at: Date.now() - 2000, page: 'gone' });
+test('a closed window’s words in one session say nothing of what it had saved in another: that one stands beside what is written here', async () => {
+  const h = host({ drafts: { s41: { text: 'early walnut', at: Date.now() - 5000, client: 'gone' }, s42: { text: 'stuck', at: Date.now() - 5000, client: 'gone' } } });
+  page({ uid: 's42', text: 'stuck pelican', page: 'gone', by: 'gone' } as never);
+  // Written here since, with nothing known of the host's.
+  page({ uid: 's41', text: 'later chestnut', page: 'other', by: 'other' } as never);
   await bringBack();
-  await until(() => cells.size === 0, 'let go');
-  assert.deepEqual(h.puts, []);
+  await until(() => h.drafts.s41.text === 'later chestnut' && h.drafts.s42.text === 'stuck pelican', 'both saved');
+  assert.deepEqual(words.othersOf('draft', '', 's41').map((w) => w.text), ['early walnut']);
+  assert.deepEqual(words.othersOf('draft', '', 's42'), [], 'its own earlier copy is no other words');
 });
+
+/** The device's clock is `off` from the host's; 'ship it' was typed here ten seconds ago by the host's, and went out `went` before now. */
+for (const [name, off, went, on, want] of [
+  // First: a page that has heard the time once knows it.
+  ['a host that doesn’t say its time: over the box', null, 5000, undefined, 'line'],
+  ['sent after it was typed: gone, without a word', 0, 5000, undefined, 'gone'],
+  ['the same, this device five minutes slow', -300_000, 5000, undefined, 'gone'],
+  ['the same, five minutes fast', 300_000, 5000, undefined, 'gone'],
+  ['the same words sent before it was typed are another message: it stays', 0, 15_000, undefined, 'box'],
+  ['the same, this device five minutes slow', -300_000, 15_000, undefined, 'box'],
+  ['the same, five minutes fast', 300_000, 15_000, undefined, 'box'],
+  ['within the second it was typed: that can’t be told, so it stands over the box', 0, 10_000, undefined, 'line'],
+  ['on another machine, whose clock isn’t the host’s: over the box', 0, 5000, 'far', 'line'],
+] as const)
+  test(`a draft gone from the host, its last save never answered. ${name}`, async () => {
+    const now = Date.now();
+    const h = host({ time: off === null ? null : () => Date.now() - off, said: [{ role: 'user', at: now - (off ?? 0) - went, parts: [{ type: 'text', text: 'ship it' }] }] });
+    page({ uid: 's4', text: 'ship it', at: now - 10_000, page: 'gone', on });
+    await bringBack();
+    const line = () => words.othersOf('draft', '', 's4').map((w) => w.text);
+    await until(() => (want === 'line' ? line().length === 1 : cells.size === 0), 'settled');
+    assert.deepEqual([line(), h.puts], [want === 'line' ? ['ship it'] : [], want === 'box' ? ['ship it'] : []]);
+  });
 
 test('a send the page didn’t see answered: found in the conversation it’s gone; found nowhere it waits under its id, never sent by itself', async () => {
   const h = host({ said: [{ role: 'user', at: Date.now(), parts: [{ type: 'text', text: 'it arrived' }] }] });
@@ -396,6 +432,50 @@ test('a host that starts again as it types a send in: no answer isn’t a no, an
   const [no] = outbox.failedSends('', 's56');
   assert.deepEqual([no.maybe, no.named], [true, false], 'may have been sent, and its id is no help: look before sending it again');
   assert.deepEqual([outbox.failedSends('', 's55'), outbox.allOutgoing().find((o) => o.id === 'out-55')?.state], [[], 'sent']);
+});
+
+test('a host that has no such session any more: a message for it may have been sent, not "not sent"', { timeout: 15_000 }, async () => {
+  host({ gone: true });
+  page({ kind: 'send', uid: 's57', id: 'out-57', text: 'before it went', at: Date.now() - 500, page: 'gone', named: true } as never);
+  await bringBack();
+  await until(() => outbox.failedSends('', 's57').length === 1, 'said');
+  assert.equal(outbox.failedSends('', 's57')[0].maybe, true);
+});
+
+test('a message is found by its id, never by another that says the same: waiting, in the conversation, or by a clock that is wrong', async () => {
+  const now = Date.now();
+  host({
+    sent: { 'out-21': 'queued', 'out-22': 'delivered', 'out-24': 'delivering' },
+    queue: [{ id: 'out-21', text: 'carry on', at: Math.floor(now / 1000) }],
+    said: [{ role: 'user', at: now, parts: [{ type: 'text', text: 'carry on' }] }],
+  });
+  for (const id of ['out-21', 'out-22', 'out-23', 'out-24']) page({ kind: 'send', uid: 's20', id, text: 'carry on', at: now - 5 * 60_000, page: 'gone', named: true } as never);
+  await bringBack();
+  await until(() => outbox.failedSends('', 's20').length === 1 && stored().length === 1, 'the three there gone, the other said');
+  assert.equal(outbox.failedSends('', 's20')[0].id, 'out-23');
+  assert.equal(outbox.allOutgoing().find((o) => o.id === 'out-24')?.state, 'sent', 'being typed in, its bubble stays in the conversation: the queue doesn’t list it');
+});
+
+test('Edit on a queued message, the answer lost: out, its words are in the box; still there, it stays; gone in, it isn’t back', async () => {
+  const row = (id: string) => ({ id, text: `row ${id}`, at: 1 });
+  const h = host({ sent: { 'out-33': 'delivered' }, queue: [row('out-31')] });
+  h.cut = true;
+  assert.equal(await editQueued(api, 's31', row('out-31')), true);
+  assert.equal(words.wordsOf('draft', '', 's31')?.text, 'row out-31');
+  await until(() => cells.size === 0, 'with the host, and nowhere else');
+  // Pages that closed before the answer.
+  h.queue = [row('out-32')];
+  for (const id of ['out-32', 'out-33', 'out-34']) page({ kind: 'edit', uid: `s${id.slice(4)}`, id, text: `row ${id}`, page: 'gone' });
+  await bringBack();
+  await until(() => cells.size === 0, 'each settled');
+  assert.deepEqual(Object.values(h.drafts).map((d) => d.text).sort(), ['row out-31', 'row out-34']);
+});
+
+test('Edit on a queued message: on this device before it is asked for, and refused it stays in the queue', async () => {
+  let kept: string[] = [];
+  globalThis.fetch = (async () => ((kept = stored().map((w) => `${w.kind} ${w.text}`)), new Response('{"error":"no"}', { status: 403 }))) as typeof fetch;
+  await assert.rejects(editQueued(api, 's35', { id: 'out-35', text: 'mine' }));
+  assert.deepEqual([kept, cells.size], [['edit mine'], 0]);
 });
 
 test('a message is on the device from the press of Send until the host has it, also when it fails', () => {
@@ -448,6 +528,19 @@ test('a session that goes on under a new id takes what is kept for it along; ano
   assert.equal(words.wordsOf('draft', '', 'old'), undefined);
   assert.equal(words.wordsOf('draft', '', 'else')?.text, 'another session');
   assert.deepEqual(stored().map((w) => w.uid).sort(), ['else', 'new', 'new', 'new'], 'on the device too');
+});
+
+test('words for a conversation ah didn’t start, written before it was resumed: the session it goes on in has them', async () => {
+  words.keepWords({ kind: 'draft', base: '', uid: 'claude:c3', text: 'half written' });
+  words.keepWords({ kind: 'send', base: '', uid: 'claude:c3', id: 'out-41', text: 'not sent', failed: true });
+  words.goesOn('', 'resumed', 'claude:c3');
+  assert.equal(words.wordsOf('draft', '', 'resumed')?.text, 'half written');
+  assert.deepEqual(words.sendsOf('', 'resumed').map((w) => w.text), ['not sent']);
+  // From a page that closed.
+  words.clearWords();
+  page({ uid: 'claude:c3', text: 'from another page', page: 'gone' });
+  await words.takeOver();
+  assert.equal(words.wordsOf('draft', '', 'resumed')?.text, 'from another page');
 });
 
 test('only a session that is open and running takes: a tab left on the old id doesn’t file a closed one’s words there', async () => {

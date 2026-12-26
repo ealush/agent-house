@@ -9,6 +9,7 @@ import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { sendId } from './outbox.ts';
+import { useWordsVersion } from './useKeptWords.ts';
 import { dropWords, keepWords, wordsOf } from './words.ts';
 
 const STATUS = { waiting: 'Needs you', busy: 'Working', attention: 'Done', idle: 'Idle' } as const;
@@ -61,6 +62,12 @@ export function SendToDialog({ client, clientFor, source, windows, multiHost, on
   const [text, setText] = useState(left ?? '');
   const edited = useRef(!!left);
   const write = (next: string) => void (edited.current || setText(next));
+  // Found only after the dialog opened: a page that crashed lets go of its words a moment later.
+  const beside = useWordsVersion();
+  useEffect(() => {
+    const late = edited.current ? undefined : wordsOf('handoff', client.base, source.uid)?.text;
+    if (late) setText(((edited.current = true), late));
+  }, [beside]);
   const keep = (words: string) => (words.trim() ? void keepWords({ kind: 'handoff', base: client.base, uid: source.uid, text: words, on: source.runsOn?.id }) : dropWords('handoff', client.base, source.uid));
   const letGo = () => dropWords('handoff', client.base, source.uid);
   /** The last try, its answer lost or refused: pressed again as it was, it's that same message to the host. */

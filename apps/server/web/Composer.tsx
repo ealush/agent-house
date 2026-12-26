@@ -18,7 +18,7 @@ import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
-import { addOutgoing, dropFailed, failedSends, failSend, flights, forBox, landed, removeOutgoing, sendAgain, updateOutgoing, useOutbox } from './outbox.ts';
+import { addOutgoing, dropFailed, failedSends, failSend, flights, forBox, landed, removeOutgoing, sendAgain, setBoxed, updateOutgoing, useOutbox, whereIs } from './outbox.ts';
 import { OtherWords, withoutLost } from './OtherWords.tsx';
 import { dropOther, keepOther, letGo, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
 import { onlyHeld } from './pageChange.ts';
@@ -495,6 +495,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const onCompose = (e: Event) => {
       const d = (e as CustomEvent<{ uid: string; text: string; before?: string }>).detail;
       if (d.uid !== target) return;
+      e.preventDefault();
       latest.current.compose(d.text, d.before);
     };
     window.addEventListener('ah:compose', onCompose);
@@ -538,7 +539,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const back = failures.find((f) => forBox.has(f.id));
     if (!back) return;
     forBox.delete(back.id);
-    if (latest.current.boxEmpty()) compose(back.text);
+    if (!latest.current.boxEmpty()) return;
+    compose(back.text);
+    setBoxed(back, true);
   }, [failures]);
   useEffect(() => {
     if (!text.trim() && !files.length && !snippets.length) requeueBefore.delete(target);
@@ -607,7 +610,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   /** `now`: Send Now (⌘↩ while the agent works): queued, then sent at once, stopping the turn. */
   const askSince = useAskShown(w);
-  function submit(now = false, resend?: string, aside?: { snippets: Snippet[]; words: string }) {
+  function submit(now = false, resend?: string, aside?: { snippets: Snippet[]; words: string; failed?: Words }) {
     // `resend`: a message sent again as it was (Send Again), from an empty box. `aside`: one sent
     // past the box (a reaction): what's in the box stays there, as it was.
     const typed = aside?.words ?? resend ?? text;
@@ -627,7 +630,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // this only picks where it shows until the server says. Right after a send the
     // session list may not say "working" yet, so a message still landing counts too.
     const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent'))) || !!w?.delivering;
-    const again = failures.find((f) => f.text === draft);
+    // One that couldn't go, sent again: that one, by its line or its words in the box, never another that says the same.
+    const again = aside ? aside.failed : failures.find((f) => f.boxed && f.text === draft);
     if (again) dismissFailed(again);
     // The host names the message by our id (`sendId`): asking again with it never types it twice.
     const named = !!w && (features(w.host)?.sendId ?? 0) > 0;
@@ -710,7 +714,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               const result = await sendAgain(client, target, draft, id, 3, 2000, () => target === current.current && asks.current === asked);
               if (result) return await took(result);
               // Not asked again: it may still have gone the first time.
-              const there = await landed(client, target, { id, text: draft, at }, 1);
+              const there = await whereIs(client, target, { id, text: draft, at, named }, 1);
               if (there) return updateOutgoing(id, { state: there, confirmedAt: Date.now() });
             } else {
               const there = await landed(client, target, { text: draft, at });
@@ -727,6 +731,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           setText(typed);
           editFiles(target, () => sentFiles);
           editSnippets(target, () => sentSnippets);
+          const failed = failedSends(hub.base, target).find((f) => f.id === id);
+          if (failed) setBoxed(failed, true);
           if (before) requeueBefore.set(target, before);
         }
       }
@@ -822,7 +828,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
   const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign });
   latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign };
-  const onTrayEdit = useCallback((text: string, before?: string) => latest.current.compose(text, before), []);
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
   const onOpenFile = useCallback((id: number) => latest.current.openFile(id), []);
@@ -960,7 +965,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
         undoes={canUndoDelete(features(w.host), 2)}
         onChange={onTrayChange}
-        onEdit={onTrayEdit}
+        on={machine}
       />
       </Suspense>
     )}
@@ -981,10 +986,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       {failures.map((f) => (
         <div key={f.id} className="failed-draft" role="status">
           <span className="hint" title={f.maybe && !f.named ? 'Check the conversation before sending it again.' : undefined}>{f.maybe ? 'May have been sent' : 'Not sent'}</span>
-          {whole === f.text ? <span>In the box</span> : <bdi>{uploadSummary(f.text)}</bdi>}
+          {f.boxed && whole === f.text ? <span>In the box</span> : <bdi>{uploadSummary(f.text)}</bdi>}
           {/* In the box, it's sent from there: under its own id all the same. */}
-          {whole !== f.text && <button type="button" className="btn" aria-label="Send this unsent message" disabled={busy} onClick={() => submit(false, undefined, { snippets: [], words: f.text })}>Send</button>}
-          {whole !== f.text && <button type="button" className="btn" onClick={() => (dismissFailed(f), takeOther(f))}>Edit</button>}
+          {!(f.boxed && whole === f.text) && <button type="button" className="btn" aria-label="Send this unsent message" disabled={busy} onClick={() => submit(false, undefined, { snippets: [], words: f.text, failed: f })}>Send</button>}
+          {!(f.boxed && whole === f.text) && <button type="button" className="btn" onClick={() => (dismissFailed(f), takeOther(f))}>Edit</button>}
           <button type="button" className="icon-btn" aria-label="Delete unsent message" onClick={() => pressAway(f)}><Icon name="close" size={14} /></button>
         </div>
       ))}
@@ -1023,6 +1028,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             placeholder={placeholder}
             onChange={(e) => {
               setText(e.target.value);
+              for (const f of failures) setBoxed(f, false);
               cursor.current = -1;
               setCaret(e.target.selectionStart ?? e.target.value.length);
               unplaced.current = false;
