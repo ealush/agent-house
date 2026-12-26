@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
-import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
+import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, atWork, layerTone, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, canUndoDelete, showError } from '../ask.tsx';
 import { Icon } from '../icons.tsx';
 import { ListRow } from '../ListRow.tsx';
@@ -224,6 +224,11 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
   const fixing = open.find((l) => l.status === 'fixing');
   if (fixing?.dispatch?.kind === 'merge') return { tone: 'busy', title: `${who(fixing)} is merging the stack${fixing.pr === open.at(-1)?.pr ? '' : ` up to ${name(fixing)}`}`, body: 'The layers turn merged as GitHub lands them. You get a push if it stops short.', pr: fixing.pr, action: null };
   if (fixing?.dispatch?.kind === 'github') return { tone: 'busy', title: `Changes requested on ${name(fixing)}`, body: 'Its author has them on GitHub. It comes back here for a re-review when they push.', pr: fixing.pr, action: null };
+  const d = fixing?.dispatch;
+  if (fixing && d && !atWork(d))
+    return d.asks
+      ? { tone: 'needs', title: `${who(fixing)} needs your answer`, body: d.phase === 'queued' ? `What you sent about ${name(fixing)} waits until then.` : `It's fixing ${name(fixing)}.`, pr: fixing.pr, action: `Open ${name(fixing)}` }
+      : { tone: 'busy', title: `${name(fixing)} is ${d.phase === 'queued' ? 'queued for' : 'sent to'} ${who(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
   if (fixing) return { tone: 'busy', title: `${who(fixing)} is fixing ${name(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
   if (first) return { tone: 'todo', title: `${name(first)}: ${STATUS_WORD[first.status].toLowerCase()}`, body: '', pr: first.pr, action: `Open ${name(first)}` };
   return { tone: 'done', title: 'Every layer is merged or closed', body: `${stack.layers.filter((l) => l.state === 'merged').length} merged into ${stack.trunk}.`, pr: null, action: null };
@@ -286,7 +291,7 @@ function Layers({ stack, onOpen }: { stack: Stack; onOpen: (pr: number) => void 
     <section aria-label="Layers in merge order">
       <ul className="list-rows layer-rows" data-rove=".list-row-main">
         {stack.layers.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => {
-          const tone = toneOf(l.status);
+          const tone = layerTone(l);
           const sent = l.dispatch && (l.dispatch.state === 'sent' || l.dispatch.state === 'working') ? l.dispatch.findings.length : 0;
           const fork = forkUnder(stack, i);
           const facts: ReactNode[] = [
