@@ -313,6 +313,37 @@ test("another device's draft and what you type before it's read: neither is lost
   assert.deepEqual(wrong, []);
 });
 
+test('a key held and then the keyboard put somewhere outside, as a screen reader does: it stays there', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open();
+  const wrong: string[] = [];
+  let at = 0;
+  for (const [key, how] of [['Shift', 'focus'], ['Control', 'focus'], ['Alt', 'focus'], ['Shift', 'click']] as const)
+    for (const wait of [0, 300]) {
+      at = (at + 1) % 2;
+      await row(page, at).click();
+      await until(async () => (await box(page).evaluate((el) => el === document.activeElement)) && (await shown(page)) === uids[at], 5000, 'the keyboard in the session');
+      await page.waitForTimeout(wait);
+      const outside = page.getByRole('button', { name: 'More', exact: true });
+      // Who takes it, from here on.
+      await page.evaluate(() => {
+        const w = window as unknown as { took: string[] };
+        w.took = [];
+        document.addEventListener('focusin', (e) => w.took.push((e.target as Element).getAttribute('aria-label') ?? (e.target as Element).tagName));
+      });
+      await page.keyboard.down(key);
+      if (how === 'click') await outside.click();
+      else await outside.focus();
+      await page.keyboard.up(key);
+      await page.waitForTimeout(1800);
+      const took = await page.evaluate(() => (window as unknown as { took: string[] }).took);
+      const stays = how === 'click' ? !(await box(page).evaluate((el) => el === document.activeElement)) : await outside.evaluate((el) => el === document.activeElement);
+      if (how === 'click') await page.keyboard.press('Escape');
+      if (!stays) wrong.push(`${key}, ${how}, after ${wait} ms: ${took.join(' > ')}`);
+    }
+  await ctx.close();
+  assert.deepEqual(wrong, []);
+});
+
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open();
   await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 150));
