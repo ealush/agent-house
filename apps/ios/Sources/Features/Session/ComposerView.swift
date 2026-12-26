@@ -137,8 +137,8 @@ struct ComposerView: View {
                         .labelStyle(.iconOnly).touchTarget()
                 }
             }
-            if let from = composer.drafts.from {
-                Label("Continued from \(from)", systemImage: "arrow.turn.down.right")
+            if let from = composer.drafts.line {
+                Label(from, systemImage: "arrow.turn.down.right")
                     .font(.ah(.caption2)).foregroundStyle(theme.muted)
                     // Over the text it's about, which starts past the + in the box's corner.
                     .padding(.leading, SessionScreen.gutter + (control - 12) + 14)
@@ -2443,7 +2443,7 @@ struct QueueTrayView: View {
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
     private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
-    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : "From other sessions" }
+    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : queue.items.allSatisfy { $0.from?.isUnknown == true } ? MessageFrom.senderUnknown : "From other sessions" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
