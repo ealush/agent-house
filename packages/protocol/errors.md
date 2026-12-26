@@ -45,7 +45,7 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `not_managed_by_caller` | 403 | The target session is supervised by a different session than the caller, or outside the caller's subtree. | Ask its supervising session instead. |
 | `supervision_cycle` | 400 | Setting `managedBy` would create a self-loop or cycle in the supervision tree. | Pick an acyclic supervisor. |
 | `invalid_session_token` | 403 | `X-AH-Session` named a launched session without a matching `X-AH-Session-Token`. | Include the session's `AH_SESSION_TOKEN` header. |
-| `invalid_name` | 400 | A session's name with a line break, or one that reads as Agent House's, yours or nobody's ("Agent House", "ah", "You", "Me", "User", "Owner", "Sender unknown", or letters that look the same). | Show the message; ask for another name. |
+| `invalid_name` | 400 | A session's name with a line break, or one that reads as Agent House's, yours, nobody's or a session's id ("Agent House", "ah", "You", "Me", "User", "Owner", "Sender unknown", "session 19e31447", or letters that look the same). | Show the message; ask for another name. |
 | `invalid_space_name` | 400 | Space name is empty, too long, or contains path separators (`/` or `..`). | Use a plain Space name (1–64 chars, no `/`). |
 | `space_not_found` | 404 | A session was put in (or started in) a Space this host doesn't have (`docs/spec/17-spaces.md`). | Refresh the Spaces list; offer the ones there are. |
 

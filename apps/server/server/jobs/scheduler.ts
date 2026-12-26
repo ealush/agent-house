@@ -685,7 +685,7 @@ export class Scheduler {
   private alertOf(run: RunRow, job: JobRow, put: Put): Alert {
     const from = this.askedBy(job);
     const body = parse<{ body?: string }>(run.outcomeJson, {}).body || (put.options ?? []).join(' · ') || (from && isQuestion(put) ? '' : job.name);
-    const who = from ? `${from.title ? asSession(from.title) : 'An agent'} asks` : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : 'Decide';
+    const who = from ? `${from.title ? asSession(from.title, from.uid) : 'An agent'} asks` : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : 'Decide';
     return { title: `${who}: ${put.title}`, body: body.slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' };
   }
 
@@ -1167,7 +1167,7 @@ export class Scheduler {
       const out = parse<{ reply?: string }>(run.outcomeJson, {});
       // The name is its maker's words: a session's, or nobody's ah can name, says whose job it is first.
       const maker = this.askedBy(job);
-      const whose = maker ? (maker.title ? asSession(maker.title) : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
+      const whose = maker ? (maker.title ? asSession(maker.title, maker.uid) : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
       const ended = how === 'succeeded' ? 'done' : how;
       const said = (how === 'failed' ? (run.error ?? '') : (out.reply ?? '')).slice(0, 180);
       this.deps.alert({ title: whose ? `${whose}: job ${ended}` : `${job.name}: ${ended}`, body: whose ? [job.name, said].filter(Boolean).join(' · ') : said || job.name, tag: `job-${job.id}`, url: '/#jobs' });

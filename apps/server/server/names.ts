@@ -1,29 +1,41 @@
 // What a session may be called. A name says whose words something is (a message's sender, an alert, a
-// question in the Inbox), so none may read as Agent House's, yours, or as nobody's: not in other
+// question in the Inbox), so none may read as Agent House's, yours, nobody's, or a session's id: not in other
 // letters that look the same, and not written backwards behind a mark that turns the line round.
 import { DomainError } from './errors.ts';
 import { SENDER_UNKNOWN } from './envelope.ts';
 
-/** Letters of other alphabets drawn as these Latin ones, small and capital: only those the names below are made of. */
+/** Letters of other alphabets drawn as these Latin ones, small and capital: only those the names below and an id are made of. */
 const ALIKE: Record<string, string> = Object.fromEntries(
   Object.entries({
     a: 'аАαΑɑАᴀ', g: 'ɡցԌ', e: 'еЕεΕҽєᴇ', n: 'ոպΝᴎɴ', t: 'тТτΤᴛ', h: 'һНΗհʜнԋ', o: 'оОοΟօՕσ0ᴏ〇', u: 'υսʋцᴜ', s: 'ѕЅʂꜱՏ',
     m: 'мМΜᴍ', r: 'гᴦʀ', d: 'ԁժɗᴅ', k: 'кКκΚᴋ', w: 'ԝωѡᴡ', y: 'уУγΥүҮʏ',
+    b: 'ВвΒЬʙ', c: 'сСϲϹᴄ', f: 'ϝҒꜰ', i: 'іІιΙıɪӏӀ',
   }).flatMap(([latin, others]) => [...others].map((c) => [c, latin])),
 );
 /** Marks that turn the direction of what follows them. */
 const TURNS = /[\u200f\u061c\u202b\u202d\u202e\u2066-\u2069]/;
 
-/** A name's letters as an eye takes them: no case, accents, spaces, marks or look-alikes. */
-const seen = (name: string): string =>
-  [...name.normalize('NFKC')].map((c) => ALIKE[c] ?? c).join('').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+/** A name's words as an eye takes them: no case, accents, marks or look-alikes. */
+const wordsSeen = (name: string): string[] =>
+  [...name.normalize('NFKC')].map((c) => ALIKE[c] ?? c).join('').normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const seen = (name: string): string => wordsSeen(name).join('');
+
+/** Drawn as a session's id (`Registry.newId`, 8 of 0-9a-f): o, i and l pass for digits beside a real one. A date isn't one. */
+const drawnAsId = (word: string): boolean =>
+  /^[0-9a-foil]{8}$/.test(word) && (/\d/.test(word) || !/[oil]/.test(word)) && !/^(?:19|2[o0])\d\d(?:[o0][1-9]|1[o0-2])(?:[o0][1-9]|[12][\do]|3[o01])$/.test(word);
+/** It starts as a session told by its id does: "session 19e31447", or the id alone. */
+function readsAsId(words: string[]): boolean {
+  const rest = words.join(' ').replace(/^(?:session ?)+/, '').split(' ');
+  return drawnAsId(rest[0]!) || drawnAsId(rest.join(''));
+}
 
 const TAKEN = new Set(['Agent House', 'ah', SENDER_UNKNOWN, 'You', 'User', 'Owner', 'Me'].map(seen));
 
-/** It reads as Agent House's, as yours, or as nobody's. */
+/** It reads as Agent House's, as yours, as nobody's, or as the id of a session, whichever one's. */
 export function posesAs(name: string): boolean {
-  const read = seen(name);
-  return TAKEN.has(read) || (TURNS.test(name) && TAKEN.has([...read].reverse().join('')));
+  const poses = (words: string[]) => TAKEN.has(words.join('')) || readsAsId(words);
+  const words = wordsSeen(name);
+  return poses(words) || (TURNS.test(name) && poses(words.map((w) => [...w].reverse().join('')).reverse()));
 }
 
 const LONGEST = 60;
@@ -40,8 +52,8 @@ export function titleAsSender(title: string | null | undefined, uid: string): st
   return !line || posesAs(title!) || posesAs(line) ? `session ${uid}` : line;
 }
 
-/** Where that title stands alone (an alert's), it says it's a session's: once, when it's told by its id. */
-export const asSession = (title: string): string => (title.startsWith('session ') ? `S${title.slice(1)}` : `Session ${title}`);
+/** Where that title (`titleAsSender`) stands alone, as an alert's, it says it's a session's: once, when it's told by its id. */
+export const asSession = (title: string, uid: string): string => (title === `session ${uid}` ? `Session ${uid}` : `Session ${title}`);
 
 /** The same inside a sentence of ah's own ("rolled back by …"): in quotes it can't close, its id beside it. */
 export function namedSession(title: string | null | undefined, uid: string): string {

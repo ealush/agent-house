@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
-import { namedSession, posesAs, sessionName, titleAsSender } from './names.ts';
+import { asSession, namedSession, posesAs, sessionName, titleAsSender } from './names.ts';
 import { madeByUnknown, SENDER_UNKNOWN, saysOf } from './envelope.ts';
 
 test('a name that reads as Agent House, you or nobody is refused, however it is written', () => {
@@ -17,6 +17,19 @@ test('a session’s name is one line; a title that poses is told by the session�
   for (const n of ['a\nb', 'a\u2028b', 'a\u001b[31m', 'Agent House']) assert.throws(() => sessionName(n, 'name'), (e: { status?: number; code?: string }) => e.status === 400 && e.code === 'invalid_name', JSON.stringify(n));
   assert.equal(titleAsSender('You', 'ab12cd34'), 'session ab12cd34');
   assert.equal(titleAsSender('Docs', 'ab12cd34'), 'Docs');
+});
+
+test('a title that reads as a session’s id, anyone’s, is no title: it is told by its own', () => {
+  const uid = 'ab12cd34';
+  const alert = (title: string) => asSession(titleAsSender(title, uid), uid);
+  for (const title of ['session 19e31447', 'Session 19e31447', 'session  19e31447', 'sessіon 19e31447', 'ses\u200bsion 19e31447', 'session: "19e31447"', '19e31447', '19E31447', '１９e31447', 'l9e3l447', '19 e3 14 47',
+    'session l0ec4b2a', 'session deadbeef', 'session ab12cd34', 'session 19e31447 (Chief)', '19e31447 · Boss', '#19e31447: done', '\u202e74413e91 noisses']) {
+    assert.equal(alert(title), 'Session ab12cd34', JSON.stringify(title));
+    assert.equal(namedSession(title, uid), 'session ab12cd34', JSON.stringify(title));
+    assert.throws(() => sessionName(title.replace(/\p{Cf}/gu, ''), 'name') && sessionName(title, 'name'), { status: 400, code: 'invalid_name' }, JSON.stringify(title));
+  }
+  for (const title of ['session cleanup', 'Session 2', 'session official', 'official', 'Fix 19e31447, which broke the build', '20261226 release', 'sessions', 'feedback'])
+    assert.deepEqual([alert(title), sessionName(title, 'name')], [`Session ${title}`, title], 'stays a title');
 });
 
 test('a session’s title in a sentence of ah’s stays a title: it ends no quote, starts no line and says no more', () => {
