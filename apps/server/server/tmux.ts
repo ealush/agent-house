@@ -686,7 +686,7 @@ export class PasteError extends Error {
  * rules, "❯ " first: '' when it is empty (or shows one of its hints, HINT), null when
  * the screen has no such box (a shell, a dialog, another TUI): then nobody knows.
  */
-export function pendingInput(screen: string): string | null {
+export function pendingInput(screen: string, between = ' '): string | null {
   const lines = screen.split('\n');
   const rules = lines.flatMap((l, i) => (/^\s*─{8,}\s*$/.test(l) ? [i] : []));
   if (rules.length < 2) return null;
@@ -694,7 +694,7 @@ export function pendingInput(screen: string): string | null {
   // A picker between the rules ("❯ 1. Yes") is not the input; it says how to answer it under
   // them. A box can start with "1." too: a message that's a numbered list, typed or handed back.
   if (!box.length || !/^❯(\s|$)/.test(box[0]) || lines.slice(rules[rules.length - 1] + 1).some((l) => PICKER_HINT.test(l))) return null;
-  const text = [box[0].slice(1), ...box.slice(1)].map((l) => l.trim()).join(' ').trim();
+  const text = [box[0].slice(1), ...box.slice(1)].map((l) => l.trim()).join(between).trim();
   return HINT.test(text) || HOLDS_HINT.test(text) ? '' : text;
 }
 
@@ -724,20 +724,25 @@ const PICKER_HINT = /Enter to (select|confirm)|to navigate|Esc to cancel/;
  * The same for Codex (0.177–0.179): its box is between two rules too, "› " first. Read with the
  * screen's styles, since an empty one shows its hint ("Ask Codex to do anything") only dimmer.
  */
-export function codexInput(styled: string): string | null {
+export function codexInput(styled: string, between = ' '): string | null {
   const raw = styled.split('\n');
   const plain = raw.map((l) => l.replace(/\x1b\[[\d;]*m/g, ''));
   const rules = plain.flatMap((l, i) => (/^\s*─{8,}\s*$/.test(l) ? [i] : []));
   if (rules.length < 2) return null;
   const [top, foot] = [rules[rules.length - 2] + 1, rules[rules.length - 1]];
   if (foot <= top || !/^›(\s|$)/.test(plain[top])) return null;
-  const text = [plain[top].slice(1), ...plain.slice(top + 1, foot)].map((l) => l.trim()).join(' ').trim();
+  const text = [plain[top].slice(1), ...plain.slice(top + 1, foot)].map((l) => l.trim()).join(between).trim();
   return /^(?:\x1b\[[\d;]*m)*›(?:\x1b\[[\d;]*m)*\s*\x1b\[(?:0;)?2m/.test(raw[top]) ? '' : text;
 }
 /** What sits unsent in a Codex window's input box now (see codexInput). */
-export const codexBox = (target: string) => tmux('capture-pane', '-e', '-p', '-t', target).then(codexInput, () => null);
+export const codexBox = (target: string) => tmux('capture-pane', '-e', '-p', '-t', target).then((s) => codexInput(s), () => null);
 
-const screen = (target: string) => tmux('capture-pane', '-p', '-t', target).then(pendingInput, () => null);
+const screen = (target: string) => tmux('capture-pane', '-p', '-t', target).then((s) => pendingInput(s), () => null);
+/** The rows of that box, as drawn; none when there's no box to read. */
+export const boxRows = async (target: string, codex: boolean): Promise<string[]> => {
+  const s = await tmux('capture-pane', ...(codex ? ['-e'] : []), '-p', '-t', target);
+  return ((codex ? codexInput : pendingInput)(s, '\n') ?? '').split('\n');
+};
 /** What sits unsent in the window's input box now (see pendingInput). */
 export const inputBox = screen;
 
@@ -790,6 +795,13 @@ const q = (a: string) => `'${a.replace(/'/g, `'"'"'`)}'`;
 export class ShellBehind extends PasteError {
   constructor() {
     super("its agent isn't running in its window; nothing was typed into its shell", false);
+  }
+}
+
+/** Words from before stand in its box and couldn't be taken out: the message would have gone in as one with them. */
+export class BoxHeld extends PasteError {
+  constructor() {
+    super("words from before are still in the terminal's box and couldn't be taken out; send them there with Enter, or clear them", false);
   }
 }
 
