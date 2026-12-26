@@ -1059,6 +1059,9 @@ final class SceneModel {
         scheduleSave()
     }
 
+    /// The session a review names: by its uid. The key the host sends with it is its conversation's.
+    func open(_ owner: StackOwner) { open(hub?.sessionKey(uid: owner.uid) ?? owner.uid) }
+
     // MARK: Subagents
 
     /// The sessions a phone has under the one on top (a parent under its subagent), kept open
