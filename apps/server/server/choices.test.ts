@@ -456,7 +456,7 @@ test('a prompt without a list is read the same way', () => {
   assert.match(promptAbove(['─'.repeat(30), ' Bash command', ...LONG, ' Do you want to proceed?']).context, /step-1 /);
   assert.equal(promptAbove([...LONG, ' Do you want to proceed?']).cut, true);
   // On its own it says what it asks, but not whether something above it scrolled off: the careful answer.
-  assert.deepEqual(promptAbove(['Overwrite notes.txt? (y/n)']), { context: 'Overwrite notes.txt? (y/n)', cut: true });
+  assert.deepEqual(promptAbove(['Overwrite notes.txt? (y/n)']), { context: 'Overwrite notes.txt? (y/n)', cut: true, still: 'Overwrite notes.txt? (y/n)' });
 });
 
 // Codex's question is its heading, over the command: scrolled off a small screen, nothing left says a word of it.
@@ -476,13 +476,13 @@ test('a prompt without a list is read from its question, whatever is drawn under
   const asked = 'Overwrite notes.txt? (y/n)';
   assert.match(promptAbove([`  ${asked}`, '╰──────────────╯']).context, /^Overwrite notes\.txt\? \(y\/n\)$/);
   assert.match(promptAbove([`  ${asked}`, '─'.repeat(16), '  ? for shortcuts']).context, /Overwrite notes\.txt\? \(y\/n\)/);
-  assert.deepEqual(promptAbove(['╭──────────────╮', '│ Run rm -rf x? (y/n) │', '╰──────────────╯']), { context: 'Run rm -rf x? (y/n)', cut: false });
+  assert.deepEqual(promptAbove(['╭──────────────╮', '│ Run rm -rf x? (y/n) │', '╰──────────────╯']), { context: 'Run rm -rf x? (y/n)', cut: false, still: 'Run rm -rf x? (y/n)' });
   assert.match(promptAbove(['Allow deleting build/? [y/N]', '╭──────────────╮', '│ >            │', '╰──────────────╯']).context, /^Allow deleting build\/\? \[y\/N\]/);
   // What's under the question may be what it asks about: never less than the last lines.
   assert.match(promptAbove(['─'.repeat(16), 'Continue? (y/n)', '─'.repeat(16), 'This removes /srv/data']).context, /Continue\? \(y\/n\)\nThis removes \/srv\/data/);
   // No question to start from: the last lines, and it says so.
-  assert.deepEqual(promptAbove(['one', 'two', '─'.repeat(16), 'three', 'four', 'five']), { context: 'one\ntwo\nthree\nfour\nfive', cut: true });
-  assert.deepEqual(promptAbove(['─'.repeat(16)]), { context: '', cut: true });
+  assert.deepEqual(promptAbove(['one', 'two', '─'.repeat(16), 'three', 'four', 'five']), { context: 'one\ntwo\nthree\nfour\nfive', cut: true, still: 'one\ntwo\nthree\nfour\nfive' });
+  assert.deepEqual(promptAbove(['─'.repeat(16)]), { context: '', cut: true, still: '' });
 });
 
 // An agent draws its heading at the prompt's left; the same words further in are the command's own.

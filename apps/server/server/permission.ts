@@ -5,8 +5,9 @@
 // `rm -rf`. So the screen says what is asked. The hook's call is used only where it is the same
 // command to the letter, for its line breaks (the screen has the window's); where the screen can't
 // be read whole, that is what's said, never another command.
-import { leftOut, parsePicker } from './choices.ts';
+import { leftOut, parsePicker, type Begins } from './choices.ts';
 import type { Ask } from './sessions.ts';
+import { noticeSteady } from './steady.ts';
 
 /** Installed apps know no `cut`: the words themselves say it. The web client says it its own way, and leaves this line out. */
 export const CUT_NOTE = '(The beginning has scrolled off: read it in the terminal before you answer.)';
@@ -69,28 +70,11 @@ export type Permission = {
   ask: Ask;
   /** The command a yes runs, when the screen shows it whole: the session's `detail` while it waits ("$ …"). */
   command: string | null;
+  /** `ask.text` with its countdown stopped: what the request is known by. */
+  still: string;
   /** No request is on the screen that ah can read: nothing to answer from outside the terminal. */
   unread?: true;
 };
-
-/**
- * Whether `said`, a command the hook reported, is the request whose beginning is off the screen: whole, and
- * ending as the rows still in sight do. The hook's open call may be another agent's, so words that
- * nothing on the screen bears out count for nothing.
- */
-export function toldWhole(context: string, hook: Ask | null): string | null {
-  const said = hook?.kind === 'command' && !hook.text.endsWith('…') ? hook.text.trim() : '';
-  if (!said) return null;
-  const bare = (rows: string[]) => rows.join('').replace(/[│\s]+/g, '');
-  const lines = context.split('\n').filter((l) => l !== CUT_NOTE);
-  const asked = lines.findLastIndex((l) => QUESTION.test(l));
-  const body = asked < 0 ? lines : lines.slice(0, asked);
-  const foot = body.findLastIndex((l) => RULE.test(l));
-  const ends = (rows: string[]) => !!bare(rows) && bare([said]).endsWith(bare(rows));
-  // Between Claude's rules it's the command and nothing else; before it drew them, a line about it follows.
-  if (foot >= 0) return ends(body.slice(body.slice(0, foot).findLastIndex((l) => RULE.test(l)) + 1, foot)) ? said : null;
-  return body.some((_, i) => ends(body.slice(0, i + 1))) ? said : null;
-}
 
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
 export const asksLeave = (ask: Ask | null) => ask?.kind === 'command' || ask?.kind === 'tool';
@@ -102,28 +86,31 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
  * agent's. A command is given first, then what the agent and Claude Code say about it: the order
  * every client reads one in.
  */
-export function readPermission(tail: string[], hook: Ask | null): Permission {
-  const picker = parsePicker(tail);
-  if (!picker || !picker.context.trim()) return { ask: { kind: 'tool', text: UNREAD, cut: true }, command: null, unread: true };
+export function readPermission(tail: string[], hook: Ask | null, begins?: Begins): Permission {
+  const picker = parsePicker(tail, 8, begins);
+  if (!picker || !picker.context.trim()) return { ask: { kind: 'tool', text: UNREAD, cut: true }, still: UNREAD, command: null, unread: true };
   // Some of the rows only, the others a scroll away: none is offered, Approve and Deny answer it.
   const options = picker.clipped ? {} : { options: picker.options };
   const lines = picker.context.split('\n');
-  // Where the agent itself says that lines are left out, those are the words, and it may not be the beginning.
-  if (picker.cut) return { ask: { kind: 'tool', text: leftOut(picker.context) ? picker.context : `${CUT_NOTE}\n${picker.context}`, cut: true, ...options }, command: null };
+  const steadied = noticeSteady(lines);
+  // With its top edge in sight it's the agent itself that says lines are left out: not the beginning, and in those words.
+  if (picker.cut) return { ask: { kind: 'tool', text: picker.from !== undefined && leftOut(picker.context) ? picker.context : `${CUT_NOTE}\n${picker.context}`, cut: true, ...options }, still: steadied.join('\n'), command: null };
   const head = heading(lines);
-  if (!head) return { ask: { kind: 'tool', text: picker.context, cut: false, ...options }, command: null };
+  if (!head) return { ask: { kind: 'tool', text: picker.context, cut: false, ...options }, still: steadied.join('\n'), command: null };
 
   const said = hook?.kind === 'command' && !hook.text.endsWith('…') ? hook.text.trim() : null;
   const asked = lines.findLastIndex((l) => QUESTION.test(l));
-  const question = asked < 0 ? [] : lines.slice(asked);
   const body = lines.slice(head.rows, asked < 0 ? undefined : asked);
   const from = head.from ? [`  ${head.from[0].toUpperCase()}${head.from.slice(1)}`] : [];
   const [top, foot] = [body.findIndex((l) => RULE.test(l)), body.findLastIndex((l) => RULE.test(l))];
   let rows: string[];
   let rest: string[];
+  /** From here on the rows are said as they're drawn: what stands under the command, and the question. */
+  let under = asked < 0 ? lines.length : asked;
   if (foot > top + 1) {
     rows = unhang(dedent(body.slice(top + 1, foot)));
-    rest = [...body.slice(0, top).map((l) => `  ${l.trim()}`), ...from, ...body.slice(foot + 1)];
+    rest = [...body.slice(0, top).map((l) => `  ${l.trim()}`), ...from];
+    under = head.rows + foot + 1;
   } else {
     // Before it drew rules: the command, then the agent's line about it, and nothing between them.
     // Only the hook's own words can say where one ends; else all of it is what a yes runs.
@@ -133,6 +120,6 @@ export function readPermission(tail: string[], hook: Ask | null): Permission {
     rest = [...(end >= 0 ? all.slice(end + 1).map((l) => `  ${l}`) : []), ...from];
   }
   const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
-  const text = ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...question].join('\n');
-  return { ask: { kind: 'command', text, cut: false, ...options }, command: command || null };
+  const text = (drawn: string[]) => ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...drawn.slice(under)].join('\n');
+  return { ask: { kind: 'command', text: text(lines), cut: false, ...options }, still: text(steadied), command: command || null };
 }

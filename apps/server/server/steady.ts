@@ -1,7 +1,7 @@
 /**
- * What was read on an agent's screen, with only what moves by itself blanked out: a spinner's glyph, the time and
- * tokens in a progress row's bracket, the m:ss of Claude's countdown. Every other word stays, whatever its line looks
- * like: a line of a command can be written to look like any of these, and a request must never pass for another one.
+ * What moves by itself on an agent's screen, blanked out: a spinner's glyph, the time and tokens in a progress row's
+ * bracket, the m:ss of Claude's countdown. Only for rows that stand outside what is asked: a line of a command can be
+ * written to look like any of these, so nothing between a request's edges is ever blanked, and one never passes for another.
  */
 
 /** Stand where something moved. No screen has them: tmux draws no control characters. */
@@ -35,6 +35,16 @@ export function steady(text: string): string {
   }).join('\n');
 }
 
-/** A steady row as a pattern: its words to the letter, and anything of its kind where something moves. `escape`: for signs that mean something in one. */
-export const steadyPattern = (row: string, escape: (words: string) => string): string =>
-  row.split(/([\u0002\u0003])/).map((part) => (part === GLYPH ? '[^ ]+' : part === COUNT ? '[0-9hmsk., :]+' : escape(part))).join('');
+/** Whether a row is only an agent at work, or the first of its countdown's notice. */
+export const moves = (row: string): boolean => SPINNER_FRAME.test(row) || steady(row) !== row;
+
+/** The rules Claude Code draws over and under what a yes would run ("╌╌╌"), at the screen's edge: its command stands further in. */
+const FOOT = /^[╌╍┄┅┈┉]{3,}\s*$/;
+/**
+ * A dialog's rows with its countdown stopped: the notice stands under the rule that ends the command, so nothing there is
+ * the command's. With no such rule nothing shows where the command ends, and every number stays.
+ */
+export function noticeSteady(rows: string[]): string[] {
+  const foot = rows.findLastIndex((l) => FOOT.test(l));
+  return foot < 0 ? rows : [...rows.slice(0, foot + 1), ...rows.slice(foot + 1).join('\n').replace(COUNTDOWN, `$1${COUNT}`).split('\n')];
+}

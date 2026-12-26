@@ -329,7 +329,7 @@ function shownItem(q: QueueItem): QueueItem {
 const pickKeys = (picker: { cursor?: number }, key: string) => (key.startsWith('nav:') ? cursorKeys(picker.cursor ?? 0, Number(key.slice(4))) : [key]);
 
 /** Why there's no yes from here to a request whose beginning is off its screen (Ask.unseen). */
-const UNSEEN = 'only part of this request is on its screen: read all of it in its terminal, and approve it there';
+const unseen = (ask: WindowView['ask']) => `${ask?.cut ? 'only part of this request is on its screen' : "ah can't tell whether all of this request is on its screen"}: read all of it in its terminal, and approve it there`;
 
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
 type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; /** The question they go to, once `ready`. */ asks: () => Asked; stale: string; tries?: number };
@@ -2346,12 +2346,11 @@ export class Core {
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
     await this.withInput(uid, async () => {
-      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, rows, ask: asks }) => {
+      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
         // The rule it was offered by (WindowView.answerable), on what stands there now.
         if (answer === 'approve') {
-          const is = approves(lines, rows, keys, asks);
-          if (!is.yes) throw new CoreError(409, is.unseen ? UNSEEN : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
-          if (actorUid && !is.sight) throw new CoreError(403, "its answers aren't on the screen, so what a yes does can't be checked: forward this prompt to the user instead", 'guardrail_blocked');
+          const is = approves(lines, words, keys, asks);
+          if (!is.yes) throw new CoreError(409, is.unseen ? unseen(asks) : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
         }
         return keys;
       }));
@@ -2383,7 +2382,7 @@ export class Core {
     for (let tries = 0; tries < 5; tries++) {
       const now = await this.asksStill(w);
       // Nothing of it to look at as the key goes in: any screen would do.
-      if (!now.rows.length) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
+      if (!now.rows) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
       if (await t.sendKeysWhile(w.id, now, now.rows, ...keys(now))) return now;
     }
     throw new CoreError(409, 'its screen changed as the answer went in: look again', 'prompt_changed');
@@ -2416,7 +2415,7 @@ export class Core {
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
-    if (!opt && w.ask?.unseen) throw new CoreError(409, UNSEEN, 'not_a_yes');
+    if (!opt && w.ask?.unseen) throw new CoreError(409, unseen(w.ask), 'not_a_yes');
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
     if (actorUid && !readsAsNo(opt.label)) {
       const blocked = checkApprovalGuardrail(w.ask);
@@ -2542,7 +2541,7 @@ export class Core {
       if (!now || !movedOnly(picker, parsePicker(now.lines), key)) return;
     }
     // Its rows still stand there as the Enter goes in, the cursor on the one picked.
-    await t.sendKeysWhile(w.id, now!, now!.rows, 'Enter');
+    if (now?.rows) await t.sendKeysWhile(w.id, now, now.rows, 'Enter');
   }
 
   /**
@@ -2815,7 +2814,7 @@ export class Core {
         const steps = typeof group.steps === 'function' ? group.steps() : group.steps;
         for (const [i, step] of steps.entries()) {
           // The first key looks for all of the request; one after it, for what its own keys leave standing.
-          let at: { now: AskingNow; rows: string[] } | null = next && !i ? { now, rows: [...now.rows, ...(stillAsked(now, now, asked) ?? [])] } : await look();
+          let at: { now: AskingNow; rows: t.Rows | string[] } | null = next && !i ? { now, rows: now.rows ?? stillAsked(now, now, asked) ?? [] } : await look();
           for (let tries = 0; at && !(await t.sendKeysWhile(w.id, at.now, at.rows, ...('text' in step ? ['-l', step.text] : step.keys))); tries++) at = tries < 3 && !(next && !i) ? await look() : null;
           if (!at) throw stopped(group.stale);
           if ('text' in step) typed = { text: step.text, before: at.now.drawn };

@@ -22,16 +22,18 @@ const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
 // with the arrows that ah has no rule for, its cursor on "No", under the line an agent draws over a dialog (none with `<bin>/bare`). Both record the keys up to Enter.
 const TRUST_SCREEN = fileURLToPath(new URL('../server/fixtures/gates/trust-claude-3-worktree.txt', import.meta.url));
 const FAKE_CLAUDE = `#!/bin/bash
+# The edge over a request: as wide as the window, as Claude Code draws it.
+edge() { printf '─%.0s' $(seq $(stty size | cut -d' ' -f2)); printf '\\n'; }
 if [ -f "${bin}/trust-mode" ] || [ -f "${bin}/list-mode" ]; then
-  if [ -f "${bin}/trust-mode" ]; then cat "${TRUST_SCREEN}"; else [ -f "${bin}/bare" ] || printf '────────────────────────────────────────\\n'; printf ' Switch to the faster model?\\n\\n ❯ No, keep this one\\n   Yes, switch\\n\\n enter to confirm · esc to cancel\\n'; fi
+  if [ -f "${bin}/trust-mode" ]; then cat "${TRUST_SCREEN}"; else [ -f "${bin}/bare" ] || edge; printf ' Switch to the faster model?\\n\\n ❯ No, keep this one\\n   Yes, switch\\n\\n enter to confirm · esc to cancel\\n'; fi
   keys=''
   while IFS= read -rsn1 k; do [ -z "$k" ] || [ "$k" = $'\\r' ] && break; keys+="$k"; done
   printf '\\033[2J\\033[Hpressed %s then Enter\\n' "$(printf '%s' "$keys" | tr '\\033' 'E')"
   sleep 600
 elif [ -f "${bin}/danger-mode" ]; then
-  printf ' Bash command\\n\\n   git push --force origin main\\n   Force push main\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+  edge; printf ' Bash command\\n\\n   git push --force origin main\\n   Force push main\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 else
-  printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+  edge; printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 fi
 IFS= read -rsn1 key
 printf '\\033[2J\\033[Hanswered %s\\n' "$key"

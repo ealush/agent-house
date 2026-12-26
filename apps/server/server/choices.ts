@@ -2,6 +2,8 @@
 // read off the screen (permission prompts), and Claude Code's multi-question
 // AskUserQuestion dialog. Pure functions; core.ts types the steps.
 
+import { moves, steady } from './steady.ts';
+
 export type ScreenOption = {
   /** What gets typed: the option's digit, or its own hotkey ("(y)") when it shows one. */
   key: string;
@@ -53,18 +55,72 @@ export function parseScreenOptions(lines: string[]): ScreenOption[] {
  * The picker and what it is about: up to `max` lines above its first row (the
  * command to approve, a dialog's summary), stopping at a rule or the screen top.
  */
-export function parsePicker(lines: string[], max = 8): Picker | null {
+export function parsePicker(lines: string[], max = 8, begins?: Begins): Picker | null {
   const clipped = parseClipped(lines, max);
   if (clipped) return clipped;
-  const picker: Picker | null = parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
-  if (!picker) return null;
+  const found: Picker | null = parseNumbered(lines, max) ?? parseCursorList(lines, max) ?? parseHotkeyList(lines, max) ?? parseRadioList(lines) ?? parsePlanReview(lines);
+  if (!found) return null;
+  const picker = begins && approving(found.options) ? proven(lines, found, begins) : found;
   // More of it than its top edge is off the pane, by its own count: what looks like its beginning isn't.
   const more = lines.slice(picker.end + 1, picker.end + 4).map((l) => MORE.exec(l)).find(Boolean);
-  return more && Number(more[1]) > 1 ? { ...picker, cut: true } : picker;
+  return more && Number(more[1]) > 1 ? { ...picker, cut: true, from: undefined } : picker;
 }
 
-/** `clipped`: not all its rows are on screen, so `options` are only some of them. */
-export type Picker = { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; end: number; clipped?: true };
+/** `from`, `end`: the lines its top edge and its last answer stand on; no `from` when that edge isn't in sight. `clipped`: not all its rows are on screen, so `options` are only some of them. */
+export type Picker = { options: ScreenOption[]; context: string; cut: boolean; cursor?: number; from?: number; start?: number; end: number; clipped?: true };
+
+/** The line a request to approve begins on, whose answers begin on line `start`. Null: nothing proves that its beginning is in sight. */
+export type Begins = (start: number) => number | null;
+
+/** The request from its proven beginning, whatever in it looks like another; without one it's cut off. */
+function proven(lines: string[], picker: Picker, begins: Begins): Picker {
+  const from = picker.start === undefined ? null : begins(picker.start);
+  if (from === null) return { ...picker, cut: true, from: undefined };
+  if (from === picker.from) return picker;
+  const shown = lines.slice(EDGE.test(lines[from]) ? from + 1 : from, picker.start).map(unboxed).filter((l) => l.trim());
+  const context = dedent(shown).join('\n');
+  return { ...picker, context, cut: leftOut(context), from };
+}
+
+/** An edge as wide as the window, from its very left: what a command draws stands further in, so it can't be one of its rows. */
+const fullEdge = (line: string, width: number) => width > 0 && line.length === width && /^─+$/.test(line);
+
+/**
+ * How each agent's request to approve proves its beginning, by its preset's id: never because nothing speaks against it.
+ * An agent that isn't here has none that is known. `lines`, `at`, `width`: screenLines, and its window's.
+ *
+ * Claude Code (2.1.358) and Antigravity (1.5.23): the edge over the dialog. Antigravity's has its heading right under it,
+ * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for.
+ *
+ * Codex (0.180) draws no edge. It never lets its heading go: a dialog taller than the window loses rows of its command
+ * instead, and says how many (`leftOut`); seen from 150x42 down to 40x12, in both its ways of drawing. Its rows are set
+ * in by two, so the heading is the first one under whatever else is on the screen, with an empty row over it.
+ *
+ * Grok (1.0.92): every row of its dialog stands on a bar ("┃"), so it begins under the last row that doesn't.
+ */
+const BEGINS: Record<string, (screen: Screen, start: number) => number | null> = {
+  claude: ({ lines, width }, start) => found(lines.findLastIndex((l, i) => i < start && fullEdge(l, width))),
+  gemini: ({ lines, width }, start) => {
+    const top = lines.findLastIndex((l, i) => i < start && fullEdge(l, width));
+    return top >= 0 && lines[top + 1] === 'Requesting permission for:' && /^ {3}/.test(lines[top + 2] ?? '') ? top : null;
+  },
+  codex: ({ lines, at }, start) => {
+    const over = lines.findLastIndex((l, i) => i < start && /^ ?\S/.test(l));
+    const head = lines.findIndex((l, i) => i > over && i < start && /^ {2}Would you like to (?:run the following command|make the following edits)\?$/.test(l));
+    return head >= 0 && at[head] > (head ? at[head - 1] + 1 : 0) ? head : null;
+  },
+  grok: ({ lines }, start) => {
+    const over = lines.findLastIndex((l, i) => i < start && !BAR.test(l));
+    return over >= 0 && over + 1 < start ? over + 1 : null;
+  },
+};
+const found = (at: number) => (at < 0 ? null : at);
+
+/** For a request on this screen of an agent's; null for one without a proof. `questions`: whose dialogs its preset says it draws. */
+export function beginsOn(preset: { id: string; questions?: 'claude' | 'agy' } | undefined, screen: Screen): Begins | null {
+  const proof = preset && BEGINS[preset.questions === 'agy' ? 'gemini' : (preset.questions ?? preset.id)];
+  return proof ? (start) => proof(screen, start) : null;
+}
 
 /** What Claude Code (2.1.358) says under a dialog taller than its pane: "↑ 9 more lines". */
 const MORE = /^\s*↑ (\d+) more lines?\s*$/;
@@ -124,7 +180,7 @@ function parsePlanReview(lines: string[]): { options: ScreenOption[]; context: s
 const RADIO = /^\s*┃?\s*(\d{1,2}|[a-z])?\s+\(([●○])\)\s+(\S.*?)\s*$/;
 const BAR = /^\s*┃\s?(.*)$/;
 
-function parseRadioList(lines: string[]): { options: ScreenOption[]; context: string; cut: boolean; cursor: number; end: number } | null {
+function parseRadioList(lines: string[]): Picker | null {
   const footer = lines.findLastIndex((l) => /^\s*\d+\/\d+:select\b|^\s*Tab:next answer\b/.test(l));
   if (footer < 1) return null;
   // The bar above the footer (its empty lines too).
@@ -134,6 +190,7 @@ function parseRadioList(lines: string[]): { options: ScreenOption[]; context: st
   type Row = { key?: string; label: string; cursor: boolean; description?: string };
   const about: string[] = [];
   const rows: Row[] = [];
+  let first = -1;
   let end = -1;
   for (let i = top; i < footer; i++) {
     const r = lines[i].match(RADIO);
@@ -141,6 +198,7 @@ function parseRadioList(lines: string[]): { options: ScreenOption[]; context: st
       // A question's option with its description set beside it ("Red   Prefer the color red").
       const [label, beside] = r[3].split(/\s{2,}(.*)/);
       rows.push({ key: r[1], label, cursor: r[2] === '●', ...(beside ? { description: beside } : {}) });
+      if (first < 0) first = i;
       end = i;
       continue;
     }
@@ -156,7 +214,7 @@ function parseRadioList(lines: string[]): { options: ScreenOption[]; context: st
   const offered = rows.filter((r) => r.key && !/^Type your answer/i.test(r.label));
   if (!offered.length || rows.length < 2) return null;
   const options = offered.map((r) => ({ key: r.key!, label: r.label, ...(r.description ? { description: r.description } : {}) }));
-  return { options, context: about.join('\n'), cut: top === 0, cursor: Math.max(0, offered.findIndex((r) => r.cursor)), end };
+  return { options, context: about.join('\n'), cut: top === 0 || leftOut(about.join('\n')), ...(top ? { from: top } : {}), start: first, cursor: Math.max(0, offered.findIndex((r) => r.cursor)), end };
 }
 
 const HOTKEY_ROW = /^(\s*)(\S.*?\S)\s{4,}([a-z])$/;
@@ -191,21 +249,12 @@ function parseHotkeyList(lines: string[], max: number): { options: ScreenOption[
 /** A row that is only a rule or a box's edge. */
 const EDGE = /^\s*[─━╭╮╰╯][^\p{L}\p{N}]*$/u;
 
-/** The last lines of a screen without its blank ones, and how many of the first of them stand together from the top row read: more of those may be above it. */
-export function screenLines(text: string, last = Infinity): { lines: string[]; top: number } {
+/** The last lines of a screen without its blank ones, and where on it each stands (`at`). `width`: its window's columns, 0 when that isn't known. */
+export type Screen = { lines: string[]; at: number[]; width: number };
+export function screenLines(text: string, last = Infinity, width = 0): Screen {
   const all = text.split('\n').map((l) => l.trimEnd());
   const filled = all.flatMap((l, i) => (l.trim() ? [i] : [])).slice(-last);
-  // More rows than are read: the first one read is the top. Otherwise that's the screen's own first row.
-  const from = filled.length === last ? filled[0] : 0;
-  let end = from;
-  while (end < all.length && all[end].trim() && !EDGE.test(all[end])) end++;
-  return { lines: filled.map((i) => all[i]), top: end - from };
-}
-
-/** Whether a request without rows stands in the block that runs up to the top row read (`top`, screenLines). */
-export function fromTheTop(lines: string[], top: number): boolean {
-  const asks = lines.findLastIndex((l, i) => i >= lines.length - 8 && ASKS.test(l));
-  return (asks < 0 ? lines.length - 1 : asks) < top;
+  return { lines: filled.map((i) => all[i]), at: filled, width };
 }
 
 const ASKS = /\?\s*$|[([]\s*y(?:es)?\s*\/\s*n(?:o)?\s*[)\]]\s*:?\s*$/i;
@@ -213,16 +262,22 @@ const ASKS = /\?\s*$|[([]\s*y(?:es)?\s*\/\s*n(?:o)?\s*[)\]]\s*:?\s*$/i;
 /**
  * A prompt that isn't a list ("Overwrite notes.txt? (y/n)"): the last question on screen with what's
  * over it, and whatever words stand under it, past the edges and the box the agent draws there. With no
- * question in the last `max` lines it's those lines, and `cut` says something may be missing.
+ * question in the last `max` lines it's those lines, and `cut` says something may be missing. `still`:
+ * the same with an agent at work under it standing still, where nothing else stands there.
  */
-export function promptAbove(lines: string[], max = 8): { context: string; cut: boolean } {
+export function promptAbove(lines: string[], max = 8): { context: string; cut: boolean; still: string } {
   const words = lines.map((l) => (EDGE.test(l) ? '' : (l.match(BOXED)?.[1] ?? l).trimEnd()));
   const last = words.flatMap((l, i) => (l.trim() ? [i] : [])).slice(-max);
   const asks = last.findLast((i) => ASKS.test(words[i]));
-  if (asks === undefined) return { context: dedent(last.map((i) => words[i])).join('\n'), cut: true };
+  if (asks === undefined) {
+    const context = dedent(last.map((i) => words[i])).join('\n');
+    return { context, cut: true, still: context };
+  }
   const { context, cut } = contextAbove(lines, asks + 1, max, true);
   const under = dedent(last.filter((i) => i > asks).map((i) => words[i]));
-  return { context: [context, ...under].join('\n'), cut };
+  // Any other word there, and what looks like the question may be a line of what is asked.
+  const still = under.every(moves) ? steady(under.join('\n')).split('\n') : under;
+  return { context: [context, ...under].join('\n'), cut, still: [context, ...(under.length ? still : [])].join('\n') };
 }
 
 /** A permission prompt's own first line: nothing over it is part of it. */
@@ -233,12 +288,22 @@ const HEADING_IN = 2;
 const ASKS_LEAVE = /^do you want to (?:proceed|make this edit|create|overwrite|allow)\b/i;
 
 /**
- * An agent's own word that it left lines out of what it asks, to fit its window: Codex's "[… 29 lines] ^a view all" in
- * the middle of a command, whose heading is still there; Claude Code's "↑ 27 more lines"; Gemini's "... first 9 lines
- * hidden". A command that has such a row of its own is taken for cut too: then it's Deny here, and the yes in the terminal.
+ * An agent's own word that it left something out of what it asks, to fit its window: Codex's "[… 29 lines] ^a view all" in
+ * the middle of a command, whose heading is still there; "… +12 lines (ctrl+e to show)"; Claude Code's "↑ 27 more lines";
+ * Gemini's "... first 9 lines hidden"; "[truncated]"; a row that ends in "…". A request is whole only with none of these: a
+ * command that has one of its own is taken for cut too, and its yes is given in the terminal. Not a "..." at a row's end:
+ * `go test ./...` is a command.
  */
-const LEFT_OUT = /^[\s│]*(?:\[?…|\.{3}|[↑↓])\s*(?:\+\s*|first |last )?\d+ (?:more |hidden )?(?:lines?|rows?)\b/im;
-export const leftOut = (text: string) => LEFT_OUT.test(text);
+const LEFT_OUT = [
+  /^[\s│┃]*(?:\[?…|\[?\.{3}|[↑↓])\s*(?:\+\s*|first |last )?\d+ (?:more |hidden )?(?:lines?|rows?|chars|characters)\b/i,
+  /…[\s│┃]*$/,
+  /[[(<][^\])>]*\btruncated\b[^\])>]*[\])>]|(?:…|\.{3})\s*truncated\b/i,
+  /(?:\bctrl ?[+-] ?|\^)[a-z] (?:to )?(?:view|show|expand|see)\b/i,
+];
+export const leftOut = (text: string) => text.split('\n').some((l) => LEFT_OUT.some((r) => r.test(l)));
+
+/** A row without its box's borders and padding. */
+const unboxed = (line: string) => line.replace(/^\s*│\s?|\s*│\s*$/g, '');
 
 /**
  * Lines above row `start`: what the picker is about, whole, from the rule or box edge at the screen's
@@ -247,8 +312,9 @@ export const leftOut = (text: string) => LEFT_OUT.test(text);
  * something may be missing: always when an answer `approves` it, since what is left can't say what
  * scrolled off, and nobody should approve that without knowing.
  */
-function contextAbove(lines: string[], start: number, max: number, approves: boolean): { context: string; cut: boolean } {
+function contextAbove(lines: string[], start: number, max: number, approves: boolean): { context: string; cut: boolean; from?: number; start: number } {
   const above: string[] = [];
+  let from: number | undefined;
   let edge = false;
   /** How many lines from the end the topmost heading, and the lowest set-in edge, begin. */
   let heading = 0;
@@ -257,18 +323,21 @@ function contextAbove(lines: string[], start: number, max: number, approves: boo
     const at = /^(\s*)(?:[─━╭╰│]{3,}|[╭╰])/.exec(lines[i]);
     if (at) {
       edge = at[1].length < 2;
-      if (edge) break;
+      if (edge) {
+        from = i;
+        break;
+      }
       inner ||= above.length;
     }
     // A boxed row loses its borders and the box's padding; an empty one is dropped.
-    const text = lines[i].replace(/^\s*│\s?|\s*│\s*$/g, '');
+    const text = unboxed(lines[i]);
     if (text.trim()) above.unshift(text);
-    if (PROMPT_TOP.test(text.trim()) && /^\s*/.exec(lines[i].replace(/^\s*│/, ''))![0].length <= HEADING_IN) heading = above.length;
+    if (PROMPT_TOP.test(text.trim()) && /^\s*/.exec(lines[i].replace(/^\s*│/, ''))![0].length <= HEADING_IN) [heading, from] = [above.length, i];
   }
   const whole = edge || heading > 0;
   const kept = edge ? above.length : heading || Math.min(inner || max, max);
   const shown = kept ? above.slice(-kept) : [];
-  return { context: dedent(shown).join('\n'), cut: leftOut(shown.join('\n')) || (!whole && (approves || (!inner && above.length > max) || shown.some((l) => ASKS_LEAVE.test(l.trim())))) };
+  return { context: dedent(shown).join('\n'), ...(from === undefined ? {} : { from }), start, cut: leftOut(shown.join('\n')) || (!whole && (approves || (!inner && above.length > max) || shown.some((l) => ASKS_LEAVE.test(l.trim())))) };
 }
 
 /**
@@ -321,28 +390,24 @@ export function approveRow(picker: { options: ScreenOption[]; cursor?: number } 
   return row ? { label: row.label, plain: keys.length === 1 && PLAIN_YES.has(row.label.trim()) } : null;
 }
 
-/** What looks like an answer's row, read as one or not: "2. No", "❯ Yes", "( ) Later". */
-const LIKE_A_ROW = /^\s*[│┃]?\s*(?:[❯›>▶●○◉◯⟩]\s*\S|\(.?\)\s+\S|\[.?\]\s+\S|\(?\d{1,2}[.)]\s+\S)/;
-
-/** `row`: what Approve would pick instead of a plain yes, where that can be read. `sight`: the yes is a row on the screen. */
-export type Approves = { yes: true; sight: boolean } | { yes: false; row: string | null; unseen?: true };
+/** `row`: what Approve would pick instead of a plain yes, where that can be read. */
+export type Approves = { yes: true } | { yes: false; row: string | null; unseen?: true };
 
 /**
  * Whether an agent's approve keys mean a plain yes to what `lines` ask: the one rule for offering
  * Approve (WindowView.answerable) and for sending it (Core.answer), so that what's offered isn't
- * refused. `words`: the lines that say what is asked. With an answer's row in sight it must be a
- * plain yes. With none at all, a letter is one, for the agent's own setup says so ("Allow? (y/n)");
- * Enter never, which takes whatever is highlighted out of sight.
+ * refused. `words`: the lines that say what is asked. Its answers' rows are in sight, and the one the
+ * keys take is a plain yes. With none ("Allow? (y/n)") nothing shows what a key does, nor where what
+ * it's for begins.
  */
 export function approves(lines: string[], words: string[], keys: string[], ask?: { unseen?: true } | null): Approves {
   if (ask?.unseen) return { yes: false, row: null, unseen: true };
   const picker = parsePicker(lines);
   if (picker) {
     const on = approveRow(picker, keys);
-    return on?.plain && words.length ? { yes: true, sight: true } : { yes: false, row: on && !on.plain ? on.label : null };
+    return on?.plain && words.length ? { yes: true } : { yes: false, row: on && !on.plain ? on.label : null };
   }
-  const letter = keys.length === 1 && /^[a-z]$/i.test(keys[0]);
-  return letter && words.length && !words.some((l) => LIKE_A_ROW.test(l)) ? { yes: true, sight: false } : { yes: false, row: null };
+  return { yes: false, row: null };
 }
 
 /** A row that turns a request down and does nothing else. */

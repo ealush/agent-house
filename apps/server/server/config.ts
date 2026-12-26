@@ -145,7 +145,10 @@ export type Preset = {
    * typed events (server/feed). Agents without one are terminal-only.
    */
   feed?: string;
-  /** How the agent's multiple-choice question dialog takes keys (server/choices.ts). */
+  /**
+   * How the agent's multiple-choice question dialog takes keys (server/choices.ts): whose dialogs it draws, so a preset
+   * of your own that runs one of them shows its requests' beginnings that agent's way too (beginsOn).
+   */
   questions?: 'claude' | 'agy';
   /**
    * Declarative Space context injection flags (verified against each CLI's `--help`):

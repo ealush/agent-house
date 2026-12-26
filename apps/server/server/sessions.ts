@@ -9,8 +9,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
-import { PROGRESS_ROW, steady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow } from './tmux.ts';
+import { moves, PROGRESS_ROW, steady, noticeSteady } from './steady.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -18,9 +18,9 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, isUnread, readPermission, toldWhole, type Permission } from './permission.ts';
+import { asksLeave, isUnread, readPermission, type Permission } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { fromTheTop, screenLines, agyWriting, approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { beginsOn, screenLines, agyWriting, approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -194,38 +194,32 @@ export function requestGone(ask: Ask | null, screen: string[]): boolean {
   return ownBoxUp(screen) || (asksLeave(ask) && !parsePicker(screen));
 }
 
-/** What the end of the screen asks, for an agent whose hooks don't say. */
-function asksOnScreen(tail: string[]): Ask {
-  const { context, cut } = promptAbove(tail);
-  return { kind: 'screen', text: context, cut };
-}
-
 /**
  * A short, stable fingerprint of what a waiting session asks: the same prompt on screen
- * gives the same id, a change to its substantive text or choices a new one. Display
- * countdowns and progress rows aren't part of the question, nor is what's ticked in it or
- * where its cursor is. `asked`: the questions the agent's hook gave, whatever the screen shows
+ * gives the same id, a change to its words or choices a new one, whatever they look like. What's
+ * ticked in it isn't part of the question, nor is where its cursor is. `still`: its text, with what
+ * moves outside of what is asked standing still (readRequest: a countdown's notice, an agent at work). `asked`: the questions the agent's hook gave, whatever the screen shows
  * of them. `since`: when the hook reported the request: Claude Code says each once, so another
  * agent's in the same words is another one. Opaque to clients.
  */
-export function askFingerprint(ask: Ask | null, asked?: Question[], since?: number | string): string | null {
+export function askFingerprint(ask: Ask | null, asked?: Question[], since?: number, still = ask?.text): string | null {
   if (!ask) return null;
-  const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}`).join('\u0001');
+  const options = (ask.options ?? []).map((o) => `${o.key}=${o.label}${o.description ? `\u0002${o.description}` : ''}`).join('\u0001');
   const rows = ask.kind === 'choice' ? askRows(ask, asked) : '';
-  return createHash('sha256').update(`${ask.kind}\u0000${steady(ask.text)}\u0000${options}${rows && `\u0000${rows}`}${since ? `\u0000${since}` : ''}`).digest('hex').slice(0, 16);
+  return createHash('sha256').update(`${ask.kind}\u0000${still}\u0000${options}${rows && `\u0000${rows}`}${since ? `\u0000${since}` : ''}`).digest('hex').slice(0, 16);
 }
 
 /**
  * What a waiting session asks, for its clock (server/waitClock.ts): stricter than `askId` on what
  * makes it another one, which a narrower window's line breaks do there. `hook`: what the agent's
  * hook reported, and when. A permission is each its own report; a question is its words, reported
- * twice (as the tool starts, then as a notification).
+ * twice (as the tool starts, then as a notification). `still`: as in `askFingerprint`.
  */
-export function requestOf(ask: Ask, hook: { ask: Ask | null; at: number } | null): Request {
+export function requestOf(ask: Ask, hook: { ask: Ask | null; at: number } | null, still = ask.text): Request {
   const bare = (...words: string[]) => words.join('').replace(/\s+/g, '');
   if (ask.gate) return { key: `gate:${ask.gate.kind}`, drawn: true };
   if (hook) return { key: `hook:${asksLeave(hook.ask) ? hook.at : bare(hook.ask?.text ?? '', ...(hook.ask?.questions ?? []).map((q) => q.question))}`, at: hook.at };
-  const words = ask.dialog ? [ask.dialog.question, ...ask.dialog.options.map((o) => o.label)] : [steady(ask.text)];
+  const words = ask.dialog ? [ask.dialog.question, ...ask.dialog.options.map((o) => o.label)] : [still];
   return { key: bare(...words), drawn: true, ...(ask.cut ? { cut: true } : {}) };
 }
 
@@ -629,14 +623,20 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
 /** agy's question, with nothing on screen that names it: its conversation does (agyAskingFor). */
 const unnamed = (tail: string[]) => isAgyQuestion(tail) && !parseQuestionDialog(tail) && !parseAgyQuestion(tail);
 
-type Read = { ask: Ask; permission: Permission | null; askId: string | null };
+type Read = { ask: Ask; /** Its words with what moves outside of them standing still: its id and its clock go by these. */ still: string; permission: Permission | null; askId: string | null };
 
-/** What a waiting window asks, and its id: from its screen and what its hook reported, nothing else. */
-function readRequest(o: { tail: string[]; /** How many of its first lines run up to the top row (screenLines). */ top: number; agent: string | null; gate: ReturnType<typeof readGate>; hook: { ask: Ask | null; at: number } | null; asked: AgyAsked[] | null }): Read {
-  const { tail, top, agent, gate, hook } = o;
+/**
+ * What a waiting window asks, and its id: from its screen and what its hook reported, nothing else. `begins`: how what's to
+ * be approved shows here that it begins in sight; null where no such way is known, and then it has no yes.
+ */
+export function readRequest(o: { screen: Screen; agent: string | null; begins: Begins | null; gate: ReturnType<typeof readGate>; hook: { ask: Ask | null; at: number } | null; asked: AgyAsked[] | null }): Read {
+  const { agent, gate, hook, begins } = o;
+  const tail = o.screen.lines;
   // Its hook says something needs permission; what, only its screen does (permission.ts).
-  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(tail, hook.ask) : null;
+  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(tail, hook.ask, begins ?? undefined) : null;
   let ask: Ask;
+  /** Where it isn't its text to the letter. */
+  let still: string | undefined;
   if (gate) {
     ask = {
       kind: 'screen',
@@ -645,14 +645,19 @@ function readRequest(o: { tail: string[]; /** How many of its first lines run up
       gate: gate.gate,
       ...(gate.accept ? { trust: { accept: gate.accept } } : {}),
     };
+    // Nothing to approve on a sign-in, and its spinner turns beside its words.
+    if (gate.gate.kind !== 'trust') still = steady(ask.text);
   } else if (permission) {
-    ask = permission.ask;
+    ({ ask, still } = permission);
   } else {
-    ask = hook ? (hook.ask ?? { kind: 'question', text: 'Waiting for your input' }) : asksOnScreen(tail);
+    const prompt = hook ? null : promptAbove(tail);
+    ask = prompt ? { kind: 'screen', text: prompt.context, cut: prompt.cut } : (hook!.ask ?? { kind: 'question', text: 'Waiting for your input' });
+    still = prompt?.still;
     const review = agent ? v2Review(tail) : null;
     if (review) {
       // Not its questions again: they're answered, and what's left is to send them or not.
       ask = { kind: 'screen', text: review.context, options: review.options, cut: false };
+      still = undefined;
     } else if (agent && isQuestionDialog(tail)) {
       // Answered from the questions, never by its first row's digit. The hook's
       // full set answers in one go while the dialog is untouched; otherwise the
@@ -660,18 +665,23 @@ function readRequest(o: { tail: string[]; /** How many of its first lines run up
       const dialog = parseQuestionDialog(tail) ?? parseAgyQuestion(tail) ?? (isAgyQuestion(tail) ? parseAgyQuestion(tail, o.asked) : null);
       const whole = ask.kind === 'choice' && ask.questions?.length && pickerAtStart(tail.join('\n'), ask.questions) ? ask.questions : undefined;
       ask = { kind: 'choice', text: dialog?.question ?? (ask.kind === 'choice' ? ask.text : 'Asked a question'), ...(whole ? { questions: whole } : {}), ...(dialog ? { dialog } : {}) };
+      still = undefined;
     } else if (agent) {
-      const picker = parsePicker(tail);
+      const picker = parsePicker(tail, 8, begins ?? undefined);
       // What the picker is about (the command, a dialog's summary) beats the hook's one-liner.
-      if (picker) ask = { ...ask, options: picker.options, text: wholeQuestion(picker.context) || ask.text, cut: picker.cut };
+      if (picker) {
+        ask = { ...ask, options: picker.options, text: wholeQuestion(picker.context) || ask.text, cut: picker.cut };
+        still = wholeQuestion(noticeSteady(picker.context.split('\n')).join('\n')) || ask.text;
+      }
     }
   }
-  // Its beginning is off the screen: a yes is for what the hook told of it, or for nothing anyone could read.
-  // A bare "Go on? [y/N]", with no rows and no hook, begins in sight where a line is free over it.
-  const cut = !!ask.cut && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && !isUnread(ask) && (ask.options?.length ? approving(ask.options) : !!permission || fromTheTop(tail, top));
-  const told = cut ? toldWhole(ask.text, hook?.ask ?? null) : null;
-  if (cut && !told) ask = { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) };
-  return { ask, permission, askId: askFingerprint(ask, hook?.ask?.questions, permission ? `${hook!.at}${told ? `\u0000${told}` : ''}` : undefined) };
+  // Not all of it is in sight, or ah can't tell: nobody can have read what a yes is for, whatever a hook tells of a
+  // command that may be another agent's. Without answers in sight there's no yes either (`approves`).
+  const yes = ask.options?.length ? approving(ask.options) : !!permission && !permission.unread;
+  const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!!ask.cut || !begins);
+  if (unseen) ask = { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) };
+  still ??= ask.text;
+  return { ask, still, permission, askId: askFingerprint(ask, hook?.ask?.questions, permission ? hook!.at : undefined, still) };
 }
 
 /** What of Approve and Deny a request can be given from outside its terminal. */
@@ -684,21 +694,53 @@ export function offered(ask: Ask | null, tail: string[], preset: Pick<Preset, 'a
 
 /**
  * The rows of a screen that say what is asked: its words and its answers, the highlighted one as such.
- * What moves in them (a spinner, a clock, a countdown) is told apart from their words (server/steady.ts).
  */
 function rowsOf(ask: Ask, drawn: string[]): string[] {
   const bare = (s: string) => s.replace(/[│\s]+/g, '');
-  const said = bare(steady([ask.text, ask.dialog?.question ?? ''].join('\n')));
+  const said = bare([ask.text, ask.dialog?.question ?? ''].join('\n'));
   const answers = bare([...(ask.options ?? []), ...(ask.dialog?.options ?? [])].map((o) => `${o.label}\n${'description' in o ? (o.description ?? '') : ''}`).join('\n'));
-  const rows = steady(drawn.join('\n')).split('\n');
-  return drawn.filter((_, i) => {
-    const row = bare(rows[i]);
+  return drawn.filter((l) => {
+    const row = bare(l);
     const answer = row.replace(/^[❯›>▶●⟩]?\d{1,2}[.)]?(?:\[[^\]]?\])?/, '').replace(/\(\w\)$/, '');
     return row.length > 1 && (said.includes(row) || (!!answer && answers.includes(answer)));
   });
 }
 
-export type AskingNow = { screen: string; lines: string[]; askId: string | null; /** The same as `askId`, but for what only agy's conversation says of it: ah may have found that since. */ unnamedId: string | null; ask: Ask | null; /** What its hook reported. */ hook: Ask | null; /** The screen as drawn and the hook's report as tmux has them, and the rows that are the request. */ drawn: string[]; report: string[]; rows: string[] };
+/** A row that is only a rule or a box's top, at the screen's edge: an agent draws its dialogs under one. */
+const TOP_EDGE = /^ ?[─━╭┌▔]{3,}/;
+
+/**
+ * Where a request stands on its screen, for the look right before a key: every row from its top edge to its foot, the
+ * empty ones too. With its top edge out of sight that's from the screen's first row. What stands over it, and an agent
+ * at work under it, move without making it another one.
+ */
+export function requestRows(ask: Ask, begins: Begins | null, shown: Screen, { screen, drawn }: { screen: string; drawn: string[] }): Rows | null {
+  const { lines, at } = shown;
+  if (!rowsOf(ask, drawn).length) return null;
+  const bare = (s: string) => s.replace(/\s+/g, '');
+  // A line of the screen is one row or, where the window broke it, more.
+  const first: number[] = [];
+  let row = 0;
+  for (const line of screen.split('\n')) {
+    first.push(row);
+    for (let left = bare(line).length - bare(drawn[row++] ?? '').length; left > 0 && row < drawn.length; row++) left -= bare(drawn[row]).length;
+  }
+  const picker = ask.dialog ? null : parsePicker(lines, 8, begins ?? undefined);
+  let from = picker?.from === undefined ? 0 : first[at[picker.from]];
+  if (!picker && ask.kind === 'choice') {
+    const words = bare(ask.dialog?.question ?? ask.questions?.[0]?.question ?? ask.text);
+    const says = drawn.findLastIndex((l) => bare(l).length > 1 && words.startsWith(bare(l)));
+    from = Math.max(0, drawn.slice(0, Math.max(0, says)).findLastIndex((l) => TOP_EDGE.test(l)));
+  }
+  const last = drawn.findLastIndex((l) => l.trim());
+  const end = picker ? (first[at[picker.end] + 1] ?? drawn.length) - 1 : drawn.findLastIndex((l) => l.trim() && !moves(l));
+  let to = Math.max(from, Math.min(end, last));
+  while (to < last && !moves(drawn[to + 1])) to++;
+  while (!drawn[to].trim() && to > from) to--;
+  return { from, to };
+}
+
+export type AskingNow = { screen: string; lines: string[]; askId: string | null; /** The same as `askId`, but for what only agy's conversation says of it: ah may have found that since. */ unnamedId: string | null; ask: Ask | null; /** What its hook reported. */ hook: Ask | null; /** The screen as drawn and the hook's report as tmux has them, and where on it the request stands. Null: none of it does. */ drawn: string[]; report: string[]; rows: Rows | null; /** The rows that say what is asked. */ words: string[] };
 
 /**
  * What a window asks at this moment, read as a pass reads it (its `askId` compares), for a key about to
@@ -709,15 +751,17 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const preset = config.presets.find((p) => p.id === w.agent);
   const asked = preset?.questions === 'agy' && w.ask?.kind === 'choice' ? await agyAskingFor(config, preset.id, w.harnessId) : null;
   const above = w.ask?.gate ? (await captureHistory(w.id, 40).catch(() => '')).split('\n') : [];
-  const { screen, drawn, report, hook: said } = await captureAsking(w.id);
-  const { lines, top } = screenLines(screen, 40);
+  const { screen, width, drawn, report, hook: said } = await captureAsking(w.id);
+  const shown = screenLines(screen, 40, width);
+  const { lines } = shown;
+  const begins = beginsOn(preset, shown);
   const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
   const gate = preset ? readGate(lines, compileGates(preset), above, { hooked: !!hook }) : null;
   const rules = (preset?.waitingPatterns ?? []).map((p) => new RegExp(p, 'm'));
   const shows = hook ? null : screenWaits(lines, rules);
   const waits = gate || (hook ? said.state === 'waiting' && !questionGone(hook.ask, lines) : shows!.drawn || shows!.asks);
-  const request = waits ? readRequest({ tail: lines, top, agent: w.agent, gate, hook, asked }) : null;
-  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ tail: lines, top, agent: w.agent, gate, hook, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? rowsOf(request.ask, drawn) : [] };
+  const request = waits ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, asked }) : null;
+  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? requestRows(request.ask, begins, shown, { screen, drawn }) : null, words: request ? rowsOf(request.ask, drawn) : [] };
 }
 
 /** Which question keys go to: its words, and how many of the numbered rows are its options (the next is for words of your own). */
@@ -993,18 +1037,19 @@ const limitSeen = new Map<string, { text: string; at: number }>();
  * on a busy machine the answer took a second, a question drawn meanwhile was missed, and nothing
  * printed after it to have the screen read again.
  */
-export function stillScreen(capture: (windowId: string) => Promise<string>, last = Infinity) {
-  const kept = new Map<string, { activity: number; at: number; lines: string[]; top: number }>();
+export function stillScreen(capture: (windowId: string) => Promise<string | { text: string; width: number }>, last = Infinity) {
+  const kept = new Map<string, { activity: number; asked: number } & Screen>();
   const read = async (windowId: string, activity: number): Promise<string[]> => {
     const hit = kept.get(windowId);
-    if (hit?.activity === activity && hit.at > activity + 1) return hit.lines;
-    const at = Date.now() / 1000;
-    const text = await capture(windowId).catch(() => null);
+    if (hit?.activity === activity && hit.asked > activity + 1) return hit.lines;
+    const asked = Date.now() / 1000;
+    const said = await capture(windowId).catch(() => null);
     // tmux didn't answer: nothing is known of the screen, so nothing is kept of it.
-    if (text === null) return [];
-    const { lines, top } = screenLines(text, last);
-    kept.set(windowId, { activity, at, lines, top });
-    return lines;
+    if (said === null) return [];
+    const { text, width } = typeof said === 'string' ? { text: said, width: 0 } : said;
+    const screen = screenLines(text, last, width);
+    kept.set(windowId, { activity, asked, ...screen });
+    return screen.lines;
   };
   return Object.assign(read, { kept });
 }
@@ -1013,7 +1058,7 @@ export function stillScreen(capture: (windowId: string) => Promise<string>, last
  * The bottom of its visible screen. More than screenAsks reads: a permission prompt's options
  * sit under its preview, and a question dialog with descriptions runs to ~30 lines.
  */
-const screenTail = stillScreen((windowId) => capturePane(windowId, 0), 40);
+const screenTail = stillScreen(captureScreen, 40);
 
 function parseJson<T>(s: string): T | null {
   try {
@@ -1185,7 +1230,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const rec = registry.get(uid)!;
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       const asked = status === 'waiting' && agent && !gate && unnamed(tail) ? await agyAskingFor(config, agent, rec.harnessId) : null;
-      const request = status === 'waiting' ? readRequest({ tail, top: screenTail.kept.get(w.windowId)?.top ?? 0, agent, gate, hook: hooked ? { ask: hookAsk, at: w.hookAt } : null, asked }) : null;
+      const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
+      const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins: beginsOn(config.presets.find((p) => p.id === agent), shown), gate, hook: hooked ? { ask: hookAsk, at: w.hookAt } : null, asked }) : null;
       const ask = request?.ask ?? null;
       const permission = request?.permission ?? null;
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
@@ -1225,7 +1271,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         busyClock.delete(w.windowId);
       }
       const busySince = status === 'busy' ? (busyClock.get(w.windowId) ?? Math.floor(now)) : null;
-      const waitingSince = waitedSince(registry, uid, status === 'waiting' && ask ? requestOf(ask, hooked ? { ask: hookAsk, at: w.hookAt } : null) : null, w.createdAt);
+      const waitingSince = waitedSince(registry, uid, status === 'waiting' && ask ? requestOf(ask, hooked ? { ask: hookAsk, at: w.hookAt } : null, request?.still) : null, w.createdAt);
       return {
         id: w.windowId,
         session: w.session,

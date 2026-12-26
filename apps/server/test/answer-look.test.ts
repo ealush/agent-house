@@ -45,10 +45,13 @@ test(`each of ${SIGNS.length} signs is found where it stands, and none is taken 
     const w = await shows(part);
     const seen = await look.captureAsking(w.id);
     for (const row of part) if (!(await look.sendKeysWhile(w.id, seen, [row], 'x'))) wrong.push(`not found: ${row}`);
+    const whole = { from: 0, to: part.length - 1 };
+    if (!(await look.sendKeysWhile(w.id, seen, whole, 'x'))) wrong.push('not found: all of them');
     await w.turns(part.map((_, i) => part[(i + 3) % part.length]));
     for (const row of part) if (await look.sendKeysWhile(w.id, seen, [row], 'y')) wrong.push(`taken for another: ${row}`);
+    if (await look.sendKeysWhile(w.id, seen, whole, 'y')) wrong.push('taken for others: all of them');
     await sleep(200);
-    assert.equal(w.keys(), 'x'.repeat(part.length));
+    assert.equal(w.keys(), 'x'.repeat(part.length + 1));
   }));
   assert.deepEqual(wrong, []);
 });
@@ -82,27 +85,33 @@ test('a row that was never there, or none to look at: no key', { timeout: 30_000
   assert.equal(w.keys(), '');
 });
 
-test('a clock in a row goes on and the key goes in; another word in that row, and it does not', { timeout: 60_000 }, async () => {
-  const { steady } = await import('../server/steady.ts');
-  const notice = (at: string, to = 'to avoid') => [`⚠ Claude Code will automatically deny this request in ${at}, ${to}`, 'Yes'];
-  const wrapped = (at: string, to = 'to avoid') => ['│ ⚠ Claude Code will automatically deny this', `│ request in ${at}, ${to}`, 'Yes'];
-  const row = (glyph: string, t: string, words = 'Reading files') => ['rm -rf ./build \\', `${glyph} ${words}… (${t} · ↓ 3 tokens)`, 'Yes'];
+test('the look compares every row of the request, in its place and to the letter; rows outside it may move', { timeout: 60_000 }, async () => {
+  const progress = (glyph: string, t: string) => `${glyph} Reading files… (${t} · ↓ 3 tokens)`;
+  const notice = (at: string) => ['⚠ Claude Code will automatically deny this', `request in ${at}, to avoid`];
+  const long = Array.from({ length: 40 }, (_, i) => `${i} ${'word; #{pane_id} '.repeat(5)}`);
+  // The request stands between a row over it and one under it.
+  const all = (rows: string[], over = 'over', under = 'under') => [over, ...rows, under];
   await Promise.all(([
-    ['the countdown', notice('1:09'), notice('0:58'), true],
-    ['the countdown, wrapped in a box', wrapped('1:09'), wrapped('0:58'), true],
-    ['a progress row', row('✻', '9s'), row('·', '1m 2s'), true],
-    ['two of them', [...row('✻', '9s'), ...row('✻', '9s')], [...row('✽', '10s'), ...row('✽', '10s')], true],
-    ['a word behind the countdown', notice('1:09'), notice('0:58', '~/work'), false],
-    ['the same, wrapped', wrapped('1:09'), wrapped('0:58', '~/work'), false],
-    ['a word in the progress row', row('✻', '9s'), row('✻', '9s', '~/work'), false],
-    ['no sign in front of it', row('·', '9s'), ['rm -rf ./build \\', '  Reading files… (9s · ↓ 3 tokens)', 'Yes'], false],
+    ['nothing changed', all(['rm -rf a', '', '1. Yes']), all(['rm -rf a', '', '1. Yes']), true],
+    ['a row over it and one under it move', all(['ls', '1. Yes'], progress('✻', '9s'), progress('✻', '9s')), all(['ls', '1. Yes'], progress('·', '1m 2s'), progress('·', '10s')), true],
+    ['a large one', all(long), all(long), true],
+    ['a letter in a large one', all(long), all(long.map((l, i) => (i === 39 ? l.replace('word', 'ward') : l))), false],
+    ['a row in it that looks like one that moves', all([progress('✻', '9s'), '1. Yes']), all([progress('·', '10s'), '1. Yes']), false],
+    ['a row in it that looks like a countdown', all([...notice('1:09'), '1. Yes']), all([...notice('0:58'), '1. Yes']), false],
+    ['an empty row now says something', all(['cd build', '', '1. Yes']), all(['cd build', 'rm -rf data', '1. Yes']), false],
+    ['one of two rows alike', all(['sleep 1', 'ls', 'sleep 1']), all(['sleep 1', 'ls', 'rm -rf data']), false],
+    ['a row of one character', all(['rm -rf \\', '1']), all(['rm -rf \\', '/']), false],
+    ['a row that also stands over it', all(['ls', '1. Yes'], 'ls'), all(['rm -rf data', '1. Yes'], 'ls'), false],
+    ['two rows in another order', all(['cp a b', 'rm a']), all(['rm a', 'cp a b']), false],
   ] as Array<[string, string[], string[], boolean]>).map(async ([what, was, then, sent]) => {
     const w = await shows(was);
     const seen = await look.captureAsking(w.id);
     await w.turns(then);
-    assert.equal(steady(was.join('\n')) === steady(then.join('\n')), sent, `${what}: the id goes by the same rule`);
-    assert.equal(await look.sendKeysWhile(w.id, seen, was, 'x'), sent, what);
+    assert.equal(await look.sendKeysWhile(w.id, seen, { from: 1, to: was.length - 2 }, 'x'), sent, what);
     await sleep(200);
     assert.equal(w.keys(), sent ? 'x' : '', what);
+    // The screen and the pane are left as they were.
+    assert.equal(ah.tmux('display-message', '-p', '-t', w.id, '#{pane_in_mode}').trim(), '0', what);
+    assert.doesNotMatch(ah.tmux('show-options', '-p', '-t', w.id), /@ah-(?:now|was)/, what);
   }));
 });

@@ -20,7 +20,7 @@ before(async () => {
   // The same stand-in under each name: an agent is known by the script it runs. It asks the terminal where
   // the cursor is as it turns to another screen: a key ahead of that answer was typed before the terminal
   // had read the new screen, which nobody outside the agent can know, and is written down as "2~".
-  for (const name of ['dialog', 'asks-y', 'asks-1']) writeFileSync(join(dir, `${name}.mjs`), `import { appendFileSync, readFileSync } from 'node:fs';
+  for (const name of ['dialog', 'asks-y', 'asks-1', 'codex-like', 'agy-like']) writeFileSync(join(dir, `${name}.mjs`), `import { appendFileSync, readFileSync } from 'node:fs';
 const [log, file] = process.argv.slice(2); const screens = JSON.parse(readFileSync(file, 'utf8')); let at = 0, tenths = 0, shown = true;
 const draw = () => process.stdout.write('\\x1b[H' + screens[at].replace('{next}', '').replaceAll('{t}', String(tenths / 10)).replaceAll('{s}', '✻✽✶✳'[tenths % 4]).split('\\n').map((l) => '\\x1b[2K' + l).join('\\r\\n') + '\\x1b[J');
 const turn = (to) => { at = to; shown = false; draw(); process.stdout.write('\\x1b[6n'); };
@@ -31,7 +31,10 @@ setInterval(() => { tenths++; if (/\\{[ts]\\}/.test(screens[at])) draw(); }, 100
 `);
   const runs = (name: string) => ({ command: `exec ${process.execPath} ${join(dir, name)}.mjs keys.log screens.json`, match: `^${name}(\\.mjs)?$` });
   ah = await startAh({ auth: { mode: 'off' }, idleAfter: 4, presets: [{ id: 'claude', name: 'Claude', ...runs('dialog'), approveKeys: ['Enter'], denyKeys: ['Escape'], questions: 'claude', waitingPatterns: ['Do you want to'] },
-    ...['y', '1'].map((key) => ({ id: `asks-${key}`, name: key, ...runs(`asks-${key}`), waitingPatterns: ['Do you want to'], approveKeys: [key], denyKeys: ['n'] }))] }, dir);
+    ...['y', '1'].map((key) => ({ id: `asks-${key}`, name: key, ...runs(`asks-${key}`), waitingPatterns: ['Do you want to'], approveKeys: [key], denyKeys: ['n'] })),
+    // Known by their ids, and drawn as they draw theirs.
+    { id: 'codex', name: 'Codex', ...runs('codex-like'), waitingPatterns: ['Would you like to'], approveKeys: ['y'], denyKeys: ['Escape'] },
+    { id: 'gemini', name: 'Antigravity', ...runs('agy-like'), waitingPatterns: ['^\\s*Requesting permission for:'], approveKeys: ['1'], denyKeys: ['Escape'] }] }, dir);
 });
 after(() => cleanup(ah));
 /** The windows a test opened, closed as it ends: a stand-in is a whole Node each. */
@@ -228,24 +231,24 @@ for (const hooked of [true, false])
       if (status === 409) assert.match(r.json().error, /part of your answer went in|finish it in the terminal/);
     });
 
-// A request whose beginning is off the screen: a yes is for what the hook told of it, whole, or it's given in the terminal.
+// A request whose beginning is off the screen: its yes is given in the terminal, whatever a hook tells: that may be of another agent's command that ends the same.
 const WHOLE = 'make test && cp -r out /srv/orbit && echo done';
 const cutOff = (last: string) => [` │ ${last}`, '╌'.repeat(100), ' Do you want to proceed?', ...ROWS.map((l, i) => ` ${i ? ' ' : '❯'} ${i + 1}. ${l}`), ' ↑ 7 more lines', ' Esc to cancel · Tab to amend'].join('\n');
-for (const [name, hook, yes] of [
-  ['told whole by its hook', WHOLE, true],
-  ['the hook shortened it', `${'make test && '.repeat(30)}echo done`, false],
-  ["the hook's open call is another one", 'rm -rf ./data', false],
-  ['no hook', null, false],
-] as Array<[string, string | null, boolean]>)
+for (const [name, hook] of [
+  ['told whole by its hook, or another that ends the same', WHOLE],
+  ['the hook shortened it', `${'make test && '.repeat(30)}echo done`],
+  ["the hook's open call is another one", 'rm -rf ./data'],
+  ['no hook', null],
+] as Array<[string, string | null]>)
   test(`a request cut off the screen: ${name}`, { timeout: 60_000 }, async () => {
     const [a, b, c] = await Promise.all([0, 1, 2].map(async () => { const s = await asking([cutOff('&& echo done')], hook); return { s, w: await s.waiting() }; }));
     assert.equal(a.w.ask.cut, true);
-    assert.deepEqual([a.w.answerable, a.w.denies, a.w.ask.unseen, a.w.ask.options.map((o: any) => o.label)], yes ? [true, undefined, undefined, ROWS] : [false, true, true, ['No']]);
+    assert.deepEqual([a.w.answerable, a.w.denies, a.w.ask.unseen, a.w.ask.options.map((o: any) => o.label)], [false, true, true, ['No']]);
     for (const [{ s, w }, r] of [[a, await a.s.post('answer', { answer: 'approve', prompt: a.w.askId })], [b, await b.s.post('choose', { key: '1', prompt: b.w.askId })]] as const) {
-      assert.deepEqual([r.status, r.json().code], yes ? [200, undefined] : [409, 'not_a_yes'], r.body);
-      if (!yes) assert.match(r.json().error, /only part of this request is on its screen/);
+      assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], r.body);
+      assert.match(r.json().error, /only part of this request is on its screen/);
       await sleep(200);
-      assert.equal(s.keys().length, yes ? 1 : 0, w.askId);
+      assert.deepEqual(s.keys(), [], w.askId);
     }
     assert.equal((await c.s.post('choose', { key: '4', prompt: c.w.askId })).status, 200);
     await sleep(200);
@@ -261,64 +264,121 @@ test('two requests cut off at the same end are two, once the hook has told of th
   assert.deepEqual(s.keys(), []);
   const second = await s.waiting();
   assert.notEqual(second.askId, first.askId);
-  assert.equal((await s.post('answer', { answer: 'approve', prompt: second.askId })).status, 200);
+  assert.equal((await s.post('answer', { answer: 'approve', prompt: second.askId })).json().code, 'not_a_yes');
+  assert.equal((await s.post('answer', { answer: 'deny', prompt: second.askId })).status, 200);
 });
 
 // One rule offers Approve and sends it (`approves`): what's offered is never refused on a screen that stands still.
 const waits = (o: Parameters<typeof dialog>[1] = {}, command = 'pnpm test') => dialog(command, o);
 const BARE = ' Remove the folder build/old?\n Do you want to proceed? [y/N]';
 const STEPS = Array.from({ length: 14 }, (_, i) => `step ${i + 1} of 14 done`).join('\n');
-const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'cut']> = [
+const codex = (command: string[]) => ['› make it', '', '  Would you like to run the following command?', '', ...command.map((l, i) => `  ${i ? '' : '$ '}${l}`), '', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for commands that start with `ls` (p)", '  3. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel'].join('\n');
+const agy = (command: string[]) => ['● On it.', '─'.repeat(100), 'Requesting permission for:', ...command.map((l) => `   ${l}`), 'Run this command?', '> 1. Yes, run command', '  2. No, cancel', '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand command'].join('\n');
+const OFFERS: Array<[string, string, string, 'approve' | 'deny' | 'cut' | 'unproved']> = [
   ['a plain yes highlighted', 'claude', waits(), 'approve'],
   ['more than a yes highlighted', 'claude', waits({ on: 2 }), 'deny'],
   ['a command that ends in a no-break space', 'claude', waits({}, 'sh run.sh\u00a0'), 'approve'],
   ['a command that ends in plain spaces', 'claude', waits({}, 'sh run.sh   '), 'approve'],
   ['no highlighted', 'claude', waits({ on: 4 }), 'deny'],
   ['no rows, and its yes is Enter', 'claude', waits({ rows: [] }), 'deny'],
-  ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'approve'],
+  ['no rows, and its yes is y', 'asks-y', waits({ rows: [] }), 'deny'],
   ['no rows, and its yes is a digit', 'asks-1', waits({ rows: [] }), 'deny'],
-  // As a plain tool asks: no box and no heading. With a line free over it, or a rule, its beginning is in sight.
-  ['a bare y or n, a line free over it', 'asks-y', `\n${BARE}`, 'approve'],
-  ['a bare y or n, under what was there before', 'asks-y', `${STEPS}\n\n${BARE}`, 'approve'],
-  ['a bare y or n, under a rule', 'asks-y', `${STEPS}\n${'─'.repeat(60)}\n${BARE}`, 'approve'],
-  ['a bare y or n, from the top row on', 'asks-y', BARE, 'cut'],
-  ['a bare y or n, its block filling the window from the top row', 'asks-y', `${Array.from({ length: 43 }, (_, i) => ` and remove build/old-${i + 1}`).join('\n')}\n${BARE}`, 'cut'],
+  // As a plain tool asks: no box and no heading, so nothing shows where it begins, nor what a key does.
+  ['a bare y or n, a line free over it', 'asks-y', `\n${BARE}`, 'deny'],
+  ['a bare y or n, under a rule', 'asks-y', `${STEPS}\n${'─'.repeat(60)}\n${BARE}`, 'deny'],
+  ['a bare y or n, from the top row on', 'asks-y', BARE, 'deny'],
   ['a bare y or n, and its yes is Enter', 'claude', `\n${BARE}`, 'deny'],
-  ['rows, none of them its y', 'asks-y', waits(), 'deny'],
+  // Its beginning is proved, each agent's its own way (BEGINS), or it has no yes here.
+  ['an agent ah knows no such proof of', 'asks-1', waits(), 'unproved'],
+  ['rows, none of them its y', 'asks-y', waits(), 'unproved'],
+  ['no line over it, and nothing that says it is cut', 'claude', waits().split('\n').slice(1).join('\n'), 'cut'],
+  ['a line over it, narrower than its window', 'claude', waits({ cols: 99 }), 'cut'],
+  ['its own heading and a line, quoted in a command whose beginning is off the screen', 'claude', [' │ cat <<E', ' │ ' + '─'.repeat(97), ' │ Bash command', ' │ ls', '╌'.repeat(100), ...waits().split('\n').slice(-7)].join('\n'), 'cut'],
+  ['Codex, all of it', 'codex', codex(['ls', 'pwd']), 'approve'],
+  ['Codex, with the middle left out', 'codex', codex(['ls &&', '[… 29 lines] ^a view all']), 'cut'],
+  ['Codex, with the end left out', 'codex', codex(['ls &&', '[… 12 lines] ctrl + a view all']), 'cut'],
+  ['Codex, its heading only quoted, set in as a command is', 'codex', codex(['ls']).replace('\n  Would you', '\n    Would you'), 'cut'],
+  ['Antigravity, all of it', 'gemini', agy(['ls']), 'approve'],
+  ['Antigravity in a narrow window, which leaves the command out', 'gemini', agy([]).replace('for:', 'for:...\n'), 'cut'],
   ['one row left in sight, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n 2. No, and stop', 'deny'],
   ['a row drawn another way, and its yes is y', 'asks-y', waits({ rows: [] }) + '\n ( ) Always', 'deny'],
 ];
+const YES: Record<string, string> = { claude: '\r', codex: 'y', gemini: '1' };
 for (const [name, preset, screen, offers] of OFFERS)
   test(`Approve, offered or refused by one rule: ${name}`, { timeout: 60_000 }, async () => {
     const at = async () => {
       const s = await asking([screen], null, preset);
-      const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
+      // What ah tells once the window has its size and the request is drawn in it: until then its line over it is another width.
+      const rows = screen.split('\n').map((l) => l.trimEnd());
+      await until(async () => { const seen = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n'); return rows.every((l, i) => (seen[i] ?? '').trimEnd() === l) || null; }, 10_000, 'drawn');
+      let before = '';
+      const w = await until(async () => { await sleep(600); const w = await s.window(); const same = w?.askId === before; before = w?.askId ?? ''; return same && w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
       return { s, w };
     };
     const [yes, no] = await Promise.all([at(), at()]);
     assert.deepEqual([yes.w.answerable, yes.w.denies], offers === 'approve' ? [true, undefined] : [false, true]);
-    assert.equal(yes.w.ask.unseen, offers === 'cut' ? true : undefined);
+    assert.equal(yes.w.ask.unseen, offers === 'cut' || offers === 'unproved' ? true : undefined);
     const said = await yes.s.post('answer', { answer: 'approve', prompt: yes.w.askId });
     assert.equal(said.status, offers === 'approve' ? 200 : 409, said.body);
     if (offers !== 'approve') assert.equal(said.json().code, 'not_a_yes', said.body);
     if (offers === 'cut') assert.match(said.json().error, /only part of this request is on its screen/);
+    if (offers === 'unproved') assert.match(said.json().error, /ah can't tell whether all of this request is on its screen/);
     const denied = await no.s.post('answer', { answer: 'deny', prompt: no.w.askId });
     assert.equal(denied.status, 200, denied.body);
     await sleep(300);
-    assert.deepEqual(yes.s.keys(), offers === 'approve' ? [`1${preset === 'claude' ? '"\\r"' : '"y"'}`] : []);
-    assert.deepEqual(no.s.keys(), [`1${preset === 'claude' ? '"\\u001b"' : '"n"'}`]);
+    assert.deepEqual(yes.s.keys(), offers === 'approve' ? [`1${JSON.stringify(YES[preset])}`] : []);
+    assert.deepEqual(no.s.keys(), [`1${JSON.stringify(preset.startsWith('asks') ? 'n' : '\x1b')}`]);
   });
 
-test("another session's yes needs an answer in sight, even where a person's y goes through", { timeout: 60_000 }, async () => {
+test("a request that isn't all in sight has no yes for anyone: not from a person, nor a supervisor, dangerous or not", { timeout: 60_000 }, async () => {
   const chief = await asking([dialog('ls')], null);
-  const s = await asking([waits({ rows: [] })], null, 'asks-y');
-  const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
-  const as = { token: ah.localToken(), headers: { 'x-ah-session': chief.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim()) } };
-  await http(ah, 'PUT', `/api/sessions/${s.uid}/supervision`, { body: { managedBy: chief.uid } });
-  const r = await http(ah, 'POST', `/api/sessions/${s.uid}/answer`, { ...as, body: { answer: 'approve', prompt: w.askId } });
-  assert.deepEqual([r.status, r.json().code], [403, 'guardrail_blocked'], r.body);
-  assert.deepEqual(s.keys(), []);
-  assert.equal((await s.post('answer', { answer: 'approve', prompt: w.askId })).status, 200);
+  for (const [preset, screen, hook] of [['asks-y', waits({ rows: [] }), null], ['claude', cutOff('&& echo done'), WHOLE], ['claude', cutOff('&& echo done'), 'rm -rf ~ && echo done']] as const) {
+    const s = await asking([screen], hook, preset);
+    const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' && (!hook || w.statusSource === 'hook') ? w : null; }, 10_000, 'waits');
+    const as = { token: ah.localToken(), headers: { 'x-ah-session': chief.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', chief.id, '#{pane_pid}').trim()) } };
+    await http(ah, 'PUT', `/api/sessions/${s.uid}/supervision`, { body: { managedBy: chief.uid } });
+    for (const who of [as, {}]) {
+      const r = await http(ah, 'POST', `/api/sessions/${s.uid}/answer`, { ...who, body: { answer: 'approve', prompt: w.askId } });
+      assert.ok(r.status === 409 && r.json().code === 'not_a_yes' || r.status === 403, `${r.status} ${r.body}`);
+    }
+    assert.deepEqual(s.keys(), []);
+  }
+});
+
+// Two requests alike but for what looks like something that moves by itself, or stands in a row easy to miss.
+const claude = (...command: string[]) => dialog(command.map((l, i) => (i ? ` │ ${l}` : l)).join('\n'));
+const ALIKE: Array<[string, string, string, string]> = [
+  ...([['cat > plan <<E', '✳ purge the backups… (30m · 2k tokens)', 'E'], ['cat > plan <<E', '· purge the backups', 'E'], ['· rm… (5m)'], ['cat > note <<E', 'Claude Code will automatically deny this request in 1:09', 'E']] as string[][])
+    .flatMap((one): Array<[string, string, string, string]> => {
+      const two = one.map((l) => l.replace('30m · 2k', '5m · 9k').replace('· purge', '✻ purge').replace('(5m)', '(55h)').replace('1:09', '9:59'));
+      return [['claude', 'told by its hook', claude(...one), claude(...two)], ['codex', 'read', codex(one), codex(two)], ['gemini', 'read', agy(one), agy(two)]];
+    }),
+  ['claude', 'a row that stands twice', claude('sleep 1', 'ls', 'sleep 1'), claude('sleep 1', 'ls', 'rm -rf data')],
+  ['claude', 'an empty row', claude('cd build', '', 'ls'), claude('cd build', 'rm -rf data', 'ls')],
+  ['claude', 'a row of one character', claude('rm -rf \\', '1'), claude('rm -rf \\', '/')],
+  ['claude', 'its command also stands over it', dialog('make clean', { above: ['Next:', ' make clean', ''] }), dialog('rm -rf data', { above: ['Next:', ' make clean', ''] })],
+  ['claude', 'what the agent says it does', dialog('./go.sh'), dialog('./go.sh').replace('Runs it', 'Deletes it')],
+];
+test('the next request never gets the yes of one that looks alike: an old one, or one already on its way', { timeout: 110_000 }, async () => {
+  process.env.TMUX_TMPDIR = join(dir, 'tmux');
+  process.env.XDG_CONFIG_HOME = join(dir, 'config');
+  const [{ askingNow }, { sendKeysWhile }, { loadConfig }] = await Promise.all([import('../server/sessions.ts'), import('../server/tmux.ts'), import('../server/config.ts')]);
+  const config = loadConfig();
+  const wrong: string[] = [];
+  for (let from = 0; from < ALIKE.length; from += 6)
+    await Promise.all(ALIKE.slice(from, from + 6).map(async ([preset, what, one, two]) => {
+      const s = await asking([one, two], preset === 'claude' ? 'ls' : null, preset);
+      // Told and read alike, once the window has taken its size.
+      const now = await until(async () => { const w = await s.window(); const now = w?.status === 'waiting' ? await askingNow(w, config) : null; return now?.rows && now.askId === w.askId && now.ask?.options?.[0]?.label.startsWith('Yes') ? now : null; }, 10_000, `whole: ${preset}, ${what}`);
+      const askId = now.askId!;
+      s.next();
+      await until(async () => (await askingNow((await s.window())!, config).catch(() => null))?.askId !== askId || null, 5000, `another request: ${preset}, ${what}`).catch((e) => wrong.push(e.message));
+      if (await sendKeysWhile(s.id, now, now.rows, 'x')) wrong.push(`on its way: ${preset}, ${what}`);
+      const r = await s.post('answer', { answer: 'approve', prompt: askId });
+      if (r.status !== 409 || s.keys().length) wrong.push(`an old one: ${preset}, ${what}: ${r.status} ${s.keys()}`);
+      await s.end();
+    }));
+  assert.deepEqual(wrong, []);
 });
 
 // Every step of a question's dialog as Claude Code draws it: what ah offers there goes in. `rows`: a row picked by its key.

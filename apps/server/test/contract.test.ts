@@ -190,7 +190,7 @@ let ah: Ah;
 let cookie: string;
 before(async () => {
   // The built-in agents, and a stand-in that asks permission (a picker on screen).
-  const asker = { id: 'test-asker', name: 'Asker', command: `exec ${process.execPath} ${PICKER} permission /dev/null`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] };
+  const asker = { id: 'test-asker', name: 'Asker', command: `exec ${process.execPath} ${PICKER} permission /dev/null`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] };
   ah = await startAh({ presets: [...DEFAULT_PRESETS, asker] });
   cookie = await signIn(ah);
 });

@@ -200,7 +200,7 @@ test('picks a row of a permission prompt by its digit', async () => {
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
-    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} permission ${log}`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }],
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} permission ${log}`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }],
   }, dir);
   try {
     const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } });
@@ -231,10 +231,10 @@ test('a permission whose heading scrolled off a short window says it may not be 
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
-    presets: [{ id: 'test-codex', name: 'Test', command: `exec ${process.execPath} ${fixture} codex ${dir}/keys.log`, match: '^node$', waitingPatterns: ['Yes, proceed'] }],
+    presets: [{ id: 'codex', name: 'Test', command: `exec ${process.execPath} ${fixture} codex ${dir}/keys.log`, match: '^node$', waitingPatterns: ['Yes, proceed'] }],
   }, dir);
   try {
-    const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'test-codex', cwd: `${ah.dir}/files` } })).json();
+    const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'codex', cwd: `${ah.dir}/files` } })).json();
     const asked = (cut: boolean, what: string) =>
       until(async () => {
         const w = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
@@ -258,7 +258,7 @@ test('approve from a notification goes through only while the same prompt is sho
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
-    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} permission ${log}`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }],
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} permission ${log}`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }],
   }, dir);
   try {
     const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } });
@@ -301,7 +301,7 @@ async function pickerSession(mode: string, preset: object = {}) {
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
-    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} ${mode} ${log}`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'], ...preset }],
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} ${mode} ${log}`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'], ...preset }],
   }, dir);
   try {
     const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } });
@@ -504,7 +504,7 @@ test('a named message that picked a row, asked again, picks nothing more', async
   const ah = await startAh({
     auth: { mode: 'off' },
     idleAfter: 1,
-    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} permission ${log}`, match: '^node$', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }],
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} permission ${log}`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['Escape'] }],
   }, dir);
   try {
     const created = await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } });
