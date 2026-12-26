@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, takesStill, typedShows, wordsAbove } from './agentgate.ts';
+import { callbackFor, compileGates, pickerAtBottom, pickerLast, readGate, readLinks, standsInField, takesStill, typedShows, wordsAbove } from './agentgate.ts';
 
 // Screens captured from Codex 0.162.1 signed out, at 90 columns and at 49 (a phone
 // attached to the window), blank lines dropped as screenTail does.
@@ -513,4 +513,9 @@ test("what tmux looks for before the Enter: the sign-in's own words above the fi
   assert.equal(at(...head, ' The address it ended on:', ' >'), ' The address it ended on:');
   assert.equal(at('Open the page in the browser of this machine, then come back', ' Enter API key: sk-secret'), 'Open the page in the browser', 'as the window breaks it');
   for (const none of [['Enter API key: sk secret words'], ['sk secret words', ' enter submit • esc exit'], ['Your code: AB12-CD34', 'Paste the token: x'], []]) assert.equal(at(...none), undefined);
+});
+
+test('what still stands in a field is counted, its hint and the words around it are not', () => {
+  const box = (row: string) => ['  Paste or type your API key below.', '╭API key─────────────╮', `│${row}│`, '╰────────────────────╯', '  Press enter to save'];
+  assert.deepEqual([box('sk-orbit-91   '), box('***********   '), box('Paste or type your API key'), [' https://orbit.example/d/123456', ' Paste code here if prompted > k7-1234'], [' The address it ended on:', ' >']].map(standsInField), [11, 11, 0, 7, 0]);
 });
