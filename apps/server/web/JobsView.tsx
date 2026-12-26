@@ -13,7 +13,7 @@ import { NewButton, SectionLabel } from './PageHead.tsx';
 import { PageHead } from './PageTitle.tsx';
 import { Keycaps } from './shortcuts.tsx';
 import { plainSnippet } from './snippet.ts';
-import { useSteady } from './standing.ts';
+import { useSteady } from './steadyCards.ts';
 import { EmptyState, Loading } from './loadingStates.tsx';
 import { Swipe, type SwipeAction } from './Swipe.tsx';
 

@@ -11,7 +11,8 @@ import { handoffText } from './NoteActions.tsx';
 import { focusWhenThere } from './keepKeyboard.ts';
 import { holdKeyboard } from './holdKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
-import { age, frontAgents, look } from './agents.ts';
+import { age, look } from './agents.ts';
+import { frontAgents } from './frontAgents.ts';
 import {
   ApiError,
   waitForWindow,

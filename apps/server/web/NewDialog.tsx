@@ -14,7 +14,8 @@ import { HOST_FILES, MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf, noFilesF
 import { Presses, folderOn, lastPlace, machineOfFolder, onMachine, startMachine, type LastPlace } from './newPlace.ts';
 import { sayNotStarted, showError } from './ask.tsx';
 import { toast } from './toast.tsx';
-import { frontAgents, look } from './agents.ts';
+import { look } from './agents.ts';
+import { frontAgents } from './frontAgents.ts';
 import { AgentLogo } from './logos.tsx';
 import { EffortPicker, ModelPicker, Popover, effortName, type Pick } from './ModelPicker.tsx';
 import { catalogOf, effectiveModel, effortsFor } from './presets.ts';

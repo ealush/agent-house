@@ -1,27 +1,8 @@
 import { OPTION, PLACES } from './fixtures/mac-option.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  COMMANDS,
-  bindingError,
-  chordFromEvent,
-  commandActive,
-  eventKey,
-  chordParts,
-  formatChord,
-  handleShortcutKey,
-  hintChord,
-  matchShortcut,
-  optionWrites,
-  readOverrides,
-  registerCommand,
-  resolveChords,
-  searchCommands,
-  shortcutContext,
-  fieldState,
-  whenLabel,
-  type Chord,
-} from '../web/shortcuts.ts';
+import { COMMANDS, chordFromEvent, commandActive, eventKey, chordParts, formatChord, handleShortcutKey, hintChord, matchShortcut, optionWrites, readOverrides, registerCommand, resolveChords, searchCommands, shortcutContext, fieldState, type Chord } from '../web/shortcuts.ts';
+import { bindingError, whenLabel } from '../web/shortcutEditing.ts';
 
 const none = { metaKey: false, ctrlKey: false, altKey: false, shiftKey: false };
 

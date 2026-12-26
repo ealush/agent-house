@@ -5,30 +5,8 @@ import { chose } from './askGuard.ts';
 import { DETAILS } from './commandDetails.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
-import {
-  COMMANDS,
-  bindingError,
-  chordFromEvent,
-  commandActive,
-  commandDetail,
-  formatChord,
-  hintChord,
-  isMac,
-  isOverridden,
-  modLabel,
-  haveCommandDetails,
-  loadOverrides,
-  matchShortcut,
-  resetAllOverrides,
-  resetOverride,
-  setOverride,
-  setShortcutCapture,
-  whenLabel,
-  returnKey,
-  type Chord,
-  type CommandId,
-  type Overrides,
-} from './shortcuts.ts';
+import { COMMANDS, chordFromEvent, commandActive, commandDetail, formatChord, hintChord, isMac, isOverridden, modLabel, haveCommandDetails, loadOverrides, matchShortcut, resetAllOverrides, resetOverride, setShortcutCapture, returnKey, type Chord, type CommandId, type Overrides } from './shortcuts.ts';
+import { bindingError, setOverride, whenLabel } from './shortcutEditing.ts';
 // What the palette offers of Settings comes with it (App.tsx registers it).
 export { settingsNodes } from './settingsNodes.ts';
 import { Keycaps, useShortcutRevision } from './shortcuts.tsx';

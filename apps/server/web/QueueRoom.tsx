@@ -23,26 +23,15 @@ export function keepQueueFolded(to: boolean) {
 export const QUEUE_SHOWN = 2;
 export const queueTrimmed = (count: number) => count > 3;
 
-const HEIGHTS = 'ah.queueRows';
+export const HEIGHTS = 'ah.queueRows';
 type Heights = Array<[uid: string, width: number, rows: number[]]>;
-const heights = (): Heights => {
+export const heights = (): Heights => {
   try {
     return JSON.parse(localStorage.getItem(HEIGHTS) ?? '[]');
   } catch {
     return [];
   }
 };
-/** How tall each row of a session's queue stood, on this device, for its place the next time. The newest 50. */
-export function keepRowHeights(uid: string, rows: number[]) {
-  const all = heights();
-  const was = all.find(([u]) => u === uid);
-  if (was?.[1] === innerWidth && was[2].join() === rows.join()) return;
-  try {
-    localStorage.setItem(HEIGHTS, JSON.stringify([[uid, innerWidth, rows], ...all.filter(([u]) => u !== uid)].slice(0, 50)));
-  } catch {
-    /* Private mode: its place is a guess again. */
-  }
-}
 
 /** Under a message that was typed in and never seen in the conversation. */
 export function UnsentNote() {

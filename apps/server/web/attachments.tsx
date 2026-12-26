@@ -6,8 +6,8 @@
 import { memo } from 'react';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { onHost, shellQuote, type HostApi } from './api.ts';
-import { splitUploads, type Upload } from './uploads.ts';
+import { onHost, type HostApi } from './api.ts';
+import type { Upload } from './uploads.ts';
 import type { Attachment } from './attachmentText.ts';
 
 export { attachmentChips, withAttachments, type Attachment } from './attachmentText.ts';
@@ -104,7 +104,7 @@ export async function uploadAttachments(client: Pick<HostApi, 'upload' | 'machin
 }
 
 /** A file already on a machine, to put on another. */
-async function fetched(from: Pick<HostApi, 'fs'>, path: string, name: string): Promise<File> {
+export async function fetched(from: Pick<HostApi, 'fs'>, path: string, name: string): Promise<File> {
   const res = await fetch(from.fs.url(path));
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? `${res.status}`);
   return new File([await res.blob()], name);
@@ -156,17 +156,6 @@ export async function findAttachments(client: HostApi, files: Attachment[], othe
       }
     }),
   );
-}
-
-/** Words for a session on another machine: the uploads they name put there, and named where they are then. */
-export async function moveUploads(text: string, from: HostApi, to: HostApi): Promise<string> {
-  if (from.machine === to.machine) return text;
-  let out = text;
-  for (const u of splitUploads(text).uploads) {
-    const path = await to.upload(await fetched(from, u.path, u.name));
-    out = out.replaceAll(shellQuote(u.path), () => shellQuote(path));
-  }
-  return out;
 }
 
 /** Tiles again for uploads a message already carries (Edit on a queued one), with their tokens. `on`: the machine they're on. */
