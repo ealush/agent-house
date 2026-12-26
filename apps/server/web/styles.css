@@ -2667,6 +2667,51 @@ a.side-session {
   -webkit-user-select: none;
 }
 
+/* esc stops an agent and ^C ends a program: a finger's slip from the key beside them lands on neither. */
+.key.ends {
+  margin-inline: 2px;
+}
+
+.key.ends:first-child {
+  margin-inline-start: 0;
+}
+
+/* The room comes from esc, ctrl and tab, not from ^C: at rest it stands whole before the fade at the bar's end. */
+@media (max-width: 480px) {
+  .key:nth-child(-n + 3) {
+    padding-inline: 4px;
+  }
+}
+
+/* A phone of 375: every key still answers across 40. */
+@media (max-width: 380px) {
+  .keybar {
+    gap: 2px;
+  }
+
+  .key {
+    min-width: 38px;
+  }
+
+  .key:nth-child(-n + 3) {
+    padding-inline: 3px;
+  }
+
+  .key.ends {
+    min-width: 40px;
+    margin-inline: 4px;
+  }
+
+  .key.ends:first-child {
+    margin-inline-start: 0;
+  }
+
+  .key.ends + .key,
+  .key:has(+ .ends) {
+    min-width: 39px;
+  }
+}
+
 .key:active {
   background: var(--line-2);
 }
@@ -14354,6 +14399,11 @@ label:has(> input[type='checkbox'][switch]) {
   content: '';
   position: absolute;
   inset: 0 -2px;
+}
+@media (max-width: 380px) {
+  :root[data-touch] .key::after {
+    inset-inline: -1px;
+  }
 }
 :root[data-touch] .key.ends::after {
   inset-inline: 0;
