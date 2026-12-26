@@ -1082,14 +1082,20 @@ final class ConversationLayoutUITests: XCTestCase {
         open(Self.main)
         settle(2)
         keyboardDown()
+        let quotes = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The schema says"))
         // Its top on screen, however tall it is.
         func quote() -> XCUIElement? {
-            app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The schema says")).allElementsBoundByIndex
-                .last { $0.exists && $0.frame.minY > topEdge && $0.frame.minY < dock.frame.minY - 80 }
+            quotes.allElementsBoundByIndex.last { $0.exists && $0.frame.minY > topEdge && $0.frame.minY < dock.frame.minY - 80 }
         }
         var found = quote()
         for _ in 0..<12 where found == nil {
-            transcript.swipeDown()
+            // Its top under the bar already: a whole swipe could carry it past the box, so it's drawn down by hand.
+            if quotes.allElementsBoundByIndex.contains(where: { $0.exists && $0.frame.minY <= topEdge && $0.frame.maxY > 0 }) {
+                let start = transcript.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 200)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            } else {
+                transcript.swipeDown()
+            }
             settle(0.6)
             found = quote()
         }
