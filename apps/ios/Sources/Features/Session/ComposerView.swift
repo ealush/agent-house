@@ -1543,6 +1543,8 @@ struct ComposerTextField: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate, UITextPasteDelegate, ComposerTextViewOwner {
+        /// Keeps the second press of a key that did something from stopping the agent.
+        var spent = SpentKey.shared
         var parent: ComposerTextField
         var handledFocus = 0
         var handledAsk = 0
@@ -1608,7 +1610,10 @@ struct ComposerTextField: UIViewRepresentable {
                 return false
             }
             guard scene.hardwareKeyboard else { return true }
+            // No press told the window of this one.
+            spent.down(UIKeyboardHIDUsage.keyboardReturnOrEnter.rawValue)
             send()
+            spent.up(UIKeyboardHIDUsage.keyboardReturnOrEnter.rawValue)
             return false
         }
 
@@ -1634,7 +1639,7 @@ struct ComposerTextField: UIViewRepresentable {
             }
             // An empty box steers the next queued message, like its Steer button.
             if let session = parent.role.session, composer.isEmpty {
-                _ = session.queue.steerFirst()
+                if spent.mayStop() { _ = session.queue.steerFirst() }
                 return
             }
             parent.role.send(composer)
@@ -1651,6 +1656,7 @@ struct ComposerTextField: UIViewRepresentable {
                 // A key from before the prompt was up isn't an answer to it, nor anything else.
                 guard session.keyAnswers() else { return true }
                 Haptics.selection()
+                spent.acted()
                 let prompt = row.dto.askId
                 Task {
                     switch answer {
@@ -1695,7 +1701,7 @@ struct ComposerTextField: UIViewRepresentable {
                     return true
                 }
                 if composer.isEmpty && session?.working == true && !composer.isShell {
-                    Task { await composer.stop() }
+                    if spent.mayStop() { Task { await composer.stop() } }
                     return true
                 }
                 return false
