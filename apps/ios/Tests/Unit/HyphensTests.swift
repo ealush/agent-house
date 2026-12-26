@@ -40,6 +40,7 @@ func onlyAQuestionsWordsTakeAHyphen(size: UIContentSizeCategory) throws {
     let command = AskSummaryView(parts: AskParts(AskDTO(kind: .command, text: "Bash command\n./pruefen \(word)\n\(words)\nDo you want to proceed?", questions: nil, options: nil, dialog: nil)), showTerminalText: true)
     let job = JobDecisionCard(decision: JobsStateDTO.Waiting(id: "jb-1", name: "Regeln", runId: "jr-1", title: words, body: words), model: JobsModel(api: api))
     let question = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words, header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput()) { _ in true }
+    let linked = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words + " https://example.com/regeln", header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput()) { _ in true }
     /// Every stretch with the word in it while `view` was drawn on a phone.
     func drawn(_ view: some View) -> [(written: String, shown: String)] {
         AskWords.drawn = []
@@ -58,5 +59,8 @@ func onlyAQuestionsWordsTakeAHyphen(size: UIContentSizeCategory) throws {
     #expect(asked.count >= 3 && asked.allSatisfy { $0.shown.contains("\u{AD}") }, "the question, its answer and what that means: \(asked)")
     #expect(asked.allSatisfy { $0.shown.contains("Benachrichtigungen") == (size == .large) }, "it was drawn at that size: \(asked)")
     #expect(!AskWords.spoken(words).contains("\u{AD}"))
+    // With an address in it the question takes none: what's read out would be a label over the whole, and hide the link.
+    let addressed = drawn(linked).filter { $0.written.contains("https://") }
+    #expect(!addressed.isEmpty && addressed.allSatisfy { $0.shown == $0.written }, "\(addressed)")
 }
 #endif
