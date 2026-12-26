@@ -57,6 +57,8 @@ struct ComposerView: View {
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     /// How tall the box is, as laid out: the queue takes what's left of the room.
     @State private var boxHeight: CGFloat = 0
+    /// Where the words in the box start, from its leading edge.
+    @State private var wordsEdge: CGFloat = 0
     /// Where the glass field sits in global window coordinates, for the experimental send-flight arc.
     @State private var fieldGlobalFrame: CGRect = .zero
     /// Whether the active finger-drag on the settings tray has crossed its commit threshold.
@@ -140,8 +142,9 @@ struct ComposerView: View {
             if let from = composer.drafts.line {
                 Label(from, systemImage: "arrow.turn.down.right")
                     .font(.ah(.caption2)).foregroundStyle(theme.muted)
-                    // Over the text it's about, which starts past the + in the box's corner.
-                    .padding(.leading, SessionScreen.gutter + (control - 12) + 14)
+                    // Over the words it's about, wherever the box has them: past the +, or at its
+                    // edge at the largest text, where the line needs the whole width.
+                    .padding(.leading, wordsEdge)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             // One slim glass field the width of the bar, + in its leading corner and Send in
@@ -277,7 +280,8 @@ struct ComposerView: View {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
                     },
                     givesWay: session.ask != nil && session.row?.dto.status == .waiting,
-                    givesWayToList: listNeedsRoom) {
+                    givesWayToList: listNeedsRoom,
+                    wordsStart: { wordsEdge = $0 }) {
             ZStack { sendButton }
                 // The box's corner's rule (`ComposerBox`), here too, under these easings: as
                 // dictation moves on, or a message goes, the box changes height in one step,
