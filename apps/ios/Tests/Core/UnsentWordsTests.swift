@@ -29,11 +29,19 @@ actor WordsHost {
     var refuses = false
     /// What its queue holds: a message sent is answered as queued, and dies with it (`restart`) unless it's written.
     private var waiting: [Sent] = []
+    private var waitingSince: [String: Date] = [:]
+    /// Listed with the queue though the agent never took it (`unsent`): taken out, it isn't counted as one that waited.
+    private var stuck: Set<String> = []
+    func getStuck() { stuck = Set(waiting.compactMap(\.id)) }
     var queues = false
     func queue(_ on: Bool) { queues = on }
     /// What it's asked to take out of the queue is out, and the answer lost.
     private var losesAnswers = false
     func loseAnswers(_ on: Bool) { losesAnswers = on }
+    /// The agent takes the message just as it's asked to be taken out, or the host is gone after that.
+    enum JustThen: Sendable { case nothing, agentTakes, goesAway }
+    private var justThen = JustThen.nothing
+    func when(asked: JustThen) { justThen = asked }
     func restart() { waiting = [] }
 
     private func type(_ sent: Sent) {
@@ -105,6 +113,7 @@ actor WordsHost {
             if refuses { throw APIError.conflict("its agent isn’t running") }
             if queues {
                 waiting.append(sent)
+                waitingSince[sent.id ?? "x"] = .now
                 return Data(#"{"outcome":"queued","windowId":"@1","resumed":false,"queued":1,"queueId":"\#(sent.id ?? "x")"}"#.utf8)
             }
             if takes, sent.id == nil || !typed.filter({ $0.session == session }).suffix(Self.remembered).contains(where: { $0.id == sent.id }) { type(sent) }
@@ -113,12 +122,14 @@ actor WordsHost {
             return Data(#"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"#.utf8)
         }
         if request.httpMethod == "DELETE", parts.dropLast().last == "queue" {
+            if justThen == .agentTakes { waiting.filter { $0.id == parts.last }.forEach(type) } else if justThen == .goesAway { here = false }
+            let removed = justThen == .agentTakes ? 0 : waiting.count { $0.id == parts.last && !stuck.contains($0.id ?? "") }
             waiting.removeAll { $0.id == parts.last }
             if losesAnswers { throw URLError(.networkConnectionLost) }
-            return Data("{}".utf8)
+            return Data(#"{"ok":true,"removed":\#(removed)}"#.utf8)
         }
         if path.hasSuffix("/queue") {
-            return try JSONSerialization.data(withJSONObject: waiting.filter { $0.session == session }.map { ["id": $0.id ?? "x", "text": $0.text, "enter": true, "at": Date().timeIntervalSince1970] as [String: Any] })
+            return try JSONSerialization.data(withJSONObject: waiting.filter { $0.session == session }.map { ["id": $0.id ?? "x", "text": $0.text, "enter": true, "at": (waitingSince[$0.id ?? "x"] ?? .now).timeIntervalSince1970, "unsent": stuck.contains($0.id ?? "")] as [String: Any] })
         }
         if path.hasSuffix("/feed") {
             let query = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -367,24 +378,78 @@ private func aMoment() async { try? await Task.sleep(for: .milliseconds(120)) }
 
 // E's list on the browser's drafts (2026-12-26), where the app could do the same.
 
+/// A queued message about to be edited, with half a thought in the box.
 @MainActor
-@Test(arguments: [false, true])
-func editingAQueuedMessageLosesNothing(answerLost: Bool) async throws {
-    let host = WordsHost(), device = try WordsDevice()
+private func aQueuedMessage(_ device: WordsDevice, _ host: WordsHost) async throws -> (ComposerModel, QueueModel, QueueItem) {
     let box = device.box("u1", on: host)
     await host.queue(true)
     box.text = "Queued: run the checks"
     box.submit(working: true)
     await box.settle()
-    let queue = QueueModel(api: box.api, outbox: device.app.outbox, uid: "u1", key: "u1")
+    let queue = QueueModel(api: box.api, outbox: device.app.outbox, uid: "u1", key: "u1", hostShowsUnsent: { true })
+    queue.lookAgainAfter = .milliseconds(10)
     await queue.load()
-    let item = try #require(queue.listed.first)
     box.text = "Half a thought"
+    return (box, queue, try #require((queue.listed + queue.unsent).first))
+}
+
+// `stuck`: a row the agent never took, which the host takes out and doesn't count.
+@MainActor
+@Test(arguments: [false, true], [false, true])
+func editingAQueuedMessageLosesNothing(answerLost: Bool, stuck: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    var (box, queue, item) = try await aQueuedMessage(device, host)
+    if stuck {
+        await host.getStuck()
+        await queue.load()
+        item = try #require(queue.unsent.first)
+    }
     await host.loseAnswers(answerLost)
     await queue.edit(item, into: box)
     #expect(box.text == "Queued: run the checks")
     #expect(box.aside.map(\.words) == ["Half a thought"], "what was in the box")
-    #expect(queue.listed.isEmpty)
+    #expect((queue.listed + queue.unsent).isEmpty && box.failures.isEmpty)
+}
+
+@MainActor
+@Test(arguments: [false, true])
+func aMessageTheAgentJustTookIsntPutInTheBox(answerLost: Bool) async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let (box, queue, item) = try await aQueuedMessage(device, host)
+    await host.when(asked: .agentTakes)
+    await host.loseAnswers(answerLost)
+    await queue.edit(item, into: box)
+    #expect(await host.typed.map(\.text) == ["Queued: run the checks"])
+    #expect(box.text == "Half a thought", "Return would send it twice")
+    #expect(box.aside.isEmpty && box.failures.isEmpty)
+    #expect(box.takeEvents().contains(.notice("It has just gone to the agent")))
+}
+
+@MainActor
+@Test func whenNobodyCanSayWhereAnEditedMessageIsItSaysSo() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let (box, queue, item) = try await aQueuedMessage(device, host)
+    await host.when(asked: .goesAway)
+    await host.loseAnswers(true)
+    await queue.edit(item, into: box)
+    #expect(box.text == "Half a thought")
+    #expect(box.failures.map(\.words) == ["Queued: run the checks"])
+    #expect(box.failures.first?.asked == true, "it may have been sent")
+    #expect(box.failures.first?.id == item.id, "sent again it's the same message to the host")
+}
+
+// The app is ended in the middle of it: the same question at its next start.
+@MainActor
+@Test func anEditTheAppEndedInLosesNothing() async throws {
+    let host = WordsHost(), device = try WordsDevice()
+    let (box, _, item) = try await aQueuedMessage(device, host)
+    _ = box.keepCopy(of: item)
+    #expect(box.aside.isEmpty && box.failures.isEmpty, "nothing over the box while it's asked")
+    await device.app.outbox.unsent.written()
+    try await box.api.clearQueue("u1", item: item.id)
+    try device.launch()
+    let again = device.box("u1", on: host)
+    await eventually("it's still there") { again.failures.map(\.words) == ["Queued: run the checks"] }
 }
 
 @MainActor

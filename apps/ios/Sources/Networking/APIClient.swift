@@ -297,8 +297,12 @@ struct APIClient: Sendable {
     func queue(_ uid: String) async throws -> [QueueItem] { try await call("GET", "\(s(uid))/queue") }
     /// The queue after what the agent never took (`unsent` 1); positions in it aren't the queue's.
     func queueAndUnsent(_ uid: String) async throws -> [QueueItem] { try await call("GET", "\(s(uid))/queue", query: [URLQueryItem(name: "unsent", value: "1")]) }
-    func clearQueue(_ uid: String, item: String? = nil) async throws {
-        try await perform("DELETE", "\(s(uid))/queue" + (item.map { "/\(Self.enc($0))" } ?? ""))
+    /// How many still waited and were taken out: 0, the agent has it (or never took it: a row listed as `unsent` isn't
+    /// counted). Nil from a host that doesn't say.
+    @discardableResult
+    func clearQueue(_ uid: String, item: String? = nil) async throws -> Int? {
+        struct Cleared: Decodable, Sendable { let removed: Int? }
+        return try await call("DELETE", "\(s(uid))/queue" + (item.map { "/\(Self.enc($0))" } ?? ""), as: Cleared.self).removed
     }
     func moveQueued(_ uid: String, item: String, to: Int) async throws -> [QueueItem] {
         try await call("POST", "\(s(uid))/queue/\(Self.enc(item))/move", json: ["to": to])
