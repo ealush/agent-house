@@ -6,8 +6,8 @@ import Foundation
 struct AnswerTones: Hashable, Sendable {
     /// What the answers stand on: a request's card, that card in a phone's conversation
     /// (`RequestTones`), or (an agent's choices in one) the surface, or the ground a phone's
-    /// is read on.
-    enum Place: Hashable, Sendable { case card, asked, surface, reading }
+    /// is read on; or a notice's card.
+    enum Place: Hashable, Sendable { case card, asked, surface, reading, notice }
 
     /// What's under the answers, as one solid color.
     let under: String
@@ -40,6 +40,8 @@ struct AnswerTones: Hashable, Sendable {
     static let edges = (dark: 2.47, light: 1.8)
     static let strongEdges = 3.0
     static let reads = 4.5
+    /// How far a press is from the ground it's on, at least: on a card near black, a third of the way to it isn't seen.
+    static let sinks = 1.1
 
     init(_ palette: ThemePalette, on place: Place = .card) {
         let under = switch place {
@@ -47,9 +49,10 @@ struct AnswerTones: Hashable, Sendable {
         case .asked: RequestTones(palette, reading: true).card
         case .surface: palette.surface
         case .reading: palette.reading
+        case .notice: palette.isDark ? palette.raised : palette.surface
         }
-        // On a request's card an answer is its edge and its words; elsewhere, in dark, it's lifted too.
-        let outlined = place == .card || place == .asked
+        // On a card an answer is its edge and its words; elsewhere, in dark, it's lifted too.
+        let outlined = place != .surface && place != .reading
         let ground = outlined ? under : palette.isDark ? Self.step(under, toward: palette.text) { Self.ratio($0, under) >= Self.rise } : "#ffffff"
         self.under = under
         self.ground = ground
@@ -65,7 +68,7 @@ struct AnswerTones: Hashable, Sendable {
         // sinks: in dark into the card where it's lifted off it, else deeper than the card.
         let nearer = ThemePalette.mix(ground, palette.text, palette.isDark ? 0.07 : 0.06)
         let hovered = reads(nearer, code) ? nearer : outlined ? ThemePalette.mix(ground, "#000000", 0.12) : ThemePalette.mix(ground, under, 0.4)
-        let pressed = !palette.isDark ? ThemePalette.mix(ground, palette.text, 0.12) : outlined ? ThemePalette.mix(ground, "#000000", 0.3) : under
+        let pressed = !palette.isDark ? ThemePalette.mix(ground, palette.text, 0.12) : outlined ? Self.step(ThemePalette.mix(ground, "#000000", 0.3), toward: "#000000") { Self.ratio($0, ground) >= Self.sinks } : under
         self.hovered = hovered
         self.pressed = pressed
         let edge = Self.step(under, toward: palette.text) { Self.ratio($0, under) >= (outlined ? Self.strongEdges : palette.isDark ? Self.edges.dark : Self.edges.light) }

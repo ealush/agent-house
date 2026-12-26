@@ -9284,7 +9284,8 @@ ul.queue-items {
   pointer-events: none;
 }
 
-/* Came in the place of a request whose answer the host just refused: its answers rest a moment (askGuard.ts). */
+/* Came in the place of a request whose answer the host just refused, or stands for something else than a moment ago:
+   its answers rest a moment (askGuard.ts). */
 [data-rests] {
   opacity: 0.55;
   pointer-events: none;
