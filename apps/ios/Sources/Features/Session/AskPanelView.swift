@@ -18,13 +18,13 @@ struct AskSummaryView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 RequestMark()
                 Group {
-                    if let title = parts.title { AskWords.text(title.question, theme, style: .callout) } else { Text(parts.kind) }
+                    if let title = parts.title { AskWords.text(title.question, theme, style: .callout, links: true) } else { Text(parts.kind) }
                 }
                 .foregroundStyle(theme.text).fixedSize(horizontal: false, vertical: true)
             }
             .font(.ah(MacCheck.on ? .body : .callout).weight(.semibold))
             if let lead = parts.title?.lead {
-                Text(AskParts.keepingPaths(lead)).font(.ah(.callout)).foregroundStyle(theme.text)
+                AskWords.text(lead, theme, style: .callout, links: true).font(.ah(.callout)).foregroundStyle(theme.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // A screen in front of the prompt is read whole: its words are the instructions.
@@ -46,7 +46,7 @@ struct AskSummaryView: View {
                 ReviewList(items: parts.review)
             }
             if parts.title == nil, let question = parts.question {
-                AskWords.text(question, theme, style: .callout).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                AskWords.text(question, theme, style: .callout, links: true).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
             }
             if let says = parts.says {
                 if says.contains("   ") {
@@ -1067,7 +1067,7 @@ struct QuestionFormView: View {
                                     Text(header).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted)
                                 }
                                 // The whole question, however long: it's what you're answering.
-                                ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
+                                ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout, links: true)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
                                     .fixedSize(horizontal: false, vertical: true)
                                     // The mark is for the eyes alone.
                                     .accessibilityLabel(AskWords.spoken(question.question) + (question.multiSelect ? "  Pick any." : ""))

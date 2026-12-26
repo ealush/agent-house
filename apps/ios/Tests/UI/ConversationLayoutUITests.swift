@@ -1895,8 +1895,8 @@ struct DemoHost {
     }
 
     /// A job's question put to you now; its run.
-    func question(_ title: String, options: [String]) async throws -> String {
-        let action: [String: Any] = ["kind": "decide", "title": title, "options": options, "freeText": true]
+    func question(_ title: String, body: String = "", options: [String]) async throws -> String {
+        let action: [String: Any] = ["kind": "decide", "title": title, "body": body, "options": options, "freeText": true]
         let job = try await call("POST", "/api/jobs", ["name": "UI tests", "trigger": ["kind": "manual"], "action": action]) as? [String: Any]
         guard let id = job?["id"] as? String, let run = try await call("POST", "/api/jobs/\(id)/run", [:]) as? [String: Any], let asked = run["id"] as? String else {
             throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the question \(title) wasn't put"])
@@ -1914,6 +1914,17 @@ struct DemoHost {
     func dismiss(_ run: String) async throws {
         _ = try await call("POST", "/api/jobs/runs/\(run)/decide", ["approve": false])
     }
+
+    /// What an agent wants you to know; its id.
+    func notice(_ text: String) async throws -> String {
+        let answer = try await call("POST", "/api/notices", ["text": text]) as? [String: Any]
+        guard let id = (answer?["notice"] as? [String: Any])?["id"] as? String else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the notice wasn't put"])
+        }
+        return id
+    }
+
+    func dismiss(notice id: String) async throws { _ = try await call("POST", "/api/notices/dismiss", ["ids": [id]]) }
 
     func emptyQueue(_ uid: String) async throws { _ = try await call("DELETE", "/api/sessions/\(uid)/queue") }
 
