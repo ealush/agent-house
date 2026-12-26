@@ -1029,7 +1029,7 @@ struct SpaceTasksContent: View {
                 if let check = task.lastVerify {
                     Text(check.words(now: Date().timeIntervalSince1970))
                         .font(.ah(.caption2))
-                        .foregroundStyle(check.ok ? theme.muted : theme.danger)
+                        .foregroundStyle(check.ok || task.closed ? theme.muted : theme.danger)
                 }
             }
         }
