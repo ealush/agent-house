@@ -1,6 +1,6 @@
 import { workingSince } from './activity.ts';
 import { copies, onlyHeld, pastes, steered, typedGoesTo, writes } from './pageChange.ts';
-import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
+import { mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
 import { broughtByKey } from './pointer.ts';
 import { pressingWords, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
@@ -62,6 +62,7 @@ import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcu
 import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';
 import { runCommand } from './shortcuts.ts';
+import { leadTo } from './asks.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useBriefly } from './useBriefly.ts';
 import { Glide } from './Glide.tsx';
@@ -570,6 +571,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     if (focusAfter && !touch) claimKeyboard();
   };
 
+  const toQuestions = () => {
+    if (!viewsFor(w).includes('gui')) return void runCommand('go-inbox');
+    leadTo(w.key);
+    switchView('gui');
+  };
+
   /** Open a side panel tab, expanding the panel when it was collapsed. */
   const openPanel = (p: Panel) => {
     setPanel(panel === p ? '' : p);
@@ -720,8 +727,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   }, active);
   // The chord pressed twice doesn't answer the prompt that came in between.
   const shown = useAskShown(w);
-  useCommand('approve', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
+  const came = useAskCame(w);
+  useCommand('approve', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 
@@ -1338,6 +1346,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               onAnswer={onAnswer}
               onReply={focusInput}
               onUseTerminal={() => switchView('terminal', true)}
+              onQuestions={toQuestions}
               refresh={refresh}
               recent={recent}
               onResume={recent.length ? (h) => void resumeRecent(h) : undefined}

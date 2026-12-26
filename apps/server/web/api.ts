@@ -479,7 +479,7 @@ export type JobTrigger =
   | { kind: 'manual' };
 export type JobRun = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Record<string, unknown>; outcome: { reply?: string; body?: string; decision?: string; skippedBecause?: string }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
 export type Job = { id: string; name: string; state: string; action: JobAction; trigger: JobTrigger; policy: Record<string, unknown>; nextRunAt: number | null; runCount: number; createdBy?: string; createdAt: number; updatedAt: number; lastRun: JobRun | null };
-export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; /** A question (`features.jobs` 3): the labels to choose from, whether it takes your own words, and when it stops waiting. */ options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null }; unknown?: true }>; uncertain: Array<{ id: string; name: string; runId: string }> };
+export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; /** A question (`features.jobs` 3): the labels to choose from, whether it takes your own words, and when it stops waiting. */ options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null }; unknown?: true }>; uncertain: Array<{ id: string; name: string; runId: string }>; /** A session's questions of the last day that are over (`features.askUser` 2): who says it and what, as a feed entry has them. */ over?: Array<{ runId: string; uid: string; at: number; from: MessageFrom; text: string }> };
 
 /** Your answer to a decision: go ahead or not, one of its options, or your own words. */
 export type DecisionAnswer = { approve: boolean } | { choice: string } | { text: string };
@@ -549,7 +549,7 @@ export type State = {
   notices?: NoticesState | null;
 };
 
-export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** rereview: you have reviewed nothing of the layer yet. */ firstReview?: boolean };
+export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** Its repository, as a session of that project says it: the project's name, and the Space it's in (`spaces` 3; absent: none). */ project?: string; space?: string; /** rereview: you have reviewed nothing of the layer yet. */ firstReview?: boolean };
 export type SessionReviewLink = {
   uid: string;
   key: string;
@@ -666,8 +666,8 @@ export class ApiError extends Error {
   }
 }
 
-/** An answer to a request that has gone: nothing was typed, and the new one shows by itself. */
-export const askMovedOn = (e: unknown): boolean => e instanceof ApiError && (e.code === 'prompt_changed' || e.code === 'not_waiting');
+/** An answer to a request that has gone: nothing was typed. What's shown is old, however live its stream looks (movedOn.ts). */
+export const askMovedOn = (e: unknown): e is ApiError => e instanceof ApiError && (e.code === 'prompt_changed' || e.code === 'not_waiting');
 
 /** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
 const OUTLIVES_MAX = 48 * 1024;

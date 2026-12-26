@@ -9,7 +9,7 @@
     "portable": 1,
     "migration": 1,
     "jobs": 3,
-    "askUser": 1,
+    "askUser": 2,
     "notices": 1,
     "recovery": 1,
     "reviewPulls": 1,

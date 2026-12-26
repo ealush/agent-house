@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { menuEntries, openLevel } from './menus.ts';
+import { stood } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find(
@@ -501,7 +502,12 @@ test('a prompt on an agent screen is answered from the inbox, without hooks', { 
   const { page, errors } = await open(ctx);
   const card = page.locator('.card-needs', { hasText: 'zz-agent' });
   await card.waitFor({ timeout: 30_000 });
-  await card.getByText('Yes', { exact: true }).tap();
+  // Once: a second tap would hide an answer that got lost. And not `tap()`: when that has to try again it scrolls the page and
+  // presses at once, on what has just moved, which gives no answer (web/still.ts).
+  const yes = card.locator('.ask-option', { hasText: 'Yes' });
+  await stood(yes);
+  const r = (await yes.boundingBox())!;
+  await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
   const deadline = Date.now() + 20_000;
   while (!/answered/.test(ah.tmux('capture-pane', '-p', '-t', 'it:zz-agent'))) {
     assert.ok(Date.now() < deadline, 'the agent never got the answer');
@@ -612,6 +618,8 @@ test('desktop: ↓ then a choice key answers a prompt from the inbox, and focus 
   const card = page.locator('.need-open:not([inert]) .card-needs', { hasText: 'zz-agent-keys' });
   await card.waitFor({ timeout: 30_000 });
   await card.locator('.card-title').focus();
+  // Nor a key: this one was here when the Inbox opened, and hasn't been for 0.4 s.
+  await stood(card.locator('.ask-option').first());
   // The keys drawn on the choices work from the card's title, where ↓ lands.
   await page.keyboard.press('1');
   assert.match(await focused(page), /button\.ask-option/, 'the answer keeps focus, not the page');

@@ -11,7 +11,7 @@ import { NewButton } from './PageHead.tsx';
 import { look } from './agents.ts';
 import { AgentLogo, shortModel } from './logos.tsx';
 import { setGroupList, toggleFolded, useFoldedGroups, useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
-import { movedSessionOrders, RECENT_SECTION, saveGroupMove, sidebarSections } from './sessionOrder.ts';
+import { blockOf, movedSessionOrders, RECENT_SECTION, saveGroupMove, sidebarSections } from './sessionOrder.ts';
 import { commandLabel, runCommand, runCommandSoon, type CommandId } from './shortcuts.ts';
 import { shortcutTitle, useShortcutRevision } from './shortcuts.tsx';
 import { Glide } from './Glide.tsx';
@@ -20,7 +20,8 @@ import { AhMenu, under, type MenuEntry } from './AhMenu.tsx';
 import { copySessionLink } from './selection.ts';
 import { canShare, shareLink } from './share.ts';
 import { elsewhere, opensElsewhere, sessionLink } from './sessionKeys.ts';
-import { needsYou, unseen } from './status.ts';
+import { needsYou, needWords, unseen } from './status.ts';
+import { needsBy } from './needsPlace.ts';
 import { StatusMark } from './states.tsx';
 import { lineText, snippet } from './sessionLine.tsx';
 
@@ -99,6 +100,9 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
   // pages it came from don't say it again.
   const needs = needsYou(state);
   const multiHost = (state?.hosts.length ?? 0) > 1;
+  // And how many of them are in each block below: questions, reviews and sessions cut off too, which no row there shows.
+  const inBlock = (x: { project: string; space?: string | null; host: string }) => { const b = blockOf(x, multiHost); return `${b.kind}\n${b.name}`; };
+  const needsThere = state ? needsBy(state, inBlock) : new Map<string, number>();
   const savedGroups = useSavedGroups(multiHost);
   const [drag, setDrag] = useState<{ kind: 'session'; key: string } | { kind: 'group'; id: string } | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
@@ -312,7 +316,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
           // The latest-active list (Sort sessions → Recent activity) is one block with no header.
           if (group === RECENT_SECTION) return <section key="recent" className="side-block">{ws.map((w) => row(w))}</section>;
           const shut = folded.has(group);
-          const waiting = ws.filter((w) => w.status === 'waiting').length;
+          const waiting = needsThere.get(`${section.kind}\n${section.name}`) ?? 0;
           const dragging = drag?.kind === 'group' && drag.id === group;
           const over = overGroup === group && !dragging;
           return (
@@ -399,7 +403,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
                   </button>
                 )}
                 {shut && (
-                  <span className={`side-count${waiting ? ' waiting' : ''}`} aria-label={`${ws.length} sessions${waiting ? `, ${waiting} need you` : ''}`}>
+                  <span className="side-count" aria-label={`${ws.length} session${ws.length === 1 ? '' : 's'}`}>
                     {ws.length}
                   </span>
                 )}
@@ -416,6 +420,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
                 >
                   <Icon name="chevron-down" size={12} />
                 </button>
+                {waiting > 0 && <span className="side-needs" title={needWords(waiting)} aria-label={needWords(waiting)}>{waiting}</span>}
               </div>
               {!shut && ws.map((w) => row(w))}
             </section>

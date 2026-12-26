@@ -4,6 +4,7 @@ import { whenIdle } from './idle.ts';
 import { lazyPage, lazyRetry } from './hostReach.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
+import { JobsContext } from './asks.ts';
 import { catalogOf } from './presets.ts';
 import { ResumeContext } from './recent.ts';
 import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type Preset, type State, type Win } from './api.ts';
@@ -61,9 +62,11 @@ import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Branch.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
+import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError, showMissing } from './ask.tsx';
+import { nameOf, refused, sawAll } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -239,7 +242,7 @@ function fromHash(): { page: Page; selected: string | null } {
   // Notes keep the open note after the page: #notes/<id> (web/NotesView.tsx).
   if (h.startsWith('notes/')) h = 'notes';
   // A notification about sessions a crash cut off (server/interruptions): their card is on the Inbox.
-  if (h === 'interrupted' || h === 'sessions') return { page: 'inbox', selected: null };
+  if (h === 'interrupted' || h === 'sessions' || h === 'all') return { page: 'inbox', selected: null };
   if (searchLink() || newLink()) return { page: 'inbox', selected: null };
   if ((PAGES as readonly string[]).includes(h)) return { page: h as Page, selected: null };
   if (isSessionKey(h)) return { page: 'inbox', selected: h };
@@ -267,6 +270,8 @@ const HELD: Record<NonNullable<SendResult['held']>, string> = {
   setup: 'Your message goes in once the setup screen is answered',
   picker: 'Your message goes in once its question is answered',
 };
+
+const ASKS_ELSE = 'It’s asking something else now.';
 
 export function App({ onLock }: { onLock: () => void }) {
   const [{ page, selected }, setRoute] = useState(fromHash);
@@ -419,6 +424,7 @@ export function App({ onLock }: { onLock: () => void }) {
     lastState.current = s;
     attention.current?.observe(s);
   });
+  const jobsHere = useMemo(() => (state ? { host: state.hostname, jobs: state.jobs ?? undefined } : null), [state?.hostname, state?.jobs]);
   // Notes (web/notes.ts) live on this page's host; the stream's cursor says when to pull.
   const notesOn = (state?.features?.notes ?? 0) > 0;
   /** A session started from a note: the note says so, here at once and on the host when it keeps notes' sessions (SCR-8). */
@@ -1198,6 +1204,13 @@ export function App({ onLock }: { onLock: () => void }) {
       goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
       handLinkPlace();
       startFromLink();
+      allFromLink();
+    };
+    /** An alert that leads to the Inbox shows all of it: what it's about may belong to another Space than the one chosen. The address goes back, or a second alert would change nothing. */
+    const allFromLink = () => {
+      if (!['all', 'interrupted'].includes(readHash(location.hash).path)) return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      setInboxProject('');
     };
     /** #new: New session, and the address back to the Inbox's (Back doesn't open it again). */
     const startFromLink = () => {
@@ -1207,6 +1220,7 @@ export function App({ onLock }: { onLock: () => void }) {
     };
     handLinkPlace();
     startFromLink();
+    allFromLink();
     // The installed app already open takes a launch (a shortcut, a share) in this window
     // (launch_handler focus-existing): its address, as if it had been opened.
     (window as Window & { launchQueue?: { setConsumer: (f: (p: { targetURL?: string }) => void) => void } }).launchQueue?.setConsumer(({ targetURL }) => {
@@ -1237,7 +1251,7 @@ export function App({ onLock }: { onLock: () => void }) {
   openRef.current = open;
   useEffect(() => {
     void import('./attention.ts').then((m) => {
-      m.attend({ open: (key) => openRef.current(key), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, toast, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
+      m.attend({ open: (key) => openRef.current(key), inbox: () => (setInboxProject(''), goRef.current({ page: 'inbox', selected: null })), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
       attention.current = m;
       m.showing(onScreenRef.current);
       if (lastState.current) m.observe(lastState.current);
@@ -1384,14 +1398,53 @@ export function App({ onLock }: { onLock: () => void }) {
 
   async function answer(w: Win, a: 'approve' | 'deny') {
     try {
-      await clientFor(w.host).answer(w.uid, a, w.askId);
+      await tellMovedOn(w, clientFor(w.host).answer(w.uid, a, w.askId));
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
       if (!askMovedOn(e)) void showError(e, "Couldn't answer");
+      return false;
+    } finally {
+      refresh(w.host);
     }
-    refresh(w.host);
+    return true;
   }
+
+  /**
+   * The host refused an answer because its request has gone, so what this page shows is old: it asks
+   * at once, and what's there now takes the old card's place, says so in a line (the app's words) and
+   * rests a moment (askGuard.ts). A card that just goes needs neither. The line as well if the old one is
+   * still there a moment later (the host's list is its last look), or no answer to that either (2 s, twice).
+   */
+  const movedOn = async ({ w, code, answered }: MovedOn) => {
+    const words = answered ? ASKS_ELSE : `${ASKS_ELSE} Your answer wasn’t sent.`;
+    for (const wait of [0, 1000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      const s = await Promise.race([refresh(w.host), new Promise<null>((r) => setTimeout(r, 2000, null))]);
+      const now = s?.windows.find((x) => x.uid === w.uid);
+      if (s && now?.status !== 'waiting') return;
+      if (s && nameOf(now) !== nameOf(w)) return void toast(words);
+    }
+    toast(code === 'not_waiting' ? 'It’s no longer waiting on that.' : words);
+  };
+  // Here and not in its card, which has gone when there's nothing to answer.
+  const latestWindows = useRef(state?.windows ?? []);
+  useLayoutEffect(() => {
+    latestWindows.current = state?.windows ?? [];
+    sawAll(latestWindows.current);
+  }, [state?.windows]);
+  const latestMovedOn = useRef(movedOn);
+  latestMovedOn.current = movedOn;
+  useEffect(() => {
+    const heard = (e: Event) => {
+      const { detail } = e as CustomEvent<MovedOn>;
+      refused(detail.w);
+      sawAll(latestWindows.current);
+      void latestMovedOn.current(detail);
+    };
+    window.addEventListener('ah:moved-on', heard);
+    return () => window.removeEventListener('ah:moved-on', heard);
+  }, []);
 
   /** The key the session came back under; null when it failed (already reported). */
   async function resumeKey(host: string, ref: string) {
@@ -1827,6 +1880,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <PresetsContext.Provider value={presetFor}>
     <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
+    <JobsContext.Provider value={jobsHere}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), insteadOf, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <HandoffContext.Provider value={handoff}>
@@ -2237,6 +2291,7 @@ export function App({ onLock }: { onLock: () => void }) {
     </HandoffContext.Provider>
     </ReviewContext.Provider>
     </ResumeContext.Provider>
+    </JobsContext.Provider>
     </HostFeaturesContext.Provider>
     </HostPresetsContext.Provider>
     </PresetsContext.Provider>

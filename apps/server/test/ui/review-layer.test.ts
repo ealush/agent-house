@@ -309,6 +309,26 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   const layers = page.getByRole('navigation', { name: 'Layers', exact: true }).getByRole('listitem');
   assert.equal(await layers.count(), 3);
   if (shots) await page.screenshot({ path: join(shots, 'desktop-stack-about.png') });
+  // Its next step takes only a press meant for it (web/still.ts): not one where something pushed it to.
+  await page.waitForTimeout(700);
+  const p = await page.locator('section.up-next').evaluate((box) => {
+    const button = box.querySelector<HTMLElement>('.btn')!;
+    const t = window as unknown as { hits: number };
+    t.hits = 0;
+    button.addEventListener('click', (e) => (t.hits++, e.stopPropagation()));
+    const over = document.createElement('div');
+    over.style.height = '70px';
+    box.before(over);
+    const r = button.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const hits = () => page.evaluate(() => (window as unknown as { hits: number }).hits);
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await hits(), 0, 'it only just came there');
+  assert.match(await page.locator('section.up-next').evaluate((el) => getComputedStyle(el, '::after').content), /Not sent: the page had just changed there\./, 'and says so');
+  await page.waitForTimeout(700);
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await hits(), 1, 'it has stood there');
   // The top layer is at the top.
   await layers.nth(0).getByRole('button').click();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');

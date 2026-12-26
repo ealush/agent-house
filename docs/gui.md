@@ -79,7 +79,8 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
     you said. To the agent it's the one tag that is your word: its `means` says so, and so do the
     playbooks. A session can't make one: its own tags are defused before they're typed, and the feed
     believes only a signed one.
-  - `kind="event"` is ah's own word, folded to a line: a question that `expired` or that you `closed`,
+  - `kind="event"` is ah's own word, folded to a line: a question that `expired`, that you `closed` or that the session
+    took back (`withdrawn`: from the state's `jobs.over`, never typed in),
     a session `interrupted` and restarted or told to `continue`, a message it `scheduled` to itself or
     that you `decided` on, `mail` of yours waiting.
 

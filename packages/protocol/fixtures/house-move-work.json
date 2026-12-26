@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "hostId": "48a8318c-b349-4930-9f1b-800446809584",
+  "hostId": "62568737-84ea-4e46-9e67-61ac780a8ede",
   "host": "host",
   "cwd": "/home/me/ah-host/files/.worktrees/proj/main-2",
   "requirements": [
@@ -8,7 +8,7 @@
       "code": "will_prepare",
       "blocking": false,
       "message": "host makes it a new worktree first: /home/me/ah-host/files/.worktrees/proj/main-2, on main-2. /home/me/ah-host/files/proj there stays as it is",
-      "state": "will_prepare:4a82172a2207a07a",
+      "state": "will_prepare:76f0f12de1cbee38",
       "told": true
     },
     {
