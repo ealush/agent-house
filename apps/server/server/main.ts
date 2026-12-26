@@ -57,7 +57,7 @@ import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
-import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -87,6 +87,7 @@ import { fleetApi } from './fleet/api.ts';
 import { SpacesService } from './spaces/service.ts';
 import { nodeSpaceFs } from './spaces/files.ts';
 import { Unanswered } from './unanswered.ts';
+import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
@@ -1562,6 +1563,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (admission.kind === 'peer') {
       const peer = peers.get(admission.host);
       if (!peer) throw new HttpError(502, `host ${admission.host} is offline`);
+      // The peer knows only our token: a sign-in that ends here ends what it reads there from here.
+      if (caller) res.once('close', auth.track(caller, { close: () => res.destroy() }));
       return await proxyHttp(peer, admission.path + url.search, req, res);
     }
     // /h/<this host>/… is served here, as if the prefix weren't there.
@@ -1590,6 +1593,12 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 /** Joined hosts' connections (server/hosts/hub.ts), which keep their own heartbeat. */
 const hostWss = new WebSocketServer({ noServer: true, maxPayload: FRAME_MAX });
 
+/**
+ * Pages' event streams (server/live.ts). Compressed, as the same streams are over HTTP; one
+ * compressor for all of a page's streams, where each has its own there.
+ */
+const liveWss = new WebSocketServer({ noServer: true, maxPayload: LIVE_MAX_PAYLOAD, perMessageDeflate: { threshold: 512, zlibDeflateOptions: { level: 6, memLevel: 8 } } });
+
 // Heartbeat: a device that went away without closing (slept, lost its network)
 // leaves a half-open socket, and its terminal (a tmux client and a viewer that
 // marks the window as watched) would live until the window dies. Ping every 30 s;
@@ -1597,7 +1606,7 @@ const hostWss = new WebSocketServer({ noServer: true, maxPayload: FRAME_MAX });
 // (peers) answer pings on their own.
 const missed = new WeakMap<WebSocket, number>();
 setInterval(() => {
-  for (const ws of wss.clients) {
+  for (const ws of [...wss.clients, ...liveWss.clients]) {
     const n = (missed.get(ws) ?? 0) + 1;
     if (n > 2) {
       ws.terminate();
@@ -1637,6 +1646,19 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     if (admission.stream) hostLinks.acceptStream(ws, runner, admission.stream, holds);
     else hostLinks.accept(ws, runner, holds);
   });
+  if (admission.kind === 'live' && caller) {
+    // Spelled as it is, not only read so: an escaped or a dotted way to write it is another path.
+    if (req.url?.split('?')[0] !== '/ws/live') return reject('404 Not Found');
+    // For a person's browser or app, signed in: a session, a token and the app's preview of a page read over HTTP.
+    if (req.headers['x-ah-session'] !== undefined || caller.kind === 'token' || (caller.kind === 'session' && caller.session.via === 'native-preview')) return reject('403 Forbidden');
+    return liveWss.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('pong', () => missed.delete(ws));
+      ws.on('error', (err) => console.warn(`event streams closed on error: ${err.message}`));
+      // Revoking this device's sign-in closes it, with everything it carries.
+      ws.on('close', auth.track(caller, { close: () => ws.close(4401, 'signed out') }));
+      serveLive(ws, req, { answer: handle, holds: () => auth.holds(caller), pingMs: PING_MS });
+    });
+  }
   if (admission.kind !== 'terminal' || !url || !caller) return reject(admission.kind === 'reject' ? admission.status : '400 Bad Request');
   const { host, windowId } = admission;
   const peer = host ? peers.get(host) : null;

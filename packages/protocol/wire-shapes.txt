@@ -34,6 +34,7 @@ GET /api/capabilities.features.hostPresets: number
 GET /api/capabilities.features.houseUpdate: number
 GET /api/capabilities.features.interruptions: number
 GET /api/capabilities.features.jobs: number
+GET /api/capabilities.features.live: number
 GET /api/capabilities.features.logging: number
 GET /api/capabilities.features.media: number
 GET /api/capabilities.features.messageFrom: number
@@ -135,6 +136,7 @@ GET /api/hello.features.hostPresets: number
 GET /api/hello.features.houseUpdate: number
 GET /api/hello.features.interruptions: number
 GET /api/hello.features.jobs: number
+GET /api/hello.features.live: number
 GET /api/hello.features.logging: number
 GET /api/hello.features.media: number
 GET /api/hello.features.messageFrom: number
@@ -276,6 +278,7 @@ GET /api/state.features.hostPresets: number
 GET /api/state.features.houseUpdate: number
 GET /api/state.features.interruptions: number
 GET /api/state.features.jobs: number
+GET /api/state.features.live: number
 GET /api/state.features.logging: number
 GET /api/state.features.media: number
 GET /api/state.features.messageFrom: number
@@ -631,6 +634,7 @@ House GET /api/state.features.hostPresets: number
 House GET /api/state.features.houseUpdate: number
 House GET /api/state.features.interruptions: number
 House GET /api/state.features.jobs: number
+House GET /api/state.features.live: number
 House GET /api/state.features.logging: number
 House GET /api/state.features.media: number
 House GET /api/state.features.messageFrom: number
@@ -1070,6 +1074,7 @@ SSE /api/events state.features.hostPresets: number
 SSE /api/events state.features.houseUpdate: number
 SSE /api/events state.features.interruptions: number
 SSE /api/events state.features.jobs: number
+SSE /api/events state.features.live: number
 SSE /api/events state.features.logging: number
 SSE /api/events state.features.media: number
 SSE /api/events state.features.messageFrom: number

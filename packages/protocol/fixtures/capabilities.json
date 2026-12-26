@@ -60,7 +60,8 @@
     "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
-    "replyUserAt": 1
+    "replyUserAt": 1,
+    "live": 1
   },
   "uploads": {
     "maxBytes": 4294967296,

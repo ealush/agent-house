@@ -12,6 +12,7 @@ import { build } from 'vite';
 import type { Ask } from '../../web/api.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -50,6 +51,7 @@ async function open(browser: Browser, dist: string, size: { width: number; heigh
   let state = stateOf(sessions, more);
   if (more?.from) state.focus = { client: more.from.client, device: more.from.device, at: Date.now(), key: state.windows.find((w: { title: string }) => w.title === more.from!.title).uid };
   const sent: string[] = [];
+  await overHttp(page);
   await page.addInitScript(() => {
     const w = window as unknown as { push: (s: unknown) => void; feeds: EventTarget[] };
     w.feeds = [];

@@ -12,6 +12,7 @@ import { chromium, devices, type Browser, type BrowserContextOptions, type Page 
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { readPixels } from './paint.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -1456,6 +1457,7 @@ test("desktop: a blip in the connection says nothing; a drop that lasts says it'
   const uid = await quiet();
   for (const previous of browser.contexts()) await previous.close();
   const ctx = await browser.newContext(desktop);
+  await overHttp(ctx);
   // The conversation's stream, to drop it by hand.
   await ctx.addInitScript(() => {
     const Real = window.EventSource;

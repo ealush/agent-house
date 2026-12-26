@@ -10,7 +10,8 @@ decides what a session is doing.
 - A **ticker** (`Core.tick`, every 1.5 s) re-derives the whole state:
   tmux windows → session views → registry → history → queue delivery → push →
   subscribers. Clients get the full state once, then **patches of changed
-  fields** over one SSE stream per host (`/api/events`).
+  fields** over one stream per host (`/api/events`; the web page's all go over
+  one WebSocket, `/ws/live`, so tabs and panes don't use up the browser's connections).
 - Restarting ah never touches a session. The tmux server is owned by
   `contrib/ah-tmux.service` (`exit-empty off`); ah also enforces that on boot.
 - `API_VERSION` (28, and it stays 28: [13](13-conductor.md)): a page newer than the running server shows a
