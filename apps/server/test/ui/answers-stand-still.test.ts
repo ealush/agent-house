@@ -495,6 +495,87 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}, a sessi
   await ctx.close();
 });
 
+/** How far any answer has come from where it stood, in any frame from now on. */
+const watchFar = (page: Page) => page.evaluate(() => {
+  const t = window as unknown as { far: number };
+  const all = () => new Map([...document.querySelectorAll<HTMLElement>('.ask-option')].map((b) => [`${b.closest('[data-need]')?.getAttribute('data-need')} ${b.innerText}`, b.getBoundingClientRect().y]));
+  const first = all();
+  t.far = 0;
+  const look = () => {
+    for (const [k, y] of all()) if (first.has(k)) t.far = Math.max(t.far, Math.abs(y - first.get(k)!));
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+});
+const far = (page: Page) => page.evaluate(() => (window as unknown as { far: number }).far);
+const roomSays = (page: Page) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.need-gone')].filter((e) => e.checkVisibility()).map((e) => e.innerText.replace(/\s+/g, ' ').trim()));
+
+// The most common of all: two are open, you answer the upper one, and its host takes a while to end it.
+for (const phone of [true, false]) for (const after of [900, 2000]) test(`${phone ? 'phone' : 'desktop'}: the upper of two answered, and over ${after} ms later: the lower one stays put, and its answer is taken there`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent, go } = await open(phone, false, { sessions: TWO });
+  await page.locator('.need-line', { hasText: 'C' }).click();
+  await touched(page, phone);
+  await rest(page);
+  const press = async (which: string) => {
+    const a = (await answers(page)).find((one) => one.says === which)!;
+    await (phone ? page.touchscreen.tap(a.x + a.w / 2, a.y + a.h / 2) : page.mouse.click(a.x + a.w / 2, a.y + a.h / 2));
+  };
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-1-both.png` });
+  await press('bbe90020 1');
+  await until(() => sent.length === 1, 'the upper one is answered');
+  await page.waitForTimeout(after - 100);
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-2-answered.png` });
+  const title = () => page.evaluate(() => { const e = document.querySelector('.need-gone bdi') ?? document.querySelector('.need-open .card-title')!; const r = document.createRange(); r.selectNodeContents(e); return r.getBoundingClientRect().x; });
+  const stood = await title();
+  await watchFar(page);
+  go({ sessions: { ...TWO, A: 'busy' } });
+  await change(page, { sessions: { ...TWO, A: 'busy' } });
+  await page.waitForFunction(() => document.querySelectorAll('.need-open').length === 1);
+  await page.waitForTimeout(700);
+  if (process.env.AH_UI_SHOTS) await page.screenshot({ path: `${process.env.AH_UI_SHOTS}/upper-${phone ? 'phone' : 'desktop'}-${after}-3-over.png` });
+  assert.ok((await far(page)) <= 2, `moved by ${await far(page)} px`);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
+  assert.ok(Math.abs((await title()) - stood) <= 1, `the line starts at ${await title()}, the title stood at ${stood}`);
+  await press('bbe90022 1');
+  await until(() => sent.length === 2, 'the lower one is answered');
+  assert.deepEqual(sent, ['bbe90020 1', 'bbe90022 1']);
+  await ctx.close();
+});
+
+// The room goes once you've scrolled it away, and nothing you see moves for that.
+for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: the room a card left goes when it's scrolled off the top, and nothing on the screen moves`, { skip, timeout: 60_000 }, async () => {
+  const many = Object.fromEntries('EFGHIJKLMNOPQRST'.split('').map((n) => [n, 'busy'])) as Record<string, Status>;
+  const { ctx, page, go } = await open(phone, false, { sessions: { ...TWO, ...many } });
+  await page.locator('.need-line', { hasText: 'C' }).click();
+  await touched(page, phone);
+  await rest(page);
+  go({ sessions: { ...TWO, ...many, A: 'busy' } });
+  await change(page, { sessions: { ...TWO, ...many, A: 'busy' } });
+  await page.waitForFunction(() => document.querySelectorAll('.need-open').length === 1);
+  await page.waitForTimeout(700);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
+  const over = () => page.evaluate(() => document.querySelector('.need-open')!.hasAttribute('data-stay-over'));
+  // A little: it's still there to be seen, and stays.
+  await page.mouse.move(phone ? 200 : 850, 400);
+  await page.mouse.wheel(0, 40);
+  await page.waitForTimeout(500);
+  assert.equal(await over(), true, 'still in sight');
+  const top = () => page.evaluate(() => { const card = document.querySelector('.need-open')!; let e = card.parentElement!; while (!(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement!; return card.getBoundingClientRect().y - e.getBoundingClientRect().y; });
+  for (let i = 0; i < 40 && (await top()) > -8; i++) (await page.mouse.wheel(0, 40), await page.waitForTimeout(30));
+  assert.ok((await top()) <= -8, `scrolled off: ${await top()}`);
+  await watchFar(page);
+  await page.waitForFunction(() => !document.querySelector('.need-open')!.hasAttribute('data-stay-over'));
+  await page.waitForTimeout(200);
+  assert.ok((await far(page)) <= 2, `moved by ${await far(page)} px`);
+  assert.ok((await top()) <= -6, 'still scrolled as far');
+  // Back at the top there's no gap.
+  await page.mouse.wheel(0, -4000);
+  await page.waitForTimeout(500);
+  const gap = await page.evaluate(() => document.querySelector('.need-open')!.getBoundingClientRect().y - document.querySelector('.section-label')!.getBoundingClientRect().bottom);
+  assert.ok(gap < 40, `${Math.round(gap)} px over the card`);
+  await ctx.close();
+});
+
 // Held in place, but not where the first unfinished drawing of the page had it: a session just opened has its request at the end.
 for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: a session just opened has its request right over the message box`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open(phone, true, {});

@@ -306,7 +306,8 @@ it isn't asked: an answer you scrolled to takes its press once it has been under
 **An open request stands still**, on the web, in the Inbox and in a conversation. While it's on the screen, nothing
 that comes, goes or grows round it moves its answers: a machine's line, the bar about an older server, a card above
 that ends, its own command or title drawn longer, what the agent goes on writing. What comes over it goes up, and what
-goes leaves its room empty until the request is over. The queue over the message box keeps the height it had, or
+goes leaves its room empty until the request is over, or until you've scrolled that room off the top. Room a whole card
+left says whose it was, in one quiet line where its title stood: "Orbit · no longer needs you". The queue over the message box keeps the height it had, or
 doesn't show until you've answered, unless you queue something yourself. Your own scroll, keys and presses, and the
 keyboard or a turned phone, move it as ever.
 

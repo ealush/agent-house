@@ -390,6 +390,44 @@ html {
   padding: 18px 16px 24px;
 }
 
+/* A card went from over one that stays where it is (stay.ts): the room it left says whose it was, where its title stood. */
+.need-gone {
+  display: none;
+}
+
+.need-open[data-stay-over] {
+  position: relative;
+}
+
+.need-open[data-stay-over] > .need-gone {
+  display: block;
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  height: var(--stay-over);
+  padding-block: 16px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+/* A phone's card has its mark inside, before the title. */
+.narrow .need-open[data-stay-over] > .need-gone {
+  padding-inline: 44px 16px;
+}
+
+.need-gone > p {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  line-height: 24px;
+  white-space: nowrap;
+}
+
+.need-gone bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Empty room that keeps an open request's answers in place (stay.ts), under everything: to scroll into. */
 [data-stay-last]::after {
   content: '';

@@ -5,6 +5,7 @@ import { SETTLE_MS } from './askGuard.ts';
 // frame is drawn, what moved them is taken back, by scrolling, and by empty room where there's nothing to scroll.
 // The room goes with the request. One that has only just come finds its place first: until it has stood somewhere for as
 // long as it takes no press anyway (askGuard.ts), the page puts it where it belongs. What you do yourself (scroll, type, open, turn the phone) moves them as ever.
+// Room as high as a card says whose it was (Inbox.tsx), and room you've scrolled off the top goes, with as much scroll.
 // A press on its way is guarded besides (still.ts): this is so there's nothing to guard.
 
 /** What moves this soon after your own press, key or scroll is your doing. */
@@ -12,6 +13,13 @@ const OWN_MS = 600;
 let hand = -Infinity;
 if (typeof window !== 'undefined') for (const t of ['pointerdown', 'wheel', 'touchmove', 'keydown']) window.addEventListener(t, () => (hand = performance.now()), { capture: true, passive: true });
 export const yours = (): boolean => performance.now() - hand < OWN_MS;
+
+/** Room this high was a card's: a line or two needs no word. */
+const CARD_PX = 80;
+/** You've stopped scrolling: taken out sooner, it would stop a phone's own run. */
+const STILL_MS = 150;
+let touching = false;
+if (typeof window !== 'undefined') for (const t of ['touchstart', 'touchend', 'touchcancel'] as const) window.addEventListener(t, (e) => (touching = e.touches.length > 0), { capture: true, passive: true });
 
 /** The answers themselves, in a card. */
 const ANSWERS = '.ask-options, .actions, .card-foot';
@@ -109,6 +117,24 @@ export class Stay {
     this.over.set(card, px);
     card.style.marginTop = '';
     if (px > 0) card.style.marginTop = `${parseFloat(getComputedStyle(card).marginTop) + px}px`;
+    card.style.setProperty('--stay-over', `${px}px`);
+    card.toggleAttribute('data-stay-over', px >= CARD_PX);
+  }
+  private tidying: ReturnType<typeof setTimeout> | undefined;
+  /** Scrolled: room that's all off the top by now goes, and as much of the scroll, so nothing you see moves. */
+  scrolled(): void {
+    clearTimeout(this.tidying);
+    this.tidying = setTimeout(() => {
+      if (touching) return this.scrolled();
+      const top = laidOut(this.box) + this.box.clientTop;
+      for (const card of this.box.querySelectorAll<HTMLElement>(this.cards)) {
+        const y = laidOut(card);
+        if (!(this.over.get(card)! > 0) || y > top) continue;
+        this.above(card, 0);
+        this.box.scrollTop += laidOut(card) - y;
+      }
+      this.remember();
+    }, STILL_MS);
   }
   /** Room under everything, to scroll into. */
   private under(px: number): void {
@@ -140,6 +166,8 @@ export function useStay(ref: RefObject<HTMLElement | null>, cards: string): void
     all();
     const comings = new MutationObserver(all);
     comings.observe(box, { childList: true });
-    return () => (sizes.disconnect(), comings.disconnect());
+    const scrolled = () => stays.get(box)?.scrolled();
+    box.addEventListener('scroll', scrolled, { passive: true });
+    return () => (sizes.disconnect(), comings.disconnect(), box.removeEventListener('scroll', scrolled));
   }, [ref]);
 }
