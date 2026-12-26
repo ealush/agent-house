@@ -22,7 +22,7 @@ import { createPortal } from 'react-dom';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
 import { AttachmentTiles, attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
-import { addOutgoing, landed, removeOutgoing, sendAgain, updateOutgoing } from './outbox.ts';
+import { addOutgoing, failSend, forBox, landed, removeOutgoing, sendAgain, updateOutgoing } from './outbox.ts';
 import { leaveDraft } from './useDraftSync.ts';
 import { MentionLayer, type Chip } from './MentionLayer.tsx';
 import { shownText } from './noteText.ts';
@@ -156,6 +156,13 @@ async function sendFirst(client: HostApi, uid: string, words: string, files: Att
   const uploads = waitFor.map((f) => uploadOf(f.id) ?? Promise.reject(new Error(`${f.name} didn't upload`)));
   const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
   const back = (e: unknown, made: Attachment[]) => {
+    // No answer: it may have arrived. It stands as not sent, under its id, its words in the box if that's empty.
+    if (named && !(e instanceof ApiError) && made === files) {
+      forBox.add(id);
+      failSend(client.base, uid, { id, text, named, maybe: true, on });
+      removeOutgoing([id]);
+      return showError(e, 'Session started. The first message did not send.');
+    }
     const message = withAttachments(made, words);
     // The box takes it, open now or later: here and on the host, for another device or after a reload.
     if (!leaveDraft(client, uid, message) && window.dispatchEvent(new CustomEvent('ah:unsent', { cancelable: true, detail: { uid, text: message } }))) keepOther({ kind: 'draft', base: client.base, uid, text: message });

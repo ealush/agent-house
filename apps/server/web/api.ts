@@ -670,12 +670,18 @@ export const askMovedOn = (e: unknown): boolean => e instanceof ApiError && (e.c
 /** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
 const OUTLIVES_MAX = 48 * 1024;
 
+/** This page's clock against the host's own, as its last answer had it: how far off at least, and at most (it says whole seconds, and an answer takes a while). */
+let off: { least: number; most: number } | null = null;
+/** When something of this page's happened by the host's clock, at the earliest and the latest; null until the host has said its time. */
+export const byHost = (at: number) => off && { from: at + off.least, to: at + off.most };
+
 /**
  * `outlives`: it goes through though the page ends meanwhile (a reload, a closed tab), which drops
  * any other request still on its way out: a message you sent, when the box is already empty.
  */
 export async function request<T>(method: string, path: string, body?: unknown, { outlives = false, signal }: { outlives?: boolean; signal?: AbortSignal } = {}): Promise<T> {
   const sent = body === undefined ? undefined : JSON.stringify(body);
+  const asked = Date.now();
   const res = await fetch(path, {
     method,
     headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
@@ -683,6 +689,9 @@ export async function request<T>(method: string, path: string, body?: unknown, {
     signal,
     ...(outlives && sent && new Blob([sent]).size <= OUTLIVES_MAX ? { keepalive: true } : {}),
   });
+  // A peer's answers are another clock's (hostApi).
+  const said = path.startsWith('/api/') ? Date.parse(res.headers.get('date') ?? '') : NaN;
+  if (said) off = { least: said - Date.now(), most: said + 1000 - asked };
   const text = await res.text();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw refusal(res, text);
@@ -912,6 +921,8 @@ export function hostApi(base: string, machine = '') {
     subagents: (ref: string) => r<SubagentTree & { self: string | null }>('GET', `/api/sessions/${enc(ref)}/subagents`),
     interrupt: (uid: string) => r('POST', `/api/sessions/${enc(uid)}/interrupt`, {}),
     /** `removed`: how many still waited, from a host with `undoDelete` 2; 0 when it had left the queue. */
+    /** What became of a message, by the id it was sent under (`features.sendId` 2). */
+    sent: (uid: string, id: string) => r<{ state: 'queued' | 'delivering' | 'delivered' | null }>('GET', `/api/sessions/${enc(uid)}/sent/${enc(id)}`),
     clearQueue: (uid: string, itemId?: string) => r<{ removed?: number }>('DELETE', `/api/sessions/${enc(uid)}/queue${itemId ? `/${enc(itemId)}` : ''}`),
     /** Back in the queue where it stood, by the id it had (`features.undoDelete` 2). */
     restoreQueued: (uid: string, itemId: string) => r<QueueItem>('POST', `/api/sessions/${enc(uid)}/queue/${enc(itemId)}/restore`),

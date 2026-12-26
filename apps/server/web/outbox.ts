@@ -3,7 +3,7 @@
 // bubble (or the queue tray as a queued row) until the transcript or the queue
 // list has the real thing. A send that fails takes it back out.
 import { useSyncExternalStore } from 'react';
-import { ApiError, hostApi, type HostApi, type SendResult } from './api.ts';
+import { ApiError, byHost, hostApi, type HostApi, type SendResult } from './api.ts';
 import { dropWords, keepOther, keepWords, sendsOf, wordsOf, type Words } from './words.ts';
 
 export type Outgoing = {
@@ -83,6 +83,10 @@ export function failSend(base: string, uid: string, m: { id: string; text: strin
   if (notice !== undefined) notices.set(m.id, notice);
   keepWords({ kind: 'send', base, uid, ...kept, failed: true });
 }
+/** Its words are in the box because ah put them there (`Words.boxed`), or were, until you typed. */
+export function setBoxed(w: Words, boxed: boolean) {
+  if (!!w.boxed !== boxed && wordsOf('send', w.base, w.uid, w.id)) keepWords({ ...w, boxed });
+}
 export const failedSends = (base: string, uid: string) => sendsOf(base, uid).filter((w) => w.failed);
 /** Let go, or on its way again: returns the toast to put away. */
 export function dropFailed(w: Words): number | undefined {
@@ -115,7 +119,7 @@ export function takeBack(w: Words, asDraft: (draft: Words) => void, aside: boole
     // Until the host has answered, it isn't known: one that's starting again has no answer yet, not a no.
     let there: 'queued' | 'sent' | null | undefined;
     for (let no = 0, wait = 1000; ; ) {
-      there = await look(client, w.uid, w);
+      there = await find(client, w.uid, w);
       if (there || (there === null && ++no === 3)) break;
       if (there === undefined) no = 0;
       await sleep(there === null ? 2000 : wait);
@@ -125,7 +129,8 @@ export function takeBack(w: Words, asDraft: (draft: Words) => void, aside: boole
     if (there) return updateOutgoing(w.id, { state: there, confirmedAt: Date.now() });
     // An ah that stopped as it typed it into an agent it can't read, and one after it that has no trace of it, nor its
     // id: that's no proof either way.
-    const restarted = Date.parse((await client.hostVersion().catch(() => null))?.running?.startedAt ?? '') > w.at;
+    const started = Date.parse((await client.hostVersion().catch(() => null))?.running?.startedAt ?? '');
+    const restarted = started > ((!client.base && byHost(w.at)?.from) || w.at);
     if (!wordsOf('send', w.base, w.uid, w.id)) return;
     forBox.add(w.id);
     failSend(w.base, w.uid, { id: w.id, text: w.text, named: !!w.named && !restarted, maybe: !w.named || restarted, on: w.on });
@@ -224,7 +229,7 @@ export function adopt(uid: string, delivering: { id: string; text: string; at: n
 export const isDelivering = (o: Pick<Outgoing, 'id' | 'text'>, d: { id: string; text: string } | null) =>
   !!d && (d.id === o.id || sameText(d.text, o.text.slice(0, 2000)));
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * A send that got no answer (the connection dropped after the host may have typed it in), asked
@@ -246,6 +251,12 @@ export async function sendAgain(client: HostApi, uid: string, text: string, id: 
   return null;
 }
 
+/** What the host is typing into the session, or watches for: in neither its queue nor its conversation yet. */
+const handOf = async (client: HostApi, uid: string) => (await client.state()).windows?.find((w) => w.uid === uid)?.delivering ?? null;
+
+/** What a turn says. */
+const words = (e: { parts: Array<{ type: string; text?: string }> }) => e.parts.map((p) => (p.type === 'text' ? (p.text ?? '') : '')).join('');
+
 /**
  * The same question for a host without `sendId` (an older host, or a peer through one), which
  * names queued messages its own way: read off its queue and conversation, as the app's
@@ -264,22 +275,78 @@ export async function landed(client: HostApi, uid: string, o: Pick<Outgoing, 'te
   return null;
 }
 
+/** The host said no, as it will again; not that it couldn't be asked. */
+export const refused = (e: unknown) => e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429;
+
 /** An answer; null for a no; undefined when the host couldn't be asked. */
-const asked = <T>(answer: Promise<T>): Promise<T | null | undefined> => answer.catch((e) => (e instanceof ApiError && e.status < 500 && e.status !== 408 && e.status !== 429 ? null : undefined));
+const asked = <T>(answer: Promise<T>): Promise<T | null | undefined> => answer.catch((e) => (refused(e) ? null : undefined));
 
 /** `landed`, asked once. Undefined: not found, and not every question was answered. */
 async function look(client: HostApi, uid: string, o: Pick<Outgoing, 'text' | 'at'> & { id?: string }): Promise<'queued' | 'sent' | null | undefined> {
   const queued = await asked(client.queueAndUnsent(uid));
   // Queue rows carry the host's seconds.
   if (queued?.some((q) => q.id === o.id || (!q.unsent && q.at * 1000 >= o.at - 10_000 && sameText(q.text, o.text)))) return 'queued';
-  const state = await asked(client.state());
-  const inHand = state?.windows?.find((w) => w.uid === uid)?.delivering;
+  const inHand = await asked(handOf(client, uid));
   // By its id alone, as one that's not confirmed: the same words may have been said a moment before.
   if (inHand && inHand.id === o.id) return 'sent';
   const page = await asked(client.feedPage(uid, Infinity, 20));
-  const said = (e: { parts: Array<{ type: string; text?: string }> }) => e.parts.map((p) => (p.type === 'text' ? (p.text ?? '') : '')).join('');
-  if (page?.entries.some((e) => e.role === 'user' && !e.from && e.at > 0 && e.at >= o.at && asSaid(said(e), o.text))) return 'sent';
-  return [queued, state, page].includes(undefined) ? undefined : null;
+  if (page?.entries.some((e) => e.role === 'user' && !e.from && e.at > 0 && e.at >= o.at && asSaid(words(e), o.text))) return 'sent';
+  return [queued, inHand, page].includes(undefined) ? undefined : null;
+}
+
+/**
+ * What became of a message sent under this id, asked of the host: the words may be another's, and two clocks
+ * don't agree. 'words' where it can't say (an older one): by those, then. Not reached, it throws.
+ */
+export async function askedById(client: HostApi, uid: string, id: string): Promise<'queued' | 'sent' | 'words' | null> {
+  try {
+    const { state } = await client.sent(uid, id);
+    // Typed in and watched for, it stands in the conversation, as one there does.
+    return state === 'delivering' || state === 'delivered' ? 'sent' : state;
+  } catch (e) {
+    if (e instanceof ApiError && (e.status === 404 || e.status === 501)) return 'words';
+    throw e;
+  }
+}
+
+/**
+ * A draft that is gone from the host, its last save never answered: sent since, from another device or tab? A draft has
+ * no id, so by its words, but only where the host's own clock says they went out after they were last typed: 'sent'. The
+ * same words from before are another message (null). 'unsure': too close to tell, or by a clock that isn't this host's.
+ */
+export async function sentSince(client: HostApi, uid: string, d: { text: string; at: number; on?: string }): Promise<'sent' | 'unsure' | null> {
+  // In the order a message goes, so it isn't missed between two answers.
+  const queued = await client.queueAndUnsent(uid).catch(() => []);
+  const inHand = await handOf(client, uid).catch(() => null);
+  const page = await client.feedPage(uid, Infinity, 20).catch(() => null);
+  const times = [
+    ...[...queued, ...(inHand ? [inHand] : [])].filter((q) => sameText(q.text, d.text)).map((q) => q.at * 1000),
+    ...(page?.entries ?? []).filter((e) => e.role === 'user' && !e.from && e.at > 0 && asSaid(words(e), d.text)).map((e) => e.at),
+  ];
+  if (!times.length) return null;
+  const typed = client.base || d.on ? null : byHost(d.at);
+  if (!typed) return 'unsure';
+  const last = Math.max(...times);
+  // The queue has whole seconds.
+  return last >= typed.to ? 'sent' : last + 1000 > typed.from ? 'unsure' : null;
+}
+
+type Sent = { id: string; text: string; at: number; named?: boolean };
+
+/** `whereIs`, asked once. Undefined: the host couldn't be asked. */
+async function find(client: HostApi, uid: string, o: Sent): Promise<'queued' | 'sent' | null | undefined> {
+  const byId = o.named ? await askedById(client, uid, o.id).catch((e) => (refused(e) ? null : undefined)) : 'words';
+  return byId === 'words' ? look(client, uid, o) : byId;
+}
+
+/** Where a message is: by its id where the host knows it by that, else by its words (`landed`). Asked a few times: it may still be on its way in. */
+export async function whereIs(client: HostApi, uid: string, o: Sent, tries = 3, apart = 2000): Promise<'queued' | 'sent' | null> {
+  for (let i = 0; i < tries; i++) {
+    if (i) await sleep(apart);
+    const there = await find(client, uid, o);
+    if (there) return there;
+  }
+  return null;
 }
 
 /** Match each optimistic row at most once. A named send may show in SSE before its POST returns.
