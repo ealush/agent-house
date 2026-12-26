@@ -262,7 +262,8 @@ for (const [what, on] of [['the second of a double tap', 'the row'], ['a press h
 
 test("a control still there under the finger is pressed again; what came in its place isn't, nor what covers it", { skip, timeout: 30_000 }, async () => {
   const page = await browser.newPage();
-  const code = stripTypeScriptTypes(readFileSync(join(ROOT, 'web/pageChange.ts'), 'utf8')).replaceAll('export ', '');
+  // As plain script: without its one import, which only a letter with Option asks (letters-after-a-switch.test.ts).
+  const code = stripTypeScriptTypes(readFileSync(join(ROOT, 'web/pageChange.ts'), 'utf8')).replace(/^import .*$/m, '').replaceAll('export ', '');
   const heard = async (shown: boolean, then: 'stays' | 'goes' | 'is covered') => {
     await page.setContent('<!doctype html><body style="margin:0"><div class="main" style="height:300px"><button id="next" style="position:absolute;left:20px;top:20px;width:90px;height:40px">Next</button></div>');
     await page.evaluate(
