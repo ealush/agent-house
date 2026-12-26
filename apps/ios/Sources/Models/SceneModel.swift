@@ -593,9 +593,9 @@ final class SceneModel {
 
     func fanNudges() { pile.fan() }
     func foldNudges() { pile.fold(at: Date()) }
-    /// To those that have no card.
+    /// To those that have no card. All of them stand there, and none lies over it.
     func openNudgesInbox() {
-        foldNudges()
+        pile.remove { _ in true }
         show(.inbox)
     }
 

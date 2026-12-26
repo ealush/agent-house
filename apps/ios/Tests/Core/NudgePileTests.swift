@@ -131,26 +131,34 @@ private let start = Date(timeIntervalSince1970: 1_000_000)
     #expect(anew.duration(to: .now) >= .milliseconds(200))
 }
 
-/// The cross and the swipe put the whole pile away, one card's when it's fanned out; nothing is said of it.
+/// A window with nothing in it yet.
 @MainActor
-@Test func puttingNoticesAwaySaysNothing() throws {
+private func emptyScene() throws -> SceneModel {
     let services = AppServices(
         database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
         vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: URLSessionTransport(),
         device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID()), allowLoopback: true
     )
-    let scene = SceneModel(sceneID: "pile", app: AppModel(services: services))
-    func rows(_ status: String) throws -> [SessionRow] {
-        try ["a", "b", "c"].map { key in
+    return SceneModel(sceneID: "pile", app: AppModel(services: services))
+}
+
+/// Each of them starts to wait for you.
+@MainActor
+private func ask(_ keys: [String], in scene: SceneModel) throws {
+    for status in ["busy", "waiting"] {
+        scene.notice(try keys.map { key in
             let object: [String: Any] = ["id": "%\(key)", "uid": key, "name": key, "title": key, "statusSource": "hook", "project": "orbit", "projectPath": "/p/orbit", "status": status, "command": "node", "agent": "claude"]
             return SessionRow(key: key, host: "studio", isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)))
-        }
+        })
     }
-    func three() throws {
-        scene.notice(try rows("busy"))
-        scene.notice(try rows("waiting"))
-        #expect(scene.nudges.count == 3)
-    }
+    #expect(scene.nudges.count == keys.count)
+}
+
+/// The cross and the swipe put the whole pile away, one card's when it's fanned out; nothing is said of it.
+@MainActor
+@Test func puttingNoticesAwaySaysNothing() throws {
+    let scene = try emptyScene()
+    func three() throws { try ask(["a", "b", "c"], in: scene) }
     try three()
     scene.dismissNudge(scene.nudges[0])
     #expect(scene.nudges.count == 3, "they have only just come")
@@ -162,4 +170,17 @@ private let start = Date(timeIntervalSince1970: 1_000_000)
     let middle = scene.nudges[1]
     scene.dismissNudge(middle, at: later.addingTimeInterval(1))
     #expect(scene.nudges.count == 2 && !scene.nudges.contains(middle) && scene.toasts.isEmpty)
+}
+
+/// "2 more in the Inbox" goes there, and the pile doesn't lie over the page you asked for.
+@MainActor
+@Test func theInboxIsNotCoveredByTheNoticesThatLedThere() throws {
+    let scene = try emptyScene()
+    scene.show(.review(ReviewRoute()))
+    try ask(["a", "b", "c", "d", "e"], in: scene)
+    scene.fanNudges()
+    #expect(scene.pile.more == 2)
+    scene.openNudgesInbox()
+    #expect(scene.route == .inbox)
+    #expect(scene.nudges.isEmpty && !scene.pile.isFanned && scene.toasts.isEmpty)
 }
