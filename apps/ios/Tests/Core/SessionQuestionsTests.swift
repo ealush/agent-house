@@ -388,7 +388,8 @@ func wordsThatComeSecondNeverTakeTheBoxesPlace(here: String, there: String, chat
     host.ends("jr-2", "eligible", #"{"decision":"declined"}"#)
     let (hub, session) = try await watching(host, asks: 2)
     defer { hub.stop() }
-    let own = try #require(SpaceNeeds.place(try #require(hub.row("s")))), another = InboxProject(host: "box", name: "orbit")
+    let row = try #require(hub.row("s"))
+    let own = try #require(SpaceNeeds.place(row)), another = InboxProject(host: "box", name: "orbit")
     func inbox(_ space: InboxProject?) -> [String] { hub.needs.narrowed(to: space).decisions.map(\.runId) }
     #expect(inbox(own) == ["jr-1", "jr-2"] && inbox(another).isEmpty && session.questions.map(\.runId) == ["jr-1", "jr-2"])
     #expect(await hub.decisions.decide(run: "jr-1", .choice("Postgres")))
