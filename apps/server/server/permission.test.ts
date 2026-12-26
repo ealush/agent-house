@@ -142,7 +142,7 @@ test("only the agent's own input box, seen, says that a request has gone", () =>
 
 test('a request over words in the box waits, and nothing of it is offered outside the terminal', () => {
   const over = (name: string) => lines(readFileSync(new URL(`./fixtures/over-a-request/claude-2.1.358-${name}.txt`, import.meta.url), 'utf8'));
-  for (const name of ['typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-agents-100x20', 'question-under-words-100x45', 'question-under-words-49x24']) {
+  for (const name of ['typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-38x9', 'typed-under-request-24x9', 'typed-under-request-agents-100x20', 'question-under-words-100x45', 'question-under-words-49x24', 'question-under-words-38x24', 'question-under-words-20x24']) {
     assert.equal(asksOverBox(over(name)), true, name);
     const p = readPermission(over(name), DATE);
     assert.deepEqual([p.unread, p.command, p.ask.text, p.ask.options], [true, null, UNREAD, undefined], name);
@@ -150,7 +150,7 @@ test('a request over words in the box waits, and nothing of it is offered outsid
   // The same words anywhere else: in the box, in the conversation further up, with no box at all.
   const rule = '─'.repeat(60);
   const said = '  Send or clear your message to answer · ctrl+s to stash';
-  for (const tail of [[rule, `❯ ${said.trim()}`, rule], [said, '● All done.', rule, '❯ hi', rule], [rule, said], ['● Send or clear your message to answer, it says', rule, '❯ ', rule]]) assert.equal(asksOverBox(tail), false, JSON.stringify(tail));
+  for (const tail of [[rule, `❯ ${said.trim()}`, rule], [said, '● All done.', rule, '❯ hi', rule], [rule, said], ['● Send or clear your message to answer, it says', rule, '❯ ', rule], ['  Send it over…', rule, '❯ ', rule]]) assert.equal(asksOverBox(tail), false, JSON.stringify(tail));
   for (const name of ['answered-main-running-80x24', 'prompt-49x10', 'command-80x24', 'subagent-49x8']) assert.equal(asksOverBox(screen(name)), false, name);
 });
 

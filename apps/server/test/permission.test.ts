@@ -284,7 +284,7 @@ test('a message never answers a request, said by the hook or not yet, its rows o
 // Recorded: Claude Code 2.1.358 draws a request that comes while words stand in its box over the box, "Send or
 // clear your message to answer" under it. A key goes into the words, and Enter sends them.
 const WAITS_OVER_BOX = [
-  { screens: ['typed-under-request-100x45', 'typed-under-request-49x8'], ask: 'tool', says: /^Needs your permission, for something ah can't read/, hooks: [PROMPT] },
+  { screens: ['typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-38x9'], ask: 'tool', says: /^Needs your permission, for something ah can't read/, hooks: [PROMPT] },
   {
     screens: ['question-under-words-100x45', 'question-under-words-49x24'],
     ask: 'choice',
