@@ -34,7 +34,9 @@ jobs:
           fetch-depth: 0
       - id: paths
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+          # What's checked out for a pull request is it merged into its base as that is now: HEAD^1. The event's
+          # base.sha is older, and everything main has taken in since would count as the pull request's.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}
         run: scripts/ci-changes.sh "$BASE"
 
   # Cheap and always: the contract's app side, every route reachable from the app, and the
