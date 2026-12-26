@@ -1216,7 +1216,7 @@ export function App({ onLock }: { onLock: () => void }) {
   openRef.current = open;
   useEffect(() => {
     void import('./attention.ts').then((m) => {
-      m.attend({ open: (key) => openRef.current(key), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, toast, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
+      m.attend({ open: (key) => openRef.current(key), inbox: () => goRef.current({ page: 'inbox', selected: null }), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
       attention.current = m;
       m.showing(onScreenRef.current);
       if (lastState.current) m.observe(lastState.current);

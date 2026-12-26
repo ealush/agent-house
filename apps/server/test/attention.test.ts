@@ -91,22 +91,68 @@ test('away, a notification tells it; with none to make, it is held and shown onc
   );
 });
 
-test('at most three, newest last; Undo puts one back unless it is on screen or nudged again', () => {
+const keysOf = (a: Attention) => a.nudges.map((n) => n.key);
+
+const restOf = (a: Attention) => a.rest.map((n) => n.key);
+
+test('three cards, the newest in front, and the rest counted; one put away, the next takes its place, and a whole stack goes', () => {
   const a = new Attention();
-  const keys = ['a', 'b', 'c', 'd'];
+  const keys = ['a', 'b', 'c', 'd', 'e'];
   a.notice(keys.map((k) => row(k, 'busy')), 0, front);
   a.notice(keys.map((k) => row(k, 'waiting')), 1, front);
-  assert.deepEqual(
-    a.nudges.map((n) => n.key),
-    ['b', 'c', 'd'],
-  );
-  const d = a.nudges[2];
-  a.dismiss(d.id);
-  a.restore(d, (k) => k === 'd');
-  assert.equal(a.nudges.length, 2, 'on screen now: not back');
-  a.restore(d, nothing);
-  assert.deepEqual(
-    a.nudges.map((n) => n.key),
-    ['b', 'c', 'd'],
-  );
+  assert.deepEqual([keysOf(a), restOf(a)], [['e', 'd', 'c'], ['b', 'a']]);
+  a.dismiss([a.nudges[1].id]);
+  assert.deepEqual([keysOf(a), restOf(a)], [['e', 'c', 'b'], ['a']]);
+  // Answered elsewhere: no longer there to be counted.
+  a.notice(keys.map((k) => row(k, k === 'a' ? 'busy' : 'waiting')), 2, front);
+  assert.deepEqual([keysOf(a), restOf(a)], [['e', 'c', 'b'], []]);
+  a.dismiss(a.nudges.map((n) => n.id));
+  assert.deepEqual([keysOf(a), restOf(a)], [[], []]);
+});
+
+/** `a` needs you, then `b`, `c` and `d` finish, one after the other. */
+function oneNeedsThreeFinish(between: (a: Attention) => void = () => {}) {
+  const a = new Attention(new Finishes(0, 0));
+  const now = { a: 'busy', b: 'busy', c: 'busy', d: 'busy' };
+  let at = 0;
+  const say = (to: Partial<typeof now>) => a.notice(Object.entries(Object.assign(now, to)).map(([k, s]) => row(k, s)), at++, front);
+  say({});
+  say({ a: 'waiting' });
+  say({ b: 'attention' });
+  between(a);
+  say({ c: 'attention' });
+  say({ d: 'attention' });
+  return { a, say };
+}
+
+test('one that needs you stands before any that finished, and none of them pushes it out', () => {
+  const { a, say } = oneNeedsThreeFinish();
+  assert.deepEqual([keysOf(a), restOf(a)], [['a', 'd', 'c'], ['b']]);
+  // One of those counted needs you: it comes to the front.
+  say({ b: 'busy' });
+  say({ b: 'waiting' });
+  assert.deepEqual([keysOf(a), restOf(a)], [['b', 'a', 'd'], ['c']]);
+});
+
+test('fanned out, each stays in its place: one that comes joins at the end, one that changes does so where it is; in order again after', () => {
+  const { a, say } = oneNeedsThreeFinish((a) => a.hold(true));
+  assert.deepEqual(keysOf(a), ['a', 'b', 'c', 'd'], 'none moved, none pushed out');
+  say({ b: 'busy' });
+  say({ b: 'waiting' });
+  assert.deepEqual(keysOf(a), ['a', 'b', 'c', 'd'], 'the same place');
+  assert.equal(a.nudges[1].kind, 'needs');
+  a.hold(false);
+  assert.deepEqual([keysOf(a), restOf(a)], [['b', 'a', 'd'], ['c']], 'what needs you, the newest first; then the newest finished');
+  // Fanned out with one counted: one put away, it joins at the end.
+  a.hold(true);
+  a.dismiss([a.nudges[1].id]);
+  assert.deepEqual([keysOf(a), restOf(a)], [['b', 'd', 'c'], []]);
+});
+
+test('fanned out, one of those counted that starts needing you comes to the cards, at the end', () => {
+  const { a, say } = oneNeedsThreeFinish();
+  a.hold(true);
+  say({ b: 'busy' });
+  say({ b: 'waiting' });
+  assert.deepEqual([keysOf(a), restOf(a)], [['a', 'd', 'c', 'b'], []]);
 });
