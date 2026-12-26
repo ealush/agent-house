@@ -9,7 +9,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { shellPromptCommand } from './sessions.ts';
-import { tmux } from './tmux.ts';
+import { editsLine, tmux, UNREAD_LINE } from './tmux.ts';
 
 /**
  * The line a command was typed on, prompt and all, as tmux joins it (`-J`), and how many lines it
@@ -132,6 +132,25 @@ export async function promptShown(windowId: string): Promise<boolean> {
   if (!first) return false;
   await new Promise((r) => setTimeout(r, 100));
   return (await look()) === first;
+}
+
+/** Shells that may have no line editor at their prompt: the terminal keeps their line, and cuts a long one. */
+const PLAIN_SHELL = /^-?(sh|dash|ksh|mksh)$/;
+/** A line that asks for a yes or a no, which no prompt ends in. */
+const ASKS = /[([]\s*y(es)?\s*\/\s*no?\s*[)\]]\s*[:?]?$/i;
+
+/**
+ * Whether the shell in front (`shell`) would take these words as a command, whole. One still starting
+ * would find them later, a long line cut to what a terminal keeps unread; a question its profile asks
+ * would take them for its answer.
+ */
+export async function takesCommand(windowId: string, shell: string, words: string): Promise<boolean> {
+  const { y } = await cursor(windowId);
+  if (ASKS.test((await linesTo(windowId, y, y)).pop() ?? '')) return false;
+  const edits = await editsLine(windowId);
+  if (edits) return true;
+  if (edits === false && !PLAIN_SHELL.test(shell)) return false;
+  return words.split('\n').every((l) => Buffer.byteLength(l) <= UNREAD_LINE) && (await promptShown(windowId));
 }
 
 /** The window's visible screen, as tmux joins its lines, less the blank rows under the last. */
