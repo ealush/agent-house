@@ -44,15 +44,23 @@ What you write is never lost with its page (web; the app keeps the same rules on
   reached, its session open or not.
 - Both sides have words: the newer is in the box, but never swapped under your hands: with the caret in
   it, what you're writing stays. The other is one line over the box, with where and when it was written,
-  **Use** (they swap) and a cross. Nothing is said where one has all of the other.
+  **Use** (they swap) and a cross. Nothing is said where one only goes on
+  from the other, in whole words.
+- Nothing put in a box goes over what's in it: **Edit** on a queued message, and a new session's first message
+  that couldn't go, leave the words you had begun on that line, or stand there themselves.
+- A session that goes on under a new id (relaunched with another model or mode) takes its draft along on the
+  host, and on the device the words, the lines and what's Not sent. A draft saved under the old id reaches it.
 - A message the page never saw answered is looked for in the queue and the conversation. There, it's
   gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known) with Send,
   Edit and a cross; Send keeps its id, so the host never types it twice. It never goes by itself: the agent
   may be asking something by now. On the page that sent it, a lost answer is asked for again under its id for
   a few seconds, unless the session asks something meanwhile.
-- A file still uploading can't be kept: the words come back, and it says which file to attach again.
+- A file still uploading can't be kept: the words come back, and it says which file to attach again. Nor can
+  dictation that isn't in the box yet: what was said is gone with the page.
 - Each tab keeps its own. A closed one leaves them to the next that looks; an open one's are never taken.
-- With the browser's storage full or refused, they're in the page's memory only, and that's said once.
+- With the browser's storage full or refused, they're in the page's memory only, and that's said once: a page
+  lost before the host has them loses them. The 30 days are ah's; a browser may clear a site's storage sooner,
+  and an ah on the Home Screen has its own, apart from the browser's.
 - Locking ah hands them to the host first; what it couldn't take is only deleted once you say so.
 - The other boxes keep their words on the device the same way, until they're sent or emptied: New session
   (with its files that are on the host, and what was chosen), an answer typed on a request or in the Inbox,

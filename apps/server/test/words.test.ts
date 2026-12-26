@@ -187,6 +187,13 @@ test('both sides have words: who is in the box, and whether the other is kept be
   assert.deepEqual(on('fix the login', host('fix the login page')), { box: 'host' }, 'nothing of mine is missing there');
   assert.deepEqual(on('fix the login page', host('fix the', -1)), { box: 'mine' });
   assert.deepEqual(on('', host('theirs')), { box: 'host' }, 'emptied here, written there');
+  assert.deepEqual(on('no', host('not now')), { box: 'host', other: 'mine' }, 'letters inside other words are not these words');
+  assert.deepEqual(on('no', host('no, not now')), { box: 'host' });
+});
+
+test('one text stands for another only when it goes on from it, in whole words', () => {
+  for (const [all, part, has] of [['not now', 'no', false], ['know', 'no', false], ['no, not now', 'no', true], ["don't stop yet", 'stop', false], ['fix the login page', ' fix the login ', true], ['über', 'ü', false], ['Please check the tests', 'Please check the login page', false], ['anything', '  ', true]] as const)
+    assert.equal(words.holds(all, part), has, `"${all}" has "${part}"`);
 });
 
 // ---------- with a host
@@ -319,6 +326,47 @@ test('a message that couldn’t go, its session closed: kept, and with the host'
   assert.equal(leaveDraft(api, 's8', 'the first message'), true);
   assert.deepEqual(stored().map((w) => w.text), ['the first message']);
   await until(() => h.drafts.s8?.text === 'the first message' && cells.size === 0, 'saved');
+});
+
+test('a message that couldn’t go never goes over words begun since: it stands beside them', async () => {
+  const h = host();
+  words.keepWords({ kind: 'draft', base: '', uid: 's9', text: 'the second message' });
+  assert.equal(leaveDraft(api, 's9', 'the first message'), true);
+  assert.equal(words.wordsOf('draft', '', 's9')?.text, 'the second message');
+  assert.deepEqual(words.othersOf('draft', '', 's9').map((w) => w.text), ['the first message']);
+  await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(h.puts, [], 'nor on the host');
+});
+
+test('a session that goes on under a new id takes what is kept for it along; another conversation’s stays', () => {
+  words.goesOn('', 'old', 'codex:c1');
+  words.keepWords({ kind: 'draft', base: '', uid: 'old', text: 'half written' });
+  words.keepOther({ kind: 'draft', base: '', uid: 'old', text: 'set aside' });
+  words.keepWords({ kind: 'send', base: '', uid: 'old', id: 'out-9', text: 'not sent', failed: true });
+  words.keepWords({ kind: 'draft', base: '', uid: 'else', text: 'another session' });
+  words.goesOn('', 'new', 'codex:c1');
+  assert.equal(words.wordsOf('draft', '', 'new')?.text, 'half written');
+  assert.deepEqual(words.othersOf('draft', '', 'new').map((w) => w.text), ['set aside']);
+  assert.deepEqual(words.sendsOf('', 'new').map((w) => w.text), ['not sent']);
+  assert.equal(words.wordsOf('draft', '', 'old'), undefined);
+  assert.equal(words.wordsOf('draft', '', 'else')?.text, 'another session');
+  assert.deepEqual(stored().map((w) => w.uid).sort(), ['else', 'new', 'new', 'new'], 'on the device too');
+});
+
+test('only a session that is open and running takes: a tab left on the old id doesn’t file a closed one’s words there', async () => {
+  const kept = (uid: string, text: string) => cells.set('ah.words.closed', JSON.stringify({ kind: 'draft', base: '', uid, id: '', text, at: Date.now(), page: 'gone', by: 'gone', conv: 'codex:c2' }));
+  words.goesOn('', 'was', 'codex:c2');
+  words.stopsIn('', 'was', 'codex:c2'); // relaunched: its box closed
+  kept('now', 'half written');
+  await words.takeOver();
+  assert.equal(words.wordsOf('draft', '', 'now')?.text, 'half written');
+  assert.equal(words.wordsOf('draft', '', 'was'), undefined);
+  words.clearWords();
+  words.goesOn('', 'now', 'codex:c2');
+  words.stopsIn('', 'was', 'codex:c2'); // the old box closes after the new one opened
+  kept('was', 'from a tab that never saw the new id');
+  await words.takeOver();
+  assert.equal(words.wordsOf('draft', '', 'now')?.text, 'from a tab that never saw the new id');
 });
 
 test('the cross and its Undo: the same message back, its id and time too; never after signing out', () => {

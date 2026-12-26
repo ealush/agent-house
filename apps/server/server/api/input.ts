@@ -168,12 +168,13 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       core.setFocus({ key, device: str(body.device ?? '', 'device', 40).replace(/[^\w .-]/g, '').slice(0, 24) || 'browser', client: str(body.client ?? '', 'client', 40) });
       return send(res, 200, { ok: true });
     }),
-    // Unsent composer text, so a draft follows you between devices (server/drafts.ts).
-    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ res, m }) => send(res, 200, { draft: drafts.get(m[1]) })),
+    // Unsent composer text, so a draft follows you between devices (server/drafts.ts), and its session to
+    // the id a relaunch gave it: a device that hadn't caught up still saves under the old one.
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, ({ res, m }) => send(res, 200, { draft: drafts.get(core.registry.goesOnAs(m[1])) })),
     route('PUT', /^\/api\/sessions\/([\w-]{1,40})\/draft$/, async ({ req, res, m }) => {
       const body = await readJson(req, MESSAGE_BODY);
       const text = str(body.text ?? '', 'text', MESSAGE_MAX);
-      const draft = drafts.set(m[1], text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts));
+      const draft = drafts.set(core.registry.goesOnAs(m[1]), text, str(body.device ?? '', 'device', 40), str(body.client ?? '', 'client', 40), draftParts(body.parts));
       if (!(await drafts.save())) throw new HttpError(500, "the draft couldn't be saved: the host's disk didn't take it");
       return send(res, 200, { draft });
     }),
