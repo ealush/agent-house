@@ -2,7 +2,7 @@
 # Which parts of the repository a pull request touches, for CI (.github/workflows/ci.yml):
 # prints server, ios and relay, each =true|false (to $GITHUB_OUTPUT when set), and why.
 #
-#   scripts/ci-changes.sh <base sha>      # a pull request: what changed since its base
+#   scripts/ci-changes.sh <base>          # a pull request: what changed since its base (CI: HEAD^1, main as it's merged into)
 #   scripts/ci-changes.sh                 # anything else (a push to main, a manual run): everything
 #
 # server: the server's own jobs (tests, browser, security). ios: the app's (Swift on Linux,
