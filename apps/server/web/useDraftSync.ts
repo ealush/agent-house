@@ -54,6 +54,7 @@ type OpenBox = { text: () => string; writing: () => boolean; show: (text: string
 const open = new Map<string, OpenBox>();
 /** What the host has for a box that was closed when this page saved it there, or found it: in it when it opens. */
 const theirs = new Map<string, Draft>();
+const wait = (target: string, d: Draft, at: number) => (theirs.set(target, d), writtenAt.set(target, at));
 /** Sessions written to on this page since the host's copy last filled their box. */
 const typed = new Set<string>();
 /** When the words in a box were written, where that isn't when its host's draft was. */
@@ -79,6 +80,8 @@ function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'ta
   const box = open.get(target);
   // An earlier copy of these same words, saved by the window that wrote them.
   const known = d && earlier(target, d) ? d.text : (synced.get(target) ?? '');
+  // Words this page saved for a closed box are as old as they were, not as their save.
+  if (d?.client === CLIENT_ID) d = { ...d, at: writtenAt.get(target) ?? d.at };
   const v = meet(mine, d, { known, typing: typed.has(target) && !!box?.writing() });
   const at = { kind: 'draft' as const, base: client.base, uid: target };
   if (v.other === 'host') keepOther({ ...at, text: d!.text, parts: d!.parts, at: d!.at, from: d!.device });
@@ -86,7 +89,7 @@ function settle(client: HostApi, target: string, mine: Omit<Save, 'client' | 'ta
   synced.set(target, d?.text ?? '');
   if (v.box !== 'mine') letGo(client.base, target, mine.text);
   if (v.box === 'host' && box) box.show(d!.text, d!.parts, d!.device);
-  if (v.box !== 'mine' && !box) theirs.set(target, d!);
+  if (v.box !== 'mine' && !box) wait(target, d!, d!.at);
   return v.box;
 }
 
@@ -135,7 +138,7 @@ function save(next: Save) {
           if (kept) {
             seenAt.set(s.target, kept.at);
             // Never in its box yet, and let go of here in a moment: in it when it opens.
-            if (!open.has(s.target) && isLeft(s.client.base, s.target)) theirs.set(s.target, kept);
+            if (!open.has(s.target) && isLeft(s.client.base, s.target)) wait(s.target, kept, s.at);
           }
         } catch (e) {
           looked.delete(s.target);
@@ -205,6 +208,8 @@ onCleared(() => {
 function arrive(w: Words): boolean {
   const box = open.get(w.uid);
   const known = box ? box.meets(w) : (w.over ?? '');
+  // They meet what waited for the box on the host.
+  if (!box) theirs.delete(w.uid);
   if (known === null) return false;
   // From here on they're this page's there. What it saved before isn't a copy of them.
   ours.set(w.uid, new Set([w.by]));
@@ -366,7 +371,9 @@ export function useDraftSync(client: HostApi, target: string, text: string, setT
         const d = theirs.get(target);
         if (d) {
           theirs.delete(target);
-          return void (d.text !== textRef.current && box.show(d.text, d.parts, d.device));
+          const at = writtenAt.get(target);
+          if (d.text !== textRef.current) box.show(d.text, d.parts, d.device);
+          return void (at && writtenAt.set(target, at));
         }
         const w = wordsOf('draft', client.base, target);
         if (!w || !left.delete(w)) return;

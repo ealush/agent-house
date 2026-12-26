@@ -509,8 +509,10 @@ test('two tabs with other words in each, both gone at once: both are there again
 });
 
 // The browser lets go of one crashed tab a second or two after another (while it writes a core dump, say).
-for (const last of ['first', 'second'])
-  test(`two tabs crash, and the ${last} one's words are free only seconds later: both are there`, { skip, timeout: 60_000 }, async () => {
+// Meanwhile its session is open, or opened between the two, or only after both: the newer is in the box all the same.
+for (const [last, when] of [['first', 'open'], ['second', 'open'], ['second', 'opened in between'], ['second', 'opened after'], ['first', 'opened after']] as const)
+  test(`two tabs crash, and the ${last} one's words are free only seconds later, their session ${when}: both are there, the newer in the box`, { skip, timeout: 60_000 }, async () => {
+    const elsewhere = when === 'open' ? uid : await starter('Harbour master');
     const ctx = await fresh();
     const { one, two, back } = await twoTabs(ctx, await away(ctx));
     // Another page is next in line for that tab's lock: it stays taken after the crash, as while the browser hasn't let go.
@@ -526,14 +528,22 @@ for (const last of ['first', 'second'])
     await gone(one);
     await gone(two);
     await back();
-    const page = await visit(ctx);
+    const page = await visit(ctx, elsewhere);
     const free = last === 'first' ? 'written in the second' : 'written in the first tab';
-    await until(async () => (await box(page).inputValue()) === free, 10_000, 'the words that are free');
+    if (when === 'open') await inBox(page, free, 'the words that are free');
     await until(async () => (await draft()) === free, 10_000, 'and on the host');
+    if (when === 'opened in between') {
+      await goTo(page, uid);
+      await inBox(page, free, 'in the box');
+    }
     await page.waitForTimeout(1600);
     assert.equal(await other(page).count(), 0, 'the other tab’s are held still');
     await holder.close();
-    await both(page);
+    if (when === 'opened after') {
+      await page.waitForTimeout(1500);
+      await goTo(page, uid);
+    }
+    await both(page).catch(async (e) => assert.fail(`${e.message}; box "${await box(page).inputValue()}", over it ${JSON.stringify(await other(page).allInnerTexts())}`));
     await until(async () => (await draft()) === 'written in the second', 10_000, 'the newer on the host');
     await page.reload();
     await box(page).waitFor();
