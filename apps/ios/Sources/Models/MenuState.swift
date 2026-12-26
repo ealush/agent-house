@@ -99,6 +99,13 @@ enum ReviewMenuItem: String, CaseIterable, Sendable {
     }
 }
 
+extension ReviewModel {
+    /// Review on this hub's host, told which commit you were shown where it reads that.
+    convenience init(hub: HubStore) {
+        self.init(api: hub.api, hostTakesShown: { [weak hub] in hub?.state(host: nil)?.supports("reviewShownCommit") == true })
+    }
+}
+
 extension SceneModel {
     /// Whether a Review menu item does something now: with no stack in the window, only the
     /// ones that open one.
@@ -112,7 +119,7 @@ extension SceneModel {
         case .next: return model.neighbor(1) != nil
         case .previous: return model.neighbor(-1) != nil
         case .details: return !reviewAbout
-        case .reviewed: return shown.layer.map(Self.canMarkReviewed) == true && !model.loading.contains("approve")
+        case .reviewed: return shown.layer.map(Self.canMarkReviewed) == true && model.canDecide && !model.loading.contains("approve")
         case .sync: return !model.loading.contains("sync")
         case .github: return shown.layer.flatMap { URL(string: $0.url) } != nil
         }

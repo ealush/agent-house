@@ -50,8 +50,8 @@ struct Place: Equatable, Sendable, Hashable {
         case "": self.init(.inbox); return
         // History and Search are the Inbox's search now.
         case "history", "search": self.init(.inbox, searching: true); return
-        // The web's old Sessions tab is the Inbox now.
-        case "sessions": self.init(.inbox); return
+        // The web's old Sessions tab is the Inbox now, and an alert's page of questions or cut-off sessions.
+        case _ where DeepLink.inboxPages.contains(path): self.init(.inbox); return
         default: break
         }
         guard Self.isSessionKey(path) else { self.init(.inbox); return }

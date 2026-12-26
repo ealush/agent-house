@@ -420,7 +420,7 @@ import Testing
 @Test func theAppWorksOutTheHostsAlertsFromItsOwnLists() throws {
     func row(_ status: String, ask: [String: Any]? = nil, answerable: Bool = false, limit: String? = nil) throws -> SessionRow {
         var object: [String: Any] = ["id": "@1", "uid": "u1", "name": "keys", "title": "Rotate keys", "statusSource": "screen", "project": "infra", "projectPath": "/p/infra", "status": status, "command": "claude", "agent": "claude", "answerable": answerable]
-        if let ask { object["ask"] = ask }
+        if let ask { (object["ask"], object["detail"]) = (ask, "$ ./keys/rotate.sh") }
         if let limit { object["limit"] = limit }
         return SessionRow(key: "u1", host: "box", isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)))
     }
@@ -428,7 +428,7 @@ import Testing
     let start = Date()
     #expect(watcher.observe(origin: "h", rows: [try row("waiting")], now: start).isEmpty, "the first look alerts nothing")
     #expect(watcher.observe(origin: "h", rows: [try row("busy")], now: start).isEmpty)
-    let asked = watcher.observe(origin: "h", rows: [try row("waiting", ask: ["kind": "command", "text": "Bash command\n./keys/rotate.sh"], answerable: true)], now: start.addingTimeInterval(40))
+    let asked = watcher.observe(origin: "h", rows: [try row("waiting", ask: ["kind": "command", "text": "Bash command\n./keys/rotate.sh", "cut": false, "whole": "Wants to run ./keys/rotate.sh"], answerable: true)], now: start.addingTimeInterval(40))
     #expect(asked == [.init(id: "h#u1", event: .waiting, title: "Rotate keys needs you", body: "infra · Wants to run ./keys/rotate.sh", host: "box", uid: "u1", answerable: true)])
     _ = watcher.observe(origin: "h", rows: [try row("busy")], now: start.addingTimeInterval(50))
     #expect(watcher.observe(origin: "h", rows: [try row("attention")], now: start.addingTimeInterval(60)).isEmpty, "within 30 s of the last alert: quiet")

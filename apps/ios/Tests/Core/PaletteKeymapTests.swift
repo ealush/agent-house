@@ -224,3 +224,26 @@ private let ctrlK = Chord("k", ctrl: true)
     #expect(TitleCase.apply("Switch to the iPad layout") == "Switch to the iPad Layout")
     #expect(CommandCatalog.all.allSatisfy { !$0.title.isEmpty })
 }
+
+@MainActor
+@Test func aStacksListTakesPlainKeysOnlyWhileItHasThePage() throws {
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    let scene = SceneModel(sceneID: "list", app: AppModel(services: services))
+    let down = KeyPress(hidUsage: 0x51, characters: "", modifiers: []), escape = KeyPress(hidUsage: 0x29, characters: "", modifiers: [])
+    #expect(!scene.handle(down, scope: .app))
+    var took: [String?] = []
+    scene.stackListKeys = { took.append($0.key); return true }
+    #expect(scene.handle(down, scope: .app) && scene.handle(escape, scope: .app))
+    #expect(took == ["ArrowDown", "Escape"])
+    // Not while you type, not with a modifier, and a sheet over it has Escape first.
+    #expect(!scene.handle(down, scope: .field))
+    #expect(!scene.handle(KeyPress(hidUsage: 0x51, characters: "", modifiers: [.shift]), scope: .app))
+    scene.sheet = .settings(nil)
+    scene.modalWillPresent()
+    #expect(scene.handle(escape, scope: .app) && scene.sheet == nil)
+    #expect(took.count == 2)
+}

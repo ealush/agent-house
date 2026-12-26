@@ -18,12 +18,15 @@
 import { appendFileSync } from 'node:fs';
 
 const [mode, log] = process.argv.slice(2);
+/** The edge Claude Code draws over a request, as wide as its window. */
+const EDGE = '{edge}';
 const STATIC = {
   // No dialog: Claude Code's input box, where one would be.
   plain: ['READY', 'all done here', '─'.repeat(40), '❯ ', '─'.repeat(40), '  ? for shortcuts'],
   // A question in words, for typed text: no rows, and no input box of the agent's.
   words: ['READY', 'Which color do you want?'],
   permission: [
+    EDGE,
     ' Bash command',
     '   rm -rf build',
     ' Do you want to proceed?',
@@ -33,6 +36,7 @@ const STATIC = {
   ],
 };
 STATIC.codex = [
+  '',
   '  Would you like to run the following command?',
   '',
   '  $ rm -rf /srv/data &&',
@@ -49,10 +53,11 @@ const AFTER = STATIC.permission.map((l) => l.replace('rm -rf build', 'rm -rf src
 let replaced = false;
 process.stdin.setRawMode(true);
 
-const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}\r\n`);
-if (STATIC[mode]) console.log(STATIC[mode].join('\n'));
-// As Codex does when its window changes size: what doesn't fit goes off the top.
-if (mode === 'codex') process.stdout.on('resize', () => draw(STATIC.codex));
+let shown = [];
+const draw = (lines) => process.stdout.write(`\x1b[2J\x1b[H${(shown = lines).map((l) => (l === EDGE ? '─'.repeat(process.stdout.columns) : l)).join('\r\n')}\r\n`);
+if (STATIC[mode]) draw(STATIC[mode]);
+// What doesn't fit goes off the top.
+process.stdout.on('resize', () => draw(shown));
 
 // The dialog's state.
 let COLORS = ['Red', 'Green', 'Blue'];

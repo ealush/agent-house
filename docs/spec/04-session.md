@@ -395,7 +395,8 @@ conversation's "Working" line say so.
   words. The same block quoted twice is one quote. A reused prompt or a long
   paste is a chip in a row under the quotes.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
-  the top queued message; Esc in an empty composer stops the turn.
+  the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
+  did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
 - **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the
   conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
   words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
@@ -417,6 +418,11 @@ conversation's "Working" line say so.
 
 An ended session stays in place: its conversation (GUI) or last screen, and
 **Resume** (⌘↵). Typing a message resumes it (SES-5).
+
+It has ended when its host says so. Until a page has heard anything of its session (it's just been
+started, or a link named one this device hasn't been told of) the app says nothing of how it stands: no
+name, no *Ended*, no *Resume*, and the box doesn't say a message resumes it. Everywhere that names a
+session names it by its uid, and opens it where it runs: a review's **Made in** and **Fixes** too.
 
 ## Side panels
 

@@ -131,4 +131,20 @@ private func answered(described: String?) throws -> some View {
     #expect(offered(.accessibility5, AnswerLayout.height) > AnswerLayout.height + 20)
     #expect(offered(.large, AnswerLayout.height) == AnswerLayout.height)
 }
+
+/// Its hint was cut after "Or in your o…", in a field lower than the answers over it.
+@MainActor
+@Test func aFieldsHintIsWholeAtTheLargestTextSize() {
+    let height = { (hint: String, type: DynamicTypeSize, offered: CGFloat) in
+        let field = AnswerField(hint: hint, empty: true, focus: {}) { TextField("Your answer", text: .constant(""), prompt: Text(verbatim: ""), axis: .vertical).lineLimit(1...4) }
+            .font(.ah(.body)).environment(\.theme, Theme(palette: .light, followsSystem: false)).environment(\.dynamicTypeSize, type)
+        return UIHostingController(rootView: field).sizeThatFits(in: CGSize(width: 338, height: offered)).height
+    }
+    let line = height("Or", .accessibility5, 1000)
+    #expect(line > AnswerLayout.height + 20)
+    #expect(height("Or in your own words", .accessibility5, 1000) > line * 1.5, "on lines of its own")
+    #expect(height("Or in your own words", .accessibility5, AnswerLayout.height) == height("Or in your own words", .accessibility5, 1000))
+    // As high as an answer at the usual size.
+    #expect(height("Or in your own words", .large, AnswerLayout.height) == AnswerLayout.height)
+}
 #endif

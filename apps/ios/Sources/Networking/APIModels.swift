@@ -668,6 +668,8 @@ struct AuthOverview: Codable, Equatable, Sendable {
         let current: Bool
         let native: Bool?
         let deviceId: String?
+        /// The passkeys that can have made it: more than one when the host can't tell. Older hosts don't say.
+        let madeWith: [String]?
     }
     struct Device: Codable, Equatable, Sendable, Identifiable {
         let id: String

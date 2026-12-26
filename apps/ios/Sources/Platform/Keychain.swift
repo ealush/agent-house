@@ -44,15 +44,26 @@ final class KeychainSecretStore: SecretStore, @unchecked Sendable {
         return result as? Data
     }
 
+    /// Changed in place: deleted first, a save that then failed, or an app ended in between, lost the sign-in, and the
+    /// share extension could look while there was none.
     func set(_ data: Data?, for account: String) throws {
-        let status = SecItemDelete(query(account) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure(status: status) }
-        guard let data else { return }
-        var add = query(account)
-        add[kSecValueData as String] = data
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let added = SecItemAdd(add as CFDictionary, nil)
-        guard added == errSecSuccess else { throw Failure(status: added) }
+        guard let data else {
+            let status = SecItemDelete(query(account) as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure(status: status) }
+            return
+        }
+        let values: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        func change() -> OSStatus { SecItemUpdate(query(account) as CFDictionary, values as CFDictionary) }
+        var status = change()
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query(account).merging(values) { $1 } as CFDictionary, nil)
+            // Added by another at the same moment.
+            if status == errSecDuplicateItem { status = change() }
+        }
+        guard status == errSecSuccess else { throw Failure(status: status) }
     }
 }
 

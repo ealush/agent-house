@@ -26,7 +26,9 @@ private final class AskingHost: HTTPTransport, @unchecked Sendable {
             lock.withLock { taken.append(path); ids.append(prompt) }
             if refuses { return (Data(#"{"error":"it is asking something else now","code":"prompt_changed"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 409, httpVersion: nil, headerFields: nil)!) }
         }
-        return (Data("{}".utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        // A message it takes: one it seemed to have lost would come back into the box.
+        let answer = path.hasSuffix("/send") ? #"{"outcome":"delivered","windowId":"@1","resumed":false,"queued":0}"# : "{}"
+        return (Data(answer.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
     }
     func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) { throw URLError(.unsupportedURL) }
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
@@ -72,6 +74,31 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
     for _ in 0..<3 { _ = box.handle(key, in: ComposerTextView()) }
     try await Task.sleep(for: .milliseconds(200))
     #expect(host.answers.isEmpty, "answered before anyone could read it")
+}
+
+/// The pointer passed into the pane and brought the caret: a digit is written, Return does nothing.
+@MainActor
+@Test func aKeyWhereOnlyThePointerBroughtTheCaretAnswersNothing() async throws {
+    let host = AskingHost()
+    let (session, box) = try justAsked(host)
+    try await Task.sleep(for: .milliseconds(700))
+    box.parent.scene.passed = ("s", "a1")
+    #expect(!box.handle(one, in: ComposerTextView()), "the box's own, to write")
+    #expect(box.handle(enter, in: ComposerTextView()))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.answers.isEmpty)
+    // Words written there go with Return at once, no click first.
+    session.composer.text = "Only the staging keys"
+    #expect(box.handle(enter, in: ComposerTextView()))
+    #expect(session.composer.isEmpty, "sent")
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.answers.isEmpty)
+    // Clicked: as ever.
+    box.parent.scene.passed = nil
+    #expect(box.handle(one, in: ComposerTextView()))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.answers.count == 1)
+    _ = session
 }
 
 /// The next request arrives after the key went down and before its answer is on its way: the answer

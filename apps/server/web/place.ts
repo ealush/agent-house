@@ -51,3 +51,11 @@ export function readHash(hash: string): { path: string; place: SessionPlace } {
 /** A session key a link may name: "uid", or "host/uid" (and an old "@12" tmux window id). */
 export const isSessionKey = (path: string) => /^(?:[\w.-]+\/)?(?:@\d+|[\w-]{4,40})$/.test(path);
 
+/** Hands a session its place, before it opens or while it's open (Session.tsx takes it). */
+export function handPlace(key: string, place: SessionPlace): void {
+  const detail: LinkPlace = { key, ...place, at: Date.now() };
+  try {
+    sessionStorage.setItem('ah.linkPlace', JSON.stringify(detail));
+  } catch {}
+  window.dispatchEvent(new CustomEvent('ah:link-place', { detail }));
+}

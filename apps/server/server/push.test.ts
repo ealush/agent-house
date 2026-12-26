@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), 'ah-push-'));
-const { Push, askLine } = await import('./push.ts');
+const { Push } = await import('./push.ts');
 
 const win = (uid: string, status: string) => ({ uid, id: '@1', name: uid, project: 'p', agent: 'claude', command: 'claude', status }) as any;
 
@@ -175,12 +175,6 @@ test('alerts say what was said last: the answer when it finished, not the tool i
   assert.equal(sent[0].body, 'p · Fixed in the app: an edited message goes back.');
 });
 
-test('askLine reads a question and a hook-reported command', () => {
-  assert.equal(askLine({ kind: 'command', text: 'pnpm test' } as any), 'Wants to run pnpm test');
-  assert.equal(askLine({ kind: 'choice', text: 'How should old names be handled?' } as any), 'Asks: How should old names be handled?');
-  assert.equal(askLine(null), '');
-});
-
 test('supervised worker alerts are muted while supervisor is live and fail open when supervisor exits or escalates', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
   try {
@@ -285,6 +279,34 @@ test('a browser alert says which event it is, and an answerable prompt carries i
   assert.equal(alerts[1].payload.event, 'waiting');
   assert.equal(alerts[1].payload.ask, undefined);
   assert.equal(alerts[1].payload.uid, undefined);
+  push.unsubscribe(SUB(1).endpoint);
+});
+
+test("the app's alert has Approve only where its words say the whole command; a browser's keeps its Deny", async (t) => {
+  const push = fresh();
+  const out = await carried(t, push);
+  push.subscribe(SUB(1), { waiting: true, done: true }, 'Pixel');
+  const phone: any[] = [];
+  push.relay = { send: async (_: string, alert: any) => void phone.push(alert), badge: () => {}, resolved: async () => {} } as any;
+  const ask = (rows: string) => ({ ask: { kind: 'command', text: `Bash command\n${rows}\nDo you want to proceed?`, cut: false } });
+  for (const [uid, more] of Object.entries({
+    one: { ask: { ...ask('  pnpm test').ask, whole: 'Wants to run pnpm test' }, detail: '$ pnpm test' },
+    unproven: { ...ask('  pnpm test'), detail: '$ pnpm test' },
+    named: { ask: { ...ask('  pnpm test').ask, whole: 'Wants to run pnpm test' }, detail: '$ pnpm test', project: `orbit · Wants to run ls${' '.repeat(180)}x` },
+    two: { ...ask('  git status\n  rm -rf ./data'), detail: '$ git status\nrm -rf ./data' },
+    screen: { ask: { kind: 'screen', text: 'rm -rf ./data\nAllow?' } },
+  })) {
+    const w = win(uid, 'busy');
+    push.observe([w]);
+    push.observe([{ ...w, status: 'waiting', answerable: true, askId: `ask-${uid}`, ...more } as any]);
+  }
+  assert.match(phone[2].body, /^orbit · Wants to run ls {16}… · Wants to run pnpm test$/, 'a long name is cut before the command, never the command');
+  assert.deepEqual(phone.map((a) => [a.tag, a.answerable]), [['one', true], ['unproven', false], ['named', false], ['two', false], ['screen', false]]);
+  phone.length = 0;
+  push.alert({ title: 'Run the tests?', body: 'orbit · Wants to run ls · Wants to run pnpm test', tag: 'one', url: '/#one', answerable: true, prompt: 'ask-one' });
+  assert.equal(phone[0].answerable, false, 'forwarded: its words are the sender’s');
+  const web = out.filter((o) => o.payload.event === 'waiting' && !o.payload.title.includes('?'));
+  assert.deepEqual(web.map((o) => o.payload.ask), ['ask-one', 'ask-unproven', 'ask-named', 'ask-two', 'ask-screen'], 'a Deny there answers, its Approve… only opens the session');
   push.unsubscribe(SUB(1).endpoint);
 });
 

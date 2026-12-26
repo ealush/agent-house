@@ -51,7 +51,7 @@ mkdirSync(dir, { recursive: true });
 const says = (n, type, content) => appendFileSync(join(dir, id + '.jsonl'), JSON.stringify({ type, uuid: 'm' + n, sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: type, content } }) + '\\n');
 for (let n = 0; n < 30; n++) says(n, n % 2 ? 'assistant' : 'user', [{ type: 'text', text: 'Message ' + n + '. ' + 'Some words to scroll past. '.repeat(8) }]);
 says(30, 'assistant', [{ type: 'tool_use', id: 'call-1', name: 'Bash', input: { command: './keys/rotate.sh', description: 'Rotate the keys' } }]);
-const draw = () => process.stdout.write('\\x1b[2J\\x1b[H Bash command\\r\\n   ./keys/rotate.sh\\r\\n   Rotate the keys\\r\\n Do you want to proceed?\\r\\n ❯ 1. Yes\\r\\n   2. No\\r\\n');
+const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + '─'.repeat(process.stdout.columns) + '\\r\\n Bash command\\r\\n   ./keys/rotate.sh\\r\\n   Rotate the keys\\r\\n Do you want to proceed?\\r\\n ❯ 1. Yes\\r\\n   2. No\\r\\n');
 draw();
 process.stdout.on('resize', draw);
 setInterval(() => {}, 1e6);

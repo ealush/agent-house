@@ -68,7 +68,12 @@ struct InterruptedIncident: Equatable, Sendable, Identifiable {
     let incident: InterruptionsStateDTO.Incident
     /// Its sessions from History, the ones that were working first.
     let sessions: [HistoryRow]
-    var id: String { incident.id }
+    /// In one Space's Inbox, its sessions there: what's restored or dismissed. Nil: all of them.
+    var only: [String]? = nil
+    /// The Space this is the part of; nil: the whole incident.
+    var place: InboxProject? = nil
+    /// A part isn't the whole: a card that becomes the other is a new one, and is read first.
+    var id: String { place.map { "\(incident.id) in \($0.host)/\($0.name)" } ?? incident.id }
 
     /// "3 sessions were interrupted", or one's own title; never "1 sessions" when its row isn't
     /// in History (it lists only so many).
@@ -256,7 +261,10 @@ enum SessionOrdering {
 /// pins on top of each.
 struct InboxSections: Equatable, Sendable {
     let waiting: [SessionRow]
+    /// A Chief's workers with no row of their own, by its key: listed under it, or with the quiet ones.
     let workers: [String: [SessionRow]]
+    /// All of a Chief's live workers, by its key, wherever each is listed: what its line counts and opens to.
+    let teams: [String: [SessionRow]]
     let running: [SessionRow]
     /// It can't go on, and not for want of an answer: its plan's limit, a message that wasn't sent,
     /// or messages waiting in a session at rest.
@@ -270,27 +278,33 @@ struct InboxSections: Equatable, Sendable {
     /// "1 of 2 hosts online." when some aren't: a phone has no sidebar to say it.
     private let hosts: String
 
-    init(rows: [SessionRow], reviews: [ReviewStateDTO.Alert], hostsOnline: Int, hostsTotal: Int, narrow: Bool) {
+    /// `among`: every session, when `rows` are only a Space's. A Chief's workers are its own in any.
+    init(rows: [SessionRow], among all: [SessionRow]? = nil, reviews: [ReviewStateDTO.Alert], hostsOnline: Int, hostsTotal: Int, narrow: Bool) {
         // Pins on top of each section, as in every other list.
         func pinsFirst(_ rows: [SessionRow]) -> [SessionRow] { rows.filter(\.dto.pinned) + rows.filter { !$0.dto.pinned } }
         waiting = pinsFirst(rows.filter { $0.dto.status == .waiting })
         // Group only within the selected scope. Never bury a request, a queue or a limit.
         let chiefs = Dictionary(rows.filter { $0.dto.supervision?.role == .chief && $0.dto.status != .waiting }
             .map { ($0.host + "/" + $0.uid, $0) }, uniquingKeysWith: { first, _ in first })
-        var teams: [String: [SessionRow]] = [:]
+        var folded: [String: [SessionRow]] = [:]
         let topLevel = rows.filter { row in
             guard row.dto.supervision?.role == .worker, let owner = row.dto.supervision?.managedBy,
                   let chief = chiefs[row.host + "/" + owner], !row.dto.pinned,
                   row.dto.queued == 0, row.dto.unsent == 0, row.word != .limited, row.word != .needsYou,
                   row.word != .working || chief.word == .working else { return true }
-            teams[chief.key, default: []].append(row)
+            folded[chief.key, default: []].append(row)
             return false
         }
         // Those at work first, in the list's own order (it doesn't move as they talk), then those with
         // news, then the ones at rest, the latest first. Who needs you is on top of the Inbox already.
-        workers = teams.mapValues { team in
+        func byWhatTheyDo(_ team: [SessionRow]) -> [SessionRow] {
             let resting = team.filter { $0.word != .working }.sorted { $0.lastActive > $1.lastActive }
             return team.filter { $0.word == .working } + resting.filter { $0.word != .idle } + resting.filter { $0.word == .idle }
+        }
+        workers = folded.mapValues(byWhatTheyDo)
+        teams = chiefs.values.reduce(into: [:]) { teams, chief in
+            let team = SpacePortalLogic.workersOf(all ?? rows, chiefUid: chief.uid, host: chief.host)
+            if !team.isEmpty { teams[chief.key] = byWhatTheyDo(team) }
         }
         func isHeld(_ row: SessionRow) -> Bool { row.word == .limited || row.dto.unsent > 0 || (row.dto.queued > 0 && row.dto.status != .busy) }
         held = pinsFirst(topLevel.filter { $0.dto.status != .waiting && isHeld($0) }.sorted { $0.lastActive > $1.lastActive })
@@ -306,10 +320,10 @@ struct InboxSections: Equatable, Sendable {
     /// The line by the Inbox's title. What needs you, works or finished is right under it, each
     /// under its own heading with its count, so this says only what those don't: that nothing
     /// needs you, and hosts that aren't there. `asked`: what else waits on you (a job's
-    /// decision, sessions cut off together).
-    func summary(asked: Int) -> String {
+    /// decision, sessions cut off together). `here`: narrowed to a Space, where that's all it can say.
+    func summary(asked: Int, here: Bool = false) -> String {
         let quiet = waiting.isEmpty && reviews.isEmpty && asked == 0 && !(running.isEmpty && rest.isEmpty)
-        return [hosts, quiet ? "Nothing needs you." : ""].filter { !$0.isEmpty }.joined(separator: " ")
+        return [hosts, quiet ? "Nothing needs you\(here ? " here" : "")." : ""].filter { !$0.isEmpty }.joined(separator: " ")
     }
 
     func visibleKeys(expanded: Set<String>, quiet showsQuiet: Bool = true) -> [String] {
@@ -318,6 +332,9 @@ struct InboxSections: Equatable, Sendable {
         }
     }
 
+    /// The sessions with a row of their own.
+    var listed: Set<String> { Set((waiting + running + rest).map(\.key)) }
+
     /// The app icon's badge: sessions that need you.
     var badge: Int { waiting.count }
 
@@ -325,12 +342,12 @@ struct InboxSections: Equatable, Sendable {
     /// (the page animates it, rather than cutting).
     var order: [String] {
         waiting.map { "w \($0.key)" } + held.map { "h \($0.key)" } + running.map { "r \($0.key)" } + finished.map { "f \($0.key)" } + quiet.map { "i \($0.key)" }
-            + workers.sorted { $0.key < $1.key }.flatMap { team in team.value.map { "t \($0.key)" } }
+            + teams.sorted { $0.key < $1.key }.flatMap { team in team.value.map { "t \($0.key)" } }
     }
 }
 
 extension SessionRow {
     /// Which request it waits on (the host's fingerprint of it, or its words from an older host);
-    /// nil when it waits on none.
-    var asking: String? { dto.status == .waiting ? dto.askId ?? dto.ask?.text ?? "waiting" : nil }
+    /// nil when it waits on none. The same request whose yes comes back, once all of it is in sight, is as new to a key as another.
+    var asking: String? { dto.status == .waiting ? (dto.askId ?? dto.ask?.text ?? "waiting") + (dto.ask?.cut == true ? "\ncut" : "") : nil }
 }
