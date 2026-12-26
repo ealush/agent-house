@@ -124,7 +124,7 @@ struct ShowInboxIntent: AppIntent {
     static let openAppWhenRun = true
 
     @MainActor func perform() async throws -> some IntentResult {
-        await IntentHost.scene()?.show(.inbox)
+        await IntentHost.scene()?.go(Place(.inbox))
         return .result()
     }
 }

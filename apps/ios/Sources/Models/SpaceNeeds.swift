@@ -73,7 +73,7 @@ struct SpaceNeeds: Equatable, Sendable {
         var mine = self
         mine.asks = asks.filter { Self.place($0) == project }
         mine.decisions = decisions.filter { place(session: $0.from?.uid) == project }
-        mine.interrupted = interrupted.compactMap { $0.only { Self.place($0) == project } }
+        mine.interrupted = interrupted.compactMap { $0.part(of: project) }
         mine.reviews = reviews.filter { place($0) == project }
         mine.notices = notices.flatMap { notices in
             let open = notices.open.filter { place(session: $0.from?.uid) == project }
@@ -98,16 +98,21 @@ struct SpaceNeeds: Equatable, Sendable {
     static func words(_ count: Int) -> String? {
         count > 0 ? "\(count) need\(count == 1 ? "s" : "") you" : nil
     }
+
+    /// "2 need you elsewhere", in a Space where nothing does.
+    static func elsewhere(_ count: Int) -> String? { words(count).map { "\($0) elsewhere" } }
 }
 
 extension InterruptedIncident {
-    /// Those of its sessions, as an incident of their own: restoring or dismissing it leaves the others.
-    func only(_ mine: (HistoryRow) -> Bool) -> InterruptedIncident? {
-        let kept = sessions.filter(mine)
+    /// Its sessions in that Space, as an incident of their own: restoring or dismissing it leaves the others.
+    /// Named one by one even when they're all of them: another can still join the incident.
+    func part(of project: InboxProject) -> InterruptedIncident? {
+        let kept = sessions.filter { SpaceNeeds.place($0) == project }
         guard !kept.isEmpty else { return nil }
-        guard kept.count < incident.count else { return self }
+        // ah brings these back while there's one it hasn't given up on.
+        let reviving = incident.reviving.map { $0 && kept.contains { $0.dto.interrupted?.failed == nil } }
         let part = InterruptionsStateDTO.Incident(id: incident.id, cause: incident.cause, at: incident.at, count: kept.count,
-                                                  midTurn: kept.filter { $0.dto.interrupted?.midTurn == true }.count, reviving: incident.reviving)
-        return InterruptedIncident(incident: part, sessions: kept, only: kept.map(\.dto.ref))
+                                                  midTurn: kept.filter { $0.dto.interrupted?.midTurn == true }.count, reviving: reviving)
+        return InterruptedIncident(incident: part, sessions: kept, only: kept.map(\.dto.ref), place: project)
     }
 }

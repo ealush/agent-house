@@ -75,6 +75,9 @@ final class SceneModel {
     /// The Inbox lists the notes instead of the sessions.
     var inboxShowsNotes = false
 
+    /// The job whose question an alert you opened is about: its card opens, then this goes.
+    var askedAbout: String?
+
     /// The top of the Inbox is on screen, where what needs you is (its title says so as it comes
     /// and goes; the Mac's has none, and nudges as everywhere).
     var inboxTopShown = false
@@ -1992,6 +1995,13 @@ final class SceneModel {
             sheet = .settings(section)
         case .inbox where place.searching:
             openSearch()
+        case .inbox:
+            // From an alert, a link or the home screen, for something that needs you: a Space you were in,
+            // its notes or a search could leave it out.
+            inboxProject = nil
+            inboxShowsNotes = false
+            searchOpen = false
+            show(.inbox)
         default:
             show(place.route)
         }

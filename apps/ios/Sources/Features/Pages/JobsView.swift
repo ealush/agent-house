@@ -272,7 +272,7 @@ struct JobDecisionCard: View {
     /// On a request's card.
     private var theme: Theme { page.inRequest }
     @State private var expanded = false
-    @State private var words = ""
+    private var words: String { model.typed[decision.runId] ?? "" }
     @FocusState private var typing: Bool
 
     private var said: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -355,7 +355,7 @@ struct JobDecisionCard: View {
             if decision.freeText == true {
                 HStack(alignment: .bottom, spacing: AnswerLayout.apart) {
                     AnswerField(focus: { typing = true }) {
-                        TextField("Your answer", text: $words, prompt: Text(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer").foregroundStyle(theme.answer(\.hint)), axis: .vertical)
+                        TextField("Your answer", text: Binding(get: { words }, set: { model.typed[decision.runId] = $0 }), prompt: Text(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer").foregroundStyle(theme.answer(\.hint)), axis: .vertical)
                             .lineLimit(1...4)
                             .font(.ah(.body))
                             .focused($typing)

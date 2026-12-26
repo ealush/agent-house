@@ -16,6 +16,8 @@ final class JobsModel {
     private(set) var loaded = false
     /// Jobs and runs with a request out: their buttons wait for it.
     private(set) var busy: Set<String> = []
+    /// Your own words for a question, by run, until it's answered: its card goes while you look into another Space.
+    var typed: [String: String] = [:]
 
     init(api: APIClient) { self.api = api }
 
@@ -56,7 +58,10 @@ final class JobsModel {
 
     /// A decision's answer: going ahead runs its follow-up; an agent's question goes back to it.
     func decide(run: String, _ answer: DecisionAnswer) async -> Bool {
-        await guarded(run) { [api] in _ = try await api.decideRun(run, answer) } then: { [self] in await load() }
+        await guarded(run) { [api] in _ = try await api.decideRun(run, answer) } then: { [self] in
+            typed[run] = nil
+            await load()
+        }
     }
 
     /// A run not sure to have arrived: send it again, or leave it.

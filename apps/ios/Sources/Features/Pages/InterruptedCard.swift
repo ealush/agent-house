@@ -25,10 +25,10 @@ struct InterruptedCard: View {
                 if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: open) }
                 InterruptedFailures(incident: nil, error: model.errors[incident.id])
                 HStack(spacing: 10) {
-                    Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id, only: incident.only) } }
+                    Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident) } }
                         .ahFilled()
                         .lineLimit(1).fixedSize()
-                    Button("Dismiss") { Task { await model.dismiss(incident.id, only: incident.only) } }
+                    Button("Dismiss") { Task { await model.dismiss(incident) } }
                         .ahQuiet()
                         .lineLimit(1).fixedSize()
                 }

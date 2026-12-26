@@ -33,6 +33,9 @@ struct PushPayload: Equatable, Sendable {
         return nil
     }
 
+    /// The job whose question an alert is about, by the alert's own id (the host's tag, `job-<id>`).
+    static func question(alert id: String) -> String? { id.hasPrefix("job-") ? String(id.dropFirst(4)) : nil }
+
     init?(_ userInfo: [AnyHashable: Any], from source: Source = .push) {
         guard let ah = userInfo["ah"] as? [String: Any], let route = ah["route"] as? String else { return nil }
         link = DeepLink(route: route, host: ah["host"] as? String)

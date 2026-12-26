@@ -98,12 +98,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #if targetEnvironment(macCatalyst)
         for activity in options.userActivities where handleSpotlight(activity) { break }
         #endif
-        if let link = (options.userActivities.first?.userInfo?["link"] as? String).flatMap(URL.init(string:)) { handle(link) }
+        if let link = (options.userActivities.first?.userInfo?["link"] as? String).flatMap(URL.init(string:)) {
+            model.askedAbout = options.userActivities.first?.userInfo?["question"] as? String
+            handle(link)
+        }
         // A tap that opened the app (an action never opens a window); the app delegate hears
         // the same response and leaves it to this window.
         if let response = options.notificationResponse, response.actionIdentifier == NotificationResponses.defaultAction,
            let payload = SealedAlerts.payload(response.notification.request), NotificationClaims.claim(NotificationClaims.id(response)) {
-            open(payload.link, origin: payload.origin)
+            open(payload.link, origin: payload.origin, question: PushPayload.question(alert: response.notification.request.identifier))
             if let draft = payload.draft, let key = payload.link.sessionKey(localHost: model.account?.hostname) { Self.draft(draft, into: key) }
         }
         if let item = options.shortcutItem { _ = perform(item) }
@@ -116,7 +119,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     private func perform(_ item: UIApplicationShortcutItem) -> Bool {
         guard let action = QuickAction(rawValue: item.type), let model else { return false }
-        model.perform(action.command)
+        // It says how many need you: all of them, not one Space's.
+        if action == .inbox { model.go(Place(.inbox)) } else { model.perform(action.command) }
         return true
     }
 
@@ -247,8 +251,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     /// Goes to a link in this window: picks the account that serves its host, then the place.
-    func open(_ link: DeepLink, origin: String?) {
+    /// `question`: the job whose question it's about, for the Inbox to open.
+    func open(_ link: DeepLink, origin: String?, question: String? = nil) {
         guard let model else { return }
+        model.askedAbout = question
         let app = model.app
         if let origin { model.useAccount(origin) }
         else if let host = link.host, let account = app.accounts.first(where: { $0.hostname == host || $0.hub.hosts.contains { $0.name == host } }) {
@@ -301,14 +307,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     /// From the app delegate (a notification tap): the foreground window, else the most recent.
-    static func open(_ link: DeepLink, origin: String?) {
+    static func open(_ link: DeepLink, origin: String?, question: String? = nil) {
         if let delegate = front {
-            delegate.open(link, origin: origin)
+            delegate.open(link, origin: origin, question: question)
         } else {
             // No window yet: ask for one; it opens the link once connected.
             let activity = NSUserActivity(activityType: activityType)
             var info: [String: Any] = ["link": link.url.absoluteString]
             if let origin { info["origin"] = origin }
+            if let question { info["question"] = question }
             activity.userInfo = info
             UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { _ in }
         }

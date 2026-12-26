@@ -70,7 +70,10 @@ struct InterruptedIncident: Equatable, Sendable, Identifiable {
     let sessions: [HistoryRow]
     /// In one Space's Inbox, its sessions there: what's restored or dismissed. Nil: all of them.
     var only: [String]? = nil
-    var id: String { incident.id }
+    /// The Space this is the part of; nil: the whole incident.
+    var place: InboxProject? = nil
+    /// A part isn't the whole: a card that becomes the other is a new one, and is read first.
+    var id: String { place.map { "\(incident.id) in \($0.host)/\($0.name)" } ?? incident.id }
 
     /// "3 sessions were interrupted", or one's own title; never "1 sessions" when its row isn't
     /// in History (it lists only so many).
