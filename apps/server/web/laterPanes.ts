@@ -6,6 +6,8 @@ import { dismissToast, toast } from './toast.tsx';
 import { unsent } from './unsent.ts';
 
 const SAY_MS = 400;
+/** A terminal drawn anew takes a moment, and a key pressed in it goes nowhere: the split comes once you've rested this long. */
+const REST_MS = 700;
 const WRITES = 'textarea, input, [contenteditable]';
 /** What a session drawn anew as a pane would lose: a window of its own, an answer half given, words being said. */
 const begun = () => !!document.querySelector('dialog[open]') || unsent(true);
@@ -37,6 +39,8 @@ export function useLaterPanes(panes: { here: () => boolean; wait: () => Promise<
     waits.current = { what, again: () => void (said && released && drop.current()) };
     let writing = false;
     let composing = false;
+    /** The last key in a terminal. */
+    let typed = -REST_MS;
     let said = 0;
     const hears = (e: Event) => {
       // Keys held down ask again and again: that's one ask.
@@ -45,7 +49,11 @@ export function useLaterPanes(panes: { here: () => boolean; wait: () => Promise<
       if (e.type.startsWith('composition')) composing = e.type !== 'compositionend';
       const at = e.target instanceof Element ? e.target : null;
       // A terminal's keys never become text in its box: they're heard as they're pressed.
-      if (e instanceof KeyboardEvent ? at?.closest('.xterm') && !e.ctrlKey && !e.altKey && !e.metaKey : at?.closest(WRITES)) writing = true;
+      if (e instanceof KeyboardEvent) {
+        if (!at?.closest('.xterm') || e.ctrlKey || e.altKey || e.metaKey) return;
+        typed = e.timeStamp;
+        writing = true;
+      } else if (at?.closest(WRITES)) writing = true;
     };
     const heard = ['beforeinput', 'pointerdown', 'keydown', 'keyup', 'compositionstart', 'compositionend'];
     heard.forEach((type) => addEventListener(type, hears, true));
@@ -70,7 +78,7 @@ export function useLaterPanes(panes: { here: () => boolean; wait: () => Promise<
         return void toast({ text: ready.says, action: { label: 'Open', run: ready.go } });
       }
       // A word still being composed would be lost with its box, and what's begun with its session.
-      if (composing || yours) {
+      if (composing || yours || performance.now() - typed < REST_MS) {
         if (yours && !held) {
           held = true;
           clearTimeout(timer);

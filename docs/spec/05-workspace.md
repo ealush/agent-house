@@ -17,7 +17,8 @@ A split bar above the panes says "Split view · N panes" with **Exit split**.
 On the web, a split asked for before the panes' code has loaded waits for it, and until then nothing else changes. Going
 elsewhere drops it. After a moment the page says that it's coming; from then on the same keys, or × on that notice, call it
 off. It also waits while you've begun something in the session that a redrawn one would lose (a window of its own, an answer
-half given), and says so. If you've written since you asked, the keyboard stays where you write.
+half given), and says so, and while you type in a terminal, till you pause. If you've written since you asked, the
+keyboard stays where you write.
 
 ## WS-2 · Pane chooser — shipped
 
