@@ -88,6 +88,37 @@ async function small(page: Page) {
   }, SMALLER);
 }
 
+test('phone: a key of the terminal pressed is a step off its own face, light and dark', { skip, timeout: 60_000 }, async () => {
+  for (const theme of ['light', 'dark'] as const) {
+    const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], host.agentUid, theme);
+    await page.getByRole('button', { name: 'Show terminal' }).tap();
+    const key = page.locator('.key').filter({ hasText: /^↑$/ });
+    await key.waitFor();
+    // How bright it's seen, over the bar's own ground.
+    const seen = () => key.evaluate((e) => {
+      const ink = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')!;
+      for (const el of [e.closest('.keybar-ground')!, e]) {
+        ink.fillStyle = getComputedStyle(el).backgroundColor;
+        ink.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = ink.getImageData(0, 0, 1, 1).data;
+      return Math.round((r + g + b) / 3);
+    });
+    await page.waitForTimeout(400);
+    const face = await seen();
+    const box = (await key.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(400);
+    const pressed = await seen();
+    await page.mouse.up();
+    const step = Math.abs(pressed - face);
+    assert.ok(step >= 10 && step <= 40, `${theme}: ${face} at rest, ${pressed} pressed`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 for (const [name, options] of [
   ['phone', devices['iPhone 15 Pro']],
   ['iPad', { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } }],
