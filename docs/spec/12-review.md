@@ -97,7 +97,9 @@ are a Back away. Overview has what the layer changes (files, +/−, its branches
 Briefing, then its findings and Architecture. *Queue* that can't save says why in its own sheet, not
 on the page under it.
 What the diff compares, its files and *Wrap long lines* are in the bar's ··· there: code scrolls
-sideways in its file, its numbers staying put, until you ask for it wrapped.
+sideways in its file, its numbers staying put, until you ask for it wrapped. As the page changes width (the sidebar opens, a
+device turns, a window is made half as wide), the first whole line of code in sight stays the first, wherever the
+lines now wrap.
 
 *Reject* (a layer's ···) asks what you want for it: *Request changes* (it
 stays; you write what should change in the send dialog, REV-8), *Take it out
@@ -122,6 +124,9 @@ touch, a tap picks a line and a second tap stretches the range to it; a bar
 above the tab bar says which lines and offers *Ask reviewer* and *Add finding*.
 On the web a comment you leave half-written, to look at something else, is on its line when you come back
 to the layer, until it's sent, queued or asked.
+So is a question half written to the reviewer, in its box, with what's attached to it and whether it's about the
+whole stack: the panel folded, another page, or the phone's layout in place of the desktop's. One you've asked is
+too, till its answer comes; one that couldn't be asked, till you ask it again or clear the conversation.
 One conversation per stack, which follows you between layers: each question
 records the layer it was asked on (or the whole stack) and what you attached
 to it (findings, lines of a diff, a file), and the reviewer gets those spelled
