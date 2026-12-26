@@ -249,14 +249,18 @@ test('the owner is warned of what its hook told and the screen doesn’t show, n
 });
 
 // Recorded with 2.1.358: it waits for the hook before a call, and draws a request 2 ms before the one that tells it has even begun.
-test('while another command has begun, the request on the screen may be its: only the owner says yes', () => {
+test('while a command has begun that the request on the screen may be, only the owner says yes', () => {
   const own = drawn('', 'pnpm test', 80);
   const now = Math.floor(Date.now() / 1000);
-  const late = tells('pnpm lint', 'Sub-0123abcd', now);
+  const late = tells('pnpm test\ngit push --force', 'Main', now);
   assert.equal(refused(own, `${late} ${tells('pnpm test')}`, 80), 'not_on_screen');
   assert.equal(owners(own, `${late} ${tells('pnpm test')}`, 80).warns, false);
   assert.equal(refused(own, `${tells('pnpm test')} ${late}`, 80), 'not_on_screen', 'whichever was first');
-  assert.equal(refused(own, `${tells('pnpm lint', 'Main', now - 700)} ${tells('pnpm test')}`, 80), null, 'one that ended without a word: no command runs that long');
+  assert.equal(refused(own, `Main:0:${'0'.repeat(64)}:${now} ${tells('pnpm test')}`, 80), 'not_on_screen', 'one with a hidden sign: nobody knows how it is drawn');
+  assert.equal(refused(own, `${tells('pnpm lint', 'Main', now)} ${tells('pnpm test')}`, 80), null, 'no longer than what is drawn: with a line left out it would be shorter');
+  assert.equal(refused(own, `${tells('pnpm test\ngit push --force', 'Sub-0123abcd', now)} ${tells('pnpm test')}`, 80), null, "a subagent's: its heading would say so");
+  assert.equal(refused(own.with(1, ' Bash command · from the general-purpose agent'), `${tells('pnpm test\ngit push --force', 'Sub-0123abcd', now)} ${tells('pnpm test', 'sub-89abcdef')}`, 80), 'not_on_screen', "and one subagent's beside another's");
+  assert.equal(refused(own, `${tells('pnpm test\ngit push --force', 'Main', now - 700)} ${tells('pnpm test')}`, 80), null, 'one that ended without a word: no command runs that long');
   assert.equal(refused(own, late, 80), 'not_on_screen', 'told of as begun, not as asked');
 });
 

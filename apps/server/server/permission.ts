@@ -119,10 +119,19 @@ function drawnCommand(rows: string[], width: number): { text: string; sub: boole
 }
 
 /**
+ * Whether what's drawn may be a command that has only begun (told with a capital): not one of the other side's (a subagent's request says so in its
+ * heading), nor one that is no longer than what's drawn, as lines left out without a sign would only make it shorter. Length 0: it isn't known.
+ */
+const mayBe = (t: string, drawn: { text: string; sub: boolean }) => {
+  const [whose, length, , at] = t.split(':');
+  return /^[MS]/.test(whose!) && whose!.startsWith('S') === drawn.sub && (length === '0' || Number(length) > drawn.text.length) && Date.now() / 1000 - Number(at) < LONGEST;
+};
+
+/**
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
  * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,
  * the last one first: whose each is, how long its command is without spaces, that command's digest, and when. With a capital, a command that has
- * begun and may ask yet: Claude Code draws before its hook has told, so while there is one, what's drawn may be that. What's judged is `ask`'s text, so the command has to stand in it.
+ * begun and may ask yet: Claude Code draws before its hook has told, so what's drawn may be that (`mayBe`). What's judged is `ask`'s text, so the command has to stand in it.
  *
  * Several may wait at once. They're drawn one after another, not always as they were told, so then the last one told may not be the
  * one that's drawn: nobody but the owner may say yes, and for the owner any that waits counts, where no sign for lines left out stands there.
@@ -131,14 +140,13 @@ export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null
   const command = hook?.kind === 'command' ? hook.text.trim() : '';
   const all = said.split(' ').filter((t) => CALL.test(t));
   const told = all.filter((t) => /^[ms]/.test(t)).slice(0, MOST);
-  const began = all.some((t) => /^[MS]/.test(t) && Date.now() / 1000 - Number(t.split(':')[3]) < LONGEST);
   const tells = said.startsWith('tells');
   if (!command && !tells) return ask;
   const text = ask.text ?? '';
   const drawn = told.length ? drawnCommand(rows, width) : null;
   const digest = drawn && bare(text).includes(drawn.text) ? createHash('sha256').update(drawn.text).digest('hex') : null;
   const is = (t: string) => !!digest && !!drawn!.text && t.startsWith(drawn!.sub ? 'sub' : 'main') && t.includes(`:${drawn!.text.length}:${digest}:`);
-  const proven = told.length === 1 && !began && is(told[0]!) && drawn!.count < 2;
+  const proven = told.length === 1 && is(told[0]!) && drawn!.count < 2 && !all.some((t) => mayBe(t, drawn!));
   const entry = told.slice(0, drawn?.count || MOST).find(is);
   const shown = proven || (!!entry && !leftOut(text));
   const heading = bare(text.split('\n')[0]!);
