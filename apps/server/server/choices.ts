@@ -866,6 +866,12 @@ const AGY_WRITE_IN = /^Write-in\.\.\.$/;
 const AGY_WRITING = /^\s*enter Submit\b/;
 /** That line, with what's typed so far. */
 const AGY_ANSWER = /^\s*Your answer:/;
+/** agy's line for words of your own, open under its question: the rows it consists of. Its options may have scrolled away for it. */
+export function agyWriting(lines: string[]): string[] {
+  const foot = lines.findLastIndex((l) => AGY_WRITING.test(l));
+  const line = lines.findLastIndex((l, i) => i < foot && AGY_ANSWER.test(l));
+  return line < 0 ? [] : [lines[line], lines[foot]];
+}
 
 /** A question as agy's ask_question call carries it (its conversation: server/feed/adapters/agy.ts). */
 export type AgyAsked = { question: string; multiSelect: boolean; options: string[] };

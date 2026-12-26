@@ -19,7 +19,7 @@ import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { asksLeave, isUnread, readPermission, toldWhole, type Permission } from './permission.ts';
 import { compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { agyWriting, approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -758,7 +758,9 @@ const besides = (l: string) => l.split(/\s{2,}|[┌│└]/)[0].trim();
 function questionRows(drawn: string[], q: Asked): { rows: string[]; words: string; options: Map<number, string> } | null {
   const bare = (s: string) => s.replace(/[│\s]+/g, '');
   const whole = bare(q.question);
-  const isWords = (l: string) => !NUMBERED.test(l) && bare(l).length > 1 && whole.includes(bare(l));
+  // agy counts its questions in front of their words.
+  const said = (l: string) => bare(l.replace(/^\s*Question \d+\/\d+:/, ''));
+  const isWords = (l: string) => !NUMBERED.test(l) && said(l).length > 1 && whole.includes(said(l));
   // The last place that says it, its rows together: the conversation above may quote it.
   const end = drawn.findLastIndex(isWords);
   const words = end < 0 ? [] : drawn.slice(drawn.findLastIndex((l, i) => i < end && !isWords(l)) + 1, end + 1);
@@ -770,7 +772,7 @@ function questionRows(drawn: string[], q: Asked): { rows: string[]; words: strin
     options.set(Number(m[1]), besides(m[2]));
     rows.push(l);
   }
-  return rows.length ? { rows, words: words.map(bare).join(''), options } : null;
+  return rows.length ? { rows, words: words.map(said).join(''), options } : null;
 }
 
 /**
@@ -779,8 +781,11 @@ function questionRows(drawn: string[], q: Asked): { rows: string[]; words: strin
  */
 export function stillAsked(first: AskingNow, now: AskingNow, q: Asked): string[] | null {
   const report = ({ hook }: AskingNow) => (hook?.kind === 'choice' ? JSON.stringify(hook) : null);
-  if (now.ask?.kind !== first.ask?.kind || report(first) !== report(now)) return null;
+  const writing = agyWriting(now.drawn);
+  if ((now.ask?.kind !== first.ask?.kind && !writing.length) || report(first) !== report(now)) return null;
   const [was, is] = [questionRows(first.drawn, q), questionRows(now.drawn, q)];
+  // A short pane shows agy's line for your words and none of the rest.
+  if (writing.length && !is?.words && !is?.options.size) return writing;
   if (!was || !is || was.words !== is.words) return null;
   if (!was.words && ![...is.options.keys()].some((n) => was.options.has(n))) return null;
   for (const [n, label] of is.options) if (was.options.has(n) && was.options.get(n) !== label) return null;
