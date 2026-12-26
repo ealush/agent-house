@@ -542,7 +542,7 @@ for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui'
     const { page, answers } = await asking(name, { view, plain: how === 'unseen', cut: how === 'cutoff', agent: 'claude' });
     if (where === 'the Inbox') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
-    await card.getByText(`Approve this one in its terminal: ${how === 'cutoff' ? 'only part of what it asks is' : "its answers aren't"} in sight here.`).waitFor({ timeout: 30_000 });
+    await card.getByText(how === 'cutoff' ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here.").waitFor({ timeout: 30_000 });
     assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
     if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
       await page.setViewportSize(viewport);

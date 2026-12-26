@@ -310,11 +310,11 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   );
 });
 
-/** Where a yes can only be given in the terminal: which answer Enter would pick there isn't in sight. Deny's key only says no. */
+/** Where a yes can only be given in the terminal: which answer Enter would pick, or all of what's asked (`unseen`), isn't in sight. Deny's key only says no. */
 export function DenyOnly({ unseen, may, onDeny }: { unseen?: true; may: May; onDeny: () => void }) {
   return (
     <>
-      <p className="ask-asked">Approve this one in its terminal: {unseen ? 'only part of what it asks is in sight here' : "its answers aren't in sight here"}.</p>
+      <p className="ask-asked">{unseen ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here."}</p>
       <div className="actions">
         <Pressable
           className="btn"
