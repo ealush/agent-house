@@ -9160,6 +9160,12 @@ ul.queue-items {
   pointer-events: none;
 }
 
+/* Its buttons stand for something else than a moment ago: they rest (askGuard.ts). */
+[data-rests] {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
 .ask-panel {
   display: flex;
   flex-direction: column;
