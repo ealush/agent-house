@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { age } from './agents.ts';
 import type { HostApi, NoticesState } from './api.ts';
+import { Coded } from './Coded.tsx';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
 
@@ -41,7 +42,7 @@ export function Notices({ notices, client, first, onOpen }: { notices: NoticesSt
             <li key={n.id} className={`notice ${n.level}`} data-flip={`notice:${n.id}`}>
               <Icon name={n.level === 'attention' ? 'flag' : 'bell'} size={14} />
               <div className="notice-body">
-                <p dir="auto">{n.text}</p>
+                <p dir="auto"><Coded text={n.text} links /></p>
                 <span className="notice-from">
                   {n.level === 'attention' && <b>Needs attention · </b>}
                   {who && (go ? <button className="linkish" onClick={go}><bdi>{who}</bdi></button> : <bdi>{who}</bdi>)}

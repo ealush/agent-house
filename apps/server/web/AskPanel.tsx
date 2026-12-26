@@ -104,12 +104,12 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
       {/* The question says it all when it asks to send what's listed under it. */}
       {!parts.review && <span className="card-kind">{parts.kind}</span>}
       {parts.description && <span className="ask-desc" dir="auto"><Coded text={parts.description} /></span>}
-      {parts.question && <p className="ask-asked" dir="auto"><Coded text={parts.question} /></p>}
+      {parts.question && <p className="ask-asked" dir="auto"><Coded text={parts.question} links /></p>}
       {parts.review && (
         <dl className="ask-review">
           {parts.review.map((r, i) => (
             <div key={i}>
-              <dt dir="auto"><Coded text={r.question} /></dt>
+              <dt dir="auto"><Coded text={r.question} links /></dt>
               <dd dir="auto"><Coded text={r.answer} /></dd>
             </div>
           ))}
@@ -580,7 +580,7 @@ export function QuestionForm({ keys, may = () => true, onState, labelId, questio
           <fieldset key={qi} className="ask-question" data-q={qi}>
             <legend>
               <span className="ask-text" dir="auto" id={labelId && `${labelId}-q${qi}`}>
-                <Coded text={q.question} />
+                <Coded text={q.question} links />
               </span>
               {q.multiSelect && <span className="muted small"> Pick any.</span>}
             </legend>

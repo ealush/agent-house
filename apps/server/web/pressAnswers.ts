@@ -89,6 +89,8 @@ export function installPressAnswers(): void {
     const on = at.closest<HTMLElement>(CONTROLS);
     const card = cardOf(at);
     if (!card && !on?.hasAttribute('data-confirms')) return;
+    // A link answers nothing: its page opens beside this one, and the keyboard stays where it is, a finger's press too.
+    if (on?.matches('a[href]')) return e.preventDefault();
     const had = document.activeElement;
     // A finger's comes with its click.
     if (!finger) press = { on, card, had, stays: false, quiet: pointed };
