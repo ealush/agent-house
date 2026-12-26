@@ -272,7 +272,7 @@ test('one text stands for another only when it goes on from it, in whole words',
 
 type Said = { role: string; at: number; parts: Array<{ type: string; text: string }> };
 /** A host that keeps drafts, a queue and a conversation, reached or not; every write it was sent. */
-function host(o: { /** Its clock; null: it doesn't say. */ time?: (() => number) | null; /** By id (`sendId` 2); without it, a host too old to say. */ sent?: Record<string, 'queued' | 'delivering' | 'delivered'>; drafts?: Record<string, { text: string; at: number; client?: string }>; queue?: Array<{ id: string; text: string; at: number; unsent?: boolean }>; said?: Said[]; /** What it types in now, and watches for. */ inHand?: Record<string, { id: string; text: string; at: number }> } = {}) {
+function host(o: { /** Its clock; null: it doesn't say. */ time?: (() => number) | null; /** It has no such session (any more). */ gone?: boolean; /** By id (`sendId` 2); without it, a host too old to say. */ sent?: Record<string, 'queued' | 'delivering' | 'delivered'>; drafts?: Record<string, { text: string; at: number; client?: string }>; queue?: Array<{ id: string; text: string; at: number; unsent?: boolean }>; said?: Said[]; /** What it types in now, and watches for. */ inHand?: Record<string, { id: string; text: string; at: number }> } = {}) {
   const h = { away: false, /** A row taken out, and the answer lost. */ cut: false, /** Since when it runs. */ since: 0, inHand: o.inHand ?? {}, drafts: o.drafts ?? {}, queue: o.queue ?? [], said: o.said ?? [], puts: [] as string[], posts: [] as string[] };
   globalThis.fetch = (async (url: string, init: { method?: string; body?: string } = {}) => {
     if (h.away) throw new TypeError('Failed to fetch');
@@ -285,6 +285,7 @@ function host(o: { /** Its clock; null: it doesn't say. */ time?: (() => number)
       else delete h.drafts[uid];
     } else if (what === 'draft') out = { draft: h.drafts[uid] ? { device: 'iPhone', client: 'phone', ...h.drafts[uid] } : null };
     else if (what === 'sent') {
+      if (o.gone) return new Response('{"error":"session not found","code":"session_not_found"}', { status: 404, headers: { 'content-type': 'application/json' } });
       if (!o.sent) return new Response('{"error":"not found"}', { status: 404, headers: { 'content-type': 'application/json' } });
       out = { state: o.sent[String(url).split('/').pop()!] ?? null };
     } else if (what === 'queue' && init.method === 'DELETE') {
@@ -431,6 +432,14 @@ test('a host that starts again as it types a send in: no answer isn’t a no, an
   const [no] = outbox.failedSends('', 's56');
   assert.deepEqual([no.maybe, no.named], [true, false], 'may have been sent, and its id is no help: look before sending it again');
   assert.deepEqual([outbox.failedSends('', 's55'), outbox.allOutgoing().find((o) => o.id === 'out-55')?.state], [[], 'sent']);
+});
+
+test('a host that has no such session any more: a message for it may have been sent, not "not sent"', { timeout: 15_000 }, async () => {
+  host({ gone: true });
+  page({ kind: 'send', uid: 's57', id: 'out-57', text: 'before it went', at: Date.now() - 500, page: 'gone', named: true } as never);
+  await bringBack();
+  await until(() => outbox.failedSends('', 's57').length === 1, 'said');
+  assert.equal(outbox.failedSends('', 's57')[0].maybe, true);
 });
 
 test('a message is found by its id, never by another that says the same: waiting, in the conversation, or by a clock that is wrong', async () => {

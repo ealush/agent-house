@@ -131,9 +131,11 @@ export function takeBack(w: Words, asDraft: (draft: Words) => void, aside: boole
     // id: that's no proof either way.
     const started = Date.parse((await client.hostVersion().catch(() => null))?.running?.startedAt ?? '');
     const restarted = started > ((!client.base && byHost(w.at)?.from) || w.at);
+    // Nor is a host that no longer has the session at all.
+    const unsure = !w.named || restarted || (await client.sent(w.uid, w.id).then(() => false, (e) => e instanceof ApiError && e.code === 'session_not_found'));
     if (!wordsOf('send', w.base, w.uid, w.id)) return;
     forBox.add(w.id);
-    failSend(w.base, w.uid, { id: w.id, text: w.text, named: !!w.named && !restarted, maybe: !w.named || restarted, on: w.on });
+    failSend(w.base, w.uid, { id: w.id, text: w.text, named: !unsure, maybe: unsure, on: w.on });
     removeOutgoing([w.id]);
     if (aside) window.dispatchEvent(new CustomEvent('ah:not-sent', { detail: { uid: w.uid } }));
   })();

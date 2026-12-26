@@ -181,6 +181,27 @@ test('Send to…: what you changed in it is there again after the page is gone',
   await until(() => keptNone(page), 5000, 'put away, it goes');
 });
 
+test('Send to…, open before the page that wrote in it is gone: its words come into it', { skip, timeout: 90_000 }, async () => {
+  await launch(ah, 'claude', ah.project, 'Search index');
+  const ctx = await fresh();
+  const openIt = async (page: Page) => {
+    await page.keyboard.press('Control+Shift+P');
+    await page.locator('dialog.switcher[open] input').fill('Send to…');
+    await page.getByRole('option', { name: /Send to…/ }).first().click();
+    await page.locator('dialog.send-to textarea').waitFor({ timeout: 15_000 });
+  };
+  const first = await visit(ctx);
+  await openIt(first);
+  await first.locator('dialog.send-to textarea').fill('Only the index, not the ranking');
+  const page = await visit(ctx);
+  await openIt(page);
+  assert.notEqual(await page.locator('dialog.send-to textarea').inputValue(), 'Only the index, not the ranking', 'the open page has them');
+  await gone(first);
+  await until(async () => (await page.locator('dialog.send-to textarea').inputValue()) === 'Only the index, not the ranking', 8000, 'left by the page that is gone');
+  await page.locator('dialog.send-to').getByRole('button', { name: 'Cancel' }).click();
+  await until(() => keptNone(page), 5000, 'put away, it goes');
+});
+
 test('the side chat: words half-written, and a question the page closed over, are there again', { skip, timeout: 90_000 }, async () => {
   const ctx = await fresh();
   const subs = [{ id: 'model', name: 'Model', baseUrl: 'http://127.0.0.1:9', model: 'm', isDefault: true, hasKey: true }];
