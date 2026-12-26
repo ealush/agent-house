@@ -2713,7 +2713,8 @@ a.side-session {
 }
 
 .key:active {
-  background: var(--line-2);
+  /* A step off its own face: a see-through colour let the terminal's ground through, black in the light theme. */
+  background: color-mix(in srgb, var(--text) 10%, var(--raised));
 }
 
 .key.mod.on {

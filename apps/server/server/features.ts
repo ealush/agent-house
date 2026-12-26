@@ -51,6 +51,10 @@ export const FEATURES: Record<string, number> = {
   reviewMergePlan: 1,
   /** Review is told the commit you were shown: `head` (and `base`, what it was compared with) on POST …/layers/:pr/approve, /accept and /dispatch. Marking or accepting another than the current one is 409 `layer_moved_on` with the current `head`; approving without one is 409 `commit_not_named`; accepting without one settles the findings and marks nothing reviewed. GET …/layers/:pr/diff takes `head`/`base` too (the diff as it was at that commit), and `mode=push&from=<revision id>`: what was pushed after it. A comment is of the commit it was written on: POST …/findings and a dispatch's `comment` keep `head`/`base` (one never here is 404 `revision_not_found`), a finding answers with its `head`, and GET …/dispatch drafts its words with them. */
   reviewShownCommit: 1,
+  /** GET /api/review/stacks/:id/layers/:pr/diff says every file it changes, by git's own list: `files` `[{ path, from?, additions, deletions, binary, shown }]`. One not `shown` didn't fit in `text` (400 KB, whole files) and comes on its own with `&path=` (up to 8 MB; still not `shown`: longer than that). Absent for a `range`. */
+  reviewDiffFiles: 1,
+  /** A layer's `dispatch` (and `review.fixing[]` in the state) says where its message is: `phase` queued | delivered | working, by the message itself, and `asks` while the agent waits for your answer. `state` "unsent": you took it out of the queue. */
+  reviewMessagePhase: 1,
   /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
   usage: 1,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */
@@ -156,6 +160,8 @@ export const FEATURES: Record<string, number> = {
   trustList: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
+  /** DELETE /api/auth/passkeys/:id ends every sign-in made with it (`ended`: how many); GET /api/auth/overview's sessions say which passkeys can have made each (`madeWith`), and `?unsure=1` ends those with more than one too. */
+  passkeySignIns: 1,
 };
 
 /**

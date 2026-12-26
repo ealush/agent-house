@@ -50,7 +50,7 @@ import {
   type PrEvent,
   type ReviewThread,
 } from './gh.ts';
-import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, lineAt, mergeBase, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha } from './git.ts';
+import { branchHead, branchRef, clonesRepo, commitRefsIn, commitsOn, diff, diffStat, fetchStack, githubNames, isAncestor, localStacks, lineAt, mergeBase, patchFiles, patchId, pin, prRef, publishBranch, readable, remoteFor, resolve, resolveCommit, sameChange, sinceReview, unpinStack, validBranch, validSha, type PatchFile } from './git.ts';
 import {
   parseReply,
   parseVerdict,
@@ -150,6 +150,8 @@ export type SessionLite = {
   remotes?: () => Promise<string[]>;
   branch: string | null;
   live: boolean;
+  /** When the turn it's in began (unix seconds). */
+  turnSince?: number | null;
   /** When it started (unix seconds): its Commits list counts what was committed since. */
   startedAt?: number;
 };
@@ -164,6 +166,8 @@ export type ReviewDeps = {
   maySend: (uid: string, by: Says) => void;
   /** How far the turn for message `id` is: it waits its turn, it ended, or null where nobody can say. */
   turnFor?: (uid: string, id: string) => Promise<'waits' | 'ended' | null>;
+  /** Where a message sent under `id` is: waiting in the session's queue, typed in, or neither (you took it out). */
+  messageAt?: (uid: string, id: string) => Promise<'queued' | 'delivered' | null>;
   /** A needs-you push to devices that asked for those. */
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   /** Recompute the streamed state (the Inbox reads review alerts from it). */
@@ -202,7 +206,11 @@ export type LayerStatus = 'unreviewed' | 'changes' | 'fixing' | 'rereview' | 'ap
 export type Gate = { key: 'reviewed' | 'findings' | 'checks' | 'mergeable' | 'base' | 'below' | 'order'; ok: boolean; label: string; detail?: string };
 
 export type RevView = { id: number; baseSha: string; headSha: string; patchId: string; files: number; additions: number; deletions: number; summary: string | null; verdict: Verdict | null };
-export type DispatchView = { id: number; pr: number; kind: string; state: string; targetUid: string; targetTitle: string | null; targetAgent: string | null; sentAt: number; doneAt: number | null; findings: number[]; text: string };
+export type DispatchView = { id: number; pr: number; kind: string; state: string; targetUid: string; targetTitle: string | null; targetAgent: string | null; sentAt: number; doneAt: number | null; findings: number[]; text: string;
+  /** While it's under way: where the message is. `queued`: the agent hasn't got it yet; `working`: in the turn that began with it. */
+  phase?: 'queued' | 'delivered' | 'working';
+  /** The agent waits for your answer, to go on with this or with what it does before it. */
+  asks?: true };
 export type FindingView = {
   id: number;
   ownerPr: number;
@@ -341,7 +349,7 @@ export type SessionReviewLink = {
 /** What the streamed state carries: Inbox alerts, session banners, session links and the PR → stack map for session headers. */
 export type ReviewState = {
   alerts: ReviewAlert[];
-  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean }[];
+  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean; /** Where the message is, and whether the agent waits for your answer (DispatchView). */ phase?: DispatchView['phase']; asks?: true }[];
   branches: { repo: string; branch: string; stackId: string; pr: number; role: string; stackTitle: string }[];
   sessions: SessionReviewLink[];
 };
@@ -1288,7 +1296,9 @@ export class ReviewService {
       this.deps.sessions(),
     ]);
     const revs = readLoosely(layers, stored).length ? await this.reread(s).then(() => this.db.reviewRevision.findMany({ where: { stackId: id } })) : stored;
-    return buildStackView(s, { layers, revs, findings, dispatches, decisions }, { sessions, natives: this.native.get(s.repoRoot)?.stacks ?? [], methods: this.methods.get(s.repoRoot) ?? ['merge'], syncing: this.syncs.has(id), mergeUnread: (pr) => this.mergeUnread(id, pr) });
+    const messages = new Map<number, 'queued' | 'delivered' | null>();
+    if (this.deps.messageAt) for (const d of dispatches) if (ACTIVE_DISPATCH.includes(d.state) && d.kind !== 'github') messages.set(d.id, await this.deps.messageAt(d.targetUid, `rd-${d.id}`));
+    return buildStackView(s, { layers, revs, findings, dispatches, decisions }, { sessions, messages, natives: this.native.get(s.repoRoot)?.stacks ?? [], methods: this.methods.get(s.repoRoot) ?? ['merge'], syncing: this.syncs.has(id), mergeUnread: (pr) => this.mergeUnread(id, pr) });
   }
 
   async update(id: string, patch: { title?: string; planPath?: string | null; mergeMethod?: string; order?: number[]; ownerUid?: string | null; originUid?: string | null; state?: string }): Promise<StackView> {
@@ -1493,6 +1503,11 @@ export class ReviewService {
       const activeDispatches = await this.db.reviewDispatch.findMany({ where: { stackId: id, state: { in: ACTIVE_DISPATCH } } });
       for (const d of activeDispatches) {
         const l = layers.find((x) => x.pr === d.pr);
+        // The agent hasn't got it yet: what was pushed is an earlier turn's, and what comes is counted from here.
+        if (d.kind !== 'merge' && (await this.waits(d))) {
+          if (l?.headSha && l.headSha !== d.fromHead) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { fromHead: l.headSha } });
+          continue;
+        }
         const pushed = !!l && (d.kind === 'merge' ? l.state === 'merged' : !!l.headSha && l.headSha !== d.fromHead);
         if (pushed) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { state: 'done', doneAt: now() } });
       }
@@ -1638,9 +1653,11 @@ export class ReviewService {
 
   /**
    * `shown`: the revision to read, for a page that stays on the one it opened; without it, the
-   * current one. "push": what came after the revision `from` (its id).
+   * current one. "push": what came after the revision `from` (its id). `files` is every file it
+   * changes, by git's own list; the ones not `shown` weren't in the text's 400 KB, and each comes on
+   * its own when asked for by `path`.
    */
-  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', shown: Shown = {}, from?: number): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; from: string; to: string }> {
+  async layerDiff(id: string, pr: number, mode: 'this' | 'since' | 'cumulative' | 'push', shown: Shown = {}, from?: number, path?: string): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[]; from: string; to: string }> {
     const s = await this.stack(id);
     const l = await this.layer(id, pr);
     const newest = l.currentRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.currentRevId } }) : null;
@@ -1648,28 +1665,24 @@ export class ReviewService {
     const opened = shown.head ? await this.revisionShown(id, pr, shown) : null;
     if (shown.head && !opened) throw new ReviewError(404, `#${pr} has no ${shown.head.slice(0, 7)} here`, 'revision_not_found');
     const cur = opened ?? newest;
-    if (mode === 'push') {
-      const was = from ? await this.db.reviewRevision.findFirst({ where: { id: from, stackId: id, pr } }) : null;
-      if (!was) throw new ReviewError(404, `#${pr} has no such revision here`, 'revision_not_found');
-      const d = await sinceReview(s.repoRoot, { base: was.baseSha, head: was.headSha }, { base: cur.baseSha, head: cur.headSha });
-      return { ...d, from: was.headSha, to: cur.headSha };
-    }
-    if (mode === 'this') {
-      const d = await diff(s.repoRoot, cur.baseSha, cur.headSha);
-      return { kind: 'patch', text: d.patch, truncated: d.truncated, from: cur.baseSha, to: cur.headSha };
-    }
+    const patch = async (a: string, b: string) => {
+      const d = await patchFiles(s.repoRoot, a, b, path);
+      if (!d) throw new ReviewError(404, `${path} isn't in this diff`, 'file_not_in_diff');
+      return { kind: 'patch' as const, text: d.patch, truncated: d.truncated, files: d.files, from: a, to: b };
+    };
+    if (mode === 'this') return patch(cur.baseSha, cur.headSha);
     if (mode === 'cumulative') {
       const tip = await resolve(s.repoRoot, branchRef(id, s.trunk));
-      const from = tip ? await mergeBase(s.repoRoot, tip, cur.headSha) : null;
-      if (!from) throw new ReviewError(409, `${s.trunk} is not available locally`);
-      const d = await diff(s.repoRoot, from, cur.headSha);
-      return { kind: 'patch', text: d.patch, truncated: d.truncated, from, to: cur.headSha };
+      const start = tip ? await mergeBase(s.repoRoot, tip, cur.headSha) : null;
+      if (!start) throw new ReviewError(409, `${s.trunk} is not available locally`);
+      return patch(start, cur.headSha);
     }
-    const rev = l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
-    if (!rev) throw new ReviewError(409, 'not reviewed yet');
-    if (rev.headSha === cur.headSha && rev.baseSha === cur.baseSha) return { kind: 'patch', text: '', truncated: false, from: rev.headSha, to: cur.headSha };
-    const d = await sinceReview(s.repoRoot, { base: rev.baseSha, head: rev.headSha }, { base: cur.baseSha, head: cur.headSha });
-    return { ...d, from: rev.headSha, to: cur.headSha };
+    const was = mode === 'push' ? (from ? await this.db.reviewRevision.findFirst({ where: { id: from, stackId: id, pr } }) : null) : l.reviewedRevId ? await this.db.reviewRevision.findUnique({ where: { id: l.reviewedRevId } }) : null;
+    if (!was) throw mode === 'push' ? new ReviewError(404, `#${pr} has no such revision here`, 'revision_not_found') : new ReviewError(409, 'not reviewed yet');
+    if (was.headSha === cur.headSha && was.baseSha === cur.baseSha) return { kind: 'patch', text: '', truncated: false, files: [], from: was.headSha, to: cur.headSha };
+    const d = await sinceReview(s.repoRoot, { base: was.baseSha, head: was.headSha }, { base: cur.baseSha, head: cur.headSha }, path);
+    if (!d) throw new ReviewError(404, `${path} isn't in this diff`, 'file_not_in_diff');
+    return { ...d, from: was.headSha, to: cur.headSha };
   }
 
   /** Detailed check runs for a layer's head, with failure excerpts, flake detection, and whether a layer above passed CI. */
@@ -2328,6 +2341,27 @@ export class ReviewService {
     return at && (at.same || (!!cur && sameChangeAs(wrote, cur))) ? at : null;
   }
 
+  /** Sent messages seen typed in, the turn each began (as the session dates it), and what each last said of itself. */
+  private arrived = new Set<number>();
+  private turns = new Map<number, number>();
+  private answered = new Set<number>();
+  private told = '';
+
+  /** A message that had to wait and isn't seen typed in yet: what its agent does meanwhile isn't about it. */
+  private async waits(d: { id: number; targetUid: string; queueId: string | null; sawWork: boolean }): Promise<boolean> {
+    if (!this.deps.messageAt) return false;
+    return (await this.deps.messageAt(d.targetUid, `rd-${d.id}`)) !== 'delivered' || (!!d.queueId && !d.sawWork && !this.arrived.has(d.id));
+  }
+
+  /** The agent's conversation has the message and an answer after it: a turn too short to be seen working. */
+  private async answeredIn(d: { targetUid: string; text: string; sentAt: number }): Promise<boolean> {
+    const t = await this.deps.transcript(d.targetUid).catch(() => null);
+    const flat = (x: string) => x.replace(/\s+/g, ' ').trim();
+    const start = flat(d.text).slice(0, 120);
+    const mine = t?.prompts.findLast((p) => p.at >= (d.sentAt - 5) * 1000 && flat(p.text).includes(start));
+    return !!mine && t!.entries.some((e) => e.role === 'assistant' && e.at >= mine.at);
+  }
+
   /** Dispatches in flight: did the agent work, finish, and push? Runs every few seconds. */
   private async watch(): Promise<void> {
     if (this.merging.size) await this.watchMerges();
@@ -2335,6 +2369,7 @@ export class ReviewService {
     // them when the author pushes.
     const active = await this.db.reviewDispatch.findMany({ where: { state: { in: ACTIVE_DISPATCH }, kind: { not: 'github' } } });
     const due = now() - this.lastPoll > (active.length ? 30 : 300);
+    const seen: unknown[] = [];
     if (active.length) {
       const sessions = await this.deps.sessions();
       const endedStacks = new Set<string>();
@@ -2344,12 +2379,40 @@ export class ReviewService {
       for (const d of active) {
         const sess = sessions.find((x) => x.key === d.targetKey && x.live) ?? sessions.find((x) => x.uid === d.targetUid);
         const working = !!sess?.live && (sess.status === 'busy' || sess.status === 'waiting');
+        // Asked after the session's status: one typed in meanwhile is looked at next time.
+        const at = this.deps.messageAt ? await this.deps.messageAt(d.targetUid, `rd-${d.id}`) : 'delivered';
+        seen.push([d.id, at, sess?.status]);
+        if (at === 'queued' || (at === null && !d.sawWork)) {
+          // Back in the queue after all (it never reached the conversation).
+          if (d.sawWork) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { sawWork: false, state: 'sent' } });
+          this.arrived.delete(d.id);
+          // Taken out of the queue, and past an Undo: it's yours to send again.
+          if (at === null && now() - d.sentAt > 60) {
+            await this.db.reviewDispatch.update({ where: { id: d.id }, data: { state: 'unsent', doneAt: now() } });
+            await this.db.reviewFinding.updateMany({ where: { stackId: d.stackId, dispatchId: d.id, state: 'sent' }, data: { state: 'open', updatedAt: now() } });
+          }
+          continue;
+        }
+        if (this.deps.messageAt && d.queueId && !d.sawWork && !this.arrived.has(d.id)) {
+          // Just typed in: whatever was pushed before this isn't its work.
+          await this.sync(d.stackId).catch(() => {});
+          this.arrived.add(d.id);
+        }
+        // Working when the message went in is working on it: the queue types only into an agent that's free.
+        const turn = working ? (sess.turnSince ?? null) : null;
+        const next = d.sawWork && turn !== null && this.turns.has(d.id) && this.turns.get(d.id) !== turn;
+        if (turn !== null && !this.turns.has(d.id)) this.turns.set(d.id, turn);
         if (working && !d.sawWork) await this.db.reviewDispatch.update({ where: { id: d.id }, data: { sawWork: true, state: 'working' } });
-        // A turn that started and stopped, or a session that went away after working, is done. So is one
-        // that came and went between two looks: a look waits for GitHub, and the agent's own word stands.
-        // Not one that waits its turn: the work seen was on the message before it.
-        const turn = !working && sess?.live ? await this.deps.turnFor?.(sess.uid, `rd-${d.id}`) : null;
-        if (!working && turn !== 'waits' && (d.sawWork || turn === 'ended')) {
+        // Twice in a row: the first look may come as the agent is only beginning to answer.
+        const quick = !d.sawWork && !working && !!sess && (due || now() - d.sentAt < 120) && (await this.answeredIn(d));
+        const over = quick && this.answered.has(d.id);
+        if (quick) this.answered.add(d.id);
+        else this.answered.delete(d.id);
+        // Its turn started and stopped, another began, or the session went away after working: done. So is one whose
+        // agent says it ended, though it came and went between two looks. Not one that still waits its turn: the work
+        // seen was on the message before it.
+        const said = !working && sess?.live ? await this.deps.turnFor?.(sess.uid, `rd-${d.id}`) : null;
+        if (said !== 'waits' && ((d.sawWork && !working) || next || over || said === 'ended')) {
           endedStacks.add(d.stackId);
           endedIds.add(d.id);
         }
@@ -2390,6 +2453,13 @@ export class ReviewService {
         }
       }
       if (endedStacks.size || fastChanged) await this.refreshState();
+    }
+    for (const kept of [this.arrived, this.turns, this.answered]) for (const id of kept.keys()) if (!active.some((d) => d.id === id)) kept.delete(id);
+    // A message typed in, a turn begun, a question asked: pages are told.
+    const told = JSON.stringify(seen);
+    if (told !== this.told) {
+      this.told = told;
+      await this.refreshState();
     }
     if (due) {
       this.lastPoll = now();
@@ -3223,7 +3293,7 @@ export class ReviewService {
         for (const l of v.layers) {
           if (l.state === 'open') next.branches.push({ repo: s.repo, branch: l.headRef, stackId: s.id, pr: l.pr, role: l.role, stackTitle: s.title });
           const base = { stackId: s.id, stackTitle: s.title, pr: l.pr, role: l.role, title: l.title };
-          if (l.dispatch && ACTIVE_DISPATCH.includes(l.dispatch.state)) next.fixing.push({ uid: l.dispatch.targetUid, stackId: s.id, pr: l.pr, role: l.role, count: l.dispatch.findings.length, ...(l.dispatch.kind === 'merge' ? { merge: true } : {}) });
+          if (l.dispatch && ACTIVE_DISPATCH.includes(l.dispatch.state)) next.fixing.push({ uid: l.dispatch.targetUid, stackId: s.id, pr: l.pr, role: l.role, count: l.dispatch.findings.length, ...(l.dispatch.kind === 'merge' ? { merge: true } : {}), ...(l.dispatch.phase ? { phase: l.dispatch.phase } : {}), ...(l.dispatch.asks ? { asks: true } : {}) });
           if (l.state !== 'open') continue;
           if (l.status === 'rereview') stackAlerts.push({ ...base, kind: 'rereview', at: l.current ? (await this.db.reviewRevision.findUnique({ where: { id: l.current.id } }))?.createdAt ?? 0 : 0, ...(l.reviewed ? {} : { firstReview: true }) });
           else if (l.dispatch?.state === 'no-push') stackAlerts.push({ ...base, kind: 'nopush', at: l.dispatch.doneAt ?? 0, ...(l.dispatch.kind === 'merge' ? { merge: true } : {}) });

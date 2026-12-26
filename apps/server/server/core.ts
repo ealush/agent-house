@@ -2038,6 +2038,14 @@ export class Core {
     return [...(unsent ? this.queues.unsent(uid) : []), ...this.queues.items(uid)].map(shownItem);
   }
 
+  /** Where a message sent with an id of its sender's is (QueueManager.whereIs). On another machine only how many wait there is known. */
+  async messageAt(uid: string, id: string): Promise<'queued' | 'delivered' | null> {
+    const r = this.registry.get(uid);
+    if (!r) return 'delivered';
+    if (this.registry.isLocal(r)) return this.queues.whereIs(uid, id);
+    return ((await this.published()).windows.find((w) => w.uid === uid)?.queued ?? 0) > 0 ? 'queued' : 'delivered';
+  }
+
   /** Reorder: one queued item to position `to`. 404 once it was delivered or dropped. */
   moveQueued(uid: string, itemId: string, to: number): QueueItem[] {
     const items = this.queues.move(uid, itemId, to);

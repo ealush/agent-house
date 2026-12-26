@@ -116,10 +116,11 @@ export function authRoutes({ auth, address, hosts, hostLinks, joinedElsewhere }:
       auth.signOutEverywhere(caller.kind === 'session' ? caller.session.id : undefined);
       return send(res, 200, { ok: true });
     }),
-    route('DELETE', /^\/api\/auth\/passkeys\/([\w-]{1,512})$/, ({ req, res, m }) => {
+    route('DELETE', /^\/api\/auth\/passkeys\/([\w-]{1,512})$/, ({ req, res, url, m }) => {
       assertOwner(req, 'remove a passkey');
-      auth.removePasskey(m[1]);
-      return send(res, 200, { ok: true });
+      // `unsure=1`: also those that may be another passkey's with the same name (`madeWith` lists more than one).
+      const ended = auth.removePasskey(m[1], url.searchParams.get('unsure') === '1');
+      return send(res, 200, { ok: true, ended });
     }),
     route('POST', /^\/api\/auth\/native\/preview-session$/, ({ req, res, caller }) => {
       assertOwner(req, 'open a preview in the app');

@@ -563,7 +563,7 @@ export type SessionReviewLink = {
 };
 export type ReviewState = {
   alerts: ReviewAlert[];
-  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean }[];
+  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean; /** Where the message is, and whether the agent waits for your answer. */ phase?: 'queued' | 'delivered' | 'working'; asks?: true }[];
   branches: { repo: string; branch: string; stackId: string; pr: number; role: string; stackTitle: string }[];
   sessions?: SessionReviewLink[];
 };

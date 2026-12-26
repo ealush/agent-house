@@ -21,12 +21,14 @@ type Task = {
   confirmLabel: string;
   cancelLabel: string;
   danger: boolean;
+  /** A choice beside the question, off until ticked. */
+  also?: string;
   label?: string;
   placeholder?: string;
   initial?: string;
   save?: (text: string) => Promise<unknown>;
   failed?: string;
-  resolve: (value: string | boolean | null) => void;
+  resolve: (value: string | boolean | null, also: boolean) => void;
 };
 
 let nextId = 1;
@@ -152,6 +154,13 @@ export function askConfirm(opts: { title: string; body?: string; confirm?: strin
   });
 }
 
+/** The same question with a choice beside it (a checkbox, off): null if cancelled, else whether it was ticked. */
+export function askConfirmAlso(opts: { title: string; body?: string; confirm: string; danger?: boolean; also: string }) {
+  return new Promise<{ also: boolean } | null>((resolve) => {
+    push({ kind: 'confirm', title: opts.title, body: opts.body, confirmLabel: opts.confirm, cancelLabel: 'Cancel', danger: !!opts.danger, also: opts.also, resolve: (value, also) => resolve(value === true ? { also } : null) });
+  });
+}
+
 /**
  * Returns the trimmed text, or null if cancelled. Empty input cannot be submitted.
  *
@@ -198,6 +207,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   const titleId = useId();
   const bodyId = useId();
   const [value, setValue] = useState(task.initial ?? '');
+  const [also, setAlso] = useState(false);
   const [saving, setSaving] = useState(false);
   const [unsaved, setUnsaved] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -217,7 +227,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   function finish(result: string | boolean | null) {
     if (settled.current) return;
     settled.current = true;
-    task.resolve(result);
+    task.resolve(result, also);
     if (ref.current?.open) ref.current.close();
     onDone();
   }
@@ -261,6 +271,12 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
           <p id={bodyId} className="ask-body">
             {task.body}
           </p>
+        )}
+        {task.also && (
+          <label className="check">
+            <input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} />
+            <span>{task.also}</span>
+          </label>
         )}
         {task.kind === 'prompt' && (
           <label className="field">
