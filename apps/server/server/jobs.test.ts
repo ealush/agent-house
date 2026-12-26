@@ -367,6 +367,8 @@ test('scheduler: a session’s question is told back to it once, and never into 
   await assert.rejects(b.sched.decide(run.id, { text: 'no, Postgres' }), { code: 'not_waiting' });
   await b.settle();
   assert.deepEqual([b.sent.length, b.sched.state().waiting.length], [0, 0]);
+  // Until it has it, the state says what you answered, as its conversation will.
+  assert.deepEqual(b.sched.state().over.map(({ at: _, ...o }) => o), [{ runId: run.id, uid: 'w1', text: 'SQLite\n\nNote: one file', from: { kind: 'answer', question: 'Which {{answer}} database?', run: run.id, session: 'w1', title: 'Agent House', by: 'ah' } }]);
   // …nor is it when the prompt came up as it was being said.
   s.status = 'busy';
   const send = b.deps.send;
@@ -381,6 +383,7 @@ test('scheduler: a session’s question is told back to it once, and never into 
   assert.deepEqual(b.sent, [{ uid: 'w1', id: run.id, text: 'SQLite\n\nNote: one file', from: { kind: 'answer', question: 'Which {{answer}} database?', run: run.id, session: 'w1', title: 'Agent House', by: 'ah' } }], 'even with nothing else allowed to run');
   const out = await b.sched.run(run.id);
   assert.deepEqual([out.state, out.outcome.answer], ['succeeded', 'SQLite'], 'told is done, though the session is still at work');
+  assert.deepEqual(b.sched.state().over.map((o) => o.runId), [run.id], 'it may still be in its queue: the feed says when it isn’t');
   assert.deepEqual([(await b.sched.get(run.jobId)).state, (await b.sched.list()).length], ['done', 0], 'and it isn’t left among the jobs');
 });
 
@@ -409,6 +412,11 @@ test('scheduler: a question nobody answers, one you close, one taken back, and o
   await b.settle();
   assert.deepEqual([(await b.sched.run(orphan)).state, (await b.sched.run(orphan)).outcome.skippedBecause], ['cancelled', 'the session that asked has ended']);
   assert.deepEqual([b.sent.length, b.sched.state().waiting.length], [2, 0], 'nobody is told of either');
+  const gone = (uid: string, run: string, question: string) => ({ runId: run, uid, at: Date.parse('2026-12-21T00:10:00Z') / 1000, text: 'It was taken back before you answered.', from: { ...ofAh, session: uid, event: 'withdrawn', question, run } });
+  assert.deepEqual(b.sched.state().over.filter((o) => o.from.event === 'withdrawn').toSorted((x, y) => x.uid.localeCompare(y.uid)), [gone('w1', back, 'Back?'), gone('w2', orphan, 'Orphan?')], 'their conversations on your devices say it');
+  t.mock.timers.setTime(Date.parse('2026-12-22T00:10:01Z'));
+  await b.settle();
+  assert.deepEqual(b.sched.state().over, [], 'for a day');
   // As many as anyone could answer, and a relaunched session still hears its own.
   for (let i = 0; i < 10; i++) await ask('w1', `Q${i}?`);
   await assert.rejects(ask('w1', 'One more?'), { code: 'too_many_questions' });

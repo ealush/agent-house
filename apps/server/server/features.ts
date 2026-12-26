@@ -25,8 +25,8 @@ export const FEATURES: Record<string, number> = {
   migration: 1,
   /** /api/jobs: scheduled, recurring, dependent and event-triggered agent work with decisions (server/jobs). 2: `every` interval heartbeats, `session` `waiting`/`repeat`/`*` triggers, `skipIfBusy`/`ifLive` policies, non-transcript harness settlement. 3: a decision with `options`, `freeText` and `expiresSeconds`, answered by `{ choice }` or `{ text }`, quoted as `{{answer}}`. */
   jobs: 3,
-  /** POST /api/jobs/ask: a session of any role asks you something, told the answer as a message; POST /api/jobs/runs/:run/withdraw takes it back. State's `jobs.waiting[].from` and `askedAt`. */
-  askUser: 1,
+  /** POST /api/jobs/ask: a session of any role asks you something, told the answer as a message; POST /api/jobs/runs/:run/withdraw takes it back. State's `jobs.waiting[].from` and `askedAt`. 2: state's `jobs.over`: the questions of the last day that are over, each with `from` and `text` as a feed entry has them (`from.event: 'withdrawn'` for one taken back). */
+  askUser: 2,
   /** What agents want you to know: state's `notices` ({ count, open }), POST /api/notices (from any session), POST /api/notices/dismiss { ids } (server/notices). */
   notices: 1,
   /** Recovery from rate limits, provider errors and crashes: windows' `recovery`, /api/sessions/:uid/recovery (server/recovery). */

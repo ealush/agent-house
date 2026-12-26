@@ -336,6 +336,20 @@ GET /api/state.interruptions.incidents: array
 GET /api/state.interruptions.midTurn: number
 GET /api/state.interruptions: object
 GET /api/state.jobs.next: array
+GET /api/state.jobs.over: array
+GET /api/state.jobs.over[].at: number
+GET /api/state.jobs.over[].from.by: string
+GET /api/state.jobs.over[].from.event: string
+GET /api/state.jobs.over[].from.kind: string
+GET /api/state.jobs.over[].from.question: string
+GET /api/state.jobs.over[].from.run: string
+GET /api/state.jobs.over[].from.session: string
+GET /api/state.jobs.over[].from.title: string
+GET /api/state.jobs.over[].from: object
+GET /api/state.jobs.over[].runId: string
+GET /api/state.jobs.over[].text: string
+GET /api/state.jobs.over[].uid: string
+GET /api/state.jobs.over[]: object
 GET /api/state.jobs.running: array
 GET /api/state.jobs.uncertain: array
 GET /api/state.jobs.waiting: array
@@ -714,6 +728,7 @@ House GET /api/state.jobs.next[].at: number
 House GET /api/state.jobs.next[].id: string
 House GET /api/state.jobs.next[].name: string
 House GET /api/state.jobs.next[]: object
+House GET /api/state.jobs.over: array
 House GET /api/state.jobs.running: array
 House GET /api/state.jobs.uncertain: array
 House GET /api/state.jobs.waiting: array
@@ -1130,6 +1145,20 @@ SSE /api/events state.interruptions.incidents: array
 SSE /api/events state.interruptions.midTurn: number
 SSE /api/events state.interruptions: object
 SSE /api/events state.jobs.next: array
+SSE /api/events state.jobs.over: array
+SSE /api/events state.jobs.over[].at: number
+SSE /api/events state.jobs.over[].from.by: string
+SSE /api/events state.jobs.over[].from.event: string
+SSE /api/events state.jobs.over[].from.kind: string
+SSE /api/events state.jobs.over[].from.question: string
+SSE /api/events state.jobs.over[].from.run: string
+SSE /api/events state.jobs.over[].from.session: string
+SSE /api/events state.jobs.over[].from.title: string
+SSE /api/events state.jobs.over[].from: object
+SSE /api/events state.jobs.over[].runId: string
+SSE /api/events state.jobs.over[].text: string
+SSE /api/events state.jobs.over[].uid: string
+SSE /api/events state.jobs.over[]: object
 SSE /api/events state.jobs.running: array
 SSE /api/events state.jobs.uncertain: array
 SSE /api/events state.jobs.waiting: array
