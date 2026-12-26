@@ -974,8 +974,14 @@ async function whileShell(target: string, command: string): Promise<void> {
   if ((await tmux('display-message', '-p', '-t', target, '#{@ah-refused}').catch(() => '')).trim() === mark) throw new NotItsShell();
 }
 
-/** The screen, without its empty rows, would take an Enter as an answer. */
-type Asks = (tail: string[]) => boolean;
+/** The screen, without its empty rows, would take an Enter as an answer. `before`: as it was right before the text went in, where that's known. */
+type Asks = (tail: string[], before?: string[]) => boolean;
+
+/** A screen's rows, a line the window broke as one, without the empty ones; and where its cursor stands. */
+const rowsNow = async (target: string) => {
+  const { lines, cursor } = await captureWithCursor(target, true);
+  return { tail: lines.map((l) => l.trimEnd()).filter((l) => l.trim()), cursor };
+};
 
 /**
  * Enter for a message, never for a request drawn since: the screen is read right before, and tmux types it only while the
@@ -983,14 +989,13 @@ type Asks = (tail: string[]) => boolean;
  * requests in that row's place. One that never holds still (a clock) doesn't keep the message: after four tries the look
  * alone is what there is. False: it asks something, and nothing was pressed.
  */
-export async function pressEnter(target: string, asks: Asks, { text = '', agent = false } = {}): Promise<boolean> {
+export async function pressEnter(target: string, asks: Asks, { text = '', agent = false, before }: { text?: string; agent?: boolean; before?: string[] } = {}): Promise<boolean> {
   await leaveCopyMode(target);
   const typed = text.replace(/\s+/g, '');
   const own = (l: string) => typed && (typed.includes(l) || l.includes(typed.slice(0, 6)));
   for (let tries = 0; ; tries++) {
-    const { lines, cursor } = await captureWithCursor(target, true);
-    const tail = lines.map((l) => l.trimEnd()).filter((l) => l.trim());
-    if (asks(tail)) return false;
+    const { tail, cursor } = await rowsNow(target);
+    if (asks(tail, before)) return false;
     const row = tail.map((l) => l.slice(0, 36)).findLast((l) => /\p{L}{3}/u.test(l) && !own(l.replace(/\s+/g, '')));
     const mark = randomUUID().slice(0, 8);
     const enter = `send-keys -t ${q(target)} Enter`;
@@ -1011,6 +1016,7 @@ export async function pasteText(target: string, text: string, enter: boolean, o:
   await leaveCopyMode(target).catch(fail(false));
   const boxed = enter && (await screen(target).catch(() => null)) !== null;
   const pieces = (boxed && imagePieces(text)) || [{ text, images: 0 }];
+  const was = enter && o.asks ? (await rowsNow(target).catch(() => null))?.tail : undefined;
   let typed = false;
   for (const piece of pieces) {
     const before = piece.images ? imageTags(await screen(target)) : 0;
@@ -1023,7 +1029,7 @@ export async function pasteText(target: string, text: string, enter: boolean, o:
   // Into an agent's window, the Enter goes only while the agent runs; its shell back instead, the
   // line it would have run is cleared (a bracketed paste there runs nothing by itself).
   const calm = async (asks: Asks) => {
-    if (!(await pressEnter(target, asks, { text, agent: o.agent }))) throw new EnterHeld();
+    if (!(await pressEnter(target, asks, { text, agent: o.agent, before: was }))) throw new EnterHeld();
   };
   const press = () => (o.asks ? calm(o.asks) : o.agent ? whileAgent(target, `send-keys -t ${q(target)} Enter`, `send-keys -t ${q(target)} C-u`) : sendKeys(target, 'Enter')).catch(fail(true));
   if (!boxed) {

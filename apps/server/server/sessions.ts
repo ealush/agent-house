@@ -644,17 +644,35 @@ export async function requestUp(windowId: string): Promise<boolean> {
 }
 
 /**
- * An agent's screen asks something that an Enter would answer: for the moment before a message's (tmux.ts, pressEnter).
- * `text`: the message, which may stand on the screen by now and say anything ("Do you want to …", a list): its rows aren't
- * the agent's asking.
+ * An agent's screen without `text` in its field, where ah knows no input box of its: the field is where it stood on `before`, the
+ * screen right before the text went in, under the same row, and holds the text from its beginning to its end, one row after another.
+ * Anything else stays: a request drawn there may have every word of a message that passes one on. Null: the field isn't found.
  */
-export function takesEnter(tail: string[], preset: Pick<Preset, 'waitingPatterns'>, text = ''): boolean {
-  if (inputBoxUp(tail)) return false;
+export function withoutField(tail: string[], before: string[], text: string): string[] | null {
   const bare = (s: string) => s.replace(/\s+/g, '');
   const said = bare(text);
-  // One of its rows, or its first, behind what the field says.
-  const own = (row: string) => said.length > 0 && (said.includes(row.replace(/^[❯›>]/, '')) || (said.length >= 6 && row.includes(said.slice(0, 12))));
-  const rest = tail.filter((l) => !own(bare(l))).slice(-40);
+  if (!said) return null;
+  for (const [i, row] of tail.entries()) {
+    const first = bare(row);
+    // What stands in front of what's typed: "say:", "❯".
+    const label = before.find((l, k) => bare(l) && before[k - 1] === tail[i - 1] && first.length > bare(l).length && first.startsWith(bare(l)) && said.startsWith(first.slice(bare(l).length)));
+    if (label === undefined) continue;
+    let typed = first.slice(bare(label).length);
+    let end = i + 1;
+    while (typed.length < said.length && end < tail.length && said.startsWith(typed + bare(tail[end]!))) typed += bare(tail[end++]!);
+    if (typed === said) return tail.toSpliced(i, end - i);
+  }
+  return null;
+}
+
+/**
+ * An agent's screen asks something that an Enter would answer: for the moment before a message's (tmux.ts, pressEnter).
+ * The message may stand in its field by now and say anything ("Do you want to …", a list): there, and nowhere else, its words
+ * aren't the agent's asking. Where they stand can't be told: then they are, and the message waits.
+ */
+export function takesEnter(tail: string[], preset: Pick<Preset, 'waitingPatterns'>, text = '', before: string[] = []): boolean {
+  if (inputBoxUp(tail)) return false;
+  const rest = (withoutField(tail, before, text) ?? tail).slice(-40);
   return pickerLast(rest) || pickerAtBottom(rest) || screenAsks(rest, (preset.waitingPatterns ?? []).map((s) => new RegExp(s, 'm')));
 }
 

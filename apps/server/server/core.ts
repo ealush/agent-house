@@ -2355,7 +2355,7 @@ export class Core {
     // Into an agent session: each paste and Enter only while its agent runs (tmux's own test).
     try {
       // A message, not an answer: what it asks by then isn't what this was written for.
-      const asks = w.agent && w.status !== 'waiting' ? (tail: string[]) => takesEnter(tail, this.preset(w.agent!), text) : undefined;
+      const asks = w.agent && w.status !== 'waiting' ? (tail: string[], before?: string[]) => takesEnter(tail, this.preset(w.agent!), text, before) : undefined;
       await t.pasteText(w.id, text, enter, { agent: this.agentSession(w.uid), shell, ...(asks ? { asks } : {}) });
     } catch (err) {
       if (err instanceof t.EnterHeld) this.queues.mayBeLeft(w.uid, text);
