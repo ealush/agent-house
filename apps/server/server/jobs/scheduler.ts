@@ -26,7 +26,7 @@ import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, tellAsker, 
 import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
-import { titleAsSender } from '../names.ts';
+import { asSession, titleAsSender } from '../names.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
 /**
@@ -685,7 +685,7 @@ export class Scheduler {
   private alertOf(run: RunRow, job: JobRow, put: Put): Alert {
     const from = this.askedBy(job);
     const body = parse<{ body?: string }>(run.outcomeJson, {}).body || (put.options ?? []).join(' · ') || (from && isQuestion(put) ? '' : job.name);
-    const who = from ? `${from.title ? `Session ${from.title}` : 'An agent'} asks` : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : 'Decide';
+    const who = from ? `${from.title ? asSession(from.title) : 'An agent'} asks` : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : 'Decide';
     return { title: `${who}: ${put.title}`, body: body.slice(0, 180), tag: `job-${job.id}`, url: '/#jobs' };
   }
 
@@ -1167,7 +1167,7 @@ export class Scheduler {
       const out = parse<{ reply?: string }>(run.outcomeJson, {});
       // The name is its maker's words: a session's, or nobody's ah can name, says whose job it is first.
       const maker = this.askedBy(job);
-      const whose = maker ? (maker.title ? `Session ${maker.title}` : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
+      const whose = maker ? (maker.title ? asSession(maker.title) : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
       const ended = how === 'succeeded' ? 'done' : how;
       const said = (how === 'failed' ? (run.error ?? '') : (out.reply ?? '')).slice(0, 180);
       this.deps.alert({ title: whose ? `${whose}: job ${ended}` : `${job.name}: ${ended}`, body: whose ? [job.name, said].filter(Boolean).join(' · ') : said || job.name, tag: `job-${job.id}`, url: '/#jobs' });

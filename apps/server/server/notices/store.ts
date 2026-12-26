@@ -6,6 +6,7 @@ import type { Notice as Row, PrismaClient } from '../../generated/prisma/client.
 import { SENDER_UNKNOWN } from '../envelope.ts';
 import { DomainError } from '../errors.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
+import { asSession } from '../names.ts';
 
 export type NoticeLevel = 'info' | 'attention';
 export const NOTICE_LEVELS: readonly NoticeLevel[] = ['info', 'attention'];
@@ -90,7 +91,7 @@ export class NoticesStore {
   }
 
   private alertOf(n: NoticeView): Alert {
-    return { title: n.from ? (n.from.title ? `Session ${n.from.title}` : 'An agent') : SENDER_UNKNOWN, body: n.text.slice(0, 180), tag: n.id, url: '/' };
+    return { title: n.from ? (n.from.title ? asSession(n.from.title) : 'An agent') : SENDER_UNKNOWN, body: n.text.slice(0, 180), tag: n.id, url: '/' };
   }
 
   add(o: { text: unknown; level?: unknown; fromUid: string | null }): Promise<{ notice: NoticeView; existed: boolean }> {

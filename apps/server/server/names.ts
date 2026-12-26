@@ -40,6 +40,9 @@ export function titleAsSender(title: string | null | undefined, uid: string): st
   return !line || posesAs(title!) || posesAs(line) ? `session ${uid}` : line;
 }
 
+/** Where that title stands alone (an alert's), it says it's a session's: once, when it's told by its id. */
+export const asSession = (title: string): string => (title.startsWith('session ') ? `S${title.slice(1)}` : `Session ${title}`);
+
 /** The same inside a sentence of ah's own ("rolled back by …"): in quotes it can't close, its id beside it. */
 export function namedSession(title: string | null | undefined, uid: string): string {
   const line = titleAsSender(title, uid);
