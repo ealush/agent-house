@@ -6,7 +6,7 @@ import { open, stat } from 'node:fs/promises';
 import type { Entry } from './schema.ts';
 import { withoutLinkHints } from '../sessionLinks.ts';
 import { readMessage } from '../envelope.ts';
-import { claudeAwaitsImageSources, claudePromptParent, claudeTypedAgain, parseClaudeLine, parseClaudeSubagentLine, withClaudeImageSources } from './adapters/claude.ts';
+import { claudeAwaitsImageSources, claudeBeforeImageSources, claudePromptParent, claudeTypedAgain, parseClaudeLine, parseClaudeSubagentLine, withClaudeImageSources } from './adapters/claude.ts';
 import { codexWaits, parseCodexLine } from './adapters/codex.ts';
 import { parseGrokLine } from './adapters/grok.ts';
 import { parseMuseLine } from './adapters/muse.ts';
@@ -41,13 +41,14 @@ export const ADAPTERS: Record<string, Adapter> = asTyped({
 
 /**
  * A line that finishes the entry before it: `waits` says an entry may have more coming on
- * the next line, `into` gives it with that line folded in (null: the line is its own).
+ * the next line, `into` gives it with that line folded in (null: the line is its own). `was`: the entry's own line.
+ * `past`: a line that can stand between the two.
  */
-export type Fold = { waits: (e: Entry) => boolean; into: (e: Entry, line: unknown) => Entry | null };
+export type Fold = { waits: (e: Entry) => boolean; into: (e: Entry, line: unknown, was: unknown) => Entry | null; past: (e: Entry, line: unknown) => boolean };
 
 export const FOLDS: Record<string, Fold> = {
-  /** Where the pictures came from that Claude Code took out of your message. */
-  claude: { waits: claudeAwaitsImageSources, into: withClaudeImageSources },
+  /** Where the pictures came from that Claude Code took out of your message, or out of a session's: only then is it read as that. */
+  claude: { waits: claudeAwaitsImageSources, into: (e, line, was) => asTypedEntry(withClaudeImageSources(e, line, was)), past: claudeBeforeImageSources },
 };
 
 /**
@@ -130,7 +131,7 @@ export class TranscriptFeed {
   /** Line number of the last complete line read. */
   private read = 0;
   /** An entry waiting for the line that may finish it (`Fold`), since when, and where its line hangs (`Resend`). */
-  private held: { entry: Entry; since: number; parent: string | null } | null = null;
+  private held: { entry: Entry; line: unknown; since: number; parent: string | null } | null = null;
   /** Your last message as read, and where its line hangs (`Resend`). */
   private prompt: { entry: Entry; parent: string } | null = null;
   private offset = 0;
@@ -230,19 +231,20 @@ export class TranscriptFeed {
       return;
     }
     if (this.held) {
-      const folded = this.fold?.into(this.held.entry, json);
+      const folded = this.fold?.into(this.held.entry, json, this.held.line);
       if (folded) {
         const { parent } = this.held;
         this.held = null;
         this.push(folded, parent);
         return;
       }
+      if (this.fold?.past(this.held.entry, json)) return;
       this.release();
     }
     const read = this.adapter(json, seq);
     const entry = read && this.timed(this.joined ? this.joined(read) : read);
     const parent = this.resend?.parent(json) ?? null;
-    if (entry && this.fold?.waits(entry)) this.held = { entry, since: Date.now(), parent };
+    if (entry && this.fold?.waits(entry)) this.held = { entry, line: json, since: Date.now(), parent };
     else if (entry) this.push(entry, parent);
   }
 
