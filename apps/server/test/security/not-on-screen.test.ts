@@ -197,12 +197,16 @@ test('what a hook told of a request is in no answer, no file of ah and no log, a
   const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
   const secret = `deploy --key=orbit-secret-${'9'.repeat(8)} ${'--part=x '.repeat(40)}--tail=last-words`;
   const s = await asking('claude', [claude(secret.match(/.{1,90}(?:\s|$)/g)!.map((l) => l.trimEnd())), works, box], secret);
-  await s.waiting();
+  const { askId, waitingSince } = await s.waiting();
   const told = () => ah.tmux('show-options', '-w', '-v', '-q', '-t', s.id, '@ah-told').trim();
   assert.match(told(), /^tells main:\d+:[0-9a-f]{64}:\d+$/, 'a digest, not the command');
   const digest = told().split(':')[2]!;
   assert.equal((await s.say('owner', 'answer', { answer: 'approve' })).status, 200);
   await until(() => (told() === 'tells' ? true : null), 5000, 'gone with its answer');
+  // Still drawn, and nothing told of it any more: the same request, answered already, not a new one that asks for you.
+  const after = await until(async () => { const w = (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.uid === s.uid); return w.ask?.cut ? w : null; }, 5000, 'warned of');
+  assert.deepEqual([after.askId, after.waitingSince], [askId, waitingSince]);
+  assert.deepEqual([(await s.say('owner', 'answer', { answer: 'approve' })).status, s.keys().length], [409, 1], 'one yes, one key');
   s.asks('pnpm lint', 't2');
   assert.match(told(), /^tells main:\d+:/);
   for (const path of ['/api/state', '/api/audit', `/api/sessions/${s.uid}`]) assert.ok(!(await http(ah, 'GET', path, { cookie })).body.includes(digest), path);

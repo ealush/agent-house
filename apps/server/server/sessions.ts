@@ -1060,6 +1060,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           if (picker) ask = { ...ask, options: picker.options, text: wholeQuestion(picker.context) || ask.text, cut: picker.cut };
         }
       }
+      // Its id and its clock go by what is asked: with the warning or without it's the same request, answered once.
+      const plain = ask;
       if (ask && !gate && ask.kind !== 'choice' && ask.kind !== 'question') ask = tellOf(ask, tail, w.width, hookAsk, w.told);
       // Its input box is back, or nothing is asked there, so that request is over (a no in the terminal tells no hook). Not one told this very moment: it may not be drawn yet.
       if (/:/.test(w.told) && tail.length && (!parsePicker(tail) || (status !== 'waiting' && inputBoxUp(tail))) && Date.now() / 1000 - Number(/:(\d+)(?: |$)/.exec(w.told)?.[1]) > 3) forgetTold(w.windowId, w.told).catch(() => {});
@@ -1100,7 +1102,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         busyClock.delete(w.windowId);
       }
       const busySince = status === 'busy' ? (busyClock.get(w.windowId) ?? Math.floor(now)) : null;
-      const waitingSince = waitedSince(registry, uid, status === 'waiting' && ask ? requestOf(ask, hooked ? { ask: hookAsk, at: w.hookAt } : null) : null, w.createdAt);
+      const waitingSince = waitedSince(registry, uid, status === 'waiting' && plain ? requestOf(plain, hooked ? { ask: hookAsk, at: w.hookAt } : null) : null, w.createdAt);
       return {
         id: w.windowId,
         session: w.session,
@@ -1125,7 +1127,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ask,
         // Approve / Deny type the preset's keys: never into a sign-in or trust screen.
         answerable: status === 'waiting' && !permission?.unread && ask?.kind !== 'question' && ask?.kind !== 'choice' && !ask?.gate && !!preset?.approveKeys?.length,
-        askId: status === 'waiting' ? askFingerprint(ask, hookAsk?.questions, permission ? w.hookAt : undefined) : null,
+        askId: status === 'waiting' ? askFingerprint(plain, hookAsk?.questions, permission ? w.hookAt : undefined) : null,
         viewers,
         devices,
         activity: w.activity,
