@@ -1,0 +1,110 @@
+// A message goes into its agent once, whatever tmux's answer to a step of it is: done and the answer lost
+// (a machine so loaded that it came too late), or not done at all. A stand-in tmux in front of the real one
+// loses or refuses one named step, for one window.
+import { after, afterEach, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cleanup, http, until } from './helpers.ts';
+import { launch, startBed, transcriptOf, windows } from './fake-agents.ts';
+
+const REAL = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' }).trim();
+const dir = mkdtempSync(join(tmpdir(), 'ah-tmux-'));
+const faults = join(dir, 'faults');
+mkdirSync(faults);
+// A fault: the words the call has, one a line, then what happens to it. Taken by the first call that has them all.
+writeFileSync(join(dir, 'tmux'), `#!/bin/bash
+for f in ${faults}/*.on; do
+  [ -f "$f" ] || continue
+  mapfile -t l < "$f"
+  hit=1
+  for w in "\${l[@]:1}"; do [[ "$*" == *"$w"* ]] || hit=; done
+  [ -n "$hit" ] && mv "$f" "$f.done" 2>/dev/null || continue
+  [ "\${l[0]}" = lost ] && '${REAL}' "$@" >/dev/null 2>&1
+  echo "the answer was lost" >&2
+  exit 1
+done
+exec '${REAL}' "$@"
+`, { mode: 0o755 });
+let n = 0;
+/** The next call with all of \`words\` in it fails: \`lost\`, after it was done; \`refused\`, not done. */
+function fault(how: 'lost' | 'refused', ...words: string[]): void {
+  const file = join(faults, `${++n}`);
+  writeFileSync(file, [how, ...words].join('\n') + '\n');
+  renameSync(file, `${file}.on`);
+}
+
+let ah: Awaited<ReturnType<typeof startBed>>;
+before(async () => void (ah = await startBed({}, { PATH: `${dir}:${process.env.PATH}` })));
+after(() => cleanup(ah));
+// A fault no call met would prove nothing.
+afterEach(() => assert.deepEqual(readdirSync(faults).filter((f) => f.endsWith('.on')), []));
+
+const STEPS: Record<string, string[]> = {
+  'the paste': ['if-shell', 'paste-buffer'],
+  'whether the paste was refused': ['display-message', '@ah-refused'],
+  'the Enter': ['if-shell', 'Enter'],
+};
+const window = async (uid: string) => (await windows(ah)).find((w) => w.uid === uid);
+/** What its conversation has of you, turn by turn, with these words in it. */
+const turns = async (uid: string, words: string): Promise<string[]> =>
+  ((await transcriptOf(ah, uid)) ?? '').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.type === 'user')
+    .map((l) => (typeof l.message.content === 'string' ? l.message.content : l.message.content.map((p: any) => p.text ?? '').join(''))).filter((t) => t.includes(words));
+/** Until ah is done with it: in the conversation, or said not to be. */
+const settled = (uid: string, words: string) => until(async () => {
+  const w = await window(uid);
+  return !w.queued && !w.delivering && ['idle', 'attention'].includes(w.status) && ((await turns(uid, words)).length || w.unsent) && w;
+}, 60_000, `${words}: settled`);
+
+const settledIdle = (uid: string) => until(async () => ['idle', 'attention'].includes((await window(uid))?.status), 15_000, 'idle');
+
+for (const how of ['lost', 'refused'] as const) {
+  test(`queued, ${how === 'lost' ? 'each step done and its answer lost' : 'each step refused'}: it goes in once`, { timeout: 120_000 }, async () => {
+    const got = await Promise.all(Object.entries(STEPS).map(async ([step, words]) => {
+      const { uid, id } = await launch(ah, 'claude', ah.project);
+      await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 3000' } });
+      await until(async () => (await window(uid))?.status === 'busy', 15_000, 'working');
+      const text = `Half a thought ${how} at ${step}`;
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json().outcome, 'queued');
+      fault(how, `${id}`, ...words);
+      const w = await settled(uid, text);
+      return [step, (await turns(uid, text)).map((t) => (t === text ? 'whole' : t)), w.unsent];
+    }));
+    for (const [step, said, unsent] of got) assert.ok((said as string[]).every((t) => t === 'whole') && (said as string[]).length + (unsent as number) === 1, `${step}: ${JSON.stringify(said)}, ${unsent} shown as not sent`);
+  });
+}
+
+test('sent straight in, and asked again under its id when its answer is lost: it goes in once', { timeout: 120_000 }, async () => {
+  const got = await Promise.all((['lost', 'refused'] as const).map(async (how) => {
+    const { uid, id } = await launch(ah, 'claude', ah.project);
+    await settledIdle(uid);
+    const text = `Straight in, ${how}`;
+    const send = async () => (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text, id: `out-${how}` } })).status;
+    fault(how, id, 'if-shell', 'paste-buffer');
+    const first = await send();
+    const second = first === 200 ? 200 : await send();
+    await settled(uid, text);
+    return [how, first === 200, second, await turns(uid, text)];
+  }));
+  // Done is done, whatever became of the answer; refused is said to be, and goes in when asked again.
+  assert.deepEqual(got, [['lost', true, 200, ['Straight in, lost']], ['refused', false, 200, ['Straight in, refused']]]);
+});
+
+test('when tmux can’t say whether it went in, it isn’t typed again', { timeout: 120_000 }, async () => {
+  const got = await Promise.all((['lost', 'refused'] as const).map(async (how) => {
+    const { uid, id } = await launch(ah, 'claude', ah.project);
+    await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 5000' } });
+    await until(async () => (await window(uid))?.status === 'busy', 15_000, 'working');
+    return { how, uid, id, text: `Can’t be told, ${how}` };
+  }));
+  for (const { how, uid, id, text } of got) {
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json().outcome, 'queued');
+    fault(how, id, 'if-shell', 'paste-buffer');
+    fault('refused', 'delete-buffer');
+  }
+  // In once, or shown as not confirmed: never twice, never gone without a word.
+  const end = await Promise.all(got.map(async ({ uid, text }) => [(await settled(uid, text)).unsent, await turns(uid, text)]));
+  assert.deepEqual(end, [[0, ['Can’t be told, lost']], [1, []]]);
+});
