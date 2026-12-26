@@ -80,7 +80,8 @@ before(async () => {
 after(async () => {
   await browser?.close();
   if (ah) await cleanup(ah);
-  if (scratch) rmSync(scratch, { recursive: true, force: true });
+  // An agent whose terminal just went can still be writing its last line here (cleanup, in helpers.ts).
+  if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */

@@ -86,14 +86,14 @@ after(async () => {
 });
 
 /** The session of a new stand-in, on screen, with what it was answered. */
-async function asking(name: string, { view = 'gui', asks = 'rows', works = '', phone = false } = {}) {
+async function asking(name: string, { view = 'gui', asks = 'rows', works = '', phone = false, older = asks === 'plain' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
   ah.tmux('new-window', '-t', 'it', '-n', name, `${asks === 'plain' ? 'asker' : 'claude'} ${log} ${asks} ${works}`);
   const row = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name);
   await until(async () => !!(await row())?.askId, 20_000, 'its first prompt');
   const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
-  if (asks === 'plain') await olderHost(page);
+  if (older) await olderHost(page);
   await page.addInitScript((v) => {
     localStorage.setItem('ah.view', v);
     // What a phone would feel: each pattern the page asks vibrate() for (web/haptic.ts).
@@ -152,9 +152,10 @@ for (const view of ['gui', 'terminal'])
 /** What was felt but for a nudge's warning, which another session may give at any time. */
 const felt = async (page: Page) => (await page.evaluate(() => (window as unknown as { felt: string[] }).felt)).filter((p) => p !== '[12,60,12]');
 
-for (const [what, asks, tick] of [['Approve', 'plain', '10'], ['Deny', 'plain', '14'], ['Yes', 'rows', '6']])
+// Approve and Deny in the chat's card, as beside an older host; the stand-in without rows has only its terminal.
+for (const [what, older, tick] of [['Approve', true, '10'], ['Deny', true, '14'], ['Yes', false, '6']] as const)
   test(`phone: ${what} is felt as a press, never as "it worked", which the host may still refuse; a press the page ignores isn't felt`, { skip, timeout: 60_000 }, async () => {
-    const it = await asking(`zz-felt-${what}`, { asks, phone: true });
+    const it = await asking(`zz-felt-${what}`, { older, phone: true });
     const { page, press } = it;
     let sent = 0;
     let refuse = () => {};
