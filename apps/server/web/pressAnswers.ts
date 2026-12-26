@@ -27,8 +27,10 @@ const hush = (el: Element | null): void => {
   el?.setAttribute('data-quiet', '');
 };
 export const quiet = (el: EventTarget | null): boolean => !!el && el === quietly;
-/** It's a pointer that brought the keyboard to the card it's on, and no Tab or arrow since: what's asked next is as quiet. */
+/** A pointer brought the keyboard to the card it's on, or gave its answer, and no Tab or arrow since: what's asked next is as quiet. */
 let pointed = false;
+/** Reply means the question, whoever had brought the keyboard there: its digits answer again. */
+export const wakes = (): void => ((pointed = false), hush(null));
 /** The panel asks something else now. */
 export const asksAnew = (panel: Element | null): void => void (!pointed && panel?.contains(quietly) && hush(null));
 /** The page puts the keyboard back on a card by itself: on its panel, from a choice that went, or on its title (rove.ts handTo). */
@@ -46,7 +48,7 @@ const isOn = (card: Element | null, el: Element | null) => {
   return all.contains(el);
 };
 
-type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; stays: boolean; /** It was a pointer that had brought it there. */ quiet: boolean; /** Where the keyboard was as the first key came after it. */ keyed?: Element | null };
+type Press = { on: HTMLElement | null; card: Element | null; had: Element | null; stays: boolean; /** `pointed`, before it. */ quiet: boolean; /** Where the keyboard was as the first key came after it. */ keyed?: Element | null };
 /** The mouse's press on a card: on which of its controls, if any, and where the keyboard was. */
 let press: Press | null = null;
 let down = false;
@@ -114,19 +116,18 @@ export function installPressAnswers(): void {
     const { on, card, had } = press ?? {};
     if (!press || !on || e.detail === 0 || !(e.target instanceof Element) || e.target.closest(CONTROLS) !== on) return;
     const was = isOn(card ?? null, had ?? null);
-    const live = was && !press.quiet;
     if (on.matches(PICKS) || (was && on.matches(OPENS))) {
       press.stays = true;
       on.focus({ preventScroll: true });
       if (!on.matches(PICKS)) hush(on);
-      pointed = !live;
+      // A pick may be the answer; what only shows more leaves this as it was.
+      pointed = on.matches(PICKS) || press.quiet;
     } else if (card && !on.matches(OPENS) && (was || nowhere(had))) {
-      press.stays = true;
+      press.stays = pointed = true;
       const panel = on.closest<HTMLElement>('.ask-panel');
       if (!panel) return void (was && (had as HTMLElement).blur());
       panel.focus({ preventScroll: true });
       hush(panel);
-      pointed = !live;
     }
   }, true);
   window.addEventListener('keydown', (e) => {
