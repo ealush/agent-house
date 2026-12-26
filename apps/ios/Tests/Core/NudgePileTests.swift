@@ -111,24 +111,47 @@ private let start = Date(timeIntervalSince1970: 1_000_000)
 
 @MainActor
 @Test func theTimeStandsStillWhileItsHeld() async {
-    let countdown = Countdown(), whole = Duration.milliseconds(600)
+    let clock = HeldClock(), countdown = Countdown(clock: clock), whole = Duration.seconds(6)
+    func run(said: Int) async -> Task<Bool, Never> {
+        let task = Task { await countdown.run(for: whole, said: said, held: false) }
+        await clock.someoneWaits()
+        return task
+    }
     // Part of its time gone, then held for longer than all of it.
-    let first = Task { await countdown.run(for: whole, said: 1, held: false) }
-    while countdown.left == .zero { await Task.yield() }
-    try? await Task.sleep(for: .milliseconds(200))
+    let first = await run(said: 1)
+    clock.advance(by: .seconds(2))
     first.cancel()
     #expect(await first.value == false)
-    let left = countdown.left
-    #expect(left < whole)
+    #expect(countdown.left == .seconds(4))
     #expect(await countdown.run(for: whole, said: 1, held: true) == false, "held, its time is never up")
-    try? await Task.sleep(for: .milliseconds(700))
+    clock.advance(by: .seconds(60))
     #expect(await countdown.run(for: whole, said: 1, held: true) == false)
-    #expect(countdown.left == left, "it stood still")
-    #expect(await countdown.run(for: whole, said: 1, held: false), "and goes on to its end")
+    #expect(countdown.left == .seconds(4), "it stood still")
+    let onwards = await run(said: 1)
+    clock.advance(by: .milliseconds(3999))
+    #expect(clock.waiting == 1, "not before its end")
+    clock.advance(by: .milliseconds(1))
+    #expect(await onwards.value, "and goes on to its end")
     // Another one: the whole time again.
-    let anew = ContinuousClock.now
-    #expect(await countdown.run(for: .milliseconds(200), said: 2, held: false))
-    #expect(anew.duration(to: .now) >= .milliseconds(200))
+    let anew = await run(said: 2)
+    clock.advance(by: .milliseconds(5999))
+    #expect(clock.waiting == 1)
+    clock.advance(by: .milliseconds(1))
+    #expect(await anew.value)
+}
+
+/// A busy device wakes it late: all its time is gone as a finger takes hold. It stays under the finger, and goes as that lets go.
+@MainActor
+@Test func aTimeThatRanOutUnnoticedIsUpAsTheFingerLetsGo() async {
+    let clock = HeldClock(), countdown = Countdown(clock: clock), whole = Duration.seconds(6)
+    let late = Task { await countdown.run(for: whole, said: 1, held: false) }
+    await clock.someoneWaits()
+    clock.advance(by: .seconds(9), waking: false)
+    late.cancel()
+    #expect(await late.value == false)
+    #expect(countdown.left == .zero, "never less than none")
+    #expect(await countdown.run(for: whole, said: 1, held: true) == false)
+    #expect(await countdown.run(for: whole, said: 1, held: false))
 }
 
 /// A window with nothing in it yet.
