@@ -9,6 +9,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
+import { TASK_STATUSES } from '../server/fleet/tasks.ts';
 
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
 let ah: Ah;
@@ -743,6 +744,19 @@ test('Space Chief of Staff & Space-scoped notes: ah space new, ah space chief --
   assert.equal(mcpTask.priority, 1);
   assert.equal((chiefById.get(7)!.result as { isError?: boolean }).isError, undefined, 'MCP task_list assigned filter succeeds');
   assert.match((chiefById.get(7)!.result as { content: Array<{ text: string }> }).content[0].text, new RegExp(mcpTask.id));
+  // Every status the task tools offer is one the host takes, and finds the task by; and none of its own is left out.
+  type Tool = { name: string; inputSchema: { properties: { status?: { enum: string[] } } } };
+  const offered = (name: string) => (chiefById.get(2)!.result as { tools: Tool[] }).tools.find((t) => t.name === name)!.inputSchema.properties.status!.enum;
+  assert.deepEqual([offered('task_update'), offered('task_list')], [TASK_STATUSES, TASK_STATUSES]);
+  const said = await runMcp(chiefEnv, offered('task_update').flatMap((status, i) => [
+    { jsonrpc: '2.0', id: `set ${i}`, method: 'tools/call', params: { name: 'task_update', arguments: { id: mcpTask.id, status } } },
+    { jsonrpc: '2.0', id: `find ${i}`, method: 'tools/call', params: { name: 'task_list', arguments: { status } } },
+  ]));
+  assert.equal(said.length, TASK_STATUSES.length * 2);
+  for (const m of said) {
+    const r = m.result as { isError?: boolean; content: Array<{ text: string }> };
+    assert.ok(!r.isError && r.content[0].text.includes(mcpTask.id), `${String(m.id)}: ${r.content[0].text.slice(0, 200)}`);
+  }
   assert.equal((chiefById.get(8)!.result as { isError?: boolean }).isError, undefined, 'MCP session_send hits real /api/sessions/:uid/send');
   assert.equal((chiefById.get(9)!.result as { isError?: boolean }).isError, undefined, 'MCP session_interrupt hits real /api/sessions/:uid/interrupt');
   await ahCli('note', 'delete', mcpNote.id, '--json');
