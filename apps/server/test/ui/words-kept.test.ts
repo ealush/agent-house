@@ -419,8 +419,10 @@ test("words added while another device's draft is being read, with the caret els
   await page.waitForTimeout(300);
   await box(page).fill('typed');
   await until(async () => reads === 2, 8000, 'the save reads first');
-  // As a dictated word comes: into the box, focus on the button.
-  await page.waitForTimeout(2100);
+  // Newer than what the last save had: the other device's would win. Then, as a dictated word comes, one more in
+  // the box, focus on the button.
+  await leave('Pack the lamps');
+  await page.waitForTimeout(2100); // its own save is 0.7 s off: the answer comes first
   await box(page).evaluate((el: HTMLTextAreaElement) => {
     el.blur();
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, 'typed and dictated');
@@ -428,7 +430,7 @@ test("words added while another device's draft is being read, with the caret els
   });
   await page.waitForTimeout(2500);
   const all = [await box(page).inputValue(), ...(await other(page).locator('bdi').allInnerTexts())].sort();
-  assert.deepEqual(all, ['Check the tides', 'typed and dictated'], 'both, one in the box and one over it');
+  assert.deepEqual(all, ['Pack the lamps', 'typed and dictated'], 'both, one in the box and one over it');
 });
 
 test("a box left open while another device writes a draft: typed in later, theirs stands over it", { skip, timeout: 60_000 }, async () => {

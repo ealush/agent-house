@@ -801,10 +801,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     agent: w.agent,
     onNotice: onToast,
     onSent,
-    onRelaunched: (uid) => {
-      refresh();
-      onOpenKey?.(keyOnThisHost(uid));
-    },
+    onRelaunched: refresh,
   });
   useLaunchPalette(launch, active && view !== 'gui' && !!w.agent);
   const terminalPicker = (setting: 'model' | 'effort') =>
@@ -1351,10 +1348,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             <ComposerBar queueSlot={queueSlot} ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
               sessions={hostWindows}
               onSettingsOpen={() => switchView('terminal', true)}
-              onRelaunched={(uid) => {
-                refresh();
-                if (onOpenKey) onOpenKey(keyOnThisHost(uid));
-              }} />
+              onRelaunched={refresh} />
             </MobileOverlay>
           )}
           {fileDrop.over && <div className="drop-hint">Drop to attach to your message</div>}

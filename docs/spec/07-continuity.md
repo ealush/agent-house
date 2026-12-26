@@ -52,6 +52,9 @@ What you write is never lost with its page (web; the app keeps the same rules on
   that couldn't go, leave the words you had begun on that line, or stand there themselves.
 - A session that goes on under a new id (relaunched with another model or mode) takes its draft along on the
   host, and on the device the words, the lines and what's Not sent. A draft saved under the old id reaches it.
+- The page that relaunched it goes on to the new id in the old one's place (its own pane in a split; Back skips
+  the old id), once the new session is listed, in whatever order the host's answer and its lists come. Without an
+  answer it follows the running session of the same conversation. Refused, it stays. Whoever went elsewhere stays there.
 - A message the page never saw answered is looked for in the queue and the conversation. There, it's
   gone. Nowhere, it stands as **Not sent** (**May have been sent**, where that can't be known) with Send,
   Edit and a cross; Send keeps its id, so the host never types it twice. It never goes by itself: the agent
