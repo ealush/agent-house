@@ -1087,10 +1087,10 @@ final class ConversationLayoutUITests: XCTestCase {
             app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The schema says")).allElementsBoundByIndex
                 .last { $0.exists && $0.frame.minY > topEdge && $0.frame.minY < dock.frame.minY - 80 }
         }
+        // Dragged, never flicked: a flick goes on for about a screen, and took the quote from under the box to under the bar.
         var found = quote()
-        for _ in 0..<12 where found == nil {
-            transcript.swipeDown()
-            settle(0.6)
+        for _ in 0..<40 where found == nil {
+            dragDown()
             found = quote()
         }
         let words = try XCTUnwrap(found, "the quote never came on screen")
@@ -1109,6 +1109,15 @@ final class ConversationLayoutUITests: XCTestCase {
     private func shownWords(_ containing: String) -> XCUIElement? {
         app.textViews.matching(NSPredicate(format: "value CONTAINS %@", containing)).allElementsBoundByIndex
             .last { $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY }
+    }
+
+    /// Takes the conversation a third of what's seen of it towards its beginning, and holds before letting go, so
+    /// that it stops there: whatever is looked for on the way comes to stand on screen once.
+    private func dragDown() {
+        let top = topEdge, seen = dock.frame.minY - top, words = transcript.frame
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: words.midX, dy: top + seen * 0.3))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: seen / 3)), withVelocity: .default, thenHoldForDuration: 0.3)
+        settle(0.3)
     }
 
     private func keyboardDown() {
