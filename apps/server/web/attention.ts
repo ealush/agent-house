@@ -9,7 +9,7 @@
 // and a lazy chunk both import becomes a file of its own on the critical path (test/ui/bundle.test.ts).
 import { Finishes } from '../server/finishes.ts';
 import { look } from './agents.ts';
-import type { State } from './api.ts';
+import type { State, Supervision } from './api.ts';
 import type { HapticKind } from './haptic.ts';
 
 export type Kit = {
@@ -23,7 +23,7 @@ export type Kit = {
 
 export type NudgeKind = 'needs' | 'finished';
 export type Nudge = { id: number; key: string; title: string; agent: string | null; kind: NudgeKind };
-export type Row = { key: string; title: string; agent: string | null; status: string; subagents?: { active: number } | null };
+export type Row = { key: string; title: string; agent: string | null; status: string; subagents?: { active: number } | null; supervised?: boolean };
 /** What became of one alert: a nudge, the device's notification, held until the page is back, or nothing (on screen). */
 export type Told = { row: Row; kind: NudgeKind; how: 'nudge' | 'notify' | 'held' | 'none' };
 
@@ -31,6 +31,16 @@ export type Told = { row: Row; kind: NudgeKind; how: 'nudge' | 'notify' | 'held'
 const MAX = 3;
 /** The one in front first: what needs you before what's finished, then the newest. */
 const ahead = (a: Nudge, b: Nudge) => Number(b.kind === 'needs') - Number(a.kind === 'needs') || b.id - a.id;
+
+type Supervised = { host: string; uid: string; supervision?: Supervision | null };
+/**
+ * Whether a session's "finished" is its supervisor's to hear, not yours: a worker's whose alerts are muted, while its
+ * supervisor is there. As the host's push has it (server/supervision.ts shouldMuteAlert), whose module isn't the page's.
+ */
+export function finishIsSupervisors(w: Supervised, all: readonly Supervised[]): boolean {
+  const by = w.supervision?.muteAlerts === true ? w.supervision.managedBy : null;
+  return !!by && all.some((x) => x.uid === by && x.host === w.host);
+}
 
 /** Which sessions to tell about, and how. No DOM: test/attention.test.ts drives it. */
 export class Attention {
@@ -54,6 +64,7 @@ export class Attention {
    * nudge when the page is in front; while it's away a notification when one can be made
    * (`notifies`), else a nudge held until it's back. The first look tells nothing. Nudges and
    * held ones go once their session is on screen, gone, or (needing you) answered anywhere.
+   * A finish that's its supervisor's to hear (`supervised`) is none of these.
    */
   notice(rows: Row[], now: number, o: { shown: (key: string) => boolean; front: boolean; notifies: boolean }): Told[] {
     const finished = new Set(this.finishes.observe(rows.map((r) => ({ uid: r.key, status: r.status, subagents: r.subagents })), now));
@@ -66,6 +77,7 @@ export class Attention {
         told.push({ row, kind, how: 'none' });
         continue;
       }
+      if (kind === 'finished' && row.supervised) continue;
       this.held = this.held.filter((n) => n.key !== row.key);
       const nudge = { id: ++this.id, key: row.key, title: row.title, agent: row.agent, kind };
       if (o.front) this.show([nudge]);
@@ -226,7 +238,7 @@ export function observe(next: State) {
   state = next;
   window.clearTimeout(finishTimer);
   const before = core.nudges;
-  const rows = next.windows.map((w) => ({ key: w.key, title: w.title, agent: w.agent, status: w.status, subagents: w.subagents }));
+  const rows = next.windows.map((w) => ({ key: w.key, title: w.title, agent: w.agent, status: w.status, subagents: w.subagents, supervised: finishIsSupervisors(w, next.windows) }));
   const told = core.notice(rows, Date.now() / 1000, { shown, front: front(), notifies: notifies() });
   const due = core.next();
   if (due !== null) finishTimer = window.setTimeout(() => state && observe(state), Math.max(0, due - Date.now() / 1000) * 1000 + 100);

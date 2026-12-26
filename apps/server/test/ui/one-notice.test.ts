@@ -443,3 +443,36 @@ test('with Reduce Motion they are fanned out at once, without sliding', { skip, 
     await until(() => fanned(page), 3000, 'fanned');
     assert.equal(await page.locator('.nudge-stack').evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a instanceof CSSTransition && ['translate', 'scale'].includes(a.transitionProperty)).length), 0);
   }));
+
+for (const [where, o] of [['a window', WIDE], ['a phone', PHONE]] as const)
+  test(`${where}: a worker's finish is its supervisor's to hear, and isn't counted; that it needs you is told, and with nobody over it its finish is too`, { skip, timeout: 60_000 }, async () => {
+    /** Set, and in the list the page gets. */
+    const supervise = async (name: string, by: Record<string, unknown>) => {
+      const uid = await uidOf(name);
+      assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/supervision`, { body: by })).status, 200);
+      const listed = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid).supervision ?? {};
+      await until(async () => ((has) => Object.entries(by).every(([k, v]) => (has[k] ?? null) === v))(await listed()), 10_000, `${name} supervised`);
+    };
+    const chief = await uidOf('atlas');
+    try {
+      await supervise('atlas', { role: 'chief' });
+      for (const x of ['orbit', 'studio', 'meadow']) await supervise(x, { role: 'worker', managedBy: chief, muteAlerts: true });
+      await at(o, async (page) => {
+        await finish(page, ['orbit', 'studio', 'atlas', 'harbour'], ['meadow']);
+        await cards(page).first().waitFor();
+        await still(page);
+        if (SHOTS) await page.screenshot({ path: join(SHOTS, `workers-${where.replace('a ', '')}.png`) });
+        const [front, ...others] = await names(page);
+        assert.deepEqual([front, ...others.sort()], ['meadow', 'atlas', 'harbour'], 'a worker that needs you, the supervisor itself, and one with none');
+        assert.match(await cards(page).first().innerText(), /1 needs you\s*2 finished/);
+      });
+      await supervise('orbit', { managedBy: null });
+      await at(o, async (page) => {
+        await finish(page, ['orbit', 'studio']);
+        await cards(page).first().waitFor();
+        assert.deepEqual(await names(page), ['orbit']);
+      });
+    } finally {
+      for (const x of ['orbit', 'studio', 'meadow', 'atlas']) await supervise(x, { role: null, managedBy: null, muteAlerts: null });
+    }
+  });
