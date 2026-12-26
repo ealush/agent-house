@@ -2407,15 +2407,22 @@ export class Core {
         if (on) this.lasting(w, on.label, owner);
       }
       await this.answerOnce(uid, w.askId, () => t.sendKeys(w.id, ...keys));
+      this.requestOver(w);
     });
     this.tick().catch(() => {});
+  }
+
+  /** What was told of a request goes with its answer: the next one is proven by its own. */
+  private requestOver({ id, ask }: WindowView): void {
+    const told = toldOf(ask);
+    if (told?.said) t.forgetTold(id, told.said, told.entry).catch(() => {});
   }
 
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
   private guard({ ask, cwd, uid, agent }: Pick<WindowView, 'ask' | 'cwd' | 'uid' | 'agent'>, actorUid: string | null | undefined, owner = false): void {
     if (ask?.kind === 'choice') this.toYou(actorUid, owner);
     const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir() }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
-    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (`ah hooks install`)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
   }
 
   /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
@@ -2495,6 +2502,7 @@ export class Core {
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
       await this.answerOnce(uid, w.askId, () => this.pick(w.id, picker, key, !!w.ask?.gate));
+      this.requestOver(w);
       // Answered, by anyone: ah's own yes doesn't follow it in.
       if (space) this.registry.setMeta(uid, 'ah.launch.space', undefined);
       if (person && !actorUid) added = seen;

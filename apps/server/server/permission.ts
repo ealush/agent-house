@@ -6,11 +6,13 @@
 // command to the letter, for its line breaks (the screen has the window's); where the screen can't
 // be read whole, that is what's said, never another command.
 import { createHash } from 'node:crypto';
-import { parsePicker } from './choices.ts';
+import { leftOut, parsePicker } from './choices.ts';
 import type { Ask } from './sessions.ts';
 
 /** Installed apps know no `cut`: the words themselves say it. The web client says it its own way, and leaves this line out. */
 export const CUT_NOTE = '(The beginning has scrolled off: read it in the terminal before you answer.)';
+/** The same where nothing shows which part is missing, or whether one is. */
+export const PART_NOTE = '(Part of this may be missing: read it in the terminal before you answer.)';
 export const UNREAD = "Needs your permission, for something ah can't read on its screen: look in the terminal before you answer.";
 
 /** The rules Claude Code draws over and under what a yes would run ("╌╌╌"): never a "───", which may be the command's own. */
@@ -19,7 +21,7 @@ const QUESTION = /^\s*(?:do|would) you (?:want|like) to\b/i;
 /** Its other half, set at the window's right edge: "ctrl+x r to report unwanted prompt". */
 const REPORT = /\s{2,}ctrl\+x r to report\b.*$/;
 /** Which of several requests that wait at once it is, at the same edge: "1 of 2". */
-const WHICH = /\s{2,}\d+ of \d+$/;
+const WHICH = /\s{2,}\d+ of (\d+)$/;
 
 type Heading = { command: boolean; from: string; rows: number };
 
@@ -77,41 +79,68 @@ export type Permission = {
 };
 
 /**
- * What's known of the command a request asks about, for the guard alone (`guarded`): on no wire, and never shown as what is asked.
- * `command`: the main agent's last one, as its hook told it. `named`: its hook said which command this request is for. `proven`: all of the very command that's asked about stands on the screen.
+ * What's known of the command a request asks about: on no wire, and never shown as what is asked. `command`: the main agent's last
+ * one, as its hook told it. `tells`: this agent's hooks say what it asks. `proven`: they
+ * told this one alone, and all of that very command stands on the screen. `shown`: that, or all of another that waits does.
  */
-export type Told = { command: string; named: boolean; proven: boolean };
-const told = new WeakMap<Ask, Told>();
+export type Told = { command: string; tells: boolean; proven: boolean; shown: boolean; /** What was told, and the one that's drawn: forgotten when it's answered. */ said: string; entry?: string };
+const records = new WeakMap<Ask, Told>();
 /** By the request as it was read, so what was told of one before it never speaks for this one. */
-export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && told.get(ask)) || null;
+export const toldOf = (ask: Ask | null | undefined): Told | null => (ask && records.get(ask)) || null;
 
 /** The rule Claude Code draws over a request: at the screen's edge and as wide as the window. A command's own rows are always set in. */
 const overRequest = (row: string, width: number) => row.length === width && /^[─━]+$|^╭[─━]+╮$/.test(row);
 const bare = (text: string) => text.replace(/[ \t\n]+/g, '');
+/** A command's heading, of whatever tool ("Bash command"). */
+const RUNS = /\bcommand\b/i;
+/** The most requests that wait at once that ah tells apart. */
+const MOST = 4;
 
 /**
- * Whether the screen shows all of the request its hook told last (`said`, bin/ah-hook.js: whose it is, how long its command is
- * without spaces, and that command's digest). From Claude Code's own rule over the request down to its question, nothing may
- * be missing: the rows of the command are what was told, but for spaces and line breaks. What's judged is `asked`, so they stand in it.
+ * The command drawn between Claude Code's own rule over a request and its question, without spaces and line breaks, and whether a
+ * subagent asks. From one to the other nothing may be missing. `count`: how many it says wait ("2 of 3", at the heading's edge); 0
+ * where it says nothing of it though there's no room for that, 1 where there is.
  */
-function proves(rows: string[], width: number, said: string, asked: string): boolean {
-  const [whose, length, digest] = said.split(':');
+function drawnCommand(rows: string[], width: number): { text: string; sub: boolean; count: number } | null {
   const question = rows.findLastIndex((l) => QUESTION.test(l));
   const top = rows.findLastIndex((l, i) => i < question && overRequest(l, width));
   const head = top < 0 ? null : heading(rows.slice(top + 1));
-  if (!digest || !head || !!head.from !== (whose === 'sub')) return false;
+  if (!head) return null;
   const body = rows.slice(top + 1 + head.rows, question);
   let drawn = body.slice(body.findIndex((l) => RULE.test(l)) + 1, Math.max(0, body.findLastIndex((l) => RULE.test(l))));
   // A bar down its side, where it runs over several rows.
   if (drawn.every((l) => /^\s*│/.test(l))) drawn = drawn.map((l) => l.replace(/^\s*│/, ''));
-  const text = bare(drawn.join('\n'));
-  return text.length === Number(length) && createHash('sha256').update(text).digest('hex') === digest && bare(asked).includes(text);
+  const first = rows[top + 1]!.trimEnd();
+  const says = WHICH.exec(first)?.[1];
+  return { text: bare(drawn.join('\n')), sub: !!head.from, count: says ? Number(says) : head.rows > 1 || first.length + '  1 of 2'.length > width ? 0 : 1 };
 }
 
-/** Keeps with `ask` what its agent's hooks told of it: `hook`, the last call; `said`, the request itself (`RawWindow.told`). */
-export function tellOf(ask: Ask, tail: string[], width: number, hook: Ask | null, said: string): void {
+/**
+ * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
+ * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,
+ * the last one first: whose each is, how long its command is without spaces, and that command's digest. What's judged is `ask`'s text, so the command has to stand in it.
+ *
+ * Several may wait at once. They're drawn one after another, not always as they were told, so then the last one told may not be the
+ * one that's drawn: nobody but the owner may say yes, and for the owner any that waits counts, where no sign for lines left out stands there.
+ */
+export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null, said: string): Ask {
   const command = hook?.kind === 'command' ? hook.text.trim() : '';
-  if (command || said) told.set(ask, { command, named: !!said, proven: proves(tail, width, said, ask.text ?? '') });
+  const told = said.split(' ').filter((t) => /^(?:main|sub):\d+:[0-9a-f]{64}:\d+$/.test(t)).slice(0, MOST);
+  const tells = said.startsWith('tells');
+  if (!command && !tells) return ask;
+  const text = ask.text ?? '';
+  const drawn = told.length ? drawnCommand(rows, width) : null;
+  const digest = drawn && bare(text).includes(drawn.text) ? createHash('sha256').update(drawn.text).digest('hex') : null;
+  const is = (t: string) => !!digest && !!drawn!.text && t.startsWith(`${drawn!.sub ? 'sub' : 'main'}:${drawn!.text.length}:${digest}:`);
+  const known = (t: string) => t.split(':')[1] !== '0';
+  const proven = told.length === 1 && is(told[0]!) && drawn!.count < 2;
+  const entry = told.slice(0, drawn?.count || MOST).find(is);
+  const shown = proven || (!!entry && !leftOut(text));
+  // Not to be found there, though these hooks tell. An edit is told as one without a command, under a heading of its own.
+  const warn = tells && !shown && !ask.cut && (RUNS.test(text.split('\n')[0]!) || (told.length > 0 && told.every(known)));
+  const now: Ask = warn ? { ...ask, kind: ask.kind === 'command' ? 'tool' : ask.kind, text: `${PART_NOTE}\n${text}`, cut: true } : ask;
+  records.set(now, { command, tells, proven, shown, said, ...(entry ? { entry } : {}) });
+  return now;
 }
 
 /** A request for permission a hook reported: a dialog, answered by its rows and never by text. */
