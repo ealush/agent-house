@@ -371,6 +371,27 @@ func wordsThatComeSecondNeverTakeTheBoxesPlace(here: String, there: String, chat
     try await soon("kept") { host.kept == "Neither, a file" && hub.decisions.late["jr-1"]?.inBox == true }
 }
 
+/// The Inbox narrowed to a Space leaves out another Space's question; its session's conversation has it whatever
+/// the Inbox shows. Answered, it's in neither.
+@MainActor
+@Test func aQuestionIsInItsSpaceAndItsConversationAndAnsweredInNeither() async throws {
+    let host = AskingHost([AskingHost.question("jr-1", by: "s", at: 10), AskingHost.question("jr-2", by: "s", at: 20)])
+    host.ends("jr-1", "eligible", #"{"decision":"answered","choice":"Postgres","answer":"Postgres"}"#)
+    host.ends("jr-2", "eligible", #"{"decision":"declined"}"#)
+    let (hub, session) = try await watching(host, asks: 2)
+    defer { hub.stop() }
+    let own = try #require(SpaceNeeds.place(try #require(hub.row("s")))), another = InboxProject(host: "box", name: "orbit")
+    func inbox(_ space: InboxProject?) -> [String] { hub.needs.narrowed(to: space).decisions.map(\.runId) }
+    #expect(inbox(own) == ["jr-1", "jr-2"] && inbox(another).isEmpty && session.questions.map(\.runId) == ["jr-1", "jr-2"])
+    #expect(await hub.decisions.decide(run: "jr-1", .choice("Postgres")))
+    #expect(inbox(own) == ["jr-2"] && inbox(nil) == ["jr-2"] && session.questions.map(\.runId) == ["jr-2"])
+    // One that came second keeps its card in the same places, and asks for nothing.
+    host.refuses(409, "not_waiting", "it is eligible")
+    #expect(await hub.decisions.decide(run: "jr-2", .text("Neither")) == false)
+    #expect(inbox(own) == ["jr-2"] && inbox(another).isEmpty && session.questionCards.map(\.runId) == ["jr-2"])
+    #expect(hub.needs.count == 0 && hub.needsYou == 0 && hub.needs.counts.isEmpty && hub.needs.placed == 0)
+}
+
 /// Not pressed yet: a question that ends while you write keeps its card, as it is until the host says how.
 @MainActor
 @Test func aQuestionThatEndsWhileYouWriteKeepsYourWords() async throws {
