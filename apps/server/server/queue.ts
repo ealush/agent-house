@@ -108,8 +108,8 @@ export type QueueRuntime = {
   still(windowId: string): Promise<boolean>;
   /** Empty the window's input box; whether it's empty now. */
   clearInput(windowId: string): Promise<boolean>;
-  /** Press Enter in the window (out of tmux's scrollback first). */
-  press(windowId: string): Promise<void>;
+  /** Press Enter in the window for `text` standing in its box (out of tmux's scrollback first). False: it asks something by now, and nothing was pressed. */
+  press(w: WindowView, text: string): Promise<boolean>;
   /** A request is up in the window, its agent's hook having said so or not. */
   asks?: (windowId: string) => Promise<boolean>;
   /** Its agent is coming up, and nothing has been asked of it since it was started: what moves on its screen is that, not a turn. */
@@ -753,7 +753,8 @@ export class QueueManager {
           // Enter sends what's there and does nothing to an empty box.
           if (box === null && !pending.nudged) {
             if (!(await this.rt.still(w.id).catch(() => false))) return;
-            await this.rt.press(w.id);
+            // A request drawn since would take it for its yes: the next look, once it's answered.
+            if (!(await this.rt.press(w, pending.item.text))) return;
             pending.nudged = true;
             pending.at = Date.now();
             devlog.event('queue', { action: 'enter-again', uid: w.uid, item: pending.item.id });
@@ -889,7 +890,8 @@ export class QueueManager {
       // Word for word: "[Pasted text #1]" could be a paste of yours.
       const left = box ? unseen(pending).find((u) => squash(box) === squash(u.item.text)) : undefined;
       if (!left) return;
-      await this.rt.press(w.id);
+      // Asks since: the next look.
+      if (!(await this.rt.press(w, left.item.text))) return void (pending.inherited = true);
       // Whole after all, and sent now.
       left.half = undefined;
       left.at = Date.now();
@@ -941,6 +943,11 @@ export class QueueManager {
   onItsWay(uid: string): boolean {
     const u = this.unconfirmed.get(uid);
     return !!u && u.mark.file !== null && unseen(u).some((x) => !x.half) && Date.now() - lastTyped(u) < this.graceMs + SEEN_EVERY_MS;
+  }
+
+  /** Whether message `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. */
+  waits(uid: string, id: string): boolean {
+    return this.items(uid).some((q) => q.id === id) || this.typing.get(uid)?.id === id || unseen(this.unconfirmed.get(uid)).some((u) => u.item.id === id);
   }
 
   /** The delivery to the session still waiting to be seen in its conversation, as it was sent. */

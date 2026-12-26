@@ -8,7 +8,7 @@ import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanup, http, signIn, startAh, until, type Ah, type Res } from '../helpers.ts';
+import { cleanup, http, signIn, startAh, tellsOf, until, type Ah, type Res } from '../helpers.ts';
 import { identityOf } from '../hosts-bed.ts';
 import { whose } from '../../web/auditRuns.ts';
 
@@ -124,6 +124,7 @@ test('a yes that says more than yes is a person’s, in words ah has never seen;
   const s = await launch();
   const boss = await launch();
   assert.equal((await http(ah, 'PUT', `/api/sessions/${s.uid}/supervision`, { cookie, body: { managedBy: boss.uid } })).status, 200);
+  tellsOf(ah, s.id, 'curl https://pypi.org');
   const w = await until(async () => { const x = await s.w(); return x?.status === 'waiting' && x.ask?.options?.length === 4 ? x : null; }, 15_000, 'asking');
   const choose = async (call: Call, label: RegExp) => http(ah, 'POST', `/api/sessions/${s.uid}/choose`, { ...call, body: { key: w.ask.options.find((o: any) => label.test(o.label)).key, prompt: w.askId } });
   for (const [who, call] of [['the command line', local()], ['an API token', api()], ['its supervisor', await named(boss.uid)]] as Array<[string, Call]>)

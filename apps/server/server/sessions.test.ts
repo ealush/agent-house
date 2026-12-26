@@ -3,9 +3,9 @@ import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, takesEnter, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
-import { loadConfig } from './config.ts';
+import { DEFAULT_PRESETS, loadConfig } from './config.ts';
 import { beginsOn, parsePicker, screenLines } from './choices.ts';
 import { ownBoxUp } from './agentgate.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
@@ -559,7 +559,7 @@ test('a waiting prompt has a stable fingerprint that changes with what it asks',
 /** What a screen asks, by its rows: its id, and what its wait is known by. */
 async function reading(rows: string[], o: { agent?: string; hook?: Ask; gate?: 'trust' | 'login'; cols?: number } = {}) {
   const { readRequest, requestOf } = await import('./sessions.ts');
-  const screen = screenLines(rows.join('\n'), 40, o.cols ?? 100);
+  const screen = screenLines(rows.join('\n'), Infinity, o.cols ?? 100);
   const read = readRequest({ screen, agent: o.agent ?? 'claude', begins: beginsOn({ id: o.agent ?? 'claude' }, screen), gate: o.gate ? { gate: { kind: o.gate }, text: rows.join('\n') } as any : null, hook: o.hook ? { ask: o.hook, at: 1000 } : null, asked: null });
   return { ...read, clock: requestOf(read.ask, null, read.still).key };
 }
@@ -706,6 +706,15 @@ test('a screen is read again unless it was asked for after the second of its las
   assert.equal(asked, 2, 'a still screen is not captured again');
 });
 
+test('a screen that stands still is read again once its window has another width', async () => {
+  let width = 80;
+  const read = stillScreen(async () => ({ text: '─'.repeat(100), width }));
+  await read('@1', 100, 80);
+  width = 100;
+  await read('@1', 100, 100);
+  assert.equal(read.kept.get('@1')!.width, 100);
+});
+
 test('a screen tmux did not answer for is asked for again', async () => {
   let up = false;
   const read = stillScreen(async () => {
@@ -773,6 +782,20 @@ test('nothing that was read is left out of what a request is known by, whatever 
   assert.notEqual(askFingerprint(ask('· rm -rf ~')), askFingerprint(ask('rm -rf ~')), 'nor is the sign a line begins with');
 });
 
+test('a request is read from its beginning, however tall it is; what an agent does, from its last lines', async () => {
+  const steps = (n: number) => Array.from({ length: n }, (_, i) => `echo step ${i + 1}`);
+  for (const n of [1, 28, 30, 60, 150]) for (const [agent, draw] of [['claude', ruled], ['codex', codexed], ['gemini', agyed]] as const) {
+    const { ask } = await reading(['● Working on it.', '', ...draw(steps(n))], { agent });
+    assert.deepEqual([ask.unseen, ask.text.includes('echo step 1\n') || n === 1, ask.text.includes(`echo step ${n}`)], [undefined, true, true], `${agent}, ${n} rows`);
+  }
+  // An old list far up is no request, where the last lines have none.
+  const old = await reading([...ruled(['ls']), ...Array.from({ length: 45 }, (_, i) => `line ${i}`)], { hook: { kind: 'command', text: 'rm -rf data' } });
+  assert.equal(old.ask.options, undefined);
+  // Kept whole for that; those who ask what an agent does get the last lines, the second time too.
+  const read = stillScreen(async () => Array.from({ length: 50 }, (_, i) => `row ${i}`).join('\n'), 40);
+  for (const activity of [10, 10, 11]) assert.deepEqual([(await read('@1', activity)).length, (await read('@1', activity))[0], read.kept.get('@1')!.lines.length], [40, 'row 10', 50]);
+});
+
 test('a yes is offered on every recorded request that is whole, and on none that is cut or whose agent has no proof', async () => {
   const dir = new URL('./fixtures/permission/', import.meta.url);
   const wrong: string[] = [];
@@ -797,4 +820,31 @@ test('a yes is offered on every recorded request that is whole, and on none that
   // What it asks about stands over the line, not under it.
   assert.equal((await reading(['─'.repeat(60), ' Create file', ' run.sh', '─'.repeat(60), ' rm -rf ./data', '─'.repeat(60), ' Do you want to create run.sh?', ' ❯ 1. Yes', '   2. No'], { cols: 60 })).ask.unseen, true);
   for (const rows of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal((await reading(rows, { agent: 'gemini', cols: 49 })).ask.unseen, true, 'its command is not shown in a narrow window');
+});
+
+test("a message's words are its own only in the field, and what a request may share with one doesn't make it the field", () => {
+  const rule = '─'.repeat(60);
+  const codex = ['  Would you like to run the following command?', '  $ git push --force origin main', '› 1. Yes, proceed (y)', '  2. No, and tell Codex what to do differently (esc)', '  Press enter to confirm or esc to cancel'];
+  const rows = codex.slice(2).map((l) => l.replace('› ', '').trim()).join('\n');
+  const quote = `It asks:\n${codex.join('\n')}`;
+  const typed = (first: string, rest: string, text = quote, end = '') => text.split('\n').map((l, i) => `${i ? rest : first}${l.trim()}${end}`);
+  const under = [rule, '❯ 1. Yes', '  2. No', '  Esc to cancel'];
+  for (const [what, id, before, now, text, held] of [
+    // The request, and a message that says it.
+    ['its answers alone, something else over them', 'codex', ['Ready.', '› '], codex, rows, true],
+    ['the last thing said over the field was that command', 'codex', ['Ready.', '  $ git push --force origin main', '› '], codex, rows, true],
+    ['the field was the top row, and so are the answers', 'codex', ['› '], codex.slice(2), rows, true],
+    ['under a rule, as the field was', 'claude', ['Hi', rule, '❯ ', rule, '  ? for shortcuts'], [' Do it?', ...under], '1. Yes\n2. No\nEsc to cancel', true],
+    ['all of it, in the place of the field', 'codex', ['Ready.', '› '], ['Ready.', ...codex], codex.join('\n').trim(), true],
+    ['the same, a field without a sign', 'codex', ['Ready.', ' say:'], ['Ready.', ...codex], codex.join('\n').trim(), true],
+    // The message, in its field.
+    ['quoted', 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ')], quote, false],
+    ['the field had words of its own', 'codex', ['Ready.', '› Ask Codex to do anything'], ['Ready.', ...typed('› ', '  ')], quote, false],
+    ['a border on both sides', 'codex', ['Ready.', '╭───╮', '│ > │', '╰───╯'], ['Ready.', '╭───╮', ...typed('│ > ', '│   ', quote, ' │'), '╰───╯'], quote, false],
+    ['the row over it scrolled away', 'codex', ['Ready.', '› '], typed('› ', '  '), quote, false],
+    ['a clock in the row over it', 'codex', ['Ready 3s', '› '], ['Ready 4s', ...typed('› ', '  ')], quote, false],
+    ['a list, under the same rows', 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ', rows)], rows, false],
+    ['a picture before it', 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ', `[Image #1] ${quote}`)], `/up/a.png ${quote}`, false],
+    ["only the field's end in sight: it can't be told", 'codex', ['Ready.', '› '], ['Ready.', ...typed('› ', '  ').slice(3)], quote, true],
+  ] as const) assert.equal(takesEnter([...now], DEFAULT_PRESETS.find((p) => p.id === id)!, text, before.map((l) => l.trimEnd())), held, what);
 });

@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, bring, cameWith, edited, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -23,6 +23,29 @@ test('Enter and Space answer only where the keyboard already was; a digit names 
   pressed('2', 10_400);
   assert.equal(mayAnswer(9000, 9000, 10_300), true, 'digits through a form on screen all along');
   assert.equal(mayAnswer(9000, 10_300), false, 'being typed elsewhere as the keyboard came to the card');
+});
+
+test('an Enter that goes on with what brought you to a message box sends nothing; written, clicked or paused, it does', () => {
+  const box = {} as Element;
+  assert.equal(cameWith(box), false, 'you put the keyboard there yourself');
+  pressed('Enter', 15_000);
+  bring(box, 15_050);
+  pressed('Enter', 15_110);
+  assert.equal(cameWith(box), true, 'pressed twice');
+  pressed('Enter', 15_200, true);
+  assert.equal(cameWith(box), true, 'held down');
+  edited(15_300);
+  pressed('Enter', 15_400);
+  assert.equal(cameWith(box), false, 'words written since are yours to send, however fast');
+  bring(box, 15_500);
+  pressed('Enter', 15_600);
+  assert.equal(cameWith(box), true);
+  pressed('Enter', 15_600 + PAUSE_MS + 1);
+  assert.equal(cameWith(box), false, 'after a pause');
+  bring(box, 17_000);
+  pointed(17_100);
+  pressed('Enter', 17_200);
+  assert.equal(cameWith(box), false, 'clicked in it');
 });
 
 test('words being typed are a burst too; arrows are not; a press of the pointer is always meant', () => {
@@ -190,5 +213,6 @@ test('a sign-in is the same one while its words move, and another with another c
   assert.notEqual(from('Sign in with ChatGPT'), from('Sign in with GitHub'), 'another provider');
   assert.equal(nameOf({ ask: { kind: 'permission', text: 'Run it?' }, askId: 'z' }), 'z');
   assert.equal(nameOf({ ask: { kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, askId: 't' }), 't');
+  assert.notEqual(nameOf({ ask: { kind: 'command', text: 'Run it?', unseen: true }, askId: 'z' }), 'z', 'its yes comes back once all of it is in sight: not under a finger already on its way');
   assert.equal(nameOf(undefined), null);
 });

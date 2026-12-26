@@ -43,6 +43,11 @@ With hooks, Claude Code and Codex tell Agent House the moment they start, finish
 they are asking. `ah setup` installs them. They are lines in `~/.claude/settings.json` and
 `~/.codex/config.toml`.
 
+Claude Code's hooks also tell a fingerprint of each command it asks permission for. With it, Agent House
+can tell that all of a command is on the screen, and only then may another session or a script approve
+it for you. Run `ah hooks install` again after an update that adds one (`ah hooks status` counts them);
+until then those requests come to you.
+
 Without hooks, Agent House works this out from the terminal and the transcript. That is good, but not
 exact.
 

@@ -337,7 +337,13 @@ function HooksCard() {
     <div className="sec-card" ref={room.ref} style={room.style}>
       <h2>Agent hooks</h2>
       {room.waiting && <RoomWait />}
-      {status && !on && <p className="hint">With these, Claude Code and Codex tell ah at once when they’re working, waiting for you or done. Your own hooks are kept.</p>}
+      {!!status?.claude.wired && !on && (
+        <p className="hint">
+          Some of Claude Code’s hooks are missing: this version of ah has new ones, for checking what a command’s request shows. Until you install the hooks again and restart your Claude Code sessions, only you can
+          approve their commands, not another session.
+        </p>
+      )}
+      {status && !status.claude.wired && <p className="hint">With these, Claude Code and Codex tell ah at once when they’re working, waiting for you or done. Your own hooks are kept.</p>}
       {status && (
         <ul className="hook-status">
           <li title={status.claude.file}>

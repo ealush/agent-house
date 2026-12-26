@@ -2529,6 +2529,22 @@ button.findings-label {
   font-size: var(--type-14);
 }
 
+/* On a phone its lines are the sheet's (.menu.sheet), which has the edge. */
+.menu.sheet > .review-menu {
+  min-width: 0;
+  padding: 0;
+}
+
+.menu.sheet > .review-menu > a {
+  min-height: 48px;
+  padding: 12px 14px;
+  font-size: var(--type-16);
+}
+
+.menu.sheet > .review-menu :is(.section-label, .pad) {
+  padding-inline: 14px;
+}
+
 .review-menu hr {
   width: calc(100% - 4px);
   margin: 4px 2px;
