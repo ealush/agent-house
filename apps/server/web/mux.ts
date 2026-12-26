@@ -2,7 +2,7 @@
 // is used as an EventSource is: it says `error` when the connection drops and comes back by
 // itself, asking then for what it missed (`path` is read anew each time). It knows nothing of
 // what carries it (`dial`).
-import { BUSY, readFrame } from '../server/mux/frames.ts';
+import { BUSY, MAX_STREAMS, readFrame } from '../server/mux/frames.ts';
 
 /** One connection being made: `up`, then `text` for each message, `down` once, however it ends. `refused`: don't try again. */
 export type Heard = { up: () => void; text: (s: string) => void; down: (refused: boolean) => void };
@@ -86,6 +86,11 @@ export class MuxClient {
     this.dial = dial;
     this.retryMs = retryMs;
     this.there = there;
+  }
+
+  /** Every place of a connection is taken: one more would wait for one of them. */
+  get full() {
+    return this.sources.size >= MAX_STREAMS;
   }
 
   open(path: string | (() => string)): MuxSource {

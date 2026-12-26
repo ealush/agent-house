@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', `${name}.json`), 'utf8'));
@@ -57,6 +58,7 @@ function state() {
 async function open(options: BrowserContextOptions, theme: 'light' | 'dark' = 'light') {
   const ctx = await browser.newContext({ ...options, colorScheme: theme });
   const page = await ctx.newPage();
+  await overHttp(page);
   page.setDefaultTimeout(8000);
   const sent: string[] = [];
   const errors: string[] = [];

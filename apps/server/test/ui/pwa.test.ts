@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -283,6 +284,10 @@ async function hold(page: Page, n: number) {
 test('a tab the browser has no connection left for says that, not that the host is away', { skip, timeout: 90_000 }, async () => {
   const { ctx, page } = await installed();
   try {
+    // Pages of a host from before /ws/live, where each stream takes a connection.
+    await overHttp(ctx);
+    await page.reload();
+    await page.getByRole('form', { name: 'Message composer' }).waitFor();
     // The page in front has its state stream and its conversation's; these take the rest of the six.
     const holder = await ctx.newPage();
     await hold(holder, 4);
@@ -323,6 +328,8 @@ test('one tab whose own panes hold every connection says nothing can be sent, an
     localStorage.setItem('ah.view', 'gui');
     if (!sessionStorage.getItem('ah.layout.v1')) sessionStorage.setItem('ah.layout.v1', layout);
   }, JSON.stringify(beside(uids)));
+  // As with a host from before /ws/live: each pane's stream takes a connection.
+  await overHttp(ctx);
   const page = await ctx.newPage();
   try {
     // On a slow device the panes take every connection before the page is idle: the menu's code has to be asked for ahead of them.
