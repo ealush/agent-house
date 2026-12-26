@@ -197,7 +197,12 @@ It works with ah down and never fails loudly. Any CLI can report:
 
 `PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
 command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
-command. A yes from anyone but the owner needs that digest to match the rows on screen.
+command, in front of those that wait already. It goes when its call ends (`PostToolUse`,
+`PostToolUseFailure`), its turn ends, it's answered from ah, or nothing is asked any more.
+A yes from anyone but the owner needs the digest of the one request that waits to match the
+rows on screen; with several waiting, they are the owner's. The owner's card says that part of a
+request may be missing (`ask.cut`) where none that waits matches, once this agent's hooks have
+told anything (`tells`, until another agent starts there); hooks that never did change nothing on it.
 
 ## FND-13 · Hosts — shipped
 
