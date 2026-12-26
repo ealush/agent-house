@@ -201,6 +201,26 @@ The parts every page is made of, one component each:
   A word goes after 4 s, an Undo after 6, a failure after 10; a nudge that a session needs you
   stays until it doesn't. None for the session on screen, nor, on iPhone and iPad, for a request
   while the Inbox's top is in front, which has it under Needs you.
+- **Nudges are one stack** (web and app): two or three take one card's room. In front stands what needs you before
+  what's finished, then the newest; a finished one never pushes out one that needs you. More than three are
+  three cards still, and all are counted (*5 finished*). Under its name is what's there in words, each with its glyph
+  (*1 needs you · 2 finished*), and past it the others' edges, 9 px each and off their ground. The cards are solid:
+  nothing under them shows through. *Open* has the accent on what needs you and is outlined on what's finished (its
+  edge 3:1, its word 4.5:1, in every palette); in a stack the front card decides.
+  - **It fans out** at a tap, with the mouse on it and, on the web, with the keyboard in it. The front card stays where
+    it is and the others slide out below it, or above it in a window's bottom corner, each with its own Open and ×.
+    Where there's no room the list scrolls. One that comes meanwhile joins at the end and moves none.
+    Those past the third are a quiet line after the last card, *2 more in the Inbox*: a press opens the Inbox, and the
+    stack goes. When a card is put away, the next of them takes the end.
+  - **It folds** as the mouse or the keyboard leaves, on Escape and on a tap elsewhere. That key and that tap do nothing
+    else: no agent is stopped, and a request's Yes under the finger isn't pressed.
+  - **Folded, × and a swipe put away the whole stack**, every one it counts; everything is in the Inbox still. What came
+    less than 0.4 s before the press stays: it isn't what was put away.
+  - Finished ones go together, 4 s after the last one came (6 on iPhone and iPad), and not while it's fanned out, under a
+    mouse or a finger, or with the keyboard in it.
+  - For 0.4 s after a card takes another's place a press on its Open does nothing: it was meant for the one before.
+- **Undo is only for what's gone, or can't be made again with one press.** Putting a nudge away or pinning a session
+  has none, and says nothing either: you see it.
 - **Undo after a delete** (the web, `offerUndo` in `ask.tsx`): a finding, a Space's task or a queued message goes at
   once, with no question, and a toast offers Undo for six seconds. The host has deleted it by then, so a
   page closed or a connection lost leaves it deleted; Undo asks the host for the same one back, by its
