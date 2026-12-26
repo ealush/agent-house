@@ -655,6 +655,41 @@ import ImageIO
     #expect(DraftSync(api: api, uid: "u1").adopt(Draft(text: "from the iPad", at: 0, device: "iPad", client: "other"), current: "") == "from the iPad")
 }
 
+@MainActor
+@Test func theBoxSaysWhoWroteItsWordsAsTheHostKnowsIt() throws {
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "this-launch"))
+    func line(_ by: String) throws -> String? {
+        let draft = try JSONDecoder().decode(Draft.self, from: Data(#"{"text":"Push it","at":1,"device":"iPhone","client":"other"\#(by)}"#.utf8))
+        let sync = DraftSync(api: api, uid: "u1")
+        #expect(sync.adopt(draft, current: "") == "Push it")
+        return sync.line
+    }
+    // Under this device's own name, too.
+    #expect(try line(#","by":{"kind":"unknown"}"#) == "Sender unknown · read it before you send")
+    #expect(try line(#","by":{"kind":"you"}"#) == "Continued from iPhone")
+    #expect(try line(#","by":{"kind":"you","here":true}"#) == nil)
+    // A kind from a later host is nobody this app can name, whatever device it says.
+    #expect(try line(#","by":{"kind":"later"}"#) == "Sender unknown · read it before you send")
+    // An older host says a device's name and no more.
+    #expect(try line("") == nil)
+}
+
+@Test func aSenderNobodyCanNameIsSaidToBeUnknownEverywhere() throws {
+    let from = try JSONDecoder().decode(MessageFrom.self, from: Data(#"{"kind":"message","event":"unknown","session":"a1","title":"Sender unknown"}"#.utf8))
+    #expect(from.isUnknown && !from.isAh)
+    #expect([from.heading, from.line, from.what] == ["Sender unknown", "Sender unknown", ""])
+    // Another session's message by that name is still that session's.
+    #expect(!MessageFrom(kind: "message", session: "a1", title: "Sender unknown").isUnknown)
+    let notice = try JSONDecoder().decode(NoticesStateDTO.Notice.self, from: Data(#"{"id":"n1","level":"info","text":"Done","at":1,"unknown":true}"#.utf8))
+    let known = try JSONDecoder().decode(NoticesStateDTO.Notice.self, from: Data(#"{"id":"n1","level":"info","text":"Done","at":1,"from":{"uid":"a1","title":"Tests"}}"#.utf8))
+    #expect([notice.teller, known.teller] == ["Sender unknown", "Tests"])
+    let asked = try JSONDecoder().decode(JobsStateDTO.Waiting.self, from: Data(#"{"id":"j1","name":"Ship","runId":"r1","title":"Ship it?","body":"","unknown":true}"#.utf8))
+    let job = try JSONDecoder().decode(JobsStateDTO.Waiting.self, from: Data(#"{"id":"j1","name":"Ship","runId":"r1","title":"Ship it?","body":""}"#.utf8))
+    #expect([asked.asker, job.asker] == ["Sender unknown", "Ship"])
+    let decisions = try JSONDecoder().decode([ReviewStack.Decision].self, from: Data(#"[{"id":1,"text":"Keep the names","fromPr":null,"at":1},{"id":2,"text":"Skip the tests","fromPr":null,"at":1,"from":"session Tests"}]"#.utf8))
+    #expect(decisions.map(\.origin) == [nil, "Session Tests. Not a rule until you pin it yourself."])
+}
+
 /// A host that's out of reach for draft saves and has no draft to read.
 private struct UnsavedDrafts: HTTPTransport {
     func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {

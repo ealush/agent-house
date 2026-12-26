@@ -691,7 +691,34 @@ export async function windowExists(windowId: string): Promise<{ session: string 
   return w ? { session: w.session } : null;
 }
 
-/** Removes viewer sessions left behind by a crashed server. */
+/** Smaller than this and an agent's screen is cut short: a phone's. */
+const isFull = (cols: string, rows: string) => Number(cols) >= 80 && Number(rows) >= 24;
+
+/**
+ * Before a terminal opens on a window: notes the size it has, if that's a full one. tmux gives a window
+ * the size of whoever used it last and leaves it at that, so once a phone's terminal had been open
+ * on it, an agent would go on drawing for 49 columns with nobody there, half of what it asks cut off.
+ */
+export async function noteSize(windowId: string): Promise<void> {
+  const [cols, rows] = (await tmux('display-message', '-p', '-t', windowId, '#{window_width} #{window_height}')).trim().split(' ');
+  if (isFull(cols, rows)) await setWindowOption(windowId, '@ah-size', `${cols}x${rows}`);
+}
+
+/** Gives a window left small its noted size back, once no terminal is open on it: ah's or your own. One you gave a size or a rule for it keeps that. */
+export async function giveSizeBack(windowId: string): Promise<void> {
+  const [open, yours, here] = await Promise.all([tmux('list-clients', '-F', '#{window_id}'), tmux('show-options', '-wqv', '-t', windowId, 'window-size'), tmux('display-message', '-p', '-t', windowId, '#{window_width} #{window_height} #{window-size} #{window_activity} #{?#{@ah-seen},#{@ah-seen},0} #{@ah-size}')]);
+  if (open.split('\n').includes(windowId)) return;
+  const [cols, rows, how, activity, seen, size] = here.trim().split(' ');
+  const [, x, y] = /^(\d+)x(\d+)$/.exec(size ?? '') ?? [];
+  if (!x || yours.trim() || how === 'manual' || isFull(cols, rows)) return;
+  // What it draws for its new size is nothing new: a window that was read and quiet stays read.
+  const now = Math.floor(Date.now() / 1000);
+  const read = Number(seen) > 0 && Number(activity) <= Number(seen) && now - Number(activity) > 1;
+  // resize-window pins it, so the pin goes in the same step: the next terminal decides again.
+  await tmux(...(read ? ['set-option', '-w', '-t', windowId, '@ah-seen', String(now + 1), ';'] : []), 'resize-window', '-t', windowId, '-x', x, '-y', y, ';', 'set-option', '-w', '-u', '-t', windowId, 'window-size');
+}
+
+/** Removes viewer sessions left behind by a crashed server, and gives the windows they left small their size back. */
 export async function cleanupViewers(): Promise<void> {
   try {
     const out = await tmux('list-sessions', '-F', `#{session_name}${SEP}#{session_attached}`);
@@ -701,6 +728,8 @@ export async function cleanupViewers(): Promise<void> {
         await tmux('kill-session', '-t', `=${name}`).catch(() => {});
       }
     }
+    const noted = (await tmux('list-windows', '-a', '-F', '#{window_id} #{@ah-size}')).split('\n').filter((l) => /x\d+$/.test(l)).map((l) => l.split(' ')[0]);
+    for (const id of new Set(noted)) await giveSizeBack(id).catch(() => {});
   } catch (err) {
     if (!isNoServer(err)) throw err;
   }
@@ -732,7 +761,7 @@ export class PasteError extends Error {
  * rules, "❯ " first: '' when it is empty (or shows one of its hints, HINT), null when
  * the screen has no such box (a shell, a dialog, another TUI): then nobody knows.
  */
-export function pendingInput(screen: string): string | null {
+export function pendingInput(screen: string, between = ' '): string | null {
   const lines = screen.split('\n');
   const rules = lines.flatMap((l, i) => (/^\s*─{8,}\s*$/.test(l) ? [i] : []));
   if (rules.length < 2) return null;
@@ -740,7 +769,7 @@ export function pendingInput(screen: string): string | null {
   // A picker between the rules ("❯ 1. Yes") is not the input; it says how to answer it under
   // them. A box can start with "1." too: a message that's a numbered list, typed or handed back.
   if (!box.length || !/^❯(\s|$)/.test(box[0]) || lines.slice(rules[rules.length - 1] + 1).some((l) => PICKER_HINT.test(l))) return null;
-  const text = [box[0].slice(1), ...box.slice(1)].map((l) => l.trim()).join(' ').trim();
+  const text = [box[0].slice(1), ...box.slice(1)].map((l) => l.trim()).join(between).trim();
   return HINT.test(text) || HOLDS_HINT.test(text) ? '' : text;
 }
 
@@ -770,20 +799,25 @@ const PICKER_HINT = /Enter to (select|confirm)|to navigate|Esc to cancel/;
  * The same for Codex (0.177–0.179): its box is between two rules too, "› " first. Read with the
  * screen's styles, since an empty one shows its hint ("Ask Codex to do anything") only dimmer.
  */
-export function codexInput(styled: string): string | null {
+export function codexInput(styled: string, between = ' '): string | null {
   const raw = styled.split('\n');
   const plain = raw.map((l) => l.replace(/\x1b\[[\d;]*m/g, ''));
   const rules = plain.flatMap((l, i) => (/^\s*─{8,}\s*$/.test(l) ? [i] : []));
   if (rules.length < 2) return null;
   const [top, foot] = [rules[rules.length - 2] + 1, rules[rules.length - 1]];
   if (foot <= top || !/^›(\s|$)/.test(plain[top])) return null;
-  const text = [plain[top].slice(1), ...plain.slice(top + 1, foot)].map((l) => l.trim()).join(' ').trim();
+  const text = [plain[top].slice(1), ...plain.slice(top + 1, foot)].map((l) => l.trim()).join(between).trim();
   return /^(?:\x1b\[[\d;]*m)*›(?:\x1b\[[\d;]*m)*\s*\x1b\[(?:0;)?2m/.test(raw[top]) ? '' : text;
 }
 /** What sits unsent in a Codex window's input box now (see codexInput). */
-export const codexBox = (target: string) => tmux('capture-pane', '-e', '-p', '-t', target).then(codexInput, () => null);
+export const codexBox = (target: string) => tmux('capture-pane', '-e', '-p', '-t', target).then((s) => codexInput(s), () => null);
 
-const screen = (target: string) => tmux('capture-pane', '-p', '-t', target).then(pendingInput, () => null);
+const screen = (target: string) => tmux('capture-pane', '-p', '-t', target).then((s) => pendingInput(s), () => null);
+/** The rows of that box, as drawn; none when there's no box to read. */
+export const boxRows = async (target: string, codex: boolean): Promise<string[]> => {
+  const s = await tmux('capture-pane', ...(codex ? ['-e'] : []), '-p', '-t', target);
+  return ((codex ? codexInput : pendingInput)(s, '\n') ?? '').split('\n');
+};
 /** What sits unsent in the window's input box now (see pendingInput). */
 export const inputBox = screen;
 
@@ -839,6 +873,13 @@ export class ShellBehind extends PasteError {
   }
 }
 
+/** Words from before stand in its box and couldn't be taken out: the message would have gone in as one with them. */
+export class BoxHeld extends PasteError {
+  constructor() {
+    super("words from before are still in the terminal's box and couldn't be taken out; send them there with Enter, or clear them", false);
+  }
+}
+
 /** The agent is asking something: the message would have answered it (its Enter takes the highlighted row). */
 export class PromptUp extends PasteError {
   constructor() {
@@ -856,10 +897,30 @@ async function whileAgent(target: string, command: string, orElse = ''): Promise
   if ((await tmux('display-message', '-p', '-t', target, '#{@ah-refused}').catch(() => '')).trim() === mark) throw new ShellBehind();
 }
 
-export async function pasteText(target: string, text: string, enter: boolean, o: { agent?: boolean } = {}): Promise<void> {
+/** Something else than the pane's own shell has it: what's left there would be that one's. */
+export class NotItsShell extends PasteError {
+  constructor() {
+    super('its shell isn’t at its prompt', false);
+    this.name = 'NotItsShell';
+  }
+}
+
+/**
+ * Runs `command` in `target` only while the pane's own shell is in front, else NotItsShell: tmux names what's in
+ * front, and the system says whether that is the shell itself or something it runs, both as the command goes in.
+ */
+async function whileShell(target: string, command: string): Promise<void> {
+  const mark = randomUUID().slice(0, 8);
+  const no = `set-option -p -t ${q(target)} @ah-refused ${mark}`;
+  const own = `test "$(ps -o tpgid= -p #{pane_pid} | tr -d " ")" = "#{pane_pid}"`;
+  await tmux('if-shell', '-F', '-t', target, AGENT_UP, no, `if-shell -t ${q(target)} ${q(own)} ${q(command)} ${q(no)}`);
+  if ((await tmux('display-message', '-p', '-t', target, '#{@ah-refused}').catch(() => '')).trim() === mark) throw new NotItsShell();
+}
+
+export async function pasteText(target: string, text: string, enter: boolean, o: { agent?: boolean; shell?: boolean } = {}): Promise<void> {
   const fail = (typed: boolean) => (err: unknown) => {
-    if (err instanceof ShellBehind) throw err;
-    throw new PasteError((err as Error)?.message ?? String(err), typed);
+    if (err instanceof ShellBehind || err instanceof NotItsShell) throw err;
+    throw new PasteError((err as Error)?.message ?? String(err), typed || (err instanceof PasteError && err.typed));
   };
   await leaveCopyMode(target).catch(fail(false));
   const boxed = enter && (await screen(target).catch(() => null)) !== null;
@@ -867,7 +928,7 @@ export async function pasteText(target: string, text: string, enter: boolean, o:
   let typed = false;
   for (const piece of pieces) {
     const before = piece.images ? imageTags(await screen(target)) : 0;
-    await pasteOnce(target, piece.text, o.agent).catch(fail(typed));
+    await pasteOnce(target, piece.text, o).catch(fail(typed));
     typed = true;
     // Not there in time (a file it couldn't read stays a path): the words go in anyway.
     if (piece.images) await watchInput(target, (s) => imageTags(s) >= before + piece.images, 3000);
@@ -898,21 +959,38 @@ export async function pasteText(target: string, text: string, enter: boolean, o:
 /** How many "[Image #N]" an input box shows. */
 const imageTags = (box: string | null) => box?.match(/\[Image #\d+\]/g)?.length ?? 0;
 
-/** One bracketed paste (if the app asked for it) through a buffer of its own. */
-async function pasteOnce(target: string, text: string, agent = false): Promise<void> {
+/**
+ * Words as they may be typed into a window: line breaks and tabs, and no other control character.
+ * tmux pastes them as they come, so a paste's own end mark in them ended it, and what followed was
+ * keys: a line cleared, a sentence, Enter, from nobody.
+ */
+export const typeable = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '');
+
+/**
+ * One bracketed paste (if the app asked for it) through a buffer of its own. tmux may have done it and its
+ * answer been lost (a loaded machine answers too late): the paste takes its buffer along in the same step, so
+ * the buffer says which. Still there to be taken away, nothing was typed, nor will be by a paste that comes
+ * late; gone, the text is in. Typed again on a lost answer, it went in twice, as one message.
+ */
+async function pasteOnce(target: string, text: string, { agent = false, shell = false } = {}): Promise<void> {
   const buffer = `ah-${process.pid}-${randomUUID()}`;
+  const drop = () => tmux('delete-buffer', '-b', buffer).then(() => 'was there', (err) => (/\b(?:unknown|no) buffer\b/.test(String(err?.stderr ?? err)) ? 'gone' : 'no answer'));
   await new Promise<void>((resolve, reject) => {
     const p = spawn('tmux', ['load-buffer', '-b', buffer, '-'], { env: cleanEnv(), stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
     p.stderr.on('data', (d) => (err += d));
     p.on('error', reject);
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim() || `load-buffer exited ${code}`))));
-    p.stdin.end(text);
+    p.stdin.end(typeable(text));
+  }).catch(async (err) => {
+    await drop();
+    throw err;
   });
-  try {
-    if (agent) await whileAgent(target, `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`);
-    else await tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target);
-  } finally {
-    await tmux('delete-buffer', '-b', buffer).catch(() => {});
-  }
+  const paste = `paste-buffer -p -d -b ${q(buffer)} -t ${q(target)}`;
+  const failed = await (shell ? whileShell(target, paste) : agent ? whileAgent(target, paste) : tmux('paste-buffer', '-p', '-d', '-b', buffer, '-t', target)).then(() => null, (err: Error) => err);
+  const left = await drop();
+  if (failed instanceof ShellBehind || failed instanceof NotItsShell) throw failed;
+  if (left === 'gone') return void (failed && console.warn(`${target}: tmux's answer to a paste was lost (${failed.message.trim().split('\n')[0]}); the text is in, so it isn't typed again`));
+  if (left === 'was there') throw failed ?? (agent ? new ShellBehind() : new PasteError('nothing was typed', false));
+  if (failed) throw new PasteError(failed.message, true);
 }

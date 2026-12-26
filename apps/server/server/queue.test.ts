@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Registry } from './registry.ts';
 import { ensureMigrated } from './db.ts';
-import { QueueManager, boxHolds, boxHoldsOnly, type QueueItem, type QueueRuntime } from './queue.ts';
+import { QueueManager, boxHolds, boxHoldsOnly, type QueueItem, type QueueRuntime, leftStands, showsEnd } from './queue.ts';
 import { PasteError } from './tmux.ts';
 import { wrapMessage, type MessageFrom } from './envelope.ts';
 import { findLanded, markConversation } from './feed/landed.ts';
@@ -1271,4 +1271,23 @@ test('all sessions share the time one pass types for: what is left goes in with 
   assert.deepEqual(uids.map((uid) => typed.some((x) => x.startsWith(`@${uid}`))), [true, true, true], 'each session’s oldest goes in');
   for (let i = 0; i < 4; i++) await q.deliverDue(views());
   assert.equal(typed.length, 12);
+});
+
+test('what’s left in a box is told from your own words that only have it in them', () => {
+  const rows = (...r: string[]) => r;
+  // Long enough to be nobody else's.
+  assert.equal(leftStands(rows('well merge the', 'notes but wait'), 'merge the notes'), true);
+  assert.equal(leftStands(rows('merge the other notes'), 'merge the notes'), false);
+  // Short: at the start or the end, or alone on a line.
+  for (const box of [rows('ok but wait'), rows('and then ok'), rows('look at this', 'ok', 'and that')]) assert.equal(leftStands(box, 'ok'), true, box.join('/'));
+  for (const box of [rows('look at this'), rows('a token here'), rows('look at the book'), rows('okay then'), rows('')]) assert.equal(leftStands(box, 'ok'), false, box.join('/'));
+});
+
+test('a message is seen on a screen by its end, whatever frame it stands in', () => {
+  const screen = '╭──────────╮\n│ > merge the │\n│ notes now   │\n╰──────────╯\n  ? for help';
+  assert.equal(showsEnd(screen, 'merge the notes now'), true);
+  assert.equal(showsEnd(screen, `${'before it\n'.repeat(80)}merge the notes now`), false, 'more of it than shows');
+  assert.equal(showsEnd('… rows above\n│ of the forty-two notes to merge by noon │', `${'x'.repeat(9000)} of the forty-two notes to merge by noon`), false);
+  assert.equal(showsEnd('│ and all of the forty-two long notes to merge by noon │', `${'x'.repeat(9000)} and all of the forty-two long notes to merge by noon`), true, 'its last forty are there');
+  assert.equal(showsEnd(screen, 'and now the tests'), false);
 });

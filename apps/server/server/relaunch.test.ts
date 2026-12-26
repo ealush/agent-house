@@ -175,11 +175,11 @@ test('relaunch with interrupt takes a working, waiting or queued session, but no
     return c;
   };
   for (const over of [{ status: 'busy' }, { status: 'waiting' }, { queued: 2 }]) {
-    assert.equal(await statusOf(launching(idle({ agent: 'gemini', ...over })).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true })), 'ok', JSON.stringify(over));
+    assert.equal(await statusOf(launching(idle({ agent: 'gemini', ...over })).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true })), 'ok', JSON.stringify(over));
   }
   const gated: any = idle({ agent: 'gemini', status: 'waiting' });
   gated.ask = { kind: 'signin', gate: { kind: 'signin' } };
-  const err: any = await launching(gated).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true }).catch((e: any) => e);
+  const err: any = await launching(gated).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true }).catch((e: any) => e);
   assert.equal(err?.status, 409);
   assert.equal(err?.code, 'gate_first');
 });
@@ -201,7 +201,7 @@ test('relaunch with interrupt stops the turn in the old window, then asks the ag
     return { uid: 'u2', windowId: '@2' };
   };
   c.tick = async () => ({ windows: [] });
-  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true });
+  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true });
   assert.deepEqual(order, ['stop u1', 'run agy --conversation rid1 --dangerously-skip-permissions']);
   const queue = c.queues.items('u2');
   assert.match(queue[0].text, /restarted you in YOLO mode, which stopped the step you were on/);
@@ -217,13 +217,15 @@ test('relaunch with interrupt on an idle session asks nothing of the agent', asy
     return { uid: 'u2', windowId: '@2' };
   };
   c.tick = async () => ({ windows: [] });
-  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true });
+  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true });
   assert.deepEqual(c.queues.items('u2'), []);
 });
 
 test('a mode only a launch flag reaches (agy: YOLO) is a relaunch at once, even with a prompt on screen', async () => {
   const c = core([idle({ agent: 'gemini', status: 'waiting' })]);
-  assert.deepEqual(await c.switchMode('u1', 'yolo'), { switched: false });
+  assert.equal(await statusOf(c.switchMode('u1', 'yolo')), 403, 'nobody named: refused before anything is pressed');
+  assert.equal(await statusOf(c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true })), 403);
+  assert.deepEqual(await c.switchMode('u1', 'yolo', null, true), { switched: false });
   // A mode in the cycle still has the prompt answered first.
   assert.equal(await statusOf(c.switchMode('u1', 'plan')), 409);
 });
