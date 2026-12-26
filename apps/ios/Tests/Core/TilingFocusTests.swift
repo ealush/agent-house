@@ -339,7 +339,10 @@ private func row(_ key: String, _ title: String, status: String) throws -> Sessi
     scene.notice([try row("a", "Here", status: "idle"), try row("b", "Keys", status: "busy"), try row("c", "Docs", status: "attention")], at: start.addingTimeInterval(32))
     #expect(scene.nudges.map(\.key) == ["c"])
     // Opening it from the nudge takes you there and clears it.
+    // (not within a moment of its coming to the front in the other's place).
     scene.openNudge(scene.nudges[0])
+    #expect(scene.nudges.map(\.key) == ["c"])
+    scene.openNudge(scene.nudges[0], at: Date().addingTimeInterval(1))
     #expect(scene.nudges.isEmpty)
     #expect(scene.workspace.focusedKey == "c" || scene.route == .session("c"))
 }
@@ -407,7 +410,7 @@ private func row(_ key: String, _ title: String, status: String) throws -> Sessi
     scene.backInFront(since: start, told: [])
     #expect(scene.nudges.map(\.key) == ["b"])
     scene.backInFront(since: start.addingTimeInterval(2), told: [])
-    #expect(scene.nudges.map(\.key) == ["b", "a"])
+    #expect(scene.nudges.map(\.key) == ["a", "b"], "the newest in front")
 }
 
 @MainActor

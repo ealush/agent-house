@@ -1,0 +1,165 @@
+import Foundation
+import Testing
+#if SWIFT_PACKAGE
+@testable import AgentHubKit
+#else
+@testable import AgentHubNative
+#endif
+
+private typealias Nudge = SceneModel.Nudge
+private func nudge(_ id: Int, _ key: String, _ kind: Nudge.Kind = .finished) -> Nudge { Nudge(id: id, key: key, title: key, agent: "claude", kind: kind) }
+private let start = Date(timeIntervalSince1970: 1_000_000)
+
+@Test func whatNeedsYouIsInFrontAndIsNeverPushedOutByWhatFinished() {
+    var pile = NudgePile()
+    pile.add([nudge(1, "asks", .needsYou)], at: start)
+    for id in 2...6 { pile.add([nudge(id, "done\(id)")], at: start) }
+    #expect(pile.cards.map(\.key) == ["asks", "done6", "done5"], "then the newest first, three at most")
+    pile.add([nudge(7, "asks too", .needsYou)], at: start)
+    #expect(pile.cards.map(\.key) == ["asks too", "asks", "done6"])
+    #expect([NudgePile.needing(1), NudgePile.needing(2), NudgePile.finished(3)] == ["1 needs you", "2 need you", "3 finished"])
+}
+
+@Test func theWordsCountAllItStandsFor() {
+    var pile = NudgePile()
+    pile.add((1...5).map { nudge($0, "done\($0)") }, at: start)
+    #expect(pile.cards.count == 3 && pile.more == 2)
+    #expect(pile.words == "5 finished" && NudgePile.more(pile.more) == "2 more in the Inbox")
+    pile.add([nudge(6, "done1", .needsYou)], at: start)
+    #expect(pile.words == "1 needs you, 4 finished", "a session counts once")
+    // The one that's put away leaves its room to one of the others.
+    pile.fan()
+    pile.putAway(pile.cards[1], at: start.addingTimeInterval(1))
+    #expect(pile.cards.map(\.key) == ["done1", "done4", "done3"] && pile.more == 1)
+    pile.fold(at: start)
+    pile.putAway(pile.cards[0], at: start.addingTimeInterval(1))
+    #expect(pile.nudges.isEmpty, "folded, all of them go, with a card or without")
+}
+
+@Test func whatHasOnlyJustComeIsNotPutAwayWithTheRest() {
+    var pile = NudgePile()
+    pile.add([nudge(1, "a"), nudge(2, "b")], at: start)
+    let reached = start.addingTimeInterval(10)
+    pile.add([nudge(3, "asks", .needsYou)], at: reached.addingTimeInterval(-0.3))
+    pile.putAway(pile.cards[0], at: reached)
+    #expect(pile.nudges.map(\.key) == ["asks"], "it landed as you reached for the cross")
+    pile.putAway(pile.cards[0], at: reached.addingTimeInterval(0.2))
+    #expect(pile.nudges.isEmpty)
+    // A session that says something else is new again.
+    pile.add([nudge(4, "a"), nudge(5, "b")], at: start)
+    pile.add([nudge(6, "a", .needsYou)], at: reached)
+    pile.putAway(pile.cards[0], at: reached.addingTimeInterval(0.1))
+    #expect(pile.nudges.map(\.key) == ["a"])
+    // Fanned, the cross under the finger isn't another card's when one above has just gone by itself.
+    pile.add([nudge(7, "b"), nudge(8, "c")], at: reached)
+    pile.fan()
+    pile.remove(at: reached.addingTimeInterval(5)) { $0.key == "a" }
+    pile.putAway(pile.cards[0], at: reached.addingTimeInterval(5.2))
+    #expect(pile.nudges.count == 2)
+    pile.putAway(pile.cards[0], at: reached.addingTimeInterval(5.5))
+    #expect(pile.nudges.count == 1)
+}
+
+@Test func fannedNothingChangesPlaceTillItsFoldedAgain() {
+    var pile = NudgePile()
+    pile.add([nudge(1, "a"), nudge(2, "b"), nudge(3, "c")], at: start)
+    #expect(pile.nudges.map(\.key) == ["c", "b", "a"])
+    pile.fan()
+    pile.add([nudge(4, "asks", .needsYou)], at: start)
+    #expect(pile.nudges.map(\.key) == ["c", "b", "a", "asks"], "it joins below")
+    #expect(pile.cards.map(\.key) == ["c", "b", "a"] && pile.more == 1)
+    pile.add([nudge(5, "b", .needsYou)], at: start)
+    #expect(pile.nudges.map(\.key) == ["c", "b", "a", "asks"], "said again, a session's card stays where it is")
+    #expect(pile.nudges[1].kind == .needsYou)
+    #expect(pile.takesPress(at: start), "nothing moved")
+    pile.fold(at: start)
+    #expect(pile.nudges.map(\.key) == ["b", "asks", "c", "a"])
+}
+
+@Test func aPressIsForTheCardThatWasReadThere() {
+    var pile = NudgePile()
+    pile.add([nudge(1, "a")], at: start)
+    #expect(pile.takesPress(at: start), "the first one: as ever")
+    pile.add([nudge(2, "b")], at: start)
+    #expect(!pile.takesPress(at: start.addingTimeInterval(0.39)))
+    #expect(pile.takesPress(at: start.addingTimeInterval(0.41)))
+    // One that goes behind the front one changes nothing under the finger.
+    let later = start.addingTimeInterval(5)
+    pile.remove(at: later) { $0.key == "a" }
+    #expect(pile.takesPress(at: later))
+    // Fanned, those below move up when one is answered elsewhere; put away by you, that was your doing.
+    pile.add([nudge(3, "c"), nudge(4, "d")], at: start)
+    pile.fan()
+    pile.remove { $0.key == "d" }
+    #expect(pile.takesPress(at: later))
+    pile.add([nudge(5, "e")], at: later)
+    pile.remove(at: later) { $0.key == "c" }
+    #expect(!pile.takesPress(at: later.addingTimeInterval(0.1)))
+}
+
+@Test func theLastOneLeftIsNoListAnyMore() {
+    var pile = NudgePile()
+    pile.add([nudge(1, "a")], at: start)
+    pile.fan()
+    #expect(!pile.isFanned, "one has nothing to fan out")
+    pile.add([nudge(2, "b")], at: start)
+    pile.fan()
+    #expect(pile.isFanned)
+    pile.remove { $0.key == "a" }
+    #expect(!pile.isFanned && pile.nudges.count == 1)
+}
+
+@MainActor
+@Test func theTimeStandsStillWhileItsHeld() async {
+    let countdown = Countdown(), whole = Duration.milliseconds(600)
+    // Part of its time gone, then held for longer than all of it.
+    let first = Task { await countdown.run(for: whole, said: 1, held: false) }
+    while countdown.left == .zero { await Task.yield() }
+    try? await Task.sleep(for: .milliseconds(200))
+    first.cancel()
+    #expect(await first.value == false)
+    let left = countdown.left
+    #expect(left < whole)
+    #expect(await countdown.run(for: whole, said: 1, held: true) == false, "held, its time is never up")
+    try? await Task.sleep(for: .milliseconds(700))
+    #expect(await countdown.run(for: whole, said: 1, held: true) == false)
+    #expect(countdown.left == left, "it stood still")
+    #expect(await countdown.run(for: whole, said: 1, held: false), "and goes on to its end")
+    // Another one: the whole time again.
+    let anew = ContinuousClock.now
+    #expect(await countdown.run(for: .milliseconds(200), said: 2, held: false))
+    #expect(anew.duration(to: .now) >= .milliseconds(200))
+}
+
+/// The cross and the swipe put the whole pile away, one card's when it's fanned out; nothing is said of it.
+@MainActor
+@Test func puttingNoticesAwaySaysNothing() throws {
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: URLSessionTransport(),
+        device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    let scene = SceneModel(sceneID: "pile", app: AppModel(services: services))
+    func rows(_ status: String) throws -> [SessionRow] {
+        try ["a", "b", "c"].map { key in
+            let object: [String: Any] = ["id": "%\(key)", "uid": key, "name": key, "title": key, "statusSource": "hook", "project": "orbit", "projectPath": "/p/orbit", "status": status, "command": "node", "agent": "claude"]
+            return SessionRow(key: key, host: "studio", isLocal: true, dto: try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object)))
+        }
+    }
+    func three() throws {
+        scene.notice(try rows("busy"))
+        scene.notice(try rows("waiting"))
+        #expect(scene.nudges.count == 3)
+    }
+    try three()
+    scene.dismissNudge(scene.nudges[0])
+    #expect(scene.nudges.count == 3, "they have only just come")
+    let later = Date().addingTimeInterval(1)
+    scene.dismissNudge(scene.nudges[0], at: later)
+    #expect(scene.nudges.isEmpty && scene.toasts.isEmpty)
+    try three()
+    scene.fanNudges()
+    let middle = scene.nudges[1]
+    scene.dismissNudge(middle, at: later.addingTimeInterval(1))
+    #expect(scene.nudges.count == 2 && !scene.nudges.contains(middle) && scene.toasts.isEmpty)
+}

@@ -94,7 +94,7 @@ final class SceneModel {
 
     func dismissNudgesRead() {
         let read = nudgesRead
-        if !read.isEmpty { nudges.removeAll { read.contains($0.id) } }
+        if !read.isEmpty { pile.remove(at: Date()) { read.contains($0.id) } }
     }
 
     /// The Inbox's project while there's still such a project to show (a chosen one that's
@@ -480,8 +480,9 @@ final class SceneModel {
         let kind: Kind
     }
 
-    /// At most three, newest last.
-    private(set) var nudges: [Nudge] = []
+    /// At most three while they're folded, the front one first.
+    private(set) var pile = NudgePile()
+    var nudges: [Nudge] { pile.nudges }
     @ObservationIgnored private var seenWords: [String: StatusWord] = [:]
     @ObservationIgnored private var nudgeID = 0
     /// Turns that have truly ended, and a look again when the next one could be due.
@@ -521,23 +522,24 @@ final class SceneModel {
             guard let before = seenWords[row.key], !shows(row.key) else { continue }
             let kind: Nudge.Kind? = row.word == .needsYou && before != .needsYou ? .needsYou : (row.word == .done && finished.contains(row.key) ? .finished : nil)
             guard let kind else { continue }
-            nudges.removeAll { $0.key == row.key }
             held.removeAll { $0.key == row.key }
-            if kind == .needsYou, awaySince == nil, readsRequest(of: row) { continue }
+            if kind == .needsYou, awaySince == nil, readsRequest(of: row) {
+                pile.remove(at: Date()) { $0.key == row.key }
+                continue
+            }
             nudgeID += 1
             let nudge = Nudge(id: nudgeID, key: row.key, title: row.title, agent: row.dto.agent, kind: kind)
-            if awaySince != nil { held.append(nudge) } else { show([nudge]) }
+            if awaySince != nil {
+                pile.remove(at: Date()) { $0.key == row.key }
+                held.append(nudge)
+            } else {
+                pile.add([nudge], at: Date())
+            }
         }
         let isStale = { (n: Nudge) in self.shows(n.key) || now[n.key] == nil || (n.kind == .needsYou && now[n.key] != .needsYou) }
-        let stale = nudges.filter(isStale)
-        if !stale.isEmpty { nudges.removeAll { n in stale.contains { $0.id == n.id } } }
+        if nudges.contains(where: isStale) { pile.remove(at: Date(), where: isStale) }
         held.removeAll(where: isStale)
         seenWords = now
-    }
-
-    private func show(_ fresh: [Nudge]) {
-        nudges.append(contentsOf: fresh)
-        if nudges.count > 3 { nudges.removeFirst(nudges.count - 3) }
     }
 
     /// The window stopped being in front (another app, Control Center, the background):
@@ -553,7 +555,7 @@ final class SceneModel {
         awaySince = nil
         let fresh = held.filter { !told.contains($0.key) && !shows($0.key) && !($0.kind == .needsYou && readsRequest(of: hub?.row($0.key))) }
         held = []
-        show(fresh)
+        if !fresh.isEmpty { pile.add(fresh, at: Date()) }
     }
 
     /// The other device that has this session open, if it was there in the last quarter hour: its
@@ -573,18 +575,28 @@ final class SceneModel {
         return workspace.visibleKeys.contains(key)
     }
 
-    func openNudge(_ nudge: Nudge) {
-        dismissNudge(nudge.id)
+    /// Not within a moment of another card coming under the finger: that press was for the one read there.
+    func openNudge(_ nudge: Nudge, at now: Date = Date()) {
+        guard pile.takesPress(at: now) else { return }
+        pile.remove { $0.key == nudge.key }
+        pile.fold(at: now)
         open(nudge.key)
     }
 
-    func dismissNudge(_ id: Int) { nudges.removeAll { $0.id == id } }
+    /// One of them; folded, there's only the whole pile to put away. Each still stands in the Inbox.
+    func dismissNudge(_ nudge: Nudge, at now: Date = Date()) {
+        pile.putAway(nudge, at: now)
+    }
 
-    /// Puts a dismissed nudge back when the user taps Undo, unless the session is now open or nudged again.
-    func restoreNudge(_ nudge: Nudge) {
-        guard !shows(nudge.key), !nudges.contains(where: { $0.key == nudge.key }) else { return }
-        nudges.append(nudge)
-        if nudges.count > 3 { nudges.removeFirst(nudges.count - 3) }
+    /// The finished ones' time is up.
+    func dismissFinishedNudges() { pile.remove(at: Date()) { $0.kind == .finished } }
+
+    func fanNudges() { pile.fan() }
+    func foldNudges() { pile.fold(at: Date()) }
+    /// To those that have no card.
+    func openNudgesInbox() {
+        foldNudges()
+        show(.inbox)
     }
 
     /// Ask a responder to take the keyboard. While a sheet or the palette is up, the request
