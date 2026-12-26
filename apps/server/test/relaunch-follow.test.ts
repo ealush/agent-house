@@ -56,3 +56,37 @@ test('a draft goes along with a relaunched session, and one saved under the old 
     await cleanup(ah);
   }
 });
+
+test('while a relaunch is on, both its ids are one draft: written under the new one, it can’t go over what’s there unseen', async () => {
+  const { dir, bin, project } = bedDir();
+  const ah = Object.assign(await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: fakePresets(bin) }, dir), { project });
+  try {
+    const w = await launch(ah, 'claude', ah.project, 'Orbit');
+    await say(ah, w.uid, 'hello');
+    const put = (uid: string, text: string, client: string, over?: number | null) => http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text, device: 'Mac', client, ...(over === undefined ? {} : { over }) } });
+    const first = (await put(w.uid, 'half', 'mine')).json().draft;
+    assert.equal((await put(w.uid, 'half written', 'mine', first.at)).status, 200);
+    let on = true;
+    const said = new Map<string, number>();
+    // Every id the conversation's windows have, from before the old one goes until after the new one is up.
+    const others = Promise.all(['old', 'new'].map(async (which) => {
+      while (on) {
+        const uid = which === 'old' ? w.uid : ah.tmux('list-windows', '-a', '-F', '#{@ah-uid} #{window_name}').split('\n').filter((l) => l.includes('Orbit')).map((l) => l.split(' ')[0]).find((x) => x && x !== w.uid);
+        if (uid) {
+          const r = await put(uid, 'from the phone', 'phone', which === 'old' ? first.at : null);
+          said.set(`${which} ${r.status}`, (said.get(`${which} ${r.status}`) ?? 0) + 1);
+        }
+        await new Promise((r) => setTimeout(r, 2));
+      }
+    }));
+    const re = await http(ah, 'POST', `/api/sessions/${w.uid}/relaunch`, { body: {} });
+    assert.equal(re.status, 200, re.body);
+    await new Promise((r) => setTimeout(r, 300));
+    on = false;
+    await others;
+    assert.deepEqual([...said.keys()].sort(), ['new 409', 'old 409'], 'refused under either id, all along');
+    for (const uid of [w.uid, re.json().uid]) assert.equal((await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text, 'half written');
+  } finally {
+    await cleanup(ah);
+  }
+});

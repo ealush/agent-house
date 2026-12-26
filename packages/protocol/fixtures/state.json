@@ -21,17 +21,17 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "dc87c2ab",
+      "uid": "6c10bd02",
       "agent": null,
       "harnessId": null,
       "model": null,
       "statusSource": "activity",
       "command": "bash",
-      "cwd": "/repo/apps/server",
-      "project": "agent-house",
-      "projectPath": "/home/me/code/agent-house",
-      "branch": "ah/automatic-messages",
-      "worktree": true,
+      "cwd": "~",
+      "project": "Home",
+      "projectPath": "~",
+      "branch": null,
+      "worktree": false,
       "status": "idle",
       "detail": null,
       "limit": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798055912,
-      "createdAt": 1798055913,
+      "activity": 1798262927,
+      "createdAt": 1798262938,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,14 +57,11 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1798055912,
+      "contentAt": 1798262927,
       "terminal": null,
       "reply": null,
       "draft": null,
-      "scm": {
-        "dirty": 10,
-        "pull": null
-      }
+      "scm": null
     },
     {
       "id": "@1",
@@ -72,19 +69,19 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "a76c2116",
+      "uid": "f88667e5",
       "agent": null,
       "harnessId": null,
       "model": null,
       "statusSource": "activity",
-      "command": "bash",
+      "command": "sleep",
       "cwd": "/home/me/ah-host/repo",
       "project": "repo",
       "projectPath": "/home/me/ah-host/repo",
       "branch": "main",
       "worktree": false,
       "status": "busy",
-      "detail": "$ true",
+      "detail": "$ while sleep 1; do echo .; done",
       "limit": null,
       "limitResetsAt": null,
       "ask": null,
@@ -92,8 +89,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798055915,
-      "createdAt": 1798055913,
+      "activity": 1798262941,
+      "createdAt": 1798262939,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -108,13 +105,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1798055913,
-      "contentAt": 1798055915,
+      "busySince": 1798262939,
+      "contentAt": 1798262941,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1798055915520
+        "at": 1798262941390
       },
       "scm": {
         "dirty": 0,
@@ -128,7 +125,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "e5a766f3",
+      "uid": "1471a072",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -166,8 +163,8 @@
       "askId": "91e328242b5c5fcc",
       "viewers": 0,
       "devices": [],
-      "activity": 1798055913,
-      "createdAt": 1798055913,
+      "activity": 1798262939,
+      "createdAt": 1798262939,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -175,7 +172,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1798055915
+        "since": 1798262940
       },
       "order": 200,
       "launch": null,
@@ -185,13 +182,14 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "waitingSince": 1798055915,
-      "contentAt": 1798055915,
+      "waitingSince": 1798262940,
+      "lastAskAt": 1798262940,
+      "contentAt": 1798262940,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1798055913,
+      "turnSince": 1798262939,
       "recovery": null
     }
   ],
@@ -588,7 +586,7 @@
       "resume": "codex resume --last",
       "resumeId": "codex resume {id}",
       "fork": "codex fork {id} -c 'tui.resume_cwd=\"current\"'",
-      "match": "^codex",
+      "match": "^codex(-(x86_64|aarch64)-[\\w-]+)?$",
       "trust": {
         "pattern": "Trust this folder\\? Codex can",
         "accept": "^Trust and continue"
@@ -1738,6 +1736,7 @@
     "reviewMergePlan": 1,
     "usage": 1,
     "activityPush": 1,
+    "pushRelay": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
@@ -1746,10 +1745,11 @@
     "voice": 3,
     "notes": 2,
     "draftParts": 1,
+    "draftOver": 1,
+    "lastAsk": 1,
     "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
-    "pushRelay": 1,
     "queueHeld": 1,
     "cwdGone": 1,
     "sendId": 2,
@@ -1770,20 +1770,20 @@
     "houseUpdate": 1,
     "movePrepare": 1,
     "moveAccepted": 1,
-    "moveWork": 1,
     "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
-    "replyUserAt": 1
+    "replyUserAt": 1,
+    "moveWork": 1
   },
   "jobs": {
     "next": [],
     "running": [],
     "waiting": [
       {
-        "id": "jb-766ebd0c",
+        "id": "jb-bd0c8c18",
         "name": "Storage",
-        "runId": "jr-bb134f0f",
+        "runId": "jr-9e1763f3",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1791,13 +1791,13 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798142316,
-        "askedAt": 1798055916
+        "expiresAt": 1798349342,
+        "askedAt": 1798262941
       },
       {
-        "id": "jb-a051ff50",
+        "id": "jb-05540e3d",
         "name": "Ship it today?",
-        "runId": "jr-d1300b4e",
+        "runId": "jr-3685d159",
         "title": "Ship it today?",
         "body": "",
         "options": [
@@ -1805,10 +1805,10 @@
           "Tomorrow"
         ],
         "freeText": true,
-        "expiresAt": 1798142316,
-        "askedAt": 1798055916,
+        "expiresAt": 1798349342,
+        "askedAt": 1798262942,
         "from": {
-          "uid": "e5a766f3",
+          "uid": "1471a072",
           "title": "test-asker",
           "agent": "test-asker"
         }
@@ -1830,7 +1830,7 @@
   },
   "checkouts": {
     "revision": 0,
-    "active": 0,
+    "active": 1,
     "overlaps": 0,
     "reclaimableCount": 0,
     "reclaimableBytes": 0

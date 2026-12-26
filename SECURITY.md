@@ -74,7 +74,7 @@ prompts. That includes `ah send` from your own terminal, and a job somebody else
 last changed them. A session ah has no record of is nobody it can name either. A session can't be called
 "Agent House", "ah", "You", "Me", "User", "Owner" or "Sender unknown", nor by a session's id, nor anything that looks the same or puts more behind it ("You (iPhone)"). One called as another
 live session is told with its id. Who wrote in a session's message box is said
-over it, by what ah knows of the call. Keys typed straight into a terminal carry no sender.
+over it, by what ah knows of the call, and what you've written there only you change or empty. Keys typed straight into a terminal carry no sender.
 
 A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:
 none of these lands anything. Queued messages may be moved, dropped or sent at once by a call nobody can name;

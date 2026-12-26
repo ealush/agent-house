@@ -413,6 +413,10 @@ export class Core {
   private onChiefActive: CoreConnections['onChiefActive'] | null = null;
   private onChiefInactive: CoreConnections['onChiefInactive'] | null = null;
   private relaunching = new Set<string>();
+  /** The id each will go on under, from before that can be seen until what's kept of it has followed. */
+  private following = new Map<string, string>();
+  /** What a relaunched session goes on as, where its old record goes (another machine's): a save on its way still names the old one. */
+  private wentOnAs = new Map<string, string>();
   private connected = false;
 
   /**
@@ -442,6 +446,21 @@ export class Core {
     this.onChiefInactive = c.onChiefInactive ?? null;
     this.registry.onEnd = c.ended;
     this.applyHarnesses();
+  }
+
+  /**
+   * The id a session's draft is under. While a relaunch is on, both of its ids are the old one's, here or on another
+   * machine: one written under the new id as soon as it's seen would take the place of yours, or be left behind.
+   */
+  draftId(id: string): string {
+    const rec = this.registry.get(id);
+    if (!rec || !this.registry.isLocal(rec)) id = this.wentOnAs.get(id) ?? id;
+    for (const [old, next] of this.following) if (id === old || id === next) return old;
+    const replaces = (uid: string) => this.registry.get(uid)?.meta['ah.replaces'];
+    const old = replaces(id);
+    if (typeof old === 'string') return old;
+    const on = this.registry.goesOnAs(id);
+    return replaces(on) === id ? id : on;
   }
 
   /** True while `uid` is being hot-swapped via `relaunch()` (prevents premature teardown in `ended`). */
@@ -968,6 +987,8 @@ export class Core {
     name: string;
     command: string;
     uid?: string;
+    /** Told the id it goes by, before anything can see it. */
+    chose?: (uid: string) => void;
     harnessId?: string;
     /** Resumed by an agent that can't resume: it starts a conversation of its own (Core.resume). */
     newConversation?: boolean;
@@ -982,6 +1003,7 @@ export class Core {
   }) {
     if (o.session.startsWith(t.TERMINAL_PREFIX)) throw new CoreError(400, 'reserved terminal session name');
     const uid = o.uid ?? this.registry.freshId();
+    o.chose?.(uid);
     let meta = o.meta;
     // A new agent conversation has no id yet: snapshot the transcript ids that
     // already exist so adoption binds by novelty (session identity), never by
@@ -1596,7 +1618,13 @@ export class Core {
       const sup = supervisionOf(child.meta as Record<string, unknown>);
       if (sup?.managedBy === oldUid) this.registry.setMeta(child.id, 'ah.supervision', { ...sup, managedBy: newUid });
     }
-    await Promise.resolve(this.onRekey?.(oldUid, newUid)).catch(() => {});
+    // Its draft moves in this step, and its ids are read as they are from here.
+    const followed = Promise.resolve(this.onRekey?.(oldUid, newUid));
+    this.following.delete(oldUid);
+    for (const [from, to] of this.wentOnAs) if (to === oldUid) this.wentOnAs.set(from, newUid);
+    this.wentOnAs.set(oldUid, newUid);
+    if (this.wentOnAs.size > 500) this.wentOnAs.delete(this.wentOnAs.keys().next().value!);
+    await followed.catch(() => {});
   }
 
   // ---------- send (F8 alive/dead branch, F22 durable queue)
@@ -3134,6 +3162,7 @@ export class Core {
         harnessId,
         pendingResume: true,
         ...(opts.uid ? { uid: opts.uid } : {}),
+        chose: (next) => void this.following.set(uid, next),
         env: preparedSpace?.env,
         addedSpace: preparedSpace ? preparedSpace.added : null,
         meta: { ...kept, ...plan.meta },
@@ -3157,12 +3186,22 @@ export class Core {
             }
           }),
       });
+    } catch (err) {
+      this.following.delete(uid);
+      throw err;
     } finally {
       this.relaunching.delete(uid);
     }
-    await this.snapshots.rekey(uid, out.uid);
-    await this.checkoutPort?.transferOwner(uid, out.uid).catch(() => {});
+    // It runs by now. What you wrote goes along first, and what fails after it is left behind, not the session's.
     await this.replaced(uid, out.uid);
+    try {
+      await this.snapshots.rekey(uid, out.uid);
+    } catch (err) {
+      console.warn(`${out.uid} goes on for ${uid} without its earlier screens:`, (err as Error).message);
+    }
+    try {
+      await this.checkoutPort?.transferOwner(uid, out.uid);
+    } catch {}
     const snap = rec?.meta['ah.snapshots'];
     if (snap !== undefined) this.registry.setMeta(out.uid, 'ah.snapshots', snap);
     // The turn it was on was cut off: asked to carry on before anything queued goes in.

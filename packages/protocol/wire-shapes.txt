@@ -26,6 +26,7 @@ GET /api/capabilities.features.capabilities: number
 GET /api/capabilities.features.checkouts: number
 GET /api/capabilities.features.concurrentCreate: number
 GET /api/capabilities.features.cwdGone: number
+GET /api/capabilities.features.draftOver: number
 GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
 GET /api/capabilities.features.fleet: number
@@ -34,6 +35,7 @@ GET /api/capabilities.features.hostPresets: number
 GET /api/capabilities.features.houseUpdate: number
 GET /api/capabilities.features.interruptions: number
 GET /api/capabilities.features.jobs: number
+GET /api/capabilities.features.lastAsk: number
 GET /api/capabilities.features.logging: number
 GET /api/capabilities.features.media: number
 GET /api/capabilities.features.messageFrom: number
@@ -126,6 +128,7 @@ GET /api/hello.features.capabilities: number
 GET /api/hello.features.checkouts: number
 GET /api/hello.features.concurrentCreate: number
 GET /api/hello.features.cwdGone: number
+GET /api/hello.features.draftOver: number
 GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
 GET /api/hello.features.fleet: number
@@ -134,6 +137,7 @@ GET /api/hello.features.hostPresets: number
 GET /api/hello.features.houseUpdate: number
 GET /api/hello.features.interruptions: number
 GET /api/hello.features.jobs: number
+GET /api/hello.features.lastAsk: number
 GET /api/hello.features.logging: number
 GET /api/hello.features.media: number
 GET /api/hello.features.messageFrom: number
@@ -268,6 +272,7 @@ GET /api/state.features.capabilities: number
 GET /api/state.features.checkouts: number
 GET /api/state.features.concurrentCreate: number
 GET /api/state.features.cwdGone: number
+GET /api/state.features.draftOver: number
 GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
 GET /api/state.features.fleet: number
@@ -276,6 +281,7 @@ GET /api/state.features.hostPresets: number
 GET /api/state.features.houseUpdate: number
 GET /api/state.features.interruptions: number
 GET /api/state.features.jobs: number
+GET /api/state.features.lastAsk: number
 GET /api/state.features.logging: number
 GET /api/state.features.media: number
 GET /api/state.features.messageFrom: number
@@ -492,6 +498,7 @@ GET /api/state.windows[].fork: null
 GET /api/state.windows[].harnessId: null
 GET /api/state.windows[].id: string
 GET /api/state.windows[].index: number
+GET /api/state.windows[].lastAskAt: number
 GET /api/state.windows[].launch: null
 GET /api/state.windows[].launchEffort: null
 GET /api/state.windows[].launchMode: null
@@ -622,6 +629,7 @@ House GET /api/state.features.capabilities: number
 House GET /api/state.features.checkouts: number
 House GET /api/state.features.concurrentCreate: number
 House GET /api/state.features.cwdGone: number
+House GET /api/state.features.draftOver: number
 House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
 House GET /api/state.features.fleet: number
@@ -630,6 +638,7 @@ House GET /api/state.features.hostPresets: number
 House GET /api/state.features.houseUpdate: number
 House GET /api/state.features.interruptions: number
 House GET /api/state.features.jobs: number
+House GET /api/state.features.lastAsk: number
 House GET /api/state.features.logging: number
 House GET /api/state.features.media: number
 House GET /api/state.features.messageFrom: number
@@ -1060,6 +1069,7 @@ SSE /api/events state.features.capabilities: number
 SSE /api/events state.features.checkouts: number
 SSE /api/events state.features.concurrentCreate: number
 SSE /api/events state.features.cwdGone: number
+SSE /api/events state.features.draftOver: number
 SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
 SSE /api/events state.features.fleet: number
@@ -1068,6 +1078,7 @@ SSE /api/events state.features.hostPresets: number
 SSE /api/events state.features.houseUpdate: number
 SSE /api/events state.features.interruptions: number
 SSE /api/events state.features.jobs: number
+SSE /api/events state.features.lastAsk: number
 SSE /api/events state.features.logging: number
 SSE /api/events state.features.media: number
 SSE /api/events state.features.messageFrom: number
@@ -1293,6 +1304,7 @@ SSE /api/events state.windows[].fork: null
 SSE /api/events state.windows[].harnessId: null
 SSE /api/events state.windows[].id: string
 SSE /api/events state.windows[].index: number
+SSE /api/events state.windows[].lastAskAt: number
 SSE /api/events state.windows[].launch: null
 SSE /api/events state.windows[].launchEffort: null
 SSE /api/events state.windows[].launchMode: null

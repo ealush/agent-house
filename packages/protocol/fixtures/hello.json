@@ -24,6 +24,7 @@
     "reviewMergePlan": 1,
     "usage": 1,
     "activityPush": 1,
+    "pushRelay": 1,
     "interruptions": 2,
     "resumeInPlace": 1,
     "multiHostExecution": 9,
@@ -32,10 +33,11 @@
     "voice": 3,
     "notes": 2,
     "draftParts": 1,
+    "draftOver": 1,
+    "lastAsk": 1,
     "draftPreview": 1,
     "folderFiles": 1,
     "answerOnce": 1,
-    "pushRelay": 1,
     "queueHeld": 1,
     "cwdGone": 1,
     "sendId": 2,
@@ -56,10 +58,10 @@
     "houseUpdate": 1,
     "movePrepare": 1,
     "moveAccepted": 1,
-    "moveWork": 1,
     "messageFrom": 3,
     "trustOnce": 1,
     "trustList": 1,
-    "replyUserAt": 1
+    "replyUserAt": 1,
+    "moveWork": 1
   }
 }

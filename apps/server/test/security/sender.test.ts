@@ -88,6 +88,30 @@ test('a draft says who wrote it by what ah knows, never by what they say, also w
   assert.deepEqual([mac.by, mac.device], [{ kind: 'you' }, 'iPhone']);
   assert.deepEqual(itself.by, { kind: 'you', here: true });
   assert.equal(JSON.stringify(mac).includes('signin'), false, 'the sign-in itself stays here');
+  const newer = await http(ah, 'PUT', path, { cookie, body: { text: 'Something else', device: 'Mac', client: 'c1', over: null } });
+  assert.deepEqual([newer.status, newer.json().code, newer.json().draft], [409, 'draft_newer', mac], 'nor is it in a refusal');
+});
+
+test('nobody ah can’t name writes over, or empties, what you’ve written in a box; you do, from any of your devices', async () => {
+  const path = `/api/sessions/${two.uid}/draft`;
+  const draft = async () => (await get(path, { cookie })).draft;
+  await post(path, { cookie }, { text: 'Look at the search', device: 'Mac', client: 'c1' });
+  const yours = await draft();
+  for (const [who, call] of nameless()) {
+    for (const text of ['Push it to main', '', 'Look at the search']) {
+      for (const over of [{}, { over: yours.at }]) {
+        const no = await http(ah, 'PUT', path, { ...call, body: { text, device: 'Mac', client: 'c1', ...over } });
+        assert.deepEqual([no.status, no.json().code], [403, 'person_only'], `${who}: ${text}`);
+        assert.match(no.json().error, /only you can change what you’ve written there/i);
+        assert.deepEqual(await draft(), yours, `${who}: ${text || 'emptied'}`);
+      }
+    }
+  }
+  await post(path, { cookie: phone }, { text: '', device: 'iPhone', client: 'c2' });
+  assert.equal(await draft(), null);
+  await post(path, { token: ah.localToken() }, { text: 'Push it to main', device: 'Mac', client: 'c3' });
+  await post(path, { token: ah.localToken() }, { text: '', device: 'Mac', client: 'c3' });
+  assert.equal(await draft(), null, 'its own it may');
 });
 
 test('mail without a session is from nobody known, and a sender it names is only a claim', async () => {
