@@ -249,9 +249,9 @@ test('the security log tells a browser on this machine from a shell on it', asyn
 });
 
 test('on another machine of the House its hub says who asks, and the same holds there', async () => {
-  const house = await startHouse({ auth: true, farPresets: (bin: string) => fakePresets(bin).map((p: any) => (p.id === 'claude' ? { ...p, modes: [{ id: 'default', name: 'Ask' }, { id: 'yolo', name: 'YOLO', args: ['--yolo'], dangerous: true }] } : p)) });
+  const house = await startHouse({ auth: true, farAuth: true, farPresets: (bin: string) => fakePresets(bin).map((p: any) => (p.id === 'claude' ? { ...p, modes: [{ id: 'default', name: 'Ask' }, { id: 'yolo', name: 'YOLO', args: ['--yolo'], dangerous: true }] } : p)) });
   try {
-    const { hub, farId, farProject } = house;
+    const { hub, far, farId, farProject } = house;
     const you = await signIn(hub, 'laptop');
     const r = await http(hub, 'POST', '/api/windows', { cookie: you, body: { preset: 'claude', cwd: farProject, placement: { hostId: farId } } });
     assert.equal(r.status, 201, r.body);
@@ -259,6 +259,10 @@ test('on another machine of the House its hub says who asks, and the same holds 
     await until(async () => (await http(hub, 'GET', '/api/state', { cookie: you })).json().windows.find((w: any) => w.uid === uid)?.harnessId, 15_000, 'its agent up');
     const mode = 'yolo';
     refused(await http(hub, 'POST', `/api/sessions/${uid}/mode`, { token: hub.localToken(), body: { mode } }), 'person_only', 'the hub’s command line');
+    refused(await http(hub, 'POST', `/api/sessions/${uid}/relaunch`, { token: hub.localToken(), body: { mode, interrupt: true } }), 'person_only', 'its relaunch');
+    // Straight at that machine, which has sign-ins of its own.
+    refused(await http(far, 'POST', `/api/sessions/${uid}/mode`, { token: far.localToken(), body: { mode } }), 'person_only', 'its own command line');
+    refused(await http(far, 'POST', `/api/sessions/${uid}/relaunch`, { token: far.localToken(), body: { mode, interrupt: true } }), 'person_only', 'its own command line’s relaunch');
     const yours = await http(hub, 'POST', `/api/sessions/${uid}/mode`, { cookie: you, body: { mode } });
     assert.equal(yours.status, 200, yours.body);
   } finally {
