@@ -871,67 +871,266 @@ extension View {
     }
 }
 
-/// Sessions you're not looking at that need you or just finished: a card each, with the
-/// way there. "Finished" leaves on its own; "needs you" stays until you go or it's answered,
-/// or you've come to it in the Inbox.
+/// Sessions you're not looking at that need you or just finished, in one card's room: the front one
+/// whole, the others' edges under it, and how many there are. A tap or the pointer fans them out below
+/// it, each with its way there. What finished leaves on its own; "needs you" stays until you go or it's
+/// answered, or you've come to it in the Inbox.
 struct NudgeStack: View {
     let scene: SceneModel
     let targets: OverlayTargets
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var countdown = Countdown()
+    @State private var heard = 0
+    @State private var hovers = false
+    @State private var isHeld = false
+    @State private var screen = CGRect.zero
+    @State private var height: CGFloat = 0
+
+    private struct Clock: Equatable { let said: Int?, held: Bool }
+    /// Below a session's header or a page's bar, never over their buttons.
+    private var top: CGFloat { scene.narrow ? 54 : 72 }
+    /// Down to the tab bar or the composer: a longer list scrolls.
+    private var room: CGFloat { screen.isEmpty ? .infinity : max(120, min(screen.maxY, scene.toastFloor.map { CGFloat($0) } ?? .infinity) - screen.minY - top - 12) }
+
+    /// From a pile's place to above the screen: a card comes and goes whole. Faded in, it showed the one under it.
+    private var away: CGFloat { screen.minY + top + max(height, 100) + 40 }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            ForEach(scene.nudges) { nudge in
-                card(nudge)
-                    .modifier(FollowsFinger(edge: .top, time: nudge.kind == .finished ? 6 : nil, leave: { scene.dismissNudge(nudge.id) }) { dismissWithUndo(nudge) })
-                    .transition(.moves(.move(edge: .top).combined(with: .opacity)))
+        let pile = scene.pile, all = pile.nudges, fanned = pile.isFanned
+        ZStack(alignment: scene.narrow ? .top : .topTrailing) {
+            // A touch anywhere else folds them, and does nothing else.
+            if fanned, !hovers {
+                Color.clear.contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { _ in scene.foldNudges() })
+                    .overlayTarget("nudges-elsewhere", in: targets)
+                    .ignoresSafeArea()
+                    .accessibilityHidden(true)
+            }
+            // The first one comes and the last ones go as one thing; within it, the cards move for themselves.
+            if !all.isEmpty {
+                cards(pile)
+                    .padding(.top, top)
+                    .padding(.horizontal, 16)
+                    .transition(.moves(.offset(y: -away)))
+                    .onDisappear { (hovers, isHeld) = (false, false) }
             }
         }
-        // Below a session's header or a page's bar, never over their buttons.
-        .padding(.top, scene.narrow ? 54 : 72)
-        .padding(.horizontal, 16)
-        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.25), value: scene.nudges.map(\.id))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: scene.narrow ? .top : .topTrailing)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { screen = $0 }
+        .animation(reduceMotion ? nil : .spring(duration: 0.4, bounce: 0.18), value: scene.pile)
         .onChange(of: scene.nudgesRead) { scene.dismissNudgesRead() }
-        .onChange(of: scene.nudges.last?.id) { _, id in
-            guard let nudge = scene.nudges.last, nudge.id == id else { return }
+        .onChange(of: all.map(\.id).max()) { _, id in
+            guard let id, id > heard, let nudge = all.first(where: { $0.id == id }) else { return }
+            heard = id
             if nudge.kind == .needsYou { Haptics.warning() } else { Haptics.success() }
             UIAccessibility.post(notification: .announcement, argument: "\(nudge.title) \(nudge.kind == .needsYou ? "needs you" : "finished")")
         }
+        .task(id: Clock(said: all.filter { $0.kind == .finished }.map(\.id).max(), held: fanned || hovers || isHeld)) {
+            guard let said = all.filter({ $0.kind == .finished }).map(\.id).max() else { return }
+            if await countdown.run(for: .seconds(6), said: said, held: fanned || hovers || isHeld) { scene.dismissFinishedNudges() }
+        }
+        // Off the cards for a moment, not between two of them.
+        .task(id: hovers) {
+            if hovers { return scene.fanNudges() }
+            guard scene.pile.isFanned, (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+            scene.foldNudges()
+        }
     }
 
-    private func card(_ nudge: SceneModel.Nudge) -> some View {
-        HStack(spacing: 10) {
-            AgentMark(agent: nudge.agent, size: 28)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(nudge.title).font(.ah(.subheadline).weight(.semibold)).lineLimit(1)
-                Label(nudge.kind == .needsYou ? "Needs you" : "Finished", systemImage: nudge.kind == .needsYou ? "hand.raised.fill" : "checkmark.circle.fill")
-                    .font(.ah(.caption).weight(.medium))
-                    .foregroundStyle(nudge.kind == .needsYou ? theme.accent : theme.done)
+    /// The pile as it's drawn: what leaves keeps its words, though nothing is left to count.
+    private func cards(_ pile: NudgePile) -> some View {
+        let nudges = pile.cards, fanned = pile.isFanned
+        let tall = fanned && height > room
+        return ScrollView {
+            VStack(spacing: 8) {
+                NudgeFan(fan: fanned ? 1 : 0) {
+                    ForEach(Array(nudges.enumerated()), id: \.element.key) { index, nudge in
+                        card(nudge, at: index, of: pile)
+                            .modifier(FollowsFinger(edge: .top, isOn: fanned, held: { isHeld = $0 }) { scene.dismissNudge(nudge) })
+                            .scaleEffect(fanned ? 1 : 1 - 0.07 * CGFloat(index), anchor: .bottom)
+                            .zIndex(-Double(index))
+                            .transition(.moves(.asymmetric(
+                                insertion: .offset(y: -away),
+                                removal: index == 0 ? .offset(y: -away) : .move(edge: .top).combined(with: .opacity)
+                            )))
+                    }
+                }
+                if fanned, pile.more > 0 {
+                    more(pile.more).transition(.moves(.opacity))
+                }
             }
-            Spacer(minLength: 12)
-            Button("Open") { scene.openNudge(nudge) }
-                .ahFilled()
-                .buttonBorderShape(.capsule)
-                .controlSize(.small)
-            Button { dismissWithUndo(nudge) } label: { Image(systemName: "xmark").font(.ah(.caption).weight(.semibold)) }
-                .buttonStyle(.borderless)
-                .foregroundStyle(theme.faint)
-                .accessibilityLabel("Dismiss")
-                .help("Dismiss")
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollDisabled(!tall)
+        .scrollIndicators(tall ? .automatic : .hidden)
+        .scrollClipDisabled(!tall)
+        .frame(maxWidth: 380)
+        .frame(height: min(height, room))
+        .overlayTarget("nudges", in: targets)
+        .modifier(FollowsFinger(edge: .top, isOn: !fanned, held: { isHeld = $0 }) { if let front = nudges.first { scene.dismissNudge(front) } })
+        .onHover { hovers = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.escape) { scene.foldNudges() }
+    }
+
+    private func card(_ nudge: SceneModel.Nudge, at index: Int, of pile: NudgePile) -> some View {
+        let fanned = pile.isFanned, piled = !fanned && pile.nudges.count > 1, shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        return Group {
+            // The largest text: Open under the words, not a letter a line beside them.
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .top, spacing: 10) {
+                        AgentMark(agent: nudge.agent, size: 28)
+                        title(nudge, lines: 2)
+                        Spacer(minLength: 8)
+                        cross(nudge, all: piled)
+                    }
+                    words(nudge, of: piled && index == 0 ? pile : nil)
+                    open(nudge)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    AgentMark(agent: nudge.agent, size: 28)
+                    VStack(alignment: .leading, spacing: 1) {
+                        title(nudge, lines: 1)
+                        words(nudge, of: piled && index == 0 ? pile : nil)
+                    }
+                    Spacer(minLength: 12)
+                    open(nudge)
+                    cross(nudge, all: piled)
+                }
+            }
         }
         .padding(.leading, 10)
         .padding(.trailing, 12)
         .padding(.vertical, 8)
+        // Only the edge of those behind shows: words in it would be cut off.
+        .opacity(piled && index > 0 ? 0 : 1)
         .frame(maxWidth: 380)
-        .floats(in: RoundedRectangle(cornerRadius: 18, style: .continuous), macLine: (nudge.kind == .needsYou ? theme.accent : theme.done).opacity(0.35), macShadow: 16)
-        .overlayTarget("nudge-\(nudge.id)", in: targets)
-        .accessibilityElement(children: .contain)
+        .floats(in: shape, macLine: (nudge.kind == .needsYou ? theme.accent : theme.done).opacity(0.35), macShadow: 16)
+        // Those behind are seen by their edge alone.
+        .overlay { shape.strokeBorder(theme.faint, lineWidth: 1).opacity(piled && index > 0 ? 0.7 : 0).allowsHitTesting(false) }
+        .contentShape(shape)
+        .onTapGesture { scene.fanNudges() }
+        .allowsHitTesting(!piled || index == 0)
+        // Folded it's one thing, with how many it stands for; fanned, a list of cards.
+        .accessibilityElement(children: piled ? .ignore : .contain)
+        .accessibilityLabel(piled ? "\(nudge.title), \(pile.words)" : nudge.title)
+        .accessibilityAddTraits(piled ? .isButton : [])
+        .accessibilityActions {
+            if piled {
+                Button("Expand") { scene.fanNudges() }
+                Button("Open \(nudge.title)") { scene.openNudge(nudge) }
+                Button("Dismiss All") { scene.dismissNudge(nudge) }
+            }
+        }
+        .accessibilityHidden(piled && index > 0)
     }
 
-    private func dismissWithUndo(_ nudge: SceneModel.Nudge) {
-        scene.dismissNudge(nudge.id)
-        scene.toast("Dismissed \(nudge.title)", undo: { scene.restoreNudge(nudge) })
+    /// Those without a card.
+    private func more(_ count: Int) -> some View {
+        Button { scene.openNudgesInbox() } label: {
+            Text(NudgePile.more(count))
+                .font(.ah(.caption).weight(.medium))
+                .foregroundStyle(theme.text2)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .floats(in: Capsule())
+                .contentShape(Rectangle().inset(by: -8))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func title(_ nudge: SceneModel.Nudge, lines: Int) -> some View {
+        Text(nudge.title).font(.ah(.subheadline).weight(.semibold)).lineLimit(lines)
+    }
+
+    /// Filled only where it's you who's needed; the finished ones' is an edge.
+    @ViewBuilder private func open(_ nudge: SceneModel.Nudge) -> some View {
+        let button = Button("Open") { scene.openNudge(nudge) }.buttonBorderShape(.capsule).controlSize(.small).lineLimit(1)
+        if nudge.kind == .needsYou { button.ahFilled() } else { button.ahOutlined(on: .notice) }
+    }
+
+    private func cross(_ nudge: SceneModel.Nudge, all: Bool) -> some View {
+        Button { scene.dismissNudge(nudge) } label: { Image(systemName: "xmark").font(.ah(.caption).weight(.semibold)) }
+            .buttonStyle(.borderless)
+            .foregroundStyle(theme.faint)
+            .accessibilityLabel(all ? "Dismiss All" : "Dismiss")
+            .help(all ? "Dismiss All" : "Dismiss")
+    }
+
+    /// Its own state, or what's in the pile it's in front of: on one line, or one under the other.
+    @ViewBuilder private func words(_ nudge: SceneModel.Nudge, of pile: NudgePile?) -> some View {
+        let needing = pile?.needing ?? 0, finished = pile?.finished ?? 0
+        Group {
+            if pile == nil {
+                state(nudge.kind, nudge.kind == .needsYou ? "Needs you" : "Finished")
+            } else if needing == 0 || finished == 0 {
+                state(nudge.kind, needing > 0 ? NudgePile.needing(needing) : NudgePile.finished(finished))
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        state(.needsYou, NudgePile.needing(needing))
+                        Text("·").foregroundStyle(theme.faint).accessibilityHidden(true)
+                        state(.finished, NudgePile.finished(finished))
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        state(.needsYou, NudgePile.needing(needing))
+                        state(.finished, NudgePile.finished(finished))
+                    }
+                }
+            }
+        }
+        // One line, then the other: faded, they'd lie over each other as the cards move.
+        .transition(.identity)
+        .contentTransition(.identity)
+        .font(.ah(.caption).weight(.medium))
+    }
+
+    private func state(_ kind: SceneModel.Nudge.Kind, _ words: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: kind == .needsYou ? "hand.raised.fill" : "checkmark.circle.fill").accessibilityHidden(true)
+            Text(words)
+        }
+        .foregroundStyle(kind == .needsYou ? theme.accent : theme.done)
+        .lineLimit(1)
+    }
+}
+
+/// The cards from one card's room (0) to a list (1), and anywhere between: turned round halfway, they go
+/// back from where they are. The front one never moves.
+private struct NudgeFan: Layout {
+    var fan: CGFloat
+    private let peek: CGFloat = 8, gap: CGFloat = 8
+
+    var animatableData: CGFloat {
+        get { fan }
+        set { fan = newValue }
+    }
+
+    private func sizes(_ proposal: ProposedViewSize, _ subviews: Subviews) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = sizes(proposal, subviews)
+        guard let front = sizes.first else { return .zero }
+        let behind = CGFloat(sizes.count - 1)
+        let folded = front.height + peek * behind, list = sizes.reduce(0) { $0 + $1.height } + gap * behind
+        return CGSize(width: sizes.map(\.width).max() ?? 0, height: max(0, folded + (list - folded) * fan))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = sizes(proposal, subviews)
+        guard let front = sizes.first else { return }
+        var list: CGFloat = 0
+        for (index, view) in subviews.enumerated() {
+            let folded = front.height - sizes[index].height + peek * CGFloat(index)
+            view.place(at: CGPoint(x: bounds.midX, y: bounds.minY + folded + (list - folded) * fan), anchor: .top, proposal: ProposedViewSize(width: proposal.width, height: sizes[index].height))
+            list += sizes[index].height + gap
+        }
     }
 }
 
@@ -944,6 +1143,9 @@ private struct FollowsFinger: ViewModifier {
     var time: TimeInterval? = nil
     var said: [Int] = []
     var leave: () -> Void = {}
+    var isOn = true
+    /// The finger is on it, or off again.
+    var held: (Bool) -> Void = { _ in }
     let dismiss: () -> Void
     @State private var stay = Stay()
     @GestureState private var drag: CGSize = .zero
@@ -973,6 +1175,7 @@ private struct FollowsFinger: ViewModifier {
             .onChange(of: dragging) { _, active in
                 if !active { armed = false }
                 stay.isHeld = active
+                held(active)
             }
             .gesture(
                 DragGesture(minimumDistance: 10)
@@ -993,7 +1196,8 @@ private struct FollowsFinger: ViewModifier {
                             || abs(predicted.width) > 160
                         armed = false
                         if shouldDismiss { dismiss() }
-                    }
+                    },
+                including: isOn ? .all : .subviews
             )
     }
 }

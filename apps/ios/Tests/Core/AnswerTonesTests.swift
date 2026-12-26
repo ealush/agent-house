@@ -11,7 +11,7 @@ import Testing
 
 private let palettes: [(name: String, palette: ThemePalette)] = [("ah, dark", .dark), ("ah, light", .light)] + BuiltinPalette.all.map { ($0.name, $0.palette) }
 
-private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading]
+private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading, .notice]
 
 @Test func anAnswerStandsOffWhatsUnderItInEveryPalette() {
     #expect(palettes.count == 17)
@@ -19,8 +19,8 @@ private let places: [AnswerTones.Place] = [.card, .asked, .surface, .reading]
         for place in places {
             let tones = AnswerTones(palette, on: place)
             let ground = AnswerTones.ratio(tones.ground, tones.under), edge = AnswerTones.ratio(tones.edge, tones.under)
-            // On a request's card its edge makes the button: 3 to 1, and the card's own ground in it.
-            let asked = place == .card || place == .asked
+            // On a card its edge makes the button: 3 to 1, and the card's own ground in it.
+            let asked = place != .surface && place != .reading
             #expect(edge >= (asked ? 3 : palette.isDark ? 2.47 : 1.8), "\(name), \(place): edge \(edge)")
             #expect(asked ? tones.ground == tones.under : palette.isDark ? ground >= 1.36 : tones.ground == "#ffffff", "\(name), \(place): ground \(ground)")
             #expect(AnswerTones.ratio(tones.filledEdge, tones.under) >= 3, "\(name), \(place): the filled one's edge")
