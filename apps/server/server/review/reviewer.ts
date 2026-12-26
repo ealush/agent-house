@@ -381,9 +381,10 @@ export async function summaryMessages(env: ReviewEnv, pr: number): Promise<Recor
 export type Verdict = { items: { id: number; verdict: 'addressed' | 'partly' | 'not'; evidence: string }[]; unrequested: { title: string; path: string | null; line: number | null }[]; summary: string };
 
 /** Messages for a re-review: which sent findings the new revision addresses, and what else changed. */
-export async function recheckMessages(env: ReviewEnv, pr: number, sent: FindingLite[]): Promise<Record<string, unknown>[]> {
+/** `from`: what the push is compared with, the revision reviewed or else the one the findings were sent at. */
+export async function recheckMessages(env: ReviewEnv, pr: number, sent: FindingLite[], from: { baseSha: string; headSha: string } | null): Promise<Record<string, unknown>[]> {
   const l = env.layers.find((x) => x.pr === pr)!;
-  const since = l.reviewed && l.base && l.head ? await sinceReview(env.root, l.reviewed, { base: l.base, head: l.head }).catch(() => null) : null;
+  const since = from && l.base && l.head ? await sinceReview(env.root, { base: from.baseSha, head: from.headSha }, { base: l.base, head: l.head }).catch(() => null) : null;
   return [
     {
       role: 'system',
@@ -400,7 +401,7 @@ export async function recheckMessages(env: ReviewEnv, pr: number, sent: FindingL
       content: [
         `Layer ${label(l)} "${l.title}".`,
         `Findings sent:\n${sent.map((f) => `- id ${f.id} [${f.severity}] ${f.title}${f.path ? ` (${f.path}${f.lineStart ? `:${f.lineStart}` : ''})` : ''}: ${f.body.slice(0, 1500)}`).join('\n')}`,
-        since ? `What changed since the review (${since.kind === 'range' ? 'rebased: git range-diff' : 'diff of the heads'}):\n${clip(since.text, 40_000)}` : 'The diff since the review is unavailable; use layer_diff.',
+        since ? `What changed since ${l.reviewed ? 'the review' : 'they were sent'} (${since.kind === 'range' ? 'rebased: git range-diff' : 'diff of the heads'}):\n${clip(since.text, 40_000)}` : `The diff since ${l.reviewed ? 'the review' : 'they were sent'} is unavailable; use layer_diff.`,
       ].join('\n\n'),
     },
   ];

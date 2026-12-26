@@ -724,18 +724,6 @@ extension InboxView {
 
 }
 
-extension ReviewStateDTO.Alert {
-    /// Why it's in the Inbox.
-    var said: String {
-        switch kind {
-        case .rereview: return "Changed since your review"
-        case .nopush: return "The agent finished without pushing"
-        case .ready: return "Ready to merge"
-        case .restack: return "Needs a restack"
-        }
-    }
-}
-
 extension ReviewStateDTO.Alert: Hashable {
     func hash(into hasher: inout Hasher) {
         hasher.combine(stackId)
