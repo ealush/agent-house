@@ -9619,8 +9619,10 @@ ul.queue-items {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.gate-text a {
+/* A link in what an agent wrote (Coded.tsx): its host is the part to read, so it's never cut away. */
+.said-link {
   color: var(--link);
+  overflow-wrap: anywhere;
 }
 .gate-code {
   display: flex;
