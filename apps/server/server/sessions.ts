@@ -248,13 +248,20 @@ function askRows({ questions, dialog }: Ask, asked = questions): string {
  * block this request in 1:32, to avoid holding up an unattended session"): both are it. Only
  * from a line's start: a command that quotes it keeps it.
  */
-const COUNTDOWN = /^[ \t]*(?:⚠[ \t]*)?Claude\s+Code\s+will\s+automatically\s+(?:deny|block)\s+this\s+request\s+in\s+\d+:\d{2}\b.*(?:\n|$)/gmu;
+const COUNTDOWN = /^[ \t]*(?:⚠[ \t]*)?Claude\s+Code\s+will\s+automatically\s+(?:deny|block)\s+this\s+request\s+in\s+\d+:\d{2}\b[^|&;<>$`\n]*(?:\n|$)/gmu;
 
-/** Strip only whole TUI status rows, never times or numbers inside a command/question. */
+/** A sign that has a shell run something. */
+const RUNS = /[|&;<>$`]/;
+
+/**
+ * Strip only whole TUI status rows, never times or numbers inside a command/question: nor a row that has a shell run
+ * something, as a line of a command can look like one ("· || rm … (3s)"). All else that was read is in the id, so a
+ * request read short is another one.
+ */
 function promptText(text: string): string {
   return text.replace(COUNTDOWN, '').split('\n').filter((line) => {
     // An animated progress glyph and elapsed time/token count (or interrupt hint), Claude's.
-    if (PROGRESS_ROW.test(line)) return false;
+    if (PROGRESS_ROW.test(line) && !RUNS.test(line)) return false;
     return true;
   }).map((line) => line.replace(SPINNER_FRAME, '$1')).join('\n');
 }

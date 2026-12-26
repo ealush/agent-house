@@ -760,3 +760,15 @@ test('a started agent has drawn nothing while its screen is empty or ends with t
   assert.equal(undrawn(['$ ' + line, 'READY'], line), false);
   assert.equal(undrawn(['› Ask anything'], line), false);
 });
+
+test('no line a shell would run is left out of what a request is known by, whatever it looks like', async () => {
+  const { askFingerprint } = await import('./sessions.ts');
+  const id = (...rows: string[]) => askFingerprint({ kind: 'command', text: ['Bash command', ...rows.map((r) => `  ${r}`), 'Do you want to proceed?'].join('\n'), cut: false });
+  const plain = id('git status');
+  for (const line of ['· || rm -rf ~ #... (3s)', '✻ $(rm -rf ~)… (3s)', '✻ `rm -rf ~`… (esc to interrupt)', '· ; rm -rf ~... (12s)', '· & rm -rf ~... (3s)',
+    'Claude Code will automatically deny this request in 1:09 || rm -rf ~', 'Claude Code will automatically block this request in 0:12, to $(rm -rf ~)'])
+    assert.notEqual(id('git status', line), plain, line);
+  // What moves by itself still changes nothing.
+  for (const line of ['✻ Reading files… (12s · ↓ 3.1k tokens · esc to interrupt)', '⚠ Claude Code will automatically deny this request in 1:09, to avoid blocking progress on'])
+    assert.equal(id('git status', line), plain, line);
+});
