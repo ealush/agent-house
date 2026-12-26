@@ -433,20 +433,33 @@ struct JobsStateDTO: Codable, Equatable, Sendable {
         var isQuestion: Bool { options?.isEmpty == false || freeText == true }
     }
     struct Uncertain: Codable, Equatable, Sendable { var id: String; var name: String; var runId: String }
+    /// How a session's question ended, in the last day (`askUser` 2), whether its transcript has it or not:
+    /// `from` and `text` as an entry there has them.
+    struct Over: Codable, Equatable, Sendable {
+        var runId: String
+        /// The session that asked.
+        var uid: String
+        /// Epoch seconds when it ended.
+        var at: Double
+        var from: MessageFrom
+        var text: String
+    }
 
     var next: [Next]
     var running: [Running]
     var waiting: [Waiting]
     var uncertain: [Uncertain]
+    var over: [Over]
 
-    init(next: [Next] = [], running: [Running] = [], waiting: [Waiting] = [], uncertain: [Uncertain] = []) {
+    init(next: [Next] = [], running: [Running] = [], waiting: [Waiting] = [], uncertain: [Uncertain] = [], over: [Over] = []) {
         self.next = next
         self.running = running
         self.waiting = waiting
         self.uncertain = uncertain
+        self.over = over
     }
 
-    private enum CodingKeys: String, CodingKey { case next, running, waiting, uncertain }
+    private enum CodingKeys: String, CodingKey { case next, running, waiting, uncertain, over }
 
     // One list this build can't read leaves the others.
     init(from decoder: any Decoder) throws {
@@ -455,6 +468,7 @@ struct JobsStateDTO: Codable, Equatable, Sendable {
         running = (try? c.decodeIfPresent([Running].self, forKey: .running)) ?? []
         waiting = (try? c.decodeIfPresent([Waiting].self, forKey: .waiting)) ?? []
         uncertain = (try? c.decodeIfPresent([Uncertain].self, forKey: .uncertain)) ?? []
+        over = (try? c.decodeIfPresent([Over].self, forKey: .over)) ?? []
     }
 }
 
