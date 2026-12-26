@@ -280,3 +280,49 @@ test('a message never answers a request, said by the hook or not yet, its rows o
     await Promise.all(beds.map((s) => cleanup(s.ah)));
   }
 });
+
+// Recorded: Claude Code 2.1.358 draws a request that comes while words stand in its box over the box, "Send or
+// clear your message to answer" under it. A key goes into the words, and Enter sends them.
+const WAITS_OVER_BOX = [
+  { screens: ['typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-38x9'], ask: 'tool', says: /^Needs your permission, for something ah can't read/, hooks: [PROMPT] },
+  {
+    screens: ['question-under-words-100x45', 'question-under-words-49x24'],
+    ask: 'choice',
+    says: /^Which color should the orbit page have\?$/,
+    hooks: [{ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_03', tool_input: { questions: [{ question: 'Which color should the orbit page have?', header: 'Color', multiSelect: false, options: [{ label: 'Blue', description: 'Calm' }, { label: 'Green', description: 'Fresh' }] }] } }],
+  },
+];
+for (const { screens, ask, says, hooks } of WAITS_OVER_BOX) {
+  test(`one that came while words stood in the box waits, for its terminal only (${ask})`, async () => {
+    const beds = await Promise.all(screens.map((name) => session(name.split('-').at(-1)!, path(`../server/fixtures/over-a-request/claude-2.1.358-${name}.txt`), 'answered-main-running-80x24')));
+    try {
+      await Promise.all(beds.map(async (s) => {
+        turn(s.hook);
+        for (const h of hooks) s.hook(h);
+        // Longer than it takes to be taken for answered.
+        await sleep(3000);
+        const w = await until(async () => {
+          const now = await s.window();
+          return now?.status === 'waiting' && now.ask ? now : null;
+        }, 10_000, 'needs you');
+        assert.deepEqual([w.ask.kind, w.ask.options, w.ask.questions, w.ask.dialog, w.answerable], [ask, undefined, undefined, undefined, false]);
+        assert.match(w.ask.text, says);
+        const post = (what: string, body: object) => http(s.ah, 'POST', `/api/sessions/${s.uid}/${what}`, { body });
+        for (const prompt of [undefined, w.askId])
+          for (const [what, body] of [['answer', { answer: 'approve' }], ['answer', { answer: 'deny' }], ['choose', { key: '1' }], ['questions', { answers: [{ selected: [0] }] }]] as const) {
+            const r = await post(what, { ...body, ...(prompt ? { prompt } : {}) });
+            assert.ok(r.status === 409 || r.status === 400, `${what} ${JSON.stringify(body)}: ${r.status} ${r.body}`);
+          }
+        const sent = await post('send', { text: 'and then the docs' });
+        assert.equal(sent.json().outcome, 'queued', sent.body);
+        await sleep(1500);
+        assert.equal(keys(s.log), '', 'nothing typed into the words in the box');
+        // Answered in the terminal: the box is alone again.
+        s.next();
+        await until(async () => (await s.window()).status !== 'waiting', 10_000, 'it is over');
+      }));
+    } finally {
+      await Promise.all(beds.map((s) => cleanup(s.ah)));
+    }
+  });
+}

@@ -87,6 +87,8 @@ Sources, strongest first; each session records which it used (`statusSource`):
    its dialog says, never what the hook last heard of, and waits until Claude's
    input box is back in the dialog's place: Claude reports neither a refusal nor
    the end of a subagent's request, and a dialog ah can't read is still one.
+   One that comes while words stand in Claude's box is drawn over the box, and
+   waits too: until they're sent or cleared, only its terminal answers it.
    Codex's hook (its `notify` program) runs only as a turn ends, so its `done`
    holds until the screen shows a turn or a prompt, or ah types a message in: a
    turn is its "Working (12s • esc to interrupt)" row, a prompt is read as for
