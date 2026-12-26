@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { menuEntries, openLevel } from './menus.ts';
+import { stood } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find(
@@ -501,6 +502,8 @@ test('a prompt on an agent screen is answered from the inbox, without hooks', { 
   const { page, errors } = await open(ctx);
   const card = page.locator('.card-needs', { hasText: 'zz-agent' });
   await card.waitFor({ timeout: 30_000 });
+  // Once: a second tap would hide an answer that got lost.
+  await stood(card.locator('.ask-option', { hasText: 'Yes' }));
   await card.getByText('Yes', { exact: true }).tap();
   const deadline = Date.now() + 20_000;
   while (!/answered/.test(ah.tmux('capture-pane', '-p', '-t', 'it:zz-agent'))) {
