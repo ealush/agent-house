@@ -81,9 +81,9 @@ const SIGNIN_ROW = /^(?:sign|log)[ -]?in\b|^login\b/i;
 const FOOTER = /\besc(?:ape)?\b.{0,12}\b(?:to )?(?:cancel|go back|back|exit|quit)\b|\bpress (?:enter|esc|any key|[a-z])\b|\benter(?: to)? (?:continue|confirm|select|submit|save|choose|validate)\b|[↑↓]\s*\/?\s*[↑↓]|\bwaiting for (?:sign|log|auth|approval|the browser|you)|\bverifying\b/i;
 const BACK = /\besc(?:ape)?\b.{0,12}\b(?:to )?(?:cancel|go back|back)\b|\bpress esc\b|\besc (?:cancels|goes back)\b/i;
 /** A line that asks for typed text: "Paste code here if prompted >", "Enter your Anthropic Key.", "Paste or type your API key below." */
-const INPUT = /\b(?:paste|type|enter)\b.{0,40}\b(?:code|key|token)\b/i;
+const INPUT = /\b(?:paste|type|enter)\b.{0,40}?\b(?:code|key|token)\b/i;
 /** …or for an address ("Paste the URL you were redirected to"), when nothing asks for a code. */
-const INPUT_URL = /\b(?:paste|enter)\s+(?:the|your)\b.{0,30}\burl\b/i;
+const INPUT_URL = /\b(?:paste|enter)\s+(?:the|your)\b.{0,30}?\burl\b/i;
 /** A line-reading prompt at the very bottom: "Choice [1/2/3]:", "Set up a provider now? [Y/n]:", "…(or Enter to cancel):", "… if prompted >". */
 const PROMPT = /[\])?]\s*:\s*$|\s>\s*$/;
 const CODE_LINE = /^\s*([A-Z0-9]{3,8}(?:-[A-Z0-9]{3,8}){1,3})\s*$/;
@@ -114,74 +114,131 @@ export function readGate(tail: string[], gates: CompiledGates, above: string[] =
 
 /** A row's letters: what moves in a screen that waits (a spinner, a clock) has none, or the same ones. */
 const letters = (row: string) => row.replace(/[^\p{L}]/gu, '');
-/** A row that only says a sign-in is at work, or a few words that go on ("Still here…"). */
-const AT_WORK = /^[^\p{L}]*(?:checking|verifying|validating|waiting|loading|signing in|connecting)\b[^?[\]$:]*$|^[^\p{L}?[\]$:]*\p{L}+(?: \p{L}+){0,2}(?:…|\.\.\.)$/iu;
+const squeeze = (row: string) => row.replace(/\s+/g, '');
+/** A field's own cursor, drawn at the end of what stands in it. */
+const CURSOR = /[█▉▊▋▌▍▎▏▮]/gu;
+/** What a field hides a code behind. */
+const HIDDEN = '*•●·▪';
 
-/** A field's own cursor, drawn at the end of its row. */
-const uncursored = (row: string) => row.replace(/\s*[█▉▊▋▌▍▎▏▮]\s*$/u, '');
+/** A sign-in's field on its screen: the words before it on its row, what stands in it, and the words behind it. `row`: which row. */
+type Field = { row: number; head: string; holds: string; behind: string };
 
-/** Whether `row` shows some of `typed`, or the signs a field hides it behind, alone or after what stood there before (`were`, unboxed). */
-function showsTyped(row: string, typed: string, were: string[]): boolean {
-  const words = uncursored(unbox(row));
-  const parts = [words, words.replace(/^[❯›>⟩]\s*/, ''), ...were.map(uncursored).filter((w) => w && words.startsWith(w)).map((w) => words.slice(w.length))].map((x) => x.replace(/\s+/g, ''));
-  const said = typed.replace(/\s+/g, '');
-  // Some fields show only its end or its beginning, or count it.
-  const shown = (x: string) => said.includes(x) || said.includes(x.replace(/^[*•●·▪…]+|[…_]$/g, '') || '\n') || /^(?:[*•●·▪]+|\[\d+(?:characters|chars)\])$/.test(x);
-  return parts.some((x) => x.length > 0 && shown(x));
+/** On the line that asks, behind its ">" or ":"; or on a row of its own under it, in a box or behind a ">". Null: ah can't tell which row it is. */
+function fieldOf(lines: string[]): Field | null {
+  const asks = [INPUT, INPUT_URL].map((re) => lines.findIndex((l) => re.test(l))).find((i) => i >= 0) ?? -1;
+  const read = (row: number, end: number, boxed = false): Field => {
+    const rest = lines[row].slice(end).replace(/[│┃]\s*$/, '').replace(CURSOR, ' ').trimEnd();
+    // A hint stands apart from what is typed ("> code   ⏎ send"), or in brackets.
+    const [, gap, words] = /^(\s*)(.*)$/.exec(rest)!;
+    const holds = (!boxed && gap.length > 1) || words.startsWith('(') ? '' : words.split(/\s{2,}/)[0];
+    return { row, head: lines[row].slice(0, end), holds, behind: words.slice(holds.length).trim() };
+  };
+  if (asks < 0) {
+    // Nothing asks in words ah knows: a lone ">" near the bottom (pi), or the prompt that is the last line ("… [Y/n]:").
+    const lone = lines.findLastIndex((l, i) => i >= lines.length - 6 && /^\s*[>›❯⟩](?=\s|$)/.test(l));
+    const row = lone < 0 ? lines.length - 1 : lone;
+    const sign = lone < 0 ? /^.*[>›❯⟩:](?=\s|$)/.exec(lines[row] ?? '') : /^\s*[>›❯⟩]/.exec(lines[row]);
+    return sign && read(row, sign[0].length);
+  }
+  const said = (INPUT.exec(lines[asks]) ?? INPUT_URL.exec(lines[asks]))!;
+  const at = said.index + said[0].length;
+  const sign = /[>›❯⟩:](?=\s|$)/.exec(lines[asks].slice(at));
+  const under = /\bbelow\W*$/i.test(lines[asks]);
+  const ends = !lines[asks].slice(at + (sign?.index ?? 0) + 1).trim();
+  if (sign && !under && !ends) return read(asks, at + sign.index + 1);
+  for (let row = asks + 1; row < Math.min(lines.length, asks + 5); row++) {
+    // Or the rest of the line that asks, broken by a narrow window ("d >").
+    const own = /^\s*[│┃]?\s*[>›❯⟩](?=\s|$)/.exec(lines[row]) ?? (row === asks + 1 && !sign ? /^[^>›❯⟩│┃]*[>›❯⟩](?=\s|$)/.exec(lines[row]) : null);
+    const box = /^\s*[│┃](?=.*[│┃]\s*$)/.exec(lines[row]);
+    if (own || box) return read(row, (own ?? box)![0].length, !own);
+  }
+  if (sign && !under) return read(asks, at + sign.index + 1);
+  // "… paste the authorization code below:", and nothing around it (Antigravity).
+  if (under && lines[asks + 1]) return read(asks + 1, 0, true);
+  return null;
 }
 
-/** The text typed into a screen's field can be seen in it. */
-export const typedShows = (before: string[], now: string[], typed: string): boolean => {
-  const were = before.map(unbox);
-  return now.some((l) => !were.includes(unbox(l)) && showsTyped(l, typed, were));
-};
+const TEXT = new RegExp(`[\\p{L}\\p{N}]|[${HIDDEN}]{2}`, 'u');
+/** Whether something was typed into it: an example of its own ("Enter your API key...") asks for it, as the line above does; Antigravity's only names it. */
+const filled = (f: Field | null) => !!f && !/^\s*authorization code(?:\.\.\.|…)$/.test(f.holds) && !INPUT.test(f.holds) && !INPUT_URL.test(f.holds) && TEXT.test(squeeze(f.holds));
+
+/** Something stands in the sign-in's field that can be seen there. */
+export const holdsText = (lines: string[]): boolean => filled(fieldOf(lines));
+
+/** Whether a field that shows `is` holds `typed` and nothing else: all of it, a part where the field is short, the signs it's hidden behind, or a count. */
+function alone(is: string, typed: string): boolean {
+  const said = squeeze(typed);
+  const [, hid, part, more] = new RegExp(`^([${HIDDEN}…]*)(.*?)(…?)$`, 'u').exec(is)!;
+  if (is === said || is === `${said}_`) return true;
+  // More signs than it has letters: something else is hidden there too.
+  if (hid && !part) return hid.length <= typed.length;
+  if (/^\[(\d+)(?:characters|chars)\]$/.exec(is)?.[1] === String(typed.length)) return true;
+  return part.length >= (hid || more ? 1 : 4) && (said.endsWith(part) || said.startsWith(part));
+}
 
 /**
- * After `typed` went into the field of the screen `before`: whether the Enter that sends it still goes to that screen.
- * It does while no word on the screen is new but that text, whether or not the field is still known for one with something
- * in it: a request may be drawn under the sign-in, and ask without a "?" or a row to pick. What moves beside the field (a
- * spinner, a clock) isn't a new word, nor is a row that lost its end (a field emptied), and one that only says it's at work is let by.
+ * After `typed` went into the field of the screen `before`: whether the Enter that sends it still goes to that screen. It does
+ * while no word is on it that wasn't there before, whatever it says: a request may be drawn in its place or under it, in any
+ * words. And while the field's row says what it did, `typed` alone in it: behind an older one it would be sent as one with it.
+ * What has no letters may move (a spinner, a clock). Rows may be gone, off the top of a small window or out of its bottom.
  */
 export function takesStill(before: string[], now: string[], typed: string): boolean {
-  const filled = now.filter((l) => l.trim());
-  if (!filled.length || (parsePicker(filled) && !parsePicker(before.filter((l) => l.trim())))) return false;
-  const were = before.map(unbox);
-  const known = new Set(before.map(letters));
-  // A long text in a small window may be all there is to see: its later part, the beginning scrolled off above.
-  if (filled.length === 1 && filled[0].trim().length > 20 && typed.indexOf(filled[0].trim()) > 0) return true;
-  // Most of it stands yet, the text behind it or not, or at least the row that asks (a long text pushes the others out of a
-  // small window): an emptied screen has no new words either.
-  const stood = before.filter(letters);
-  const [stands, are] = [new Set(filled.map(letters)), filled.map(unbox)];
-  const yet = stood.filter((l) => stands.has(letters(l)) || are.some((r) => r.startsWith(uncursored(unbox(l)))));
-  if (yet.length * 2 < stood.length && !yet.some((l) => INPUT.test(l) || INPUT_URL.test(l))) return false;
-  const shorter = (l: string) => were.some((w) => w.startsWith(uncursored(unbox(l))));
-  return filled.every((l) => known.has(letters(l)) || shorter(l) || showsTyped(l, typed, were) || AT_WORK.test(l));
+  const field = fieldOf(before);
+  const words = (rows: string[]) => rows.filter(letters);
+  const above = words(before.slice(0, field?.row ?? before.length));
+  const below = words(field ? before.slice(field.row + 1) : []);
+  const same = (a: string, b: string) => letters(a) === letters(b);
+  // A field on a row of its own may hold digits alone, or the signs it hides them behind.
+  const own = fieldOf(now)?.row;
+  let rows = now.filter((l, i) => letters(l) || (i === own && TEXT.test(l)));
+  if (!rows.length) return false;
+  while (below.length && rows.length && same(below.at(-1)!, rows.at(-1)!)) (below.pop(), (rows = rows.slice(0, -1)));
+  const gone = above.findIndex((_, o) => rows.length >= above.length - o && above.slice(o).every((l, i) => same(l, rows[i])));
+  const stood = gone < 0 ? 0 : above.length - gone;
+  // The field's row, over as many as its text needs now.
+  const is = rows.slice(stood).map((l) => squeeze(unbox(l).replace(CURSOR, ''))).join('');
+  // A long text may be all a small window has room for: its later part, everything else off the top.
+  if (!stood && is.length > 20 && squeeze(typed).indexOf(is) > 0) return true;
+  const head = letters(field?.head ?? '');
+  // Something of the sign-in itself has to stand yet: a text alone could stand anywhere.
+  if (!stood && !head) return false;
+  let from = 0;
+  const whole = squeeze(unbox(field?.head ?? ''));
+  if (is.startsWith(whole)) from = whole.length;
+  else for (let n = 0; n < head.length; from++) if (from >= is.length || (letters(is[from]) && is[from] !== head[n++])) return false;
+  const behind = letters(field?.behind ?? '');
+  const example = field && !filled(field) ? squeeze(field.holds) : '';
+  // Where its text begins: at once, or behind a sign or two of the field's own.
+  for (let at = from; at <= is.length; at++) {
+    for (let end = is.length; end >= at; end--) {
+      const [text, rest] = [is.slice(at, end), is.slice(end)];
+      // Its hint, or as much of it as there is room for: cut, it says nothing new.
+      if (!behind.startsWith(letters(rest))) continue;
+      // A digit or a sign more is the text's own, going on.
+      if (/^\p{N}/u.test(rest) && !/^\p{N}/u.test(field?.behind ?? '')) continue;
+      if (text && HIDDEN.includes(text.at(-1)!) && rest[0] === text.at(-1)) continue;
+      // Nothing in it that can be seen: then nothing else there may look like text either.
+      if (text ? text === example || (!!typed && alone(text, typed)) : squeeze(field?.behind ?? '').includes(rest) || !TEXT.test(rest)) return true;
+    }
+    if (TEXT.test(is[at] ?? '') || HIDDEN.includes(is[at] ?? '-')) break;
+  }
+  return false;
 }
 
-/**
- * How a row of a sign-in's own words begins, for tmux to look for as it types (it shows in `ps`): the lowest one above the line
- * that asks for the text, as the window breaks it (`rows`; `lines` are the same unbroken). Never the field's row or one below it,
- * where a code may stand, nor a link or a code to type elsewhere: plain words only. Undefined: none is sure.
- */
-export function wordsAbove(lines: string[], rows: string[]): string | undefined {
-  const asks = lines.findIndex((l) => INPUT.test(l) || INPUT_URL.test(l));
-  const field = asks >= 0 ? asks : PROMPT.test(lines.at(-1) ?? '') ? lines.length - 1 : 0;
+/** The same screen, its field holding as many signs as `typed` has letters, or some of its letters: ah's own text and nobody else's. */
+export const holdsOwn = (before: string[], now: string[], typed: string): boolean => {
+  const signs = new RegExp(`^[${HIDDEN}]+$`).exec(squeeze(fieldOf(now)?.holds ?? ''));
+  return takesStill(before, now, typed) && (!signs || signs[0].length === typed.length);
+};
+
+/** How a row of the sign-in's words above its field begins, as the window breaks it (`rows`): for tmux to look for as it types. */
+export function rowAbove(lines: string[], rows: string[]): string | undefined {
+  const field = fieldOf(lines)?.row ?? 0;
   for (const line of lines.slice(0, field).reverse()) {
-    const row = rows.filter((r) => r.trim() && line.startsWith(r.trimEnd())).sort((a, b) => b.length - a.length)[0]?.trimEnd().slice(0, 36);
-    if (row && /\p{L}{2,}\s+\p{L}{2,}/u.test(row) && !/[\d/=]/.test(row)) return row;
+    const row = rows.filter((r) => letters(r) && line.startsWith(r.trimEnd())).sort((a, b) => b.length - a.length)[0]?.trimEnd();
+    if (row) return row;
   }
   return undefined;
-}
-
-/**
- * How many letters still stand in the field of a sign-in that was to be emptied (Codex's knows no Ctrl+U): a key or a code, or
- * the signs it's hidden behind, at or below the line that asks. Too many is no harm: a Backspace in an empty field does nothing.
- */
-export function standsInField(lines: string[]): number {
-  const asks = lines.findIndex((l) => INPUT.test(l) || INPUT_URL.test(l));
-  const ends = lines.slice(asks < 0 ? -1 : asks).map((l) => uncursored(unbox(l)).split(/\s+/).at(-1)!);
-  return Math.min(1000, ends.filter((x) => /^(?=.*\d)[^\s/]{6,}$|^[*•●·▪]{3,}$/.test(x)).reduce((n, x) => n + x.length, 0));
 }
 
 const RULE = /^\s*[─━]{10,}\s*$/;

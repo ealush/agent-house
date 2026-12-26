@@ -1049,7 +1049,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       let ask: Ask | null = null;
       // Its hook says something needs permission; what, only its screen does (permission.ts).
-      const permission = status === 'waiting' && !gate && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && !isQuestionDialog(tail) ? readPermission(tail, hookAsk) : null;
+      const permission = status === 'waiting' && !gate && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && !isQuestionDialog(tail) ? readPermission(tail, hookAsk, w.width) : null;
       if (status === 'waiting' && gate) {
         ask = {
           kind: 'screen',
