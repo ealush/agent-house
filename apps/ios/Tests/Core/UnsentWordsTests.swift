@@ -199,6 +199,8 @@ final class WordsDevice {
             database: try AppDatabase(directory: directory), vault: CredentialVault(store: secrets), keys: MemoryDeviceKeyStore(),
             transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPhone", client: UUID().uuidString), allowLoopback: true
         ))
+        // What the host has doesn't change while it's looked for here: nothing to wait for.
+        app.outbox.lookAgainAfter = .milliseconds(10)
     }
 
     func box(_ session: String, on host: WordsHost, uid: String? = nil, origin: String = "https://desk.example.ts.net", debounce: Duration = .milliseconds(20)) -> ComposerModel {
