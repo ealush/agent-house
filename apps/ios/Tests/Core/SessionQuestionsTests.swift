@@ -123,6 +123,14 @@ private func watching(_ host: AskingHost, asks: Int = 1) async throws -> (HubSto
     return (hub, session)
 }
 
+/// Opens its transcript once it knows it has one. It hears of its row a moment after the hub has it, and so after
+/// its questions show; its screen opens the transcript when it does.
+@MainActor
+private func read(_ session: SessionModel) async throws {
+    try await soon("it has a conversation") { session.hasGUI }
+    session.stateChanged()
+}
+
 @MainActor
 @Test func aSessionsQuestionsAreItsOwnTheOldestFirst() async throws {
     let host = AskingHost([
@@ -195,7 +203,7 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     host.hasSaid([AskingHost.entry(1, at: 5), AskingHost.entry(2, at: 20)])
     let (hub, session) = try await watching(host)
     defer { hub.stop() }
-    session.stateChanged()
+    try await read(session)
     try await soon("the conversation is in") { session.feed.entries.count == 2 }
     host.says([
         AskingHost.ended("jr-1", at: 30, from: #""kind":"event","event":"withdrawn""#, text: "Taken back."),
@@ -207,7 +215,7 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     #expect(over.id == "jr-1" && over.from.ahLabel == "Question withdrawn" && over.text == "Taken back." && over.after == 2)
     let again = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
     #expect(again.questionsOver.isEmpty, "not before its conversation is in: which came before it isn't known")
-    again.stateChanged()
+    try await read(again)
     try await soon("opened anew") { again.questionsOver == session.questionsOver }
     #expect(host.runsRead == 0)
 }
@@ -221,7 +229,7 @@ func aQuestionEndedElsewhereSaysHow(state: String, outcome: String, label: Strin
     host.ends("jr-1", "eligible", #"{"decision":"answered","choice":"Postgres","answer":"Postgres"}"#)
     let (hub, session) = try await watching(host)
     defer { hub.stop() }
-    session.stateChanged()
+    try await read(session)
     try await soon("the conversation is in") { session.feed.entries.count == 1 }
     #expect(await hub.decisions.decide(run: "jr-1", .choice("Postgres")))
     try await soon("said at once") { session.questionsOver.map(\.text) == ["Postgres"] }
