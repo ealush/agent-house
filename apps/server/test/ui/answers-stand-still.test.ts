@@ -799,8 +799,10 @@ for (const phone of [true, false]) {
 
 // A finger that comes down on one thing and is lifted from another gives nothing, however long the other has stood by then.
 const OTHER = './keys/remove.sh';
-const HELD: Array<[string, { session?: boolean; from: Change; to: Change; over?: number; on: number; sent: number }]> = [
-  ['its session ends, and another’s card comes there', { from: { sessions: TWO }, to: { sessions: { ...TWO, A: 'busy' } }, on: 0, sent: 0 }],
+const HELD: Array<[string, { session?: boolean; from: Change; to: Change; over?: number; /** You answered it just before. */ twice?: boolean; on: number; sent: number }]> = [
+  // Gone by itself, it leaves only room there: another's card comes up after your own answer. A browser gives no press when
+  // what the finger came down on is gone, so this one holds without the guard too: it's here to stay that way.
+  ['you answered it, its session ends, and another’s card comes there', { from: { sessions: TWO }, to: { sessions: { ...TWO, A: 'busy' } }, twice: true, on: 0, sent: 0 }],
   ['its session asks something else', { session: true, from: {}, to: { asks: '-next', command: OTHER }, on: 0, sent: 0 }],
   ['on plain words, and an answer comes there', { from: {}, to: {}, over: 60, on: 60, sent: 0 }],
   ['nothing changes', { from: {}, to: {}, on: 0, sent: 1 }],
@@ -815,6 +817,12 @@ for (const [what, c] of HELD) for (const held of [500, 1200]) test(`phone: a fin
   const there = () => page.evaluate(({ x, y, AT }) => ((0, eval)(AT) as (x: number, y: number) => number)(x, y), { x, y, AT });
   assert.equal(await there(), c.on ? 0 : 1, 'what the finger comes down on');
   const cdp = await ctx.newCDPSession(page);
+  if (c.twice) {
+    await page.touchscreen.tap(x, y);
+    await until(() => sent.length === 1, 'your own answer goes out');
+    sent.length = 0;
+    await page.waitForTimeout(300);
+  }
   const from = Date.now();
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
   go(c.to);
@@ -826,6 +834,40 @@ for (const [what, c] of HELD) for (const held of [500, 1200]) test(`phone: a fin
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(300);
   assert.equal(sent.length, c.sent, sent.join());
+  await ctx.close();
+});
+
+// Gone by itself, its card leaves only room under the finger, however long that's held.
+for (const held of [500, 1200]) test(`phone: a finger down for ${held} ms: its session ends elsewhere: nothing comes under it, and none is given`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent, go } = await open(true, false, waits('AC'));
+  await touched(page, true);
+  await rest(page);
+  const yes = (await answers(page)).find((a) => a.says === 'bbe90020 1')!;
+  const [x, y] = [yes.x + 60, yes.y + yes.h / 2];
+  await page.evaluate(({ x, y }) => {
+    const t = window as unknown as { under: string[] };
+    t.under = [];
+    const look = () => {
+      const card = document.elementFromPoint(x, y)?.closest('.need-open, .need-line');
+      const title = card?.querySelector<HTMLElement>('.card-title, .need-title')?.innerText ?? '';
+      // The room over a card is the card's own, and nothing in it can be pressed.
+      if (title && title !== 'A' && !document.elementFromPoint(x, y)!.closest('.need-gone')) t.under.push(title);
+      requestAnimationFrame(look);
+    };
+    look();
+  }, { x, y });
+  const cdp = await ctx.newCDPSession(page);
+  const from = Date.now();
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+  go(waits('C'));
+  await change(page, waits('C'));
+  await page.waitForFunction(() => (document.querySelector('.need-open .card-title') as HTMLElement | null)?.innerText === 'C');
+  await page.waitForTimeout(Math.max(0, held - (Date.now() - from)));
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => [...new Set((window as unknown as { under: string[] }).under)]), [], 'nothing under it');
+  assert.deepEqual(sent, []);
+  assert.deepEqual(await roomSays(page), ['A · no longer needs you']);
   await ctx.close();
 });
 
