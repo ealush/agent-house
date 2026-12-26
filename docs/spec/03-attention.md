@@ -152,6 +152,11 @@ session's alerts are muted; then the push waits for its supervisor as a prompt's
 your agents"), and there's at most one such alert every two minutes. What's held survives a restart,
 and nothing is said of what you answered meanwhile.
 
+A **link** in a question's words or a notice opens its page in a new tab, and does nothing else: no answer, no
+row opened, the keyboard where it was. Only `http` and `https`. It reads as its address, the real host whole
+and first (`orbit.example/notes/12…`), never as other words. An answer, a one-line row, a command and
+code show an address as plain text.
+
 A **notice** (`notify_user`, `ah notify "…"`; `notices` v1) is something to know, not to answer. Any
 session raises one, whatever its role.
 

@@ -146,23 +146,20 @@ struct AnswerField<Field: View>: View {
 /// What an agent wrote in a question or an answer: its `code` drawn as code, never with the ticks.
 /// Nothing else in it is read as Markdown: "*.ts" is a pattern here, not emphasis.
 struct AskWords {
-    /// The words alone, as they're read out.
-    static func spoken(_ words: String) -> String {
-        AskParts.codeSpans(words).map(\.words).joined()
-    }
-
     /// `style`: the size of the words around it, which the caller sets. `film`: behind `code`, where
     /// it isn't the card's (on the filled answer). A block of code stands on lines of its own; `oneLine`:
     /// in a row that has only one, among the words. `keepsPaths`: a path stays on one line; not where the text is
-    /// so large that none holds it, and it would break inside a word instead of after a slash.
-    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil, oneLine: Bool = false, keepsPaths: Bool = true) -> Text {
+    /// so large that none holds it, and it would break inside a word instead of after a slash. `links`: its
+    /// addresses open; not in a row or an answer, whose own tap does something else.
+    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil, oneLine: Bool = false, keepsPaths: Bool = true, links: Bool = false) -> Text {
         var out = AttributedString()
         var after = false
         for span in AskParts.codeSpans(words, limit: limit) {
             if !out.characters.isEmpty, span.block || after { out += AttributedString(oneLine ? " " : "\n") }
             after = span.block
             let words = oneLine ? span.words.replacingOccurrences(of: "\n", with: " ") : span.words
-            var part = AttributedString(keepsPaths ? AskParts.keepingPaths(words) : words)
+            let plain: (String) -> String = { keepsPaths ? AskParts.keepingPaths($0) : $0 }
+            var part = links && !span.code ? linked(words, tint: theme.link, plain: plain) : AttributedString(plain(words))
             if span.code {
                 part.font = .ahMono(style)
                 part.backgroundColor = film ?? theme.codeFilm(on: place)
@@ -170,5 +167,20 @@ struct AskWords {
             out += part
         }
         return Text(out)
+    }
+
+    /// Words with their addresses to tap (`WordLinks`), the rest as `plain` has it. An address may break over
+    /// lines: it's never cut there.
+    static func linked(_ words: String, tint: Color, plain: (String) -> String = { $0 }) -> AttributedString {
+        // Among Hebrew or Arabic words an address still reads from its host on.
+        let apart = words.unicodeScalars.contains { Bidi.strong($0) == .rightToLeft }
+        return WordLinks.pieces(words).reduce(into: AttributedString()) { out, piece in
+            guard let url = piece.url else { out += AttributedString(plain(piece.words)); return }
+            var link = AttributedString(apart ? Bidi.leftToRightIsolate + piece.words + Bidi.popIsolate : piece.words)
+            link.link = url
+            link.foregroundColor = tint
+            link.underlineStyle = .single
+            out += link
+        }
     }
 }

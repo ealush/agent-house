@@ -279,7 +279,7 @@ struct JobDecisionCard: View {
     private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
     /// Who asks, and until when.
     private var source: String {
-        let who = decision.from.map { $0.title.isEmpty ? "An agent" : $0.title } ?? decision.name
+        let who = decision.asker
         guard let until = decision.expiresAt else { return who }
         return "\(who) · until \(Date(timeIntervalSince1970: until).formatted(date: .abbreviated, time: .shortened))"
     }
@@ -292,7 +292,7 @@ struct JobDecisionCard: View {
                 Image(systemName: "flag").font(MacCheck.on ? .system(size: 13, weight: .medium) : .system(size: 17)).foregroundStyle(MacCheck.on ? theme.text2 : theme.accent)
                     .frame(width: MacCheck.on ? 22 : InboxView.rowMark).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
-                    AskWords.text(decision.title, theme, style: .headline).font(.ah(.headline)).foregroundStyle(theme.text)
+                    AskWords.text(decision.title, theme, style: .headline, links: true).font(.ah(.headline)).foregroundStyle(theme.text)
                     // On a Mac the title's tooltip says whose it is.
                     if !MacCheck.on { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 }
@@ -300,13 +300,13 @@ struct JobDecisionCard: View {
             .help(MacCheck.on ? "From \(source)" : "")
             VStack(alignment: .leading, spacing: 12) {
                 if !decision.body.isEmpty {
-                    AskWords.text(decision.body, theme, style: .callout, limit: expanded ? nil : 600)
+                    AskWords.text(decision.body, theme, style: .callout, limit: expanded ? nil : 600, links: true)
                         .font(.ah(.callout)).foregroundStyle(theme.text2)
                         // Whole: the list's first guess at the card's height cut it at one line.
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: 740, alignment: .leading)
                         .textSelection(.enabled)
-                    if decision.body.count > 600 {
+                    if AskParts.isCut(decision.body, limit: 600) {
                         Button(expanded ? "Show Less" : "Show All") { withAnimation(.moves(.snappy)) { expanded.toggle() } }
                             .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                     }
@@ -406,7 +406,7 @@ struct NoticesSection: View {
                     Image(systemName: notice.needsAttention ? "flag.fill" : "bell")
                         .foregroundStyle(notice.needsAttention ? theme.accent : theme.muted).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(notice.text).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
+                        AskWords.text(notice.text, theme, style: .callout, links: true).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
                         Text(line(notice)).font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
                     Spacer(minLength: 4)
@@ -431,7 +431,7 @@ struct NoticesSection: View {
 
     private func line(_ notice: NoticesStateDTO.Notice) -> String {
         let when = Date(timeIntervalSince1970: notice.at).formatted(.relative(presentation: .named))
-        return [notice.needsAttention ? "Needs attention" : nil, notice.from.map { $0.title.isEmpty ? "An agent" : $0.title }, when].compactMap { $0 }.joined(separator: " · ")
+        return [notice.needsAttention ? "Needs attention" : nil, notice.teller, when].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

@@ -9,6 +9,8 @@ import type { Verdict } from './reviewer.ts';
 import type { DispatchView, Gate, LayerStatus, LayerView, Owner, RevView, SessionLite, StackView } from './service.ts';
 import { resolveSession } from './owners.ts';
 import { titleRole } from './stack.ts';
+import { jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN } from '../envelope.ts';
+import { namedSession } from '../names.ts';
 
 export const OPEN_FINDING = ['open', 'sent'];
 export const ACTIVE_DISPATCH = ['sent', 'working'];
@@ -38,6 +40,22 @@ export function verdictOf(r: { verdictJson: string | null } | null | undefined):
   } catch {
     return null;
   }
+}
+
+/**
+ * A revision's change id ("2.…", ReviewService.changeId) says every character was compared. One
+ * without it is from an older ah, whose ids read past whitespace: it proves nothing.
+ */
+const heldToEveryCharacter = (id: string) => id.startsWith('2.');
+
+/** Whether two revisions of a layer are one change: the same commits, or ones found the same to the character. */
+export const sameChangeAs = (a: ReviewRevision, b: ReviewRevision) => a.id === b.id || (a.patchId === b.patchId && heldToEveryCharacter(a.patchId));
+
+/** Of the open layers' reviewed and current revisions, the ones an older ah compared: the reviewed first, for the current to be compared with. */
+export function readLoosely(layers: ReviewLayer[], revs: ReviewRevision[]): ReviewRevision[] {
+  const old = new Map(revs.filter((r) => !heldToEveryCharacter(r.patchId)).map((r) => [r.id, r]));
+  const open = old.size ? layers.filter((l) => l.state === 'open' || l.state === 'skipped') : [];
+  return [...new Set(open.flatMap((l) => [l.reviewedRevId, l.currentRevId]))].flatMap((id) => old.get(id ?? 0) ?? []);
 }
 
 export function revView(r: ReviewRevision | undefined | null): RevView | null {
@@ -71,6 +89,12 @@ export function linkPlan(layers: Pick<LayerView, 'pr' | 'role' | 'state' | 'head
   return { ok: true, prs: rest.map((l) => l.pr), onto: stacks[0] ?? null, why: null };
 }
 
+/** Who said something in a review (`callerTag`), as its lists name them. */
+export function whoSaid(by: string, sessions: readonly SessionLite[]): string {
+  const uid = jobSession(by);
+  return uid ? namedSession(sessions.find((x) => x.uid === uid)?.title, uid) : madeByUnknown(by) ? SENDER_UNKNOWN : 'You';
+}
+
 /** A stack's rows, as the database has them. */
 export type StackRows = { layers: ReviewLayer[]; revs: ReviewRevision[]; findings: ReviewFinding[]; dispatches: ReviewDispatch[]; decisions: ReviewDecision[] };
 
@@ -94,7 +118,7 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     const mine = findings.filter((f) => f.ownerPr === l.pr && OPEN_FINDING.includes(f.state));
     const blocking = mine.filter((f) => f.severity === 'blocking').length;
     const d = dispatches.find((x) => x.pr === l.pr);
-    const samePatch = !!current && !!reviewed && current.patchId === reviewed.patchId;
+    const samePatch = !!current && !!reviewed && (sameChangeAs(current, reviewed) || (l.state === 'merged' && current.patchId === reviewed.patchId));
     const rebased = samePatch && (current!.headSha !== reviewed!.headSha || current!.baseSha !== reviewed!.baseSha);
     const active = !!d && ACTIVE_DISPATCH.includes(d.state);
     // Reviewed holds only while no finding beyond a nit waits to be sent: one filed after you
@@ -233,6 +257,6 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     owner: ownerOf(s.ownerUid, s.ownerKey),
     layers: views,
     next: firstOpen,
-    decisions: decisions.map((d) => ({ id: d.id, text: d.text, fromPr: d.fromPr, at: d.at })),
+    decisions: decisions.map((d) => ({ id: d.id, text: d.text, fromPr: d.fromPr, at: d.at, ...(saysOf(d.by) === 'owner' ? {} : { from: whoSaid(d.by, sessions) }) })),
   };
 }

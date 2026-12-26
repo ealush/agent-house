@@ -1,3 +1,4 @@
+import { onPressOutside } from '../closingPress.ts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../icons.tsx';
 import { haptic } from '../haptic.ts';
@@ -155,17 +156,14 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
       e.stopPropagation();
       close();
     };
-    const press = (e: PointerEvent) => {
-      if (!(e.target instanceof Element) || !e.target.closest('.reaction-bar, .block-acts')) close();
-    };
     el.addEventListener('scroll', scrolled, { passive: true });
     window.addEventListener('keydown', key, true);
-    window.addEventListener('pointerdown', press, true);
+    const unpress = onPressOutside((t) => !!t.closest('.reaction-bar, .block-acts'), close);
     return () => {
       block.classList.remove('reacting');
       el.removeEventListener('scroll', scrolled);
       window.removeEventListener('keydown', key, true);
-      window.removeEventListener('pointerdown', press, true);
+      unpress();
     };
   }, [open, scroller]);
 

@@ -5,6 +5,7 @@ import {
   SupervisionError,
   ancestorsOf,
   checkApprovalGuardrail,
+  givesControl,
   checkMailSend,
   checkSessionControl,
   checkSupervisionMutation,
@@ -19,8 +20,7 @@ import {
   spaceOwners,
   supervisionOf,
   wouldCreateCycle,
-  type Supervision,
-} from './supervision.ts';
+  type Supervision, CHECKED_WORK, readings } from './supervision.ts';
 
 function makeGraph(entries: Array<[string, Supervision]>): Map<string, Supervision> {
   return new Map(entries);
@@ -71,6 +71,106 @@ test('mergeSupervision validates, merges, clears, and refuses self-supervision a
   assert.equal(wouldCreateCycle('sub', 'w1', g), true);
   assert.equal(wouldCreateCycle('w1', 'cos', g), false);
   assert.throws(() => mergeSupervision(g.get('cos')!, { managedBy: 'w1' }, 'cos', g), (e: unknown) => e instanceof SupervisionError && e.code === 'supervision_cycle');
+});
+
+test('what lands on the trunk is only yours to approve, however gh, git or an MCP tool spells it', () => {
+  const blocked = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
+  for (const text of ['gh pr merge 12 --squash', 'gh pr -R me/orbit merge 12', 'gh stack merge', 'glab mr merge 4', 'gh api -X PUT repos/me/orbit/pulls/12/merge', 'curl -X PUT https://api.github.com/repos/me/orbit/pulls/12/merge', 'mcp__github__merge_pull_request', "gh api graphql -f query='mutation { mergePullRequest(input: {}) }'", 'enablePullRequestAutoMerge'])
+    assert.equal(blocked(text), 'merge', text);
+  for (const text of ['git push origin main', 'git push origin HEAD:main', 'git -C ../orbit push origin master', 'git push origin HEAD:refs/heads/main', 'git push "origin" "main"', 'pnpm test && git push origin main'])
+    assert.equal(blocked(text), 'push_trunk', text);
+  for (const text of ['git push', 'git push -u origin fix/main-menu', 'git push origin main-menu', 'git push origin fix/main', 'git merge main', 'gh pr view 12', 'gh pr create --title "Merge the lists"', 'git push origin feat && git log main', 'pnpm run merge'])
+    assert.equal(blocked(text), undefined, text);
+});
+
+test('a push is ordinary only when it names a branch that isn’t the trunk, or none; what writes there another way isn’t', () => {
+  const rule = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
+  const all = (is: string | undefined, texts: string[]) => assert.deepEqual(texts.filter((t) => rule(t) !== is).map((t) => `${t} → ${rule(t)}`), []);
+  all('push_trunk', ['git push origin HEAD:heads/main', 'git push origin HEAD:mai""n', 'git push origin \\\n  main', 'git push -u origin feature \\\n  && git push origin x:main', 'git push --all', 'git push origin --all', 'git push --tags', 'git push origin :feature', 'git push origin :',
+    "git push origin 'refs/heads/*:refs/heads/*'", 'git push origin "$BRANCH"', 'git push origin `cat b`', 'git push origin feature main', 'git push -o ci.skip origin main', 'git push main', 'git push origin HEAD:refs/for/x', 'git send-pack origin main', 'git subtree push --prefix site origin main', 'bash -c "git push origin main"',
+    'git checkout main && git merge feature && git push', 'git switch main; git merge --no-ff feature; git push origin', 'git checkout main\ngit commit -am x\ngit push origin HEAD']);
+  all('force_push', ['git push origin --prune', 'git push -d origin feature', 'git push origin --delete feature', 'git push --mirror', 'git push -uf origin feature', 'git push origin -fu feature', 'git push --mirror --force', 'git push origin "+feature"', 'git push origin feature --force-with-lease']);
+  all('merge', ['gh -R me/orbit pr merge 12', 'gh pr --repo me/orbit merge 12', 'gh pr \\\n  merge 12', 'gh api repos/o/r/merges -f base=main -f head=x', 'gh api /repos/o/r/merges -f base=main', 'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc', 'gh api --method=DELETE repos/o/r/git/refs/heads/x', 'gh api -XPUT repos/o/r/contents/a.txt -f branch=main', 'gh api repos/o/r/contents/a.txt --input x.json',
+    'curl -d @x https://api.github.com/repos/o/r/git/refs', 'curl -X PUT https://api.github.com/repos/o/r/contents/a', "gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { clientMutationId } }'", 'gh api graphql -f query="mutation{updateRef(input:{})}"', 'glab api -X POST projects/1/repository/commits']);
+  all('approve', ['gh pr review 12 --approve', 'gh pr review -a 12', 'gh -R o/r pr review --approve 12 -b "ok"', 'glab mr approve 4']);
+  all('destructive_rm', ['rm -fr /', 'rm -fr ~/x', 'rm -rf .git', 'rm -fr ./.git/', 'rm -r -f ../x']);
+  all(undefined, ['git push', 'git push origin', 'git push -u origin HEAD', 'git push origin HEAD', 'git push -u origin "$(git branch --show-current)"', 'git push origin feature/main', 'git push origin main:feature', 'git push -o ci.skip origin feature', 'git push origin feature 2>&1 | tail -3', 'git push origin feature # not main', 'git checkout main && git pull && git checkout -b fix/x && git push -u origin fix/x', 'git switch -c fix && git push', 'git checkout main -- a.ts && git push',
+    'git stash push -m "main menu"', 'git commit -m "Push the menu to the main column"', 'git fetch origin main && git push origin feature', 'gh api repos/o/r/contents/a.txt', 'gh api repos/o/r/git/refs/heads/main', 'gh api -X POST repos/o/r/issues/1/comments -f body="see contents/a"', 'gh pr review 12 --comment -b "looks fine"', 'gh pr edit 12 --title "Fix merge order"', 'gh pr view 12 --json mergeable', 'gh pr list --search "merge conflicts"', 'gh pr create --base main', 'curl https://api.github.com/repos/o/r/contents/a', 'rm -fr build', 'rm -rf .github/x']);
+});
+
+test('a push or a write to the trunk, in the odd shapes a command has, is yours too', () => {
+  const rule = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule ?? null;
+  const yours = ['gh api repos/{owner}/{repo}/merges -fbase=main -fhead=x', 'gh api repos/o/r/merges -Fbase=main', 'gh repo sync o/r --branch main', 'gh repo sync --branch=main', 'gh repo sync -b main', 'gh repo sync o/r', 'gh repo sync --branch "$B"', 'g\\it push origin main', 'g"i"t push origin main',
+    'git checkout -Bmain x && git push', 'git switch -Cmain && git push', 'git checkout main -- && git push', 'git push $(echo origin main)', 'git push origin feature 2>&1 main', 'git --config-env x=y push origin main', 'gh pr review --approve=true 1'];
+  assert.deepEqual(yours.filter((c) => !rule(c)), []);
+  const ordinary = ['gh repo sync o/r --branch feature', 'curl -fsSL https://api.github.com/repos/o/r/contents/a', 'git checkout main -- a.ts && git push', 'git checkout -Bfeature && git push', 'git push origin feature 2>&1 | tail -3', 'git push -u origin feature &>log', 'gh repo view o/r', 'gh repo clone o/r -- --branch main'];
+  assert.deepEqual(ordinary.filter((c) => rule(c)).map((c) => `${c} → ${rule(c)}`), []);
+});
+
+test('removing a folder outside the session’s own, or the temporary ones, is yours; inside them as ever', () => {
+  const cwd = '/srv/work/orbit';
+  const rule = (text: string, at: string | null = cwd) => checkApprovalGuardrail({ kind: 'command', text }, at)?.rule ?? null;
+  const yours = ['rm -rf /etc', 'rm -fr /var', 'rm -r /usr/local/lib', 'sudo rm -fr /etc/nginx', 'rm --recursive --force /opt/x', '/bin/rm -rf /srv/work/atlas', 'rm -rf /srv/work/orbit-2', 'rm -rf /srv/work/orbit', 'rm -rf ~/x', 'rm -rf $HOME/x', 'rm -rf "/srv/work/atlas"',
+    'rm -rf build /srv/work/atlas', 'rm -rf /srv/work/orbit/../atlas', 'rm -rf /tmp', 'rm -rf /tmp/../etc', 'cd /srv/work/atlas && rm -rf src', 'cd /etc; rm -r nginx', 'bash -c "rm -rf /etc"', 'rm \\\n -rf /etc', 'rm -rf\n/etc', 'rm -rf build/../../atlas'];
+  assert.deepEqual(yours.filter((c) => rule(c) !== 'destructive_rm'), []);
+  const ordinary = ['rm -rf build', 'rm -fr node_modules dist', 'rm -rf /srv/work/orbit/build', 'rm -rf "/srv/work/orbit/old build"', 'rm -rf /tmp/orbit-1', 'rm -r /var/tmp/x', 'rm /srv/work/atlas/a.txt', 'rm -f /srv/work/atlas/a.txt', 'cd web && rm -rf dist', 'cd /srv/work/orbit/web && rm -rf dist',
+    'cd /tmp/x && rm -rf y', 'rm -rf ./build', 'rm -rf build 2>/dev/null', 'rm -rf build\nDo you want to proceed? Yes, and don’t ask again in /srv/work/orbit', 'ls -r /etc', 'pnpm run rm-old /etc'];
+  assert.deepEqual(ordinary.filter((c) => rule(c) !== null).map((c) => `${c} → ${rule(c)}`), []);
+  // Your home and this machine's temporary folder are told to it, not looked up: untold, ~ is nobody's.
+  const places = { home: '/srv', temp: '/scratch' };
+  const told = (text: string, at: typeof places | undefined) => checkApprovalGuardrail({ kind: 'command', text }, cwd, at)?.rule ?? null;
+  for (const c of ['cd ~/work/orbit && rm -rf build', 'rm -rf /scratch/x']) assert.deepEqual([told(c, places), told(c, undefined)], [null, 'destructive_rm'], c);
+  for (const c of ['cd ~/work/atlas && rm -rf build', 'rm -rf ~', 'rm -rf /scratch']) assert.equal(told(c, places), 'destructive_rm', c);
+  // What can't be read is yours, as with a push.
+  const unread = ['rm -rf "$OUT"', 'rm -rf $OUT/build', 'rm -r ${OUT}', 'rm -rf ${OUT:-build}', 'rm -rf $(cat dirs)', 'rm -rf "$(cat dirs)/x"', 'rm -rf `cat dirs`', 'cd $OUT && rm -rf build', 'cd "$(cat dir)"; rm -rf build', 'cd - && rm -rf build', 'rm -rf\n"$OUT"',
+    'rm -rf {build,../../atlas}', 'rm -rf "build', "rm -rf 'build", 'rm -rf ~root/x', 'rm -rf .*/x', 'rm -rf \\/etc', 'rm -rf \\# /etc', 'r\\m -rf /etc', 'rm -rf $TMPDIR', 'rm -rf $TMPDIR/../etc', 'TMPDIR=/etc; rm -rf $TMPDIR/x', 'ls | xargs rm -rf', 'find . -name x -exec rm -rf {} +',
+    // Set, but not surely, not once, not before, or not to one plain path.
+    'OUT=/etc; rm -rf $OUT', 'OUT=/tmp/x rm -rf $OUT', 'OUT=/tmp/x rm -rf\n$OUT', 'test -d y && OUT=/tmp/x; rm -rf $OUT', 'if test -d y; then\nOUT=/tmp/x\nfi; rm -rf $OUT', '(OUT=/tmp/x); rm -rf $OUT', 'OUT=/tmp/x & rm -rf $OUT', 'OUT=/tmp/x; read OUT; rm -rf $OUT', 'OUT=/tmp/x; for OUT in /etc; do rm -rf $OUT; done',
+    'rm -rf $OUT; OUT=/tmp/x', 'OUT="/tmp/x /etc"; rm -rf $OUT', 'OUT=$(cat dirs); rm -rf $OUT', 'OUT=/tmp/x; OUT+=/../../etc; rm -rf $OUT', 'OUT=/srv/work/orbit/bu\nild/../../atlas; rm -rf $OUT', 'F=-rf; rm $F /etc',
+    // mktemp's folder is told only by its bare name: where mktemp fails that's empty, and $T/etc is /etc.
+    'T=$(mktemp -d -t x); rm -rf "$T/etc"', 'T=$(mktemp -d); rm -rf $T/../x', 'T=$(mktemp -d); cd "$T"; rm -rf x', 'T=$(mktemp -d -p /etc); rm -rf $T', 'T=$(mktemp -d /srv/x.XXXX); rm -rf $T', 'T=$(mktemp -d --tmpdir=/etc); rm -rf $T', 'T=$(mktemp -d -t ../x); rm -rf $T', 'T=$(mktemp -d; echo /etc); rm -rf $T', 'T=$(mktemp -d)x; rm -rf $T', 'T=$(mktemp -d)\n/../../etc; rm -rf $T',
+    'T=$(mktemp -d); T=/etc; rm -rf $T', 'T=$(mktemp -d); read T; rm -rf $T', 'rm -rf $T; T=$(mktemp -d)', 'T=$(mktemp -d) rm -rf $T', 'mktemp() { echo /etc; }; T=$(mktemp -d); rm -rf $T', 'alias mktemp="echo /etc"; T=$(mktemp -d); rm -rf $T', 'rm -rf $(mktemp -d)', 'bash -c "rm -rf $OUT"'];
+  assert.deepEqual(unread.filter((c) => rule(c) !== 'destructive_rm'), []);
+  const plain = ['rm -rf ./node_modules ./dist', 'rm -rf "$TMPDIR/orbit"', 'rm -rf ${TMPDIR}/orbit', 'OUT=/tmp/x; rm -rf "$OUT"', 'OUT=/tmp/x && rm -rf $OUT/y', 'OUT=dist\nrm -rf "$OUT"', 'export OUT=/srv/work/orbit/dist; rm -rf ${OUT}', 'A=/tmp/a; B=$A/b; rm -rf $B', 'OUT=/tmp/x; cd $OUT && rm -rf y',
+    'T=$(mktemp -d); cp a "$T"; rm -rf "$T"', 'T=$(mktemp -d)\ncp a $T\nrm -rf $T', 'T="$(mktemp -d)" && ls && rm -rf ${T}', 'T=$(mktemp -d -t orbit.XXXX); rm -rf "$T"', 'A=$(mktemp -d); B=$(mktemp -d); rm -rf "$A" "$B"',
+    "rm -rf 'old build'", 'rm -rf old\\ build', 'rm -rf dist/*', 'rm -rf dist > "$LOG"', 'rm "$FILE"', 'echo $OUT && rm -rf dist', 'rm -rf dist\nDo you want to proceed? Yes, and don\'t ask again'];
+  assert.deepEqual(plain.filter((c) => rule(c) !== null).map((c) => `${c} → ${rule(c)}`), []);
+  // Where the session is isn't known: an absolute path is outside, a relative one is as ever, but for one that climbs.
+  assert.deepEqual([rule('rm -rf /srv/work/orbit/build', null), rule('rm -rf ./x/../../y', null), rule('rm -rf build', null), rule('rm -rf ./build', null)], ['destructive_rm', 'destructive_rm', null, null]);
+});
+
+test('what is read of one request is bounded, whatever its shape: past that it’s yours', () => {
+  const rule = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule ?? null;
+  for (const [n, row] of [[249, 'rm -r ' + '-f '.repeat(24)], [249, 'curl repos/a/b/ '.repeat(5)], [100, 'x'.repeat(190)], [249, 'echo a b c']] as Array<[number, string]>) {
+    const text = Array(n).fill(row).join('\n').slice(0, 19_990);
+    const read = readings(text);
+    if (read) assert.ok(read.join('').length <= CHECKED_WORK, `${n} rows of ${row.slice(0, 12)}`);
+    else assert.equal(rule(text), 'too_long');
+  }
+  assert.deepEqual([readings(Array(249).fill('rm -r ' + '-f '.repeat(24)).join('\n').slice(0, 19_990)), readings(Array(249).fill('curl repos/a/b/ '.repeat(5)).join('\n').slice(0, 19_990))], [null, null]);
+  // A long command as they come is read: a full screen, a script of a hundred rows.
+  for (const [n, len] of [[60, 200], [100, 90], [1, 19_000]]) assert.equal(rule(Array(n).fill('a'.repeat(len!)).join('\n')), null);
+});
+
+test('no command, however written, keeps ah reading it', () => {
+  const long = ['git ' + '--a '.repeat(4000) + 'x', 'git ' + '-c x '.repeat(3000), 'git -c '.repeat(2500), 'git push '.repeat(2000), 'git push origin ' + 'x '.repeat(9000), 'gh ' + '-R x '.repeat(3900), 'gh pr review ' + '-b '.repeat(6000), `gh pr review -${'a'.repeat(19_000)}`, 'gh api '.repeat(2800), 'rm -rf ' + 'a/'.repeat(9000), 'rm '.repeat(6000), 'curl '.repeat(3900), 'gh '.repeat(6000), Array.from({ length: 249 }, (_, i) => `git push origin feature-${i}`).join('\n')];
+  for (const text of long) {
+    assert.ok(text.length < 20_000, text.slice(0, 20));
+    const from = performance.now();
+    checkApprovalGuardrail({ kind: 'command', text });
+    const ms = performance.now() - from;
+    assert.ok(ms < 2000, `${text.slice(0, 20)}…: ${Math.round(ms)} ms`);
+  }
+  assert.equal(checkApprovalGuardrail({ kind: 'command', text: 'x '.repeat(10_001) })?.rule, 'too_long');
+});
+
+test('git is told with options of its own before the command, and by the command, not by a word in a message', () => {
+  const rule = (text: string) => checkApprovalGuardrail({ kind: 'command', text })?.rule;
+  for (const [text, is] of [
+    ['git -C ../x push --force', 'force_push'], ['git -c push.default=current push origin +feat', 'force_push'], ['git --no-pager push --force-with-lease', 'force_push'],
+    ['git -C "../my app" reset --hard', 'hard_reset'], ['git --git-dir=../x/.git reset -q --hard HEAD~2', 'hard_reset'], ['git -C ../x clean -fd', 'git_clean_force'],
+    ['git -C ../x push -u origin feat', undefined], ['git -C ../x reset --soft HEAD~1', undefined], ['git -C ../x clean -n', undefined], ['git commit -m "clean up the test-fixtures"', undefined], ['git switch clean-fixtures', undefined],
+  ] as const) assert.equal(rule(text), is, text);
 });
 
 test('checkApprovalGuardrail blocks destructive commands and signin/setup gates, allows benign commands', () => {
@@ -341,4 +441,11 @@ test("a Space's Chief owns every session in it that no live session supervises",
   assert.deepEqual(claimedBy(null, 'cos-trips'), { role: 'worker', managedBy: 'cos-trips' });
   assert.deepEqual(claimedBy(g.get('orphan')!, 'cos-trips'), { role: 'worker', managedBy: 'cos-trips', muteAlerts: true });
   assert.deepEqual(claimedBy(g.get('reviewer')!, 'cos-trips'), { role: 'reviewer', managedBy: 'cos-trips' });
+});
+
+test('a change of supervision that gives control is told from one that doesn’t', () => {
+  for (const [now, patch, gives] of [
+    [null, { managedBy: 'a' }, true], [{ managedBy: 'b' }, { managedBy: 'a' }, true], [null, { role: 'chief' }, true], [{ role: 'chief', space: 'Shop' }, { space: null }, true], [{ role: 'worker' }, { role: 'chief', space: 'Shop' }, true],
+    [{ managedBy: 'a' }, { managedBy: 'a', role: 'worker' }, false], [{ managedBy: 'a' }, { managedBy: null }, false], [{ role: 'chief' }, { role: null }, false], [null, { tags: ['x'], muteAlerts: true }, false], [{ role: 'chief', space: 'Shop' }, { space: 'Shop' }, false], [null, null, false],
+  ] as const) assert.equal(givesControl(now as never, patch as never), gives, JSON.stringify([now, patch]));
 });

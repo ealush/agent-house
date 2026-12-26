@@ -24,6 +24,24 @@ after(async () => {
 
 const state = (n: number) => host.prs().find((p) => p.number === n)!;
 
+test('phone: a layer’s ··· is a sheet of lines a finger’s height, and Reject is nowhere near Ready for review', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}/2`, 'light');
+  await page.locator('header.layer-head h2', { hasText: 'Add c' }).waitFor({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  const sheet = page.locator('.action-sheet');
+  await sheet.getByRole('menu', { name: 'More' }).waitFor({ timeout: 10_000 });
+  const lines = await sheet.locator('[role^=menuitem]').evaluateAll((els) => els.map((e) => ({ says: e.textContent!.trim(), high: (e as HTMLElement).offsetHeight })));
+  assert.deepEqual(lines.filter((l) => l.high < 44), []);
+  const at = (says: RegExp) => lines.findIndex((l) => says.test(l.says));
+  // GitHub hears Ready for review at once: two lines between them.
+  assert.ok(at(/^Ready for review$/) >= 0 && at(/^Reject #2/) - at(/^Ready for review$/) > 2, lines.map((l) => l.says).join(' · '));
+  await sheet.getByRole('button', { name: 'Cancel' }).tap();
+  await sheet.waitFor({ state: 'detached' });
+  assert.equal(state(2).isDraft, true, 'and putting it away does nothing');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: every draft goes ready for review in one go', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, `review/${host.stackId}`);
   // In the stack's ···, and gone from it once nothing is a draft.

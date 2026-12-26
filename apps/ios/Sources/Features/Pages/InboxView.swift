@@ -856,7 +856,7 @@ private struct NeedsYouSection: View {
             }
             .contextMenu { Button("Open Session", systemImage: "arrow.up.right") { scene.open(row.key) } }
         case .decision(let decision):
-            NeedsYouRow(title: decision.title, line: decision.from.map { $0.title.isEmpty ? "An agent" : $0.title } ?? decision.name, open: { choose(need) }) { symbol("flag") }
+            NeedsYouRow(title: decision.title, line: decision.asker, open: { choose(need) }) { symbol("flag") }
         case .review(let alert):
             NeedsYouRow(title: alert.said, line: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", hint: "Opens the review", open: { scene.openReview(ReviewRoute(stack: alert.stackId, pr: alert.pr)) }) {
                 symbol("checkmark.seal")

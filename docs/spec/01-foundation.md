@@ -20,12 +20,18 @@ decides what a session is doing.
 
 - Every process lives in a tmux window. ah's per-window metadata lives in
   tmux user options (`@ah-harness`, `@ah-harness-id`, `@ah-state`,
-  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`).
+  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`,
+  `@ah-size`).
 - Each viewer is its own throwaway tmux session grouped with the target
   (`server/terminal.ts`), so devices look at different windows independently,
   and tmux reaps a viewer when its connection goes.
 - **Multi-writer policy: last active wins.** `window-size latest` gives the
   window's size to whoever typed last. No locks or leases.
+- **A window isn't left small.** tmux keeps the last size when the last terminal on a window
+  closes, so a phone's would leave an agent drawing for 49 columns, half of what it asks cut off.
+  Three seconds after nobody's terminal is open on it, ah's or your own, a window under 80×24 gets
+  the last full size it had (`@ah-size`); what it draws again for that doesn't make it unread. One
+  you gave a size, or a rule for it, yourself keeps that.
 
 ## FND-3 · Registry — shipped
 
@@ -195,7 +201,7 @@ It works with ah down and never fails loudly. Any CLI can report:
   others under `/h/<host>/`; the browser talks to one origin.
 - `peers`: `[]`, a list of `{ name, url }` (https only), or `"auto"` (your own
   online tailnet machines running ah).
-- Peers trust with revocable tokens: `ah auth token <hub>` on the peer,
+- Peers trust with revocable tokens: made in Settings → Security on the peer, by a person signed in;
   `ah peers trust <peer> <token>` on the hub.
 - The Inbox, sidebar, switcher and History merge every host; keys are
   `host/uid` for peers.

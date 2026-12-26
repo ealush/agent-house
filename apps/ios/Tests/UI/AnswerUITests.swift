@@ -24,6 +24,8 @@ final class AnswerUITests: XCTestCase {
     private var asked: String?
     /// The other sessions this test had ask.
     private var others: Set<String> = []
+    /// The notice this test put.
+    private var told: String?
 
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
@@ -41,6 +43,7 @@ final class AnswerUITests: XCTestCase {
         // No request is left over for the next test, or for another suite's Inbox.
         if let host { for session in others.union([Self.session]) { try? await host.reset(session) } }
         if let host, let asked, try await host.decision(asked) == nil { try? await host.dismiss(asked) }
+        if let host, let told { try? await host.dismiss(notice: told) }
     }
 
     func testYesInTheSession() async throws {
@@ -256,14 +259,65 @@ final class AnswerUITests: XCTestCase {
         try await decided("Dismiss tapped", ["decision": "declined"])
     }
 
+    // An address in what's asked opens its page, and that's all a tap on it does.
+
+    func testALinkInAJobsQuestionOpensAndAnswersNothing() async throws {
+        try await askFromAJob("Publish https://orbit.example/draft now?", body: "What changed is in https://orbit.example/changes, for both sizes.")
+        attach("links-1-question")
+        for link in ["orbit.example/draft", "orbit.example/changes"] {
+            try opens(link)
+            guard app.buttons["SQLite"].isHittable, !app.keyboards.firstMatch.exists else { throw Failure("\(link): the card isn't as it was") }
+            guard let asked, try await host.decision(asked) == nil else { throw Failure("\(link): the question was answered") }
+        }
+        try tap(app.buttons["SQLite"].firstMatch)
+        try await decided("SQLite tapped after the links", ["decision": "answered", "choice": "SQLite", "answer": "SQLite"])
+    }
+
+    func testALinkInANoticeOpensAndLeavesItThere() async throws {
+        try launch(touch: true)
+        let id = try await host.notice("The nightly report is at https://orbit.example/report.")
+        told = id
+        let link = app.links["orbit.example/report"].firstMatch
+        for _ in 0..<6 where !(link.waitForExistence(timeout: 3) && link.isHittable) { app.swipeUp() }
+        attach("links-2-notice")
+        try opens("orbit.example/report")
+        guard link.isHittable else { throw Failure("the notice went") }
+    }
+
+    func testALinkInAnAgentsQuestionOpensAndAnswersNothing() async throws {
+        try launch(touch: true)
+        try await ask("/ask link")
+        try open()
+        guard answer("Postgres").waitForExistence(timeout: 10) else { throw Failure("no question") }
+        attach("links-3-session")
+        // Read out as it's written: the mark before it is for the eyes alone.
+        let read = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'where should sessions be stored?'")).firstMatch
+        guard read.exists, read.label.trimmingCharacters(in: .whitespaces).hasPrefix("After ") else { throw Failure("read out as \(read.exists ? read.label : "nothing")") }
+        try opens("orbit.example/notes")
+        guard answer("Postgres").exists, !app.keyboards.firstMatch.exists else { throw Failure("the question isn't as it was") }
+        guard try await host.isWaiting(Self.session) else { throw Failure("the question was answered") }
+    }
+
+    /// Taps a link, sees the browser come up, and comes back.
+    private func opens(_ shown: String) throws {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.terminate()
+        try tap(app.links[shown].firstMatch)
+        guard safari.wait(for: .runningForeground, timeout: 20) else { throw Failure("\(shown) opened nothing") }
+        app.activate()
+        guard app.wait(for: .runningForeground, timeout: 10) else { throw Failure("not back from \(shown)") }
+    }
+
     private static let question = "Which database should the job queue use?"
 
-    private func askFromAJob() async throws {
+    private func askFromAJob(_ question: String = question, body: String? = nil) async throws {
         try launch(touch: true)
-        asked = try await host.question(Self.question, options: ["Postgres", "SQLite"])
+        asked = try await host.question(question, body: body, options: ["Postgres", "SQLite"])
         // Under another request it's a row, and a tap opens its card.
         if !app.buttons["SQLite"].waitForExistence(timeout: 10) {
-            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.question)).firstMatch)
+            // An address in the row has marks in it that keep it on one line: by the words before it.
+            let words = question.components(separatedBy: "http")[0]
+            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch)
         }
         // A card that has just come up takes no answer for a moment (`AnswerGate`).
         try await Task.sleep(for: .seconds(2))

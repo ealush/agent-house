@@ -238,7 +238,8 @@ How the web draws some of them:
 - **Sheets**: on a phone a sheet's title is in its bar, beside its close button, and nowhere
   else. A dialog that gives `SheetBar` no title has its own heading shown there.
 - **Menus**: drawn on the page, or inside the dialog their button is in (a modal dialog leaves
-  nothing outside it to press).
+  nothing outside it to press). The press that closes a menu, with a mouse, a finger or a pen,
+  does nothing else: not what it lands on, nor the focus. A finger that goes on to scroll scrolls.
 - **Forms**: a dialog's form stacks its fields. A field with its button beside it, inside a
   dialog, is an `.inline-form` and stays a row.
 
@@ -369,6 +370,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   smaller, quieter and further off.
 - **`Backticks` are code**: in a question's title, its text and its answers, waiting or answered, never drawn as ticks. What stands between
   two fences is a block on lines of its own, without the fences and their language.
+- **An address opens**: in a question's title and text, a go-ahead's words, a notice and an agent's own question,
+  `http` and `https` alone. It's shown as itself, never under other words: the host whole and first
+  (after any `user@`; another alphabet's as `xn--…`), then the path, 40 signs together, and "…" for the
+  rest, a query and a `#` part included. A sentence's closing `. , ; : ! ? … ) ]` and quotes aren't its own; a bracket
+  that opens inside it is. A tap on it opens the page and does nothing else. It breaks over lines and
+  isn't cut there, nor by "Show All". Not in a command, code, an answer or a row, whose own tap does something else.
 - **Heights**: 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
   the end only with a keyboard.
 - **One way to the rest**: talking it over and the terminal are under *More ways to answer*, a small

@@ -270,6 +270,16 @@ place, or appears as you type, isn't answered by it. A message in the box that w
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.
 
+**A mouse never brings the keyboard to an answer it didn't give** (web, `pressAnswers.ts`): a press that slid
+off, by another button or on the card's words leaves it where you were writing. If the keyboard was on an answer, any
+press takes it off, as it takes the ring away: no key presses what you can't see it on. (A tick you clicked in a form
+does take the next Space, as any box in a browser: you see it change, and nothing is sent.) After that, or a click that
+answered, Space, Enter and digits give nothing on the card until an arrow or Tab goes to a choice, or **Reply** to the
+question, also for what's asked next, however the keyboard had come there. After an answer by a key the next
+request takes keys as before.
+A waiting session opened by a pointer, a link or a notification has the keyboard in its message box; one opened by a
+key, or reached by **Reply**, has it on the question. The Terminal view has no message box: there it's the terminal's.
+
 **A tap answers only what has stood there** (`standing.ts`): what a session asks takes no press of a finger
 or a mouse for its first 400 ms, in the conversation and under the terminal as in the Inbox, so the second
 of two quick taps isn't a yes to the next command, nor to "Submit answers". The next part of the same
@@ -358,10 +368,14 @@ conversation's "Working" line say so.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn.
 - **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the
-  conversation and of the box, its messages on one edge.
+  conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
+  words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
+  for the next one. Each row has its place's number, which with two or more is the handle it's dragged by, two
+  lines of its words, and Send now, Edit and Remove beside them (under them in a column
+  narrower than a phone's).
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
   that the agent can't read or change files in it. You can still write to it.
-- **Draft** kept on the host (CON-4); "from iPhone" when it came from another
+- **Draft** kept on the host (CON-4), and whose it is as the host knows it: "Sender unknown" when it can't say, and no session writes one; "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.
 

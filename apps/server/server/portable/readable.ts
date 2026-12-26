@@ -1,6 +1,7 @@
 // A conversation as another session reads it (`ah conversation <target>`): what was said
 // and what ran, oldest first, as a hand-off quotes it (server/portable/handoff.ts), with
 // where it ran and what the record is missing. Pure: a document in, text out.
+import { titleLine } from '../names.ts';
 import { render } from './handoff.ts';
 import type { PortableConversation, PortablePart } from './schema.ts';
 
@@ -27,7 +28,7 @@ export function readableConversation(conv: PortableConversation, o: ReadableOpti
   const shown = o.last && o.last > 0 ? said.slice(-o.last) : said;
   const where = [conv.cwd && `in ${conv.cwd}`, conv.project.branch && `on ${conv.project.branch}`].filter(Boolean).join(' ');
   const lines = [
-    `# ${conv.title || '(untitled)'}`,
+    `# ${titleLine(conv.title || '') || '(untitled)'}`,
     [o.harnessName ?? conv.source.harness, where, conv.source.uid && `ah session ${conv.source.uid}`].filter(Boolean).join(' · '),
     `${said.length} message${said.length === 1 ? '' : 's'}${conv.updatedAt ? `, the last ${when(conv.updatedAt)}` : ''}.`,
   ];

@@ -48,8 +48,24 @@ export function keepRowHeights(uid: string, rows: number[]) {
 export function UnsentNote() {
   return (
     <span className="queue-unsent">
-      <Icon name="alert" size={12} /> This may have arrived. Check the conversation before sending it again.
+      This may have arrived. Check the conversation before sending it again.
     </span>
+  );
+}
+
+/** The tray's head: its mark, how many wait with the arrow that folds them, and under that what's said of them. */
+export function QueueTitle({ title, line, folded, folds = true }: { title: string; line: string; folded: boolean; folds?: boolean }) {
+  return (
+    <>
+      <span className="queue-mark"><Icon name="up-next" size={18} /></span>
+      <span className="queue-said">
+        <span className="queue-title">
+          <bdi>{title}</bdi>
+          {folds && <Icon name="chevron-down" size={12} />}
+        </span>
+        {(line || folded) && <span className="queue-line">{line || '\u00a0'}</span>}
+      </span>
+    </>
   );
 }
 
@@ -90,31 +106,29 @@ export function QueueRoom({ ref, uid, queued, unsent, heldReason, heldSince, chi
   const known = width === innerWidth && seen?.length === count ? seen : null;
   const row = (at: number, words: ReactNode, unseen = false) => (
     <div key={at} className={`queue-row ${unseen ? 'unsent' : ''}`} style={known ? { height: known[at], minHeight: 0, overflow: 'hidden' } : undefined}>
-      <span className="queue-grip-slot" />
+      <span className="queue-grip-slot"><span className="queue-number" /></span>
       {words}
       <span className="queue-acts">
-        <span className="queue-steer"><Icon name={unseen ? 'send' : 'reply'} size={14} /> <span className="queue-steer-label">{unseen ? 'Send again' : 'Steer'}</span></span>
+        <span className="icon-btn small" />
         <span className="icon-btn small" />
         <span className="icon-btn small" />
       </span>
     </div>
   );
   return (
-    <div ref={ref} className={`queue-tray waiting ${folded ? 'folded' : ''} ${queued > 1 ? 'grips' : ''}`} role="status">
+    <div ref={ref} className={`queue-tray waiting ${folded ? 'folded' : ''}`} role="status">
       <span className="sr-only">{children ? '' : 'Loading the queue…'}</span>
       {queued > 0 && (
         <div className="queue-head" aria-hidden="true">
           <span className="queue-fold">
-            <span className="queue-title">{`Up next · ${queued}`}</span>
-            {line && <span className="queue-line">{line}</span>}
-            <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />
+            <QueueTitle title={`Up next · ${queued}`} line={line} folded={folded} />
           </span>
-          <span className="queue-now"><Icon name="send" size={12} /> Send now</span>
+          <span className="queue-now"><Icon name="bolt" size={12} /> Send now</span>
         </div>
       )}
       {Array.from({ length: unsent }, (_, i) => row(i, <span className="queue-body"><span className="queue-text">&nbsp;</span><UnsentNote /></span>, true))}
       {!folded && Array.from({ length: count - unsent }, (_, i) => row(unsent + i, <span className="queue-text">&nbsp;</span>))}
-      {!folded && trimmed && <div className="queue-more"><span className="btn ghost small">&nbsp;</span></div>}
+      {!folded && trimmed && <div className="queue-more"><span className="queue-all">&nbsp;</span></div>}
       {children && <div className="queue-unread">{children}</div>}
     </div>
   );

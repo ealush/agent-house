@@ -17,7 +17,7 @@ import { copyText } from '../selection.ts';
 import { adopt, arrived, asSaid, flights, isDelivering, removeOutgoing, uploadWords, useOutbox, type Outgoing } from '../outbox.ts';
 import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
-import { ahLabel, fromPeek, fromWhat } from '../messageFrom.ts';
+import { ahLabel, fromPeek, fromWhat, isUnknown, SENDER_UNKNOWN } from '../messageFrom.ts';
 import { useFeed, type Older } from './useFeed.ts';
 import { useTurn, type Turn } from '../turn.ts';
 import { projector, type Block } from './reducer.ts';
@@ -259,16 +259,17 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
   const text = blockText(block);
   const live = gui.sessions?.lookup.get(from.session);
   const name = live?.title || from.title || from.session;
+  const unknown = isUnknown(from);
   const what = fromWhat(from);
   const peek = fromPeek(from, text);
   return (
     <div className={`msg from ${from.kind}`} data-seq={seq} tabIndex={-1}>
       <span className="chip sm" style={{ '--agent': look(from.agent ?? null).color } as React.CSSProperties}>
-        <AgentLogo id={from.agent ?? null} size={18} />
+        {unknown ? <Icon name="terminal" size={14} /> : <AgentLogo id={from.agent ?? null} size={18} />}
       </span>
       <div className="from-card">
         <div className="from-head">
-          <a
+          {unknown ? <span className="from-label" title="Sent without a session: from the command line, or with an API token">{SENDER_UNKNOWN}</span> : <a
             className="mention-chip session-chip"
             href={`#${encodeURIComponent(from.session)}`}
             title={`Open session ${name} (${from.session})`}
@@ -279,7 +280,7 @@ function FromView({ block, seq }: { block: Extract<Block, { kind: 'from' }>; seq
             }}
           >
             <span>{(live?.role ?? from.role) === 'chief' ? '♛ ' : '#'}{name}</span>
-          </a>
+          </a>}
           <span className="from-what">{what}</span>
           <span className="msg-time">{time(block.at)}</span>
           <button className="from-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? 'Fold' : 'Show all of it'} title={open ? 'Fold' : 'Show all of it'}>

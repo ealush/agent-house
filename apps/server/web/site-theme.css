@@ -1049,18 +1049,23 @@ a.card-title::after {
   border-radius: 0;
   background: none;
 }
+.queue-dock .queue-head {
+  position: static;
+  background: none;
+}
+/* A message is whole here: its number and its buttons are by its first line. */
+.queue-dock .queue-row {
+  align-items: flex-start;
+}
+.queue-dock :is(.queue-grip, .queue-grip-slot, .queue-acts) {
+  align-self: flex-start;
+  min-height: 32px;
+}
 .queue-dock .queue-text {
+  display: block;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
   max-height: 16rem;
   overflow-y: auto;
-}
-.queue-dock .queue-head,
-.queue-dock .queue-row {
-  flex-wrap: wrap;
-}
-.queue-dock .queue-line {
-  white-space: normal;
 }
 .queue-dock .queue-fold:disabled {
   cursor: default;
@@ -1070,70 +1075,6 @@ a.card-title::after {
   color: var(--muted);
   font-size: var(--type-14);
   padding: 10px 18px;
-}
-.queue-tray .queue-title {
-  color: var(--text);
-}
-.narrow .queue-tray:not(.folded) .queue-fold {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  row-gap: 2px;
-  text-align: start;
-}
-.narrow .queue-tray:not(.folded) .queue-line {
-  grid-row: 2;
-  grid-column: 1 / -1;
-  white-space: normal;
-}
-/* A phone's queued message has the row's width for its words, two lines of them, and what to do with it
-   under them; one that fits beside those stays on their line. */
-.narrow .queue-row {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  row-gap: 0;
-  padding-block: 4px;
-}
-.narrow .queue-row > :is(.queue-text, .queue-body) {
-  flex: 1 1 auto;
-  max-width: calc(100% - 28px);
-  margin-block: 0;
-}
-/* Its place while it's read, never seen here before: a line over the buttons, between the tallest and the lowest. */
-.narrow .queue-tray.waiting .queue-row:not(.unsent) .queue-text {
-  flex-basis: 100%;
-}
-.narrow .queue-row .icon-btn,
-.narrow .queue-row .queue-steer,
-.narrow .queue-head .queue-now {
-  min-height: 44px;
-  min-width: 44px;
-}
-/* The same beside an open panel or another pane, where the column is no wider than a phone's. */
-.app:not(.narrow) .queue-tray:not(.queue-dock *) {
-  container: queue / inline-size;
-}
-@container queue (max-width: 440px) {
-  .queue-tray:not(.folded) .queue-fold {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    row-gap: 2px;
-  }
-  .queue-tray:not(.folded) .queue-line {
-    grid-row: 2;
-    grid-column: 1 / -1;
-    white-space: normal;
-  }
-  .queue-row {
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    row-gap: 0;
-    padding-block: 4px;
-  }
-  .queue-row > :is(.queue-text, .queue-body) {
-    flex: 1 1 auto;
-    max-width: calc(100% - 28px);
-    margin-block: 0;
-  }
 }
 .narrow .session-entry-link .chief-badge {
   color: var(--text-2);
@@ -1157,26 +1098,8 @@ a.card-title::after {
   min-width: 44px;
   min-height: 44px;
 }
-.queue-tray:not(.folded) .queue-row .queue-text {
-  white-space: pre-line;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-.queue-dock .queue-tray:not(.folded) .queue-row .queue-text {
-  display: block;
-  white-space: pre-wrap;
-}
-
 .message-box .send-btn { animation: none; }
 .message-box .send-btn:active { opacity: 0.75; }
-.mobile-composer-dock > .queue-tray {
-  margin: 0 0 8px;
-  max-height: min(38dvh, 320px);
-  scroll-padding-block: 12px;
-}
-.queue-tray .queue-steer { justify-content: center; }
 
 /* Stop sits beside the working time: the way out of a turn is visible, not only Esc. */
 .stop-btn { gap: 4px; align-items: center; }

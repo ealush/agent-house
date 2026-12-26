@@ -27,7 +27,7 @@ It goes live from `main` through [`site.yml`](../.github/workflows/site.yml).
   `data-said` (the words); without JavaScript the answers are links and `:target` does both, so a change to one
   needs the other. From a keyboard, or with reduced motion, it changes at once.
 - **Every screenshot stands on a field of color** (`mist`, `solid`, or the pale pink), so it reads as a picture of
-  the app.
+  the app. Pressing one opens it larger, in a dialog `main.js` makes; without JavaScript it's a link to the picture.
 - **The chapters** are the Inbox's own groups, in its order: Needs you, Working, Finished, Quiet. A new feature goes
   in the one where you'd meet it.
 - **Keep Lighthouse at 100** in every category, on mobile and desktop. The page makes no request to any other
