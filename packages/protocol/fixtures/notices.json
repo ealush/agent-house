@@ -2,12 +2,12 @@
   "count": 1,
   "open": [
     {
-      "id": "nt-05355d64",
+      "id": "nt-d7c3fa44",
       "level": "info",
       "text": "The nightly build is red.",
-      "at": 1798321471,
+      "at": 1798323312,
       "from": {
-        "uid": "e0bdae7f",
+        "uid": "0d97c099",
         "title": "test-asker",
         "agent": "test-asker"
       }
