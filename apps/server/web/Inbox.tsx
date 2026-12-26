@@ -286,9 +286,9 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     })),
   ];
   const steady = useSteadyOrder(asks);
-  const openAsks = useOpenNeeds(steady);
+  const openAsks = useOpenNeeds(steady, chosen ? `${chosen.host}\n${chosen.name}` : '');
   const flip = useFlip<HTMLDivElement>(order);
-  useStay(flip, '.need-open');
+  useStay(flip, '.need-open', '.need-line');
   const follow = useFocusFollows(flip, order);
   // Pulled down from its top on a phone: every host's sessions, asked again (pull.ts).
   usePullRefresh(flip, () => refresh?.() ?? Promise.resolve());
@@ -651,16 +651,33 @@ function useSteadyOrder(items: Need[]): Need[] {
   return steady;
 }
 
+/** A card that goes this soon after your press in it went by your answer. */
+const ANSWERED_MS = 5000;
+
 /**
- * Which cards are open: the ones you opened, and always at least the first. An open card stays open
- * until it's answered, whatever arrives.
+ * Which cards are open: the ones you opened, and always at least one. An open card stays open
+ * until it's answered, whatever arrives. Answered by you, here, the first of the others opens in its place. Gone
+ * by itself, there may be a finger on its way to it: the next one opens where its line stands (`inPlace`, stay.ts), and
+ * one over it, which would open down to where that finger lands, stays a line. `page`: whose requests these are.
  */
-function useOpenNeeds(items: Need[]) {
+function useOpenNeeds(items: Need[], page: string) {
   const keys = items.map((n) => n.key);
   const [opened, setOpened] = useState<string[]>([]);
-  const still = opened.filter((k) => keys.includes(k));
-  const lead = !still.length && keys.length ? keys[0] : null;
+  const was = useRef<{ page: string; keys: string[]; shown: string[]; inPlace: string | null; closed: boolean }>({ page, keys: [], shown: [], inPlace: null, closed: false });
+  const pressed = useRef({ key: '', at: -Infinity });
+  const before = was.current.page === page ? was.current : null;
+  const mine = opened.filter((k) => keys.includes(k));
+  const still = mine.length ? mine : (before?.shown.filter((k) => keys.includes(k)) ?? []);
+  const gone = before?.shown.filter((k) => !keys.includes(k)) ?? [];
+  const byItself = !still.length && gone.length > 0 && !(gone.includes(pressed.current.key) && performance.now() - pressed.current.at < ANSWERED_MS);
+  const next = byItself ? (before!.keys.slice(before!.keys.indexOf(gone[0]!) + 1).find((k) => keys.includes(k)) ?? null) : null;
+  const closed = !still.length && keys.length > 0 && (byItself ? !next : !gone.length && !!before?.closed);
+  const lead = still.length || !keys.length || closed ? null : (next ?? keys[0]!);
   const shown = lead ? [lead] : still;
+  const inPlace = next ?? (before?.inPlace && shown.includes(before.inPlace) ? before.inPlace : null);
+  useLayoutEffect(() => {
+    was.current = { page, keys, shown, inPlace, closed };
+  });
   // One that opens by itself comes under a finger that was after something else: the card before it, a row, Back.
   // Only on a page you haven't touched since it loaded is there no such finger.
   const drawn = useRef(false);
@@ -676,7 +693,7 @@ function useOpenNeeds(items: Need[]) {
   useEffect(() => {
     setOpened((was) => (was.join('\n') === now ? was : now ? now.split('\n') : []));
   }, [now]);
-  return { shown, settling: settling.current, stood, open: (key: string) => setOpened([...shown, key]) };
+  return { shown, settling: settling.current, inPlace, stood, open: (key: string) => setOpened([...shown, key]), used: (key: string) => void (pressed.current = { key, at: performance.now() }) };
 }
 
 /** The open cards that went from over one that's still open, by that one's key: it stays where it is (stay.ts), and the room says whose it was. */
@@ -709,7 +726,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} before={open.stood.current.get(n.key)} onSettled={onSettled}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} inPlace={open.inPlace === n.key} onUsed={open.used} before={open.stood.current.get(n.key)} onSettled={onSettled}>
             {!!gone.get(n.key)?.length && (
               <div className="need-gone">
                 {gone.get(n.key)!.map((g) => (
@@ -727,6 +744,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
             key={n.key}
             type="button"
             className="need-line"
+            data-line={n.key}
             data-flip={n.key}
             aria-expanded={false}
             style={n.color ? ({ '--agent': n.color } as React.CSSProperties) : undefined}
@@ -750,7 +768,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
 const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
 
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
-function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
+function OpenNeed({ id, asks, settle, inPlace, onUsed, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It opened where its line stood. */ inPlace: boolean; /** You pressed something in it. */ onUsed: (id: string) => void; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
   const { asked, held, used } = useSettling(asks, settle, before);
   const came = useAskCame(asks);
@@ -768,13 +786,17 @@ function OpenNeed({ id, asks, settle, before, onSettled, children }: { id: strin
       ref={box}
       data-need={id}
       data-asks={asksOf(asks)}
+      data-in-place={inPlace || undefined}
       inert={held || undefined}
       onFocusCapture={() => void (landed.current = landing())}
-      onKeyDownCapture={used}
+      onKeyDownCapture={(e) => {
+        used();
+        if (e.key === 'Enter' && !(e.target as Element).closest('a[href]')) onUsed(id);
+      }}
       onClickCapture={(e) => {
         // A link opens its page, and is no press on the request.
         if (!(e.target as Element).closest('a[href]')) used();
-        if (readable(Math.max(opened, came())) && mayAnswer(Math.max(opened, asked), landed.current)) return;
+        if (readable(Math.max(opened, came())) && mayAnswer(Math.max(opened, asked), landed.current)) return (e.target as Element).closest('a[href]') ? undefined : onUsed(id);
         e.preventDefault();
         e.stopPropagation();
       }}
