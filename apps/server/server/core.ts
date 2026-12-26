@@ -318,6 +318,11 @@ export type { Sender } from './envelope.ts';
 
 /** "Trust the folder automatically" was on as it started: `true`, or `used` once its project's question was answered with it. */
 const answersTrust = (meta: Record<string, unknown> | undefined) => meta?.['ah.launch.trust'] === true || meta?.['ah.launch.trust'] === 'used';
+/**
+ * For the next start of a session whose project's question ah has answered: an agent that keeps no yes asks again (Claude Code
+ * in your home folder, at every start). By what ah gave, not by `used` alone: a fork has that too, and its question is yours.
+ */
+const trustAgain = (meta: Record<string, unknown> | undefined) => (meta?.['ah.launch.trust'] === 'used' && given(meta).some((g) => g.kind === 'project') ? { 'ah.launch.trust': true } : {});
 
 /** What goes with a message. `by` is asked for: whose words these are is never guessed (envelope.ts `Says`). */
 export type SendOptions = {
@@ -1321,6 +1326,7 @@ export class Core {
           ...(letGo || hadKnown.length ? { 'ah.knownTranscripts': [...new Set([...hadKnown, ...(letGo ? [letGo] : [])])] } : {}),
           ...(resumeSup ? { 'ah.supervision': resumeSup } : {}),
           ...(rec?.meta['ah.house'] ? { 'ah.house': rec.meta['ah.house'] } : {}),
+          ...trustAgain(rec?.meta),
           ...(chosen !== undefined ? { 'ah.space': chosen ?? '' } : {}),
           ...(acquired?.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
         },
@@ -2639,10 +2645,40 @@ export class Core {
   }
 
   /**
+   * ah's own yes in an agent's list of rows, as the agent starts: Claude Code draws its question before it listens, and a key
+   * that comes in between is lost. Of the arrow and its Enter the Enter alone could be the one that lands, on "No, exit". So
+   * the Enter goes in once the cursor is seen to stand on the row, twice, and once only: what comes next may be another
+   * question. `still`: that's the question. Throws when it doesn't go; then it's yours.
+   */
+  private async pickStarting(windowId: string, key: string, still: (lines: string[]) => boolean): Promise<void> {
+    const read = async () => {
+      const lines = (await t.capturePane(windowId, 0)).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+      return still(lines) ? parsePicker(lines) : null;
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const row = Number(key.slice('nav:'.length));
+    for (let i = 0; i < 12; i++) {
+      const at = (await read())?.cursor;
+      if (at === undefined) return;
+      if (at !== row) await t.sendKeys(windowId, ...cursorKeys(at, row).slice(0, -1));
+      await wait(at === row ? 120 : 500);
+      if (at !== row || (await read())?.cursor !== row) continue;
+      await t.sendKeys(windowId, 'Enter');
+      for (let n = 0; n < 20; n++) {
+        await wait(250);
+        if (!(await read())) return;
+      }
+      break;
+    }
+    throw new Error('its question is still there');
+  }
+
+  /**
    * Sessions launched with `trust` ("Trust the folder automatically") get the agent's
-   * folder-trust prompt accepted for them, once, in a project you've trusted before: the launch
-   * flag is cleared as the keys go in. In any other the question is yours, and your yes to it
-   * answers the others waiting there. Runs from the tick, so it never ticks itself.
+   * folder-trust prompt accepted for them, once a start, in a project you've trusted before: the
+   * launch flag is cleared as the keys go in, and set again for the next start (trustAgain). In any
+   * other the question is yours, and your yes to it answers the others waiting there. Runs from the
+   * tick, so it never ticks itself.
    */
   private acceptTrust(windows: WindowView[]) {
     for (const w of windows) {
@@ -2652,12 +2688,15 @@ export class Core {
       const accept = w.ask.trust.accept;
       this.trusting.add(w.uid);
       void this.withInput(w.uid, async () => {
-        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd());
-        const picker = parsePicker(lines.filter((l) => l.trim()).slice(-40));
+        const lines = (await t.capturePane(w.id, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+        const picker = parsePicker(lines);
         const project = projectOfFolder(rec.cwd);
-        if (!picker?.options.some((o) => o.key === accept) || !project || !this.projects.has(rec.cwd)) return;
+        const label = picker?.options.find((o) => o.key === accept)?.label;
+        if (!picker || !label || !project || !this.projects.has(rec.cwd)) return;
         this.registry.setMeta(w.uid, 'ah.launch.trust', 'used');
-        await this.sayYes(w.uid, { kind: 'project', folder: rec.cwd, known: projectFolder(project) }, () => this.pick(w.id, picker, accept, true));
+        await this.sayYes(w.uid, { kind: 'project', folder: rec.cwd, known: projectFolder(project) }, () =>
+          accept.startsWith('nav:') ? this.pickStarting(w.id, accept, (now) => parsePicker(now)?.options.find((o) => o.key === accept)?.label === label) : this.pick(w.id, picker, accept, true),
+        );
       })
         .catch((err) => console.error(`trusting the folder for ${w.id} failed:`, err))
         .finally(() => {
@@ -2679,8 +2718,12 @@ export class Core {
   private askedSpace(uid: string, lines: string[]): SpaceFolder | null {
     const space = this.givenSpace(uid);
     if (!space) return null;
+    return this.askedAbout(lines, space) ? space : null;
+  }
+
+  private askedAbout(lines: string[], space: SpaceFolder): boolean {
     const folder = addedFolder(lines);
-    return folder && isSpaceFolder(folder, space) ? space : null;
+    return !!folder && isSpaceFolder(folder, space);
   }
 
   /**
@@ -2705,7 +2748,9 @@ export class Core {
         if (!picker || !yes) return;
         this.registry.setMeta(w.uid, 'ah.launch.space', undefined);
         picked = true;
-        await this.sayYes(w.uid, { kind: 'space', folder: space.dir, known: this.spaceOf(w.uid) ?? '' }, () => this.pick(w.id, picker, yes.key, false));
+        await this.sayYes(w.uid, { kind: 'space', folder: space.dir, known: this.spaceOf(w.uid) ?? '' }, () =>
+          yes.key.startsWith('nav:') ? this.pickStarting(w.id, yes.key, (now) => this.askedAbout(now, space)) : this.pick(w.id, picker, yes.key, false),
+        );
       })
         .catch((err) => console.error(`trusting the Space's folder for ${w.id} failed:`, err))
         .finally(() => {
@@ -3117,7 +3162,7 @@ export class Core {
         ...(opts.uid ? { uid: opts.uid } : {}),
         env: preparedSpace?.env,
         addedSpace: preparedSpace ? preparedSpace.added : null,
-        meta: { ...kept, ...plan.meta },
+        meta: { ...kept, ...plan.meta, ...trustAgain(kept) },
         // The old agent must be gone before the new one resumes the conversation:
         // if it won't stop, the relaunch fails (launch removes the new window)
         // rather than run two agents on one conversation. Already gone is fine.

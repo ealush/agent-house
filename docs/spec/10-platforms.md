@@ -109,6 +109,8 @@ trackpad).
   `<input type="checkbox" switch>` through its label, which ticks Safari's
   switch haptic (iOS 18+), and only inside a user gesture: a tick timed from
   a held finger may not come. The flip's click reaches no other listener.
+  An answer is felt as pressed (a tap); that it worked is felt only in the
+  app, once the host has taken it.
 - Agents open in the **GUI** unless you chose the terminal for that session.
 - 44 pt minimum targets; 16 px fields (no zoom); safe areas and the keyboard
   offset respected; edge fades on scrolling strips.

@@ -186,6 +186,22 @@ test('a task said to be done whose last check failed is open, and on top', () =>
   assert.deepEqual(tasks.filter((t) => !taskClosed(t)).map((t) => t.id), ['todo', 'failed before, at work', 'done, failed']);
 });
 
+test('a check’s record with something left out never reads as passed', () => {
+  type Check = Parameters<typeof checkWords>[0];
+  for (const [record, words] of [
+    [{ at: 0, command: 'x', exitCode: 0 }, 'Check failed (exit\u00a00), reported'],
+    [{ ok: null, exitCode: null }, 'Check failed, reported'],
+    [{ ok: 'true' }, 'Check failed, reported'],
+    [{ ok: false }, 'Check failed, reported'],
+    [{}, 'Check failed, reported'],
+  ] as const) {
+    const task = { status: 'done' as const, lastVerify: record as unknown as Check };
+    assert.equal(taskClosed(task), false, JSON.stringify(record));
+    assert.equal(checkWords(task.lastVerify), words);
+  }
+  assert.equal(taskClosed({ status: 'done', lastVerify: { ok: true } as Check }), true, 'it says it passed');
+});
+
 test('a check says how it went, when, and that it was reported', () => {
   const now = new Date(2026, 5, 10, 15, 0).getTime();
   const said = (secondsAgo: number, exitCode = 0) => checkWords({ at: now / 1000 - secondsAgo, command: 'pnpm test', exitCode, ok: exitCode === 0 }, now);

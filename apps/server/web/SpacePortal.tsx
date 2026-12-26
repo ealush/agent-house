@@ -12,6 +12,7 @@ import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
 import { age, frontAgents, look } from './agents.ts';
 import {
+  ApiError,
   waitForWindow,
   type FleetTask,
   type FleetTaskStatus,
@@ -23,9 +24,10 @@ import {
   type State,
   type Win,
 } from './api.ts';
-import { askConfirm, canUndoDelete, offerUndo } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerUndo, sayNotStarted } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
+import { sendAgain, unsent } from './outbox.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
@@ -46,7 +48,7 @@ import { useNotes } from './useNotes.ts';
 import { catalogOf } from './presets.ts';
 import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
-import { Presses, folderOn, lastPlace, onMachine, type LastPlace } from './newPlace.ts';
+import { Presses, folderOn, lastPlace, mayHaveStarted, onMachine, type LastPlace } from './newPlace.ts';
 import { EmptyState, Loading, StatusDot } from './states.tsx';
 import { ReadFailed } from './review/ReadFailed.tsx';
 
@@ -137,6 +139,8 @@ type Props = {
   narrow: boolean;
   onOpen: (w: Win) => void;
   onOpenKey: (key: string) => void;
+  /** Asked now, it says later whether you're still where you are (App.tsx). */
+  fromHere?: () => () => boolean;
   onNewSession: () => void;
   /** A session started from one of its notes (the note its first message). */
   onNoteSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
@@ -226,6 +230,7 @@ export function SpacePortal({
   narrow,
   onOpen,
   onOpenKey,
+  fromHere,
   onNewSession,
   onNoteSession,
   onOpenNote,
@@ -236,6 +241,11 @@ export function SpacePortal({
 }: Props) {
   const effectiveHostState = hostState ?? state;
   const tabKey = `${host}\n${spaceName}`;
+  const shown = useRef<string | null>(tabKey);
+  useEffect(() => {
+    shown.current = tabKey;
+    return () => void (shown.current = null);
+  }, [tabKey]);
   const [tab, setTabState] = useState<PortalTab>(() => lastTab.get(tabKey) ?? 'overview');
   const setTab = (t: PortalTab) => {
     lastTab.set(tabKey, t);
@@ -447,9 +457,11 @@ export function SpacePortal({
           unmanaged={unmanaged}
           onClose={close}
           onStarted={async (id, uid) => {
+            const still = fromHere?.();
             close();
             await waitForWindow(() => refresh(host), { id, uid });
-            onOpenKey(host === state.hostname ? uid : `${host}/${uid}`);
+            // Another page or Space by now: you stay there, and the Chief is on this one.
+            if (shown.current === tabKey && still?.() !== false) onOpenKey(host === state.hostname ? uid : `${host}/${uid}`);
           }}
         />
       )}
@@ -1134,6 +1146,29 @@ function SpaceMemoryPane({
   );
 }
 
+const sentence = (e: unknown) => errorText(e).replace(/([^.!?…])$/, '$1.');
+
+/**
+ * A new Chief's brief, asked again under its id if the answer is lost. One that can't go waits in the Chief's
+ * own box, on the host too, as New session's first message does; said where you are, with the brief to copy.
+ */
+async function sendBrief(client: HostApi, uid: string, brief: string, named: boolean) {
+  const id = crypto.randomUUID();
+  try {
+    await client.send(uid, brief, true, named ? id : undefined).catch(async (e) => {
+      if (e instanceof ApiError || !named || !(await sendAgain(client, uid, brief, id))) throw e;
+    });
+  } catch (e) {
+    unsent.set(uid, brief);
+    window.dispatchEvent(new CustomEvent('ah:unsent', { detail: { uid } }));
+    void client.saveDraft(uid, brief).catch(() => {});
+    // Its answer lost each time, it may have it: sent from the box as well, it would have it twice.
+    const maybe = mayHaveStarted(e);
+    const next = maybe ? "If it isn't there already, send it from its message box." : 'The brief is in its message box, to send from there.';
+    sayNotStarted(`${sentence(e)} ${next}`, brief, `The Chief of Staff ${maybe ? 'may have started' : 'started'} without its brief`);
+  }
+}
+
 /** Modal to start a Chief of Staff inside a Space (defaults to Space-scoped, allows multiple). */
 function StartChiefDialog({
   spaceName,
@@ -1195,6 +1230,9 @@ function StartChiefDialog({
   const [adopt, setAdopt] = useState(unmanaged.length > 0);
   const [scoped, setScoped] = useState(true);
   const [instructions, setInstructions] = useState('');
+  /** As they stand, also while it's being started. */
+  const instructionsNow = useRef('');
+  instructionsNow.current = instructions;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1247,9 +1285,15 @@ function StartChiefDialog({
           customInstructions: instructions,
         });
       }
-      await client.send(created.uid, brief, true);
-      await onStarted(created.id, created.uid);
+      await sendBrief(client, created.uid, brief, (state.features?.sendId ?? 0) > 0);
+      // Closed since: it has started, and you've gone on.
+      if (dialog.current) await onStarted(created.id, created.uid);
     } catch (err) {
+      // Closed since: said where you are, with what was typed here only.
+      if (!dialog.current) {
+        const so = mayHaveStarted(err) ? ' It may have started: look for it in the list first.' : '';
+        return sayNotStarted(`${sentence(err)}${so}`, instructionsNow.current.trim(), "Couldn't start the Chief of Staff");
+      }
       setError(errorText(err));
       setBusy(false);
     }

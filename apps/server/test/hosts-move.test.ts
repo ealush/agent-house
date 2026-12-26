@@ -425,8 +425,24 @@ function row(house: House, uid: string) {
 async function stoppedFor(house: House, uid: string, to: Record<string, unknown>) {
   await until(async () => ['idle', 'attention'].includes((await windowOf(house.hub, uid))?.status), 25_000, 'at rest');
   house.wire.late(2000);
-  void move(house, uid, { ...to, acceptWarnings: true }).catch(() => {});
-  await until(() => { const r = row(house, uid); r.db.close(); return r.lifecycle === 'ended' && r.meta['ah.halted']; }, 40_000, 'stopped for it');
+  // Just started again, it may still be winding up the last move, or not have reached the other machine yet: those say "not now".
+  let refused = '';
+  let halted = false;
+  const go = async (): Promise<void> => {
+    const r = await move(house, uid, { ...to, acceptWarnings: true });
+    if (halted) return;
+    if (!['session_moving', 'host_unavailable', 'session_busy'].includes(r.json().code)) return void (refused = `${r.status} ${r.body}`);
+    await sleep(250);
+    if (!halted) return go();
+  };
+  void go().catch(() => {}); // cut off on its way: what this is for
+  await until(() => {
+    const r = row(house, uid);
+    r.db.close();
+    halted = r.lifecycle === 'ended' && !!r.meta['ah.halted'];
+    if (!halted) assert.equal(refused, '', 'it goes');
+    return halted;
+  }, 40_000, 'stopped for it');
 }
 
 test('ah stopped while a session is on its way: started again where it was, or its person is asked when that was long ago', async () => {
