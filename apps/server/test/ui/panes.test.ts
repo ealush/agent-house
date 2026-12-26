@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
-import { cleanup } from '../helpers.ts';
+import { cleanup, until } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -217,4 +217,151 @@ test('desktop: a page that opens with a split shows its bar and its panes’ fra
   assert.deepEqual(await where(), before);
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+/** The page with the panes' code held back till `come()`, or gone (404) for as long as `gone()` says so. */
+async function without(o: { hash?: string; storageState?: Awaited<ReturnType<Awaited<ReturnType<typeof desktop>>['ctx']['storageState']>>; gone?: boolean } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, storageState: o.storageState });
+  let come!: () => void;
+  const here = new Promise<void>((r) => (come = r));
+  let asked = 0;
+  await ctx.route('**/assets/Workspace-*.js', async (route) => {
+    asked++;
+    if (o.gone) return route.fulfill({ status: 404, body: 'Not found' });
+    await here;
+    await route.continue();
+  });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  let loads = 0;
+  page.on('load', () => loads++);
+  await page.goto(`http://localhost:${ah.port}/`);
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).waitFor();
+  return { ctx, page, errors, come, asked: () => asked, loads: () => loads };
+}
+const shows = (page: Page) => page.locator('main .session-head').first().innerText();
+const onScreen = (page: Page) => page.locator('.ws-root > .pane').count();
+const coming = (page: Page) => page.locator('.toast', { hasText: /^Opening / });
+
+test('desktop: while a split waits for its code the page is as if you hadn’t asked: the sidebar and Alt+↓ open sessions, and the split doesn’t come after you', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, come } = await without();
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).click();
+  await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the first session');
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ timeout: 3000 });
+  await page.locator('.side-session', { hasText: 'Ship the parser' }).click();
+  await until(async () => /Ship the parser/.test(await shows(page)), 3000, 'the session clicked');
+  await coming(page).waitFor({ state: 'detached', timeout: 3000 });
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ timeout: 3000 });
+  await page.keyboard.press('Alt+ArrowUp');
+  await until(async () => !/Ship the parser/.test(await shows(page)), 3000, 'the session before it');
+  const at = await shows(page);
+  come();
+  await page.waitForTimeout(1200);
+  assert.equal(await onScreen(page), 0, 'you went elsewhere since: no split');
+  assert.equal(await shows(page), at);
+  // Asked for now, it's there at once.
+  await page.keyboard.press('Control+Shift+\\');
+  await page.locator('.ws-root > .pane').nth(1).waitFor();
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: while it waits the page says so, and the same keys again don’t make a third pane; then the new pane has the keyboard', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, come } = await without();
+  await page.locator('.side-session', { hasText: 'Fix the login redirect' }).click();
+  await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session');
+  await page.keyboard.press('Control+Shift+\\');
+  await coming(page).waitFor({ timeout: 3000 });
+  assert.match(await coming(page).innerText(), /Opening the split…/);
+  await page.keyboard.press('Control+Shift+\\');
+  await page.keyboard.press('Control+Shift+\\');
+  assert.equal(await coming(page).count(), 1, 'said once');
+  come();
+  await page.locator('.ws-root > .pane').nth(1).waitFor();
+  await coming(page).waitFor({ state: 'detached', timeout: 3000 });
+  assert.deepEqual((await panes(page)).map((p) => [p.title, p.focused]), [['Fix the login redirect', false], ['chooser', true]]);
+  await page.keyboard.type('par');
+  assert.equal(await page.locator('.pane-picker-filter').inputValue(), 'par');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a workspace that holds a split isn’t gone to before its panes can be drawn, and not while you’ve gone on writing here', { skip, timeout: 90_000 }, async () => {
+  // Workspace 2 holds a split; the page closes in workspace 1, on one session.
+  const first = await desktop();
+  await first.page.locator('.side-session', { hasText: 'Ship the parser' }).click();
+  await first.page.keyboard.press('Alt+2');
+  await first.page.waitForTimeout(400);
+  await splitTwo(first.page);
+  await first.page.keyboard.press('Alt+1');
+  await until(async () => (await onScreen(first.page)) === 0, 5000, 'workspace 1');
+  await first.page.waitForTimeout(400);
+  const storageState = await first.ctx.storageState();
+  await first.ctx.close();
+  const number = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('ah.workspaces.v1') ?? '{"current":1}').current);
+  for (const writes of [false, true]) {
+    const { ctx, page, errors, come } = await without({ storageState });
+    await page.locator('.side-session', { hasText: 'Ship the parser' }).click();
+    await until(async () => /Ship the parser/.test(await shows(page)), 10_000, 'the session');
+    await page.waitForTimeout(600);
+    await page.keyboard.press('Alt+2');
+    await coming(page).waitFor({ timeout: 3000 });
+    assert.match(await coming(page).innerText(), /Opening workspace 2…/);
+    assert.equal(await number(page), 1, 'still in workspace 1');
+    assert.match(await shows(page), /Ship the parser/);
+    if (writes) {
+      const box = page.getByRole('textbox', { name: 'Message', exact: true });
+      await box.click();
+      await page.keyboard.type('Rename it');
+      come();
+      const ready = page.locator('.toast', { hasText: 'Workspace 2 is ready' });
+      await ready.waitFor({ timeout: 5000 });
+      assert.equal(await number(page), 1, 'not taken away from what you write');
+      await page.keyboard.type(' too');
+      assert.equal(await box.inputValue(), 'Rename it too');
+      await box.fill('');
+      await ready.getByRole('button', { name: 'Open' }).click();
+    } else come();
+    await page.locator('.ws-root > .pane').nth(1).waitFor();
+    assert.equal(await number(page), 2);
+    assert.deepEqual((await panes(page)).map((p) => p.title), ['Fix the login redirect', 'Write the release notes']);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test('desktop: the panes’ code missing also right after the reload for it leaves you a session, never “Something broke”: with a split saved, and for one asked for', { skip, timeout: 90_000 }, async () => {
+  const first = await desktop();
+  await splitTwo(first.page);
+  await first.page.waitForTimeout(400);
+  const saved = await first.ctx.storageState();
+  await first.ctx.close();
+  for (const storageState of [saved, undefined]) {
+    const { ctx, page, loads } = await without({ storageState, gone: true });
+    if (!storageState) {
+      await page.locator('.side-session', { hasText: 'Fix the login redirect' }).click();
+      await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session');
+      await page.waitForTimeout(500);
+      await page.keyboard.press('Control+Shift+\\');
+    }
+    await until(async () => loads() === 2, 15_000, 'the reload for the new build');
+    if (!storageState) {
+      await until(async () => /login redirect/.test(await shows(page)), 10_000, 'the session again');
+      await page.waitForTimeout(500);
+      await page.keyboard.press('Control+Shift+\\');
+    }
+    const said = page.locator('.toast', { hasText: 'Couldn’t open the split' });
+    await said.waitFor({ timeout: 15_000 });
+    assert.match(await said.innerText(), /part of this page is missing/);
+    assert.match(await shows(page), /Fix the login redirect/, 'a session of the split');
+    assert.equal(await page.getByText('Something broke').count(), 0);
+    assert.equal(await onScreen(page), 0);
+    assert.equal(loads(), 2, 'not loaded again and again');
+    // What was saved still is: once the code can come, the split is back.
+    if (storageState) assert.match(await page.evaluate(() => JSON.stringify({ ...localStorage })), /\\"type\\":\\"split\\"/);
+    await ctx.close();
+  }
 });

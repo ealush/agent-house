@@ -50,7 +50,8 @@ import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
 import { EndedSession } from './Ended.tsx';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
-import { focusPaneNow } from './paneFocus.ts';
+import { focusPaneNow, keepWriting } from './paneFocus.ts';
+import { useLaterPanes } from './laterPanes.ts';
 import { PaneFrames } from './paneFrames.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
@@ -61,7 +62,7 @@ import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
-import { showError } from './ask.tsx';
+import { showError, showMissing } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -342,14 +343,21 @@ export function App({ onLock }: { onLock: () => void }) {
     }
   });
   const [focusPath, setFocusPath] = useState<Path | null>(null);
-  // A page that opens with a split shows its panes' frames till their code is here. A split made before that waits for it:
-  // the session stays as it is, and what you go on typing lands in its box.
-  const [opensSplit] = useState(!!layout);
-  const [came, panesCame] = useState(false);
-  const panesReady = opensSplit || came || Workspace.here();
+  // Only a page that opens with a split can have one before the panes' code is here: their frames show meanwhile. Any
+  // other split is asked for through `later` (laterPanes.ts). Missing for good, the split gives way to one of its sessions.
+  const [, panesCame] = useState(false);
+  const withoutPanes = useRef(() => {});
+  withoutPanes.current = () => {
+    if (!layout) return;
+    const keys = paneLeaves(layout).map((p) => p.sessionKey);
+    setLayoutState(null);
+    setFocusPath(null);
+    go({ selected: keys.find((key) => state?.windows.some((w) => w.key === key)) ?? null }, { history: 'replace', still: true });
+    showMissing('Couldn’t open the split');
+  };
   useEffect(() => {
-    if (layout && !panesReady) void Workspace.wait().then(() => panesCame(true), () => panesCame(true));
-  }, [layout, panesReady]);
+    if (layout && !Workspace.here()) Workspace.wait().then(() => panesCame(true), () => withoutPanes.current());
+  }, []);
   // The single session a split was just made from, so its pane grows out of the full view.
   const splitOrigin = useRef<string | null>(null);
   /** The session open last, which a note opened as a pane goes beside. */
@@ -722,6 +730,9 @@ export function App({ onLock }: { onLock: () => void }) {
     setSpacesState(next);
     saveSpaces(next);
   };
+  const later = useLaterPanes(Workspace, !!layout, `${page} ${selected} ${spaces.current}`);
+  /** As they are when a message's Open is pressed, not when it came up. */
+  const lateRef = useRef({ switchWorkspace: (_: number) => {}, openNoteAsPane });
   const nowSlot = (): Slot => ({ layout, selected: layout ? null : selected });
   const showSlot = (slot: Slot, how: { still?: boolean } = {}) => {
     setZoom(false);
@@ -729,16 +740,21 @@ export function App({ onLock }: { onLock: () => void }) {
     if (!slot.layout) go({ page: 'inbox', selected: slot.selected }, how);
   };
   const switchWorkspace = (n: number) => {
-    if (n === spaces.current) return;
+    if (n === spaces.current) return later.drop();
     const r = switchTo(spaces, n, nowSlot());
-    transition(() => {
-      setSpaces(r.spaces);
-      showSlot(r.show, { still: true });
-    }, n > spaces.current ? 'next' : 'prev');
-    // The sidebar's workspace row and the slide already say where you are; only a
-    // collapsed sidebar leaves the number unsaid.
-    if (!sideOpen || narrow) flash(`Workspace ${n}`);
+    const show = () => {
+      transition(() => {
+        setSpaces(r.spaces);
+        showSlot(r.show, { still: true });
+      }, n > spaces.current ? 'next' : 'prev');
+      // The sidebar's workspace row and the slide already say where you are; only a
+      // collapsed sidebar leaves the number unsaid.
+      if (!sideOpen || narrow) flash(`Workspace ${n}`);
+    };
+    if (!r.show.layout) return show();
+    later.ask({ what: `workspace ${n}`, says: `Opening workspace ${n}…`, ready: { says: `Workspace ${n} is ready`, go: () => lateRef.current.switchWorkspace(n) }, run: show });
   };
+  lateRef.current = { switchWorkspace, openNoteAsPane };
   const sendToWorkspace = (n: number) => {
     const key = layout ? focusKey : selected;
     if (!key || n === spaces.current) return;
@@ -856,8 +872,7 @@ export function App({ onLock }: { onLock: () => void }) {
       setLayout(splitLeaf(layout, at, dir === 'right' ? 'horizontal' : 'vertical', key));
       setFocusPath([...at, 'second']);
     } else if (selected && selected !== key) {
-      splitFrom(selected, dir, key);
-      setFocusPath(['second']);
+      splitFrom(selected, dir, key, false, true);
     } else open(key);
   }
 
@@ -1011,7 +1026,9 @@ export function App({ onLock }: { onLock: () => void }) {
    * first one in the sidebar; with no session at all, beside a pane that asks what goes there.
    */
   function openNoteAsPane(id: string) {
-    const note = `note:${id}`;
+    later.ask({ what: `note ${id}`, says: 'Opening the split…', ready: { says: 'The note’s split is ready', go: () => lateRef.current.openNoteAsPane(id) }, run: () => noteBeside(`note:${id}`) });
+  }
+  function noteBeside(note: string) {
     const live = (k: string | null) => !!k && !!state?.windows.some((w) => w.key === k);
     const base = live(lastSession.current) ? lastSession.current : (sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort, sessionOrder)[0]?.key ?? null);
     if (!base) {
@@ -1020,16 +1037,25 @@ export function App({ onLock }: { onLock: () => void }) {
       return go({ page: 'inbox', selected: null });
     }
     go({ page: 'inbox', selected: base });
-    splitFrom(base, 'right', note);
-    setFocusPath(['second']);
+    splitFrom(base, 'right', note, false, true);
   }
 
-  /** Enter split view from the single session. Without a session to show, the new half asks what goes there. `before`: on its left, or above. */
-  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string, before = false) {
-    const other = otherKey ?? pickKey();
-    setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', other, before ? 'before' : 'after'));
-    splitOrigin.current = key;
-    setFocusPath(otherKey ? [before ? 'second' : 'first'] : [before ? 'first' : 'second']);
+  /**
+   * Enter split view from the single session. Without a session to show, the new half asks what goes there. `before`: on
+   * its left, or above. The keyboard goes to the half that asks, or to the other one with `toOther`; where you've gone on
+   * writing since you asked, it stays.
+   */
+  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string, before = false, toOther = !otherKey) {
+    const split = (writing: boolean) => {
+      setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', otherKey ?? pickKey(), before ? 'before' : 'after'));
+      splitOrigin.current = key;
+      setFocusPath([before === (toOther && !writing) ? 'first' : 'second']);
+    };
+    later.ask({
+      what: `split ${key} ${dir} ${otherKey} ${before}`,
+      says: 'Opening the split…',
+      run: (writing) => (writing ? keepWriting(() => flushSync(() => split(true))) : split(false)),
+    });
   }
 
   /** The session nearest a chooser pane (its split sibling first): where a new shell or session starts. */
@@ -1720,58 +1746,58 @@ export function App({ onLock }: { onLock: () => void }) {
             </button>
           </div>
         )}
-        {layout && state && panesReady ? (
-          <Suspense fallback={<PaneFrames layout={layout} fold={fold} narrow={narrow} onExit={exitSplit} />}>
-            <Workspace
-              layout={layout}
-              fold={fold}
-              state={state}
-              onNoteSession={(o) => setCreating(o)}
-              windows={state.windows}
-              narrow={narrow}
-              touch={touch}
-              multiHost={state.hosts.length > 1}
-              home={state.home}
-              replyKey={replyKey}
-              focusPath={focusPath}
-              clientFor={clientFor}
-              hostHome={(host) => hostState(host)?.home ?? state.home}
-              onFocus={setFocusPath}
-              onLayout={setLayout}
-              onAnswer={answer}
-              onSent={sent}
-              onTerminate={terminate}
-              endedFor={endedFor}
-              feedFor={(host, harness) => presetFor(host, harness)?.feed ?? null}
-              onResume={(h) => resume(h.host, h.ref, { navigate: false })}
-              onStartSession={(w, prompt, preset) => setCreating({ cwd: w.projectPath, host: w.host, prompt, preset })}
-              refresh={refresh}
-              onExit={exitSplit}
-              zoom={zoom}
-              origin={splitOrigin.current}
-              onUnzoom={() => setZoom(false)}
-              onNewShell={(path) => void newShellInto(path)}
-              renderNew={(path, onCancel) => (
-                <Suspense fallback={null}>
-                <NewDialog
-                  hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
-                  initialHost={nearPane(path)?.host ?? state.hostname}
-                  hostState={hostState}
-                  clientFor={clientFor}
-                  initialCwd={nearPane(path)?.projectPath ?? lastCwd(nearPane(path)?.host ?? state.hostname)}
-                  spaces={madeSpaces.lists}
-                  onClose={onCancel}
-                  onSent={sent}
-                  onCreated={async (host, id, uid, here) => {
-                    if (!here) return;
-                    await waitForWindow(() => refresh(host), { id, uid });
-                    fillPane(path, keyFor(host, uid));
-                  }}
-                />
-                </Suspense>
-              )}
-            />
-          </Suspense>
+        {layout && state && !Workspace.here() ? (
+          <PaneFrames layout={layout} fold={fold} narrow={narrow} onExit={exitSplit} />
+        ) : layout && state ? (
+          <Workspace
+            layout={layout}
+            fold={fold}
+            state={state}
+            onNoteSession={(o) => setCreating(o)}
+            windows={state.windows}
+            narrow={narrow}
+            touch={touch}
+            multiHost={state.hosts.length > 1}
+            home={state.home}
+            replyKey={replyKey}
+            focusPath={focusPath}
+            clientFor={clientFor}
+            hostHome={(host) => hostState(host)?.home ?? state.home}
+            onFocus={setFocusPath}
+            onLayout={setLayout}
+            onAnswer={answer}
+            onSent={sent}
+            onTerminate={terminate}
+            endedFor={endedFor}
+            feedFor={(host, harness) => presetFor(host, harness)?.feed ?? null}
+            onResume={(h) => resume(h.host, h.ref, { navigate: false })}
+            onStartSession={(w, prompt, preset) => setCreating({ cwd: w.projectPath, host: w.host, prompt, preset })}
+            refresh={refresh}
+            onExit={exitSplit}
+            zoom={zoom}
+            origin={splitOrigin.current}
+            onUnzoom={() => setZoom(false)}
+            onNewShell={(path) => void newShellInto(path)}
+            renderNew={(path, onCancel) => (
+              <Suspense fallback={null}>
+              <NewDialog
+                hosts={state.hosts.filter((h) => h.online).map((h) => h.name)}
+                initialHost={nearPane(path)?.host ?? state.hostname}
+                hostState={hostState}
+                clientFor={clientFor}
+                initialCwd={nearPane(path)?.projectPath ?? lastCwd(nearPane(path)?.host ?? state.hostname)}
+                spaces={madeSpaces.lists}
+                onClose={onCancel}
+                onSent={sent}
+                onCreated={async (host, id, uid, here) => {
+                  if (!here) return;
+                  await waitForWindow(() => refresh(host), { id, uid });
+                  fillPane(path, keyFor(host, uid));
+                }}
+              />
+              </Suspense>
+            )}
+          />
         ) : current && state ? (
           <Session
             key={current.key}

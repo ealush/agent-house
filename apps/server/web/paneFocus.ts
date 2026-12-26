@@ -18,6 +18,7 @@ export function focusIn(pane: HTMLElement) {
  * Workspace's per-frame claim follows up for anything still loading.
  */
 export function focusPaneNow(paneId: string) {
+  written = null;
   const el = document.querySelector<HTMLElement>(`.pane[data-pane="${CSS.escape(paneId)}"]`);
   if (!el || !el.getClientRects().length) return;
   const a = document.activeElement;
@@ -26,4 +27,21 @@ export function focusPaneNow(paneId: string) {
   const asked = new Event('ah:take-keyboard', { cancelable: true });
   if (body && !body.dispatchEvent(asked)) return;
   focusIn(el);
+}
+
+let written: Element | null = null;
+/** You were writing here, outside the panes, as they came: the keyboard stays, till a pane is gone to. */
+export const stillWriting = (el: Element | null) => !!el && el === written;
+
+/** The panes come (`draw`, at once) while you write: the keyboard stays in that box, or goes on in it as its session's pane has it now, the caret where it was. */
+export function keepWriting(draw: () => void) {
+  const box = document.activeElement;
+  const text = box instanceof HTMLTextAreaElement ? box : null;
+  const [from, to, words] = [text?.selectionStart, text?.selectionEnd, text?.value];
+  draw();
+  if (box?.isConnected && box !== document.body) return void (written = box);
+  const pane = document.querySelector<HTMLElement>('.workspace .pane.focused');
+  if (pane) focusPaneNow(pane.dataset.pane!);
+  const now = document.activeElement;
+  if (now instanceof HTMLTextAreaElement && now.value === words) now.setSelectionRange(from!, to!);
 }

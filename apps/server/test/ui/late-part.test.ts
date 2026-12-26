@@ -147,31 +147,39 @@ test('an answer half written holds the reload, and the page says so; once it’s
   }
 });
 
-test('a split made before the panes’ code is here waits for it: what you write stays, and goes on, in the session’s box', { skip, timeout: 60_000 }, async () => {
+test('a split asked for before the panes’ code is here: what you go on writing stays in the session’s box, letter for letter, and so does the keyboard', { skip, timeout: 90_000 }, async () => {
   await host.use({ speech: null });
-  await http(host.ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'test', client: 'test' } });
-  const { ctx, page, errors } = await host.open(desktop, uid, 'light');
-  let come!: () => void;
-  const here = new Promise<void>((r) => (come = r));
-  let asked = 0;
-  await ctx.route('**/assets/Workspace-*.js', async (route) => (asked++, await here, route.continue()));
-  await page.reload();
-  await box(page).waitFor({ timeout: 20_000 });
-  await box(page).click();
-  await page.keyboard.type('Rename the ledger ');
-  await page.keyboard.press('Control+Shift+\\');
-  await page.keyboard.type('and its tests', { delay: 20 });
-  assert.equal(await box(page).inputValue(), 'Rename the ledger and its tests');
-  assert.ok(asked > 0, 'their code was asked for');
-  come();
-  const pick = page.locator('.ws-root > .pane .pane-picker-filter');
-  await pick.waitFor();
-  await until(async () => (await box(page).inputValue().catch(() => '')) === 'Rename the ledger and its tests', 5000, 'the words, in its pane');
-  // The new pane asks what goes in it, and has the keyboard.
-  await until(() => pick.evaluate((el) => el === document.activeElement), 3000, 'the keyboard in the new pane');
-  await page.keyboard.type('par');
-  assert.equal(await pick.inputValue(), 'par');
-  assert.equal(await box(page).inputValue(), 'Rename the ledger and its tests');
-  assert.deepEqual(errors, []);
-  await ctx.close();
+  for (const middle of [false, true]) {
+    await http(host.ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'test', client: 'test' } });
+    const { ctx, page, errors } = await host.open(desktop, uid, 'light');
+    let come!: () => void;
+    const here = new Promise<void>((r) => (come = r));
+    let asked = 0;
+    await ctx.route('**/assets/Workspace-*.js', async (route) => (asked++, await here, route.continue()));
+    await page.reload();
+    await box(page).waitFor({ timeout: 20_000 });
+    await box(page).click();
+    await page.keyboard.type('Rename the ledger ');
+    // Also with the caret in the middle of what's written.
+    if (middle) for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Control+Shift+\\');
+    await page.keyboard.type('and its tests ', { delay: 20 });
+    assert.ok(asked > 0, 'their code was asked for');
+    // The panes come between two letters.
+    const typed = page.keyboard.type('before the next release, all of them ', { delay: 25 });
+    await page.waitForTimeout(150);
+    come();
+    await typed;
+    const pick = page.locator('.ws-root > .pane .pane-picker-filter');
+    await pick.waitFor();
+    await page.waitForTimeout(1200);
+    const added = 'and its tests before the next release, all of them ';
+    assert.equal(await box(page).inputValue(), middle ? `Rename the ${added}ledger ` : `Rename the ledger ${added}`);
+    assert.equal(await pick.inputValue(), '', 'none of it in the new pane');
+    assert.equal(await box(page).evaluate((el) => el === document.activeElement), true, 'the keyboard where you write');
+    await page.keyboard.type('now');
+    assert.ok((await box(page).inputValue()).includes(`${added}now`), 'and the caret');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
