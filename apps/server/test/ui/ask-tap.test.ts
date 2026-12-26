@@ -14,28 +14,33 @@ import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
+import { ASKS, olderHost } from './asks.ts';
 import { chrome } from './reviewHost.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
 
 // The next prompt is on screen the moment one is answered, in its place; with $3 the agent works that many
-// seconds first. "plain" has no rows to pick and is "asker", whose own yes is a y, so ah shows an Approve and a Deny; "questions" asks two, then
+// seconds first. "plain" is "asker", on an older host (olderHost) that shows an Approve and a Deny; "questions" asks two, then
 // whether to send them.
 const AGENT = `#!/bin/bash
-log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$2" = plain ] && rows='\\n'
+${ASKS}log=$1; n=1; what=$2
 foot='\\n────────────\\n  4. Chat about this\\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel\\n'
-while true; do
-  if [ "$2" = questions ]; then
+draw() {
+  if [ "$what" = questions ]; then
+    cols=$(wide)
     case $((n % 3)) in
       1) printf '\\033[2J\\033[H←  ☐ Color  ☐ Size  ✔ Submit  →\\nPick a color\\n❯ 1. Red\\n  2. Green\\n  3. Type something.'"$foot" ;;
       2) printf '\\033[2J\\033[H←  ☒ Color  ☐ Size  ✔ Submit  →\\nPick a size\\n❯ 1. Small\\n  2. Large\\n  3. Type something.'"$foot" ;;
       0) printf '\\033[2J\\033[H←  ☒ Color  ☒ Size  ✔ Submit  →\\nReview your answers\\n ● Pick a color\\n   → Red\\n ● Pick a size\\n   → Small\\nReady to submit your answers?\\n❯ 1. Submit answers\\n  2. Cancel\\n' ;;
     esac
   else
-    printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
+    printf '\\033[2J\\033[H'; edge
+    printf ' Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n' $n
   fi
-  IFS= read -rsn1 key
+}
+while true; do
+  ask
   printf '%s:%s\\n' $n "$key" >> "$log"
   n=$((n+1))
   [ -n "$3" ] && { printf '\\033[2J\\033[H✻ Working… (esc to interrupt)\\n'; sleep $3; }
@@ -62,7 +67,7 @@ before(async () => {
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], approveKeys: ['y'], denyKeys: ['n'] }] });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], questions: 'claude', approveKeys: ['Enter'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
@@ -87,6 +92,7 @@ async function asking(name: string, { view = 'gui', asks = 'rows', works = '', p
   const row = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { name: string }) => w.name === name);
   await until(async () => !!(await row())?.askId, 20_000, 'its first prompt');
   const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+  if (asks === 'plain') await olderHost(page);
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await page.goto(`http://localhost:${ah.port}/#${(await row()).uid}`, { waitUntil: 'domcontentloaded' });
   const press = (x: number, y: number) => (phone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));

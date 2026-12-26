@@ -12,6 +12,7 @@ import { chromium, devices, type Browser, type Locator, type Page } from 'playwr
 import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { ASKS, olderHost } from './asks.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -19,13 +20,16 @@ const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/ch
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
-// that file; with $3 "cut", its beginning is off the screen; with "plain", it has no rows to pick: as "asker", whose own yes is a y, ah shows a plain Approve and Deny.
+// that file; with $3 "cut", its beginning is off the screen; with "plain", it has no rows to pick. As "asker" it's on an older host (olderHost), which shows a plain Approve and Deny.
 const AGENT = `#!/bin/bash
-log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$3" = plain ] && rows='\\n'; [ "$3" = cut ] && rows="$rows ↑ 7 more lines\\n"
+${ASKS}log=$1; n=1; how=$3; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$3" = plain ] && rows='\\n'; [ "$3" = cut ] && rows="$rows ↑ 7 more lines\\n"
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
+draw() {
+  printf '\\033[2J\\033[H'; if [ "$how" = cut ]; then cols=$(wide); else edge; fi
+  printf ' Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
+}
 while true; do
-  printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
-  IFS= read -rsn1 key
+  ask
   printf '%s:%s\\n' $n "$key" >> "$log"
   n=$((n+1))
 done
@@ -54,7 +58,7 @@ before(async () => {
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], approveKeys: ['y'], denyKeys: ['n'] }] });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], questions: 'claude', approveKeys: ['Enter'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
@@ -79,8 +83,9 @@ function alone() {
 async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, agent = plain ? 'asker' : 'claude' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' ${plain ? 'plain' : cut ? 'cut' : ''}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' ${agent === 'asker' ? '' : plain ? 'plain' : cut ? 'cut' : ''}`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  if (agent === 'asker') await olderHost(page);
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   await page.locator('.side-session', { hasText: name }).first().click({ timeout: 30_000 });
@@ -106,7 +111,7 @@ async function mash(page: Page, press: () => Promise<void>, focus: () => Promise
     if (is) there++;
     if (Date.now() - from > 25_000) {
       if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, 'ask-keys-gone.png') });
-      assert.fail('the next prompt never came up');
+      assert.fail(`the next prompt never came up: ${await page.locator('.ask-banner, .card-needs').allInnerTexts()} | ${await page.locator('.toast').allInnerTexts()}`);
     }
     await page.waitForTimeout(Math.max(0, every - (Date.now() - began)));
   }
@@ -165,13 +170,10 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
     if (view === 'gui') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = view === 'gui' ? page.locator('.card-needs', { hasText: name }) : page.locator('.ask-banner');
     const approve = card.getByRole('button', { name: 'Approve', exact: true });
-    // Read off its screen: over the terminal, the panel doesn't say again what's right above it.
     const asks = (n: number) => until(async () => ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes(`build-${n}`), 20_000, `prompt ${n}`);
     await asks(1);
     await approve.waitFor({ timeout: 30_000 });
     await page.waitForTimeout(700);
-    // Over the terminal a card doesn't say which prompt it's for: its button is a new one each time.
-    await approve.evaluate((el: HTMLElement) => void (el.dataset.first = 'yes'));
     // As its card goes, the Inbox hands the keyboard to the next row, and an Enter on its way would leave the page.
     if (view === 'gui') await page.evaluate(() => addEventListener('click', (e) => (e.target as Element).closest('.session-entry-link') && (e.preventDefault(), e.stopPropagation()), true));
     await approve.focus();
@@ -180,7 +182,7 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
     const focus = () => approve.evaluateAll((all) => (all.length ? (all[0] as HTMLElement).focus() : (document.activeElement as HTMLElement | null)?.blur(), all.length > 0));
     // The next prompt is up once the page shows it. The agent's screen has it sooner, on a busy machine by
     // seconds, and until then every press is on the first one's card, which the host refuses.
-    const next = () => (view === 'gui' ? card.filter({ hasText: 'build-2' }).isVisible() : approve.evaluateAll((all) => all.some((el) => !(el as HTMLElement).dataset.first)));
+    const next = () => card.filter({ hasText: 'build-2' }).isVisible();
     const paced = await mash(page, () => page.keyboard.press('Enter'), focus, next, 150);
     await page.waitForTimeout(700);
     assert.equal(answers().length, 1, `only the first: ${answers().join(' ')} (${paced})`);
@@ -232,7 +234,7 @@ for (const [what, key, plain] of [['Enter', 'Enter'], ['Space', ' '], ['1', '1']
     assert.deepEqual(answers(), [], 'not answered');
     await page.keyboard.press(key);
     await until(async () => answers().length > 0, 5000, 'the answer after a pause');
-    assert.equal(answers()[0], plain ? '1:y' : '1:1');
+    assert.equal(answers()[0], plain ? '1:' : '1:1');
     await page.context().close();
   });
 
@@ -538,7 +540,7 @@ test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboa
   await page.waitForTimeout(PAUSE_MS + 200);
   await page.keyboard.press('Enter');
   await opened();
-  assert.deepEqual(answers(), ['1:y', '2:y'], 'each prompt answered once');
+  assert.deepEqual(answers(), ['1:', '2:'], 'each prompt answered once');
   await page.context().close();
 });
 
