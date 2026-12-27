@@ -2878,13 +2878,16 @@ test("review: orders on layers an older ah stored wait until GitHub has said who
       const { syncedAt: _, syncError: __, ...v } = await t.svc.view(stack.id);
       return { v, diffs: await Promise.all([20, 1].map((pr) => t.svc.layerDiff(stack.id, pr, 'this'))) };
     };
+    await t.setState((s) => void ((s as { limited?: boolean }).limited = true));
+    // The same rows, under their older names, with and without GitHub's word on them.
+    await older();
+    await t.db.reviewLayer.updateMany({ where: { stackId: stack.id }, data: { fork: false } });
     const before = await shown();
     await older();
-    await t.setState((s) => void ((s as { limited?: boolean }).limited = true));
     const after = await shown();
     assert.deepEqual(after.diffs, before.diffs);
-    assert.deepEqual(after.v.layers.map((l) => [l.pr, l.status, l.gates]), before.v.layers.map((l) => [l.pr, l.status, l.gates]));
-    const waits = /^No agent is asked yet: GitHub has to say first whether #[^.]*#20[^.]* come from a fork, and it didn't answer\. ./;
+    assert.deepEqual(after.v, before.v);
+    const waits = /^No agent is asked yet: GitHub has to say first whether #[^.]* come from a fork, and it didn't answer\. ./;
     const ask = { by: 'device:Mac', findingIds: [], text: 'Look.' };
     for (const order of [
       () => t.svc.dispatchText(stack.id, 20, [], 'Look.', true),
