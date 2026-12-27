@@ -2254,24 +2254,24 @@ test('review: a "#<n>" names a pull request only when GitHub has one by that num
   const asked = async () => (await readFile(`${t.w.stateFile}.log`, 'utf8').catch(() => '')).split('\n').filter((l) => l.includes(':issueOrPullRequest')).length;
   await withGh(t.w, async () => {
     // #1 and #9 are pull requests, #7 an issue, #1324 nothing at all (GitHub's NOT_FOUND).
-    assert.deepEqual(await t.svc.knownPulls('me/proj', [1324, 9, 7, 1, 9]), { repo: 'me/proj', pulls: [1, 9] });
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [1324, 9, 7, 1, 9]), { repo: 'me/proj', pulls: [1, 9], none: [7, 1324] });
     assert.equal(await asked(), 1, 'one read for them all');
-    assert.deepEqual(await t.svc.knownPulls('ME/Proj', [1, 1324, 7]), { repo: 'ME/Proj', pulls: [1] });
+    assert.deepEqual(await t.svc.knownPulls('ME/Proj', [1, 1324, 7]), { repo: 'ME/Proj', pulls: [1], none: [7, 1324] });
     assert.equal(await asked(), 1, 'kept: a pull request for good, the rest for a while');
 
     // GitHub can't say: only what's known comes back, and nothing is kept as "not one".
     await t.setState((s) => {
       (s as Record<string, unknown>).githubDown = true;
     });
-    assert.deepEqual(await t.svc.knownPulls('me/proj', [2, 3]), { repo: 'me/proj', pulls: [] });
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [2, 3, 7]), { repo: 'me/proj', pulls: [], none: [7] }, 'no word on #2 and #3');
     const v = await t.svc.create(t.w.local, { pr: 2 });
     assert.ok(v.layers.some((l) => l.pr === 2));
     // A layer in review here needs no read.
-    assert.deepEqual(await t.svc.knownPulls('me/proj', [2]), { repo: 'me/proj', pulls: [2] });
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [2]), { repo: 'me/proj', pulls: [2], none: [] });
     await t.setState((s) => {
       (s as Record<string, unknown>).githubDown = false;
     });
-    assert.deepEqual(await t.svc.knownPulls('me/proj', [3, 4]), { repo: 'me/proj', pulls: [3, 4] }, 'asked again once GitHub answers');
+    assert.deepEqual(await t.svc.knownPulls('me/proj', [3, 4]), { repo: 'me/proj', pulls: [3, 4], none: [] }, 'asked again once GitHub answers');
 
     await assert.rejects(t.svc.knownPulls('someone/else', [1]), /not a repository on this host/);
 
@@ -2286,13 +2286,108 @@ test('review: a "#<n>" names a pull request only when GitHub has one by that num
       }
       return { status: res.status, body: JSON.parse(res.body) };
     };
-    assert.deepEqual(await get('repo=me/proj&n=1,1324'), { status: 200, body: { repo: 'me/proj', pulls: [1] } });
+    assert.deepEqual(await get('repo=me/proj&n=1,1324'), { status: 200, body: { repo: 'me/proj', pulls: [1], none: [1324] } });
     assert.equal((await get('repo=me/proj&n=')).status, 400);
     assert.equal((await get('repo=me/proj&n=1,x')).status, 400);
     assert.equal((await get('repo=me/proj&n=10000000')).status, 400);
     assert.equal((await get(`repo=me/proj&n=${Array.from({ length: 51 }, (_, i) => i + 1).join(',')}`)).status, 400);
     assert.equal((await get('repo=not-a-repo&n=1')).status, 400);
   });
+});
+
+test('review: how the pull requests a session names stand now: one read for them all, shared and kept for a moment, the last known when GitHub can’t say', async () => {
+  const t = await setup();
+  const asks = async () => (await readFile(`${t.w.stateFile}.log`, 'utf8').catch(() => '')).split('\n').filter((l) => l.includes(':pullRequest('));
+  const asked = async () => (await asks()).length;
+  const check = (status: string, conclusion: string | null) => [{ __typename: 'CheckRun', name: 'server', status, conclusion }];
+  await t.setState((s) => {
+    const p = (n: number) => s.prs.find((x) => x.number === n)!;
+    p(1).statusCheckRollup = check('COMPLETED', 'SUCCESS');
+    p(2).statusCheckRollup = check('IN_PROGRESS', null);
+    p(3).isDraft = true;
+    p(3).statusCheckRollup = check('COMPLETED', 'FAILURE');
+    p(4).state = 'MERGED';
+    p(4).statusCheckRollup = [];
+  });
+  const clock = Date.now;
+  let on = 0;
+  Date.now = () => clock() + on;
+  try {
+    await withGh(t.w, async () => {
+      const read = async (...n: number[]) => (await t.svc.pullStates('ME/Proj', n)).pulls;
+      const none = async (...n: number[]) => (await t.svc.pullStates('ME/Proj', n)).none;
+      const brief = (all: Awaited<ReturnType<typeof read>>) => all.map((p) => [p.number, p.state, p.checks, p.current]);
+      const both = await Promise.all([read(4, 1, 1324, 2, 3, 1), read(2, 1)]);
+      const names = [...(await asks()).join('\n').matchAll(/p(\d+):pullRequest/g)].map((m) => Number(m[1])).sort((a, b) => a - b);
+      assert.deepEqual(names, [1, 2, 3, 4, 1324], 'who asks meanwhile shares the read: no number is asked twice');
+      const reads = await asked();
+      assert.deepEqual(brief(both[0]), [[1, 'open', 'pass', true], [2, 'open', 'pending', true], [3, 'draft', 'fail', true], [4, 'merged', null, true]], 'no word of #1324, which is none');
+      assert.deepEqual(brief(both[1]), [[1, 'open', 'pass', true], [2, 'open', 'pending', true]]);
+      const first = both[0][1];
+      assert.deepEqual([first.title, first.url], ['PR 2', 'https://github.com/me/proj/pull/2']);
+      assert.deepEqual(await none(1, 2, 3, 4, 1324), [1324], 'it says which is none');
+      assert.equal(await asked(), reads, 'kept for a moment');
+      assert.deepEqual(await t.svc.knownPulls('me/proj', [1, 1324]), { repo: 'me/proj', pulls: [1], none: [1324] }, 'and it says which are pull requests');
+
+      // Half a minute on: #2's checks are through. #4 is merged, and "not one" holds longer: neither is asked again.
+      on = 31_000;
+      await t.setState((s) => {
+        s.prs.find((x) => x.number === 2)!.statusCheckRollup = check('COMPLETED', 'SUCCESS');
+      });
+      assert.deepEqual(brief(await read(2, 4, 1324)), [[2, 'open', 'pass', true], [4, 'merged', null, true]]);
+      assert.equal(await asked(), reads + 1);
+      assert.doesNotMatch((await asks()).at(-1)!, /p4:|p1324:/);
+
+      // GitHub can't say: how it last stood, when that was, and that it isn't now.
+      on = 62_000;
+      await t.setState((s) => {
+        (s as Record<string, unknown>).githubDown = true;
+      });
+      const old = await read(2, 5);
+      assert.deepEqual(brief(old), [[2, 'open', 'pass', false]]);
+      assert.deepEqual(await none(2, 5, 1324), [1324], 'no word on #5: that doesn’t make it none');
+      assert.ok(Math.abs(old[0].at - (clock() + 31_000) / 1000) < 20, 'when it stood so, not when it was asked');
+
+      // Slowed down: not asked at all.
+      githubLimit.refused();
+      const before = await asked();
+      assert.deepEqual(brief(await read(2)), [[2, 'open', 'pass', false]]);
+      assert.equal(await asked(), before);
+      githubLimit.reset();
+      await t.setState((s) => {
+        (s as Record<string, unknown>).githubDown = false;
+      });
+      assert.deepEqual(brief(await read(2)), [[2, 'open', 'pass', true]]);
+      assert.deepEqual([await read(5), await none(5)], [[], [5]], 'and once GitHub can say, #5 is none');
+
+      // A closed one is opened again: as soon as an open one's checks move. One that's merged stays so.
+      on = 100_000;
+      const turn = (state: string) => t.setState((s) => void (s.prs.find((x) => x.number === 1)!.state = state));
+      await turn('CLOSED');
+      assert.deepEqual(brief(await read(1)), [[1, 'closed', 'pass', true]]);
+      await turn('OPEN');
+      on = 131_000;
+      assert.deepEqual(brief(await read(1)), [[1, 'open', 'pass', true]]);
+
+      // GitHub refuses one's checks, and all of another: the rest are said, and what isn't known isn't made up.
+      on = 170_000;
+      await t.setState((s) => void ((s as Record<string, unknown>).refused = { 1: 'checks', 3: 'all' }));
+      assert.deepEqual(brief(await read(1, 2, 3)), [[1, 'open', 'unknown', true], [2, 'open', 'pass', true], [3, 'draft', 'fail', false]]);
+      assert.deepEqual(await none(1, 2, 3), []);
+      await t.setState((s) => void delete (s as Record<string, unknown>).refused);
+
+      await assert.rejects(t.svc.pullStates('someone/else', [1]), /not a repository on this host/);
+      const res = { status: 0, body: '', writeHead(s: number) { this.status = s; }, end(b: string) { this.body = b; } };
+      const url = new URL('http://h/api/review/pulls/states?repo=me/proj&n=4');
+      await reviewApi({ method: 'GET' } as never, res as never, url, url.pathname, t.svc, () => {});
+      const said = JSON.parse(res.body);
+      assert.deepEqual([res.status, said.repo, said.none, Object.keys(said.pulls[0]).sort()], [200, 'me/proj', [], ['at', 'checks', 'current', 'number', 'state', 'title', 'url']]);
+      await assert.rejects(async () => reviewApi({ method: 'GET' } as never, res as never, new URL('http://h/api/review/pulls/states?repo=me/proj&n=x'), '/api/review/pulls/states', t.svc, () => {}), /invalid|must/);
+    });
+  } finally {
+    Date.now = clock;
+    githubLimit.reset();
+  }
 });
 
 test("review: GitHub's own trouble (a 5xx) on a read is tried once more; twice running, the stack says so in plain words", async () => {
@@ -2358,7 +2453,7 @@ test('review: refused for GitHub\'s rate limit, nothing reads GitHub again until
       assert.ok(githubLimit.waiting()! > Date.now() + 30_000, 'a minute at least');
 
       // Whether "#9" is a pull request (it's none of this stack's, so GitHub would be asked): not asked either, and not kept as "not one".
-      assert.deepEqual(await t.svc.knownPulls('me/proj', [9]), { repo: 'me/proj', pulls: [] });
+      assert.deepEqual(await t.svc.knownPulls('me/proj', [9]), { repo: 'me/proj', pulls: [], none: [] });
       assert.equal(calls().length, asked);
 
       // A merge you ask for is yours, not the host's own reading: it's sent while the cooldown
@@ -2377,7 +2472,7 @@ test('review: refused for GitHub\'s rate limit, nothing reads GitHub again until
 
       // GitHub answers again, and it's time: asked, and current.
       githubLimit.reset();
-      assert.deepEqual(await t.svc.knownPulls('me/proj', [9]), { repo: 'me/proj', pulls: [9] });
+      assert.deepEqual(await t.svc.knownPulls('me/proj', [9]), { repo: 'me/proj', pulls: [9], none: [] });
       await t.svc.sync(v.id, true);
       assert.equal((await t.svc.view(v.id)).syncError, null);
       assert.ok(calls().length > asked);

@@ -33,7 +33,8 @@ export type ReviewHost = {
   gh: (fn: (st: Record<string, any>) => void) => void;
   /** Push a commit to a layer's branch, as its agent would: GitHub's head moves, and the stack syncs. */
   push: (n: number, file: string, text: string) => Promise<void>;
-  open: (options: BrowserContextOptions, hash: string, theme?: string) => Promise<{ ctx: import('playwright-core').BrowserContext; page: import('playwright-core').Page; errors: string[] }>;
+  /** `by`: another browser than the host's own Chromium. */
+  open: (options: BrowserContextOptions, hash: string, theme?: string, by?: Browser) => Promise<{ ctx: import('playwright-core').BrowserContext; page: import('playwright-core').Page; errors: string[] }>;
   stop: () => Promise<void>;
 };
 
@@ -126,9 +127,9 @@ write('assistant', 2, [{ type: 'text', text: readFileSync(${JSON.stringify(saysF
       const synced = await http(ah, 'POST', `/api/review/stacks/${made.json().id}/sync`);
       if (synced.status !== 200) throw new Error(`sync: ${synced.status} ${synced.body}`);
     },
-    open: async (options, hash, theme = 'light') => {
-      for (const previous of browser.contexts()) await previous.close();
-      const ctx = await browser.newContext(options);
+    open: async (options, hash, theme = 'light', by = browser) => {
+      for (const previous of by.contexts()) await previous.close();
+      const ctx = await by.newContext(options);
       const errors: string[] = [];
       const page = await ctx.newPage();
       page.on('pageerror', (e) => errors.push(e.message));

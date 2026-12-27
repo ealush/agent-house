@@ -4,8 +4,8 @@
 // session, so each device can look at a different window independently and
 // tmux reaps the viewer as soon as the PTY goes away.
 import { randomBytes } from 'node:crypto';
-import * as pty from 'node-pty';
 import type { WebSocket } from 'ws';
+import { startPty } from './pty.ts';
 import { markCommand } from './terminalCommands.ts';
 import { cleanEnv, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
 
@@ -105,7 +105,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
 
   const companion = target.session.startsWith(TERMINAL_PREFIX);
   const viewer = VIEWER_PREFIX + randomBytes(4).toString('hex');
-  const term = pty.spawn(
+  const term = startPty(
     'tmux',
     [
       '-u',
@@ -124,7 +124,6 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
       rows: clamp(rows, 2, 500, 24),
       cwd: process.env.HOME,
       env: cleanEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'C.UTF-8' }),
-      encoding: null,
     },
   );
 
@@ -155,7 +154,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   };
 
   term.onData((data) => {
-    pending.push(data as unknown as Buffer);
+    pending.push(data);
     flushTimer ??= setTimeout(flush, 4);
   });
 
@@ -166,7 +165,8 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   });
 
   ws.on('message', (raw, isBinary) => {
-    if (isBinary) return;
+    // Its terminal ended, and the page hasn't heard yet: nothing it says is for anyone.
+    if (isBinary || closed || term.ended) return;
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw.toString());
