@@ -32,8 +32,10 @@ const CASES: [string, number, number, number, number, BrowserContextOptions][] =
 const ANOTHER: [string, number, number, BrowserContextOptions][] = [['another on its side', 844, 390, PHONE], ['another on a phone', 390, 370, PHONE], ['another on a desktop', 1280, 340, {}]];
 /** Another session needs you, or three do, while a low phone shows a request. */
 const NOTICED: [string, number, number, number][] = [['noticed on its side', 844, 390, 1], ['noticed on a phone', 390, 440, 1], ['noticed on a low phone', 390, 370, 1], ['noticed by three', 844, 390, 3], ['noticed by three on a phone', 390, 440, 3]];
+/** Longer than the terminal: its beginning is out of the host's sight. */
+const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a desktop', 1280, 720, {}], ['cut in a low window', 1280, 420, {}], ['cut on a phone', 390, 676, PHONE], ['cut on its side', 844, 390, PHONE]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = ['scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...CUT.map(([name]) => name), 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -80,7 +82,7 @@ sleep 600
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle', '-x', '120', '-y', '60');
   const all: [string, string][] = [
     ...CASES.map(([name, , , needs]): [string, string] => [name, command(needs - 6)]),
-    ...MORE.map((name): [string, string] => [name, command(8, /moved|another/.test(name) ? 4 : 2)]),
+    ...MORE.map((name): [string, string] => [name, command(name.startsWith('cut') ? 70 : 8, /moved|another/.test(name) ? 4 : name.startsWith('cut') ? 3 : 2)]),
     ...SWEEPS.flatMap(([size]) => KINDS.map(({ kind, answers }): [string, string] => [`${size} ${kind} ${answers}`, kind === 'edit' ? edit(8, answers) : command(8, answers)])),
   ];
   for (const [i, [name, words]] of all.entries()) {
@@ -562,5 +564,21 @@ for (const [engine, type, path] of ENGINES)
     await heard('the press that takes it away');
     await press();
     await heard('with nothing over it', true);
+    await ctx.close();
+  });
+
+for (const [name, width, height, options] of CUT)
+  test(`${name}: a request the host sees only the end of says so, and offers every answer its terminal shows, Yes and No`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(name, width, height, 12, options);
+    asks(name);
+    await page.locator('.ask-banner .ask-cut').waitFor();
+    await page.waitForTimeout(1200);
+    assert.deepEqual(await page.locator('.ask-banner .ask-label').allInnerTexts(), ['Yes', "Yes, and don't ask again for ./keys/rotate.sh", 'No, and tell Claude what to do differently']);
+    const seen = await card(page);
+    assert.deepEqual([seen.none, seen.wrong, seen.reached], [false, [], 3], JSON.stringify(seen));
+    const [note, foot] = await Promise.all(['.ask-cut', '.term-foot'].map(async (q) => (await page.locator(q).boundingBox())!));
+    assert.ok(note.y >= foot.y - 1 && note.y + note.height <= foot.y + foot.height + 1, 'the note is in sight');
+    await page.locator('.ask-banner .ask-option').first().click();
+    await until(async () => existsSync(`${files.get(name)![0]}.got`), 5000, 'its Yes answers');
     await ctx.close();
   });
