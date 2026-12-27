@@ -177,11 +177,13 @@ async function show(data) {
   // Chrome and Firefox need no notification while a page of ah is in front; WebKit takes the
   // subscription away from pushes that show none, so it gets one and it goes at once.
   if (where === 'here' && !WEBKIT) return;
+  // One it has already, sent again: the push service was late to say it had it. It rang the first time.
+  const again = !!data.at && (await self.registration.getNotifications({ tag: data.tag })).some((n) => n.data?.at === data.at);
   await self.registration.showNotification(data.title || 'ah', {
     body: data.body || '',
     tag: data.tag,
-    renotify: !where,
-    silent: !!where,
+    renotify: !where && !again,
+    silent: !!where || again,
     // Needing you stays until it's seen (a desktop's alert otherwise slides away); finished goes as
     // alerts do. Its time is when it happened, not when a phone that was offline got it.
     requireInteraction: data.event === 'waiting' && !where,
@@ -189,7 +191,7 @@ async function show(data) {
     icon: '/icon-512.png',
     // Android's status bar: one colour on nothing.
     badge: '/icon-badge-96.png',
-    data: { url: data.url || '/', event: data.event || null, uid: data.uid || null, ask: data.ask || null },
+    data: { url: data.url || '/', event: data.event || null, uid: data.uid || null, ask: data.ask || null, at: data.at || null },
     actions: answerable ? [{ action: 'deny', title: 'Deny' }, { action: 'approve', title: 'Approve…' }] : [],
   });
   if (where === 'here') for (const n of await self.registration.getNotifications({ tag: data.tag })) n.close();

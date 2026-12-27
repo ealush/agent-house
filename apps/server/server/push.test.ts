@@ -791,10 +791,10 @@ test('one request rings three times at most where no answer comes in time, the n
   out.length = 0;
   for (let s = 9000; s < 12_000; s += 10) await see(s, 'waiting', 9000);
   assert.deepEqual([rings(51), rings(52)], [3, 1], 'something else is asked');
-  how.fails = () => undefined;
+  how.fails = () => null;
   out.length = 0;
-  await see(12_000, 'busy');
-  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.event]), [[SUB(51).endpoint, 'resolved'], [SUB(52).endpoint, 'resolved']]);
+  for (let s = 12_000; s < 20_000; s += 10) await see(s, 'busy');
+  assert.deepEqual([51, 52].map((n) => out.filter((o) => o.endpoint === SUB(n).endpoint && o.payload.event === 'resolved').length), [3, 3], 'so is what takes it back, also from one that surely has it');
 });
 
 test('an answer cut off in the middle holds up nothing: web-push never ends that one, ah does', async (t) => {
