@@ -8,7 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, firefox, type Browser, type Locator } from 'playwright-core';
+import { chromium, firefox, type Browser, type Locator, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { overHttp } from './overHttp.ts';
 import { withoutWorker } from './withoutWorker.ts';
@@ -65,12 +65,14 @@ function stateOf(all: Sessions) {
   return state;
 }
 
+const ANSWER = /\/(choose|answer)$/;
+
 type Frame = { scroll: number; tops: Record<string, number>; on: string };
 type Page_ = { push: (state: unknown) => void; frames: Frame[] };
 
 const SIZES = { desktop: { width: 1440, height: 900 }, 'small window': { width: 1024, height: 768 }, phone: { width: 393, height: 852 } };
 /** The Inbox, one of its closed lines opened and answered, and what its Chief does then: every frame since the answer. */
-async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: 'press' | 'key', then: (push: (to: Sessions) => Promise<void>, at: Sessions) => Promise<void>, chief: Status) {
+async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: 'press' | 'key', then: (push: (to: Sessions) => Promise<void>, at: Sessions, page: Page) => Promise<void>, chief: Status) {
   const phone = size === 'phone';
   const ctx = await by.newContext({ viewport: SIZES[size], ...(phone ? { isMobile: true, hasTouch: true } : {}) });
   const page = await ctx.newPage();
@@ -113,7 +115,7 @@ async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: '
     const path = join(dist, url.pathname === '/' ? 'index.html' : url.pathname);
     if (existsSync(path)) return route.fulfill({ path });
     const api = url.pathname;
-    if (route.request().method() === 'POST' && /\/(choose|answer)$/.test(api)) sent++;
+    if (route.request().method() === 'POST' && ANSWER.test(api)) sent++;
     return route.fulfill({ json: api.endsWith('/state') ? stateOf(at) : api.endsWith('/auth/status') ? fixture('auth-status') : api.endsWith('/capabilities') ? fixture('capabilities') : api.endsWith('/draft') ? { text: '', device: null, rev: 1, at: now }
       : /\/(queue|projects|commands|files|chats|worktrees|complete|subscriptions)$/.test(api) || api === '/api/prompts' ? [] : api.endsWith('/prompts') ? { prompts: [] } : api.endsWith('/commits') ? { commits: [] } : api.endsWith('/snapshots') ? { snapshots: [] } : api.endsWith('/spaces') ? { spaces: [], projects: [], folders: [] } : {} });
   });
@@ -151,13 +153,14 @@ async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: '
   await page.waitForTimeout(1000);
   await see(yes);
   await page.evaluate(() => void ((window as unknown as Page_).frames = []));
+  const got = page.waitForResponse((r) => r.request().method() === 'POST' && ANSWER.test(r.url()));
   if (how === 'key') await page.keyboard.press('1');
   else await press(yes);
-  await page.waitForTimeout(400);
+  await got;
   assert.equal(sent, 1, 'the answer is sent');
   const scrolledTo = await page.evaluate(() => document.querySelector('.inbox-lists')!.closest('.page')!.scrollTop);
   await push({ ...at, [who]: 'busy' });
-  await then(push, at);
+  await then(push, at, page);
   const frames = await page.evaluate(() => (window as unknown as Page_).frames);
   return { ctx, page, frames, scrolledTo, key };
 }
@@ -196,12 +199,20 @@ for (const [name, engine, path] of [['Chromium', null, ''], ['Firefox', firefox,
   for (const [what, size, who, chief, moves] of [
     ["the next item is in view: the page doesn't scroll", 'desktop', 'Tides', 'busy', false],
     ['the next item, seconds later, is under the window', 'small window', 'Studio', 'attention', true],
-    ["an ordinary session's own row is under the window", 'small window', 'Orbit', 'attention', true],
+    ["an ordinary session's own row, seconds later, is under the window", 'small window', 'Orbit', 'attention', true],
   ] as Array<[string, keyof typeof SIZES, string, Status, boolean]>)
     test(`${name}, answered by a key: ${what}${moves ? ': it is scrolled to once it stands, whole, and no further' : ''}`, { skip: skip || (engine && !existsSync(path || engine.executablePath()) ? `no ${name}` : false), timeout: 60_000 }, async (t) => {
       const by = engine ? withoutWorker(await engine.launch(path ? { executablePath: path } : {})) : browser;
       if (engine) t.after(() => by.close());
-      const { ctx, page, frames, scrolledTo } = await answer(by, size, who, 'key', async (push, at) => {
+      const { ctx, page, frames, scrolledTo } = await answer(by, size, who, 'key', async (push, at, page) => {
+        // Its row comes first in its list for as long as the lists hold still for your key (inboxLayout.ts), sooner
+        // where the browser says the mouse left them. Then it goes to its own place, the last.
+        if (who === 'Orbit')
+          return void (await page.waitForFunction(() => {
+            const at = document.activeElement!.closest<HTMLElement>('[data-flip]');
+            const list = [...document.querySelectorAll<HTMLElement>('.inbox-lists [data-flip]')].map((e) => e.innerText.split('\n')[0]);
+            return at?.innerText.startsWith('Orbit') && list.indexOf('Orbit') > list.indexOf('Buoys') && !document.getAnimations().some((a) => a.id === 'flip');
+          }, null, { polling: 'raf' }).then(() => pause(300)));
         await pause(who === 'Studio' ? 3500 : 1000);
         if (who === 'Studio') await push({ ...at, Chief: 'busy' });
         await pause(1000);

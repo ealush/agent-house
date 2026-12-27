@@ -147,6 +147,11 @@ export function handTo(el: HTMLElement) {
 /** The last thing you did here was a key: no press, and no scroll of your own. */
 let keyed = false;
 
+/** The list has moved what the page gave the keyboard to: who goes by keys still sees it where it stands now. */
+export function keepInSight() {
+  if (keyed && given && document.activeElement === given.el) void show(given.el);
+}
+
 /** Once it stands, it's scrolled into view, if it isn't all there and the keyboard is still on it. */
 async function show(el: HTMLElement) {
   const glides = () => (el.closest('[data-flip]') ?? el).getAnimations().filter((a) => a.id === 'flip');
@@ -205,7 +210,8 @@ export function keepListFocus(): () => void {
     e.preventDefault();
     e.stopPropagation();
   };
-  const byKey = () => void (keyed = true);
+  // Page Up and Page Down scroll too, and so does Space on a link.
+  const byKey = (e: KeyboardEvent) => void (keyed = !e.key.startsWith('Page') && !(e.key === ' ' && (e.target as Element).matches('a')));
   const byHand = () => void (keyed = false);
   const HAND = ['pointerdown', 'wheel', 'touchmove'];
   window.addEventListener('keydown', byKey, true);
