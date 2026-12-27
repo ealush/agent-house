@@ -14,7 +14,7 @@ import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
-import { goesOnUnder, isRelaunching, useRelaunches } from './relaunch.ts';
+import { goesOnUnder, isRelaunching, UNLISTED, useRelaunches } from './relaunch.ts';
 import { useSpaces } from './spaces.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
@@ -1348,10 +1348,53 @@ export function App({ onLock }: { onLock: () => void }) {
   );
 
   const current = state?.windows.find((w) => w.key === selected) ?? null;
+  const ended = current ? null : endedFor(selected);
+  const relaunches = useRelaunches();
+  // One on its way to another machine is on neither list for a moment: it's back as it lands.
+  const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
+  // On no list, and nothing says why.
+  const lost = !!state && !!selected && !(current || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected));
+  // An address may name a session this page hasn't heard of: started a moment ago, or on a list older than it.
+  // Its place is kept while its host is asked. One that was here and went is gone (below), but not for the lists
+  // from before it that may still come once asking has found it.
+  const heard = useRef(new Set<string>()).current;
+  const older = useRef(0);
+  if (selected && (current || ended) && Date.now() > older.current) heard.add(selected);
+  // The address moves as you go, the page a moment later (motion.ts): what gives this one up must not undo that.
+  const here = () => fromHash().selected === selected;
+  const [unanswered, setUnanswered] = useState<string | null>(null);
+  const [uid, on] = (selected ?? '').split('/').reverse();
+  const opening = lost && !heard.has(selected) && unanswered !== selected && (!on || state.hosts.some((h) => h.name === on && h.online));
+  useEffect(() => setUnanswered(null), [selected]);
+  useEffect(() => {
+    if (!opening) return;
+    older.current = Date.now() + UNLISTED;
+    let over = false;
+    let asks = 0;
+    // It's most likely on the next list. The host answers with its last pass, made every second and a half: its no
+    // counts from the third on. On its list and not here yet: a moment.
+    const ask = async () => {
+      const no = ++asks > 2;
+      const s = await refresh(on);
+      if (over || !here()) return;
+      if (no && s && !s.windows.some((w) => w.uid === uid) && !s.history.some((h) => h.kind === 'ended' && h.ref === uid)) {
+        goRef.current({ selected: null }, { still: true, history: 'replace' });
+        sentOff.current = { from: selected, to: going.current };
+      } else next = setTimeout(ask, 1000);
+    };
+    let next = setTimeout(ask, 1000);
+    // No answer: the Inbox meanwhile, and the address stays, so the first list with it opens it.
+    const late = setTimeout(() => setUnanswered(selected), UNLISTED);
+    return () => {
+      over = true;
+      clearTimeout(next);
+      clearTimeout(late);
+    };
+  }, [opening, selected]);
   // The tab's title says where you are ("Inbox · ah", a session's own title), after how many
   // things need you, the one count the sidebar, the tab bar and the Inbox show too (status.ts); a screen reader reads it as the page's name.
   const waitingCount = needsYou(state);
-  const where = current?.title ?? (inboxSearch.open ? 'Search' : PAGE_TITLE[page] ?? 'ah');
+  const where = current?.title ?? (opening ? 'Opening…' : inboxSearch.open ? 'Search' : PAGE_TITLE[page] ?? 'ah');
   useEffect(() => {
     document.title = `${waitingCount ? `(${waitingCount}) ` : ''}${where === 'ah' ? 'ah' : `${where} · ah`}`;
   }, [waitingCount, where]);
@@ -1374,12 +1417,10 @@ export function App({ onLock }: { onLock: () => void }) {
     }
     return () => void ownBacks.delete(main);
   }, []);
-  const ended = current ? null : endedFor(selected);
-  useReading(narrow && !!state && !!(creating || layout || current || ended));
+  useReading(narrow && !!state && !!(creating || layout || current || ended || opening));
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
   const missing = useRef<{ key: string; state: State } | null>(null);
-  const relaunches = useRelaunches();
   useEffect(() => {
     // One relaunched from here goes on under its new id, in its place: alone, or in whichever pane it's in.
     if (state && layout) {
@@ -1397,18 +1438,16 @@ export function App({ onLock }: { onLock: () => void }) {
         return;
       }
     }
-    // One on its way to another machine is on neither list for a moment: it's back as it lands.
-    const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
-    if (!state || !selected || current || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected)) {
+    if (!lost || opening) {
       missing.current = null;
       return;
     }
     if (missing.current?.key !== selected) missing.current = { key: selected, state };
-    else if (missing.current.state !== state) {
-      open(null);
+    else if (missing.current.state !== state && here()) {
+      go({ selected: null }, { history: 'replace' });
       sentOff.current = { from: selected, to: going.current };
     }
-  }, [state, selected, current, ended, layout, relaunches]);
+  }, [state, selected, current, ended, opening, layout, relaunches]);
 
 
   async function answer(w: Win, a: 'approve' | 'deny') {
@@ -2031,6 +2070,19 @@ export function App({ onLock }: { onLock: () => void }) {
               onClose={() => open(null)}
             />
           </Suspense>
+        ) : opening ? (
+          <>
+            {narrow && (
+              <header className="session-head">
+                <button className="icon-btn" onClick={() => goBack({ selected: null })} aria-label="Back" data-back>
+                  <Icon name="back" size={24} />
+                </button>
+              </header>
+            )}
+            <div className="page">
+              <p className="hint opening">Opening…</p>
+            </div>
+          </>
         ) : state ? (
           pages
         ) : (
