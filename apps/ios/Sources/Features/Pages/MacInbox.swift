@@ -237,7 +237,9 @@ struct MacInbox: View {
                     let ruled = after.map { !isCard($0, cards, ended: !live.contains($0.id)) } ?? false
                     let ended = !live.contains(request.id)
                     SwiftUI.Group {
-                        if isCard(request, cards, ended: ended) { card(request).modifier(MacCard(above: after != nil)) } else {
+                        if isCard(request, cards, ended: ended) {
+                            card(request).modifier(MacCard(above: after != nil)).environment(\.stands, requests.prefix { $0.id != request.id }.map(\.id).joined(separator: " "))
+                        } else {
                             line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
                         }
                     }

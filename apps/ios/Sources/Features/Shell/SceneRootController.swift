@@ -812,7 +812,7 @@ private final class OverlayWindow: UIWindow {
     required init?(coder: NSCoder) { fatalError() }
 
     override func sendEvent(_ event: UIEvent) {
-        PressesDown.shared.saw(event)
+        PressesDown.shared.saw(event, in: self)
         super.sendEvent(event)
     }
 

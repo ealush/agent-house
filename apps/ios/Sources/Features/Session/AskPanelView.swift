@@ -108,6 +108,8 @@ struct AskTarget {
     var gate: AnswerGate?
     /// The card's (`through`), which each press asks as it answers. Without one of its own it's shut to a first press.
     private(set) var door = AnswerDoor()
+    /// What the card stands among (`EnvironmentValues.stands`).
+    private var among = ""
 
     init(row: SessionRow, hub: HubStore, notify: @escaping (String, Bool) -> Void) {
         self.row = row
@@ -132,9 +134,10 @@ struct AskTarget {
     /// Whether the press behind what happens now may answer: it came down after what's asked had stood for a moment.
     func takesPress() -> Bool { door.takes(asked) }
 
-    func through(_ door: AnswerDoor) -> AskTarget {
+    func through(_ door: AnswerDoor, among: String = "") -> AskTarget {
         var target = self
         target.door = door
+        target.among = among
         return target
     }
 
@@ -144,7 +147,7 @@ struct AskTarget {
         var asked: [(question: String, options: [String])] = [(question: ask?.text ?? "", options: (ask?.options ?? []).map(\.label))]
         for question in ask?.questions ?? [] { asked.append((question: question.question, options: question.options.map(\.label))) }
         if let dialog = ask?.dialog { asked.append((question: dialog.question, options: dialog.options.map(\.label))) }
-        return AskPanelView.form(row.asking, asked)
+        return AskPanelView.form(row.asking, asked) + among
     }
 
     /// The answer on its way to this request, from here or anywhere else in the app.
@@ -292,8 +295,9 @@ struct AskPanelView: View {
 
     private let given: AskTarget
     @State private var door = AnswerDoor()
+    @Environment(\.stands) private var among
     /// Every answer on the card goes through its door.
-    private var target: AskTarget { given.through(door) }
+    private var target: AskTarget { given.through(door, among: among) }
     var compact = false
     /// Over the terminal: how tall it can be. Its words scroll in that, and its answers are held at its foot.
     var room: CGFloat? = nil
@@ -1417,6 +1421,7 @@ struct AskRow: View {
     var body: some View {
         if Self.shows(session) {
             AskPanelView(target: AskTarget(session: session), keyboard: AskKeyboard(scene: scene, key: session.key, leave: .composer(session.key)), onReply: { scene.requestFocus(.composer(session.key)) }, onUseTerminal: { scene.setSurface(.terminal, for: session.key) })
+                .environment(\.stands, session.questionCards.map(\.runId).joined(separator: " "))
         }
     }
 }
