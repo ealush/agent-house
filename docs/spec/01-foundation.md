@@ -237,8 +237,14 @@ It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
 
 `PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
-command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
-command, in front of those that wait already. Claude Code draws a request while that hook still
+command it writes `@ah-told`, a digest, never the command, in front of those that wait already:
+half a SHA-256 of it without spaces and line breaks, half a one of it to the letter. The first half finds
+it on the screen, where a window breaks rows of its own. The second tells it from another with the same
+letters: `cd app # tidy up`, then `rm -rf ~/work` on a line of its own, isn't
+`cd app # tidy up rm -rf ~/work`. A client gets the hook's words for a command only where that half is
+theirs and no row's end speaks against them (a row ends at a space only where the next word had no
+room); else the rows as they're drawn. While two such commands wait or have begun, the owner's card says that it may not be
+all, and nobody else says yes. Claude Code draws a request while that hook still
 runs but waits for the one before a call, so `PreToolUse` writes the digest of a command as it
 begins (with a capital). What the same agent asked before is kept then (all in capitals): it may be
 over, or still be drawn, and as long as nothing asked since it counts for the owner's card. A command with a hidden sign, in it or in what's said of it, is told as

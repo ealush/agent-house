@@ -669,7 +669,7 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
   const { told = '' } = o;
   const whole = !!told && drawnWhole(all, o.screen.width, told);
   // Its hook says something needs permission; what, only its screen does (permission.ts).
-  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(all, hook.ask, begins ?? undefined, whole) : null;
+  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(all, hook.ask, begins ?? undefined, { width: o.screen.width, said: told }) : null;
   let ask: Ask;
   /** Where it isn't its text to the letter. */
   let still: string | undefined;

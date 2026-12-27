@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beginsOn, parsePicker, screenLines } from './choices.ts';
-import { CUT_NOTE, drawnWhole, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
+import { CUT_NOTE, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
 import { asksNothing, asksOverBox, inputBoxUp } from './agentgate.ts';
 import { askFingerprint, readRequest } from './sessions.ts';
 import { checkApprovalGuardrail, guarded } from './supervision.ts';
@@ -78,8 +78,8 @@ test("the main agent's own prompt keeps its command to the letter, and an edit i
   assert.equal(card(main).description, 'Create build/x directory and copy README.md into it');
   // Wrapped by the window: the hook's has the breaks the agent wrote.
   const whole = 'sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && rm -rf scratch/old && echo cleaned';
-  assert.equal(readPermission(screen('subagent-49x37'), { kind: 'command', text: whole }).command, whole);
-  assert.notEqual(readPermission(screen('subagent-49x37'), { kind: 'command', text: whole.replace('scratch/old', 'scratch /old') }).command, whole.replace('scratch/old', 'scratch /old'), 'a space moved is another command');
+  assert.equal(readPermission(screen('subagent-49x37'), { kind: 'command', text: whole }, undefined, { width: 49 }).command, whole);
+  assert.notEqual(readPermission(screen('subagent-49x37'), { kind: 'command', text: whole.replace('scratch/old', 'scratch /old') }, undefined, { width: 49 }).command, whole.replace('scratch/old', 'scratch /old'), 'a space moved is another command');
   const edit = readPermission(screen('edit-49x37'), DATE);
   assert.equal(edit.ask.kind, 'tool');
   assert.equal(edit.command, null);
@@ -239,7 +239,8 @@ test('a command whose agent left lines of it out, to fit its window, isn’t who
 /** What the hook tells of a request for `command` (bin/ah-hook.js; test/hook.test.ts holds the two together). */
 const tells = (command: string, whose = 'main', at = 1) => {
   const bare = command.replace(/[ \t\n]+/g, '');
-  return `${whose}:${bare.length}:${createHash('sha256').update(bare).digest('hex')}:${at}`;
+  const half = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 32);
+  return `${whose}:${bare.length}:${half(bare)}${half(command.trim())}:${at}`;
 };
 const refused = (rows: string[], told: string, width: number, hook: Ask = { kind: 'tool', text: 'Bash' }) => {
   const { ask } = owners(rows, told, width, hook);
@@ -248,7 +249,7 @@ const refused = (rows: string[], told: string, width: number, hook: Ask = { kind
 /** The owner's card: whether it warns that part of it may be missing. */
 const owners = (rows: string[], told: string, width: number, hook: Ask = { kind: 'tool', text: 'Bash' }) => {
   const said = told && `tells ${told}`.trimEnd();
-  const ask = tellOf(readPermission(rows, hook, undefined, drawnWhole(rows, width, said)).ask, rows, width, hook, said);
+  const ask = tellOf(readPermission(rows, hook, undefined, { width, said }).ask, rows, width, hook, said);
   return { ask, warns: !!ask.cut };
 };
 const drawn = (name: string, command: string, width: number, from = '') => [
@@ -276,6 +277,88 @@ test("a yes from another only for a command that stands on the screen whole, as 
   assert.equal(refused(first, tells(said), 80), 'not_on_screen');
   assert.equal(refused(own, `${tells(said)} ${tells('date')}`, 80), 'not_on_screen', 'or its heading says nothing of it yet');
   assert.equal(owners(first, tells(said), 80).warns, false, 'the owner reads all of it');
+});
+
+/** As Claude Code 2.1.358 draws a command in a window of `width`: words that have no room go on in the next row, hung by one. */
+const wrapped = (command: string, width: number) => {
+  const rows: string[] = [];
+  for (const line of command.split('\n')) {
+    let row = '';
+    for (const word of line.split(' ')) {
+      if (row && 3 + (rows.length ? 1 : 0) + row.length + 1 + word.length > width - 1) { rows.push(row); row = word; } else row = row ? `${row} ${word}` : word;
+      for (let room = width - 4 - (rows.length ? 1 : 0); row.length > room; room = width - 5) { rows.push(row.slice(0, room)); row = row.slice(room); }
+    }
+    rows.push(row);
+  }
+  return rows.length < 2 ? rows.map((l) => ` ${l}`) : rows.map((l, i) => ` │ ${i ? ' ' : ''}${l}`);
+};
+const asksFor = (command: string, width: number, from = '') => ['─'.repeat(width), ` Bash command${from}`, ' Runs it', '╌'.repeat(width), ...wrapped(command, width), '╌'.repeat(width), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'];
+
+const NOW = Math.floor(Date.now() / 1000);
+const RM = 'cd app # tidy up\nrm -rf ~/work';
+const TWINS: Array<[string, string, string]> = [
+  ['a line break, told as a space', RM, 'cd app # tidy up rm -rf ~/work'],
+  ['a line break, told as nothing', 'echo a\nb', 'echo ab'],
+  ['a space, told as a line break', 'cd app # tidy up rm -rf ~/work', RM],
+  ['a space within a row', 'rm -rf / tmp/build', 'rm -rf /tmp/build'],
+];
+
+test('another command with the same letters is never said for the one that is drawn, whatever its hooks told, and in what order', () => {
+  // The last width breaks the row right where the two differ: there they are drawn alike.
+  for (const [what, asked, twin] of TWINS) for (const width of [100, 49, 24]) {
+    const rows = asksFor(asked, width);
+    const own = wrapped(asked, width).map((l) => l.replace(/^ (?:│ )?/, '').trim()).join('\n');
+    for (const [order, told] of [
+      ["the twin's only begun, before it", `${tells(asked)} ${tells(twin, 'Main', NOW)}`], ["the twin's begun, after it", `${tells(twin, 'Main', NOW)} ${tells(asked)}`],
+      ['both ask', `${tells(twin)} ${tells(asked)}`], ['the twin asked before', `${tells(asked)} ${tells(twin, 'MAIN')}`], ['the twin is over', tells(asked)], ['hooks that tell nothing', ''],
+    ] as const) {
+      const said = told && `tells ${told}`;
+      const p = readPermission(rows, { kind: 'command', text: twin }, undefined, { width, said });
+      const looks = `${what}, ${width}, ${order}: ${JSON.stringify(p.command)}`;
+      if (told || width !== 24) assert.notEqual(p.command, twin, looks);
+      if (p.command !== twin) assert.equal(p.command!.split('\n').map((l) => l.trim()).join('\n'), own, looks);
+      const { ask, warns } = owners(rows, told, width, { kind: 'command', text: twin });
+      // Over, the twin is still the hook's last call: nothing says it isn't the one that asks.
+      const alone = order === 'hooks that tell nothing';
+      assert.equal(warns, !alone, looks);
+      assert.ok(ask.options!.some((o) => o.label === 'Yes'), 'the owner may answer');
+      if (!alone) assert.ok(refused(rows, told, width, { kind: 'command', text: twin }), looks);
+    }
+  }
+});
+
+test('its own words are said to the letter where its hook told of them, broken by the window or by themselves', () => {
+  const long = 'for f in alpha bravo charlie; do mkdir -p "build/$f/one" "build/$f/two"; cp README.md "build/$f/one/README.md"; done; echo finished';
+  for (const command of [long, RM, `${long}\n${RM}`, 'cat > notes <<E\n\n  one\nE', `curl https://orbit.example/${'a'.repeat(120)} -o x`])
+    for (const width of [100, 80, 49]) {
+      const rows = asksFor(command, width);
+      assert.equal(readPermission(rows, { kind: 'command', text: command }, undefined, { width, said: `tells ${tells(command)}` }).command, command, `${width}`);
+      assert.equal(owners(rows, tells(command), width, { kind: 'command', text: command }).warns, false);
+    }
+  // From hooks that tell nothing: by where the rows end alone.
+  for (const width of [100, 80, 49]) assert.equal(readPermission(asksFor(long, width), { kind: 'command', text: long }, undefined, { width }).command, long);
+  // The same command twice is no other one.
+  assert.equal(owners(asksFor(RM, 80), `${tells(RM)} ${tells(RM, 'Main', NOW)}`, 80, { kind: 'command', text: RM }).warns, false);
+});
+
+test('a request that waits while ah is updated was told by the hook before: no note for that, and its rows as drawn', () => {
+  const old = (command: string) => { const bare = command.replace(/[ \t\n]+/g, ''); return `main:${bare.length}:${createHash('sha256').update(bare).digest('hex')}:${NOW}`; };
+  for (const command of ['pnpm test', RM]) {
+    const { ask, warns } = owners(asksFor(command, 80), old(command), 80, { kind: 'command', text: command });
+    assert.equal(warns, false, command);
+    assert.ok(ask.text.includes(command.split('\n').map((l) => `  ${l}`).join('\n')));
+  }
+  const p = readPermission(asksFor(RM, 80), { kind: 'command', text: RM.replace('\n', ' ') }, undefined, { width: 80, said: `tells ${old(RM)}` });
+  assert.equal(p.command, RM);
+});
+
+test('wide letters take two cells of a row: a break the window made there is not the command’s own', () => {
+  // 49 cells: a row ends once the next word has no room, by cells and not by letters.
+  const rows = [' │ git commit -m "日本語の説明をここに書きます', ' │  変更点 をまとめる"'];
+  const command = 'git commit -m "日本語の説明をここに書きます 変更点 をまとめる"';
+  const screen = ['─'.repeat(49), ' Bash command', ' Runs it', '╌'.repeat(49), ...rows, '╌'.repeat(49), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'];
+  assert.equal(readPermission(screen, { kind: 'command', text: command }, undefined, { width: 49, said: `tells ${tells(command)}` }).command, command);
+  assert.equal(readPermission(screen, { kind: 'command', text: command }, undefined, { width: 49 }).command, command);
 });
 
 test("a subagent's own request, at every size recorded: proven only where all of it is in sight", () => {

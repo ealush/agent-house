@@ -4,7 +4,7 @@
 // and its input) or its question. What an answer approves is never left out: when
 // it can't be told apart from the rest of the screen, all of it counts as that.
 import type { Win } from './api.ts';
-import { cleanScreen, questionLine, unwrap } from './screenText.ts';
+import { cleanScreen, questionLine } from './screenText.ts';
 
 export type Ask = NonNullable<Win['ask']>;
 
@@ -92,6 +92,12 @@ export function gist(a: AskParts): string | null {
   return lines[under ? 1 : 0].trim();
 }
 
+/** Pure: a command in a list's one line. Its other lines are never drawn beside the first: a space there would read as one command. */
+export function inLine(command: string): string {
+  const [first = '', ...more] = command.split('\n').filter((l) => l.trim());
+  return more.length ? `${first.trim()} … and more` : first.trim();
+}
+
 export function readAsk(ask: Ask, detail?: string | null): AskParts {
   const text = ask.cut ? (ask.text ?? '').split('\n').filter((l) => !CUT_NOTE.test(l)).join('\n') : (ask.text ?? '');
   if (ask.kind === 'choice') return { kind: KIND_LABEL.choice, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
@@ -116,7 +122,7 @@ export function readAsk(ask: Ask, detail?: string | null): AskParts {
   };
   // A hook's detail ("$ pnpm test --filter auth") is the command exactly, if it's the one on screen
   // (another may have run since) and the hook didn't shorten it.
-  const hooked = ask.kind === 'command' && detail?.startsWith('$ ') ? detail.slice(2).trim() : null;
+  const hooked = ask.kind === 'command' && !ask.cut && detail?.startsWith('$ ') ? detail.slice(2).trim() : null;
   const first = tight(lines.find((l) => l.trim()) ?? '');
   if (hooked && !hooked.endsWith('…') && (tight(lines.join('')).includes(tight(hooked)) || (cut && first && tight(hooked).includes(first)))) {
     const left = lines.map((l) => l.trim()).filter((l) => l && !hooked.includes(l));
@@ -129,9 +135,9 @@ export function readAsk(ask: Ask, detail?: string | null): AskParts {
     const command = [lines[at].slice(2), ...lines.slice(at + 1)].join('\n');
     return { ...rest, command, approves: command, description: lines.slice(0, at).map((l) => l.trim()).filter(Boolean).join(' ') || undefined, ...missing };
   }
-  // The command, hard-wrapped by the window, and perhaps a line about it. With more lines than that
-  // nothing says where the command ends: all of them are what's approved.
-  const joined = unwrap(lines.filter((l) => l.trim()));
-  if (joined.length <= 2) return { ...rest, command: joined[0], approves: joined[0], description: joined[1], ...missing };
+  // The command, and perhaps a line about it, in words. Nothing says which rows the window broke, nor where the command ends:
+  // as soon as it may go on in the next row, all of them are what's approved, each as it's drawn.
+  const [top, about, ...more] = lines.filter((l) => l.trim());
+  if (!about || (!cut && !more.length && /^\p{Lu}/u.test(about.trim()))) return { ...rest, command: top?.trim(), approves: top?.trim(), description: about?.trim(), ...missing };
   return { ...rest, command: lines[0], approves: lines.join('\n'), ...missing };
 }

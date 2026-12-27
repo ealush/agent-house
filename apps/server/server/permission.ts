@@ -63,7 +63,7 @@ function unhang(rows: string[]): string[] {
 }
 
 /**
- * Whether `rows` are `said` as the window broke it: each row to the letter, with nothing but space
+ * Whether `rows` have the letters of `said`: each row to the letter, with nothing but space
  * where one ends. Spaces within a row count: `rm -rf / tmp/x` isn't `rm -rf /tmp/x`.
  */
 function drawnAs(rows: string[], said: string): boolean {
@@ -74,6 +74,47 @@ function drawnAs(rows: string[], said: string): boolean {
     at += row.length;
   }
   return !said.slice(at).trim();
+}
+
+const words = (command: string) => command.replace(/\r\n/g, '\n').replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/** The cells a terminal draws it in: two for the wide letters of Chinese, Japanese and Korean and for pictures, none for a mark on the letter before. */
+const cellsIn = (t: string) => [...t].reduce((n, c) => n + (/[\p{M}\u200d]/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}|[\u{20000}-\u{3fffd}]/u.test(c) ? 2 : 1), 0);
+
+/** How many cells of its window each of the command's rows fills, by the screen they stand on; null where they aren't found there. */
+function filled(tail: string[], rows: string[]): number[] | null {
+  // Rows with nothing in them, but for the bar, aren't among the command's.
+  const seen = tail.slice(0, Math.max(0, tail.findLastIndex((l) => QUESTION.test(l)))).map((l) => l.trimEnd()).filter((l) => !/^[\s│]*$/.test(l));
+  for (let i = seen.length - rows.length; i >= 0; i--) if (rows.every((r, n) => seen[i + n]!.endsWith(r.trim()))) return rows.map((_, n) => cellsIn(seen[i + n]!));
+  return null;
+}
+
+/**
+ * Whether `said` is what `rows` show, its spaces and line breaks too: `drawnAs`, and nothing speaks against any row's end. "# tidy up",
+ * then "rm -rf ~/work" on a row of its own, isn't "# tidy up rm -rf ~/work". Claude Code (2.1.358) leaves the window's last cell free: it
+ * ends a row at a space only where the next word had no room, and within a word only where the row is full. A line break of the
+ * command's own where the next word had no room looks the same as a space: then it takes `known`, that its hook told of these very words.
+ */
+function endsAs(rows: string[], said: string, cells: number[] | null, width: number, known: boolean): boolean {
+  if (!drawnAs(rows, said)) return false;
+  if (rows.length < 2) return true;
+  if (!cells || !width) return false;
+  let at = 0;
+  let last = -1;
+  return rows.every((row, i) => {
+    // An empty row is a line of its own, and counts with the break before the next one.
+    if (!row.trim()) return last >= 0;
+    const gap = /^\s*/.exec(said.slice(at))![0];
+    const next = /^\S*/.exec(said.slice(at + gap.length))![0];
+    const [before, breaks] = [last, gap.split('\n').length - 1];
+    at += gap.length + row.trim().length;
+    last = i;
+    if (before < 0) return true;
+    const room = width - 1 - cells[before]!;
+    if (!breaks) return i - before === 1 && (gap ? gap.length + cellsIn(next) > room : room <= (cellsIn(next.slice(0, 1)) > 1 ? 1 : 0));
+    return known || (breaks === i - before && gap.endsWith(`\n${/^\s*/.exec(row)![0]}`) && 1 + cellsIn(next) <= room);
+  });
 }
 
 export type Permission = {
@@ -181,17 +222,24 @@ const mayBe = (t: string, drawn: { text: string; sub: boolean; signed: boolean }
   return open(t) && (drawn.signed || length === 'x' || (Number(length) > drawn.text.length && !(drawn.sub && /^main$/i.test(whose!))));
 };
 
-/** Of the command that's drawn: which of those told it is (`entry`), and whether that was told alone, so all of it stands there (`alone`). */
-function toldHere(rows: string[], width: number, said: string): { told: string[]; text: string; entry?: string; alone: boolean } {
+/** Of the command that's drawn: which of those told it is (`entry`), and whether that was told alone, so all of it stands there (`alone`). Two that differ in
+ *  spaces and line breaks alone may be drawn alike, so with another such one told, asking or only begun, it isn't. */
+function toldHere(rows: string[], width: number, said: string): { told: string[]; text: string; entry?: string; alone: boolean; /** Of all told with these letters, the one digest of their spaces and line breaks. */ exact?: string; /** More than one: they differ in those alone. */ twins?: true } {
   const all = said.split(' ').filter((t) => CALL.test(t));
   const told = all.filter((t) => /^[ms]/.test(t)).slice(0, MOST);
   // One that asked before may be the one that's drawn: with more than one waiting, or as long as nothing asked since.
   const waits = all.filter((t) => /^[ms]/.test(t) || BEFORE.test(t)).slice(0, MOST);
-  const drawn = waits.length ? drawnCommand(rows, width) : null;
+  const drawn = all.length ? drawnCommand(rows, width) : null;
   if (!drawn?.text) return { told, text: '', alone: false };
-  const is = `:${drawn.text.length}:${createHash('sha256').update(drawn.text).digest('hex')}:`;
+  const letters = digest(drawn.text);
+  const is = `:${drawn.text.length}:${letters.slice(0, 32)}`;
+  const spaced = new Set(all.filter((t) => t.includes(is) && (/^[ms]/.test(t) || open(t))).map((t) => t.split(':')[2]!)
+    // Told by the hook as it was before an update, all of it is of the letters: nothing is known of its spaces.
+    .filter((d) => d !== letters).map((d) => d.slice(32)));
+  const [exact] = spaced;
+  const twins = spaced.size > 1;
   const entry = waits.slice(0, drawn.count || MOST).find((t) => t.toLowerCase().startsWith(drawn.sub ? 'sub' : 'main') && t.includes(is))?.toLowerCase();
-  return { told, text: drawn.text, entry, alone: !said.startsWith('tells full') && told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
+  return { told, text: drawn.text, entry, ...(twins ? { twins } : exact && !said.startsWith('tells full') ? { exact } : {}), alone: !twins && !said.startsWith('tells full') && told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
 }
 
 /** Whether all of the command that's asked about stands on the screen, as its hook told it: then no words of its own stand for lines left out. */
@@ -213,9 +261,12 @@ export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null
   if (!command && !tells) return ask;
   const text = ask.text ?? '';
   const all = said.split(' ').filter((t) => CALL.test(t));
-  const { told, text: drawn, alone, ...here } = toldHere(rows, width, said);
+  const { told, text: drawn, alone, exact, ...here } = toldHere(rows, width, said);
+  // Nor may what's drawn be another of the same letters, one that only its spaces and line breaks tell from this one: among those told, or the
+  // hook's last call, which nothing was told of before this agent's first request.
+  const twins = here.twins || (!!exact && bare(command) === drawn && exact !== digest(words(command)).slice(0, 32));
   const entry = here.entry && bare(text).includes(drawn) ? here.entry : undefined;
-  const proven = alone && !!entry;
+  const proven = alone && !twins && !!entry;
   const shown = proven || (!!entry && !leftOut(text));
   const heading = bare(text.split('\n')[0]!);
   // A command with a hidden sign may have drawn any heading.
@@ -223,7 +274,7 @@ export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null
   const top = topOf(rows, width);
   const headed = !!heading && !forged && top >= 0 && bare(rows[top + 1] ?? '') === heading;
   // Not to be found there, though these hooks tell. Another tool's request has a heading of its own; a command that lost its top may have such a row too.
-  const warn = tells && !shown && !ask.cut && (RUNS.test(text.split('\n')[0]!) || (!headed && (told.length > 0 || asksLeave(hook))));
+  const warn = tells && !ask.cut && (twins || !shown && (RUNS.test(text.split('\n')[0]!) || (!headed && (told.length > 0 || asksLeave(hook)))));
   const { whole: _, ...rest } = ask;
   const now: Ask = warn ? { ...rest, kind: ask.kind === 'command' ? 'tool' : ask.kind, text: `${PART_NOTE}\n${text}`, cut: true } : ask;
   records.set(now, { command, tells, headed, proven, shown, said, ...(entry ? { entry } : {}) });
@@ -238,9 +289,11 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
 /**
  * `hook`: the call the hook had open as the prompt came (bin/ah-hook.js), which may be another
  * agent's. A command is given first, then what the agent and Claude Code say about it: the order
- * every client reads one in.
+ * every client reads one in. `on`: the window's width, and what its hooks told (`tellOf`).
  */
-export function readPermission(tail: string[], hook: Ask | null, begins?: Begins, told = false): Permission {
+export function readPermission(tail: string[], hook: Ask | null, begins?: Begins, on: { width?: number; said?: string } = {}): Permission {
+  const { width = 0, said: tells = '' } = on;
+  const { alone: told, exact } = tells ? toldHere(tail, width, tells) : { alone: false, exact: undefined };
   const picker = parsePicker(tail, 8, begins);
   // Over a box with words in it, a key would go into them, whatever its rows say.
   if (!picker || !picker.context.trim() || asksOverBox(tail)) return { ask: { kind: 'tool', text: UNREAD, cut: true }, still: UNREAD, command: null, unread: true };
@@ -279,7 +332,9 @@ export function readPermission(tail: string[], hook: Ask | null, begins?: Begins
     rows = end >= 0 ? all.slice(0, end + 1) : all;
     rest = [...(end >= 0 ? all.slice(end + 1).map((l) => `  ${l}`) : []), ...from];
   }
-  const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
+  // The hook's last call may be another one with the same letters. Where these hooks tell, it has to be the one they told of, to the letter.
+  const known = said !== null && !!exact && exact === digest(words(said)).slice(0, 32);
+  const command = said !== null && (known || !tells) && endsAs(rows, said, filled(tail, rows), width, known) ? said : rows.join('\n');
   const text = (drawn: string[]) => ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...drawn.slice(under)].join('\n');
   // `cut` stays unsaid where the screen doesn't show the command's end: nobody may take it for all of it.
   const whole = ended && !picker.clipped && hook?.exact && approveRow(picker, ['Enter'])?.plain ? proven(tail, lines, hook.text) : null;

@@ -10,7 +10,7 @@
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import type { Win } from './api.ts';
 import { look, shortModel } from './agents.ts';
-import { CUT_LINE, gist, readAsk } from './askView.ts';
+import { CUT_LINE, gist, readAsk, inLine } from './askView.ts';
 import { machineName, machineNote } from './machines.ts';
 
 /** `status`: its status is in words beside the line, which says when its machine is away. */
@@ -33,7 +33,7 @@ export const join = (parts: ReactNode[]): ReactNode => (
 function detailNode(detail: string): ReactNode {
   return detail.startsWith('$ ') ? (
     <span key="d" className="mono">
-      {detail}
+      {inLine(detail)}
     </span>
   ) : (
     detail
@@ -54,7 +54,7 @@ function asking(w: Win): ReactNode {
       <span key="a">
         Wants to run{' '}
         <span className="mono" key="c">
-          {ask.command}
+          {inLine(ask.approves ?? ask.command)}
         </span>
       </span>
     );
