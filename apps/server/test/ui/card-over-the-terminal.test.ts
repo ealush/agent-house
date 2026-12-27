@@ -237,11 +237,13 @@ test('a real change of its room does reach the host, with the card there', { ski
   const { ctx, page, told } = await open('resized', 1280, 800, 14, {});
   asks('resized');
   await page.locator('.ask-banner').waitFor();
+  // The size it told as it came has arrived: come late, that one takes rows away too, before the page has said its new one.
+  await until(async () => (await rowsOf('resized')) === (await page.locator('.xterm-rows > div').count()), 15_000, 'the window has the page’s own size');
   const rows = await rowsOf('resized');
   told.length = 0;
   await page.setViewportSize({ width: 1280, height: 700 });
+  await until(() => told.length > 0, 5000, 'the page tells its new size');
   await until(async () => (await rowsOf('resized')) < rows, 5000, 'fewer rows');
-  assert.ok(told.length > 0);
   assert.deepEqual((await cards(page, 2000)).map((c) => c.split(',')[0]), ['Yes']);
   assert.ok((await inSight(page)).some((l) => l.includes('2. No')), 'its last words over the card');
   await ctx.close();
