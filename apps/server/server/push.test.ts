@@ -1119,7 +1119,7 @@ test('why the last alert did not get here outlasts a changed setting, and an old
   const webpush = (await import('web-push')).default;
   const going: Array<{ ok: () => void; no: (status?: number) => void }> = [];
   t.mock.method(console, 'error', () => {});
-  t.mock.method(webpush, 'sendNotification', () => new Promise<any>((ok, no) => going.push({ ok: () => ok({}), no: (statusCode) => no(Object.assign(new Error('not taken'), statusCode ? { statusCode } : {})) })));
+  t.mock.method(webpush, 'sendNotification', (_: any, _p: any, o: any) => new Promise<any>((ok, no) => (o.agent.stood = true) && going.push({ ok: () => ok({}), no: (statusCode) => no(Object.assign(new Error('not taken'), statusCode ? { statusCode } : {})) })));
   const [some, all] = [{ waiting: true, done: false }, { waiting: true, done: true }];
   const why = () => push.failed(SUB(35).endpoint)?.status;
   const sends = () => (push.test(SUB(35).endpoint), going.pop()!);
