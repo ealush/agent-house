@@ -9,7 +9,6 @@ type Asks = Pick<Win, 'askId' | 'lastAskAt'> | null | undefined;
 export const OLD: For = { old: true };
 
 const KEY = 'ah.for.';
-/** 0 for none. */
 const mark = (text: string) => [...text].reduce((h, c) => (h * 31 + c.codePointAt(0)!) | 0, text.length);
 
 /** Words written now. */
@@ -18,13 +17,12 @@ export const forNow = (text: string, w: Asks): For => (w?.askId ? { of: mark(tex
 export function forOf(uid: string, text: string): For | undefined {
   try {
     const f = JSON.parse(sessionStorage.getItem(KEY + uid)!);
-    if (f?.of === mark(text)) return f;
+    if (text && f?.of === mark(text)) return f;
   } catch {}
 }
 export function keepFor(uid: string, f: For) {
   try {
-    if (f.of) sessionStorage.setItem(KEY + uid, JSON.stringify(f));
-    else sessionStorage.removeItem(KEY + uid);
+    sessionStorage.setItem(KEY + uid, JSON.stringify(f));
   } catch {}
 }
 /** Whether what it asks now is what they were written for: its id changes when its hook tells of it later, its clock doesn't. */

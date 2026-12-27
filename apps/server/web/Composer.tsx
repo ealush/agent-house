@@ -721,7 +721,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const written = resend === undefined && !aside;
     const { ask: its } = writtenFor.current;
     const mine = stillFor(writtenFor.current, w);
-    let prompt = !written || (its && mine) ? w?.askId || undefined : its;
+    // Its id as it is now (a hook heard later changes it); gone, it's still that one's, and the host refuses it.
+    let prompt = !written ? w?.askId || undefined : (its && mine && w?.askId) || its;
     if (w?.ask && written && answersAsk(w.ask, typed)) {
       keepFor(target, (writtenFor.current = forNow(text, w)));
       prompt = writtenFor.current.ask;
