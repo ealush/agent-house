@@ -577,10 +577,9 @@ A limit is over once the agent **answers**, whatever became of its recovery (pau
 attempts) and also while ah was down: more was bought, another account signed in. A message
 to it, or a command like `/usage`, isn't an answer. Its notice can stay on the screen for
 days, and is known as that limit's by its words, after a restart too. A notice on the screen
-of an agent whose conversation ends on its own answer, or on you stopping it, or says those
-very words, is one it quotes, not one it's at. A command of yours isn't sent to the model and
-changes nothing in that. A conversation that's a database and can't be read leaves the
-screen's word in doubt.
+of an agent whose conversation ends on its own answer, or says those very words, is one it
+quotes, not one it's at, whatever you did since (Esc, a command). A conversation that's a
+database and can't be read leaves the screen's word in doubt.
 
 Refused although the time it named has come (Codex cuts the seconds off), it's tried again
 after a minute, then two, four, up to a quarter of an hour. **Cancel** lasts for as long as

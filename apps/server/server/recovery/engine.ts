@@ -126,8 +126,8 @@ export class RecoveryEngine {
   private seen = new Map<string, { agent: string | null; status: string }>();
   /** The limit each conversation last went on from: its notices can linger on screen; they aren't news. */
   private settled = new Map<string, { resetsAt: number | null; notices: string[]; from?: number; until?: number | null }>();
-  /** Conversations that end on their agent's answer, or on you stopping it, by what was read last: it isn't being refused. */
-  private notRefused = new Map<string, boolean>();
+  /** Conversations that end on their agent's answer, by what was read last: it isn't being refused. */
+  private answeredLast = new Map<string, boolean>();
   /** The limits a conversation quotes, by key; of one that's a database, how it stood when read. */
   private quotes = new Map<string, { version?: string; notices: string[] }>();
   /** When a due attempt (by its `nextAttemptAt`) first found its window looking busy, by key. */
@@ -186,7 +186,7 @@ export class RecoveryEngine {
   /** The limit a notice on the screen names is one the session has gone on from, or never was at: its agent only quotes it. */
   private isOver(key: string, notice: string, resetsAt: number | null | undefined): boolean {
     const done = this.settled.get(key);
-    return !!this.notRefused.get(key) || !!this.quotes.get(key)?.notices.includes(notice) || (!!done && (done.notices.includes(notice) || (!!resetsAt && !!done.resetsAt && sameTime(notice, resetsAt, done.resetsAt))));
+    return !!this.answeredLast.get(key) || !!this.quotes.get(key)?.notices.includes(notice) || (!!done && (done.notices.includes(notice) || (!!resetsAt && !!done.resetsAt && sameTime(notice, resetsAt, done.resetsAt))));
   }
 
   /** A limit is over: so is every notice of it, for as long as they stand on the screen. */
@@ -320,7 +320,7 @@ export class RecoveryEngine {
         this.offsets.set(key, got?.size ?? end);
         const lines = got?.lines ?? [];
         const is = standing(t.adapter, lines);
-        if (is.last) this.notRefused.set(key, is.last === 'answer' || is.last === 'stopped');
+        if (is.last) this.answeredLast.set(key, is.last === 'answer');
         const quoted = quotedIn(t.adapter, lines, ADAPTERS[t.adapter]);
         if (quoted.length) this.quotes.set(key, { notices: together(this.quotes.get(key)?.notices ?? [], quoted) });
         const done = this.settled.get(key);
@@ -381,7 +381,7 @@ export class RecoveryEngine {
     const v = await this.deps.version(t.file, t.adapter).catch(() => null);
     if (v?.settled && this.quotes.get(key)?.version === v.version) return;
     const entries = await this.deps.entries(t.file, t.adapter).catch(() => null);
-    this.notRefused.set(key, !entries);
+    this.answeredLast.set(key, !entries);
     if (entries) this.quotes.set(key, { version: v?.settled ? v.version : undefined, notices: entries.slice(-50).flatMap((e) => e.parts.flatMap((p) => (p.type === 'text' && limitNotice(p.text, e.at / 1000)?.label) || [])) });
   }
 
