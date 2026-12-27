@@ -6068,6 +6068,8 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .notify-test {
+  /* As wide for a word as for a sentence, or the word goes below the button. */
+  width: 100%;
   margin-top: 12px;
 }
 

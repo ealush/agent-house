@@ -522,6 +522,9 @@ test('Settings says when the last alert didn’t get here, and why; Send a Test 
     // On its way, which may take a while, it says so.
     const how = page.locator('.notify-test [role=status]');
     await how.getByText('Sending…').waitFor();
+    const left = async () => (await how.boundingBox())!.x - (await page.getByRole('button', { name: 'Send a Test' }).boundingBox())!.x;
+    const beside = await left();
+    assert.ok(beside > 50, 'beside the button');
     await shot(page, 'notify-test-sending.png');
     answer();
     await page.getByText("The last alert didn't get here, just now: this browser's push service turned it down (403).").waitFor();
@@ -537,6 +540,7 @@ test('Settings says when the last alert didn’t get here, and why; Send a Test 
     await how.getByText("Sent. It should show here in a moment. If it doesn't, this device may be holding back the browser's notifications.").waitFor();
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Send a Test');
     await last.waitFor({ state: 'detached' });
+    assert.equal(await left(), beside, 'where Sending… was');
     await shot(page, 'notify-test-sent.png');
     assert.deepEqual(asked, [{ endpoint }, { endpoint }]);
     // Nothing to try where alerts are off.
