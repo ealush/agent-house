@@ -180,8 +180,13 @@ test('allocatePortBlock and interpolateWorkspaceEnv behave deterministically', (
   assert.equal(allocatePortBlock([p1!, p2!], cfg), null);
 
   assert.deepEqual(
-    interpolateWorkspaceEnv({ PORT: '${AH_PORT}', CACHE_DIR: '${AH_TEMP_DIR}/build', 'bad-key': 'x' }, { AH_PORT: '41000', AH_TEMP_DIR: '/tmp/ck-1' }),
+    interpolateWorkspaceEnv({ PORT: '${AH_DEV_PORT}', CACHE_DIR: '${AH_TEMP_DIR}/build', 'bad-key': 'x' }, { AH_DEV_PORT: '41000', AH_TEMP_DIR: '/tmp/ck-1' }),
     { PORT: '41000', CACHE_DIR: '/tmp/ck-1/build' },
+  );
+  // The names the ports had: a file written with them still gets the ports.
+  assert.deepEqual(
+    interpolateWorkspaceEnv({ PORT: '${AH_PORT}', LAST: '${AH_PORT_END}' }, { AH_DEV_PORT: '41000', AH_DEV_PORT_END: '41003' }),
+    { PORT: '41000', LAST: '41003' },
   );
   // A repository can't reach into what the agent's shell runs or loads, nor ah's own variables.
   assert.deepEqual(
@@ -223,7 +228,8 @@ test('CheckoutsService: auto-isolation, rollback, exclusive ownership, overlaps,
     const acq1 = await svc.acquireForLaunch({ uid: 'u1', preset: claude, cwd: repo, name: 'Auth' });
     assert.ok(acq1.checkoutId && acq1.worktree && existsSync(acq1.worktree.path));
     assert.equal(acq1.ports?.start, 41000);
-    assert.equal(acq1.env.AH_PORT, '41000');
+    assert.equal(acq1.env.AH_DEV_PORT, '41000');
+    assert.equal(acq1.env.AH_PORT, undefined, "ah's own port is launch's to say");
     assert.equal(acq1.env.APP_PORT, '41000');
     assert.equal(acq1.env.WORK_ID, acq1.checkoutId);
     assert.ok(existsSync(acq1.env.AH_TEMP_DIR));

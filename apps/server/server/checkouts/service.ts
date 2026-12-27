@@ -241,8 +241,9 @@ export class CheckoutsService {
       AH_WORKSPACE_ROOT: row.path,
       AH_REPO_ROOT: row.repoRoot,
     };
-    if (row.portStart !== null) base.AH_PORT = String(row.portStart);
-    if (row.portEnd !== null) base.AH_PORT_END = String(row.portEnd);
+    // Not AH_PORT: in a session that's the port ah answers on, which its `ah` commands and hooks need.
+    if (row.portStart !== null) base.AH_DEV_PORT = String(row.portStart);
+    if (row.portEnd !== null) base.AH_DEV_PORT_END = String(row.portEnd);
     if (row.tempDir) {
       await mkdir(row.tempDir, { recursive: true, mode: 0o700 }).catch(() => {});
       base.AH_TEMP_DIR = row.tempDir;

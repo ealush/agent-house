@@ -73,7 +73,8 @@ In a git project, each new agent session gets its own branch and folder (a git w
 overwrite each other. Agent House also:
 
 - shows when two checkouts change the same files;
-- gives each checkout its own ports;
+- gives each checkout its own ports, from `$AH_DEV_PORT` to `$AH_DEV_PORT_END`, so two dev servers don't
+  collide;
 - cleans up finished checkouts when it's safe, and never deletes unsaved work.
 
 Turn it off for one session in New session, or for all with

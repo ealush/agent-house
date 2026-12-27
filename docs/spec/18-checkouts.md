@@ -97,17 +97,20 @@ on its record and injected into its session environment:
 - `AH_WORKSPACE_ID` — the stable checkout id (`ck-...`)
 - `AH_WORKSPACE_ROOT` — the checkout's absolute path
 - `AH_REPO_ROOT` — the canonical repository root
-- `AH_PORT` and `AH_PORT_END` — a contiguous port block allocated from
-  `checkouts.portRange` (default `41000–41999`, 4 ports per checkout, disjoint from
-  `preview.ports`)
+- `AH_DEV_PORT` and `AH_DEV_PORT_END` — the first and last port of a contiguous block
+  allocated from `checkouts.portRange` (default `41000–41999`, 4 ports per checkout,
+  disjoint from `preview.ports`). `AH_PORT` isn't one of them: in every session it's the
+  port ah itself answers on
 - `AH_TEMP_DIR` — a per-checkout disposable temp directory reclaimed when the checkout is
   removed
 
 Repositories may optionally place `.ah/workspace.json` at the repo root to declare extra
-static environment variables (with `${AH_PORT}`, `${AH_WORKSPACE_ID}`, `${AH_TEMP_DIR}`,
-`${AH_WORKSPACE_ROOT}` interpolation). A repository can't set what decides which programs
-run or what they load (`PATH`, `HOME`, `SHELL`, `LD_*`, `DYLD_*`, `NODE_OPTIONS`,
-`PYTHON*`, `GIT_*`, …) nor ah's own `AH_*`; those entries are ignored.
+static environment variables (with `${AH_DEV_PORT}`, `${AH_DEV_PORT_END}`,
+`${AH_WORKSPACE_ID}`, `${AH_TEMP_DIR}`, `${AH_WORKSPACE_ROOT}` interpolation; `${AH_PORT}`
+and `${AH_PORT_END}`, the ports' former names, still mean them there). A repository can't
+set what decides which programs run or what they load (`PATH`, `HOME`, `SHELL`, `LD_*`,
+`DYLD_*`, `NODE_OPTIONS`, `PYTHON*`, `GIT_*`, …) nor ah's own `AH_*`; those entries are
+ignored.
 
 *Scope note:* Worktrees and environment allocation are not OS sandboxes. An unrestricted
 agent shell can still write outside its working directory by absolute path; filesystem
