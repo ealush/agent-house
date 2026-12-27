@@ -626,10 +626,10 @@ Sources: `server/usage/{ingest,prices,service}.ts`. Read every minute, increment
 
 | Field | Source | Means |
 |---|---|---|
-| tokens (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`) | `local_telemetry` | read from the agent's own transcript on this host. Claude Code: each message's `usage`, counted **once** per message id (it repeats it on every line of a message). Codex: each turn's `token_count` (`cached_input_tokens` split out of input; reasoning is part of output) |
+| tokens (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`) | `local_telemetry` | read from the agent's own transcript on this host. Claude Code: each message's `usage`, counted **once** per message id (it repeats it on every line of a message); of its cache writes, those kept for an hour are told apart, as they cost more. Codex: each turn's `token_count` (`cached_input_tokens` split out of input; reasoning is part of output) |
 | rate-limit windows | `provider_telemetry` | what Codex recorded the provider told it (`used_percent`, window length, reset) |
 | cooldowns | `screen` / `transcript` | a limit notice or error line (from recovery, CND-5) with its reset |
-| `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's and OpenAI's as of 2026-12-12) or your price (`configured`); **never a bill** |
+| `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's as of 2026-12-27, OpenAI's as of 2026-12-12) or your price (`configured`); **never a bill** |
 | `cost.billing` | your config | `api`, `subscription` or `unknown` per provider: a subscription doesn't bill per token |
 | anything else | unknown | agents that record no usage (Gemini, Grok, opencode, Hermes, Cursor, …) are unknown, not zero; tokens with no price are `unpricedTokens`, left out of the estimate, not counted as free |
 
@@ -645,7 +645,7 @@ added; a transcript ah copied (a fork, a native continuation, a move from anothe
 counts only what's written to it after the copy, since its history counted where it
 happened.
 
-Config: `usage: { retentionDays, prices: { "<model id>": { input, output, cacheRead?, cacheWrite? } }, billing: { anthropic: 'subscription', openai: 'api' } }` (USD per million tokens).
+Config: `usage: { retentionDays, prices: { "<model id>": { input, output, cacheRead?, cacheWrite?, cacheWrite1h? } }, billing: { anthropic: 'subscription', openai: 'api' } }` (USD per million tokens; `cacheWrite` is for an hour's too unless `cacheWrite1h` is given).
 
 ### Routes
 
