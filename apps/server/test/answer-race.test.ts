@@ -316,8 +316,9 @@ for (const [name, preset, screen, offers] of OFFERS)
       // What ah tells once the window has its size and the request is drawn in it: until then its line over it is another width.
       const rows = screen.split('\n').map((l) => l.trimEnd());
       await until(async () => { const seen = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n'); return rows.every((l, i) => (seen[i] ?? '').trimEnd() === l) || null; }, 10_000, 'drawn');
+      // One without rows to pick counts once its screen has gone quiet: some 6 s, and 9 with the host held up.
       let before = '';
-      const w = await until(async () => { await sleep(600); const w = await s.window(); const same = w?.askId === before; before = w?.askId ?? ''; return same && w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
+      const w = await until(async () => { await sleep(600); const w = await s.window(); const same = w?.askId === before; before = w?.askId ?? ''; return same && w?.status === 'waiting' ? w : null; }, 30_000, 'waits');
       // It may still tell of the window at its first width, where the line was too short: withheld, and right within 1.2 s in 48 of 48.
       const settled = Date.now() + 2500;
       const as = (w: any) => `${w.answerable} ${w.denies} ${w.ask.unseen}`;
