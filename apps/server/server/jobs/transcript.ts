@@ -4,7 +4,9 @@
 // and its tail (where the latest reply is) are read. Whose answer a reply is, its place
 // says (`ownAfter`), which misses nothing in between.
 import { open, stat } from 'node:fs/promises';
-import { ADAPTERS } from '../feed/feed.ts';
+import { ADAPTERS, DOC_ADAPTERS } from '../feed/feed.ts';
+import type { Entry } from '../feed/schema.ts';
+import { storeVersion } from '../feed/storeVersion.ts';
 import { turnMark } from '../recovery/classify.ts';
 import { brokenOff, follow, seek, wordsOf, type Following, type Own, type OwnAsk, type Place, type Sought } from './turn.ts';
 
@@ -78,6 +80,53 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
   return f.own;
 }
 
+/** The whole conversations last read (agy, opencode, Hermes, goose keep no line file), by where they are: read again only once one changed. */
+const stores = new Map<string, { version: string; entries: Entry[] }>();
+const STORES = 20;
+
+/**
+ * Such a conversation, in order; null when there's none to read. An entry's place in it is its `seq`, as it is for
+ * the queue that says where a message went in (feed/landed.ts), and its `size` is one past the last.
+ */
+async function entriesOf(source: string, adapter: string): Promise<Entry[] | null> {
+  const key = `${adapter} ${source}`;
+  // Asked before it's read: what's written meanwhile is a change.
+  const stands = await storeVersion(source, adapter);
+  const had = stores.get(key);
+  if (had && stands?.settled && had.version === stands.version) return had.entries;
+  const entries = (await DOC_ADAPTERS[adapter]?.(source).catch(() => null)) ?? null;
+  stores.delete(key);
+  if (entries && stands?.settled) stores.set(key, { version: stands.version, entries });
+  if (stores.size > STORES) stores.delete(stores.keys().next().value!);
+  return entries;
+}
+
+const sizeOf = (entries: Entry[]): number => (entries.at(-1)?.seq ?? -1) + 1;
+
+function ownAmong(entries: Entry[], from: number, o: Sought): Own | null {
+  const start = o.at ?? from;
+  if (o.at !== undefined && start >= sizeOf(entries)) return { at: null, turn: 'taken' };
+  let f: Following = { own: null };
+  // None of these agents says which of its words are its last, or that its turn is over.
+  for (const e of entries) f = follow(f, e, e.seq < start ? -1 : e.seq, o);
+  if (o.gone !== undefined && sizeOf(entries) >= o.gone) f = brokenOff(f);
+  return f.own;
+}
+
+/** One conversation: how long it is, and where the message `o` stands in it. */
+type Conversation = { size: number; own: (from: number, o: Sought) => Own | null | Promise<Own | null> };
+
+/** The one kept at `source`, a file of lines or its agent's own store; null when there's none to read. */
+async function conversationAt(source: string | null, adapter: string): Promise<Conversation | null> {
+  if (source === null) return null;
+  if (DOC_ADAPTERS[adapter]) {
+    const entries = await entriesOf(source, adapter);
+    return entries && { size: sizeOf(entries), own: (from, o) => ownAmong(entries, from, o) };
+  }
+  const size = (await stat(source).catch(() => null))?.size;
+  return size === undefined || !ADAPTERS[adapter] ? null : { size, own: (from, o) => ownIn(source, adapter, from, o) };
+}
+
 /** The conversation a message was typed into, which its session has left since: its file, once ah has found it, and when that was. */
 export type Left = { file: string | null; at: number };
 
@@ -87,20 +136,22 @@ export type Left = { file: string | null; at: number };
  */
 export async function ownAfter(file: string | null, adapter: string, from: number, own: OwnAsk, place: Place, left: Left | null = null): Promise<(AfterMark & { own: Own | null }) | null> {
   const o = seek(own, place);
-  if (o && !o.sure && left && ADAPTERS[adapter]) {
-    const size = async (f: string | null) => (f ? ((await stat(f).catch(() => null))?.size ?? 0) : 0);
+  const now = await conversationAt(file, adapter);
+  if (o && !o.sure && left) {
+    const said = { size: now?.size ?? 0, user: [], replies: [] };
     // First where it was typed in; or it waited in the agent's own hands, and went into the new one.
-    const there = left.file && (await ownIn(left.file, adapter, from, o));
-    if (there && there.at !== null) return { size: await size(file), user: [], replies: [], own: { ...there, moved: true } };
-    const here = file && (await ownIn(file, adapter, 0, { ...o, since: left.at }));
-    const either = here && here.at !== null ? here : there ? { ...there, moved: true as const } : here || null;
-    return { size: await size(file), user: [], replies: [], own: either };
+    const there = (await (await conversationAt(left.file, adapter))?.own(from, o)) ?? null;
+    if (there && there.at !== null) return { ...said, own: { ...there, moved: true } };
+    const here = (await now?.own(0, { ...o, since: left.at })) ?? null;
+    return { ...said, own: here && here.at !== null ? here : there ? { ...there, moved: true } : here };
   }
   // In the file it was found in: the session may have begun another conversation since.
   const where = o?.sure && place && typeof place === 'object' ? place.file : file;
-  const size = where === null ? undefined : (await stat(file ?? where).catch(() => null))?.size;
-  if (where === null || size === undefined || !ADAPTERS[adapter]) return null;
-  const found = o && (await ownIn(where, adapter, from, o));
+  const its = where === file ? now : await conversationAt(where, adapter);
+  const size = (now ?? (file === null ? its : null))?.size;
+  if (size === undefined) return null;
+  // Not a conversation with that line in it any more.
+  const found = o && (its ? await its.own(from, o) : o.at === undefined ? null : { at: null, turn: 'taken' as const });
   return { size, user: [], replies: [], own: found && where !== file ? { ...found, moved: true } : found };
 }
 
@@ -116,6 +167,10 @@ async function slice(file: string, from: number, length: number): Promise<string
 }
 
 export async function readAfter(file: string, adapter: string, from: number): Promise<AfterMark | null> {
+  if (DOC_ADAPTERS[adapter]) {
+    const entries = await entriesOf(file, adapter);
+    return entries && { size: sizeOf(entries), ...saidIn(entries.filter((e) => e.seq >= from)) };
+  }
   const parse = ADAPTERS[adapter];
   const s = await stat(file).catch(() => null);
   if (!s || !parse) return null;
@@ -123,9 +178,7 @@ export async function readAfter(file: string, adapter: string, from: number): Pr
   const spans: string[] = [];
   if (s.size - from <= 2 * SPAN) spans.push(await slice(file, from, s.size - from));
   else spans.push(await slice(file, from, SPAN), await slice(file, s.size - SPAN, SPAN));
-  const user: string[] = [];
-  const replies: Array<{ text: string; at: number }> = [];
-  let seq = 0;
+  const entries: Entry[] = [];
   for (const span of spans) {
     for (const line of span.split('\n')) {
       if (!line.trim()) continue;
@@ -135,15 +188,23 @@ export async function readAfter(file: string, adapter: string, from: number): Pr
       } catch {
         continue; // a span's cut first or last line
       }
-      const e = parse(d, ++seq);
-      if (!e) continue;
-      const text = wordsOf(e);
-      if (!text) continue;
-      if (e.role === 'user') user.push(text);
-      else if (e.role === 'assistant') replies.push({ text, at: e.at });
+      const e = parse(d, entries.length + 1);
+      if (e) entries.push(e);
     }
   }
-  return { size: s.size, user, replies };
+  return { size: s.size, ...saidIn(entries) };
+}
+
+function saidIn(entries: Entry[]): Pick<AfterMark, 'user' | 'replies'> {
+  const user: string[] = [];
+  const replies: Array<{ text: string; at: number }> = [];
+  for (const e of entries) {
+    const text = wordsOf(e);
+    if (!text) continue;
+    if (e.role === 'user') user.push(text);
+    else if (e.role === 'assistant') replies.push({ text, at: e.at });
+  }
+  return { user, replies };
 }
 
 /**

@@ -16,6 +16,9 @@ import type { Entry } from './schema.ts';
  */
 export type ConversationMark = { adapter: string; file: string | null; size: number; seq: number; at: number; conversation?: string };
 
+/** How long the conversation was at its mark, as jobs count it (`AfterMark.size`): in bytes, or one past a document's last entry. */
+export const lengthAt = (mark: ConversationMark): number => (mark.seq ? mark.seq + 1 : mark.size);
+
 /** Adapters whose conversations can be read: every harness with a feed. */
 export const confirms = (adapter: string | undefined): adapter is string => !!adapter && (!!ADAPTERS[adapter] || !!DOC_ADAPTERS[adapter]);
 
