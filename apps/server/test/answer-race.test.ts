@@ -398,6 +398,38 @@ test('the next request never gets the yes of one that looks alike: an old one, o
   assert.deepEqual(wrong, []);
 });
 
+// Cut off, both show the same rows, and no hook says which is which: only that the first was answered tells them apart.
+const BLIND: Array<[string, string, string]> = [
+  ['codex', 'codex', codex(['ls &&', '[… 29 lines] ^a view all'])],
+  ['claude', 'Claude Code without its hooks', cutOff('&& make clean')],
+];
+for (const [preset, name, screen] of BLIND)
+  for (const [how, between] of [['at once', []], ['after a moment of work', ['✳ Working… (3s)\n\n› ']]] as const)
+    test(`a yes tapped twice never answers the next request that looks the same: ${name}, ${how}`, { timeout: 60_000 }, async () => {
+      const s = await asking([`${screen}{next}`, ...between, screen], null, preset);
+      const w = await s.waiting();
+      assert.equal(w.ask.unseen, true);
+      const [yes] = w.ask.options;
+      const tap = (prompt: string) => s.post('choose', { key: yes.key, prompt });
+      // Drawn again, wider and back, however long it stands: the same request, and the first tap on it goes in.
+      for (const cols of ['120', '100']) { ah.tmux('resize-window', '-t', s.id, '-x', cols); await sleep(1200); }
+      assert.equal((await s.window()).askId, w.askId, 'a redraw is no other request');
+      const first = await tap(w.askId);
+      assert.equal(first.status, 200, first.body);
+      await until(() => s.keys().length, 5000, 'the yes');
+      if (between.length) { await sleep(1500); s.next(); }
+      await sleep(5000);
+      const again = await tap(w.askId);
+      assert.deepEqual([again.status, s.keys().length], [409, 1], `the same tap 5 s later: ${again.body} ${s.keys()}`);
+      const next = await until(async () => { const w2 = await s.window(); return w2?.status === 'waiting' && w2.askId !== w.askId ? w2 : null; }, 5000, 'the next one, as another');
+      // It stands as long as you like, and stays that one.
+      for (const cols of ['120', '100']) { ah.tmux('resize-window', '-t', s.id, '-x', cols); await sleep(2500); }
+      assert.equal((await s.window()).askId, next.askId, 'nor is a redraw of the second');
+      const second = await tap(next.askId);
+      assert.deepEqual([second.status, s.keys().length], [200, 2], second.body);
+      await s.end();
+    });
+
 // Every step of a question's dialog as Claude Code draws it: what ah offers there goes in. `rows`: a row picked by its key.
 const FIX = fileURLToPath(new URL('../server/fixtures/question-dialog/', import.meta.url));
 const drawn = (name: string) => readFileSync(join(FIX, `${name}.txt`), 'utf8').trimEnd();

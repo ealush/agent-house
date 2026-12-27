@@ -15,15 +15,62 @@ test('the next prompt can be answered at once', () => {
   assert.equal(g.claim('u1', 'ask-b', 50), true);
 });
 
-test('a pass that sees the session leave the prompt lets the same prompt be answered again', () => {
+test('a pass that sees the session leave the prompt lets the same prompt be answered again, as another one', () => {
   const g = new AnswerGuard();
+  assert.equal(g.id('u1', 'ask-a', 0), 'ask-a');
   g.claim('u1', 'ask-a', 0);
-  g.observe([{ uid: 'u1', status: 'waiting', askId: 'ask-a' }]);
-  assert.equal(g.claim('u1', 'ask-a', 10), false, 'still on screen: still answered');
-  g.observe([{ uid: 'u1', status: 'busy', askId: null }]);
-  assert.equal(g.claim('u1', 'ask-a', 20), true, 'it moved on, then asked the same thing again');
-  g.observe([]);
-  assert.equal(g.claim('u1', 'ask-a', 30), true, 'the session is gone');
+  assert.equal(g.id('u1', 'ask-a', 5), 'ask-a', 'still on screen: still answered');
+  assert.equal(g.claim('u1', 'ask-a', 10), false);
+  g.id('u1', null, 15);
+  const next = g.id('u1', 'ask-a', 20);
+  assert.notEqual(next, 'ask-a', 'it moved on, then asked what looks the same');
+  assert.equal(g.idNow('u1', 'ask-a'), next, 'a look finds what the pass said');
+  assert.equal(g.claim('u1', next, 25), true);
+  assert.equal(g.id('u2', 'ask-a', 30), 'ask-a', 'each session has its own count');
+});
+
+test('nobody saw it go: once the hold is over it is another one, and only an answer makes it that', () => {
+  const g = new AnswerGuard();
+  for (let t = 0; t < 60_000; t += 1000) assert.equal(g.id('u1', t % 3000 ? 'ask-a' : null, t), t % 3000 ? 'ask-a' : null, 'drawn again, gone for a moment: the same one');
+  g.claim('u1', 'ask-a', 60_000);
+  assert.equal(g.id('u1', 'ask-a', 60_000 + ANSWER_HOLD_MS - 1), 'ask-a');
+  const next = g.id('u1', 'ask-a', 60_000 + ANSWER_HOLD_MS);
+  assert.notEqual(next, 'ask-a');
+  assert.equal(g.id('u1', 'ask-a', 200_000), next);
+  // A different one right behind it has its id from its first pass on.
+  g.claim('u1', next, 200_000);
+  const other = g.id('u1', 'ask-b', 200_100);
+  assert.equal(g.id('u1', 'ask-b', 300_000), other);
+});
+
+test('while its keys go in, whatever the screen shows, it stays the one that is answered', () => {
+  const g = new AnswerGuard();
+  g.claim('u1', 'ask-a', 0, true);
+  assert.equal(g.id('u1', null, 50), null);
+  assert.equal(g.id('u1', 'ask-a', ANSWER_HOLD_MS * 3), 'ask-a', 'a slow machine');
+  assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS * 3), false);
+  g.typed('u1', 'ask-a', ANSWER_HOLD_MS * 3);
+  assert.equal(g.id('u1', 'ask-a', ANSWER_HOLD_MS * 4 - 1), 'ask-a');
+  assert.notEqual(g.id('u1', 'ask-a', ANSWER_HOLD_MS * 4), 'ask-a');
+});
+
+test('the count outlives a restart, and keys that never went out leave it', () => {
+  const kept = new Map<string, number>();
+  const count = { get: (u: string) => kept.get(u) ?? 0, set: (u: string, n: number) => void kept.set(u, n) };
+  const g = new AnswerGuard(count);
+  g.claim('u1', 'ask-a', 0);
+  assert.notEqual(new AnswerGuard(count).id('u1', 'ask-a', 1), 'ask-a', 'restarted right after the answer');
+  g.release('u1', 'ask-a');
+  assert.equal(new AnswerGuard(count).id('u1', 'ask-a', 2), 'ask-a');
+});
+
+test("a question's steps are one question: its id has no count", () => {
+  const g = new AnswerGuard();
+  g.claim('u1', 'ask-q', 0);
+  assert.equal(g.id('u1', 'ask-q', ANSWER_HOLD_MS, false), 'ask-q');
+  g.claim('u1', 'ask-q', ANSWER_HOLD_MS);
+  assert.equal(g.id('u1', 'ask-q', ANSWER_HOLD_MS + 1, false), 'ask-q');
+  assert.equal(g.claim('u1', 'ask-q', ANSWER_HOLD_MS + 2), false, 'and it is held as before');
 });
 
 test('an answer holds only so long without a pass seeing it land', () => {
