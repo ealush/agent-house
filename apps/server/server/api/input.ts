@@ -43,9 +43,10 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const id = body.id === undefined ? undefined : str(body.id, 'id', 40);
       if (id !== undefined && !/^[\w-]{1,40}$/.test(id)) throw new HttpError(400, 'invalid id');
       const text = str(body.text, 'text', MESSAGE_MAX);
+      const prompt = promptSeen(body);
       let out;
       try {
-        out = await core.send(m[1], text, body.enter !== false, undefined, { id, by: saysWho(req), actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
+        out = await core.send(m[1], text, body.enter !== false, undefined, { id, prompt, by: saysWho(req), actorUid: actorUid(req), person: byPerson(req, caller), device: personDevice(req, caller) });
       } catch (err) {
         audit(req, 'session.send.failed', { ref: m[1], ...failure(err) });
         if (devlog.enabled) devlog.event('send', { ref: m[1], id, outcome: 'failed', error: (err as Error).message, ...(await messageDetail(text)) });

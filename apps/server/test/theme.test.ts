@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseThemeMode, resolveTheme, toggleMode, TERMINAL_THEME } from '../web/theme.ts';
+import { parseThemeMode, resolveTheme, toggleMode } from '../web/theme.ts';
+import { omarchyTerminal, TERMINAL_THEME } from '../web/terminalPalette.ts';
 
 test('unknown stored values fall back to system', () => {
   assert.equal(parseThemeMode('dark'), 'dark');
@@ -40,7 +41,7 @@ test('the terminal keeps one full dark ANSI palette in every UI theme', () => {
 });
 
 test('an Omarchy palette maps onto the UI tokens and the terminal, the way Omarchy maps its terminals', async () => {
-  const { omarchyVars, omarchyTerminal, resolveTheme, setOmarchyPalette } = await import('../web/theme.ts');
+  const { omarchyVars, resolveTheme, setOmarchyPalette } = await import('../web/theme.ts');
   const p = { name: 'tokyo-night', mode: 'dark' as const, colors: { background: '#1a1b26', foreground: '#a9b1d6', bright_foreground: '#c0caf5', accent: '#7aa2f7', muted: '#414868', red: '#f7768e' } };
   const v = omarchyVars(p);
   assert.equal(v['--bg'], '#1a1b26');

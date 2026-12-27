@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { oneAtATime } from '../web/poll.ts';
+import { oneAtATime } from '../web/oneAtATime.ts';
 
 const settled = () => new Promise((r) => setImmediate(r));
 

@@ -461,10 +461,44 @@ test('Run on: a prompt there is answered from the hub, and the guardrail reads t
     assert.equal(typed(), '');
     // You may, once, and only the prompt you saw.
     assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve', prompt: 'another' } })).json().code, 'prompt_changed');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: '2', prompt: 'another' } })).json().code, 'prompt_changed');
+    assert.equal(typed(), '');
     assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '2' } })).status, 200);
     await until(() => typed() === '2', 5000, 'typed there');
     assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '2' } })).json().code, 'already_answered');
     assert.ok(w.askId);
+  } finally {
+    await house.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Run on: a request there seen in part takes your number for it, and none from a job', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-keys-'));
+  const file = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
+  // Its beginning is off the screen: what stands over its question is the end of a longer command.
+  const rows = readFileSync(file('../server/fixtures/permission/claude-2.1.358-command-80x24.txt'), 'utf8').split('\n');
+  writeFileSync(join(dir, 'cut.txt'), [' │ && echo done', ...rows.slice(rows.findIndex((l) => /Do you want to proceed/.test(l)) - 1)].join('\n'));
+  const house = await startHouse({ agents: [{ id: 'asker', name: 'Asker', questions: 'claude', command: `exec ${process.execPath} ${file('./fixtures/drawn-dialog.js')} ${dir}/keys.log ${dir}/cut.txt`, match: '^node$', approveKeys: ['Enter'], denyKeys: ['Escape'], waitingPatterns: ['Do you want to proceed'] }] });
+  try {
+    const { hub, farId, farProject } = house;
+    const typed = () => (existsSync(`${dir}/keys.log`) ? readFileSync(`${dir}/keys.log`, 'utf8') : '');
+    const made = await http(hub, 'POST', '/api/windows', { body: { preset: 'asker', cwd: farProject, placement: { hostId: farId } } });
+    assert.equal(made.status, 201, made.body);
+    const { uid } = made.json();
+    const w = await until(async () => { const x = await windowOf(hub, uid); return x?.status === 'waiting' && x.ask?.options?.length && x; }, 15_000, 'it asks');
+    assert.equal(w.ask.cut, true, JSON.stringify(w.ask));
+    const job = (await http(hub, 'POST', '/api/jobs', { body: { name: 'Goes on', action: { kind: 'send', target: uid, text: '1' }, trigger: { kind: 'manual' } } })).json();
+    assert.equal((await http(hub, 'POST', `/api/jobs/${job.id}/run`, { body: {} })).status, 200);
+    const ran = await until(async () => (await http(hub, 'GET', `/api/jobs/${job.id}`)).json().runs.find((r: any) => /succeeded|failed/.test(r.state)), 15_000, 'the job ran');
+    assert.equal(ran.state, 'failed');
+    assert.match(JSON.stringify(ran), /nobody looks when a job runs/);
+    const say = (prompt: string) => http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: '1', prompt } });
+    assert.equal((await say('another')).json().code, 'prompt_changed');
+    assert.equal(typed(), '', 'nothing typed there');
+    const yes = await say(w.askId);
+    assert.equal(yes.status, 200, yes.body);
+    await until(() => typed() === 'KEY:"1"\n', 5000, 'your yes, to the one you saw');
   } finally {
     await house.close();
     rmSync(dir, { recursive: true, force: true });

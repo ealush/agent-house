@@ -4,7 +4,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
 import { asOwner, startAh, cleanup, http, signIn, OWNER, TAILNET_DNS, type Ah } from '../helpers.ts';
+import { alertsOn, enroll, leftAlone, standInRelay } from './phone.ts';
 
 let ah: Ah;
 before(async () => {
@@ -146,6 +148,46 @@ test('every protected route refuses anonymous callers, also via /h/<self>/', asy
       const viaSelf = await http(ah, method, `/h/${(await http(ah, 'GET', '/api/hello')).json().hostname}${path}`, { body });
       assert.equal(viaSelf.status, 401, `${method} /h/self${path} → ${viaSelf.status}`);
     }
+  }
+});
+
+test('an app sign-in left only its alerts opens no route, terminal or stream', async () => {
+  const relay = await standInRelay();
+  const idle = await startAh({ pushRelay: relay.url, auth: { idleHours: 3 / 3600 } });
+  try {
+    const phone = await enroll(idle, 'phone');
+    await alertsOn(idle, phone);
+    await leftAlone(idle, phone);
+    const own: typeof PROTECTED = [
+      ['GET', '/api/push/relay'],
+      ['PUT', '/api/push/relay', {}],
+      ['DELETE', '/api/push/relay'],
+      ['POST', '/api/push/relay/test', {}],
+      ['PUT', '/api/push/apns', {}],
+      ['PUT', '/api/push/apns/activity', {}],
+      ['DELETE', `/api/auth/sessions/${phone.sessionId}`],
+      ['DELETE', `/api/auth/devices/${phone.deviceId}`],
+    ];
+    for (const [method, path, body] of [...PROTECTED, ...own]) {
+      // As the app asks, and as a page would. Without an Origin a write from nobody is refused before that.
+      assert.equal((await http(idle, method, path, { body, token: phone.token })).status, 401, `${method} ${path}`);
+      const bare = (await http(idle, method, path, { body, token: phone.token, origin: null })).status;
+      assert.equal(bare, method === 'GET' ? 401 : 403, `${method} ${path}, no Origin`);
+    }
+    // What anyone may ask before signing in answers it as anyone.
+    for (const [method, path, body] of [['GET', '/api/auth/status'], ['POST', '/api/auth/register/options', {}], ['POST', '/api/auth/native/enroll/options', {}]] as typeof PROTECTED) {
+      const [it, anyone] = [await http(idle, method, path, { body, token: phone.token }), await http(idle, method, path, { body })];
+      assert.deepEqual([it.status, it.body], [anyone.status, anyone.body], `${method} ${path}`);
+    }
+    for (const path of ['/ws/@1', '/ws/live']) {
+      const ws = new WebSocket(`ws://127.0.0.1:${idle.port}${path}`, { headers: { host: `localhost:${idle.port}`, authorization: `Bearer ${phone.token}` } });
+      const status = await new Promise((r) => ws.on('unexpected-response', (_, res) => r(res.statusCode)).on('open', () => r('open')).on('error', () => {}));
+      assert.ok(status === 401 || status === 403, `${path}: ${status}`);
+      ws.terminate();
+    }
+  } finally {
+    await cleanup(idle);
+    relay.close();
   }
 });
 

@@ -61,7 +61,7 @@ import './styles.css';
 import './site-theme.css';
 import { whenIdle } from './idle.ts';
 import { watchBoxes } from './unsent.ts';
-import { loadMarkdown } from './Markdown.tsx';
+import { loadMarkdown } from './markdownLoad.ts';
 import { installWorker } from './notify.ts';
 import { Unreachable } from './Unreachable.tsx';
 import { isNetworkError } from './errors.ts';

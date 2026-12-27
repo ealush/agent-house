@@ -1,5 +1,5 @@
 // Push on this device, turned on, off and looked after: loaded with its dialog and once the page is up (pushCare.ts), not with the page.
-import { type PushEvents, type Preview, type PushChoice, registerWorker, CHOSEN } from './notify.ts';
+import { type PushEvents, type Preview, type PushChoice, registerWorker, chosen, CHOSEN } from './notify.ts';
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify(body) });
@@ -33,10 +33,6 @@ export async function testPush(): Promise<boolean> {
   return (await post<{ sent: boolean }>('/api/push/test', { endpoint: sub.endpoint })).sent;
 }
 
-export async function pushStatus(): Promise<PushEvents | null> {
-  return (await pushState())?.events ?? null;
-}
-
 function choose(events: PushChoice | null) {
   try {
     if (events) localStorage.setItem(CHOSEN, JSON.stringify(events));
@@ -56,8 +52,15 @@ export async function enablePush(choice: PushChoice): Promise<void> {
   const sub =
     (await worker.pushManager.getSubscription()) ??
     (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource }));
-  await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+  // Kept here first: a page that looks meanwhile (pushCare.ts renewPush) would put the last choice back.
+  const was = chosen();
   choose({ ...events, preview });
+  try {
+    await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+  } catch (e) {
+    choose(was);
+    throw e;
+  }
 }
 
 export async function disablePush(): Promise<void> {

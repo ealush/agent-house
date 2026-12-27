@@ -14,6 +14,7 @@ import { dirname, join } from 'node:path';
 import { apnsPayload, resolvedPayload, type ApnsAlert, type ApnsEvents, type ApnsPreview, type ApnsResolved } from './apns.ts';
 import { sealBox, type BoxKind } from './pushBox.ts';
 import { DomainError } from './errors.ts';
+import { InFlight } from './inFlight.ts';
 
 /** Why a phone's alerts stopped: its ticket was refused (the app makes another), or its token is dead. */
 export type RelayStopped = 'ticket' | 'gone';
@@ -25,8 +26,10 @@ type RelayDevice = {
   secret: string;
   events: ApnsEvents;
   preview: ApnsPreview;
-  /** The native sign-in that turned it on. */
+  /** The native sign-in it's for. */
   sessionId: string;
+  /** The one that turned it on, if the app has signed in again since: its ticket names the key made from that. */
+  sender?: string;
   label: string;
   at: number;
   stopped: RelayStopped | null;
@@ -97,7 +100,26 @@ export class PushRelay {
 
   /** What this host proves to the relay that it's the one a sign-in's ticket is for. */
   private senderKey(sessionId: string): Buffer {
-    return createHmac('sha256', this.key!).update(`sender ${sessionId}`).digest();
+    return createHmac('sha256', this.key!).update(`sender ${this.devices.get(sessionId)?.sender ?? sessionId}`).digest();
+  }
+
+  /** Whether this sign-in may still be alerted (Auth.mayAlert). */
+  mayAlert: (sessionId: string) => boolean = () => true;
+  private sending = new InFlight();
+
+  /** Whether this sign-in's device has alerts on, and they get through. */
+  alerts(sessionId: string) {
+    const d = this.devices.get(sessionId);
+    return !!d?.ticket && (d.events.waiting || d.events.done);
+  }
+
+  /** The app signed in again: its registration is the new sign-in's, still sent with the key its ticket names. */
+  move(from: string, to: string) {
+    const d = this.devices.get(from);
+    if (!d) return;
+    this.devices.delete(from);
+    this.devices.set(to, { ...d, sessionId: to, sender: d.sender ?? from });
+    this.persist();
   }
 
   status(sessionId: string | null) {
@@ -115,13 +137,15 @@ export class PushRelay {
     if (!this.enabled) throw new PushRelayError(409, 'No relay for alerts is set on this host (see "pushRelay" in config.json)');
     if (!TICKET_RE.test(d.ticket)) throw new PushRelayError(400, 'invalid ticket');
     if (!SECRET_RE.test(d.secret) || Buffer.from(d.secret, 'base64url').length !== 32) throw new PushRelayError(400, 'invalid secret');
-    this.devices.set(d.sessionId, { ticket: d.ticket, secret: d.secret, events: d.events, preview: d.preview, sessionId: d.sessionId, label: d.label.slice(0, 80), at: Date.now(), stopped: null });
+    const sender = this.devices.get(d.sessionId)?.sender;
+    this.devices.set(d.sessionId, { ...(sender ? { sender } : {}), ticket: d.ticket, secret: d.secret, events: d.events, preview: d.preview, sessionId: d.sessionId, label: d.label.slice(0, 80), at: Date.now(), stopped: null });
     this.paused.delete(d.sessionId);
     this.persist();
   }
 
   /** Turned off, signed out, revoked, expired or removed: its ticket and secret go. */
   forgetSession(sessionId: string) {
+    this.sending.stop(sessionId);
     this.paused.delete(sessionId);
     if (this.devices.delete(sessionId)) this.persist();
   }
@@ -176,20 +200,20 @@ export class PushRelay {
   }
 
   private async deliver(d: RelayDevice, kind: BoxKind, payload: Parameters<typeof sealBox>[2]): Promise<RelayOutcome> {
-    if (!d.ticket) return d.stopped ?? 'ticket';
+    if (!d.ticket || !this.mayAlert(d.sessionId)) return d.stopped ?? 'ticket';
     if (Date.now() < (this.paused.get(d.sessionId) ?? 0)) return 'slow_down';
     const { ticket } = d;
     try {
       const box = sealBox(Buffer.from(d.secret, 'base64url'), kind, payload);
-      const r = await fetch(`${this.origin}/v1/send`, {
+      const r = await this.sending.run(d.sessionId, (ended) => fetch(`${this.origin}/v1/send`, {
         method: 'POST',
         // Nothing of this host's but the key it proves itself with.
         headers: { authorization: `Bearer ${this.senderKey(d.sessionId).toString('base64url')}`, 'content-type': 'application/json', 'user-agent': 'ah' },
         body: JSON.stringify({ v: 1, kind, ticket, box }),
         // A ticket goes to the relay it's for and nowhere it points.
         redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
-      });
+        signal: AbortSignal.any([ended, AbortSignal.timeout(15_000)]),
+      }));
       await r.body?.cancel();
       if (r.status === 200) return 'sent';
       if (r.status === 401 || r.status === 410) {
@@ -209,6 +233,8 @@ export class PushRelay {
       }
       console.error(`alert through the relay failed: ${r.status}`);
     } catch (err) {
+      // Its sign-in ended while it was being sent.
+      if ((err as Error).name === 'AbortError') return 'ticket';
       const cause = (err as { cause?: { code?: string } }).cause?.code;
       console.error(`alert through the relay failed: ${cause ?? (err as Error).message}`);
     }

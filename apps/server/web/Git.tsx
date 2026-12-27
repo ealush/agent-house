@@ -18,7 +18,8 @@ import { GitHubLink } from './GitHubLink.tsx';
 export { parsePatch } from './patch.ts';
 import { parsePatch, type FileDiff, type Line } from './patch.ts';
 import { alsoUnsent } from './unsent.ts';
-import { every, oneAtATime } from './poll.ts';
+import { every } from './poll.ts';
+import { oneAtATime } from './oneAtATime.ts';
 import { age } from './agents.ts';
 
 type At = { file: string; i: number };

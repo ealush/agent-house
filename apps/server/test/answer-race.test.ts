@@ -436,8 +436,16 @@ for (const hooked of [true, false])
         const question = f.startsWith('question');
         const file = join(SCREENS, 'question-dialog', /-multi-/.test(f) ? 'ask-multi.json' : /-two-/.test(f) ? 'ask-two.json' : 'ask.json');
         const s = await asking([readFileSync(join(SCREENS, f), 'utf8').trimEnd()], !hooked ? null : question ? { all: JSON.parse(readFileSync(file, 'utf8')) } : 'pnpm test', 'claude', [Number(cols), Number(rows)]);
-        await sleep(900);
-        const w = await s.window();
+        // Known as it stands: told by its hook where it has one, and the same request twice in a row.
+        let before = '';
+        const known = await until(async () => {
+          await sleep(200);
+          const w = await s.window();
+          const same = w?.askId === before;
+          before = w?.askId ?? '';
+          return same && w?.status === 'waiting' && (!hooked || w.statusSource === 'hook') ? w : null;
+        }, 10_000, 'waits').catch(() => null);
+        const w = known ?? await s.window();
         const prompt = w.askId;
         const [way, sent] = w.status !== 'waiting' ? ['not waiting']
           : w.ask.options?.length ? ['a row', s.post('choose', { key: w.ask.options[0].key, prompt })]

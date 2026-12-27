@@ -88,12 +88,23 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
-/** In the page: once it's `dead`, its streams stay open and nothing they say arrives. */
+/** In the page: once it's `dead`, its streams stay open and nothing they say arrives. With `held`, it arrives, in order, when that's let go. */
 function deaf() {
+  const w = window as { dead?: boolean; held?: Array<() => void>; letGo?: () => void };
+  w.letGo = () => {
+    const held = w.held ?? [];
+    w.held = undefined;
+    for (const say of held) say();
+  };
   window.EventSource = class extends EventSource {
     constructor(url: string | URL, o?: EventSourceInit) {
       super(url, o);
-      for (const name of ['state', 'patch', 'ping', 'snapshot', 'append']) this.addEventListener(name, (e) => (window as { dead?: boolean }).dead && e.stopImmediatePropagation());
+      for (const name of ['state', 'patch', 'ping', 'snapshot', 'append']) this.addEventListener(name, (e) => {
+        if (!w.dead && !w.held) return;
+        e.stopImmediatePropagation();
+        const { data, lastEventId, origin } = e as MessageEvent;
+        w.held?.push(() => this.dispatchEvent(new MessageEvent(name, { data, lastEventId, origin })));
+      });
     }
   };
 }
@@ -500,29 +511,33 @@ for (const [after, view, rests] of [[200, 'gui', true], [3000, 'gui', false], [3
     await page.waitForTimeout(STOOD + PAUSE_MS);
     let sent = 0;
     page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/choose') && sent++);
-    await page.evaluate(() => Object.assign(window, { dead: true }));
+    await page.evaluate(() => Object.assign(window, { held: [] }));
     const asked = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
     const { uid, askId } = await asked();
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
     await until(async () => !(await asked()).ask, 10_000, 'nothing asked');
+    // The host is at its next request before the page hears of the old one's end. When that reaches the page is the page's own
+    // time, not how long the agent, tmux and the host take: what it's told as it's refused is from before, and its stream is held.
+    const between = (await http(ah, 'GET', '/api/state')).json();
+    writeFileSync(next, '');
+    await until(async () => (await asked()).ask?.text.includes('build-2'), 10_000, 'the next request, at the host');
+    await page.route('**/api/state', async (route) => ((await page.evaluate(() => !!(window as any).held)) ? route.fulfill({ json: between }) : route.continue()));
     // In the page's own time: when the refusal came, the new card, and whether it ever rested.
-    await page.evaluate((sel) => {
+    await page.evaluate(([sel, after]) => {
       const w = Object.assign(window, { seen: { refused: 0, shown: 0, rested: false } });
       const fetched = window.fetch;
       window.fetch = async (...a) => { const r = await fetched(...a); if (r.status === 409) w.seen.refused = performance.now(); return r; };
+      let gone = false;
       const look = () => {
+        if (!gone && w.seen.refused && !document.querySelector(sel)) (gone = true, setTimeout(() => (window as any).letGo(), after));
         if (!w.seen.shown && document.querySelector(sel)?.textContent?.includes('build-2')) w.seen.shown = performance.now();
         w.seen.rested ||= !!document.querySelector('[data-rests]');
         requestAnimationFrame(look);
       };
       look();
-    }, view === 'gui' ? '.approval' : '.ask-banner');
+    }, [view === 'gui' ? '.approval' : '.ask-banner', after] as const);
     const seen = () => page.evaluate(() => ({ ...(window as any).seen, now: performance.now() }) as { refused: number; shown: number; rested: boolean; now: number });
     await yes.click();
-    await card.waitFor({ state: 'detached', timeout: 4000 });
-    await page.evaluate(() => Object.assign(window, { dead: false }));
-    await page.waitForTimeout(after);
-    writeFileSync(next, '');
     await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 10_000 });
     const b = (await yes.boundingBox())!;
     const press = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);

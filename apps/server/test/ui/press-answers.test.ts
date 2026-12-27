@@ -36,9 +36,12 @@ const engineOf = async (name: string) => {
 };
 
 type Status = 'waiting' | 'busy' | 'idle';
-type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; chat?: boolean };
+type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; /** Its answers have letters. */ lettered?: boolean; /** A list without numbers, of more than nine. */ long?: boolean; chat?: boolean };
 const now = Math.floor(Date.now() / 1000);
 const ANSWERS = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
+/** Codex's, whose answers have letters. */
+const LETTERED = [{ key: 'y', label: 'Yes, proceed' }, { key: 'p', label: "Yes, and don't ask again for commands that start with `./keys`" }, { key: 'a', label: 'Always allow' }, { key: 'n', label: 'No, use something else' }, { key: 'esc', label: 'No, and tell Codex what to do differently' }];
+const LONGER = Array.from({ length: 11 }, (_, i) => ({ key: `nav:${i}`, label: `Harbour ${i + 1}` }));
 const OPTIONS = [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }];
 
 function stateOf(c: Change) {
@@ -48,7 +51,7 @@ function stateOf(c: Change) {
   state.jobs = c.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'j', runId: 'r', name: 'Nightly', title: c.decision, body: 'It would go out.', askedAt: now, options: ['Deploy', 'Skip'], freeText: true }] } : null;
   state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: c.from ? { uid: c.from, title: 'B', agent: 'claude' } : null })), count: c.notices.length } : null;
   const ask = c.approve ? { kind: 'approval', text: 'May I go on?' } : c.one ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which key?', multiSelect: false, options: OPTIONS, total: 1, answered: 0 } } : c.pick ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which of these?', multiSelect: true, options: OPTIONS, total: 1, answered: 0 } }
-    : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: ANSWERS };
+    : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: c.long ? LONGER : c.lettered ? LETTERED : ANSWERS };
   state.windows = Object.entries(c.sessions ?? { A: 'waiting' }).map(([name, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name, title: name, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`, status, limit: null,
     queued: 0, unsent: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1), busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'idle' ? null : now - 300,
@@ -1110,13 +1113,9 @@ for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session b
 });
 
 // Before the question has the keyboard nothing has it: a digit then isn't the beginning of a message, which would keep the next one from the question as well.
-for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${name}: gone to a waiting session by a key, a digit ${behind} ms behind it is for nobody, and the next one answers; letters are a message`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
-  for (const keys of ['1', 'hey']) await inTime(async () => {
+for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${name}: gone to a waiting session by a key, a digit ${behind} ms behind it is for nobody, and the next one answers; letters are a message, all of them`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const keys of ['1', 'hey']) {
     const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
-    // A key takes its time to the page, some 35 ms in Firefox: what counts is who had the keyboard when the first one came.
-    await page.evaluate((key) => window.addEventListener('keydown', (e) => {
-      if (e.key === key) (window as unknown as { first?: boolean }).first ??= !document.activeElement?.closest('.approval');
-    }, true), keys[0]);
     await page.keyboard.press('Alt+ArrowDown');
     if (behind) await page.waitForTimeout(behind);
     await page.keyboard.type(keys);
@@ -1125,16 +1124,8 @@ for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${
     assert.deepEqual(sent, []);
     const box = page.locator('.composer textarea').first();
     if (keys === 'hey') {
-      // (Slower than the question, the letters find it with the keyboard, and are for no answer of it.)
-      const there = await box.inputValue();
-      assert.ok(!there || 'hey'.endsWith(there), there);
-      const first = await page.evaluate(() => (window as unknown as { first?: boolean }).first);
-      if (first) assert.equal(there, 'hey');
-      // Chromium is quick enough to see it at least once in a few pages.
-      else if (!behind && name === 'Chromium') {
-        await ctx.close();
-        throw new Late('behind the question');
-      }
+      // Sooner than the question or not.
+      assert.equal(await box.inputValue(), 'hey');
     } else {
       assert.equal(await box.inputValue(), '', 'nothing is written');
       await page.keyboard.press('1');
@@ -1142,7 +1133,7 @@ for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${
       assert.deepEqual(sent, ['choose'], 'the next one answers');
     }
     await ctx.close();
-  });
+  }
 });
 
 // Two rules decide on the keys right behind the Enter that goes there: they aren't for the session you left, nor a message sent (askGuard.ts, `cameWith`), and answer nothing you can't have read.
@@ -1297,6 +1288,104 @@ for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`$
   assert.deepEqual(sent, ['choose'], 'after a pause it answers');
   await ctx.close();
 }));
+
+// A question has the keyboard and letters are no answer to it: they were for nobody, a whole message at the speed people type.
+for (const [name, , path] of ENGINES) for (const [when, by] of [['at a person\'s speed', 'Alt+ArrowDown'], ['after reading the question', 'Alt+ArrowDown'], ['by Reply', 'Control+Alt+r']] as const) test(`${name}: a message begun on a question, ${when}, is in the box from its first letter, digits and all, and answers nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, by === 'Alt+ArrowDown' ? '#bbe90020' : '#bbe90021', '.composer textarea');
+  await page.keyboard.press(by);
+  await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+  if (when === 'after reading the question') await page.waitForTimeout(2500);
+  await page.keyboard.type('Take 2 of them, 1 now', { delay: 70 });
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('.composer textarea').first().inputValue(), 'Take 2 of them, 1 now');
+  assert.deepEqual(sent, []);
+  // Back to the question, its digits answer.
+  await page.keyboard.press('Control+Alt+r');
+  await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+  await page.waitForTimeout(800);
+  await page.keyboard.press('1');
+  await answered(sent, 1);
+  assert.deepEqual(sent, ['choose']);
+  await ctx.close();
+});
+
+const MESSAGES = ['yes but use pnpm', 'please wait', 'always ask me first', 'no, use yarn', 'hold on'];
+for (const [name, , path] of ENGINES) for (const slow of [true, false]) test(`${name}: on answers that have letters, a message typed ${slow ? 'after reading the question' : 'at once'} is all in the box and gives none of them`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' }, lettered: true }, '#bbe90020', '.composer textarea');
+  const box = page.locator('.composer textarea').first();
+  for (const words of MESSAGES) {
+    await page.keyboard.press('Alt+ArrowDown');
+    if (slow) {
+      await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+      await page.waitForTimeout(1200);
+    }
+    await page.keyboard.type(words, { delay: slow ? 70 : 0 });
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual([await box.inputValue(), sent], [words, []]);
+    await box.fill('');
+    await page.keyboard.press('Alt+ArrowUp');
+    await page.locator('.gui .approval').waitFor({ state: 'detached' });
+    await page.waitForTimeout(700);
+  }
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) for (const [place, view, at] of [['the conversation', 'gui', '#bbe90020'], ['under the terminal', 'terminal', '#bbe90020'], ['the Inbox', 'gui', '']] as const) test(`${name}, ${place}: answers that have letters show their digits, and take them from the question; a letter only once the keyboard is on an answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  // One browser for all of them.
+  await engineOf(name);
+  await Promise.all(([['2', 'p'], ['4', 'n'], ['5', 'esc'], ['ArrowDown y', 'y'], ['Tab y', 'y'], ['ArrowDown p', 'p'], ['Escape', null]] as const).map(async ([keys, gives]) => {
+    const where = `${place}, ${keys}`;
+    const { ctx, page, sent } = await open(name, { lettered: true }, at, '.ask-panel .ask-option', view);
+    const given: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/choose')) given.push(JSON.parse(r.postData()!).key); });
+    await page.waitForTimeout(1200);
+    const panel = page.locator('.ask-panel').first();
+    assert.deepEqual(await panel.locator('kbd').allInnerTexts(), ['1', '2', '3', '4', '5'], where);
+    await panel.focus();
+    await page.waitForTimeout(700);
+    if (place !== 'the conversation') {
+      // No message box beside it: a letter is for nobody.
+      for (const letter of ['y', 'p', 'a', 'n']) await page.keyboard.press(letter, { delay: 20 });
+      await page.waitForTimeout(700);
+      assert.deepEqual(sent, [], `${where}: a letter`);
+    }
+    for (const key of keys.split(' ')) await page.keyboard.press(key), await page.waitForTimeout(700);
+    assert.deepEqual(given, gives ? [gives] : [], where);
+    await ctx.close();
+  }));
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a list of more than nine answers without numbers counts them all, and a digit gives the one it stands on`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open(name, { long: true }, '#bbe90020', '.gui .approval .ask-option');
+  const given: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/choose')) given.push(JSON.parse(r.postData()!).key); });
+  await page.waitForTimeout(1200);
+  assert.deepEqual(await page.locator('.gui .approval kbd').allInnerTexts(), LONGER.map((_, i) => `${i + 1}`));
+  await page.locator('.gui .approval .ask-panel').focus();
+  await page.waitForTimeout(700);
+  await page.keyboard.press('9');
+  await page.waitForTimeout(300);
+  assert.deepEqual(given, ['nav:8']);
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: Reply's own key held a little long, its Ctrl and Alt let go first, writes nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+  await page.waitForTimeout(1200);
+  for (const key of ['Control', 'Alt', 'r']) await page.keyboard.down(key);
+  await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+  for (const key of ['Alt', 'Control']) await page.keyboard.up(key);
+  for (let i = 0; i < 4; i++) await page.keyboard.down('r'), await page.waitForTimeout(40);
+  await page.keyboard.up('r');
+  await page.waitForTimeout(300);
+  const box = page.locator('.composer textarea').first();
+  assert.deepEqual([await box.inputValue(), sent], ['', []]);
+  // Pressed anew it's a message.
+  await page.keyboard.type('red');
+  assert.equal(await box.inputValue(), 'red');
+  await ctx.close();
+});
 
 // Pressed too early, and again, and again: the first one after 0.4 s is taken. Words that begin with an answer's digit are for no answer.
 for (const [name, , path] of ENGINES) for (const [what, key, sends] of [['a digit', '2', 'choose'], ['the shortcut for Approve', 'Control+Alt+Enter', 'answer']] as const) test(`${name}: ${what} pressed again and again from 0.1 s after a request came is taken as soon as 0.4 s are over`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {

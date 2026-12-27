@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { QueueItem } from '../web/api.ts';
-import { dropAt, placeBack, placeOf, putBack } from '../web/requeue.ts';
+import { placeBack, placeOf, putBack } from '../web/requeue.ts';
+import { dropAt } from '../web/dropAt.ts';
 
 const item = (id: string, text = id): QueueItem => ({ id, text, enter: true, at: 1 });
 
