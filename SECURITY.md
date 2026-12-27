@@ -206,6 +206,7 @@ All under `~/.local/state/ah/` (mode 0700 directory, 0600 files):
 | `audit.log` | sign-ins, failures, enrollments, and session actions (create, send, approve, kill, upload, subscription save/remove, environment variable save/remove by name, never value, voice dictations by size and subscription, never the words) |
 | `server.lock` | nothing: the running server holds a lock on it, so a second one on this folder is refused |
 | `push.json`, `vapid.json` | Web Push subscriptions and keys |
+| `push-told.json` | Which browsers were told that a session needs you, with its title: they're told when it no longer does |
 | `apns.json` | the native app's APNs device tokens, each tied to the native sign-in that registered it (dropped when that sign-in ends). The APNs signing key itself is wherever `apns.keyFile` points |
 | `push-relay.json` | only with `pushRelay` set: each app sign-in's sealed ticket (this host can't read the device token in it), the secret its alerts are sealed with, and the key this host proves itself to the relay with |
 | `runner.json` | on a joined host only: its hub's address, and this machine's token for it |

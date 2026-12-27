@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Http2Server, type ServerHttp2Stream } from 'node:http2';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -432,6 +432,8 @@ test('a session that stops waiting wakes the app quietly to take its alert down'
 });
 
 test('Push resolves a "needs you" alert once its session moves on or goes, and only one it sent', async () => {
+  // Not what an earlier test's host told of, which this one would take up.
+  rmSync(join(process.env.XDG_STATE_HOME!, 'ah', 'push-told.json'), { force: true });
   const push = new Push();
   const resolved: string[] = [];
   const alerts: Array<{ route: string; prompt?: string | null }> = [];

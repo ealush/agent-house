@@ -5,6 +5,7 @@
 import type { GateKind } from './agentgate.ts';
 import { titleAmong } from './names.ts';
 import webpush from 'web-push';
+import { createHmac } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -29,10 +30,23 @@ const PRIVATE_TITLE = { waiting: 'A session needs you', done: 'A session finishe
 const DIR = join(process.env.XDG_STATE_HOME ?? join(homedir(), '.local', 'state'), 'ah');
 const KEYS_FILE = join(DIR, 'vapid.json');
 const SUBS_FILE = join(DIR, 'push.json');
+/** Which browsers were told that a session needs them: ah may be down as it's answered. */
+const TOLD_FILE = join(DIR, 'push-told.json');
 /** Don't re-notify the same session more often than this ("finished" waits longer: server/finishes.ts). */
 const COOLDOWN_S = 30;
 /** How long a push service keeps an alert for a device that's away (seconds); one older than that is history. */
 const TTL_S = 600;
+/** A session's needs-you, and what takes it back, are for as long as it takes: as long as push services keep any. */
+const KEPT_S = 28 * 86_400;
+/** One that wasn't taken is tried again after this long, then twice as long, up to every quarter of an hour. */
+const AGAIN_S = 30;
+const AGAIN_MAX_S = 900;
+/** A push service that says nothing for this long didn't take it. */
+const ANSWER_MS = 20_000;
+/** A session that was told of before ah started, and isn't listed, ended: unless its machine is still coming back. */
+const BACK_S = 120;
+/** The last a browser was sent about a session's request: that it needs you, or no longer does. */
+type Word = { uid: string; endpoint: string; payload: string; urgency: 'high' | 'normal'; tries: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<boolean> };
 
 /** What each of these is called where its name says who it is. */
 const namesIn = (windows: WindowView[]) => {
@@ -52,7 +66,12 @@ export class Push {
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
   /** Browsers that were told a session needs you (its title, their endpoints): told again when it no longer does. */
-  private webAlerted = new Map<string, { title: string; at: number; endpoints: Set<string> }>();
+  private webAlerted = new Map<string, { title: string; endpoints: Set<string> }>();
+  /** Of those, the ones from before ah started that it hasn't seen since. */
+  private unseen = new Set<string>();
+  private started = Date.now() / 1000;
+  /** What each browser hasn't been told yet of a session's request, by both. */
+  private owed = new Map<string, Word>();
   /** Each alerting session's title, as its alert named it. */
   private titles = new Map<string, string>();
   /** When each waiting session first entered `waiting` (epoch seconds), for fail-open escalation. */
@@ -80,6 +99,15 @@ export class Push {
     try {
       if (existsSync(SUBS_FILE)) for (const d of JSON.parse(readFileSync(SUBS_FILE, 'utf8')) as Device[]) this.devices.set(d.subscription.endpoint, d);
     } catch {}
+    try {
+      for (const [uid, t] of Object.entries(JSON.parse(readFileSync(TOLD_FILE, 'utf8')) as Record<string, { title: string; endpoints: string[] }>)) {
+        this.webAlerted.set(uid, { title: t.title, endpoints: new Set(t.endpoints) });
+        // As they were when ah stopped: taken back if they no longer are.
+        this.alerted.add(uid);
+        this.last.set(uid, 'waiting');
+        this.unseen.add(uid);
+      }
+    } catch {}
     webpush.setVapidDetails(`mailto:ah@${hostName()}.local`, this.keys.publicKey, this.keys.privateKey);
   }
 
@@ -103,7 +131,10 @@ export class Push {
   renew(replaces: string, subscription: Subscription, label = '') {
     const was = this.devices.get(replaces);
     this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview);
-    if (replaces !== subscription.endpoint) this.unsubscribe(replaces);
+    if (replaces === subscription.endpoint) return;
+    for (const told of this.webAlerted.values()) if (told.endpoints.delete(replaces)) told.endpoints.add(subscription.endpoint);
+    this.persistTold();
+    this.unsubscribe(replaces);
   }
 
   unsubscribe(endpoint: string) {
@@ -145,19 +176,20 @@ export class Push {
     for (const w of windows) {
       const prev = this.last.get(w.uid);
       this.last.set(w.uid, w.status);
+      const back = this.unseen.delete(w.uid);
       if (w.status !== 'waiting') this.told.delete(w.uid);
-      // The first pass only learns current state; restarting ah must not replay alerts.
-      if (!this.primed) {
-        if (w.status === 'waiting') this.told.set(w.uid, w.askId ?? null);
-        continue;
-      }
-      let event: 'waiting' | 'done' | null = null;
-      let escalated = false;
       // It alerted "needs you" and has moved on: devices take that alert down.
       if (prev === 'waiting' && w.status !== 'waiting' && this.alerted.delete(w.uid)) {
         this.resolveNative(w.uid, Number(waiting));
         this.resolveWeb(w.uid, 'answered elsewhere', waiting);
       }
+      // The first pass only learns current state; restarting ah must not replay alerts, nor one it told of that is only listed now.
+      if (!this.primed || back) {
+        if (w.status === 'waiting') this.told.set(w.uid, w.askId ?? null);
+        continue;
+      }
+      let event: 'waiting' | 'done' | null = null;
+      let escalated = false;
       if (w.status === 'waiting' && this.mutedWaiting.has(w.uid)) {
         // Fail-open check: a previously muted waiting session whose supervisor went away or
         // timed out now escalates directly to the user.
@@ -201,7 +233,8 @@ export class Push {
     }
     // A session that alerted and is gone (ended, killed) is resolved too.
     for (const uid of [...this.alerted]) {
-      if (present.has(uid)) continue;
+      if (present.has(uid) || (this.unseen.has(uid) && now - this.started < BACK_S)) continue;
+      this.unseen.delete(uid);
       this.alerted.delete(uid);
       this.last.delete(uid);
       this.mutedWaiting.delete(uid);
@@ -211,6 +244,7 @@ export class Push {
     for (const uid of this.titles.keys()) if (!present.has(uid)) this.titles.delete(uid);
     for (const uid of this.told.keys()) if (!present.has(uid)) this.told.delete(uid);
     for (const uid of this.mutedWaiting) if (!present.has(uid)) this.mutedWaiting.delete(uid);
+    for (const word of this.owed.values()) if (word.next <= now) this.attempt(word);
     this.stuckQueues(windows, now, maxWait);
     for (const [key, seen] of this.seenHere) if (seen.pass !== now) this.seenHere.delete(key);
     this.primed = true;
@@ -320,40 +354,76 @@ export class Push {
     const quiet = JSON.stringify({ ...full, title: PRIVATE_TITLE[event], body: '' });
     // A session's needs-you alert, and who it went to: they're told when it's resolved.
     const session = event === 'waiting' && this.alerted.has(payload.tag) ? payload.tag : null;
-    if (session) this.webAlerted.set(session, { title: this.titles.get(session) ?? payload.title, at: Date.now() / 1000, endpoints: new Set() });
+    if (session) this.webAlerted.set(session, { title: this.titles.get(session) ?? payload.title, endpoints: new Set() });
     for (const [endpoint, d] of this.devices) {
       if (!d.events[event]) continue;
-      if (session) this.webAlerted.get(session)!.endpoints.add(endpoint);
-      this.deliver(endpoint, d, d.preview === 'private' ? quiet : web, event === 'waiting' ? 'high' : 'normal');
+      const words = d.preview === 'private' ? quiet : web;
+      if (session) {
+        this.webAlerted.get(session)!.endpoints.add(endpoint);
+        this.tell(session, endpoint, words, 'high');
+      } else void this.deliver(endpoint, d, words, event === 'waiting' ? 'high' : 'normal');
     }
+    if (session) this.persistTold();
   }
 
   /**
    * A session told as needing you that no longer does (answered anywhere, or ended): each browser
-   * that was told in the last TTL_S hears it, and its alert is replaced in place, quietly (sw.js). The app's APNs
+   * that was told hears it, and its alert is replaced in place, quietly (sw.js). The app's APNs
    * push does this silently; a web push can't be silent (every one has to show a notification),
    * so it replaces what's there instead of adding to it. The badge goes with it.
    */
   private resolveWeb(uid: string, why: 'answered elsewhere' | 'ended', badge: string) {
     const told = this.webAlerted.get(uid);
+    if (!told) return;
     this.webAlerted.delete(uid);
-    // Older than its alert's lifetime: history now (the page takes those down when it's opened, pushCare.ts).
-    if (!told || Date.now() / 1000 - told.at > TTL_S) return;
+    this.persistTold();
     for (const endpoint of told.endpoints) {
       const d = this.devices.get(endpoint);
       if (!d) continue;
       const title = d.preview === 'private' ? `A session no longer needs you` : `${told.title} · ${why}`;
       const payload = JSON.stringify({ title, body: '', tag: uid, url: `/#${uid}`, badge, event: 'resolved', at: Date.now() });
-      this.deliver(endpoint, d, payload, 'normal');
+      this.tell(uid, endpoint, payload, 'normal');
     }
   }
 
-  private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal') {
-    webpush.sendNotification(d.subscription, payload, { TTL: TTL_S, urgency }).catch((err) => {
-      // Gone/expired subscriptions are dropped; anything else is logged and kept.
-      if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
-      else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+  /** The newest word on a session's request, for one browser: tried until its push service takes it, or a newer one replaces it. */
+  private tell(uid: string, endpoint: string, payload: string, urgency: 'high' | 'normal') {
+    const key = `${uid}\n${endpoint}`;
+    const before = this.owed.get(key)?.going;
+    const word: Word = { uid, endpoint, payload, urgency, tries: 0, next: Infinity, ...(before ? { going: before } : {}) };
+    this.owed.set(key, word);
+    // After one still on its way: that would land later, and stand in this one's place.
+    if (!before) this.attempt(word);
+    else void before.then(() => this.owed.get(key) === word && this.attempt(word));
+  }
+
+  private attempt(word: Word) {
+    const key = `${word.uid}\n${word.endpoint}`;
+    const d = this.devices.get(word.endpoint);
+    if (!d) return void this.owed.delete(key);
+    word.next = Infinity;
+    // Held for a device that's away, a later one on the same topic replaces it. The push service is told no session's name.
+    const topic = createHmac('sha256', this.keys.privateKey).update(word.uid).digest('base64url').slice(0, 32);
+    word.going = this.deliver(word.endpoint, d, word.payload, word.urgency, KEPT_S, topic);
+    void word.going.then((taken) => {
+      if (this.owed.get(key) !== word) return;
+      delete word.going;
+      if (taken) this.owed.delete(key);
+      else word.next = Date.now() / 1000 + Math.min(AGAIN_MAX_S, AGAIN_S * 2 ** word.tries++);
     });
+  }
+
+  /** Whether the push service took it. */
+  private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<boolean> {
+    return webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }).then(
+      () => true,
+      (err) => {
+        // Gone/expired subscriptions are dropped; anything else is logged and kept.
+        if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
+        else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+        return false;
+      },
+    );
   }
 
   private lastWaiting(): number {
@@ -362,6 +432,10 @@ export class Push {
 
   private persist() {
     this.save(SUBS_FILE, [...this.devices.values()]);
+  }
+
+  private persistTold() {
+    this.save(TOLD_FILE, Object.fromEntries([...this.webAlerted].map(([uid, t]) => [uid, { title: t.title, endpoints: [...t.endpoints] }])));
   }
 
   /** Once what it has been told is on disk (shutdown). */

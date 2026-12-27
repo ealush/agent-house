@@ -274,7 +274,7 @@ The warning changes neither the request's id nor its clock.
   [Configuration](../configuration.md).
 - `~/.local/state/ah/` (owner-only): `ah.db` (registry, prompts, chats,
   subscriptions, environment, snapshots index, search index), `auth.json`,
-  `local-token`, `peer-tokens.json`, `push.json`, `vapid.json`, `drafts.json`,
+  `local-token`, `peer-tokens.json`, `push.json`, `push-told.json`, `vapid.json`, `drafts.json`,
   `harnesses.json`, `hidden.json`, `spaces.json` (removed Spaces), `audit.log`.
 - `~/.cache/ah/uploads/`: files sent from devices.
 
