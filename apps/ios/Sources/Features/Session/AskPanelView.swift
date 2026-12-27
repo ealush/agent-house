@@ -145,7 +145,10 @@ struct AskTarget {
     }
 
     /// Whether the press behind what happens now may answer: it came down after what's asked had stood for a moment.
-    func takesPress() -> Bool { door.takes(asked) }
+    func takesPress() -> Bool { door.takes(asked, of: shown) }
+
+    /// The request itself, for its door: what a session asks next after your answer stands there for longer.
+    var shown: AskOnCard? { row.sessionAsk.map { AskOnCard(ask: $0, yours: hub.yours) } }
 
     func through(_ door: AnswerDoor, among: String = "") -> AskTarget {
         var target = self
@@ -175,6 +178,7 @@ struct AskTarget {
     @discardableResult
     private func run(_ what: String, _ body: () async throws -> Void) async -> Bool {
         gate?.answered()
+        if let ask = row.sessionAsk { hub.yours.answered(ask) }
         do {
             try await body()
             hub.refresh(host: row.isLocal ? nil : row.host)
@@ -415,7 +419,7 @@ struct AskPanelView: View {
                 }
             }
             .environment(\.requestInSight, target.sight.map { RequestInSight(sight: $0, request: row.asked, among: among, door: door, yes: stands?.yes ?? true) })
-            .settles(as: target.asked, by: door)
+            .settles(as: target.asked, by: door, of: target.shown)
             // Its answers' column is narrower than the card on a Mac: the card keeps its width.
             .frame(maxWidth: MacCheck.on ? .infinity : nil, alignment: .leading)
             .padding(compact ? 0 : 16)

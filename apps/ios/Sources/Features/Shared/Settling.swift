@@ -11,9 +11,10 @@ extension View {
     /// acts at once, and the next request takes the place of the one just answered: the second tap of
     /// two would answer what nobody has read. (A key has its own rule, `AnswerGate`.)
     /// `door`: the one its answers ask as they're given, which is what decides. This is the first line only.
-    func settles(as request: String, by door: AnswerDoor? = nil) -> some View {
+    /// `shown`: the session's request it is, which stands longer as the next one after your answer (`YourAnswers`).
+    func settles(as request: String, by door: AnswerDoor? = nil, of shown: AskOnCard? = nil) -> some View {
         // Over it, not a hit test turned off: the tap would go on to what's behind the card.
-        overlay { SettlingGround(request: request, door: door).accessibilityHidden(true) }
+        overlay { SettlingGround(request: request, door: door, shown: shown).accessibilityHidden(true) }
     }
 
     /// Tells a door what this shows and when that's on screen, and lies over nothing: a dialog's list scrolls at once.
@@ -24,8 +25,8 @@ extension View {
 
 extension AnswerDoor {
     /// Another request is held from its first frame, and its moment starts when that has gone to the screen.
-    func shows(_ request: String, moment: TimeInterval? = nil) {
-        guard asks(request, moment: moment) else { return }
+    func shows(_ request: String, moment: TimeInterval? = nil, of shown: AskOnCard? = nil) {
+        guard asks(request, moment: moment, of: shown) else { return }
         // After Core Animation's own turn (2,000,000), once. It keeps the door: whoever told it may be gone by then,
         // and one never told would be shut for good.
         let drawn = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false, 2_000_001) { _, _ in
@@ -93,9 +94,10 @@ let answersLieBare = false
 private struct SettlingGround: UIViewRepresentable {
     let request: String
     let door: AnswerDoor?
+    let shown: AskOnCard?
 
     func makeUIView(context: Context) -> SettlingGroundView { SettlingGroundView(frame: .zero, door: door) }
-    func updateUIView(_ view: SettlingGroundView, context: Context) { view.asks(request) }
+    func updateUIView(_ view: SettlingGroundView, context: Context) { view.asks(request, of: shown) }
 }
 
 /// Over a card: it takes a finger itself that came down before the card had stood for a moment (`CardStanding`),
@@ -114,7 +116,7 @@ final class SettlingGroundView: UIView {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:)") }
 
-    func asks(_ request: String) { door.shows(request) }
+    func asks(_ request: String, of shown: AskOnCard? = nil) { door.shows(request, of: shown) }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard bounds.contains(point), event?.isPress != false, !answersLieBare else { return nil }

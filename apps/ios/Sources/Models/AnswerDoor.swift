@@ -83,6 +83,11 @@ final class AnswerDoor {
     #endif
 
     private var standing: CardStanding
+    /// The request of a session it shows, and whether that's what the session asks next after your answer (`YourAnswers`):
+    /// then it stands for a second too, by its own name, whatever comes or goes round its card meanwhile.
+    private var ask: SessionAsk?
+    private var isNext = false
+    private var nextStanding = CardStanding(moment: YourAnswers.rest)
     private let presses: PressesDown
 
     init(moment: TimeInterval = AnswerDoor.usual, presses: PressesDown = .shared) {
@@ -91,18 +96,39 @@ final class AnswerDoor {
     }
 
     /// What it asks now. Whether that's another request, not on screen yet: it's held till it is.
-    func asks(_ request: String, moment: TimeInterval? = nil) -> Bool { standing.asks(request, moment: moment) }
-    func drawn(at now: TimeInterval) { standing.drawn(at: now) }
+    /// `shown`: the session's request it is, on a card that shows one.
+    func asks(_ request: String, moment: TimeInterval? = nil, of shown: AskOnCard? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        let isNew = standing.asks(request, moment: moment)
+        guard let shown else { return isNew }
+        look(at: shown, now: now)
+        return nextStanding.asks(shown.ask.name) || isNew
+    }
+
+    func drawn(at now: TimeInterval) {
+        standing.drawn(at: now)
+        nextStanding.drawn(at: now)
+    }
+
+    /// Decided once, as it comes.
+    private func look(at shown: AskOnCard, now: TimeInterval) {
+        guard shown.ask.name != ask?.name || shown.ask.session != ask?.session else { return }
+        isNext = shown.yours.isNext(shown.ask, after: ask, at: now)
+        ask = shown.ask
+    }
 
     /// A press that came down then.
-    func takes(at came: TimeInterval) -> Bool { standing.takes(at: came) }
+    func takes(at came: TimeInterval) -> Bool { standing.takes(at: came) && (!isNext || nextStanding.takes(at: came)) }
 
     /// The press behind what happens now, on an answer to `request`: what the button was drawn for. A button can have the
     /// next one a step before its card says so, and a form that's kept can have the last one. Either is held, and counts
     /// as on screen from now: shut is what a door is that knows nothing, but never for good.
-    func takes(_ request: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+    func takes(_ request: String, of shown: AskOnCard? = nil, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
         standing.pressed(for: request, at: now)
-        return standing.takes(at: presses.came(by: now) ?? now)
+        if let shown {
+            look(at: shown, now: now)
+            nextStanding.pressed(for: shown.ask.name, at: now)
+        }
+        return takes(at: presses.came(by: now) ?? now)
     }
 
     /// Where there's no screen, and so nothing on it to misread. Said by name: a door left out is a shut one.

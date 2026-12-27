@@ -453,6 +453,7 @@ final class SessionModel: Identifiable {
         guard let row, let option = row.dto.ask?.picked(text) else { return true }
         let verdict = sight.verdict(for: row.asked, yes: AskParts.permits(option.label))
         if verdict == .calls { sight.call() }
+        if verdict == .answers, let ask = row.sessionAsk { hub.yours.answered(ask) }
         return verdict == .answers
     }
 
