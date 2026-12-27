@@ -132,12 +132,26 @@ let given: { el: HTMLElement; at: number } | null = null;
  * The keyboard goes to `el` because what it was on has gone or moved. Nobody chose it, so Enter or Space
  * pressed on and on doesn't open it: a press counts there after a pause, as on a request that has just
  * come (askGuard.ts). A click counts at once.
+ *
+ * The page stays where you left it: focus() would scroll to where the item is drawn, and it may still glide in from
+ * under the window (useFlip.ts). Only who goes by keys has to see where the keyboard went.
  */
-export function handTo(el: HTMLElement, options?: FocusOptions) {
+export function handTo(el: HTMLElement) {
   // Now, not the key that did it: that one is older than this too.
   given = { el, at: performance.now() };
-  el.focus(options);
+  el.focus({ preventScroll: true });
   takesBack(el);
+  if (keyed) void show(el);
+}
+
+/** The last thing you did here was a key: no press, and no scroll of your own. */
+let keyed = false;
+
+/** Once it stands, it's scrolled into view, if it isn't all there and the keyboard is still on it. */
+async function show(el: HTMLElement) {
+  const glides = () => (el.closest('[data-flip]') ?? el).getAnimations().filter((a) => a.id === 'flip');
+  for (let all = glides(); all.length; all = glides()) await Promise.allSettled(all.map((a) => a.finished));
+  if (keyed && document.activeElement === el) el.scrollIntoView({ block: 'nearest' });
 }
 
 /**
@@ -191,6 +205,11 @@ export function keepListFocus(): () => void {
     e.preventDefault();
     e.stopPropagation();
   };
+  const byKey = () => void (keyed = true);
+  const byHand = () => void (keyed = false);
+  const HAND = ['pointerdown', 'wheel', 'touchmove'];
+  window.addEventListener('keydown', byKey, true);
+  for (const t of HAND) window.addEventListener(t, byHand, { capture: true, passive: true });
   mo.observe(document.body, { childList: true, subtree: true });
   document.addEventListener('focusin', onIn);
   window.addEventListener('click', onClick, true);
@@ -198,6 +217,8 @@ export function keepListFocus(): () => void {
     mo.disconnect();
     document.removeEventListener('focusin', onIn);
     window.removeEventListener('click', onClick, true);
+    window.removeEventListener('keydown', byKey, true);
+    for (const t of HAND) window.removeEventListener(t, byHand, true);
   };
 }
 
