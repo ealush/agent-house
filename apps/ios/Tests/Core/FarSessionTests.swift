@@ -472,7 +472,11 @@ private func tree(_ path: String) throws -> WorktreeInfo {
 @Test func aWorktreesShellAskedForAgainIsTheSameOne() throws {
     let model = WorktreesModel(api: client())
     let a = try tree("/w/a"), b = try tree("/w/b")
-    #expect(model.shell(in: a, session: "main") == NewSessionRequest(preset: "shell", cwd: "/w/a", session: "main", label: "fix"), "on the host, nothing added")
+    var here = model.shell(in: a, session: "main")
+    #expect(here.requestId != nil, "every start has its name")
+    here.requestId = nil
+    #expect(here == NewSessionRequest(preset: "shell", cwd: "/w/a", session: "main", label: "fix"))
+    model.shellEnded(in: a, nil)
     model.show("h-mac")
     let first = model.shell(in: a, session: "main")
     #expect(first.placement?.hostId == "h-mac" && first.session.isEmpty && first.requestId != nil)

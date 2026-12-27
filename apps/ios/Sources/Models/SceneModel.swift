@@ -1956,6 +1956,8 @@ final class SceneModel {
 
     // MARK: Scratchpad
 
+    @ObservationIgnored private var scratchAttempt = LaunchAttempt()
+
     /// One shell of its own, floating over everything; it keeps running while hidden.
     func toggleScratchpad() async {
         if workspace.scratchVisible {
@@ -1967,10 +1969,13 @@ final class SceneModel {
         guard let hub else { return }
         if workspace.scratchKey == nil || hub.row(workspace.scratchKey!) == nil {
             do {
-                let created = try await hub.api.create(NewSessionRequest(preset: "shell", cwd: "~", session: hub.hub.state?.defaultSession ?? "", label: "scratch"))
+                let request = scratchAttempt.name(NewSessionRequest(preset: "shell", cwd: "~", session: hub.hub.state?.defaultSession ?? "", label: "scratch"))
+                let created = try await hub.api.create(request)
+                scratchAttempt.ended(nil)
                 workspace.scratchKey = created.uid
                 hub.refresh()
             } catch {
+                scratchAttempt.ended(APIError.wrap(error))
                 toast("Couldn’t start the scratchpad shell: \(APIError.wrap(error).message)", error: true)
                 return
             }
@@ -2548,8 +2553,9 @@ final class SceneModel {
     /// Asks the host for a session; its key, or nil having said why not (and told `failed`).
     func create(_ request: NewSessionRequest, host: String? = nil, failed: ((APIError) -> Void)? = nil) async -> String? {
         guard let hub else { return nil }
+        let once = hub.joins(request, host: host)
         do {
-            let created = try await hub.client(host: host).create(request)
+            let created = try await hub.client(host: host).create(request, long: once)
             hub.refresh(host: host)
             app.preferences.noteAgent(request.preset)
             let key = host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
@@ -2560,7 +2566,7 @@ final class SceneModel {
             failed?(error)
             // Said where it was asked for, beside the other way to start.
             if case .gitUnanswered = error, failed != nil { return nil }
-            toast(LaunchAttempt.words(error, for: request), error: true)
+            toast(LaunchAttempt.words(error, once: once), error: true)
             return nil
         }
     }
@@ -2604,13 +2610,14 @@ final class SceneModel {
     func start(_ request: NewSessionRequest, host: String? = nil, prompt: String? = nil, intoPane: LayoutNode.Path? = nil, failed: ((APIError) -> Void)? = nil) async -> String? {
         guard let hub else { return nil }
         let api = hub.client(host: host)
+        let once = hub.joins(request, host: host)
         let created: CreatedWindow
         do {
-            created = try await api.create(request)
+            created = try await api.create(request, long: once)
         } catch {
             let error = APIError.wrap(error)
             failed?(error)
-            toast(LaunchAttempt.words(error, for: request), error: true)
+            toast(LaunchAttempt.words(error, once: once), error: true)
             return nil
         }
         let key = host.flatMap { $0 == hub.hostname ? nil : $0 }.map { "\($0)/\(created.uid)" } ?? created.uid
