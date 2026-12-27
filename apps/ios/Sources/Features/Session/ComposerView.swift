@@ -1528,7 +1528,9 @@ struct ComposerTextField: UIViewRepresentable {
         let quotes = composer.snippets.filter { $0.kind == .quote }
         if view.text != composer.text {
             context.coordinator.filling = true
-            view.fill(composer.text, quotes: quotes)
+            // Something you did (a quote in or out) can be undone; a draft that opened, or a box
+            // emptied by Send, can't.
+            view.fill(composer.text, quotes: quotes, caret: composer.placeCaret)
             context.coordinator.filling = false
             view.invalidateIntrinsicContentSize()
             // Where the change left the caret (after a picked file, a snippet put in, dictation's
@@ -1629,6 +1631,9 @@ struct ComposerTextField: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             guard !filling else { return }
+            filling = true
+            (textView as? ComposerTextView)?.partQuotes()
+            filling = false
             // SwiftUI measures the box again only when told: a line more or less is a new size.
             textView.invalidateIntrinsicContentSize()
             scene.fieldState = fieldState(textView)
@@ -1956,11 +1961,13 @@ class ComposerTextView: UITextView {
         return (String(decoding: units, as: UTF16.self), found)
     }
 
-    /// The model's text in the box. Around a quote only what differs is put in, as typing would,
-    /// so Undo still has the steps before it.
-    func fill(_ words: String, quotes next: [ComposerModel.Snippet]) {
+    /// The model's text in the box. With a `caret` it's something you did: around a quote only what
+    /// differs is put in, as typing would, a step for Undo with those before it still there, and
+    /// Undo and Redo put the caret back too (by themselves they leave the quote selected, and the
+    /// next letter took its place).
+    func fill(_ words: String, quotes next: [ComposerModel.Snippet], caret: Int?) {
         defer { quotes = next; styleQuotes() }
-        guard !next.isEmpty || !quotes.isEmpty, markedTextRange == nil else {
+        guard let caret, !next.isEmpty || !quotes.isEmpty, markedTextRange == nil else {
             text = words
             return
         }
@@ -1975,11 +1982,55 @@ class ComposerTextView: UITextView {
         for (i, at) in (piece.string as NSString).utf16Offsets(of: 0xFFFC).enumerated() where before + i < next.count {
             piece.addAttribute(.attachment, value: attachment(next[before + i]), range: NSRange(location: at, length: 1))
         }
+        if carets.count > 40 { carets.removeAll() }
+        carets[textStorage.string] = selectedRange.location
+        carets[words] = caret
         guard let from = position(from: beginningOfDocument, offset: start), let to = position(from: beginningOfDocument, offset: old.count - end), let range = textRange(from: from, to: to),
               (self as any UITextInput).replace?(range, withAttributedText: piece) != nil, text == words else {
             text = words
             return
         }
+    }
+
+    /// Where the caret was with each text a quote went in or out of, to have it back with the text.
+    private var carets: [String: Int] = [:]
+    /// Undo or Redo just ran: the selection the system makes of what came back isn't kept.
+    private var cameBack = false
+
+    @objc private func undone(_ note: Notification) {
+        guard let manager = undoManager, note.object as? UndoManager === manager, !carets.isEmpty else { return }
+        cameBack = true
+        placeAfterUndo()
+        // The system selects what came back after this too, before the next turn.
+        DispatchQueue.main.async { [weak self] in
+            self?.placeAfterUndo()
+            self?.cameBack = false
+        }
+    }
+
+    private func placeAfterUndo() {
+        guard cameBack, let caret = carets[textStorage.string], selectedRange != NSRange(location: caret, length: 0) else { return }
+        selectedRange = NSRange(location: caret, length: 0)
+    }
+
+    /// A quote has its line to itself: what's typed or pasted right beside one goes on the line over
+    /// or under it. Not while an input method's word is unfinished, nor on the way back by Undo.
+    func partQuotes() {
+        guard !quotes.isEmpty, markedTextRange == nil, undoManager?.isUndoing != true, undoManager?.isRedoing != true else { return }
+        let string = textStorage.string as NSString
+        var caret = selectedRange.location
+        var breaks: [Int] = []
+        for at in string.utf16Offsets(of: 0xFFFC) {
+            if at > 0, string.character(at: at - 1) != 10 { breaks.append(at) }
+            if at + 1 < string.length, string.character(at: at + 1) != 10 { breaks.append(at + 1) }
+        }
+        guard !breaks.isEmpty else { return }
+        for at in breaks.reversed() {
+            guard let place = position(from: beginningOfDocument, offset: at), let range = textRange(from: place, to: place) else { continue }
+            replace(range, withText: "\n")
+            if at < caret { caret += 1 }
+        }
+        selectedRange = NSRange(location: caret, length: 0)
     }
 
     private func attachment(_ quote: ComposerModel.Snippet) -> QuoteAttachment {
@@ -2003,6 +2054,7 @@ class ComposerTextView: UITextView {
 
     /// The caret or the selection is elsewhere: a quote marked by Backspace is let go.
     func selectionMoved() {
+        placeAfterUndo()
         guard !quotes.isEmpty else { return }
         markedQuote = nil
         setNeedsLayout()
@@ -2443,6 +2495,8 @@ class ComposerTextView: UITextView {
         // paragraph's room, kerning), which leaves the box as tall as it was and asks for no
         // layout pass by itself. The next pass sees where the chips' letters are now.
         NotificationCenter.default.addObserver(self, selector: #selector(storageEdited), name: NSTextStorage.didProcessEditingNotification, object: textStorage)
+        NotificationCenter.default.addObserver(self, selector: #selector(undone), name: .NSUndoManagerDidUndoChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(undone), name: .NSUndoManagerDidRedoChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

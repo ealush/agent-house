@@ -1319,6 +1319,7 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("quote-marked")
         composer.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the second Backspace left the quote in")
+        wakeHardwareKeys()
         composer.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(card.waitForExistence(timeout: 5), "Undo didn't bring the quote back")
         composer.typeText("Under it.")
@@ -1330,12 +1331,22 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertEqual(composer.value as? String, "All new")
     }
 
+    /// The simulator drops the first hardware key a test sends (it never reaches the app): an arrow
+    /// goes first, so that ⌘Z isn't the one lost.
+    private func wakeHardwareKeys() {
+        app.typeKey(.rightArrow, modifierFlags: [])
+        settle(0.5)
+    }
+
     /// Drags an item of the demo's lists right until it's quoted: one that isn't `besides`.
     private func swipeToQuote(besides: String? = nil) throws {
         let cards = app.descendants(matching: .any).matching(identifier: "snippet-chip-quote")
         let before = cards.count
-        for y in [0.93, 0.8, 0.65, 0.5] {
-            let shown = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to swipe")
+        for y in besides == nil ? [0.93, 0.8] : [0.65, 0.5, 0.8] {
+            // Its top may be under the bar: the box grew, the keyboard is up.
+            let lists = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Point 1: the users query'")).allElementsBoundByIndex
+            let shown = try XCTUnwrap(lists.last { $0.frame.maxY < dock.frame.minY && $0.frame.maxY > topEdge + 40 }, "no list of points on screen to swipe")
+            guard shown.frame.minY + shown.frame.height * y > topEdge + 20 else { continue }
             let start = shown.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
             settle(1)
