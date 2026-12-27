@@ -84,7 +84,8 @@ async function ghPulls(main: string): Promise<RepoPull[] | null> {
     return raw.flatMap((v): RepoPull[] => {
       if (!v || typeof v !== 'object' || typeof v.number !== 'number') return [];
       const s = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
-      return [{ number: v.number, url: s('url'), state: s('state').toUpperCase(), draft: v.isDraft === true, head: s('headRefName'), crossRepo: v.isCrossRepository === true, checks: checksWord(rollup(v.statusCheckRollup)) }];
+      // One GitHub doesn't say is from here counts as a fork's.
+      return [{ number: v.number, url: s('url'), state: s('state').toUpperCase(), draft: v.isDraft === true, head: s('headRefName'), crossRepo: v.isCrossRepository !== false, checks: checksWord(rollup(v.statusCheckRollup)) }];
     });
   } catch (err) {
     if (refusedForLimit(String((err as { stderr?: unknown }).stderr ?? ''))) githubLimit.refused();
