@@ -20,7 +20,10 @@ import type { PrismaClient, Recovery as Row } from '../../generated/prisma/clien
 import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { conversationKey } from '../registry.ts';
-import { classify, progressed, transcriptErrors, type Finding } from './classify.ts';
+import { ADAPTERS, DOC_ADAPTERS } from '../feed/feed.ts';
+import type { Entry } from '../feed/schema.ts';
+import type { StoreVersion } from '../feed/storeVersion.ts';
+import { answered, classify, progressed as progressedIn, transcriptErrors, type Finding } from './classify.ts';
 import { DomainError } from '../errors.ts';
 
 import type { RecoveryConfig } from './settings.ts';
@@ -33,6 +36,10 @@ export type RecoveryDeps = {
   transcript: (uid: string) => Promise<{ file: string; adapter: string } | null>;
   /** Complete lines written after byte `from` (bounded), and the file's length now. */
   readLines: (file: string, from: number) => Promise<{ size: number; lines: string[] }>;
+  /** A conversation kept as a database (feed.ts `DOC_ADAPTERS`), whole; null when it can't be read. */
+  entries: (file: string, adapter: string) => Promise<Entry[] | null>;
+  /** How that database stands, without reading it: it's read again only when this has changed. */
+  version: (file: string, adapter: string) => Promise<StoreVersion | null>;
   /** Whether the file was written within the last `seconds`. */
   fresh: (file: string, seconds: number) => Promise<boolean>;
   /** Types or queues `text` (resuming an ended session first); `id` names the queue item. */
@@ -70,6 +77,10 @@ export class RecoveryError extends DomainError {
 }
 
 const now = () => Math.floor(Date.now() / 1000);
+const progressed = (adapter: string, lines: string[]) => progressedIn(adapter, lines, ADAPTERS[adapter]);
+/** Its conversation is a database: no lines to read on from, but each entry says when it was. */
+const isDatabase = (adapter: string) => adapter in DOC_ADAPTERS;
+const goingAgain = (row: Row) => (row.state === 'resuming' ? 'the agent is working again after the continuation' : 'the agent went on by itself (or you moved it on)');
 const ACTIVE = ['waiting_capacity', 'recoverable', 'scheduled', 'resuming'];
 const parse = <T>(s: string, d: T): T => {
   try {
@@ -95,6 +106,8 @@ export class RecoveryEngine {
   private settled = new Map<string, { resetsAt: number | null; evidence: string }>();
   /** When a due attempt (by its `nextAttemptAt`) first found its window looking busy, by key. */
   private lookedBusy = new Map<string, { due: number; at: number }>();
+  /** The last look for an answer in a conversation that's a database, by key: how it stood, and since when one was looked for. */
+  private lookedIn = new Map<string, { version: string; since: number }>();
 
   constructor(db: PrismaClient, deps: RecoveryDeps) {
     this.db = db;
@@ -159,7 +172,7 @@ export class RecoveryEngine {
     }
     const evidence = f.text.replace(/\s+/g, ' ').trim().slice(0, 400);
     if (f.reason === 'credentials') {
-      await this.save(key, { uid, state: 'needs_user', reason: f.reason, evidence, source, nextAttemptAt: null, markJson: JSON.stringify({ failure: mark }) });
+      await this.save(key, { uid, state: 'needs_user', reason: f.reason, evidence, source, nextAttemptAt: null, markJson: JSON.stringify({ failure: mark, at: Date.now() }) });
       await this.event(key, 'needs_user', `${evidence} — sign the agent in again; ah won't retry this on its own.`);
       this.deps.alert({ title: 'An agent needs you to sign it in', body: evidence.slice(0, 180), tag: `recovery-${key}`, url: `/#${uid}` });
       return;
@@ -175,7 +188,7 @@ export class RecoveryEngine {
     }
     const at = auto ? this.nextAt(f, attempts) : null;
     const state = auto ? 'scheduled' : f.reason === 'rate_limit' ? 'waiting_capacity' : 'recoverable';
-    await this.save(key, { uid, state, reason: f.reason, evidence, source, attempts, maxAttempts: max, nextAttemptAt: at, resetsAt: f.resetsAt ?? null, markJson: JSON.stringify({ failure: mark }) });
+    await this.save(key, { uid, state, reason: f.reason, evidence, source, attempts, maxAttempts: max, nextAttemptAt: at, resetsAt: f.resetsAt ?? null, markJson: JSON.stringify({ failure: mark, at: Date.now() }) });
     const why = f.resetsAt ? `the provider said capacity is back at ${new Date(f.resetsAt * 1000).toISOString()}` : f.retryAfter ? `the provider said to wait ${f.retryAfter}s` : `backing off (attempt ${attempts + 1} of ${max})`;
     await this.event(key, state, auto ? `${evidence} — next attempt at ${new Date(at! * 1000).toISOString()}: ${why}.` : `${evidence} — automatic recovery is off for this session${f.resetsAt ? `; it can go on after ${new Date(f.resetsAt * 1000).toISOString()}` : ''}.`);
   }
@@ -223,7 +236,10 @@ export class RecoveryEngine {
       if (!w.agent || !w.harnessId) continue;
       const key = conversationKey(w.agent, w.harnessId, w.uid);
       const t = await this.deps.transcript(w.uid).catch(() => null);
-      if (t) {
+      if (t && isDatabase(t.adapter)) {
+        const row = this.rows.get(key);
+        if (row && ACTIVE.includes(row.state) && (await this.answeredSince(t, row))) await this.resolve(key, goingAgain(row));
+      } else if (t) {
         const from = this.offsets.get(key);
         if (from === undefined) {
           // First look (a new session, or after a restart): what the transcript ends on now is
@@ -243,7 +259,7 @@ export class RecoveryEngine {
             const row = this.rows.get(key);
             // The agent wrote real work since the failure: whoever moved it on, it's going again.
             if (row && ACTIVE.includes(row.state) && progressed(t.adapter, got.lines) && !transcriptErrors(t.adapter, got.lines).length) {
-              await this.resolve(key, row.state === 'resuming' ? 'the agent is working again after the continuation' : 'the agent went on by itself (or you moved it on)');
+              await this.resolve(key, goingAgain(row));
             }
             for (const text of transcriptErrors(t.adapter, got.lines)) await this.note(w.uid, key, classify(text), 'transcript', got.size);
           }
@@ -253,6 +269,21 @@ export class RecoveryEngine {
       if (w.limit && w.limitResetsAt) await this.note(w.uid, key, { reason: 'rate_limit', retryable: true, resetsAt: w.limitResetsAt, text: w.limit }, 'screen', this.offsets.get(key) ?? 0);
     }
     await this.due(windows);
+  }
+
+  /**
+   * Whether the agent answered since it failed, or since the last attempt, in a conversation that's a
+   * database: by when each entry was. One not yet answered is read again only once it has changed.
+   */
+  private async answeredSince(t: { file: string; adapter: string }, row: Row): Promise<boolean> {
+    const attempt = row.state === 'resuming' ? parse<{ at?: number }>(row.lastAttemptJson, {}).at : undefined;
+    const since = attempt ? attempt * 1000 : (parse<{ at?: number }>(row.markJson, {}).at ?? row.updatedAt * 1000);
+    const v = await this.deps.version(t.file, t.adapter).catch(() => null);
+    const last = this.lookedIn.get(row.key);
+    if (v?.settled && last?.version === v.version && last.since === since) return false;
+    const entries = await this.deps.entries(t.file, t.adapter).catch(() => null);
+    if (v?.settled && entries) this.lookedIn.set(row.key, { version: v.version, since });
+    return !!entries?.some((e) => e.at > since && answered(e));
   }
 
   private budget(): boolean {
@@ -314,7 +345,9 @@ export class RecoveryEngine {
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
     const failure = parse<{ failure?: number }>(row.markJson, {}).failure ?? -1;
-    if (t && failure >= 0) {
+    if (t && isDatabase(t.adapter)) {
+      if (await this.answeredSince(t, row)) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
+    } else if (t && failure >= 0) {
       const since = await this.deps.readLines(t.file, failure).catch(() => null);
       if (since && progressed(t.adapter, since.lines) && !transcriptErrors(t.adapter, since.lines).length) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
     }
@@ -356,6 +389,7 @@ export class RecoveryEngine {
     await this.event(key, 'resolved', why);
     this.rows.delete(key);
     this.lookedBusy.delete(key);
+    this.lookedIn.delete(key);
   }
 
   /** You brought the session back yourself (server/interruptions): nothing left to recover. */
