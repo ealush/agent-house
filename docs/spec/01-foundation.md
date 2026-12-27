@@ -21,8 +21,8 @@ decides what a session is doing.
 
 - Every process lives in a tmux window. ah's per-window metadata lives in
   tmux user options (`@ah-harness`, `@ah-harness-id`, `@ah-state`,
-  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`,
-  `@ah-size`).
+  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-wants`, `@ah-call`, `@ah-model`,
+  `@ah-seen`, `@ah-size`).
 - Each viewer is its own throwaway tmux session grouped with the target
   (`server/terminal.ts`), so devices look at different windows independently,
   and tmux reaps a viewer when its connection goes.
@@ -235,6 +235,12 @@ touches only its own entries. The hook writes state, conversation id, model,
 what the agent is doing, and what it is blocked on into the window's options.
 It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
+
+A session has one state for all its agents, and the main agent goes on while a subagent's request waits: its next
+hook says "working" or "done". So a permission notice is also kept by itself (`@ah-wants`: when, and what), and the
+session keeps waiting for as long as its screen has that request, with the same id, clock and alert. It's over when
+the screen no longer has it; the notice goes once the input box has stood for a second. One an agent asked after
+that notice waits for its own.
 
 `PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
 command it writes `@ah-told`, a digest, never the command, in front of those that wait already:

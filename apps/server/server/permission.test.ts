@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { beginsOn, parsePicker, screenLines } from './choices.ts';
-import { CUT_NOTE, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
+import { CUT_NOTE, leaveStands, onlyAsked, onlyBegun, readPermission, someAsked, tellOf, toldOf, UNREAD } from './permission.ts';
 import { asksNothing, asksOverBox, inputBoxUp } from './agentgate.ts';
 import { askFingerprint, readRequest } from './sessions.ts';
 import { checkApprovalGuardrail, guarded } from './supervision.ts';
@@ -525,4 +525,17 @@ test("a heading is another tool's only right under the rule over this very reque
     assert.equal(owners(edit, told, 80).warns, true, told);
   }
   assert.equal(refused(edit, `Main:x:${some}:${now - 700} main:0:${zero}:1`, 80), null, 'one that ended without a word');
+});
+
+test("a request is on the screen or it isn't: every one recorded, whole, short, over words, or under another view", () => {
+  const wrong: string[] = [];
+  for (const dir of ['permission', 'over-a-request']) {
+    const at = new URL(`./fixtures/${dir}/`, import.meta.url);
+    for (const name of readdirSync(at).filter((f) => f.startsWith('claude-'))) {
+      const lines = readFileSync(new URL(name, at), 'utf8').split('\n').map((l) => l.trimEnd()).slice(-40);
+      if (leaveStands(lines) === /answered|turned-down|-prompt-49x10/.test(name)) wrong.push(name);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.equal(leaveStands(['● Pick one', '', ' Select model', ' ❯ 1. Default', '   2. Smaller', '', ' Enter to confirm · Esc to cancel']), false, 'a menu asks for no leave');
 });
