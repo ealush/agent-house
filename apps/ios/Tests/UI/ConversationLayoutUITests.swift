@@ -1319,6 +1319,7 @@ final class ConversationLayoutUITests: XCTestCase {
         keep("quote-marked")
         composer.typeText(XCUIKeyboardKey.delete.rawValue)
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the second Backspace left the quote in")
+        wakeHardwareKeys()
         composer.typeKey("z", modifierFlags: .command)
         XCTAssertTrue(card.waitForExistence(timeout: 5), "Undo didn't bring the quote back")
         composer.typeText("Under it.")
@@ -1328,6 +1329,13 @@ final class ConversationLayoutUITests: XCTestCase {
         composer.typeText("All new")
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "typing over everything left the quote")
         XCTAssertEqual(composer.value as? String, "All new")
+    }
+
+    /// The simulator drops the first hardware key a test sends (it never reaches the app): an arrow
+    /// goes first, so that ⌘Z isn't the one lost.
+    private func wakeHardwareKeys() {
+        app.typeKey(.rightArrow, modifierFlags: [])
+        settle(0.5)
     }
 
     /// Drags an item of the demo's lists right until it's quoted: one that isn't `besides`.
