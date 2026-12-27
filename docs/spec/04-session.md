@@ -307,6 +307,8 @@ Approve and Deny) answers a request only once that has been on the page for 0.4 
 a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
 The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
 them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
+While the question has the keyboard and none of its answers does, a letter or a paste begins your message: it goes in the
+box, with all that follows it, digits too (web), unless a mouse left the keyboard there (below). **Reply** goes back to the question.
 A message in the box that would now be taken as
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.

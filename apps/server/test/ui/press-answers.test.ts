@@ -1110,13 +1110,9 @@ for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session b
 });
 
 // Before the question has the keyboard nothing has it: a digit then isn't the beginning of a message, which would keep the next one from the question as well.
-for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${name}: gone to a waiting session by a key, a digit ${behind} ms behind it is for nobody, and the next one answers; letters are a message`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
-  for (const keys of ['1', 'hey']) await inTime(async () => {
+for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${name}: gone to a waiting session by a key, a digit ${behind} ms behind it is for nobody, and the next one answers; letters are a message, all of them`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const keys of ['1', 'hey']) {
     const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
-    // A key takes its time to the page, some 35 ms in Firefox: what counts is who had the keyboard when the first one came.
-    await page.evaluate((key) => window.addEventListener('keydown', (e) => {
-      if (e.key === key) (window as unknown as { first?: boolean }).first ??= !document.activeElement?.closest('.approval');
-    }, true), keys[0]);
     await page.keyboard.press('Alt+ArrowDown');
     if (behind) await page.waitForTimeout(behind);
     await page.keyboard.type(keys);
@@ -1125,16 +1121,8 @@ for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${
     assert.deepEqual(sent, []);
     const box = page.locator('.composer textarea').first();
     if (keys === 'hey') {
-      // (Slower than the question, the letters find it with the keyboard, and are for no answer of it.)
-      const there = await box.inputValue();
-      assert.ok(!there || 'hey'.endsWith(there), there);
-      const first = await page.evaluate(() => (window as unknown as { first?: boolean }).first);
-      if (first) assert.equal(there, 'hey');
-      // Chromium is quick enough to see it at least once in a few pages.
-      else if (!behind && name === 'Chromium') {
-        await ctx.close();
-        throw new Late('behind the question');
-      }
+      // Sooner than the question or not.
+      assert.equal(await box.inputValue(), 'hey');
     } else {
       assert.equal(await box.inputValue(), '', 'nothing is written');
       await page.keyboard.press('1');
@@ -1142,7 +1130,7 @@ for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${
       assert.deepEqual(sent, ['choose'], 'the next one answers');
     }
     await ctx.close();
-  });
+  }
 });
 
 // Two rules decide on the keys right behind the Enter that goes there: they aren't for the session you left, nor a message sent (askGuard.ts, `cameWith`), and answer nothing you can't have read.
@@ -1297,6 +1285,26 @@ for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`$
   assert.deepEqual(sent, ['choose'], 'after a pause it answers');
   await ctx.close();
 }));
+
+// A question has the keyboard and letters are no answer to it: they were for nobody, a whole message at the speed people type.
+for (const [name, , path] of ENGINES) for (const [when, by] of [['at a person\'s speed', 'Alt+ArrowDown'], ['after reading the question', 'Alt+ArrowDown'], ['by Reply', 'Control+Alt+r']] as const) test(`${name}: a message begun on a question, ${when}, is in the box from its first letter, digits and all, and answers nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, by === 'Alt+ArrowDown' ? '#bbe90020' : '#bbe90021', '.composer textarea');
+  await page.keyboard.press(by);
+  await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+  if (when === 'after reading the question') await page.waitForTimeout(2500);
+  await page.keyboard.type('Take 2 of them, 1 now', { delay: 70 });
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('.composer textarea').first().inputValue(), 'Take 2 of them, 1 now');
+  assert.deepEqual(sent, []);
+  // Back to the question, its digits answer.
+  await page.keyboard.press('Control+Alt+r');
+  await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+  await page.waitForTimeout(800);
+  await page.keyboard.press('1');
+  await answered(sent, 1);
+  assert.deepEqual(sent, ['choose']);
+  await ctx.close();
+});
 
 // Pressed too early, and again, and again: the first one after 0.4 s is taken. Words that begin with an answer's digit are for no answer.
 for (const [name, , path] of ENGINES) for (const [what, key, sends] of [['a digit', '2', 'choose'], ['the shortcut for Approve', 'Control+Alt+Enter', 'answer']] as const) test(`${name}: ${what} pressed again and again from 0.1 s after a request came is taken as soon as 0.4 s are over`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
