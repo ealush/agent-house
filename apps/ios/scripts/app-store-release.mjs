@@ -12,25 +12,30 @@
 // the raw .p8 contents and the base64 form are accepted here.
 //
 // The automation is opt-in: unless AH_AUTO_RELEASE=1, a real run skips.
-// Merging the workflow therefore arms nothing; set the repository
-// variable AH_AUTO_RELEASE to 1 after a dry run looks right.
+// The keys are stored already, so that variable is all that stands
+// between main and the store. See apps/ios/docs/app-store-auto-release.md.
 //
 // Apple determines whether a bump is owed. Before resuming an unfinished
 // release, match the version, build and submission against our Git note.
 // Ambiguous ownership or incomplete history stops the run. See the runbook.
 //
-// Exit 0 on every skip. Non-zero on a real API, auth or state error, so
-// a red workflow run always means something needs a human.
+// It never pushes to main. The next version goes to a branch of its own,
+// for a person to open and merge, and until then nothing is submitted.
+//
+// Exit 0 on a skip. Non-zero on a real API, auth or state error and while
+// a bump waits for its merge: a red run means something needs a human.
 import { createHash, createPrivateKey, sign } from 'node:crypto';
-import { execFileSync, execSync } from 'node:child_process';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { appendFileSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const BUNDLE_ID = 'dev.ealush.ah.native';
 const API = 'https://api.appstoreconnect.apple.com';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
-const PROJECT_YML = join(ROOT, 'apps', 'ios', 'project.yml');
+const PROJECT_YML = 'apps/ios/project.yml';
+const WHATS_NEW = 'apps/ios/store/whats-new';
 const INTERVAL_DAYS = Number(process.env.AH_RELEASE_INTERVAL_DAYS ?? 3);
 const DRY_RUN = process.argv.includes('--dry-run');
 const FORCE = process.argv.includes('--force') || Boolean(process.env.AH_FORCE);
@@ -50,39 +55,6 @@ export function compareVersions(a, b) {
     if (diff) return diff;
   }
   return 0;
-}
-
-/** What's New must be plain ASCII: Apple rejects anything else. */
-export function sanitizeWhatsNewLine(line) {
-  return line
-    .replace(/\s*\(#\d+\)\s*$/, '')
-    .replace(/…/g, '...')
-    .replace(/[—–]/g, '-')
-    .replace(/[‘’]/g, "'")
-    .replace(/[“”]/g, '"')
-    .replace(/[^\x20-\x7E]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function whatsNewFromTitles(titles, maxLines = 18, maxChars = 3500) {
-  const seen = new Set();
-  const lines = [];
-  for (const title of titles) {
-    const clean = sanitizeWhatsNewLine(title);
-    if (!clean || seen.has(clean)) continue;
-    if (/^bump store version/i.test(clean)) continue;
-    seen.add(clean);
-    lines.push(`- ${clean}`);
-    if (lines.length >= maxLines) break;
-  }
-  if (!lines.length) return 'Bug fixes and improvements.';
-  let text = lines.join('\n');
-  while (text.length > maxChars && lines.length > 1) {
-    lines.pop();
-    text = lines.join('\n');
-  }
-  return text.slice(0, maxChars);
 }
 
 /** mac-release.yml stores ASC_KEY_P8 base64-encoded; accept that or raw PEM. */
@@ -173,6 +145,7 @@ export function eligibleBuild(build, preReleaseById, version) {
 // fingerprints of Apple IDs go to the remote. No additional secrets.
 const notes = 'refs/notes/ah-app-store';
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
+const BOT = ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com'];
 const fingerprint = id => createHash('sha256').update(id).digest('hex');
 
 function readReceipt(version) {
@@ -187,8 +160,7 @@ function saveReceipt(version, versionId, buildId, submissionId) {
   const receipt = { version: fingerprint(versionId), build: fingerprint(buildId),
     submission: submissionId ? fingerprint(submissionId) : null };
   const oid = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: ROOT, input: version, encoding: 'utf8' }).trim();
-  git('-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com',
-    'notes', `--ref=${notes}`, 'add', '-f', '-m', JSON.stringify(receipt), oid);
+  git(...BOT, 'notes', `--ref=${notes}`, 'add', '-f', '-m', JSON.stringify(receipt), oid);
   git('push', 'origin', notes);
 }
 
@@ -214,8 +186,7 @@ function findOwnDraft(submissions, versionId, receipt) {
   return matches[0];
 }
 
-function repoVersion() {
-  const yml = readFileSync(PROJECT_YML, 'utf8');
+function repoVersion(yml = readFileSync(join(ROOT, PROJECT_YML), 'utf8')) {
   const versions = [...yml.matchAll(/MARKETING_VERSION:\s*(\d+\.\d+(?:\.\d+)?)/g)].map((m) => m[1]);
   if (!versions.length) throw new Error(`no MARKETING_VERSION in ${PROJECT_YML}`);
   if (new Set(versions).size !== 1) throw new Error(`MARKETING_VERSION disagrees across targets: ${versions.join(', ')}`);
@@ -223,25 +194,70 @@ function repoVersion() {
 }
 
 /** Compute and validate the bump without writing, before any Apple mutation. */
-function planBump(from) {
+function planBump(from, yml = readFileSync(join(ROOT, PROJECT_YML), 'utf8')) {
   const to = bumpPatch(from);
-  const yml = readFileSync(PROJECT_YML, 'utf8');
   const next = yml.replace(/(MARKETING_VERSION:\s*)(\d+\.\d+(?:\.\d+)?)/g, (_, prefix) => prefix + to);
   const versions = [...next.matchAll(/MARKETING_VERSION:\s*(\S+)/g)];
   const count = versions.length;
   if (count < 4 || versions.some(m => m[1] !== to)) throw new Error('could not bump every marketing version');
-  return { to, next, count };
+  return { to, next, count, branch: `bump-store-version-${to}` };
 }
 
-function bumpRepoVersion(from) {
-  const { to, next, count } = planBump(from);
-  if (!DRY_RUN) writeFileSync(PROJECT_YML, next);
-  console.log(`${DRY_RUN ? 'dry run: would bump' : 'bumped'} project.yml ${from} -> ${to} (${count} targets)`);
-  return to;
+/** Origin's branch as it is now: its commit, and its project.yml to the last byte. */
+function fetched(branch) {
+  git('fetch', '--quiet', 'origin', `refs/heads/${branch}`);
+  const commit = git('rev-parse', 'FETCH_HEAD');
+  return { commit, yml: execFileSync('git', ['show', `${commit}:${PROJECT_YML}`], { cwd: ROOT, encoding: 'utf8' }) };
 }
 
-function output(name, value) {
-  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${name}=${value}\n`);
+/**
+ * The version after `from`, as one commit on today's main, on a branch of its own. Main itself is
+ * never pushed to: a person opens the pull request and merges it. A branch that's there already
+ * stays as it is.
+ */
+function owedBump(from) {
+  if (DRY_RUN) {
+    const { to, count, branch } = planBump(from);
+    console.log(`dry run: would push ${branch}: project.yml ${from} -> ${to} (${count} targets)`);
+    return;
+  }
+  const main = fetched('main');
+  if (repoVersion(main.yml) !== from) {
+    console.log(`main already says ${repoVersion(main.yml)}; no bump is owed`);
+    return;
+  }
+  const { to, next, branch } = planBump(from, main.yml);
+  if (git('ls-remote', '--heads', 'origin', `refs/heads/${branch}`)) {
+    if (repoVersion(fetched(branch).yml) !== to) {
+      throw new Error(`${branch} is on origin already and doesn't raise the app to ${to}; look at it before going on`);
+    }
+  } else {
+    // An index of its own: the checkout stays as it was.
+    const dir = mkdtempSync(join(tmpdir(), 'ah-bump-'));
+    const run = (args, input) => execFileSync('git', args, { cwd: ROOT, input, encoding: 'utf8', env: { ...process.env, GIT_INDEX_FILE: join(dir, 'index') } }).trim();
+    try {
+      run(['read-tree', main.commit]);
+      run(['update-index', '--cacheinfo', `100644,${run(['hash-object', '-w', '--stdin'], next)},${PROJECT_YML}`]);
+      const commit = run([...BOT, 'commit-tree', run(['write-tree']), '-p', main.commit, '-m', `Raise the app to ${to}, ${from} was submitted`]);
+      git('push', '--quiet', 'origin', `${commit}:refs/heads/${branch}`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const { GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repository } = process.env;
+  report(`## ${from} was submitted. The next step is a person's
+
+A person has to open a pull request from \`${branch}\` into \`main\` and merge it: it raises the app to ${to}.
+${server && repository ? `\n${server}/${repository}/compare/main...${branch}?expand=1\n` : ''}
+- The Mac release of ${from} comes before that merge, if there's to be one: afterwards main is ${to}, and mac-release refuses ${from} from there.
+- Until it's merged nothing more goes to the store, and this run is red every six hours.
+`);
+  process.exitCode = 1;
+}
+
+function report(text) {
+  console.log(text);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
 }
 
 let loaded;
@@ -311,15 +327,17 @@ async function latestBuild(appId, version, receipt) {
   return build;
 }
 
-function whatsNew(lastSubmittedAt) {
+/** What a person wrote for this version, as they wrote it. Never commit titles: nobody wrote those for the store. */
+function whatsNew(version) {
+  const path = `${WHATS_NEW}/${version}.txt`;
+  let text = '';
   try {
-    const since = lastSubmittedAt ? `--since=${new Date(lastSubmittedAt).toISOString()}` : '-n 50';
-    const titles = execSync(`git log ${since} --pretty=format:%s -- apps/ios`, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
-      .split('\n').map((l) => l.trim()).filter(Boolean);
-    return whatsNewFromTitles(titles);
-  } catch {
-    return 'Bug fixes and improvements.';
+    text = readFileSync(join(ROOT, path), 'utf8').trim();
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
+  if (text.length > 4000) throw new Error(`${path} is ${text.length} characters; the store takes 4000`);
+  return text || 'Bug fixes and improvements.';
 }
 
 async function verifyScreenshots(versionId) {
@@ -402,7 +420,7 @@ function lastAppVersionSubmissionAt(submissionsWithItems) {
   return latest;
 }
 
-async function submit(app, version, build, lastSubmittedAt, versions, storeVersion, draft) {
+async function submit(app, version, build, text, versions, storeVersion, draft) {
   if (!storeVersion) {
     const previous = versions
       .filter((v) => v.attributes.copyright)
@@ -429,7 +447,6 @@ async function submit(app, version, build, lastSubmittedAt, versions, storeVersi
   await enforceReleaseSettings(storeVersion);
   if (!draft?.items.length) {
     const localizations = await verifyScreenshots(storeVersion.id);
-    const text = whatsNew(lastSubmittedAt);
     for (const localization of localizations) {
       await api('PATCH', `/v1/appStoreVersionLocalizations/${localization.id}`, {
         data: { type: 'appStoreVersionLocalizations', id: localization.id, attributes: { whatsNew: text } },
@@ -481,7 +498,6 @@ async function submit(app, version, build, lastSubmittedAt, versions, storeVersi
 async function main() {
   if (!DRY_RUN && process.env.AH_AUTO_RELEASE !== '1') {
     console.log('AH_AUTO_RELEASE is not 1, skipping. Set the repository variable AH_AUTO_RELEASE=1 to enable.');
-    output('action', 'skip');
     return;
   }
   if (!Number.isFinite(INTERVAL_DAYS) || INTERVAL_DAYS <= 0) throw new Error('invalid release interval');
@@ -507,16 +523,12 @@ async function main() {
     now: Date.now(), intervalDays: INTERVAL_DAYS, force: FORCE,
   });
   console.log(`${decision.action}: ${decision.reason}`);
-  output('action', decision.action);
-  output('version', version);
 
   if (decision.action === 'skip') return;
   if (decision.action === 'stop') throw new Error(decision.reason);
-  if (decision.action === 'bump') {
-    output('next_version', bumpRepoVersion(version));
-    return;
-  }
+  if (decision.action === 'bump') return owedBump(version);
 
+  const text = whatsNew(version);
   const storeVersion = versions.find(v => v.attributes.versionString === version);
   const receipt = readReceipt(version);
   if (!storeVersion && receipt) throw new Error('recorded store draft is missing');
@@ -532,7 +544,6 @@ async function main() {
   if (!build) {
     if (receipt) throw new Error('the recorded build is no longer eligible');
     console.log(`no eligible main-branch build carries ${version} yet; waiting for the next build`);
-    output('action', 'skip');
     return;
   }
   console.log(`selected eligible main build for ${version}: ${build.attributes.version}, uploaded ${build.attributes.uploadedDate}`);
@@ -540,15 +551,16 @@ async function main() {
     const existing = versions.find((v) => v.attributes.versionString === version)
       ?? versions.sort((a, b) => compareVersions(b.attributes.versionString, a.attributes.versionString))[0];
     if (existing) await verifyScreenshots(existing.id);
-    console.log(`dry run: would ${decision.resume ? 'resume the draft and submit' : 'submit'} ${version} build ${build.attributes.version}, then bump the repo to ${bumpPatch(version)}`);
-    if (!draft?.items.length) console.log(`dry run: what's new would be:\n${whatsNew(lastSubmittedAt)}`);
+    console.log(`dry run: would ${decision.resume ? 'resume the draft and submit' : 'submit'} ${version} build ${build.attributes.version}, then push the bump to ${bumpPatch(version)} on a branch`);
+    if (!draft?.items.length) console.log(`dry run: what's new would be:\n${text}`);
     return;
   }
-  await submit(app, version, build, lastSubmittedAt, versions, storeVersion, draft);
-  output('next_version', bumpRepoVersion(version));
+  await submit(app, version, build, text, versions, storeVersion, draft);
+  owedBump(version);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+// By the real path of both: through a symlinked folder they differ, and the script did nothing and exited 0.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().catch((error) => {
     console.error(error.message);
     process.exit(1);

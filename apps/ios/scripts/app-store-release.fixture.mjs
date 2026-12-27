@@ -88,6 +88,8 @@ globalThis.fetch = async (input, { method, body }) => {
       delete state.phased;
       break;
     case 'PATCH /v1/appStoreVersionLocalizations/en':
+      state.whatsNew = data.attributes.whatsNew;
+      save();
       return ok(data);
     case 'PATCH /v1/appStoreVersions/v/relationships/build':
       state.build = data.id;

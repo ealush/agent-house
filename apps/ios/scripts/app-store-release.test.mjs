@@ -1,13 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  bumpPatch, classifyVersion, compareVersions, decide, decodeKeyP8, eligibleBuild,
-  sanitizeWhatsNewLine, selectMainBuild, whatsNewFromTitles,
+  bumpPatch, classifyVersion, compareVersions, decide, decodeKeyP8, eligibleBuild, selectMainBuild,
 } from './app-store-release.mjs';
 
 const version = (versionString, state) => ({
@@ -62,18 +61,6 @@ test('decide enforces the three day interval unless forced', () => {
   assert.equal(decide({ ...base, force: false }).action, 'skip');
   assert.equal(decide({ ...base, force: true }).action, 'submit');
   assert.equal(decide({ ...base, force: false, now: 3 * 86400000 }).action, 'submit');
-});
-
-test('whats new lines are plain ASCII without PR numbers', () => {
-  assert.equal(sanitizeWhatsNewLine('A press… goes where it was aimed (#1176)'), 'A press... goes where it was aimed');
-  assert.equal(sanitizeWhatsNewLine('Hebrew — Arabic “quotes”'), 'Hebrew - Arabic "quotes"');
-});
-
-test('whats new dedupes, skips bump commits and caps length', () => {
-  const text = whatsNewFromTitles(['Bump store version to 1.1.6', 'Jobs say when a run failed', 'Jobs say when a run failed']);
-  assert.equal(text, '- Jobs say when a run failed');
-  assert.equal(whatsNewFromTitles([]), 'Bug fixes and improvements.');
-  assert.ok(whatsNewFromTitles(Array.from({ length: 40 }, (_, i) => `Change number ${i} with a long title to fill space`)).length <= 3500);
 });
 
 test('the shared ASC_KEY_P8 secret may be raw PEM or base64', () => {
@@ -132,39 +119,73 @@ test('a draft respects the same cadence as a new version', () => {
   assert.equal(decide({ ...input, force: true }).resume, true);
 });
 
-// Each invocation starts a new process and checkout. Only Apple state, the
-// pushed Git notes and successful project.yml changes survive the next tick.
+// Each invocation starts a new process and a new checkout of main. Only Apple's state and what's
+// on origin survive to the next one. A person's part (a commit, a merge) is played by the test.
+const project = version => `MARKETING_VERSION: ${version}\n`.repeat(4);
+const BUMP = 'bump-store-version-1.1.7';
+
 function sandbox(t) {
   const dir = mkdtempSync(join(tmpdir(), 'ah-store-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const remote = join(dir, 'origin.git');
-  execFileSync('git', ['init', '--bare', '--quiet', remote]);
+  const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=person', '-c', 'user.email=person@example.com', ...args],
+    { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  git(dir, 'init', '--bare', '--quiet', '--initial-branch=main', remote);
   const state = join(dir, 'apple.json');
   const fixture = fileURLToPath(new URL('./app-store-release.fixture.mjs', import.meta.url));
-  let project = 'MARKETING_VERSION: 1.1.6\n'.repeat(4);
   let tick = 0;
+  let folders = 0;
   let apple = { accepted: 0, attempts: [], writes: [] };
-  return {
-    run(options = {}, args = [], armed = true) {
-      const cwd = join(dir, String(tick));
-      const scripts = join(cwd, 'apps/ios/scripts');
-      mkdirSync(scripts, { recursive: true });
-      execFileSync('git', ['init', '--quiet'], { cwd });
-      execFileSync('git', ['remote', 'add', 'origin', remote], { cwd });
-      const script = join(scripts, 'app-store-release.mjs');
-      copyFileSync(new URL('./app-store-release.mjs', import.meta.url), script);
-      const yml = join(cwd, 'apps/ios/project.yml');
-      writeFileSync(yml, project);
+  // As shallow as actions/checkout makes it, for the script.
+  const clone = (...depth) => {
+    const cwd = join(dir, `clone-${folders++}`);
+    git(dir, 'clone', '--quiet', ...depth, `file://${remote}`, cwd);
+    return cwd;
+  };
+  const onOrigin = (...args) => { try { return git(remote, ...args); } catch { return null; } };
+  const machine = {
+    /** A person's commit on a branch of origin. */
+    commit(files, title = 'A change', branch = 'main') {
+      const cwd = clone();
+      for (const [path, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(cwd, path)), { recursive: true });
+        writeFileSync(join(cwd, path), text);
+      }
+      git(cwd, 'add', '-A');
+      git(cwd, 'commit', '--quiet', '-m', title);
+      git(cwd, 'push', '--quiet', 'origin', `HEAD:refs/heads/${branch}`);
+    },
+    /** A person merges the bump. */
+    merge() {
+      const cwd = clone();
+      git(cwd, 'merge', '--quiet', '--no-ff', '-m', 'Merge the bump', `origin/${BUMP}`);
+      git(cwd, 'push', '--quiet', 'origin', 'HEAD:refs/heads/main');
+    },
+    on: (branch, path = 'apps/ios/project.yml') => onOrigin('show', `${branch}:${path}`),
+    sha: branch => onOrigin('rev-parse', '--verify', '--quiet', `refs/heads/${branch}`)?.trim() ?? null,
+    changed: (from, to) => onOrigin('diff', '--name-only', from, to).trim().split('\n'),
+    branches: () => onOrigin('for-each-ref', '--format=%(refname:short)', 'refs/heads').trim().split('\n'),
+    run(options = {}, args = [], { armed = true, meanwhile, through } = {}) {
+      let cwd = clone('--depth', '1');
+      const script = 'apps/ios/scripts/app-store-release.mjs';
+      mkdirSync(join(cwd, 'apps/ios/scripts'), { recursive: true });
+      copyFileSync(new URL('./app-store-release.mjs', import.meta.url), join(cwd, script));
       writeFileSync(state, JSON.stringify({ ...apple, writes: [], tick: tick++, options }));
-      const result = spawnSync(process.execPath, ['--import', fixture, script, ...args], {
+      meanwhile?.();
+      if (through) { symlinkSync(cwd, join(dir, through)); cwd = join(dir, through); }
+      const summary = join(dir, `summary-${tick}`);
+      const before = machine.sha('main');
+      const result = spawnSync(process.execPath, ['--import', fixture, join(cwd, script), ...args], {
         cwd, encoding: 'utf8',
-        env: { PATH: process.env.PATH, HOME: dir, MOCK_ASC: state, AH_AUTO_RELEASE: armed ? '1' : '' },
+        env: { PATH: process.env.PATH, HOME: dir, MOCK_ASC: state, AH_AUTO_RELEASE: armed === true ? '1' : armed || '', GITHUB_STEP_SUMMARY: summary },
       });
-      project = readFileSync(yml, 'utf8');
       apple = JSON.parse(readFileSync(state, 'utf8'));
-      return { ...apple, project, status: result.status, log: result.stdout + result.stderr };
+      assert.equal(machine.sha('main'), before, 'the script moved main');
+      return { ...apple, status: result.status, log: result.stdout + result.stderr, summary: existsSync(summary) ? readFileSync(summary, 'utf8') : '' };
     },
   };
+  machine.commit({ 'apps/ios/project.yml': project('1.1.6') }, 'The app');
+  return machine;
 }
 
 for (const lostResponse of [false, true]) {
@@ -173,19 +194,14 @@ for (const lostResponse of [false, true]) {
     const failed = machine.run({ fail: 'submit', lostResponse });
     assert.equal(failed.status, 1);
     assert.match(failed.log, /503/);
-    assert.equal(failed.project, 'MARKETING_VERSION: 1.1.6\n'.repeat(4));
+    assert.equal(machine.sha(BUMP), null);
     assert.equal(failed.accepted, Number(lostResponse));
     const retry = machine.run({ newerBuild: true });
-    assert.equal(retry.status, 0, retry.log);
-    assert.equal(retry.accepted, 1);
+    assert.equal(retry.accepted, 1, retry.log);
     assert.equal(retry.build, '401');
     assert.deepEqual(retry.attempts, lostResponse ? ['review'] : ['review', 'review']);
     assert.deepEqual(retry.writes, lostResponse ? [] : ['PATCH /v1/reviewSubmissions/review']);
-    assert.equal(retry.project, 'MARKETING_VERSION: 1.1.7\n'.repeat(4));
-    const next = machine.run();
-    assert.equal(next.status, 0, next.log);
-    assert.deepEqual(next.writes, []);
-    assert.equal(next.project, retry.project);
+    assert.equal(machine.on(BUMP), project('1.1.7'), retry.log);
   });
 }
 
@@ -193,8 +209,7 @@ test('a failure adding the item reuses the empty review submission', t => {
   const machine = sandbox(t);
   assert.match(machine.run({ fail: 'item' }).log, /503/);
   const retry = machine.run();
-  assert.equal(retry.status, 0, retry.log);
-  assert.equal(retry.accepted, 1);
+  assert.equal(retry.accepted, 1, retry.log);
   assert.ok(!retry.writes.includes('POST /v1/reviewSubmissions'));
 });
 
@@ -218,8 +233,7 @@ test('a manual draft of the same version is left untouched even when forced', t 
 
 test('a planned phased release is removed before submission', t => {
   const result = sandbox(t).run({ phased: true });
-  assert.equal(result.status, 0, result.log);
-  assert.equal(result.writes[1], 'DELETE /v1/appStoreVersionPhasedReleases/plan');
+  assert.equal(result.writes[1], 'DELETE /v1/appStoreVersionPhasedReleases/plan', result.log);
   assert.equal(result.accepted, 1);
 });
 
@@ -232,32 +246,182 @@ test('history with an unresolved version relationship cannot bypass cadence', t 
 
 test('disarmed force skips and a dry run stays read only', t => {
   const machine = sandbox(t);
-  const skip = machine.run({}, ['--force'], false);
-  assert.match(skip.log, /AH_AUTO_RELEASE is not 1/);
-  assert.equal(skip.calls, undefined);
-  const dry = machine.run({}, ['--dry-run'], false);
+  for (const armed of ['', '0', 'true', ' 1', '1\n', '01']) {
+    const skip = machine.run({ first: true }, ['--force'], { armed });
+    assert.match(skip.log, /AH_AUTO_RELEASE is not 1/);
+    assert.equal(skip.calls, undefined, JSON.stringify(armed));
+  }
+  const dry = machine.run({}, ['--dry-run'], { armed: false });
   assert.equal(dry.status, 0, dry.log);
   assert.match(dry.log, /would submit 1.1.6 build 401/);
   assert.deepEqual(dry.writes, []);
-  assert.equal(dry.project, skip.project);
-});
-
-test('an in-review version previews, then bumps all four targets without Apple writes', t => {
-  const machine = sandbox(t);
-  const dry = machine.run({ first: true }, ['--dry-run'], false);
-  assert.equal(dry.status, 0, dry.log);
-  assert.match(dry.log, /would bump project.yml 1\.1\.6 -> 1\.1\.7 \(4 targets\)/);
-  assert.equal(dry.project, 'MARKETING_VERSION: 1.1.6\n'.repeat(4));
-  assert.deepEqual(dry.writes, []);
-  const real = machine.run({ first: true });
-  assert.equal(real.status, 0, real.log);
-  assert.deepEqual(real.writes, []);
-  assert.equal(real.project, 'MARKETING_VERSION: 1.1.7\n'.repeat(4));
+  assert.deepEqual(machine.branches(), ['main']);
 });
 
 test('a successful PATCH alone cannot trigger a bump without confirmation', t => {
-  const result = sandbox(t).run({ unconfirmed: true });
+  const machine = sandbox(t);
+  const result = machine.run({ unconfirmed: true });
   assert.equal(result.status, 1);
   assert.match(result.log, /no submittedDate/);
-  assert.equal(result.project, 'MARKETING_VERSION: 1.1.6\n'.repeat(4));
+  assert.deepEqual(machine.branches(), ['main']);
+});
+
+// What's New
+
+test("the store says what a person wrote for this version, as they wrote it", t => {
+  const machine = sandbox(t);
+  machine.commit({ 'apps/ios/store/whats-new/1.1.6.txt': '\nReview is calmer.\n- עברית too, “quoted”\n\n', 'apps/ios/store/whats-new/1.1.5.txt': 'The last one' });
+  const result = machine.run();
+  assert.equal(result.accepted, 1, result.log);
+  assert.equal(result.whatsNew, 'Review is calmer.\n- עברית too, “quoted”');
+});
+
+for (const [name, files] of [['nothing', {}], ['only an empty file', { 'apps/ios/store/whats-new/1.1.6.txt': ' \n' }],
+  ['only another version', { 'apps/ios/store/whats-new/1.1.5.txt': 'The last one' }]]) {
+  test(`with ${name} written the store gets the plain sentence, never a commit's title`, t => {
+    const machine = sandbox(t);
+    machine.commit({ 'apps/ios/x': '1', ...files }, "The conversation's UI tests take an iPad's steps (#1288)");
+    const dry = machine.run({}, ['--dry-run']);
+    assert.match(dry.log, /Bug fixes and improvements\./);
+    assert.doesNotMatch(dry.log, /UI tests/);
+    const result = machine.run();
+    assert.equal(result.accepted, 1, result.log);
+    assert.equal(result.whatsNew, 'Bug fixes and improvements.');
+  });
+}
+
+test('a text longer than the store takes stops before anything is created there', t => {
+  const machine = sandbox(t);
+  machine.commit({ 'apps/ios/store/whats-new/1.1.6.txt': 'x'.repeat(4001) });
+  const result = machine.run();
+  assert.equal(result.status, 1);
+  assert.match(result.log, /1\.1\.6\.txt is 4001 characters/);
+  assert.deepEqual(result.writes, []);
+});
+
+// The bump: a branch of its own, and a person's merge
+
+test('after a submission the bump waits on a branch for a person, and the run says so', t => {
+  const machine = sandbox(t);
+  const result = machine.run();
+  assert.equal(result.accepted, 1, result.log);
+  assert.deepEqual(machine.branches(), [BUMP, 'main']);
+  assert.equal(machine.on(BUMP), project('1.1.7'));
+  assert.deepEqual(machine.changed('main', BUMP), ['apps/ios/project.yml']);
+  // Red: by default GitHub writes to the owner only about runs that fail.
+  assert.equal(result.status, 1);
+  assert.match(result.summary, /A person has to open a pull request from `bump-store-version-1\.1\.7` into `main` and merge it/);
+  assert.match(result.summary, /Mac release of 1\.1\.6 comes before that merge/);
+});
+
+test('while the bump is owed nothing is submitted, forced or not, and the branch is left as it is', t => {
+  const machine = sandbox(t);
+  machine.run();
+  const pushed = machine.sha(BUMP);
+  for (const args of [[], ['--force'], []]) {
+    const waiting = machine.run({}, args);
+    assert.deepEqual(waiting.writes, [], waiting.log);
+    assert.equal(waiting.accepted, 1);
+    assert.equal(waiting.status, 1);
+    assert.match(waiting.summary, /merge it/);
+    assert.equal(machine.sha(BUMP), pushed);
+  }
+});
+
+test('once a person has merged the bump the runs are green again', t => {
+  const machine = sandbox(t);
+  machine.run();
+  machine.merge();
+  const next = machine.run();
+  assert.equal(next.status, 0, next.log);
+  assert.match(next.log, /skip: 1\.1\.6 is still in review/);
+  assert.deepEqual(next.writes, []);
+});
+
+test('an in-review version previews its bump, then only pushes the branch', t => {
+  const machine = sandbox(t);
+  const dry = machine.run({ first: true }, ['--dry-run'], { armed: false });
+  assert.equal(dry.status, 0, dry.log);
+  assert.match(dry.log, /would push bump-store-version-1\.1\.7: project\.yml 1\.1\.6 -> 1\.1\.7 \(4 targets\)/);
+  assert.deepEqual(machine.branches(), ['main']);
+  const real = machine.run({ first: true });
+  assert.deepEqual(real.writes, [], real.log);
+  assert.equal(machine.on(BUMP), project('1.1.7'));
+});
+
+test('the bump stands on main as it is by then, and on nothing else', t => {
+  const machine = sandbox(t);
+  machine.run({ first: true }, [], { meanwhile: () => machine.commit({ 'apps/ios/later': '1' }) });
+  assert.equal(machine.on(BUMP, 'apps/ios/later'), '1');
+  assert.deepEqual(machine.changed('main', BUMP), ['apps/ios/project.yml']);
+});
+
+test('main raised by a person meanwhile owes no bump', t => {
+  const machine = sandbox(t);
+  const result = machine.run({ first: true }, [], { meanwhile: () => machine.commit({ 'apps/ios/project.yml': project('1.2.0') }) });
+  assert.equal(result.status, 0, result.log);
+  assert.match(result.log, /main already says 1\.2\.0/);
+  assert.deepEqual(machine.branches(), ['main']);
+});
+
+test("a branch of the bump's name that isn't the bump is left alone, and said", t => {
+  const machine = sandbox(t);
+  machine.commit({ 'apps/ios/other': '1' }, "Someone's work", BUMP);
+  const theirs = machine.sha(BUMP);
+  const result = machine.run({ first: true });
+  assert.equal(result.status, 1);
+  assert.match(result.log, /bump-store-version-1\.1\.7 is on origin already and doesn't raise the app to 1\.1\.7/);
+  assert.equal(machine.sha(BUMP), theirs);
+});
+
+// Doing nothing without a word
+
+test('run through a symlinked folder it does its work', t => {
+  const result = sandbox(t).run({}, ['--dry-run'], { through: 'link' });
+  assert.equal(result.status, 0);
+  assert.match(result.log, /would submit 1\.1\.6 build 401/);
+});
+
+test('switched on without a key it fails and asks nobody', () => {
+  const nobody = 'data:text/javascript,globalThis.fetch=()=>{console.log("asked");process.exit(9)}';
+  const result = spawnSync(process.execPath, ['--import', nobody, fileURLToPath(new URL('./app-store-release.mjs', import.meta.url))],
+    { encoding: 'utf8', env: { PATH: process.env.PATH, AH_AUTO_RELEASE: '1' } });
+  assert.equal(result.status, 2, result.stdout + result.stderr);
+  assert.match(result.stderr, /No App Store Connect key/);
+});
+
+// The workflow, by its text: GitHub runs it, nothing here can.
+test("the workflow's job checks the switch itself, and can't open, merge or push to main", () => {
+  const yml = readFileSync(new URL('../../../.github/workflows/app-store-release.yml', import.meta.url), 'utf8');
+  const guard = yml.match(/^ {4}if: (.+)$/m)?.[1];
+  assert.equal(guard, "github.ref == 'refs/heads/main' && (vars.AH_AUTO_RELEASE == '1' || inputs.dry_run == true)");
+  assert.doesNotMatch(yml, /git push|gh pr|pull-requests:|--auto/);
+});
+
+// The Mac's order
+
+test("a Mac release of a version main has left behind is refused in plain words, before anything is built", t => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-mac-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const folder of ['scripts', 'Config', 'bin']) mkdirSync(join(dir, folder));
+  copyFileSync(new URL('./mac-release.sh', import.meta.url), join(dir, 'scripts/mac-release.sh'));
+  writeFileSync(join(dir, 'project.yml'), '        MARKETING_VERSION: 1.1.7\n');
+  writeFileSync(join(dir, 'Config/Base.xcconfig'), 'DEVELOPMENT_TEAM = TEAM\n');
+  // Linux plays the Mac, and a build would say so.
+  for (const [name, does] of [['uname', 'echo Darwin'], ['xcodebuild', 'echo BUILDS; exit 9']]) {
+    writeFileSync(join(dir, 'bin', name), `#!/bin/sh\n${does}\n`);
+    chmodSync(join(dir, 'bin', name), 0o755);
+  }
+  writeFileSync(join(dir, 'scripts/bootstrap.sh'), '#!/bin/sh\necho BUILDS; exit 9\n', { mode: 0o755 });
+  const release = tag => {
+    const run = spawnSync('bash', [join(dir, 'scripts/mac-release.sh'), '--tag', tag, '--publish'],
+      { encoding: 'utf8', env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir } });
+    return { status: run.status, log: run.stdout + run.stderr };
+  };
+  const late = release('mac/v1.1.6');
+  assert.equal(late.status, 2, late.log);
+  assert.match(late.log, /Can't release mac\/v1\.1\.6 from this commit: the app here is 1\.1\.7\./);
+  assert.match(late.log, /tag the last commit whose project\.yml says 1\.1\.6/);
+  assert.doesNotMatch(late.log, /BUILDS/);
+  assert.match(release('mac/v1.1.7').log, /BUILDS/);
 });
