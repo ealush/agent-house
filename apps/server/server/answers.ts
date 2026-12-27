@@ -21,8 +21,8 @@ import { createHash } from 'node:crypto';
 /** How long an answer holds without a pass seeing the prompt go. */
 export const ANSWER_HOLD_MS = 4_000;
 
-/** `typing`: its keys are still going in, and the screen may be anything. `counts`: a request to approve, whose id is never good again. */
-type Held = { askId: string | null; at: number; typing?: true; counts?: true };
+/** `typing`: its keys are still going in, and the screen may be anything. `counts`: a request to approve, whose id is never good again. `after`: it took the place of one that was answered, whose id is spent. */
+type Held = { askId: string | null; at: number; typing?: true; counts?: true; after?: true };
 
 /** Where a session's count is kept over a restart. */
 export type Count = { get(uid: string): number; set(uid: string, n: number): void };
@@ -56,7 +56,7 @@ export class AnswerGuard {
     if (h && h.askId === askId && (h.typing || h.counts || now - h.at < ANSWER_HOLD_MS)) return false;
     if (counts && this.spent.get(uid)?.has(askId)) return false;
     if (h) this.spend(uid, h);
-    this.held.set(uid, { askId, at: now, ...(typing ? { typing: true as const } : {}), ...(counts ? { counts: true as const } : {}) });
+    this.held.set(uid, { askId, at: now, ...(typing ? { typing: true as const } : {}), ...(counts ? { counts: true as const } : {}), ...(h?.counts || h?.after ? { after: true as const } : {}) });
     // A restart in between doesn't bring the answered one's id back.
     this.kept?.set(uid, this.count(uid) + 1);
     return true;
@@ -72,8 +72,11 @@ export class AnswerGuard {
 
   /** The keys never went out: the prompt is still unanswered. */
   release(uid: string, askId: string | null): void {
-    if (this.held.get(uid)?.askId !== askId) return;
+    const h = this.held.get(uid);
+    if (h?.askId !== askId) return;
     this.held.delete(uid);
+    // The one before it was answered: were its words asked again under this count, they'd be refused for good.
+    if (h.after) this.counts.set(uid, this.count(uid) + 1);
     this.kept?.set(uid, this.count(uid));
   }
 

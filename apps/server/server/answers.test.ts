@@ -117,3 +117,17 @@ test('an answered id is never good again, whenever it was looked at: the hold ov
   g.forget(new Set(['u2']));
   assert.equal(g.claim('u1', 'ask-a', 0), true, 'a session that has gone leaves nothing');
 });
+
+test('an answer given while the one before it still held, its keys never in: the words of that one, asked again, can be answered', () => {
+  const kept = new Map<string, number>();
+  const g = new AnswerGuard({ get: (uid) => kept.get(uid) ?? 0, set: (uid, n) => void kept.set(uid, n) });
+  const a = g.id('u1', 'ask-a', 0)!;
+  g.claim('u1', a, 0, { typing: true });
+  // The next stands there, and its answer comes in before a pass saw the first go; it goes too, before a key.
+  assert.equal(g.claim('u1', 'ask-b', 10, { typing: true }), true);
+  g.release('u1', 'ask-b');
+  assert.equal(g.claim('u1', a, 20), false, 'the old one stays refused');
+  const again = g.id('u1', 'ask-a', 30)!;
+  assert.equal(g.claim('u1', again, 40), true);
+  assert.equal(new AnswerGuard({ get: (uid) => kept.get(uid) ?? 0, set: () => {} }).idNow('u1', 'ask-a') === again, false, 'over a restart too');
+});
