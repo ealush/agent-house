@@ -44,16 +44,17 @@ const looks = [
   ...palettes.map((p) => ({ id: p.id, mode: p.mode, vars: { ...own(p.mode as 'dark' | 'light'), ...omarchyVars(p) } as Record<string, string> })),
 ].map((l) => ({ id: l.id, vars: { ...l.vars, ...rule(CARDS), ...rule(ANSWERS), } as Record<string, string> }));
 
-test('an answer stands out from its card in every palette by its edge, 3:1 or more, and more with more contrast', () => {
+test('an answer is filled, a step off its card in every palette, with no outline; with more contrast it has one', () => {
   assert.equal(looks.length, 17);
   const more = /--answer-edge: ([^;]+);/.exec(styles.slice(styles.indexOf(`  :root ${ANSWERS} {`)))![1];
+  assert.equal(rule(ANSWERS)['--answer-edge'], 'transparent');
   for (const { id, vars } of looks) {
-    const on = (name: string) => contrast(colour(name, vars), colour('--ask-ground', vars));
-    assert.ok(on('--answer-edge') >= 3, `${id}: its edge is ${on('--answer-edge').toFixed(2)}:1`);
     const strong = contrast(colour('--answer-edge', { ...vars, '--answer-edge': more }), colour('--ask-ground', vars));
     assert.ok(strong >= 4.5, `${id}: with Increase Contrast its edge is ${strong.toFixed(2)}:1`);
     // Pointed at and pressed, each is a step further from where it rests.
     const [rest, hover, press] = ['--answer-ground', '--answer-hover', '--answer-press'].map((n) => colour(n, vars));
+    const filled = contrast(rest, colour('--ask-ground', vars));
+    assert.ok(filled >= 1.15, `${id}: its fill is ${filled.toFixed(2)}:1`);
     assert.ok(contrast(press, rest) > contrast(hover, rest) && contrast(hover, rest) > 1.05, `${id}: hover ${contrast(hover, rest).toFixed(2)}, press ${contrast(press, rest).toFixed(2)}`);
   }
 });

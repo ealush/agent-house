@@ -2119,6 +2119,57 @@
   align-self: flex-start;
 }
 
+/* A question the last reply ends in, and its answers under it: pressed, one is written into the message box (ClosingAsk.tsx). */
+.gui .md .asks {
+  font-weight: 600;
+}
+
+.gui .closing-ask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.gui .closing-answer {
+  position: relative;
+  min-height: 36px;
+  padding: 7px 28px;
+  border: 0;
+  border-radius: var(--corner-answer);
+  background: color-mix(in srgb, var(--text) 10%, var(--canvas));
+  color: var(--text);
+  font: 600 var(--type-14)/calc(20rem / 14) var(--ui);
+}
+
+:root[data-touch] .gui .closing-answer {
+  min-height: 44px;
+  font-size: var(--type-15);
+}
+
+:where(:root:not([data-touch])) .gui .closing-answer:hover {
+  background: color-mix(in srgb, var(--text) 15%, var(--canvas));
+}
+
+/* The one in the box: the other way round, with a check in its edge, so its words stay where they are. */
+.gui .closing-answer[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--canvas);
+}
+
+.gui .closing-answer .icon {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 11px;
+  margin-block: auto;
+  /* As thick as the word. */
+  stroke-width: 3.6;
+}
+
+.gui .closing-answer:not([aria-pressed='true']) .icon {
+  visibility: hidden;
+}
+
 /* ---------- live state */
 
 .gui .approval {

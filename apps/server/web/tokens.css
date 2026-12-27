@@ -224,7 +224,8 @@
   --corner-card: 16px; /* a request that waits on you */
   --corner-button: 10px; /* a button with words; an icon's is --corner-icon */
   --corner-icon: 10px;
-  --corner-row: 10px; /* the row you're on, or point at; an answer; a menu's rows */
+  --corner-row: 10px; /* the row you're on, or point at; a menu's rows */
+  --corner-answer: 14px; /* what you can answer with, however many lines it has */
   --corner-field: 12px;
   --corner-menu: 14px;
   --corner-code: 12px;

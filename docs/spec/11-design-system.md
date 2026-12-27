@@ -62,7 +62,7 @@ ground, pink cursor) use the same values.
   500 is a button's word only: in Rubik it looks like 600, so it never means "less than bold".
 - **Radius**: on the web, by what a thing is (`--corner-*` in `tokens.css`, the only place with
   numbers): a card that waits on you 16 (20 under a finger), a sheet 20, the message box 24, a menu
-  14 with rows of 10, a field, code and anything else on its own ground 12, a button and a row 10
+  14 with rows of 10, an answer 14 however many lines it has, a field, code and anything else on its own ground 12, a button and a row 10
   (a capsule and 14 under a finger), what stands in a line of text 4, a picture a quarter of its
   size, a pane and a diff 0. Segmented controls and state labels are capsules. Concentric corners come from
   padding, not new radii.
@@ -403,7 +403,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   first and answer after. A permission's answers act at once, so they're buttons: "Yes" is the one
   filled, right under the command it runs, and never one that grants more than this once: a
   capsule under a finger, a button under a pointer, as wide as the others.
-- **Every answer looks like a button.** In the app each has an edge of at least 3:1 against the card in every palette,
+- **Every answer looks like a button.** On the web it's filled: 10% of the text's color over the card (1.15:1 or more in every palette), 15 under
+  the pointer, 20 pressed, corners of 14 on one line or five, and no outline: that is the keyboard's place, and Increase
+  Contrast's. It never moves or shrinks under a finger. In the app each has an edge of at least 3:1 against the card in every palette,
   on the card's own ground, and the filled one a line of its own color where its fill alone stands nearer than that. The edge is
   stronger with Increase Contrast; its words start 16 in. Approve and Deny, and a job's Go Ahead and Stop Here, are equally wide on every device. A question's options are
   alike: none is filled. On one line it's a capsule under a finger; wrapped or with a description, a

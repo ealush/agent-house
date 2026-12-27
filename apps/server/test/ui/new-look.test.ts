@@ -1,5 +1,5 @@
 // The new look of a conversation: its page has its project's color, its agent's mark stands by the title, what it's doing and for how long
-// is one line.
+// is one line, and the question a reply ends in has its answers under it, which write into the message box and send nothing.
 // Real page → disposable host, a stand-in agent. AH_LOOK_SHOTS=<dir> also writes the PR's pictures.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -105,6 +105,13 @@ async function shot(page: Page, name: string) {
 }
 /** The page in the other theme, as another tab would put it on. */
 const wear = (page: Page, theme: 'light' | 'dark') => page.evaluate((theme) => (localStorage.setItem('ah.theme', theme), window.dispatchEvent(new StorageEvent('storage', { key: 'ah.theme' }))), theme);
+/** Where an answer's word begins and ends in its button, and its check: from the button's left, in px. */
+const inked = (l: Locator) => l.evaluate((el) => {
+  const word = document.createRange();
+  word.selectNodeContents(el.lastChild!);
+  const [b, w, c] = [el.getBoundingClientRect(), word.getBoundingClientRect(), el.querySelector('.icon')!.getBoundingClientRect()];
+  return { word: [w.left - b.left, w.right - b.left].map(Math.round), check: [c.left - b.left, c.right - b.left].map(Math.round), wide: Math.round(b.width) };
+});
 const ground = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
 /** The box's sign for model and effort is there, says which, and reads on what it lies on: how far its words are from that. */
 async function settingsRead(page: Page): Promise<number> {
@@ -128,6 +135,66 @@ const COLORS: Record<string, string> = { desktop: 'kite-shop', phone: 'lantern-p
 const apart = (one: string, two: string) => (assert.notEqual(projectHue(one), projectHue(two), `${one} and ${two} have one color: take another name`), [one, two] as const);
 
 for (const [name, options] of SCREENS) {
+  const press = (l: Locator) => (name === 'phone' ? l.tap() : l.click());
+
+  test(`${name}: the question a reply ends in has its answers under it: one pressed is in the box, and only Send sends it`, T, async () => {
+    const uid = await session('Rewrite the setup guide', `orbit-docs-${name}`);
+    await say(uid, 'What is still open?');
+    const { ctx, page, errors, box, words } = await open(options, uid);
+    const sent: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) sent.push(r.postDataJSON().text); });
+    const asks = page.getByRole('group', { name: ASKS });
+    await asks.waitFor({ timeout: 20_000 });
+    assert.deepEqual(await asks.getByRole('button').allInnerTexts(), ['Yes', 'No']);
+    const answer = (pick: string) => asks.getByRole('button', { name: pick, exact: true });
+    const boxes = async () => Promise.all(['Yes', 'No'].map(async (p) => (await answer(p).boundingBox())!));
+    const were = await boxes();
+    if (name === 'phone') for (const b of were) assert.ok(b.height >= 44 && b.width >= 44, JSON.stringify(b));
+    assert.ok((await settingsRead(page)) >= 4.5);
+    await shot(page, `${name}-asks`);
+    const before = await inked(answer('Yes'));
+    await press(answer('Yes'));
+    const inBox = (text: string) => until(async () => (await words.inputValue()).replace(/\u2063*>.*\n>\n?/g, '') === text, 5000, `“${text}” is in the box`);
+    await inBox('Yes');
+    assert.equal(await box.locator('.snippet.quote').count(), 1, 'under its question');
+    assert.equal(await answer('Yes').getAttribute('aria-pressed'), 'true');
+    if (name === 'phone') assert.equal(await words.evaluate((el) => el === document.activeElement), false, 'and the keyboard stays away');
+    // The word stayed where it was; the check has room on both its sides.
+    const now = await inked(answer('Yes'));
+    assert.deepEqual(now, before);
+    assert.ok(now.check[0] >= 10 && now.word[0] - now.check[1] >= 4, JSON.stringify(now));
+    // The question's card is of the page's own color, in the box.
+    const card = box.locator('.snippet.quote');
+    for (const theme of ['light', 'dark'] as const) {
+      await wear(page, theme);
+      await until(async () => (await page.locator('html').getAttribute('data-theme')) === theme, 5000, theme);
+      await until(async () => (await ground(card)) === (await ground(page.locator('[data-colored]').first())), 5000, `${theme}: a card of the page's color`);
+      const reads = await settingsRead(page);
+      assert.ok(reads >= 4.5, `${theme}, an answer in the box: ${reads.toFixed(2)}`);
+      await shot(page, `${name}-answered${theme === 'light' ? '-light' : ''}`);
+    }
+    await press(answer('No'));
+    await inBox('No');
+    assert.deepEqual([await answer('Yes').getAttribute('aria-pressed'), await answer('No').getAttribute('aria-pressed')], ['false', 'true']);
+    // Neither moved nor grew, pressed or picked.
+    assert.deepEqual((await boxes()).map((b) => [b.x, b.width, b.height]), were.map((b) => [b.x, b.width, b.height]));
+    // Again, and it's gone with its question.
+    await press(answer('No'));
+    await inBox('');
+    assert.equal(await box.locator('.snippet.quote').count(), 0);
+    await press(answer('Yes'));
+    await inBox('Yes');
+    await words.press('ControlOrMeta+End');
+    await page.keyboard.type(', and tell me when it is in');
+    assert.equal(await answer('Yes').getAttribute('aria-pressed'), 'true');
+    assert.deepEqual(sent, [], 'nothing was sent by any of it');
+    await press(box.getByRole('button', { name: /^Send/ }));
+    await asks.waitFor({ state: 'detached', timeout: 5000 });
+    assert.deepEqual(sent, [`> ${ASKS}\n\nYes, and tell me when it is in`]);
+    await page.locator('.gui .msg.user:not(.pending)', { hasText: 'tell me when it is in' }).waitFor({ timeout: 15_000 });
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
 
   test(`${name}: at work there is one clock, on the line that says what it does, and never two or none`, T, async () => {
     const uid = await session('Checkout redesign', `orbit-web-${name}`);

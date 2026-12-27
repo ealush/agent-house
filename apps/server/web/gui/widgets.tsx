@@ -2,7 +2,6 @@
 // (vocabulary in docs/gui.md). Adding a widget is adding an entry to WIDGETS; the
 // server and the data layer don't change. Unknown types render generically.
 import { Cell, TableBox } from '../TableBox.tsx';
-import { useAnswerShape } from '../answerShape.ts';
 import { Coded } from '../Coded.tsx';
 import { uncoded } from '../codeSpans.ts';
 import { useRef, useState, type ReactNode } from 'react';
@@ -66,7 +65,6 @@ const Choices: Renderer = ({ w }) => {
   const gui = useGui();
   const [picked, setPicked] = useState<number | null>(null);
   const group = useRef<HTMLDivElement>(null);
-  useAnswerShape(group);
   return (
     <Frame kind="choices" title={uncoded(str(w.prompt ?? w.title))}>
       <div
