@@ -114,3 +114,26 @@ test('a repository with no remote has no pull requests, and gh is never asked', 
     process.env.PATH = path;
   }
 });
+
+test("a pull request GitHub doesn't say is from this repository isn't a branch's own; one from a fork of yours is", async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ah-scm-'));
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir });
+  execFileSync('git', ['remote', 'add', 'origin', 'https://github.com/o/r.git'], { cwd: dir });
+  const of = (number: number, more: object) => ({ number, url: `https://github.com/o/r/pull/${number}`, state: 'OPEN', headRefName: 'main', ...more });
+  const from = (login: string) => ({ isCrossRepository: true, headRepositoryOwner: { login } });
+  const bin = await mkdtemp(join(tmpdir(), 'ah-gh-'));
+  await writeFile(join(bin, 'gh'), `#!/bin/sh\nif [ "$1" = api ]; then echo me; exit; fi\necho '${JSON.stringify([of(9, {}), of(8, from('contributor')), of(7, { isCrossRepository: false }), of(6, from('contributor')), of(5, { ...from('Me'), headRefName: 'theirs' })])}'\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const scm = new SourceControl();
+    const t = { uid: 'u', root: dir, main: dir, branch: 'main' };
+    await scm.refresh([t]);
+    assert.equal(scm.peek(t)?.pull?.number, 7);
+    const own = { ...t, uid: 'v', branch: 'theirs' };
+    await scm.refresh([own]);
+    assert.equal(scm.peek(own)?.pull?.number, 5);
+  } finally {
+    process.env.PATH = path;
+  }
+});

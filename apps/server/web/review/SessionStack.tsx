@@ -73,11 +73,12 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
 
   const start = async () => {
     if (!data?.start) return;
+    const still = ctx?.fromHere();
     setBusy(true);
     try {
       const root = data.root;
       const s = await api.create(root, data.start, undefined, uid);
-      ctx?.open(s.id, null);
+      if (still?.()) ctx?.open(s.id, null);
     } catch (e) {
       showError(e, "Couldn't start the review");
     } finally {
@@ -86,10 +87,11 @@ export default function SessionStackPanel({ uid }: { uid: string }) {
   };
 
   const openMissing = async (branch?: string) => {
+    const still = ctx?.fromHere();
     setBusy(true);
     try {
       const opened = await api.openPulls(uid, branch);
-      ctx?.open(opened.stack.id, opened.pr);
+      if (still?.()) ctx?.open(opened.stack.id, opened.pr);
     } catch (e) {
       showError(e, "Couldn't open the pull request");
     } finally {

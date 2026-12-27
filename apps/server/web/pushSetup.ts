@@ -1,5 +1,5 @@
 // Push on this device, turned on, off and looked after: loaded with its dialog and once the page is up (pushCare.ts), not with the page.
-import { type PushEvents, type Preview, type PushChoice, registerWorker, CHOSEN } from './notify.ts';
+import { type PushEvents, type Preview, type PushChoice, registerWorker, chosen, CHOSEN } from './notify.ts';
 
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify(body) });
@@ -14,17 +14,23 @@ function keyBytes(base64url: string): Uint8Array {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+/** The last alert didn't get here: when, and what the push service said (null: nothing in time, so it may have). */
+export type PushFailed = { at: number; status: number | null };
+
 /** This device's current opt-in as the host has it, or null when it isn't subscribed. */
-export async function pushState(): Promise<{ events: PushEvents; preview: Preview } | null> {
+export async function pushState(): Promise<{ events: PushEvents; preview: Preview; failed: PushFailed | null } | null> {
   const reg = await registerWorker();
   const sub = await reg?.pushManager.getSubscription();
   if (!sub) return null;
-  const { events, preview } = await post<{ events: PushEvents | null; preview?: Preview }>('/api/push/status', { endpoint: sub.endpoint });
-  return events ? { events, preview: preview ?? 'full' } : null;
+  const { events, preview, failed } = await post<{ events: PushEvents | null; preview?: Preview; failed?: PushFailed }>('/api/push/status', { endpoint: sub.endpoint });
+  return events ? { events, preview: preview ?? 'full', failed: failed ?? null } : null;
 }
 
-export async function pushStatus(): Promise<PushEvents | null> {
-  return (await pushState())?.events ?? null;
+/** An alert to this browser alone: whether its push service took it. */
+export async function testPush(): Promise<boolean> {
+  const sub = await (await registerWorker())?.pushManager.getSubscription();
+  if (!sub) throw new Error("Alerts are off here: this browser's subscription was lost.");
+  return (await post<{ sent: boolean }>('/api/push/test', { endpoint: sub.endpoint })).sent;
 }
 
 function choose(events: PushChoice | null) {
@@ -43,20 +49,34 @@ export async function enablePush(choice: PushChoice): Promise<void> {
   if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site.');
   const { key } = await (await fetch('/api/push/key')).json();
   const worker = await reg;
-  const sub =
+  let sub: PushSubscription | null =
     (await worker.pushManager.getSubscription()) ??
     (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource }));
-  await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+  // Kept here first: a page that looks meanwhile (pushCare.ts renewPush) would put the last choice back.
+  const was = chosen();
   choose({ ...events, preview });
+  try {
+    // Moved to another address meanwhile, it may have taken the last choice along: said there too.
+    for (let said = ''; sub && sub.endpoint !== said; sub = await worker.pushManager.getSubscription()) {
+      said = sub.endpoint;
+      await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+    }
+  } catch (e) {
+    choose(was);
+    throw e;
+  }
 }
 
 export async function disablePush(): Promise<void> {
   choose(null);
   const reg = await registerWorker();
-  const sub = await reg?.pushManager.getSubscription();
-  if (!sub) return;
-  await post('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
-  await sub.unsubscribe();
+  let sub = await reg?.pushManager.getSubscription();
+  // The one it moved to meanwhile, too.
+  for (let ended = ''; sub && sub.endpoint !== ended; sub = await reg?.pushManager.getSubscription()) {
+    ended = sub.endpoint;
+    await post('/api/push/unsubscribe', { endpoint: ended }).catch(() => {});
+    await sub.unsubscribe();
+  }
 }
 
 function deviceLabel(): string {

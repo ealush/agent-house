@@ -5,6 +5,12 @@ const GAP = 8;
 /** What owns the bottom of a page: a banner sits above it, never over it. The queue's rows stand on the box. */
 const OWNERS = '.composer, .queue-tray, .panel-foot, .note-foot, .fs-foot, .main .ask-panel:not(.compact)';
 
+/** A request's card over a terminal, folded: its Answer is right in the corner (TerminalSurface.tsx). */
+const BAR = '.term-foot.folded';
+/** Pressed, it's gone: a banner that came down at once would be under the second of two quick presses. */
+const BAR_GONE = 900;
+let bar = { top: 0, seen: -Infinity };
+
 /** The bar a page's name settles into once its title has scrolled off (styles.css, `.page[data-title]::before`). */
 const PINNED = 45;
 
@@ -16,6 +22,8 @@ const cameUnder = new WeakMap<HTMLElement, { title: HTMLElement; end: number | n
 
 /** A session's open request, or its question. */
 const REQUEST = '.approval, .ask-panel:not(.compact)';
+/** One over a terminal (TerminalSurface.tsx): in a low window it's right under the header, what it asks first. */
+const CARD = '.term-foot';
 
 /** Whether a toast that met the nudges under a session's header went below them: it stays with that. */
 const wentBelow = new WeakMap<HTMLElement, boolean>();
@@ -97,16 +105,23 @@ export function place(el: HTMLElement) {
   };
   if (narrow) {
     const under = headerEnd(el);
-    return at('top', under === null ? null : (nudgesEnd(el, cards) ?? under) + GAP);
+    const top = under === null ? null : (nudgesEnd(el, cards) ?? under) + GAP;
+    // Over the header rather than over what a request asks: its Yes would stand open under words you can't see.
+    const card = top !== null && covers(el, top, document.documentElement, CARD) ? document.querySelector(CARD)!.getBoundingClientRect().top : null;
+    return at('top', card === null ? top : Math.max(0, card - el.offsetHeight));
   }
   const left = window.innerWidth - EDGE - (el.offsetWidth || 320);
   let bottom = EDGE;
-  for (const owner of document.querySelectorAll<HTMLElement>(OWNERS)) {
+  for (const owner of document.querySelectorAll<HTMLElement>(`${OWNERS}, ${BAR}`)) {
     if (owner === el || owner.checkVisibility?.() === false) continue;
     const r = owner.getBoundingClientRect();
     // Only what's in the corner itself: a composer in a left-hand pane isn't in the way.
-    if (r.height > 0 && r.right > left && r.bottom > window.innerHeight - 160 && r.top > window.innerHeight / 2) bottom = Math.max(bottom, window.innerHeight - r.top + GAP);
+    if (r.height > 0 && r.right > left && r.bottom > window.innerHeight - 160 && r.top > window.innerHeight / 2) {
+      bottom = Math.max(bottom, window.innerHeight - r.top + GAP);
+      if (owner.matches(BAR)) bar = { top: r.top, seen: performance.now() };
+    }
   }
+  if (performance.now() - bar.seen < BAR_GONE) bottom = Math.max(bottom, window.innerHeight - bar.top + GAP);
   if (cards?.height) bottom = Math.max(bottom, window.innerHeight - cards.top + GAP);
   at('bottom', bottom);
 }

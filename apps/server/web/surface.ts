@@ -15,6 +15,8 @@ export type SurfaceHandle = {
   focus: () => void;
   /** Move focus to the answer controls of a waiting session. False when there are none. */
   focusAsk?: () => boolean;
+  /** Whether what a waiting session asks is in sight here, nothing over it. */
+  seesAsk?: () => boolean;
   /** Copy the agent's newest reply (GUI). */
   copyLast?: () => void;
   /** Scroll to the newest output. */

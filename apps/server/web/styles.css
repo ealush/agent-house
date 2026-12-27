@@ -2283,6 +2283,159 @@ a.side-session {
   background: var(--surface);
 }
 
+/* The terminal and what lies over its foot: a request's card takes no row of it (TerminalSurface.tsx). The line that the
+   session asks you something does: it's one height, and may stand for hours. */
+.term-room {
+  --asks-line: 32px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-touch] .term-room {
+  --asks-line: 44px;
+}
+
+.term-room.asking {
+  padding-bottom: calc(var(--asks-line) + 16px);
+}
+
+.term-foot {
+  position: absolute;
+  inset: auto 0 0;
+  /* The terminal's last two rows stay in sight, where there's room (terminalLook.ts cardRoom). */
+  max-height: calc(100% - var(--last-rows, 36px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Where it begins is measured (TerminalSurface.tsx): "Show all" coming over the answers mustn't scroll it on. */
+  overflow-anchor: none;
+  background: var(--canvas);
+}
+
+.term-foot > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.term-foot .ask-command {
+  max-height: min(8lh, var(--ask-room, 8lh));
+}
+
+.term-foot .ask-command.open {
+  max-height: min(60vh, var(--ask-room, 60vh));
+}
+
+.term-foot:focus-visible {
+  outline: none;
+}
+
+.term-foot:focus-visible :is(.ask-folded, .ask-banner) {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
+/* A shadow at its edge while there's more below, taking no room: a fade would draw the answers under it as switched off. */
+.term-foot::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: block;
+  height: 10px;
+  margin-top: -10px;
+  background: linear-gradient(to top, color-mix(in srgb, #000 24%, transparent), transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.term-foot.more-below:not(.no-room)::after {
+  opacity: 1;
+}
+
+/* The answers scroll under what they answer: a Yes is never in sight without the beginning of it. */
+.term-foot .ask-summary:has(.ask-command) {
+  position: sticky;
+  top: var(--asks-at, 0);
+  z-index: 1;
+  background: var(--ask-ground);
+}
+
+.term-foot .ask-summary:has(.ask-command) ~ .ask-panel {
+  max-height: none;
+  overflow: visible;
+}
+
+.no-room-words {
+  display: none;
+}
+
+.no-room-words > p {
+  margin: 0;
+}
+
+:root:not([data-keyboard]) .with-keyboard {
+  display: none;
+}
+
+/* Put aside to read the terminal: one low bar in the card's place, and the card as it was once it's back. */
+.term-foot.folded .ask-banner {
+  display: none;
+}
+
+.ask-folded {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--line-2);
+  background: var(--ask-ground);
+  color: var(--text);
+  font-size: var(--type-14);
+}
+
+.term-foot .ask-banner {
+  position: relative;
+}
+
+/* In the row of the heading, where there is one, so it takes none of its own. */
+.ask-fold {
+  display: none;
+  position: absolute;
+  inset: 8px 8px auto auto;
+  z-index: 2;
+}
+
+.term-foot:not(.no-room) .ask-banner:has(> .ask-summary > .card-kind) > .ask-fold {
+  display: grid;
+}
+
+:root[data-touch] .ask-fold {
+  inset: 0 0 auto auto;
+}
+
+:root[data-touch] .ask-folded > .btn {
+  min-height: 44px;
+}
+
+/* Out of sight and out of reach, at the size it had: whether there's room is measured on it. */
+.no-room .ask-banner {
+  position: relative;
+  overflow: clip;
+}
+
+.no-room .ask-banner > :not(.no-room-words) {
+  position: absolute;
+  inset: auto var(--card-end) auto var(--card-start);
+  visibility: hidden;
+}
+
+.no-room .no-room-words {
+  display: block;
+}
+
 .term-wrap {
   position: relative;
   flex: 1;
@@ -2307,6 +2460,8 @@ a.side-session {
 .term {
   width: 100%;
   height: 100%;
+  /* A terminal raised over a card goes under this edge (Terminal.tsx). */
+  overflow: clip;
   /* Our own touch handling: one finger scrolls tmux, two pinch the font. */
   touch-action: none;
 }
@@ -2458,7 +2613,7 @@ a.side-session {
   align-items: center;
   gap: 8px;
   max-width: calc(100% - 24px);
-  min-height: 32px;
+  height: var(--asks-line);
   margin: 8px 12px;
   padding: 0 8px;
   border: 0;
@@ -2466,10 +2621,6 @@ a.side-session {
   background: none;
   color: var(--text);
   font-size: var(--type-13);
-}
-
-:root[data-touch] .asks-line {
-  min-height: 44px;
 }
 
 :where(:root:not([data-touch])) .asks-line:hover {
@@ -6054,15 +6205,23 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 /* Settings → Notifications: why alerts don't come (NotifyDialog.tsx), with the way to bring them back. */
-.notify-off {
+.notify-off,
+.notify-test {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
 }
 
-.notify-off > span {
+.notify-off > span,
+.notify-test > span {
   flex: 1 1 220px;
+}
+
+.notify-test {
+  /* As wide for a word as for a sentence, or the word goes below the button. */
+  width: 100%;
+  margin-top: 12px;
 }
 
 /* A toggle drawn as an icon says when it is on. */
@@ -9355,8 +9514,9 @@ ul.queue-items {
 }
 
 /* Came in the place of a request whose answer the host just refused, or stands for something else than a moment ago:
-   its answers rest a moment (askGuard.ts). */
-[data-rests] {
+   its answers rest a moment (askGuard.ts). So do those of a request something lies over (TerminalSurface.tsx). */
+[data-rests],
+.term-foot.unseen :is(.ask-option, .actions .btn:not([data-harmless])) {
   opacity: 0.55;
   pointer-events: none;
 }
@@ -9677,7 +9837,8 @@ ul.queue-items {
   max-height: 60vh;
   overflow: auto;
 }
-.ask-all {
+.ask-all,
+.to-terminal {
   align-self: flex-start;
   min-height: 28px;
   padding: 0;
@@ -9690,7 +9851,7 @@ ul.queue-items {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-:root[data-touch] .ask-all {
+:root[data-touch] :is(.ask-all, .to-terminal) {
   min-height: 44px;
 }
 .ask-review {
@@ -9713,8 +9874,31 @@ ul.queue-items {
   font-size: var(--type-13);
   color: var(--text);
 }
+.ask-cut.gone {
+  visibility: hidden;
+}
+.term-foot.note-left .ask-cut.gone {
+  display: none;
+}
 .ask-cut .icon {
   flex: none;
+}
+button.ask-cut {
+  align-self: stretch;
+  align-items: center;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+button.ask-cut u {
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+:root[data-touch] button.ask-cut {
+  min-height: 44px;
 }
 .ask-command .prompt {
   color: var(--faint);

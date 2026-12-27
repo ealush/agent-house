@@ -5,7 +5,7 @@ import { SessionActionsContext } from '../PressMenu.tsx';
 import { clientOf, noFilesFor } from '../machines.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
-import { shownAt, type Layer, type OwnerSuggestion, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { fromFork, shownAt, type Layer, type OwnerSuggestion, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { look } from '../agents.ts';
 import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
@@ -140,7 +140,9 @@ export function DispatchDialog({
         setText(t.text);
         setDrafted(t.text);
         setOwners(o);
-        setTarget((cur) => cur || o[0]?.uid || '');
+        // Only one that has to do with it is picked for you; one that merely works in the repository is yours to choose.
+        const its = o[0] && (o[0].origin || (o[0].reason === 'branch' && !fromFork(layer))) ? o[0].uid : '';
+        setTarget((cur) => cur || its);
       })
       .catch((e) => live && setError(errorText(e)))
       .finally(() => live && setLoading(false));
@@ -190,12 +192,15 @@ export function DispatchDialog({
         <p className="hint">
           {kind === 'merge'
             ? `Drafted from the merge order, the heads you reviewed and how each layer lands. Edit it as you like. When the agent finishes, ah checks that ${label} merged.`
-            : 'Drafted from your findings, decisions and the layers above. Edit it as you like. When the agent finishes and pushes, the layer comes back for a re-review.'}
+            : fromFork(layer)
+              ? 'Drafted from your findings and decisions. It comes from a fork, so the agent looks at its code without checking it out, and pushes nothing: it says what it would change.'
+              : 'Drafted from your findings, decisions and the layers above. Edit it as you like. When the agent finishes and pushes, the layer comes back for a re-review.'}
         </p>
         <label className="field">
           <span>Session</span>
           <select aria-label="Session to send to" value={target} onChange={(e) => setTarget(e.target.value)} disabled={loading}>
             {!owners.length && !agents.length && <option value="">No agent works in {stack.repo.split('/')[1]} — start one first</option>}
+            {!target && !loading && (owners.length > 0 || agents.length > 0) && <option value="">Choose a session</option>}
             {owners.length > 0 && (
               <optgroup label="Sessions">
                 {owners.map((o) => (
@@ -209,7 +214,7 @@ export function DispatchDialog({
               <optgroup label="Start a new session">
                 {agents.map((p) => (
                   <option key={p.id} value={`new:${p.id}`}>
-                    New {look(p.id).name} session, in a worktree at {layer.headRef}
+                    New {look(p.id).name} session, in a worktree {fromFork(layer) ? 'of your own trunk' : `at ${layer.headRef}`}
                   </option>
                 ))}
               </optgroup>
@@ -217,7 +222,7 @@ export function DispatchDialog({
           </select>
         </label>
         {fresh ? (
-          <p className="hint">It starts in a new worktree at this layer's head and gets this message first. {label}'s fixes go to it from then on.</p>
+          <p className="hint">It starts in a new worktree {fromFork(layer) ? "in your own code, not the fork's," : "at this layer's head"} and gets this message first. {label}'s fixes go to it from then on.</p>
         ) : (
           !bound && target && <p className="hint">Sending binds this stack to that conversation; later findings go there too, even after it resumes.</p>
         )}

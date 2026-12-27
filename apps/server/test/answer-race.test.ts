@@ -264,6 +264,8 @@ for (const [name, hook] of [
 test('two requests cut off at the same end are two, once the hook has told of the second', { timeout: 60_000 }, async () => {
   const s = await asking([cutOff('&& echo done')], WHOLE);
   const first = await s.waiting();
+  // A hook tells its time in whole seconds: two within one are the same request to ah where their rows are the same.
+  await sleep(1100);
   s.asks('rm -rf ./data && echo done');
   const r = await s.post('answer', { answer: 'approve', prompt: first.askId });
   assert.deepEqual([r.status, r.json().code], [409, 'prompt_changed'], r.body);

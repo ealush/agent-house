@@ -488,7 +488,15 @@ A session that ends first fails the run (retryable); so does the timeout.
   a session's start, a turn watched to its end. Decisions don't count, nor does an answer on its
   way back to the session that asked, nor a message while it waits for its session to take it
   (`until: 'delivered'`: not at all): none waits for a run ahead of it, however many, so a session
-  at work for hours holds up nobody else's.
+  at work for hours holds up nobody else's. A run whose session waits for you (a permission, a
+  question, a sign-in) gives up its place until you answer, so away from your desk no other job is
+  held up. For its own job it still counts: one that repeats and asks each time stops at
+  `maxConcurrent` sessions, however long you're away. Answered, it goes on at once, for a while
+  beside the ones started meanwhile: more than `maxConcurrent` can be at work, and nothing new
+  starts until there's a place again. Two jobs that must never work at once need the same
+  `concurrencyKey`: with it the second waits, also while the first waits for you.
+  However many runs wait, of one job or of thousands, each pass gets to every job that can
+  start; a run that fails to start holds up no other, nor what's at work.
 - **A Chief's own watches tell what is so.** What ah tells a Chief of its workers (waiting
   for input, finished) is one notice at most for each worker and watch: a newer one takes
   the older one's turn in the Chief's queue, with the latest reply. A question answered by

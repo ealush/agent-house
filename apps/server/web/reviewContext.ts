@@ -1,8 +1,12 @@
 import { createContext, useContext } from 'react';
 import type { ReviewState } from './api.ts';
 
-/** Stack review on this host, for sessions: which layer a branch is, and what a session is fixing. */
-export const ReviewContext = createContext<{ host: string; state: ReviewState | null; open: (stack: string, pr?: number | null) => void } | null>(null);
+/**
+ * Stack review on this host, for sessions: which layer a branch is, and what a session is fixing. `fromHere`: asked
+ * before the host is, it says when the answer comes whether you're still there, in a split in the same pane.
+ */
+export type ReviewHere = { host: string; state: ReviewState | null; open: (stack: string, pr?: number | null) => void; fromHere: () => () => boolean };
+export const ReviewContext = createContext<ReviewHere | null>(null);
 
 export function useReviewFor(host: string, uid: string, branch: string | null, project?: string | null) {
   const ctx = useContext(ReviewContext);
@@ -13,5 +17,5 @@ export function useReviewFor(host: string, uid: string, branch: string | null, p
     ? (ctx.state.branches.find((b) => b.branch === branch && (!project || b.repo.endsWith(`/${project}`) || b.repo === project)) ?? null)
     : null;
   const fixing = ctx.state.fixing.find((f) => f.uid === uid) ?? null;
-  return { link, layer, fixing, open: ctx.open };
+  return { link, layer, fixing, open: ctx.open, fromHere: ctx.fromHere };
 }

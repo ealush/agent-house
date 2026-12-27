@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
-import { parseReviewHash, reviewApi, STATUS_WORD, atWork, layerTone, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
+import { parseReviewHash, reviewApi, stillAt, STATUS_WORD, atWork, layerTone, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
 import { reviewHash } from '../reviewCalls.ts';
 import { askConfirm, canUndoDelete, showError } from '../ask.tsx';
 import { askText } from '../askMore.ts';
@@ -37,11 +37,14 @@ const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
 
 function useRoute() {
   const [route, setRoute] = useState(() => parseReviewHash(location.hash));
+  const shown = useRef(false);
   useEffect(() => {
+    shown.current = true;
     const on = () => setRoute(parseReviewHash(location.hash));
     window.addEventListener('popstate', on);
     window.addEventListener('hashchange', on);
     return () => {
+      shown.current = false;
       window.removeEventListener('popstate', on);
       window.removeEventListener('hashchange', on);
     };
@@ -53,7 +56,9 @@ function useRoute() {
     // Fixing up a place keeps what's behind it, which may be nothing (a link opened straight at it).
     if (opts.replace) history.replaceState({ ...history.state, ah: entry.ah }, '', url);
     else history.pushState(entry, '', url);
-    setRoute({ stack, pr, pick: !!opts.pick });
+    if (shown.current) setRoute({ stack, pr, pick: !!opts.pick });
+    // You went elsewhere and came back while the host was at it: Review is on screen anew, and goes where the address does.
+    else window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, []);
   return { ...route, go };
 }
@@ -559,7 +564,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         onDone={(s) => {
           setStack(s);
           toast('Added to the stack');
-          go(s.id, null, { replace: true });
+          if (stillAt(s.id, 'add')) go(s.id, null, { replace: true });
         }}
       />
     );
@@ -672,7 +677,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
             await api.remove(stack.id);
             forgetQuestions(stack.id);
             toast('Removed from Review');
-            go(null, null);
+            if (stillAt(stack.id)) go(null, null);
           } catch (e) {
             showError(e, "Couldn't remove from Review");
           }
@@ -739,7 +744,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
             try {
               setStack(await api.removeLayer(stack.id, l.pr));
               toast(`Removed #${l.pr} from stack`);
-              go(stack.id, null, { replace: true });
+              if (stillAt(stack.id, l.pr)) go(stack.id, null, { replace: true });
             } catch (e) {
               showError(e, "Couldn't take it out");
             }
@@ -941,7 +946,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
       // A phone's Back is where you came from; opened by a link, with nothing behind, it's the stack's page.
       onBack={() => (!narrow ? open(null) : history.state?.back ? history.back() : go(stack.id, null, { replace: true }))}
       onStack={(s) => (s ? setStack(s) : load())}
-      onRemoved={() => go(null, null)}
+      onRemoved={() => stillAt(stack.id) && go(null, null)}
       onFindings={loadFindings}
       onNavigate={(next) => go(stack.id, next, { replace: true })}
       onOpenSession={onOpenSession}
@@ -1010,7 +1015,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
 /** The Review page: stacks in review and how to start one; a stack, its layers, one layer. */
 export default function ReviewPage({ client, state, narrow, onOpenSession }: { client: HostApi; state: State; narrow: boolean; onOpenSession: (uid: string) => void }) {
   const { stack, pr, pick, go } = useRoute();
-  if (!stack && pick) return <Compose stack={null} narrow={narrow} onBack={() => go(null, null, { replace: true })} onDone={(s) => go(s.id, null, { replace: true })} />;
+  if (!stack && pick) return <Compose stack={null} narrow={narrow} onBack={() => go(null, null, { replace: true })} onDone={(s) => stillAt(null, 'add') && go(s.id, null, { replace: true })} />;
   if (!stack) return <StackList state={state} narrow={narrow} onOpen={(id, p) => go(id, p ?? null)} onPick={() => go(null, null, { pick: true })} onOpenSession={onOpenSession} />;
   return (
     <FindingUndo.Provider value={canUndoDelete(state.features)}>

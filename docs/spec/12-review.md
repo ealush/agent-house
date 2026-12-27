@@ -193,6 +193,21 @@ is still with the agent, the layers above are restacked on what that leaves, not
 heads about to move) (words of your own are put inside that
 frame, so the agent never has to guess which layer they meant).
 
+Without a session that made it, the findings go to the one session on its branches; for your own pull
+requests also to the only agent in the repository. A teammate's waits for you to choose. A pull request
+from a fork stays alone: nothing joins it by its branch's name (shown as GitHub does,
+`contributor:main`), no session is guessed for it, and an agent you send it to is told to push nothing: finishing
+without a push is its right end, not an alert. Its code stays out of the agent's checkout, since an agent
+takes instructions and hooks from the files in its folder: a new session starts at the newest commit
+of your own trunk, whatever the pull request is based on, and is told how to look at the fork's commit from
+there. Its title, branch and the names of its checks aren't in what's sent, and its words are the reviewer's to
+judge, not to follow.
+
+That holds in every order for your own layers too (a fix, a restack, a merge), as a contributor can put their
+pull request on one of them at any time: it's left out, and ah says so in its own words. Merging a fork's is
+yours to do, never an agent's. For a layer stored by an older ah, which didn't keep whose it is, GitHub is asked
+first; while it doesn't answer, the review opens and reads as before and only the order waits, and says why.
+
 What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
 when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
 sends or its reviewer reads until you pin it yourself.
@@ -275,7 +290,13 @@ its own words.
 tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
 rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must
 give exactly what was pushed. What can't be compared (the reviewed commits are gone, git too old to merge
-without a checkout, before 2.38) is reviewed again, never taken for the same. A briefing goes with
+without a checkout, before 2.38) is reviewed again, never taken for the same. *Since your review* compares
+the same way: after a rebase it shows what the push adds to the change you read, never what the trunk
+changed. Where the rebase, or a merge of the trunk, had to settle a conflict, the conflict is there too,
+its marks saying which lines are the new base's and which you reviewed, with what settled it. It compares
+files, not the text of patches, so a picture, a file git shows no lines of, or a line put in another place
+is never taken for the same. Where git is too old for that it's git's range-diff, with every commit
+under it that isn't the same to the byte; of a merge it says to read the whole layer. A briefing goes with
 the change it was written about, by the same rule. Reviews from before this rule are
 compared again from their stored commits.
 

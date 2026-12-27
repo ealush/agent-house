@@ -198,6 +198,7 @@ The parts every page is made of, one component each:
   a phone, under the header. A toast goes under a session's bar, or the bar a page's title settles
   into, but not onto a waiting request; under a title that scrolls away only where there's nothing
   to press, else at the very top, as over a dialog. It holds still while the page scrolls.
+  In a low window neither lies over the card of a terminal's request: it goes up over the header.
   A word goes after 4 s, an Undo after 6, a failure after 10; a nudge that a session needs you
   stays until it doesn't. None for the session on screen, nor, on iPhone and iPad, for a request
   while the Inbox's top is in front, which has it under Needs you.

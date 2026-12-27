@@ -6,7 +6,7 @@
 // per session. Off with `sourceControl: false` in the config.
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { rollup } from './review/gh.ts';
+import { rollup, yours } from './review/gh.ts';
 import { githubLimit, refusedForLimit } from './githubLimit.ts';
 
 const exec = promisify(execFile);
@@ -16,7 +16,7 @@ export type ScmPull = { number: number; url: string; state: 'open' | 'draft' | '
 /** `dirty`: files with uncommitted changes, untracked ones too. `pull`: its branch's, or null. */
 export type ScmView = { dirty: number; pull: ScmPull | null };
 
-/** One pull request of a repository, as `gh pr list` gave it. */
+/** One pull request of a repository, as `gh pr list` gave it. `crossRepo`: from a fork that isn't yours. */
 export type RepoPull = { number: number; url: string; state: string; draft: boolean; head: string; crossRepo: boolean; checks: ScmPull['checks'] };
 
 /** A live session's checkout: its folder (the worktree's root), its repository's main checkout, and its branch. */
@@ -36,7 +36,7 @@ const PULLS_FAIL_TTL_MS = 5 * 60_000;
 
 /**
  * The pull request lists show for a branch: its open one (a draft counts), else the newest
- * merged or closed one. Never one from a fork that happens to use the same branch name.
+ * merged or closed one. Never one from somebody's fork that happens to use the same branch name.
  */
 export function pullOf(pulls: RepoPull[], branch: string | null): ScmPull | null {
   if (!branch) return null;
@@ -72,7 +72,7 @@ async function ghPulls(main: string): Promise<RepoPull[] | null> {
   // GitHub asked this host to slow down: what was last read stays (server/githubLimit.ts).
   if (githubLimit.waiting()) return null;
   try {
-    const { stdout } = await exec('gh', ['pr', 'list', '--state', 'all', '--limit', '100', '--json', 'number,url,state,isDraft,headRefName,isCrossRepository,statusCheckRollup'], {
+    const { stdout } = await exec('gh', ['pr', 'list', '--state', 'all', '--limit', '100', '--json', 'number,url,state,isDraft,headRefName,isCrossRepository,headRepositoryOwner,statusCheckRollup'], {
       cwd: main,
       maxBuffer: 16 * 1024 * 1024,
       timeout: 30_000,
@@ -81,10 +81,11 @@ async function ghPulls(main: string): Promise<RepoPull[] | null> {
     githubLimit.answered();
     const raw = JSON.parse(stdout) as unknown;
     if (!Array.isArray(raw)) return null;
+    const own = await yours(main, raw);
     return raw.flatMap((v): RepoPull[] => {
       if (!v || typeof v !== 'object' || typeof v.number !== 'number') return [];
       const s = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
-      return [{ number: v.number, url: s('url'), state: s('state').toUpperCase(), draft: v.isDraft === true, head: s('headRefName'), crossRepo: v.isCrossRepository === true, checks: checksWord(rollup(v.statusCheckRollup)) }];
+      return [{ number: v.number, url: s('url'), state: s('state').toUpperCase(), draft: v.isDraft === true, head: s('headRefName'), crossRepo: !own(v), checks: checksWord(rollup(v.statusCheckRollup)) }];
     });
   } catch (err) {
     if (refusedForLimit(String((err as { stderr?: unknown }).stderr ?? ''))) githubLimit.refused();

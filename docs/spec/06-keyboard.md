@@ -68,6 +68,11 @@ and out. Arrows enter an unfocused page's list. Focus lands where you are
 after every action (dialogs give it back; a session claims the keyboard until
 it lands; lists keep your place when an item goes).
 
+A terminal has the keyboard before it has connected. Words you type then wait for it, up to 30 s, and stand in it, yours
+to send: an Enter, or any other key that acts, is never sent to a screen you haven't seen. They go in only where an
+agent's own input box is up or a shell is at its prompt, never where something is asked, nor do pasted lines. Words that
+don't go in are never lost silently: a notice says so, with Copy.
+
 ## KEY-7 · Which-key — shipped
 
 Hold ⌃⌥ or ⌃⇧ (⌘⇧ on a Mac) for a moment: an overlay shows what each key does

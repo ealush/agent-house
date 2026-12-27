@@ -3,6 +3,7 @@
 // only beside a line proven to say it all (`ask.whole`, permission.ts). packages/protocol/approve.json
 // holds the cases, for this and for the app's `AskParts.said`.
 import type { GateKind } from './agentgate.ts';
+import { CUT_NOTE } from './askWords.ts';
 import type { WindowView } from './sessions.ts';
 
 type Asked = Pick<WindowView, 'ask'> & Partial<Pick<WindowView, 'detail'>>;
@@ -59,6 +60,8 @@ export function asks(w: Asked): { line: string; whole: boolean } {
   const part = (line: string) => ({ line, whole: false });
   if (!ask) return part('');
   if (ask.gate) return part(GATE_LINE[ask.gate.kind]);
+  // All of it on its card (wholeCommand.ts), and only its end on the screen: an alert says no more of it than before.
+  if (ask.unseen && ask.cut === false) return part(CUT_NOTE);
   if (holds(w)) return { line: ask.whole!, whole: true };
   const first = rowsOf(ask.text)[0] ?? '';
   if (ask.kind === 'command') {

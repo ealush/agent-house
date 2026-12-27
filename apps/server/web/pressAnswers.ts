@@ -9,8 +9,8 @@
 // (pointer.ts), and what you can't see the keyboard on, no space and no Enter may press (`leave`).
 // Tab, the arrows, a screen reader and what the page does by itself don't come this way.
 
-/** Whatever holds answers, and the side chat's messages, which are sent on to the session. (A button that confirms says so itself: ConfirmButton.tsx.) */
-const HOLDS = '.ask-panel, .ask-banner, .card-needs, section[aria-label="Notices"], .ns-trust, .up-next, .sidechat-log';
+/** Whatever holds answers, a card's folded bar, and the side chat's messages, which are sent on to the session. (A button that confirms says so itself: ConfirmButton.tsx.) */
+const HOLDS = '.ask-panel, .ask-banner, .ask-folded, .card-needs, section[aria-label="Notices"], .ns-trust, .up-next, .sidechat-log';
 const FIELDS = 'textarea, select, [contenteditable="true"], input:not([type="checkbox"], [type="radio"])';
 const CONTROLS = 'button, a[href], summary, input';
 /** Picked in a form, where more keys may follow; it isn't sent. */

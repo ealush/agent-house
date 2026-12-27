@@ -105,16 +105,16 @@ function toolWords(tool) {
  * A call as it's told to ah (`@ah-told`, server/permission.ts): whose it is, how long its command is without its spaces and line
  * breaks, since the window makes its own, and a digest: half of that, half of the command to the letter, for its spaces and line
  * breaks say what it runs. Never its words: an option stands in `ps` and in tmux, and a command may hold a secret. Length 0: not a command. "x": one with a sign that shows as nothing, turns the writing round or goes
- * back to the row's beginning, in it or in what's said of it, so its screen can't say what it is.
+ * back to the row's beginning (a carriage return, before a line break too: with a "\" before it the next row runs), in it or in what's said of it, so its screen can't say what it is.
  */
 function callOf(p) {
   const command = p.tool_name === 'Bash' && typeof p.tool_input?.command === 'string' ? p.tool_input.command : '';
-  const bare = command.replace(/\r\n/g, '\n').replace(/[ \t\n]+/g, '');
-  const hidden = !!command && /\p{C}/u.test(`${bare}${p.tool_input.description ?? ''}`.replace(/\r\n|[\t\n]/g, ''));
+  const bare = command.replace(/[ \t\n]+/g, '');
+  const hidden = !!command && /\p{C}/u.test(`${bare}${p.tool_input.description ?? ''}`.replace(/[\t\n]/g, ''));
   const known = !!bare && !hidden;
   // Of another tool only what stays the same from its request to its end.
   const other = [p.tool_name, command || (p.tool_input?.file_path ?? p.tool_input?.notebook_path ?? p.tool_input?.url ?? '')];
-  return [known ? bare.length : hidden ? 'x' : 0, known ? digest(bare).slice(0, 32) + digest(command.replace(/\r\n/g, '\n').replace(/^[ \t\n]+|[ \t\n]+$/g, '')).slice(0, 32) : digest(JSON.stringify(other))];
+  return [known ? bare.length : hidden ? 'x' : 0, known ? digest(bare).slice(0, 32) + digest(command.replace(/^[ \t\n]+|[ \t\n]+$/g, '')).slice(0, 32) : digest(JSON.stringify(other))];
 }
 const digest = (words) => createHash('sha256').update(words).digest('hex');
 /**

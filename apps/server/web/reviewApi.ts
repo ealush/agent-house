@@ -170,6 +170,8 @@ export type StackSummary = {
   checks?: Checks;
   readyToMerge?: boolean;
 };
+/** A layer from somebody's fork: the host writes its branch as GitHub does, `contributor:branch`. Nobody here can push to it. */
+export const fromFork = (l: { headRef: string }) => l.headRef.includes(':');
 export type Candidate = { number: number; title: string; headRefName: string; baseRefName: string; draft: boolean; author: string; additions: number; deletions: number; updatedAt: string; inStack: string | null };
 /** A stack on GitHub with open PRs, bottom to top. */
 export type CandidateStack = { number: number; base: string; prs: number[] };
@@ -329,6 +331,16 @@ export function parseReviewHash(hash: string): ReviewRoute {
   if (h === 'review/new') return { stack: null, pr: null, pick: true };
   const m = h.match(/^review(?:\/([\w-]{4,40})(?:\/(\d+|add))?)?$/);
   return { stack: m?.[1] ?? null, pr: m?.[2] && m[2] !== 'add' ? Number(m[2]) : null, pick: m?.[2] === 'add' };
+}
+
+/**
+ * Whether the address is still this place in Review: a stack, one of its layers, or its list of pull requests to add
+ * (`null`: a new stack's). What comes after the host's answer moves only somebody who is still there: the address
+ * is asked, as it moves at once and the page a moment later (motion.ts).
+ */
+export function stillAt(stack: string | null, place?: number | 'add'): boolean {
+  const at = parseReviewHash(location.hash);
+  return at.stack === stack && (place === undefined || (place === 'add' ? at.pick : at.pr === place));
 }
 
 export const STATUS_WORD: Record<LayerStatus, string> = {

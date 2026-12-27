@@ -17,8 +17,18 @@ A link may name a session the page hasn't heard of yet: one started a moment
 ago. The page keeps its place with a quiet *Opening…*, nothing in it to press or
 type in but a phone's Back, and asks the host. It opens as soon as a list has it; one the host
 doesn't have either ends on the Inbox after about three seconds, and a host that
-doesn't answer shows the Inbox after ten. Gone elsewhere meanwhile, you stay there.
+doesn't answer shows the Inbox after ten. Once found it stays on the page, also
+when a list from before it still comes. Gone elsewhere meanwhile, you stay there.
 A session that goes just as you leave it never takes you anywhere but where you were going.
+
+On the web, what you asked for and left while the host was at it doesn't take you with it when it's done: a session
+started, resumed or forked, a shell from Worktrees, a review opened from a session or a link, and in Review a layer
+merged, closed or taken out, a stack started, added to or removed. It's done all the same. Still there, or back by
+then, you go on to it, and whoever stands on what's gone leaves it. In a split, there is the pane you asked in.
+
+**Known limit (the web).** A link followed in the few milliseconds of one of four moves the page makes itself may
+lose to it: a split's session taking its new id after a relaunch, an old link (a window's id) becoming its uid, a
+split dropped because its code didn't load, a new note getting its id.
 
 ## CON-2 · Ended in place — shipped
 

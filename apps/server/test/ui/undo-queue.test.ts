@@ -35,8 +35,8 @@ before(async () => {
   if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
   ah = await startBed({}, { AH_DIST: dist });
   ({ uid } = await launch(ah, 'claude', ah.project, 'Harbour lights'));
-  // Its turn outlasts the file, so what's queued stays queued.
-  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 600000 a long one' } })).status, 200);
+  // Its turn outlasts the file, and prints: one silent for 30 s reads as over, and the first in the queue goes in.
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 600000 LOUD a long one' } })).status, 200);
   await until(async () => (await windows(ah)).find((w) => w.uid === uid)?.status === 'busy', 20_000, 'working');
   await sleep(1000);
   browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
