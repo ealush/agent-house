@@ -55,6 +55,54 @@ func theCommandsBandGoesFromEdgeToEdgeOfItsCard(inset: Int, command: String) asy
     }
 }
 
+/// Over the terminal on a phone on its side there's room for a command's first line and one answer: neither fades. What
+/// a yes runs stood there half gone. Measured on what's drawn, against the same card with room for all of it.
+@MainActor
+@Test(arguments: [255.0, 243])
+func withLittleRoomTheCommandsLineAndTheYesAreDrawnWhole(terminal: Double) async throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let object: [String: Any] = ["id": "%1", "uid": "u1", "name": "u1", "title": "u1", "statusSource": "screen", "project": "app", "projectPath": "/app", "status": "waiting", "command": "node", "agent": "claude", "answerable": true, "askId": "a1"]
+    var dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
+    dto.detail = "$ ./keys/rotate.sh"
+    dto.ask = AskDTO(kind: .command, text: "Bash command\n./keys/rotate.sh\nRotate the API signing keys\nDo you want to proceed?", questions: nil, options: [.init(key: "1", label: "Yes"), .init(key: "2", label: "Yes, and don't ask again"), .init(key: "3", label: "No")], dialog: nil)
+    let row = SessionRow(key: "u1", host: "box", isLocal: true, dto: dto)
+    let theme = Theme(palette: .light, followsSystem: false), scale = 3, left = 20, top = 90
+    func card(_ room: CGFloat) async throws -> (color: (Int, Int) -> [Int], height: Int) {
+        let hub = HubStore(api: APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: nil, onRejected: {}), device: DeviceDescriptor(name: "phone", client: "c")))
+        let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = .light
+        window.frame = CGRect(x: 0, y: 0, width: 780, height: 640)
+        window.rootViewController = UIHostingController(rootView: VStack(spacing: 0) {
+            AskPanelView(target: AskTarget(row: row, hub: hub) { _, _ in }, room: room, onUseTerminal: {}).frame(maxHeight: room).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, CGFloat(left)).padding(.top, CGFloat(top))
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(theme.background).ignoresSafeArea().environment(\.theme, theme))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(600))
+        Attachment.record(UIGraphicsImageRenderer(bounds: window.bounds).pngData { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }, named: "room-\(Int(room)).png")
+        let drawn = try pixels(of: window, scale: scale)
+        return ({ drawn.color($0, $1) }, drawn.height)
+    }
+    let whole = try await card(1000), low = try await card(CGFloat(TerminalRoom(height: terminal).cardMost) - 20)
+    // The command's band reaches the card's edge; its line is the ink on it.
+    let edge = (left + 3) * scale, ground = whole.color(edge, (top + 30) * scale)
+    let band = ((top + 40) * scale..<(top + 200) * scale).filter { apart(whole.color(edge, $0), ground) > 6 }
+    let first = try #require(band.first, "no band"), paper = whole.color(edge, first + 6)
+    func ink(_ card: (color: (Int, Int) -> [Int], height: Int), _ y: Int) -> Int { stride(from: (left + 16) * scale, to: (left + 180) * scale, by: 1).map { apart(card.color($0, y), paper) }.max() ?? 0 }
+    let line = band.filter { ink(whole, $0) > 60 }
+    try #require(line.count > 8 * scale, "no line on the band: \(line.count)")
+    let faded = line.filter { ink(low, $0) < ink(whole, $0) * 9 / 10 }
+    #expect(faded.isEmpty, "\(faded.count) of the line's \(line.count) rows are faded, from \(faded.first.map { ($0 - first) / scale } ?? 0) points into its band")
+    // The yes under it, right of its word: one color, as tall as a finger needs.
+    let column = (line.last! ..< low.height).map { low.color((left + 200) * scale, $0) }
+    let yes = column.reduce(into: [(color: [Int], rows: Int)]()) { runs, color in
+        if let last = runs.last, apart(last.color, color) <= 3 { runs[runs.count - 1].rows += 1 } else { runs.append((color, 1)) }
+    }.first { apart($0.color, ground) > 100 && $0.rows > 10 * scale }
+    #expect((yes?.rows ?? 0) >= 44 * scale, "the yes is \((yes?.rows ?? 0) / scale) points tall")
+}
+
 /// What it wants and why are read whole at the largest text, also where the card is offered less height than it needs.
 @MainActor
 @Test func whatARequestWantsIsReadWholeAtTheLargestText() {

@@ -429,6 +429,8 @@ struct JobsStateDTO: Codable, Equatable, Sendable {
 
         /// Who asks; a job's own decision by its name.
         var asker: String { from?.name ?? (unknown == true ? MessageFrom.senderUnknown : name) }
+        /// A Mac's row, one line: who asks, then what it says of it.
+        var line: String { body.isEmpty ? asker : "\(asker) · \(body)" }
         /// Answered with an option or words, not with Go Ahead.
         var isQuestion: Bool { options?.isEmpty == false || freeText == true }
     }

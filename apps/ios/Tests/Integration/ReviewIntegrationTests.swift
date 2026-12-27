@@ -152,7 +152,7 @@ struct ReviewIntegrationTests {
         // #104 between them, reviewed too: the merge is refused whole, and the dialog shows the new list.
         _ = try await review.approve(summary.id, pr: 102, shown: ShownCommit(head: now102, base: nil))
         await model.refresh()
-        let dialog = MergeDialog(.stack, stack: try #require(model.stack))
+        let dialog = MergeDialog(.stack, stack: try #require(model.stack), door: .open)
         #expect(dialog.lands.map(\.pr) == [101, 102])
         let github = try Data(contentsOf: Self.github.appendingPathComponent("state.json"))
         let head104 = try Self.slipIn(104, branch: "cache/ttl", after: 101, before: 102)

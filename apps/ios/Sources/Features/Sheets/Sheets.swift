@@ -1385,15 +1385,25 @@ struct WorktreesView: View {
 /// The composer's draft in a larger editor, for a message that has outgrown the box (the
 /// box holds eight lines and scrolls past that, where a long message is hard to read over).
 /// The same draft: what's typed here is in the box on the way back, and Send is the box's.
+/// Its quotes are their `> ` lines here, to be read whole and edited.
 struct DraftSheet: View {
     let scene: SceneModel
     let session: SessionModel
     @Environment(\.theme) private var theme
     @FocusState private var focused: Bool
+    @State private var words: String
+
+    init(scene: SceneModel, session: SessionModel) {
+        self.scene = scene
+        self.session = session
+        _words = State(initialValue: session.composer.words)
+    }
 
     var body: some View {
         NavigationStack {
-            TextEditor(text: Binding(get: { session.composer.text }, set: { session.composer.text = $0 }))
+            // Its own copy: read back from the box, the empty lines round a quote being typed went.
+            TextEditor(text: $words)
+                .onChange(of: words) { _, now in session.composer.words = now }
                 .font(.ah(.body))
                 .scrollContentBackground(.hidden)
                 .padding(.horizontal, 12)

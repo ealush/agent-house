@@ -1,0 +1,62 @@
+name: app-store-release
+
+# Publish to the App Store about every three days. The script decides:
+# submit the latest TestFlight build of the repo version when nothing is
+# in review and three days have passed since the last submission, then
+# push the next version to a branch of its own. A person opens that pull
+# request and merges it; until then nothing more is submitted. Nothing
+# here pushes to main. See apps/ios/docs/app-store-auto-release.md.
+#
+# The App Store Connect keys (ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8) are
+# stored in this repository already, for mac-release.yml. So the
+# repository variable AH_AUTO_RELEASE is the one thing between this file
+# on main and Apple: only at 1 does anything but a dry run start.
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Read only: print the decision, submit and bump nothing'
+        type: boolean
+        default: true
+      force:
+        description: 'Submit now, skipping the three day interval (never skips an in-review version)'
+        type: boolean
+        default: false
+
+# For the bump's branch and the receipts in refs/notes/ah-app-store.
+permissions:
+  contents: write
+
+concurrency:
+  group: app-store-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Manual dispatch can target any branch; the keys are only for main's own
+    # copy. The switch is checked here and again in the script. A dry run reads
+    # from Apple with the real key and changes nothing, so it needs no switch.
+    if: github.ref == 'refs/heads/main' && (vars.AH_AUTO_RELEASE == '1' || inputs.dry_run == true)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Test the release script
+        run: node --test apps/ios/scripts/app-store-release.test.mjs
+      - name: Decide and submit
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          AH_AUTO_RELEASE: ${{ vars.AH_AUTO_RELEASE }}
+          AH_FORCE: ${{ inputs.force && '1' || '' }}
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node apps/ios/scripts/app-store-release.mjs $DRY_RUN

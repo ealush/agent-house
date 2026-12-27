@@ -189,6 +189,8 @@ struct ComposerBox<Action: View>: View {
     @State private var width: CGFloat = 0
     /// Its text has the keyboard.
     @State private var typing = false
+    /// The quote opened to edit.
+    @State private var editingQuote: ComposerModel.Snippet?
     /// How wide Send (with the microphone) is in the box's corner: the text wraps short of it.
     @State private var sendSize = CGSize.zero
     /// How wide + is in the box's other corner: the text starts past it.
@@ -250,7 +252,7 @@ struct ComposerBox<Action: View>: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("attachments")
             }
-            if showsContent, !composer.snippets.isEmpty {
+            if showsContent, composer.snippets.contains(where: { $0.kind != .quote }) {
                 SnippetChips(composer: composer)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 2)
@@ -265,8 +267,18 @@ struct ComposerBox<Action: View>: View {
                 leadingRoom: leadingRoom,
                 trailingRoom: narrow ? expandRoom : sendSize.width > 0 ? sendSize.width + 4 : 0,
                 cornerHeight: ownLine || folded ? 0 : sendSize.height, maxHeight: maxWords, keyboardAsk: keyboardAsk,
-                typing: { typing = $0 }
+                typing: { typing = $0 }, openQuote: { editingQuote = $0 }
             )
+                .popover(item: $editingQuote, arrowEdge: .bottom) { quote in
+                    SnippetEditorPopover(snippet: quote) { updated in
+                        composer.updateSnippet(quote.id, body: updated)
+                        editingQuote = nil
+                    } onRemove: {
+                        composer.removeSnippet(quote.id)
+                        editingQuote = nil
+                    }
+                    .presentationCompactAdaptation(.popover)
+                }
                 // Dictating with nothing in it yet, the text is the row's height, unseen under
                 // the waves (the placeholder gone): the box is the row alone, as tall as at rest.
                 .frame(minHeight: folded ? nil : listening && !overRow ? least - 12 : control - 12)

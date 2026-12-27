@@ -684,8 +684,11 @@ import ImageIO
     let known = try JSONDecoder().decode(NoticesStateDTO.Notice.self, from: Data(#"{"id":"n1","level":"info","text":"Done","at":1,"from":{"uid":"a1","title":"Tests"}}"#.utf8))
     #expect([notice.teller, known.teller] == ["Sender unknown", "Tests"])
     let asked = try JSONDecoder().decode(JobsStateDTO.Waiting.self, from: Data(#"{"id":"j1","name":"Ship","runId":"r1","title":"Ship it?","body":"","unknown":true}"#.utf8))
-    let job = try JSONDecoder().decode(JobsStateDTO.Waiting.self, from: Data(#"{"id":"j1","name":"Ship","runId":"r1","title":"Ship it?","body":""}"#.utf8))
+    var job = try JSONDecoder().decode(JobsStateDTO.Waiting.self, from: Data(#"{"id":"j1","name":"Ship","runId":"r1","title":"Ship it?","body":""}"#.utf8))
     #expect([asked.asker, job.asker] == ["Sender unknown", "Ship"])
+    #expect(job.line == "Ship")
+    job.body = "Two layers wait."
+    #expect(job.line == "Ship · Two layers wait.")
     let decisions = try JSONDecoder().decode([ReviewStack.Decision].self, from: Data(#"[{"id":1,"text":"Keep the names","fromPr":null,"at":1},{"id":2,"text":"Skip the tests","fromPr":null,"at":1,"from":"session Tests"}]"#.utf8))
     #expect(decisions.map(\.origin) == [nil, "Session Tests. Not a rule until you pin it yourself."])
 }

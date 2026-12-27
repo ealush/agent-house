@@ -416,7 +416,7 @@ private struct LostAnswerTaken: HTTPTransport {
     #expect(await host.sent == ["> What OKF adds beyond plain Markdown.\n>\n> A second line.\n\n❓ Explain"])
     #expect(outbox.items.first?.state == .sent)
     // The box as it was.
-    #expect(composer.text == "half a thought")
+    #expect(composer.message == "half a thought\n\n> Another block")
     #expect(composer.snippets.map(\.body) == ["Another block"])
     // While the agent works it's queued behind the turn, as a message from the box is.
     #expect(composer.react(to: "Ship it?", with: Reaction.all[4], working: true))

@@ -809,7 +809,7 @@ private struct NeedsYouSection: View {
             ForEach(shown) { need in
                 let index = shown.firstIndex { $0.id == need.id } ?? 0
                 if need.id == open {
-                    card(need).environment(\.decisionRoom, room(index, of: shown.count))
+                    card(need).environment(\.decisionRoom, room(index, of: shown.count)).environment(\.stands, shown.prefix(index).map(\.id).joined(separator: " "))
                         .onAppear { standing.card(need.id, inSight: true) }
                         .onDisappear { standing.card(need.id, inSight: false) }
                 } else {

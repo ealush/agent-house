@@ -12,6 +12,14 @@ private struct NoHost: HTTPTransport {
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
+/// A finger that came down then, whenever it's asked about.
+private final class Finger: UIEvent {
+    let at: TimeInterval
+    init(at: TimeInterval) { self.at = at; super.init() }
+    override var type: UIEvent.EventType { .touches }
+    override var timestamp: TimeInterval { at }
+}
+
 /// One answer, `top` down the window; moved by setting it.
 @MainActor
 private final class Page {
@@ -43,15 +51,34 @@ private final class Page {
 
     func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
-    /// Whether a finger there would reach the answer; nil where it would meet something else.
-    func takes(_ y: CGFloat) -> Bool? {
-        guard let hit = window.hitTest(CGPoint(x: 195, y: y), with: nil) else { return nil }
+    /// Whether a finger there would reach the answer; nil where it would meet something else. `came`: when it came
+    /// down, now if nil.
+    func takes(_ y: CGFloat, came: TimeInterval? = nil) -> Bool? {
+        let point = CGPoint(x: 195, y: y)
+        guard let hit = window.hitTest(point, with: came.map { Finger(at: $0) }) else { return nil }
         if hit is SteadyGroundView { return false }
+        // The page gives itself for its button and for its empty room alike: only the answer's own room is the answer.
+        guard let ground, ground.bounds.contains(ground.convert(point, from: window)) else { return nil }
         return hit.isDescendant(of: host.view) ? true : nil
     }
 
     /// What lies over the answer and may hold a press.
     var ground: SteadyGroundView? { Self.ground(in: host.view) }
+
+    /// Whether the answer holds a finger in its middle, asked itself; `came`: when that came down, now if nil.
+    /// Nil: nothing there to ask.
+    func holds(came: TimeInterval? = nil) -> Bool? {
+        guard let ground else { return nil }
+        return ground.hitTest(CGPoint(x: ground.bounds.midX, y: ground.bounds.midY), with: came.map { Finger(at: $0) }) != nil
+    }
+
+    /// Out of the window and back to where it was, as a page is when what holds it changes.
+    func takeOutAndPutBack() throws {
+        let view = try #require(host.view), holder = try #require(view.superview)
+        view.removeFromSuperview()
+        holder.addSubview(view)
+        window.layoutIfNeeded()
+    }
 
     private static func ground(in view: UIView) -> SteadyGroundView? {
         (view as? SteadyGroundView) ?? view.subviews.lazy.compactMap(ground).first
@@ -76,6 +103,37 @@ private final class Page {
     #expect(page.takes(392) == true)
 }
 
+/// The app is busy as the finger comes down, and hears of it when the answer has long stood there.
+@MainActor
+@Test func aFingerIsJudgedByWhenItCameDown() throws {
+    let page = try #require(Page(top: 300))
+    defer { page.close() }
+    page.wait(1)
+    page.move(to: 372)
+    let moved = CACurrentMediaTime()
+    page.wait(0.05)
+    Thread.sleep(forTimeInterval: 0.8)
+    #expect(page.takes(392, came: moved + 0.05) == false, "it had just moved here")
+    #expect(page.takes(392) == true, "it has stood here since")
+}
+
+/// And a card, which holds every tap for its first moment.
+@MainActor
+@Test func aCardJudgesAFingerByWhenItCameDown() throws {
+    let card = SettlingGroundView(frame: CGRect(x: 0, y: 0, width: 300, height: 200)), middle = CGPoint(x: 150, y: 100)
+    func holds(_ came: TimeInterval) -> Bool { card.hitTest(middle, with: Finger(at: came)) != nil }
+    card.asks("a")
+    #expect(holds(CACurrentMediaTime()), "it isn't drawn yet")
+    let asked = CACurrentMediaTime()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    let drawn = CACurrentMediaTime()
+    Thread.sleep(forTimeInterval: SettlingGroundView.moment + 0.3)
+    #expect(holds(asked + 0.01), "it had only just come")
+    #expect(!holds(drawn + SettlingGroundView.moment), "it had stood, and is only asked late")
+    card.asks("b")
+    #expect(holds(CACurrentMediaTime()), "another request")
+}
+
 /// A toast stands over an answer and goes by itself, as the finger comes down: the app's own toasts, in their own window.
 @MainActor
 @Test func anAnswerAToastHasJustLeftTakesNoTap() throws {
@@ -98,8 +156,10 @@ private final class Page {
     page.wait(1.5)
     let up = try #require(scene.toasts.first)
     scene.dismissToast(up.id)
+    // A slow machine may take longer over this than an answer's moment: the finger came down as the toast went.
+    let gone = CACurrentMediaTime()
     page.wait(0.1)
-    #expect(page.takes(650) == false, "the toast was there a moment ago")
+    #expect(page.takes(650, came: gone) == false, "the toast was there a moment ago")
     page.wait(1.5)
     #expect(page.takes(650) == true)
 }
@@ -152,8 +212,9 @@ private final class Page {
     #expect(page.window.subviews.count > 1, "it's open")
     #expect(page.takes(320) != true, "the menu is over it")
     button.contextMenuInteraction?.dismissMenu()
+    let gone = CACurrentMediaTime()
     page.wait(0.1)
-    #expect(page.takes(320) != true, "the menu was over it a moment ago")
+    #expect(page.takes(320, came: gone) != true, "the menu was over it a moment ago")
     page.wait(1.5)
     #expect(page.takes(320) == true)
 }
@@ -179,11 +240,42 @@ private final class Page {
     defer { page.close() }
     page.wait(1)
     let view = try #require(page.window.rootViewController?.view)
+    let set = CACurrentMediaTime()
     UIView.animate(withDuration: 1) { view.transform = CGAffineTransform(translationX: 0, y: 120) }
-    page.wait(0.5)
-    #expect(page.takes(440) != true, "on its way")
-    page.wait(2)
+    page.wait(2.5)
+    // Asked itself: on iOS 26 a hit test without a finger's own event passes it by while UIKit moves the page. A finger
+    // meets it there too, and it held each one that came on the way.
+    #expect(page.holds(came: set + 0.5) == true, "on its way")
+    #expect(page.holds() == false)
     #expect(page.takes(440) == true)
+}
+
+/// The page went out of the window and came back to the same place, with nothing moving: the answer stands there, and
+/// its first tap counts. It was swallowed however long it had stood, as nobody had looked.
+@MainActor
+@Test func anAnswerPutBackWhereItWasTakesTheFirstTap() throws {
+    let page = try #require(Page(top: 300))
+    defer { page.close() }
+    page.wait(1.5)
+    #expect(page.holds() == false)
+    try page.takeOutAndPutBack()
+    let back = CACurrentMediaTime()
+    page.wait(1)
+    #expect(page.holds(came: back) == true, "it had only just come back")
+    #expect(page.holds() == false, "it has stood there since")
+}
+
+/// Its slide starts later than anyone looks for: where it comes to rest is seen all the same.
+@MainActor
+@Test func anAnswerWhoseSlideWaitsTakesTheFirstTapOnceItStands() throws {
+    let page = try #require(Page(top: 300))
+    defer { page.close() }
+    page.wait(1.5)
+    let view = try #require(page.window.rootViewController?.view), set = CACurrentMediaTime()
+    UIView.animate(withDuration: 0.3, delay: 1) { view.transform = CGAffineTransform(translationX: 0, y: 120) }
+    page.wait(2.5)
+    #expect(page.holds(came: set + 1.4) == true, "it had only just come to rest")
+    #expect(page.holds() == false, "it has stood there since")
 }
 
 /// A pointer passing over it, or a wheel, isn't a press; whatever else asks is judged, a Mac's click too.
