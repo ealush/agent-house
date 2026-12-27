@@ -737,9 +737,9 @@ export class ReviewService {
       });
       if (linked) {
         const lv = await this.view(linked.id, { autoSync: false });
-        if (lv.layers.length) {
-          found = { trunk: linked.trunk, branches: lv.layers.map((l) => l.headRef), source: 'chain' };
-        }
+        // A fork's branch is none of this repository's.
+        const here = lv.layers.filter((l) => !fromFork(l));
+        if (here.length) found = { trunk: linked.trunk, branches: here.map((l) => l.headRef), source: 'chain' };
       }
     }
     if (!found) return { ...empty, repo, root, trunk };

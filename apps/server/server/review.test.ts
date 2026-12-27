@@ -2730,6 +2730,16 @@ test('review: a fork an older ah stored by its bare branch name is no order to p
   });
 });
 
+test("review: a session that opened a fork's review doesn't list the fork's branch among its own", async () => {
+  const t = await setup();
+  await fromFork(t);
+  await withGh(t.w, async () => {
+    const v = await t.svc.create(t.w.local, { pr: 20 }, undefined, 'u-agent');
+    assert.equal(v.origin?.uid, 'u-agent', 'it was opened from it, which is no guess');
+    assert.deepEqual((await t.svc.sessionStack('u-agent')).branches, []);
+  });
+});
+
 test("review: a teammate's pull request doesn't go to whichever agent is alone in the repository; your own still does", async () => {
   const t = await setup();
   await t.setState((s) => {
