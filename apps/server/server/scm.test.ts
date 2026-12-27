@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { noteCopied } from './copied.ts';
 import { SourceControl, checksWord, pullOf, type RepoPull } from './scm.ts';
 
 const pr = (number: number, head: string, state: string, more: Partial<RepoPull> = {}): RepoPull => ({ number, url: `https://github.com/o/r/pull/${number}`, state, draft: false, head, crossRepo: false, checks: null, ...more });
@@ -136,4 +137,20 @@ test("a pull request GitHub doesn't say is from this repository isn't a branch's
   } finally {
     process.env.PATH = path;
   }
+});
+
+test('the files ah copied into a checkout aren’t counted among its changes', async () => {
+  const main = await mkdtemp(join(tmpdir(), 'ah-scm-'));
+  const git = (dir: string, ...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { stdio: 'pipe' });
+  git(main, 'init', '-q', '-b', 'main');
+  git(main, 'commit', '-q', '--allow-empty', '-m', 'one');
+  const root = join(main, '..', `${main.split('/').at(-1)}-x`);
+  git(main, 'worktree', 'add', '-q', '-b', 'x', root);
+  await noteCopied(root, ['.env.local']);
+  await writeFile(join(root, '.env.local'), 'KEY=1\n');
+  await writeFile(join(root, 'new.txt'), 'mine\n');
+  const scm = new SourceControl({ pulls: async () => [] });
+  const t = { uid: 'u', root, main, branch: 'x' };
+  await scm.refresh([t]);
+  assert.equal(scm.peek(t)?.dirty, 1);
 });

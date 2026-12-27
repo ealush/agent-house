@@ -9,6 +9,7 @@
 import { constants, type BigIntStats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, open, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { butCopied } from '../copied.ts';
 import { stateOf, type WorkSaid } from './manifest.ts';
 import { badBranch } from './branchNames.ts';
 import { clashes } from './names.ts';
@@ -67,7 +68,7 @@ async function hidden(o: Run, root: string): Promise<string[]> {
 
 /**
  * What's changed in the checkout at `root`, as git sees it, and the files `also` names whether it
- * does or not. Reads only.
+ * does or not. Never what ah copied into it (copied.ts): that stays. Reads only.
  */
 export async function listWork(root: string, also: string[] = []): Promise<Work> {
   const o = { cwd: root };
@@ -92,7 +93,7 @@ export async function listWork(root: string, also: string[] = []): Promise<Work>
     if (!keepsMode && now.disk === 'file') now.mode = was.indexMode === '100755' ? '100755' : '100644';
     items.set(path, { path, untracked: was.untracked, staged: was.staged, head: was.head, index: was.index, ...now });
   };
-  for (const e of await list(o, 'status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all', '--ignored=no', '--ignore-submodules=dirty')) {
+  for (const e of await list(o, 'status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=all', '--ignored=no', '--ignore-submodules=dirty', ...(await butCopied(root)))) {
     if (e.startsWith('? ')) {
       // A repository of its own, listed whole, stays (stays.ts names it).
       if (e.endsWith('/')) continue;

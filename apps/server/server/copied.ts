@@ -1,0 +1,59 @@
+// The files ah copied into a session's checkout from the project's main one (checkouts/setup.ts): settings
+// git ignores, some of them secrets. They stay in that checkout and go with it: a change list, a snapshot,
+// a move, kept work and the counts all leave them out, by name. That git ignores them isn't enough: once a
+// branch edits its `.gitignore`, a copied `.env` is a new file like any other.
+//
+// The names are kept in the worktree's own git folder, which git removes with it.
+import { execFile } from 'node:child_process';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { promisify } from 'node:util';
+
+const exec = promisify(execFile);
+const LIST = 'ah-copied';
+
+/** The worktree's own git folder; null for a main checkout, which nothing is copied into. */
+async function ownGitDir(root: string): Promise<string | null> {
+  const said = await readFile(join(root, '.git'), 'utf8').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'EISDIR' || err.code === 'ENOENT' || err.code === 'ENOTDIR') return '';
+    throw err;
+  });
+  const dir = /^gitdir: (.+)$/m.exec(said)?.[1];
+  return dir ? resolve(root, dir) : null;
+}
+
+/** Every file copied into the checkout at `root`, by its path in it. Throws when the list is there and can't be read. */
+export async function copiedInto(root: string): Promise<string[]> {
+  const dir = await ownGitDir(root);
+  if (!dir) return [];
+  const list = await readFile(join(dir, LIST), 'utf8').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return '';
+    throw err;
+  });
+  return list.split('\0').filter(Boolean);
+}
+
+/** Adds to the list. Before the files are there: nothing sees one that isn't on it. */
+export async function noteCopied(root: string, names: string[]): Promise<void> {
+  const dir = await ownGitDir(root);
+  if (!dir) throw new Error('files are copied only into a checkout of its own');
+  const all = [...new Set([...(await copiedInto(root)), ...names])].sort();
+  const file = join(dir, LIST);
+  await writeFile(`${file}.new`, all.map((n) => `${n}\0`).join(''), { mode: 0o600 });
+  await rename(`${file}.new`, file);
+}
+
+/** Those still ah's copies: one its branch has committed is the project's own by now, and its changes show. */
+export async function copiedHere(root: string): Promise<string[]> {
+  const names = await copiedInto(root);
+  if (!names.length) return [];
+  const { stdout } = await exec('git', ['-C', root, 'ls-tree', '-z', '--name-only', '--full-tree', 'HEAD', '--', ...names.map((n) => `:(literal)${n}`)], { timeout: 15_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).catch(() => ({ stdout: '' }));
+  const committed = new Set(stdout.split('\0'));
+  return names.filter((n) => !committed.has(n));
+}
+
+/** What to put last in a `git status`, `diff` or `ls-files` of the whole checkout, for all of it but those. Nothing when there are none. */
+export async function butCopied(root: string): Promise<string[]> {
+  const names = await copiedHere(root);
+  return names.length ? ['--', ':/', ...names.map((n) => `:(top,exclude,literal)${n}`)] : [];
+}

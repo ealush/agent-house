@@ -91,6 +91,7 @@ import { Unanswered } from './unanswered.ts';
 import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { CheckoutSetups } from './checkouts/setup.ts';
+import { setUpInto } from './checkouts/copyIn.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
@@ -212,6 +213,8 @@ const knownSpaces = new KnownSpaces(getDb());
 // atomic exclusive writer ownership, port/temp allocation, overlap & merge-tree checks, GC.
 const unanswered = new Unanswered();
 const CHECKOUT_TEMP_DIR = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'ah', 'checkouts');
+// What you've agreed to have run and copied in a new checkout of a project you trust.
+const setups = new CheckoutSetups(getDb(), { trusted: (dir) => knownProjects.has(dir), another: (dir) => knownProjects.another(dir) });
 const checkouts = new CheckoutsService(getDb(), {
   config: () => config.checkouts,
   tempRoot: CHECKOUT_TEMP_DIR,
@@ -238,9 +241,8 @@ const checkouts = new CheckoutsService(getDb(), {
     })),
   changed: () => void core.tick().catch(() => {}),
   quiet: () => unanswered.quiet(),
+  setUp: (main, to) => setUpInto(setups, main, to),
 });
-// What you've agreed to have run and copied in a new checkout of a project you trust.
-const setups = new CheckoutSetups(getDb(), { trusted: (dir) => knownProjects.has(dir), another: (dir) => knownProjects.another(dir) });
 // What every other context needs from sessions, written once (server/sessionGateway.ts).
 const sessions = new SessionGateway(core, config, checkouts);
 // Native app push: delivered beside Web Push; a sign-in that ends stops its alerts.

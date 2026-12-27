@@ -69,7 +69,7 @@ async function proposalOf(main: string): Promise<string | null> {
 }
 
 /** Those of `paths` that git ignores in `main`, and doesn't have. Each is a name as it's written, never a pattern. */
-function ignoredOf(main: string, paths: string[]): Promise<Set<string>> {
+export function ignoredOf(main: string, paths: string[]): Promise<Set<string>> {
   if (!paths.length) return Promise.resolve(new Set());
   return new Promise((done) => {
     // It says 1 when none is, and what it can't answer counts as not ignored: that's never copied.

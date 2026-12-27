@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { butCopied } from '../copied.ts';
 import { addWorktree, mainRepo, toplevel, worktreeRoot } from '../git.ts';
 import { beingMade } from '../making.ts';
 import { lsof, lsofNames } from '../procs.ts';
@@ -140,7 +141,7 @@ export async function changedFilesSinceBase(
   refs?: Refs,
 ): Promise<{ files: string[]; dirty: number; ahead: number; branch: string | null }> {
   if (!existsSync(checkoutPath)) return { files: [], dirty: 0, ahead: 0, branch: null };
-  const status = await git(checkoutPath, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=all').catch(() => '');
+  const status = await butCopied(checkoutPath).then((but) => git(checkoutPath, 'status', '--porcelain=v2', '--branch', '--no-ahead-behind', '--untracked-files=all', ...but)).catch(() => '');
   let head = '';
   let branch: string | null = null;
   let dirty = 0;

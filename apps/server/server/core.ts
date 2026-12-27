@@ -1419,6 +1419,7 @@ export class Core {
           ...trustAgain(rec?.meta),
           ...(chosen !== undefined ? { 'ah.space': chosen ?? '' } : {}),
           ...(acquired?.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
+          ...(acquired?.setup ? { 'ah.setup': acquired.setup } : {}),
         },
       });
       if (resumeSup?.role === 'chief') {
@@ -1536,6 +1537,7 @@ export class Core {
     let at: string;
     let checkoutId: string | null = null;
     let checkoutEnv: Record<string, string> = {};
+    let checkoutSetup: AcquiredCheckout['setup'] = null;
     let rollbackCheckout: () => Promise<void> = async () => {};
     try {
       if (this.checkoutPort) {
@@ -1551,6 +1553,7 @@ export class Core {
         at = acq.cwd;
         checkoutId = acq.checkoutId;
         checkoutEnv = acq.env;
+        checkoutSetup = acq.setup;
         rollbackCheckout = acq.rollback;
       } else {
         wt = await createWorktree(cwd, name, head.head);
@@ -1643,6 +1646,7 @@ export class Core {
           ...launchMeta,
           'ah.worktree': wt,
           ...(checkoutId ? { 'ah.checkoutId': checkoutId } : {}),
+          ...(checkoutSetup ? { 'ah.setup': checkoutSetup } : {}),
           ...forked,
           ...(o.house ? { 'ah.house': o.house } : {}),
           ...(anew ? { 'ah.knownTranscripts': [given] } : {}),

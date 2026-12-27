@@ -7,6 +7,7 @@ import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat,
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
+import { butCopied, copiedHere } from './copied.ts';
 import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
 import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -30,6 +31,9 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
   const { stdout } = await exec('git', ['-C', cwd, '-c', 'core.quotePath=false', ...args], { maxBuffer: 32 * 1024 * 1024, timeout: 15_000, env: gitEnvironment() });
   return stdout;
 }
+
+/** `git status` or `git diff` of a whole checkout, but for the files ah copied into it (copied.ts). */
+const gitBut = async (root: string, ...args: string[]): Promise<string> => git(root, ...args, ...(await butCopied(root)));
 
 /** git with extra environment (temp index, snapshot identity), and a minute to answer. */
 export async function gitEnv(cwd: string, env: Record<string, string>, args: string[]): Promise<string> {
@@ -444,7 +448,7 @@ export async function headInfo(dir: string): Promise<HeadInfo> {
   const [branch, head, status] = await Promise.all([
     git(root, 'branch', '--show-current').then((s) => s.trim() || null).catch(() => null),
     git(root, 'rev-parse', 'HEAD').then((s) => s.trim()).catch(() => ''),
-    git(root, 'status', '--porcelain').catch(() => ''),
+    gitBut(root, 'status', '--porcelain').catch(() => ''),
   ]);
   return { branch, head, dirty: status.split('\n').filter(Boolean).length, changes: status };
 }
@@ -487,7 +491,7 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
       const branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? '(detached)';
       const head = block.match(/^HEAD (\w+)$/m)?.[1]?.slice(0, 7) ?? '';
       const [status, ahead] = await Promise.all([
-        git(path, 'status', '--porcelain').catch(() => ''),
+        gitBut(path, 'status', '--porcelain').catch(() => ''),
         git(repo, 'rev-list', '--count', `${base}..${branch}`).catch(() => '0'),
       ]);
       // Sizes come from the background cache (server/size.ts): this listing
@@ -516,17 +520,33 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
   return out;
 }
 
+const KEPT_FOR = /modified or untracked|is dirty/;
+const saidBy = (err: unknown) => String((err as { stderr?: string }).stderr ?? err).trim();
+
+/** Whether nothing kept a worktree but files ah copied into it, new to git once its branch stopped ignoring them. They're gone then. */
+async function onlyCopied(root: string): Promise<boolean> {
+  const copied = await copiedHere(root);
+  if (!copied.length || (await gitBut(root, 'status', '--porcelain')).trim()) return false;
+  for (const name of copied) await rm(join(root, name), { force: true });
+  return true;
+}
+
 export async function removeWorktree(path: string, force: boolean): Promise<void> {
   const abs = resolve(path);
   // Only ever remove worktrees under a managed .worktrees directory.
   if (!abs.includes(`${sep}.worktrees${sep}`)) throw new GitError('not an ah-managed worktree');
   const main = await mainRepo(abs);
   if (!abs.startsWith(worktreeRoot(main) + sep) || abs !== await toplevel(abs)) throw new GitError('not an ah-managed worktree');
+  const remove = () => git(main, 'worktree', 'remove', ...(force ? ['--force'] : []), abs);
   try {
-    await git(main, 'worktree', 'remove', ...(force ? ['--force'] : []), abs);
+    await remove().catch(async (err) => {
+      // Asked again, not forced: work that came in between still keeps it.
+      if (force || !KEPT_FOR.test(saidBy(err)) || !(await onlyCopied(abs))) throw err;
+      await remove();
+    });
   } catch (err) {
-    const msg = String((err as { stderr?: string }).stderr ?? err).trim();
-    throw new GitError(/modified or untracked|is dirty/.test(msg) ? 'worktree has uncommitted changes' : msg);
+    const msg = saidBy(err);
+    throw new GitError(KEPT_FOR.test(msg) ? 'worktree has uncommitted changes' : msg);
   }
 }
 
@@ -625,7 +645,7 @@ export async function listBranches(dir: string): Promise<BranchList> {
     git(root, 'for-each-ref', '--sort=-committerdate', '--format=%(refname:short)', 'refs/heads/').catch(() => ''),
     git(root, 'for-each-ref', '--sort=refname', '--format=%(refname:short)', 'refs/remotes/').catch(() => ''),
     otherWorktreesByBranch(root),
-    git(root, 'status', '--porcelain').catch(() => ''),
+    gitBut(root, 'status', '--porcelain').catch(() => ''),
   ]);
   const localNames = locals.split('\n').map((s) => s.trim()).filter(Boolean);
   const localSet = new Set(localNames);
@@ -798,10 +818,11 @@ export async function changes(dir: string): Promise<Changes> {
   }
   // Canonical prefixes: the caller's diff.mnemonicprefix (c/ w/) would
   // otherwise leak into the Diff view and every patch parser downstream.
+  const but = await butCopied(root);
   const [status, stat, patch] = await Promise.all([
-    git(root, 'status', '--porcelain=v1', '-b', '-z', '--untracked-files=all'),
-    git(root, 'diff', 'HEAD', '--stat=120').catch(() => ''),
-    git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff').catch(() => ''),
+    git(root, 'status', '--porcelain=v1', '-b', '-z', '--untracked-files=all', ...but),
+    git(root, 'diff', 'HEAD', '--stat=120', ...but).catch(() => ''),
+    git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff', ...but).catch(() => ''),
   ]);
   const [head = '', ...entries] = status.split('\0').filter(Boolean);
   const branch = head.replace(/^## /, '').split('...')[0];
@@ -923,7 +944,7 @@ export async function prMeta(root: string, pr: number): Promise<PrMeta | null> {
 
 /** Full uncommitted patch (`git diff HEAD`), capped, canonical prefixes. */
 export async function workingPatch(root: string): Promise<string> {
-  const patch = await git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff').catch(() => '');
+  const patch = await gitBut(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff').catch(() => '');
   return patch.length > TOOL_FETCH_LIMIT ? patch.slice(0, TOOL_FETCH_LIMIT) : patch;
 }
 
@@ -934,7 +955,7 @@ function validRef(s: string): boolean {
 
 /** Shortstat of the working tree, one line. */
 export async function workingStat(root: string): Promise<string> {
-  return (await git(root, 'diff', 'HEAD', '--shortstat').catch(() => '')).trim();
+  return (await gitBut(root, 'diff', 'HEAD', '--shortstat').catch(() => '')).trim();
 }
 
 /** merge-base of HEAD with a branch name; null when the base isn't local. */
@@ -1003,7 +1024,8 @@ const SNAPSHOT_IDENTITY = {
 /**
  * Captures the worktree's current state as a snapshot commit. Ignored files
  * are excluded by git's own rules; untracked files over `maxFileBytes` are
- * excluded by pathspec and reported in `skipped`. `parent` is the previous
+ * excluded by pathspec and reported in `skipped`; what ah copied in (copied.ts)
+ * is excluded too, and isn't. `parent` is the previous
  * snapshot commit when there is one, else the worktree HEAD (or no parent
  * for a repo with no commits yet).
  */
@@ -1029,7 +1051,10 @@ export async function createSnapshot(
   const env = { GIT_INDEX_FILE: o.indexFile };
   try {
     if (head) await gitEnv(root, env, ['read-tree', head]);
-    await gitEnv(root, env, ['add', '-A', '--', '.', ...skipped.map((p) => `:(exclude,literal)${p}`)]);
+    // What ah copied in is no work of the session's. Only those git would take: it won't have an ignored file named.
+    const copied = await copiedHere(root);
+    const taken = copied.length ? (await gitEnv(root, env, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...copied.map((p) => `:(top,literal)${p}`)])).split('\0').filter(Boolean) : [];
+    await gitEnv(root, env, ['add', '-A', '--', '.', ...[...new Set([...skipped, ...taken])].map((p) => `:(exclude,literal)${p}`)]);
     const tree = (await gitEnv(root, env, ['write-tree'])).trim();
     const parent = o.parent ?? head;
     const commit = (

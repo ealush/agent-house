@@ -1,0 +1,140 @@
+// What ah copied into a session's checkout stays in it (copied.ts): nothing that gathers a checkout's work
+// takes such a file, by its name, whether its branch still ignores it or not. Each on a real worktree.
+import '../test/scratch.ts';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { changedFilesSinceBase } from './checkouts/git.ts';
+import { butCopied, copiedHere, copiedInto, noteCopied } from './copied.ts';
+import { changes, createSnapshot, headInfo, listBranches, listWorktrees, removeWorktree, restoreSnapshot, workingPatch, workingStat, worktreeRoot } from './git.ts';
+import { packWork, sayWork } from './migrate/pack.ts';
+import { survey } from './migrate/stays.ts';
+import { changeContext } from './sidechat.ts';
+
+const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const WORDS = 'words-of-the-secret';
+const NAMES = ['.env.local', ':odd*', 'local/deep'];
+const put = (root: string, path: string, text: string) => (mkdirSync(dirname(join(root, path)), { recursive: true }), writeFileSync(join(root, path), text));
+
+/** A session's checkout with three files copied into it, and one new file of its own. `ignored`: its branch still ignores them. */
+async function bed(ignored: boolean) {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'ah-copied-')));
+  const main = join(parent, 'demo');
+  mkdirSync(main);
+  git(main, 'init', '-q', '-b', 'main');
+  put(main, '.gitignore', '.env*\n:odd*\nlocal/\n');
+  put(main, 'a.txt', 'a\n');
+  git(main, 'add', '.');
+  git(main, 'commit', '-qm', 'one');
+  const root = join(worktreeRoot(main), 'x');
+  git(main, 'worktree', 'add', '-q', '-b', 'x', root);
+  await noteCopied(root, NAMES);
+  for (const n of NAMES) put(root, n, `KEY=${WORDS}\n`);
+  if (!ignored) {
+    put(root, '.gitignore', '\n');
+    git(root, 'commit', '-qam', 'ignores nothing');
+  }
+  return { parent, main, root, base: git(main, 'rev-parse', 'HEAD') };
+}
+/** Every blob the repository holds, as text. */
+const blobs = (repo: string) => git(repo, 'cat-file', '--batch-all-objects', '--batch-check=%(objecttype) %(objectname)').split('\n').filter((l) => l.startsWith('blob ')).map((l) => git(repo, 'cat-file', 'blob', l.slice(5))).join('\n');
+
+for (const ignored of [true, false]) {
+  const when = ignored ? 'ignored' : 'no longer ignored by its branch';
+
+  test(`a copied file, ${when}, is in no list of changes and no count`, async () => {
+    const { root, main, base } = await bed(ignored);
+    const none = async (what: string) => {
+      const c = await changes(root);
+      assert.deepEqual([c.files, c.stat, c.patch, c.branch], [[], '', '', 'x'], what);
+      assert.deepEqual([(await headInfo(root)).dirty, (await headInfo(root)).changes, (await listBranches(root)).dirty], [0, '', 0], what);
+      assert.deepEqual([await workingPatch(root), await workingStat(root)], ['', ''], what);
+      assert.equal((await listWorktrees([main]))[0].dirty, 0, what);
+      const since = await changedFilesSinceBase(root, base, 'main');
+      assert.deepEqual([since.dirty, since.files, since.branch], [0, ignored ? [] : ['.gitignore'], 'x'], what);
+    };
+    await none('as copied');
+    git(root, 'add', '-f', ...NAMES.map((n) => `:(literal)${n}`));
+    await none('staged by the agent');
+    git(root, 'reset', '-q');
+    put(root, 'new.txt', 'mine\n');
+    put(root, 'a.txt', 'changed\n');
+    assert.deepEqual((await changes(root)).files.map((f) => f.path).sort(), ['a.txt', 'new.txt'], 'the session’s own work is');
+    assert.deepEqual([(await headInfo(root)).dirty, (await listBranches(root)).dirty, (await listWorktrees([main]))[0].dirty, (await changedFilesSinceBase(root, base, 'main')).dirty], [2, 2, 2, 2]);
+    assert.match(await workingPatch(root), /\+changed/);
+    const told = (await changeContext(root)).diff;
+    assert.match(told, /new file: new\.txt/);
+    for (const word of [WORDS, ...NAMES]) assert.ok(!told.includes(word), `the side chat isn’t told: ${word}`);
+  });
+
+  test(`a copied file, ${when}, is in no snapshot, nor written to the repository, and going back leaves it be`, async () => {
+    const { root, main, parent } = await bed(ignored);
+    const snap = (turn: number, dir = root) => createSnapshot(dir, { uid: 'u1', turn, indexFile: join(parent, 'idx'), parent: null, maxFileBytes: 1024 });
+    put(root, 'new.txt', 'mine\n');
+    put(root, 'big.bin', 'x'.repeat(2000));
+    const one = await snap(1);
+    const has = (commit: string) => git(root, 'ls-tree', '-r', '--name-only', commit).split('\n').sort();
+    assert.deepEqual([has(one.commit), one.skipped], [['.gitignore', 'a.txt', 'new.txt'], ['big.bin']]);
+    put(root, 'src/b.ts', 'b\n');
+    const two = await snap(2, join(root, 'src'));
+    assert.deepEqual(has(two.commit), ['.gitignore', 'a.txt', 'new.txt', 'src/b.ts'], 'taken from a folder in it');
+    assert.ok(!blobs(main).includes(WORDS));
+    await restoreSnapshot(root, { target: one.commit, current: two.commit, indexFile: join(parent, 'idx') });
+    assert.ok(!existsSync(join(root, 'src/b.ts')));
+    for (const n of NAMES) assert.equal(readFileSync(join(root, n), 'utf8'), `KEY=${WORDS}\n`, n);
+  });
+
+  test(`a copied file, ${when}, never goes with a move or kept work, which says it stays`, async () => {
+    const { root, parent } = await bed(ignored);
+    put(root, 'new.txt', 'mine\n');
+    const said = await sayWork(root);
+    assert.deepEqual([said.n, said.secrets], [1, []]);
+    const packed = await packWork(root, join(parent, 'packed'));
+    assert.equal(packed.count, 1);
+    // All that's sent, opened beside a clone of what the other machine has.
+    const there = join(parent, 'there.git');
+    execFileSync('git', ['clone', '-q', '--bare', root, there]);
+    git(there, 'fetch', '-q', packed.work!.path, '+refs/*:refs/packed/*');
+    const names = git(there, '-c', 'core.quotePath=false', 'log', '--all', '--name-only', '--format=');
+    assert.match(names, /new\.txt/);
+    for (const n of NAMES) assert.ok(!names.includes(n), n);
+    assert.ok(!blobs(there).includes(WORDS));
+    const s = await survey(root, root, 'x');
+    assert.equal(s.dirty, 1);
+    assert.deepEqual(s.stays.settings?.some, ['.env.local']);
+  });
+
+  test(`a copied file, ${when}, keeps no finished checkout, and goes with it`, async () => {
+    const { root, main } = await bed(ignored);
+    put(root, 'new.txt', 'mine\n');
+    await assert.rejects(removeWorktree(root, false), /uncommitted changes/);
+    for (const n of NAMES) assert.ok(existsSync(join(root, n)), `${n}: still there, as the checkout is`);
+    git(root, 'add', 'new.txt');
+    git(root, 'commit', '-qm', 'done');
+    git(main, 'worktree', 'lock', root);
+    await assert.rejects(removeWorktree(root, false), /locked/);
+    for (const n of NAMES) assert.ok(existsSync(join(root, n)), `${n}: still there, as a locked checkout is`);
+    git(main, 'worktree', 'unlock', root);
+    await removeWorktree(root, false);
+    assert.ok(!existsSync(root));
+    assert.deepEqual(git(main, 'worktree', 'list').split('\n').length, 1);
+  });
+}
+
+test('one its branch has committed is the project’s: its changes show like any', async () => {
+  const { root } = await bed(false);
+  git(root, 'add', '.env.local');
+  git(root, 'commit', '-qm', 'committed on purpose');
+  assert.deepEqual([await copiedInto(root), await copiedHere(root)], [NAMES, [':odd*', 'local/deep']]);
+  put(root, '.env.local', 'KEY=other\n');
+  assert.deepEqual((await changes(root)).files.map((f) => f.path), ['.env.local']);
+});
+
+test('nothing is copied into a main checkout, and one with nothing copied asks git nothing more', async () => {
+  const { main } = await bed(true);
+  assert.deepEqual([await copiedInto(main), await butCopied(main), await butCopied(join(main, 'gone'))], [[], [], []]);
+  await assert.rejects(noteCopied(main, ['.env.local']), /a checkout of its own/);
+});

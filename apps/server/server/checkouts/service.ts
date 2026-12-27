@@ -51,6 +51,7 @@ import {
   worktreesOnDisk,
   type Refs,
 } from './git.ts';
+import type { SetUp } from './copyIn.ts';
 import { titleAsSender } from '../names.ts';
 
 /** Whether `path` is `top` or in it. */
@@ -87,6 +88,8 @@ export type CheckoutsDeps = {
   records: () => SessionRecordFact[];
   changed: () => void;
   now?: () => number;
+  /** Copies into the new checkout at `to` what its project's setup says (checkouts/setup.ts). It never throws. */
+  setUp?: (main: string, to: string) => Promise<SetUp | null>;
   /** Resolves once no request is waiting for its answer, or it has waited long enough: work nobody asked for goes after. */
   quiet?: () => Promise<void>;
 };
@@ -116,6 +119,8 @@ export type AcquiredCheckout = {
   cwd: string;
   env: Record<string, string>;
   ports: { start: number; end: number } | null;
+  /** What its setup came to; null when there's none, or no new checkout. */
+  setup: SetUp | null;
   rollback: () => Promise<void>;
 };
 
@@ -130,6 +135,8 @@ export type AcquiredResume = {
   checkoutId: string | null;
   cwd: string;
   recreated: boolean;
+  /** As for a launch, when its checkout was made again. */
+  setup: SetUp | null;
   env: Record<string, string>;
   rollback: () => Promise<void>;
 };
@@ -261,6 +268,10 @@ export class CheckoutsService {
     return base;
   }
 
+  private setUp(main: string, to: string): Promise<SetUp | null> {
+    return this.deps.setUp ? this.deps.setUp(resolve(main), resolve(to)) : Promise.resolve(null);
+  }
+
   /** Active session uids (live coding-agent windows plus `starting` registry records). */
   private async activeWriterUids(): Promise<{ activeUids: Set<string>; titles: Map<string, string> }> {
     const [live, records] = await Promise.all([this.deps.liveWindows(), Promise.resolve(this.deps.records())]);
@@ -307,7 +318,7 @@ export class CheckoutsService {
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
       // Asked outright for a worktree of a folder that isn't a repository: refuse, as before Checkouts.
       if (input.explicitWorktree === true && !input.creatingDir && !input.continuation) await createWorktree(absCwd, input.name, input.fromRef);
-      return { checkoutId: null, worktree: null, cwd: absCwd, env: {}, ports: null, rollback: async () => {} };
+      return { checkoutId: null, worktree: null, cwd: absCwd, env: {}, ports: null, setup: null, rollback: async () => {} };
     }
 
     const decision = input.continuation ? ({ isolate: false, reason: 'resuming' } as const) : shouldAutoIsolate({
@@ -384,6 +395,7 @@ export class CheckoutsService {
       }
 
       const env = await this.buildEnv(row);
+      const setup = await this.setUp(wt.repo, wt.path);
       this.bump();
       const rollback = async () => {
         await removeWorktree(wt.path, true).catch(() => {});
@@ -399,6 +411,7 @@ export class CheckoutsService {
         cwd: await sameFolderIn(wt.path, absCwd),
         env,
         ports: row.portStart !== null && row.portEnd !== null ? { start: row.portStart, end: row.portEnd } : null,
+        setup,
         rollback,
       };
     }
@@ -411,7 +424,7 @@ export class CheckoutsService {
     if (!isWriter) {
       const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       if (!existing) {
-        return { checkoutId: null, worktree: null, cwd: absCwd, env: { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot }, ports: null, rollback: async () => {} };
+        return { checkoutId: null, worktree: null, cwd: absCwd, env: { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot }, ports: null, setup: null, rollback: async () => {} };
       }
       const env = await this.buildEnv(existing);
       return {
@@ -420,6 +433,7 @@ export class CheckoutsService {
         cwd: absCwd,
         env,
         ports: existing.portStart !== null && existing.portEnd !== null ? { start: existing.portStart, end: existing.portEnd } : null,
+        setup: null,
         rollback: async () => {},
       };
     }
@@ -453,6 +467,7 @@ export class CheckoutsService {
       cwd: absCwd,
       env,
       ports: claimed.portStart !== null && claimed.portEnd !== null ? { start: claimed.portStart, end: claimed.portEnd } : null,
+      setup: null,
       rollback,
     };
   }
@@ -563,6 +578,7 @@ export class CheckoutsService {
   async ensureForResume(input: ResumeAcquireInput): Promise<AcquiredResume> {
     let absCwd = resolve(input.cwd);
     let recreated = false;
+    let setup: SetUp | null = null;
 
     await leftoverSettled(absCwd);
     if (!existsSync(absCwd)) {
@@ -577,6 +593,7 @@ export class CheckoutsService {
           const place = (await placeIn(top, absCwd)) ?? '';
           const res = await recreateWorktree(repoRoot, top, branch, baseSha);
           recreated = res.recreated;
+          if (recreated) setup = await this.setUp(repoRoot, top);
           // Its branch may have done away with the folder since. Agents keep a conversation under the
           // folder it was in, and find it only from there; git doesn't see an empty one. Where the way
           // to it leads out of the worktree by now, or is a file: the nearest folder that's left.
@@ -596,18 +613,18 @@ export class CheckoutsService {
     if (own && named && existsSync(absCwd) && (await placeIn(own, absCwd)) === null) absCwd = await folderIn(own, relative(named, absCwd));
 
     if (!existsSync(absCwd)) {
-      return { checkoutId: null, cwd: absCwd, recreated: false, env: {}, rollback: async () => {} };
+      return { checkoutId: null, cwd: absCwd, recreated: false, setup, env: {}, rollback: async () => {} };
     }
 
     const id = await repoIdentity(absCwd);
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
-      return { checkoutId: null, cwd: absCwd, recreated, env: {}, rollback: async () => {} };
+      return { checkoutId: null, cwd: absCwd, recreated, setup, env: {}, rollback: async () => {} };
     }
 
     if (!isCodingAgentPreset(input.preset)) {
       const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       const env = existing ? await this.buildEnv(existing) : { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot };
-      return { checkoutId: existing?.id ?? null, cwd: absCwd, recreated, env, rollback: async () => {} };
+      return { checkoutId: existing?.id ?? null, cwd: absCwd, recreated, setup, env, rollback: async () => {} };
     }
 
     const claimed = await this.claimExistingCheckout({
@@ -632,7 +649,7 @@ export class CheckoutsService {
         .catch(() => {});
       this.bump();
     };
-    return { checkoutId: claimed.id, cwd: absCwd, recreated, env, rollback };
+    return { checkoutId: claimed.id, cwd: absCwd, recreated, setup, env, rollback };
   }
 
   /** Looks up the checkout record for `cwd` (or a worktree enclosing `cwd`), including reclaimed ones. */
@@ -1139,6 +1156,7 @@ export class CheckoutsService {
     if (!existsSync(row.path)) {
       try {
         await recreateWorktree(row.repoRoot, row.path, row.branch, row.baseSha);
+        await this.setUp(row.repoRoot, row.path);
       } catch (err) {
         throw new CheckoutError(409, 'checkout_branch_missing', `Cannot recreate checkout: ${(err as Error).message}`);
       }

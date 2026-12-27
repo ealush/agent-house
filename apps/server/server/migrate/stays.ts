@@ -5,6 +5,7 @@
 import { existsSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
+import { copiedHere } from '../copied.ts';
 import { git, gitEnv, onRemote } from '../git.ts';
 import { NAMES_SOME, sayable, stateOf, validStays, type Manifest, type Names, type Requirement, type Stays } from './manifest.ts';
 
@@ -110,7 +111,9 @@ export async function survey(cwd: string, root: string | null, branch: string | 
   }
   let entries: Entry[];
   try {
-    entries = statusEntries(await gitEnv(root, {}, ['status', '--porcelain=v2', '-z', '--untracked-files=all', '--ignored=matching']));
+    // What ah copied into it stays, as an ignored file does, whether its branch still ignores it or not.
+    const copied = new Set(await copiedHere(root));
+    entries = statusEntries(await gitEnv(root, {}, ['status', '--porcelain=v2', '-z', '--untracked-files=all', '--ignored=matching'])).map((e) => (copied.has(e.path) ? { ...e, kind: 'ignored' } : e));
   } catch {
     return { dirty: 0, changes: null, stays: { unread: true } };
   }

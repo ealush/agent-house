@@ -251,6 +251,15 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   outside it (`400 setup_file`); at most 20 MB each, 50 MB and 50 files in all. One that looks like
   a secret, by its name or what's in it, is copied only when ticked by itself (`409 setup_secret`,
   its `files` named). What's in a file is never shown, and neither it nor the line goes in the security log.
+- **Copied** into a checkout as it's made (a new session, a fork) or made again after cleanup, with
+  their own permissions, before the agent starts. Each is looked at again then: one that's gone,
+  grew too large, became a link, looks like a secret nobody ticked, is there already, or isn't ignored on
+  that branch is left out, and the session keeps which and why (`ah.setup`). A start never fails by it. One in
+  a project whose proposal is unanswered or changed goes on without, and says so. A session in
+  the main checkout, or in one that's there, gets nothing.
+- **They stay there and go with it.** The changes view, side chat, snapshots, overlaps, every count of
+  changes, a move and kept work leave them out by name (`server/copied.ts`), also once the branch stops
+  ignoring them, and they keep no finished checkout from cleanup. One the branch commits is the project's from then on.
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there
