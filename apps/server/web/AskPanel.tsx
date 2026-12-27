@@ -76,13 +76,25 @@ type Props = {
 /** On the page itself: what had the keyboard has gone, and nobody took it. */
 const adrift = () => !document.activeElement || document.activeElement === document.body;
 
+/** A key still down from before isn't typed where the keyboard goes now: that begins with the next press. */
+function dropHeld() {
+  const drop = (e: globalThis.KeyboardEvent) => {
+    if (!e.repeat) return removeEventListener('keydown', drop, true);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  addEventListener('keydown', drop, true);
+}
+
 /** Once a request that had the keyboard is gone, the keyboard goes `back` to what you write in, not to the
  *  page (no finger here, where that would raise the on-screen keyboard). */
 export function useKeyboardBack(held: { current: boolean }, asks: boolean, back: () => void) {
   useLayoutEffect(() => {
     if (asks || !held.current) return;
     held.current = false;
-    if (adrift() && keyboardFirst()) back();
+    if (!adrift() || !keyboardFirst()) return;
+    dropHeld();
+    back();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asks]);
 }
@@ -96,7 +108,18 @@ import { GATE_LABEL, GateActions, GateBack, GateText } from './GateView.tsx';
  * under the terminal): what it wants, then the command it wants to run (as code,
  * with its own description) or its question.
  */
-export function AskSummary({ w, id }: { w: Win; id?: string }) {
+export function AskSummary({ w, id, onRead, aside }: { w: Win; id?: string; /** Puts the card aside, where it's over the terminal it speaks of. */ onRead?: () => void; /** It is aside: nobody sees it, or presses there. */ aside?: boolean }) {
+  // The request it said that part of may be missing. Once that's no longer so its place stays empty, until the request
+  // ends or is put aside: the answers right under it would all move up a row, and a press meant for one would give another.
+  // By when it was asked, as another size of the window may give the same request another id.
+  const [noted, setNoted] = useState<number | string | null>(null);
+  const request = w.lastAskAt ?? w.askId ?? null;
+  const parts = w.ask && !w.ask.gate ? readAsk(w.ask, w.detail, w.agent) : null;
+  // With none of its answers in sight, DenyOnly says where to give one.
+  // (`unseen` and not `cut`: only its end is on the screen, and all of it stands here.)
+  const missing = !!w.ask && !!parts && (!!parts.cut || (!!w.ask.unseen && w.ask.cut !== false)) && !(w.denies && w.ask.unseen && !w.ask.options?.length);
+  const now = missing ? request : aside ? null : noted;
+  if (now !== noted) setNoted(now);
   if (!w.ask) return null;
   // A screen in front of the prompt is read whole: its words are the instructions.
   if (w.ask.gate)
@@ -106,7 +129,7 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         <GateText text={w.ask.text} gate={w.ask.gate} />
       </div>
     );
-  const parts = readAsk(w.ask, w.detail, w.agent);
+  if (!parts) return null;
   return (
     <div className="ask-summary" id={id}>
       {/* The question says it all when it asks to send what's listed under it. */}
@@ -124,14 +147,21 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {/* With none of its answers in sight, DenyOnly says where to give one. */}
-      {(parts.cut || w.ask.unseen) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
-        <p className="ask-cut">
-          <Icon name="alert" size={16} />
-          Part of this may be missing. Read it in the terminal before you answer.
-        </p>
-      )}
+      {(missing || (request !== null && noted === request)) && <CutNote onRead={onRead} gone={!missing} />}
     </div>
+  );
+}
+
+/** Where the card is over the terminal it speaks of, the line itself makes way there. */
+function CutNote({ onRead, gone }: { onRead?: () => void; /** Only its place: hidden from eyes, keys and screen readers alike. */ gone?: boolean }) {
+  const icon = <Icon name="alert" size={16} />;
+  const className = `ask-cut${gone ? ' gone' : ''}`;
+  if (!onRead) return <p className={className} aria-hidden={gone || undefined}>{icon}Part of this may be missing. Read it in the terminal before you answer.</p>;
+  return (
+    <button type="button" className={className} aria-hidden={gone || undefined} data-harmless onClick={onRead}>
+      {icon}
+      <span>Part of this may be missing. <u>Read it in the terminal</u></span>
+    </button>
   );
 }
 

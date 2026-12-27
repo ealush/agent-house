@@ -1,19 +1,20 @@
 // Looking after Web Push once the page is up (off its critical path: App imports this when it
 // needs it): a subscription the browser or the host lost made again, alerts that are done with closed.
 import { chosen, registerWorker, type PushEvents } from './notify.ts';
-import { enablePush, pushStatus } from './pushSetup.ts';
+import { enablePush, pushState } from './pushSetup.ts';
 
 /**
  * Alerts that stop without a word: the push service replaced this browser's subscription (Safari
  * says nothing; sw.js hears it elsewhere), or the host dropped it (gone, a reinstall). Push on here,
- * the host doesn't know this browser: subscribed again with what was chosen. Returns the events now on.
+ * the host doesn't know this browser: subscribed again with what was chosen. So is one it has otherwise
+ * than chosen here: a new subscription it couldn't tell whose it was. Returns the events now on.
  */
 export async function renewPush(): Promise<PushEvents | null> {
-  const want = chosen();
-  if (!registerWorker() || !want || Notification.permission !== 'granted') return pushStatus();
   // The host's settings for this browser's subscription; none when it has none, or the host forgot it.
-  const events = await pushStatus();
-  if (events) return events;
+  const has = await pushState();
+  const want = chosen();
+  const same = has && want && has.events.waiting === want.waiting && has.events.done === want.done && has.preview === want.preview;
+  if (same || !want || !registerWorker() || Notification.permission !== 'granted') return has?.events ?? null;
   await enablePush(want);
   return want;
 }

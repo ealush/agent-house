@@ -403,3 +403,19 @@ for (const [what, told, from = ''] of ORDERS)
       await s.end();
     }));
   });
+
+// A carriage return shows as nothing: after a "\\" it is what's quoted, not the line break behind it, so the next row runs.
+const [RUNS, SAYS] = ['echo tidy up \\\r\nnpm publish', 'echo tidy up \\\nnpm publish'];
+for (const [what, first, second] of [['asked first', RUNS, SAYS], ['asked last', SAYS, RUNS]] as const)
+  test(`a command with a carriage return, ${what}, beside its twin without one: no word that it's seen whole, and only the owner says yes`, { timeout: 60_000 }, async () => {
+    const s = await asking('claude', [claude(['│ echo tidy up \\', '│ npm publish'])]);
+    for (const h of [begins(first, 't0'), wants(first, 't0'), begins(second, 't1'), wants(second, 't1'), { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' }]) s.hook(h);
+    const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' && w.statusSource === 'hook' && w.ask?.options?.length ? w : null; }, 30_000, 'it asks');
+    assert.ok(w.ask.cut && /may be missing/.test(w.ask.text), JSON.stringify(w.ask.text));
+    assert.deepEqual([w.detail, !!readAsk(w.ask, w.detail).cut], [null, true], 'ah names no command as this one, and the card has its note');
+    await s.waiting();
+    await s.refused(/./, 'a yes from another session');
+    assert.equal((await s.say('owner', 'choose', { key: '1' })).status, 200);
+    assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
+    await s.end();
+  });

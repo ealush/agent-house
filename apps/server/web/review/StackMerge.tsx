@@ -1,7 +1,7 @@
 // Merging the whole stack: what lands, in how many steps, what it marks
 // reviewed on the way, and where it stops. The host checks every gate again.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type ReviewApi, type Stack } from '../reviewApi.ts';
+import { fromFork, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { reviewHash } from '../reviewCalls.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Glide } from '../Glide.tsx';
@@ -122,7 +122,8 @@ export function StackMergeDialog({
   // Nor does it merge what you haven't reviewed.
   const gated = useMemo(() => planStackMerge(stack, 'merge'), [stack]);
   const stops = gated.rows.findIndex((r) => r.state === 'held' || r.state === 'unreviewed');
-  const agentUpTo = scope === 'next' && plan !== full ? plan.upTo : (stops < 0 ? gated.rows.at(-1) : gated.rows[stops - 1])?.layer ?? null;
+  // A fork is yours to merge, not the agent's: up to the last of your own.
+  const agentUpTo = (scope === 'next' && plan !== full ? [plan.upTo] : gated.rows.slice(0, stops < 0 ? undefined : stops).map((r) => r.layer)).filter((l) => l && !fromFork(l)).at(-1) ?? null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

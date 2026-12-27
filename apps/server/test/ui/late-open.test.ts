@@ -1,5 +1,5 @@
 // What you asked for comes late: a session resumed, one started from the palette, the scratchpad, a shell
-// in a split's chooser, a Space's Chief of Staff. Gone elsewhere by then, you stay there, and it's in the
+// in a split's chooser or from Worktrees, a Space's Chief of Staff. Gone elsewhere by then, you stay there, and it's in the
 // list; still where you asked, it opens as it always did. A fork or "Continue in" that couldn't start says so
 // where you are by then. A real host, its answer held on the way.
 import { after, before, test } from 'node:test';
@@ -210,6 +210,20 @@ const LATE: Late[] = [
     opened: (page, uid) => page.waitForFunction((uid) => [...document.querySelectorAll('.ws-root > .pane[data-tile]')].some((el) => el.getAttribute('data-tile')!.includes(uid)), uid),
   },
   {
+    what: 'a shell in a folder, from Worktrees',
+    asks: START,
+    ask: async (page) => {
+      await launch(ah, 'claude', ah.project, 'In a checkout');
+      await page.locator('.side-foot').getByRole('button', { name: 'Worktrees' }).click();
+      const dialog = page.locator('.worktrees-dialog[open]');
+      const row = dialog.locator('.list-row').first();
+      await row.hover();
+      await row.getByRole('button', { name: 'Shell', exact: true }).click();
+      await dialog.waitFor({ state: 'detached' });
+    },
+    opened: isOpen,
+  },
+  {
     what: "a Space's Chief of Staff",
     asks: START,
     ask: async (page, gone) => {
@@ -276,6 +290,38 @@ for (const late of LATE)
       assert.deepEqual(errors, []);
       await ctx.close();
     });
+
+// From a row's menu. The host has made the fork and its dialog has closed: what's still to come is the list with it.
+for (const gone of [true, false])
+  test(`desktop: a fork that's made, its list late, ${gone ? 'takes nobody to it who has gone elsewhere since' : 'opens for whoever waited'}`, { skip, timeout: 90_000 }, async () => {
+    const { ctx, page, errors, came, answer } = await asked({ asks: /\/api\/sessions\/[^/]+\/fork$/ });
+    let listed!: () => void;
+    const list = new Promise<void>((ok) => (listed = ok));
+    let waits = false;
+    const w = await launch(ah, 'claude', ah.project, `To copy from its row ${gone}`);
+    await say(ah, w.uid, 'Count the boats');
+    await page.locator('.side-session', { hasText: `To copy from its row ${gone}` }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /^Fork/ }).click();
+    await page.locator('dialog.new-session[open]').getByRole('button', { name: 'Fork session' }).click();
+    const uid = await came();
+    await page.route('**/api/state', async (r) => ((waits = true), await list, r.fallback()));
+    answer();
+    await until(async () => waits, 10_000, 'the page asks for the list');
+    await page.locator('dialog.new-session[open]').waitFor({ state: 'detached' });
+    if (gone) {
+      await goTo(page, 'orbit-site');
+      await page.waitForTimeout(600);
+      const was = await view(page);
+      listed();
+      await page.waitForTimeout(1500);
+      assert.deepEqual(await view(page), was);
+    } else {
+      listed();
+      await isOpen(page, uid);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
 
 /**
  * "Continue in" for a host that can't carry a conversation over itself: the page puts its words together, for New

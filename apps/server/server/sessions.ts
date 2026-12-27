@@ -11,10 +11,10 @@ import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants, type Proc } from './procs.ts';
-import { discover, type Transcript } from './discovery.ts';
+import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
@@ -25,6 +25,8 @@ import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dial
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
+import { wholeOf } from './askWords.ts';
+import { forgetWhole, withWhole } from './wholeCommand.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 import { waitedSince, type Request } from './waitClock.ts';
 
@@ -915,6 +917,19 @@ export async function requestUp(windowId: string): Promise<boolean> {
   return pickerLast(tail) && !inputBoxUp(tail);
 }
 
+/**
+ * Words typed by somebody who couldn't see the screen may go in, as a paste: an agent's own input box is up, or a shell waits
+ * for a command. Asked this way round, as a request is drawn in many ways (a phone's width folds its last rows, Grok's has no
+ * numbers), and one not known for one must not get a "1". Any other program, and a screen that can't be read, take none.
+ */
+export async function takesWords(windowId: string): Promise<boolean> {
+  const tail = (await capturePane(windowId, 0)).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+  const pastes = await takesPastes(windowId);
+  if (ownBoxUp(tail)) return pastes !== false;
+  // A shell asks for pastes in brackets only at its prompt: not while its own `read` waits for a "y".
+  return pastes === true && !!tail.length && !pickerLast(tail) && shellPromptCommand(basename(await paneCommand(windowId)));
+}
+
 /** What stands in front of what's typed, in a field that says nothing else or shows words of its own there ("› Ask Codex to do anything"); and a border it may have on both sides. */
 const FIELD_SIGN = /^\s*(?:[│┃|]\s*)?[❯›>](?=\s|$)/;
 const SIDES = /^\s*[│┃|]|[│┃|]\s*$/g;
@@ -1381,8 +1396,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       const asked = status === 'waiting' && agent && !gate && unnamed(tail) ? await agyAskingFor(config, agent, rec.harnessId) : null;
       const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins, gate, hook: hooked ? { ask: hookAsk, at: hookAt } : null, told: toldBy(config, agent, w.told), asked }) : null;
-      const ask = request?.ask ?? null;
       const permission = request?.permission ?? null;
+      const ask = request && permission ? await withWhole(request.ask, { windowId: w.windowId, rows: shown.lines, width: shown.width, told: toldBy(config, agent, w.told), file: async () => (rec.harnessId ? claudeTranscriptOf(rec.harnessId, w.path) : null) }) : (request?.ask ?? null);
       // Its input box is back with nothing over it, so what it asked is over (a no in the terminal tells no hook). No request in sight is no proof: a view may lie over it. Not one told this very moment, unless it was drawn already: it may not be yet.
       // The box has to stand there without a break, told of or not: one seen, gone and back starts again.
       if (!asksNothing(tail, w.width)) boxSince.delete(w.windowId);
@@ -1427,7 +1442,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ? limit
         // What it last did isn't what it asks now: clients take this for the command to approve.
         : permission
-        ? (!ask?.cut && permission.command ? `$ ${permission.command}` : null)
+        ? (ask && wholeOf(ask) ? `$ ${wholeOf(ask)}` : !ask?.cut && permission.command ? `$ ${permission.command}` : null)
         : hookDetail
         ? hookDetail.kind === 'command' ? `$ ${hookDetail.text}` : hookDetail.text
         : agent ? null : shellDetail(prompt ? await promptScroll(w.windowId, w.activity) : tail, prompt);
@@ -1513,6 +1528,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
   for (const id of drawnTold.keys()) if (!liveIds.has(id)) drawnTold.delete(id);
   for (const id of stoodAt.keys()) if (!liveIds.has(id)) stoodAt.delete(id);
+  forgetWhole(liveIds);
   for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);

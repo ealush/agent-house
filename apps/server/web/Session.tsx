@@ -739,10 +739,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   useCommand('terminate', () => {
     void kill();
   }, active);
-  // The chord pressed twice doesn't answer the prompt that came in between.
+  // The chord pressed twice doesn't answer the prompt that came in between. Nor is there a yes where what its card asks isn't in sight.
   const shown = useAskShown(w);
   const came = useAskCame(w);
-  useCommand('approve', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('approve', () => { if (mayAnswerFromAfar(shown, came) && surface.current?.seesAsk?.() !== false) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
   useCommand('deny', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'deny'); }, active && (w.answerable || !!w.denies) && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
@@ -1025,10 +1025,11 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     if (review.link) return review.open(review.link.stackId, review.link.pr);
     if (review.layer) return review.open(review.layer.stackId, review.layer.pr);
     setOpeningReview(true);
+    const still = review.fromHere();
     try {
       const out = await reviewCalls().openForSession(w.uid);
       if (out.created) window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Started review for this session' }));
-      review.open(out.stack.id, out.pr);
+      if (still()) review.open(out.stack.id, out.pr);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (/no open pull request/i.test(msg)) {

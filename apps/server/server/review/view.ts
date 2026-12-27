@@ -8,7 +8,7 @@ import type { Checks, MergeMethod, NativeStack } from './gh.ts';
 import type { Verdict } from './reviewer.ts';
 import type { DispatchView, Gate, LayerStatus, LayerView, Owner, RevView, SessionLite, StackView } from './service.ts';
 import { resolveSession } from './owners.ts';
-import { titleRole } from './stack.ts';
+import { fromFork, titleRole } from './stack.ts';
 import { jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN } from '../envelope.ts';
 import { namedSession } from '../names.ts';
 
@@ -202,8 +202,9 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
             { key: 'order', ok: firstOpen === l.pr, label: 'Next in merge order', detail: firstOpen === l.pr || !first ? undefined : `${name(first)} merges first` },
           ];
     // A fix that needed no push (a description, a reply) is over once you've settled what it carried.
+    // For a fork, whose agent is told to push nothing, it's over as the agent finishes.
     const carried = d ? findings.filter((f) => f.dispatchId === d.id) : [];
-    const settled = d?.state === 'no-push' && d.kind !== 'merge' && carried.length > 0 && carried.every((f) => f.state !== 'sent');
+    const settled = d?.state === 'no-push' && d.kind !== 'merge' && (fromFork(l) || (carried.length > 0 && carried.every((f) => f.state !== 'sent')));
     const dv: DispatchView | null = d
       ? { id: d.id, pr: d.pr, kind: d.kind, state: settled ? 'settled' : d.state, targetUid: d.targetUid, targetTitle: ownerOf(d.targetUid, d.targetKey)?.title ?? null, targetAgent: ownerOf(d.targetUid, d.targetKey)?.agent ?? null, sentAt: d.sentAt, doneAt: d.doneAt, findings: findings.filter((f) => f.dispatchId === d.id).map((f) => f.id), text: d.text, ...underWay(d) }
       : null;

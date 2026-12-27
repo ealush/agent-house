@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { startPty } from './pty.ts';
+import { takesWords } from './sessions.ts';
 import { markCommand } from './terminalCommands.ts';
 import { cleanEnv, endViewer, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
 
@@ -61,7 +62,11 @@ const SIZE_BACK_MS = 3000;
 const HIGH_WATER = 4 * 1024 * 1024;
 const LOW_WATER = 512 * 1024;
 
-type ClientMessage = { t: 'i'; d: string } | { t: 'r'; c: number; r: number } | { t: 's'; n: number; c?: number; r?: number };
+/** `w`: words typed before the page had anything of the screen to show (web/Terminal.tsx); the answer, `{ t: 'w', in }`, says whether they went in. */
+type ClientMessage = { t: 'i' | 'w'; d: string } | { t: 'r'; c: number; r: number } | { t: 's'; n: number; c?: number; r?: number };
+
+/** What a page's terminal answers tmux by itself as it attaches (what it is, its colors). tmux takes one that comes late for keys. */
+const ANSWER = /^\x1b(?:\[[?>=]?[\d;]*\$?[cnyRt]$|[\]P])/;
 
 /**
  * Scrolls a window by exact lines (touch scrolling). Wheel reports would scroll
@@ -226,15 +231,33 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
       // A Return to a companion shell: the line it ends is noted first, while it still
       // shows the command, so the command and its output can be read back for the chat.
       const command = companion && d === '\r';
-      if (!queued && !scrolledBack && !scrolling && !command) term.write(d);
+      if ((!queued && !scrolledBack && !scrolling && !command) || (wordsWait && ANSWER.test(d))) term.write(d);
       else {
         queued++;
+        keyCame();
         typing = typing
           .then(backToPrompt)
           .then(() => (command ? markCommand(windowId) : undefined))
           .then(() => !closed && term.write(d))
           .finally(() => queued--);
       }
+    } else if (msg.t === 'w' && typeof msg.d === 'string') {
+      // Never a key that acts, and nothing where something may be asked: a "1" would say yes to a command nobody has seen.
+      const words = msg.d;
+      if (!words || /[\x00-\x1f\x7f-\x9f]/.test(words)) return;
+      queued++;
+      wordsWait++;
+      typing = typing
+        .then(backToPrompt)
+        .then(boxUp)
+        .catch(() => false)
+        .then((goes) => {
+          if (closed) return;
+          // As a paste: a request drawn since the look takes none for its answer.
+          if (goes) term.write(`\x1b[200~${words}\x1b[201~`);
+          if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ t: 'w', in: goes }));
+        })
+        .finally(() => (queued--, wordsWait--));
     } else if (msg.t === 'r') {
       term.resize(clamp(msg.c, 2, 1000, 80), clamp(msg.r, 2, 500, 24));
     } else if (msg.t === 's' && Number.isFinite(msg.n)) {
@@ -252,6 +275,8 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   let scrolledBack = false;
   let typing: Promise<unknown> = Promise.resolve();
   let queued = 0;
+  let wordsWait = 0;
+  let keyCame = () => {};
   function drainScroll() {
     const run = (async () => {
       while (scrollDebt && !closed) {
@@ -264,6 +289,20 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
     void run.finally(() => {
       if (scrolling === run) scrolling = null;
     });
+  }
+  /**
+   * Looked for again for half a second: an agent draws itself anew for the size this terminal brought, and has no box meanwhile.
+   * A key pressed by then is of somebody who sees the screen, and isn't held up: late, it could answer what's asked since.
+   */
+  async function boxUp() {
+    for (let look = 0; !(await takesWords(windowId)); look++) {
+      if (closed || look === 5 || queued > wordsWait) return false;
+      await new Promise<void>((r) => {
+        const again = setTimeout(r, 100);
+        keyCame = () => (clearTimeout(again), r());
+      });
+    }
+    return true;
   }
   async function backToPrompt() {
     if (scrolling) await scrolling;

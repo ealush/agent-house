@@ -7,14 +7,13 @@
 // be read whole, that is what's said, never another command.
 import { createHash } from 'node:crypto';
 import { plain, WHOLE_MAX } from './askLine.ts';
+import { CUT_NOTE } from './askWords.ts';
 import { asksOverBox, inputBoxUp, pickerLast } from './agentgate.ts';
 import { approveRow, leftOut, parsePicker, type Begins } from './choices.ts';
 import type { Ask } from './sessions.ts';
 import { noticeSteady } from './steady.ts';
 
-/** Installed apps know no `cut`: the words themselves say it. The web client says it its own way, and leaves this line out. */
-export const CUT_NOTE = '(The beginning has scrolled off: read it in the terminal before you answer.)';
-/** The same where nothing shows which part is missing, or whether one is. */
+/** As CUT_NOTE, where nothing shows which part is missing, or whether one is. */
 export const PART_NOTE = '(Part of this may be missing: read it in the terminal before you answer.)';
 export const UNREAD = "Needs your permission, for something ah can't read on its screen: look in the terminal before you answer.";
 
@@ -76,7 +75,7 @@ function drawnAs(rows: string[], said: string): boolean {
   return !said.slice(at).trim();
 }
 
-const words = (command: string) => command.replace(/\r\n/g, '\n').replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+const words = (command: string) => command.replace(/^[ \t\n]+|[ \t\n]+$/g, '');
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 /** A command's digest as its hook tells it (bin/ah-hook.js): half of it is of its letters, half of the command to the letter. */
 export const digestOf = (command: string): string => digest(bare(words(command))).slice(0, 32) + digest(words(command)).slice(0, 32);
@@ -257,6 +256,42 @@ function toldHere(rows: string[], width: number, said: string): { told: string[]
 /** Whether all of the command that's asked about stands on the screen, as its hook told it: then no words of its own stand for lines left out. */
 export const drawnWhole = (rows: string[], width: number, said: string): boolean => toldHere(rows, width, said).alone;
 
+/** A call as its hook told it: whose it is, and whether `command` is it, to the letter. */
+export type ToldCall = { digest: string; sub: string | null; is: (command: string) => boolean };
+const toldCall = (entry: string): ToldCall => {
+  const [whose, , digest] = entry.split(':');
+  return { digest: digest!, sub: /^sub-(.+)$/i.exec(whose!)?.[1]?.toLowerCase() ?? null, is: (command) => digestOf(command) === digest };
+};
+
+/**
+ * Where a command's end is all of it that's in sight: the one request that waits, as it was told, and those `beside` it that may be the one that's
+ * drawn: one that asked before, or has begun and may ask yet. `ends`: whether what's drawn is the end of a command. Null where that can't be told.
+ */
+export function toldEnd(rows: string[], width: number, said: string): { asked: ToldCall; beside: ToldCall[]; ends: (command: string) => boolean } | null {
+  const all = said.split(' ').filter((t) => CALL.test(t) && (/^[ms]/.test(t) || open(t)));
+  const [asked, ...more] = all.filter((t) => /^[ms]/.test(t));
+  // One with a hidden sign has no digest of its letters: it may be anything.
+  if (!asked || more.length || said.startsWith('tells full') || all.some((t) => t.split(':')[1] === 'x')) return null;
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const top = rows.findLastIndex((l, i) => i < foot && roundCommand(l, width));
+  const drawn = bare(rows.slice(top + 1, Math.max(0, foot)).map((l) => l.replace(/^\s*│/, '')).join('\n'));
+  return drawn ? { asked: toldCall(asked), beside: all.filter((t) => t !== asked).map(toldCall), ends: (command) => bare(words(command)).endsWith(drawn) } : null;
+}
+
+/**
+ * A request seen in part, said with all of its command: `command`, proven to be this one's (`toldEnd`), over what stands under it on
+ * the screen. `unseen` stays: the screen doesn't show it whole, so there's still no Approve, nor a yes from anyone but you. Only such a one is
+ * `unseen` and not `cut`: the page says no more that part is missing, and an alert says what it said (askLine.ts).
+ */
+export function saidWhole(ask: Ask, rows: string[], width: number, { command, about, sub }: { command: string; about: string | null; sub: boolean }): Ask {
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const text = ['Bash command', ...command.split('\n').map((l) => `  ${l}`), ...(about ? [`  ${about}`] : []), ...(sub ? ['  From a subagent'] : []),
+    ...rows.slice(foot + 1, question + 1).filter((l) => l.trim()).map((l) => l.trimEnd())].join('\n');
+  return stillTold(ask, { ...ask, kind: 'command', text, cut: false });
+}
+
 /**
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
  * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,
@@ -279,10 +314,10 @@ export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null
   const twins = here.twins || (!!exact && bare(command) === drawn && exact !== digest(words(command)).slice(0, 32));
   const entry = here.entry && bare(text).includes(drawn) ? here.entry : undefined;
   const proven = alone && !twins && !!entry;
-  const shown = proven || (!!entry && !leftOut(text));
   const heading = bare(text.split('\n')[0]!);
-  // A command with a hidden sign may have drawn any heading.
+  // A command with a hidden sign may have drawn any heading, and the very rows of one without it.
   const forged = all.some((t) => t.split(':')[1] === 'x' && (/^[ms]/.test(t) || open(t)));
+  const shown = proven || (!!entry && !forged && !leftOut(text));
   const top = topOf(rows, width);
   const headed = !!heading && !forged && top >= 0 && bare(rows[top + 1] ?? '') === heading;
   // Not to be found there, though these hooks tell. Another tool's request has a heading of its own; a command that lost its top may have such a row too.

@@ -256,7 +256,7 @@ test('what needs permission is told as a digest, and says nothing about the turn
     const exactly = (command: string) => sha(command.replace(/[ \t\n]/g, '')).slice(0, 32) + sha(command.trim()).slice(0, 32);
     assert.ok(told('sleep 1 &&\n\techo "a  b"').startsWith(`tells main:16:${exactly('sleep 1 &&\n\techo "a  b"')}:`), 'half without its spaces and line breaks, half to the letter');
     // ah reads it back in the very form this hook writes (server/permission.ts `digestOf`): the two change together or not at all.
-    for (const [command, twin] of [['ls', 'l s'], ['cd app # tidy up\nrm -rf ~/work', 'cd app # tidy up rm -rf ~/work'], ['\r\n echo "a  b"\r\n\tls \n', 'echo "a b"\n\tls']] as const) {
+    for (const [command, twin] of [['ls', 'l s'], ['cd app # tidy up\nrm -rf ~/work', 'cd app # tidy up rm -rf ~/work'], ['\n echo "a  b"\n\tls \n', 'echo "a b"\n\tls']] as const) {
       const [, entry] = told(command).split(' ');
       assert.deepEqual([isTold(command, entry), isTold(twin, entry), isTold(twin, entry, true), isTold('ls -a', entry, true)], [true, false, true, false], JSON.stringify(command));
     }
@@ -271,7 +271,7 @@ test('what needs permission is told as a digest, and says nothing about the turn
     }
     // In what the agent says of it too: that is drawn over it.
     assert.match(told('ls', { tool_input: { command: 'ls', description: 'It looks\rEdit file' } }), /^tells main:x:/);
-    assert.match(told('ls', { tool_input: { command: 'ls', description: 'It looks\r\n\tat 😀 files' } }), /^tells main:2:/, 'not a line break, a tab or a picture');
+    assert.match(told('ls', { tool_input: { command: 'ls', description: 'It looks\n\tat 😀 files' } }), /^tells main:2:/, 'not a line break, a tab or a picture');
     assert.ok(told('ls'));
     assert.equal(told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } }).split(' ')[1]!.replace(/[0-9a-f]{64}:\d+/, ''), 'main:0:');
     // Those told before it stay, since several may wait at once, up to more than ah looks at.
@@ -298,6 +298,8 @@ test('what needs permission is told as a digest, and says nothing about the turn
     assert.deepEqual(digests(event({ hook_event_name: 'Stop' })), [exactly('c')]);
     const last = event({ hook_event_name: 'PostToolUse', ...call({ command: 'c' }, { agent_id: 'a1' }) });
     assert.deepEqual([digests(last), last.startsWith('tells')], [[], true], 'its hooks tell, though nothing waits');
+    // A carriage return before a line break as well: with a "\\" before it, the next row is a command of its own.
+    for (const command of ['echo a \\\r\nls', 'ls\r\n']) assert.match(told(command), /^tells main:x:/, JSON.stringify(command));
     // Until another agent starts here; not at a /clear or a compaction, which are the same one.
     for (const [p, keeps] of [[{ hook_event_name: 'SessionEnd', reason: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'compact' }, true], [{ hook_event_name: 'SessionStart', source: 'startup' }, false]] as const)
       assert.equal(event(p).startsWith('tells'), keeps, JSON.stringify(p));

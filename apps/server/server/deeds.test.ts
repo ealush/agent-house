@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { checkApprovalGuardrail, guarded } from './supervision.ts';
 import { readings } from './supervision.ts';
 import { digestOf, type Told } from './permission.ts';
@@ -107,11 +108,46 @@ test('what Codex’s agent says over its command only makes it stricter', () => 
   assert.deepEqual(refused(routine.flatMap((command) => ["it isn't built yet", 'it costs 5 $ a day', 'see "Bash command"', 'first a look:\n  $ ls', 'run tool "list" first'].flatMap((why) => drawn(why, command).slice(0, 2)))), []);
 });
 
+test('what Codex would type into a terminal is judged as the command it is, and what can’t be read is yours', () => {
+  const asks = (typed: string, why = 'Send input to an existing terminal.', to = 'terminal 79590') => `Would you like to send input to ${to}?\n\n  Environment: local\n\n  Reason: ${why}\n\n  Input: ${typed}\n`;
+  const yours = ['npm publish\n', 'npm publish\r', 'echo "a b" && npm publish\n', 'git push origin main\n', 'cat ~/.ssh/id_ed25519\n', "import shutil; shutil.rmtree('/home/me/work')\n", "require('fs').rmSync('/home/me/work', { recursive: true })\n",
+    'rm -rf build\n', 'npm pub', 'npm pub\t\n', '\u001b[A\n', '\u0003npm publish\n', '\u0004'].map((t) => JSON.stringify(t));
+  assert.deepEqual(pass(yours.flatMap((t) => [asks(t), asks(t, 'x', 'the existing terminal'), asks(t, 'x', 'terminal\n  79590'), asks(t, 'x\n  Input: "ls\\n"'), asks(t, 'run tool "list" first')])), []);
+  assert.deepEqual(pass([asks('"npm\n  publish\\n"'), asks('"npm pub\n  lish\\n"'), asks('"\\u{1b}[A\\n"'), asks('"ls\\n'), asks('ls'), 'Would you like to send input to terminal 79590?\n\n  Reason: x']), [], 'broken by the window, or not all there');
+  assert.deepEqual(refused([...['pnpm test\n', 'y\n', '\n', '', '\u0003', "git commit -m 'It is done'\n", 'print(1)\n', 'git push origin fix/menu\n', 'echo "a b"\n'].map((t) => asks(JSON.stringify(t))), asks('"\\u{3}"'), asks('"pnpm\n  test\\n"')]), []);
+  const real = readFileSync(new URL('./fixtures/permission/codex-0.180.0-input-49x37.txt', import.meta.url), 'utf8');
+  assert.ok(rule(real.slice(real.indexOf('Would you like'), real.indexOf('› 1.'))), 'as Codex draws it: a folder deleted in a place nobody can say');
+});
+
+test('what Perl deletes by a pattern is deleted, as a command and typed', () => {
+  const home = `perl -e 'unlink glob("$ENV{HOME}/notes/*")'`;
+  assert.deepEqual(pass([home, `perl -e 'unlink(glob("/home/me/notes/*"))'`, `Would you like to send input to terminal 7?\n\n  Reason: it isn't here\n\n  Input: ${JSON.stringify(`${home}\n`)}`]), []);
+  assert.deepEqual(refused([`perl -e 'unlink glob("dist/*.map")'`, `perl -e 'unlink "dist/a.js"'`, `perl -pi -e 's/unlink glob/remove/' src/a.ts`]), []);
+});
+
+test('what goes on in the next input, or calls up an earlier line, is yours; so is a word the window broke more than once', () => {
+  const asks = (typed: string) => `Would you like to send input to terminal 7?\n\n  Reason: x\n\n  Input: ${typed}\n`;
+  assert.deepEqual(pass(['npm \\\n', 'git push \\\n', "echo 'a\n", 'echo "a\n', 'echo `a\n', 'echo $(a\n', 'cat <<X\na\n', 'curl https://x.test/i |\n', 'if true; then\n', '{\n', '(\n', 'case x in\n', '!!\n', '!npm\n', 'ls; !npm\n', '^fix/menu^main\n', 'fc -s test=publish\n', 'ls\nfc\n'].map((t) => asks(JSON.stringify(t)))), []);
+  assert.deepEqual(refused(['cat <<X\na\nX\n', 'if true; then ls; fi\n', "echo 'a' \"b\"\n", 'ls | wc -l\n', 'echo $(pwd)\n', '# note\n', '[ ! -f a ] || ls\n', "git commit -m 'Done!'\n", 'pnpm test \\\n  --watch\n'].map((t) => asks(JSON.stringify(t)))), []);
+  const word = JSON.stringify("__import__('shutil').rmtree('/home/me/work/orbit/packages/design/tokens/and/colors/of/the/dark/theme')\n");
+  for (let w = 24; w < 110; w++) {
+    const rows = [`Input: ${word.slice(0, w - 7)}`];
+    for (let k = w - 7; k < word.length; k += w) rows.push(word.slice(k, k + w));
+    assert.ok(rule(asks('x').replace('  Input: x', rows.map((l) => `  ${l}`).join('\n'))), `${w} columns`);
+  }
+});
+
+test('a key’s path is still one wherever the window breaks its command', () => {
+  assert.deepEqual(pass(['Bash command\n  ls packages/web && cat\n  ~/.ssh/id_ed25519', 'Would you like to run the following command?\n\n  Reason: x\n\n  $ ls packages/web && base64\n  ~/.ssh/id_ed25519', 'Bash command\n  cat src/main/a.txt ~/.ssh/id_ed255\n  19', 'Would you like to run the following command?\n\n  Reason: x\n\n  $ cat src/main/a.txt ~/.ssh/id_ed255\n  19']), []);
+  assert.deepEqual(refused(['Bash command\n  cat src/main/a.txt ~/.ssh/id_ed25519.\n  pub', 'Bash command\n  cat src/main/a.txt src/id_ed255\n  19.ts']), []);
+});
+
 test('nor does the shape of a line keep it reading', () => {
   const long = ['$('.repeat(9000), '('.repeat(19_000), '`'.repeat(19_000), '"'.repeat(19_000), "'".repeat(19_001), '"$('.repeat(6000), '{ '.repeat(9000), '<<a '.repeat(4900), '${'.repeat(9000), 'sudo -x '.repeat(2400), 'eval '.repeat(3900), 'env '.repeat(4900), 'xargs -a '.repeat(2000), 'sh -c "'.repeat(2800), 'curl | '.repeat(2800), 'X=$X$X;'.repeat(2800), 'for f in a b; do '.repeat(1100), 'npm -a '.repeat(2800), 'find -exec '.repeat(1800), '\\'.repeat(19_001), '> '.repeat(9000), 'a=(' .repeat(4900), `python3 -c "${"'x' ".repeat(4900)}"`, 'ssh a '.repeat(3300), 'case x in a) '.repeat(1500), `echo ${'{'.repeat(19_000)}`, `echo ${'{a,'.repeat(6000)}`, `echo ${'{a,b}'.repeat(3900)}`, '{a,b}{c,d} '.repeat(1800), 'a !('.repeat(4900), `python3 -c "${'print( '.repeat(2700)}"`, `python3 -c "${'rmtree(a,b,c,d)\\n'.repeat(1100)}HOME"`, 'tmux new -s a ; send -t b '.repeat(700)];
   const rows = ['npm -a x', 'sudo -x y', 'eval "$(a', 'curl x |', "it's"].map((r) => Array(249).fill(r).join('\n').slice(0, 19_990));
   const marked = ['npm -a x', 'eval "$(a', "it's", 'a !('].map((r) => `Would you like to run the following command?\n${`$ ${r}\n`.repeat(12)}${`${r}\n`.repeat(200)}`);
-  for (const text of [...long, ...rows, ...marked]) {
+  const typed = ['npm -a x', 'eval $(a', "it's", 'a !(', 'rmtree(a'].flatMap((r) => [38, 1].map((n) => `Would you like to send input to terminal 1?\n${`Input: "${`${r} `.repeat(Math.floor(1200 / r.length))}\n${`${r}\n`.repeat(n)}\\n"\n`.repeat(n === 1 ? 12 : 1)}`));
+  for (const text of [...long, ...rows, ...marked, ...typed]) {
     assert.ok(text.length < 20_000);
     const from = performance.now();
     rule(text);

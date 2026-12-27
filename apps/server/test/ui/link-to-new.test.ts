@@ -35,7 +35,7 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
-type Seen = { at: number; hash: string; inbox: boolean; place: boolean; box: boolean };
+type Seen = { at: number; hash: string; inbox: boolean; place: boolean; box: boolean; /** Each Back to be seen, and where. */ backs: string };
 type Forced = Window & { hide: (on: boolean) => void; /** From now on each list waits for `next`, and has no session `without`; `came` is what came, a list or not. */ hold: (without: string) => void; next: () => number; held: () => number; came: string[]; seen: Seen[] };
 
 /** A page on session `at`, its stream without the sessions started once `hide(true)` was said; `seen` is what each frame showed. */
@@ -84,7 +84,8 @@ async function open(at: string, device = devices['Desktop Chrome']) {
     w.seen = [];
     const look = () => {
       const main = document.querySelector('main');
-      const now = { hash: location.hash.slice(1), inbox: !!main?.querySelector('.mission-inbox'), place: main?.textContent?.trim() === 'Opening…', box: !!main?.querySelector('[aria-label="Message"]') };
+      const backs = [...document.querySelectorAll('main [aria-label="Back"]')].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => e.getBoundingClientRect());
+      const now = { hash: location.hash.slice(1), inbox: !!main?.querySelector('.mission-inbox'), place: main?.textContent?.trim() === 'Opening…', box: !!main?.querySelector('[aria-label="Message"]'), backs: backs.map((b) => [b.x, b.y, b.width, b.height].join()).join(' ') };
       const last = w.seen.at(-1);
       if (!last || (Object.keys(now) as Array<keyof typeof now>).some((k) => last[k] !== now[k])) w.seen.push({ at: Math.round(performance.now()), ...now });
       requestAnimationFrame(look);
@@ -99,6 +100,13 @@ async function open(at: string, device = devices['Desktop Chrome']) {
 const hide = (page: Page, on: boolean) => page.evaluate((x) => (window as unknown as Forced).hide(x), on);
 const follow = (page: Page, uid: string) => page.evaluate((u) => void ((window as unknown as Forced).seen.splice(0), (location.hash = '#' + u)), uid);
 const seen = (page: Page) => page.evaluate(() => (window as unknown as Forced).seen);
+/** Its place was on show, then the session, and no frame after that goes back to the place. */
+const stays = (was: Seen[]) => {
+  const place = was.findIndex((x) => x.place);
+  const there = was.findIndex((x, i) => i > place && x.box);
+  assert.ok(place >= 0 && there > 0, `the place, then the session: ${JSON.stringify(was)}`);
+  assert.deepEqual(was.slice(there).filter((x) => x.place), [], `never back to its place: ${JSON.stringify(was)}`);
+};
 const hash = (page: Page) => page.evaluate(() => location.hash.slice(1));
 /** Something else of the host's changes: a list, without what's hidden. */
 const change = (uid: string, name: string) => http(ah, 'PUT', `/api/sessions/${uid}/name`, { body: { name } }).then((r) => assert.equal(r.status, 200, r.body));
@@ -117,17 +125,20 @@ for (const [name, device] of [['a computer', devices['Desktop Chrome']], ['a pho
     await page.waitForTimeout(450);
     // Its place: nothing in it to press or to type in, but a phone's Back, where the session's own will be.
     const presses = () => page.evaluate(() => [...document.querySelectorAll('main :is(a, button, input, textarea, [tabindex], [contenteditable])')].map((x) => x.getAttribute('aria-label') ?? x.outerHTML.slice(0, 80)));
-    const back = () => page.locator('main').getByRole('button', { name: 'Back', exact: true }).boundingBox();
     assert.deepEqual(await presses(), name === 'a phone' ? ['Back'] : []);
-    const waiting = name === 'a phone' ? await back() : null;
+    const waiting = name === 'a phone' ? await page.locator('main').getByRole('button', { name: 'Back', exact: true }).boundingBox() : null;
     assert.equal(await page.title(), 'Opening… · ah');
     await change(one.uid, 'second');
     // The host's own list has it, whatever the stream says.
     await box(page).waitFor({ timeout: 8000 });
     assert.equal(await hash(page), next.uid);
-    if (waiting) assert.deepEqual(await back(), waiting, 'Back stays where it was as the session opens');
+    // The stream goes on with lists from before it.
+    await change(one.uid, 'third');
+    await page.waitForTimeout(600);
     const was = await seen(page);
-    assert.ok(was.some((x) => x.place), JSON.stringify(was));
+    stays(was);
+    // In every frame, not by asking for it now: the place's Back gives way to the session's, and one asked for just then is on neither.
+    if (waiting) assert.deepEqual([...new Set(was.map((x) => x.backs))], [[waiting.x, waiting.y, waiting.width, waiting.height].join()], 'Back stays where it was as the session opens');
     assert.deepEqual(was.filter((x) => x.inbox), [], 'never the Inbox');
     await hide(page, false);
     await page.waitForTimeout(800);
@@ -167,8 +178,40 @@ test('found by asking, it isn\u2019t given up for lists from before it that were
   await box(page).waitFor({ timeout: 4000 });
   assert.equal(await hash(page), next.uid);
   assert.deepEqual((await seen(page)).filter((x) => x.inbox), []);
+  stays(await seen(page));
   await ctx.close();
 });
+
+for (const how of ['ended', 'gone from every list'] as const)
+  test(`found by asking and then really ${how}, it isn\u2019t kept on the page`, { skip, timeout: 60_000 }, async () => {
+    const one = await launch(ah, 'codex', ah.project);
+    const { ctx, page } = await open(one.uid);
+    await hide(page, true);
+    const next = await launch(ah, 'codex', ah.project);
+    await follow(page, next.uid);
+    await box(page).waitFor({ timeout: 8000 });
+    await change(one.uid, `older than ${how}`);
+    await page.waitForTimeout(500);
+    assert.ok(await box(page).isVisible(), 'kept for a list from before it');
+    if (how === 'ended') {
+      const done = await http(ah, 'POST', `/api/sessions/${next.uid}/terminate`);
+      assert.equal(done.status, 200, done.body);
+      await page.locator('main').getByRole('button', { name: 'Resume', exact: true }).waitFor({ timeout: 8000 });
+      assert.equal(await hash(page), next.uid, 'its own page, as one that ended');
+    } else {
+      // The host itself says so from now on.
+      await page.route('**/api/state', async (r) => {
+        const res = await r.fetch();
+        const s = (await res.json()) as { windows: Array<{ uid: string }> };
+        s.windows = s.windows.filter((w) => w.uid !== next.uid);
+        await r.fulfill({ response: res, json: s });
+      });
+      await until(async () => (await hash(page)) === '', 8000, 'the Inbox');
+      await page.locator('main .mission-inbox').waitFor({ timeout: 3000 });
+    }
+    stays(await seen(page));
+    await ctx.close();
+  });
 
 test('a host whose own list is a pass behind isn\u2019t taken at its first word', { skip, timeout: 60_000 }, async () => {
   const one = await launch(ah, 'codex', ah.project);
