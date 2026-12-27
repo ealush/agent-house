@@ -82,6 +82,7 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
       constructor(url: string) {
         super();
         const transcript = url.includes('/feed/');
+        if (!transcript) (window as unknown as { hear: (next: unknown) => void }).hear = (next) => this.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(next) }));
         setTimeout(() => {
           this.dispatchEvent(new Event('open'));
           this.dispatchEvent(new MessageEvent(transcript ? feed.type : 'state', { data: JSON.stringify(transcript ? feed : state) }));
@@ -109,7 +110,9 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   // In a conversation the card is drawn at once, under the line that says it's loading, and goes under the messages as they come.
   if (where === 'gui' && !slow) await page.locator('.gui .gui-feed .msg.agent').waitFor();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where}-${kind}-${desktop ? 'desktop' : 'phone'}-${theme}.png`) });
-  return { ctx, page, card };
+  /** The same request, as the host has more of it in sight or less: under the same id (server/sessions.ts readRequest). */
+  const becomes = (next: Kind) => page.evaluate((next) => (window as unknown as { hear: (next: unknown) => void }).hear(next), { ...state, windows: [{ ...session, ...ASKS[next] }] });
+  return { ctx, page, card, becomes };
 }
 
 const hex = (c: number[]) => '#' + c.map((v) => v.toString(16).padStart(2, '0')).join('');
@@ -263,4 +266,28 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: a c
     assert.match(await card.locator('.ask-command').first().innerText(), kind === 'whole' ? /--step 1\n/ : /--step 12/);
     await ctx.close();
   }
+});
+
+for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: folded over the terminal as its whole command is found, or lost again, a request comes back with what is so by then`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, card, becomes } = await open('light', desktop, 'terminal', 'part');
+  const says = async (what: string, notes: number, command: RegExp) => {
+    await card.locator('.ask-option').nth(2).waitFor();
+    assert.equal(await card.locator('.ask-cut').count(), notes, what);
+    assert.match((await card.locator('.ask-command').first().textContent())!, command, what);
+  };
+  await says('in part', 1, /^\W*--step 12$/);
+  for (const [next, notes, command] of [['whole', 0, /--step 1\n[^]*--step 12$/], ['part', 1, /^\W*--step 12$/]] as const) {
+    await card.getByRole('button', { name: 'Fold this card' }).click();
+    await page.locator('.ask-folded').waitFor();
+    await becomes(next);
+    await page.waitForTimeout(400);
+    assert.ok(await page.locator('.ask-folded').isVisible() && !(await card.isVisible()), `${next}: it stays folded`);
+    await page.getByRole('button', { name: 'Answer', exact: true }).click();
+    await says(`${next}, as it comes back`, notes, command);
+  }
+  // Open all along, too.
+  await becomes('whole');
+  await card.locator('.ask-cut').waitFor({ state: 'detached' });
+  await says('whole, never folded', 0, /--step 1\n[^]*--step 12$/);
+  await ctx.close();
 });

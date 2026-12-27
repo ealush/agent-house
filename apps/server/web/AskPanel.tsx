@@ -76,13 +76,25 @@ type Props = {
 /** On the page itself: what had the keyboard has gone, and nobody took it. */
 const adrift = () => !document.activeElement || document.activeElement === document.body;
 
+/** A key still down from before isn't typed where the keyboard goes now: that begins with the next press. */
+function dropHeld() {
+  const drop = (e: globalThis.KeyboardEvent) => {
+    if (!e.repeat) return removeEventListener('keydown', drop, true);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  addEventListener('keydown', drop, true);
+}
+
 /** Once a request that had the keyboard is gone, the keyboard goes `back` to what you write in, not to the
  *  page (no finger here, where that would raise the on-screen keyboard). */
 export function useKeyboardBack(held: { current: boolean }, asks: boolean, back: () => void) {
   useLayoutEffect(() => {
     if (asks || !held.current) return;
     held.current = false;
-    if (adrift() && keyboardFirst()) back();
+    if (!adrift() || !keyboardFirst()) return;
+    dropHeld();
+    back();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asks]);
 }
@@ -96,7 +108,7 @@ import { GATE_LABEL, GateActions, GateBack, GateText } from './GateView.tsx';
  * under the terminal): what it wants, then the command it wants to run (as code,
  * with its own description) or its question.
  */
-export function AskSummary({ w, id }: { w: Win; id?: string }) {
+export function AskSummary({ w, id, onRead }: { w: Win; id?: string; /** Puts the card aside, where it's over the terminal it speaks of. */ onRead?: () => void }) {
   if (!w.ask) return null;
   // A screen in front of the prompt is read whole: its words are the instructions.
   if (w.ask.gate)
@@ -126,13 +138,20 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
       {/* With none of its answers in sight, DenyOnly says where to give one. */}
       {/* (`unseen` and not `cut`: only its end is on the screen, and all of it stands here.) */}
-      {(parts.cut || (w.ask.unseen && w.ask.cut !== false)) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
-        <p className="ask-cut">
-          <Icon name="alert" size={16} />
-          Part of this may be missing. Read it in the terminal before you answer.
-        </p>
-      )}
+      {(parts.cut || (w.ask.unseen && w.ask.cut !== false)) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && <CutNote onRead={onRead} />}
     </div>
+  );
+}
+
+/** Where the card is over the terminal it speaks of, the line itself makes way there. */
+function CutNote({ onRead }: { onRead?: () => void }) {
+  const icon = <Icon name="alert" size={16} />;
+  if (!onRead) return <p className="ask-cut">{icon}Part of this may be missing. Read it in the terminal before you answer.</p>;
+  return (
+    <button type="button" className="ask-cut" data-harmless onClick={onRead}>
+      {icon}
+      <span>Part of this may be missing. <u>Read it in the terminal</u></span>
+    </button>
   );
 }
 
