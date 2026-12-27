@@ -25,6 +25,7 @@ import { onlyHeld } from './pageChange.ts';
 import { QueueRoom } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
+import { forNow, forOf, keepFor, OLD, stillFor, type For } from './writtenFor.ts';
 import { leaveDraft, NAMELESS, offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
 import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
@@ -197,6 +198,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const noFiles = noFilesFor(w, features(w?.host ?? ''));
   const machines = useContext(SessionActionsContext)?.machines;
   const [text, setText] = useState(() => drafts.get(target) ?? '');
+  const filled = useRef('');
   const [busy, setBusy] = useState(false);
   // Messages that couldn't go, each with its id: sent again as it was, it goes under that id, and had the
   // first reached the host after all, the host answers for it instead of typing it twice. And words that
@@ -374,7 +376,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const { uploads, text: rest } = placeUploads(words, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
     const back = uploadedAttachments(uploads, client, machine);
     editFiles(target, () => [...kept, ...back]);
-    setText(asBox(rest));
+    setText((filled.current = asBox(rest)));
     // Written while the session was on another machine, they're there.
     const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
     if (others.length) void findAttachments(client, back, others, (edit) => editFiles(target, edit));
@@ -592,12 +594,22 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setText((t) => attachmentChips(waiting, t).sort((a, b) => b.start - a.start).reduce((s, chip) => removeMention(s, chip).text, t));
     onNotice(`Attached files were left out: ${w!.runsOn!.name} can't read them yet`);
   }, [target, machine, noFiles, noFiles && files]);
-  /** The request it asks now, and the one that was up as you last wrote: "1" is the answer to that one, and to no other. */
-  const request = (w?.status === 'waiting' && w.askId) || undefined;
-  const writtenFor = useRef(request);
+  /** The request that was up as you last wrote: "1" is the answer to that one, and to no other. `filled`: words put in the box, not written now. */
+  const writtenFor = useRef<For>({});
+  const boxOfWhom = useRef('');
   useEffect(() => {
+    if (boxOfWhom.current !== target) {
+      boxOfWhom.current = target;
+      filled.current = drafts.get(target) ?? '';
+      // Another session's box, its own words not drawn yet (above).
+      if (filled.current !== text) return;
+    }
     drafts.set(target, text);
-    writtenFor.current = request;
+    const put = text && filled.current === text;
+    if (!put) filled.current = '';
+    const kept = forOf(target, text);
+    writtenFor.current = kept ?? (put ? OLD : forNow(text, w));
+    if (!kept) keepFor(target, writtenFor.current);
   }, [target, text]);
   // New session's first message, which couldn't go: back here as one of ours would be (now, or as the box
   // opens: after the box has taken this session's own words above), or beside what's been typed since as a chip.
@@ -707,11 +719,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy) return;
     // Written before the agent asked something, or for what it asked before, it's not the answer it would now be taken for.
     const written = resend === undefined && !aside;
-    let prompt = written ? writtenFor.current : request;
+    const { ask: its } = writtenFor.current;
+    const mine = stillFor(writtenFor.current, w);
+    let prompt = !written || (its && mine) ? w?.askId || undefined : its;
     if (w?.ask && written && answersAsk(w.ask, typed)) {
-      const another = prompt && prompt !== request;
-      prompt = writtenFor.current = request;
-      if (another || !mayAnswerFromAfar(askSince, askCame)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
+      keepFor(target, (writtenFor.current = forNow(text, w)));
+      prompt = writtenFor.current.ask;
+      if (!mine || !mayAnswerFromAfar(askSince, askCame)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
     }
     haptic('tap');
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with

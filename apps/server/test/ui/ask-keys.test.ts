@@ -745,6 +745,38 @@ test('a number written for the request before is not sent to the one in its plac
   await page.context().close();
 });
 
+for (const [away, leave, back] of [
+  ['another session was looked at', (page: Page) => page.locator('.side-session', { hasText: 'zz-elsewhere' }).first().click(), (page: Page, name: string) => page.locator('.side-session', { hasText: name }).first().click()],
+  ['the page was loaded again', (page: Page) => page.goto('about:blank'), (page: Page) => page.goBack({ waitUntil: 'domcontentloaded' })],
+] as Array<[string, (page: Page) => Promise<unknown>, (page: Page, name: string) => Promise<unknown>]>)
+  test(`a number written for the request before is held too when ${away} in between`, { skip, timeout: 90_000 }, async () => {
+    const name = `zz-left-${away.includes('page') ? 'load' : 'look'}`;
+    ah.tmux('new-window', '-t', 'it', '-n', 'zz-elsewhere', 'sleep 300');
+    const { page, answers } = await asking(name);
+    await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+    const box = page.locator('.composer textarea');
+    await box.click();
+    await page.keyboard.type('1');
+    // Long enough for the host to have it.
+    await page.waitForTimeout(1500);
+    await leave(page);
+    await answeredElsewhere(name, 'build-2');
+    await back(page, name);
+    await on(page, 2).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+    await until(async () => (await box.inputValue()) === '1', 10_000, 'the draft is back');
+    await page.waitForTimeout(2500);
+    await box.click();
+    await page.keyboard.press('Enter');
+    await page.locator('.toast', { hasText: 'just asked something' }).waitFor({ timeout: 5000 });
+    await page.waitForTimeout(500);
+    assert.deepEqual(answers(), ['1:1'], 'the one given elsewhere');
+    assert.equal(await box.inputValue(), '1');
+    await page.keyboard.press('Enter');
+    await until(async () => answers().length > 1, 10_000, 'the answer');
+    assert.deepEqual(answers(), ['1:1', '2:1']);
+    await page.context().close();
+  });
+
 test('a number for a request that is gone is no message of one letter', { skip, timeout: 60_000 }, async () => {
   const { page } = await asking('zz-number-gone', { then: join(scratch, 'never') });
   await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
