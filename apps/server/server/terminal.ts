@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { startPty } from './pty.ts';
 import { markCommand } from './terminalCommands.ts';
-import { cleanEnv, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
+import { cleanEnv, endViewer, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
 
 /** windowId → labels of the devices currently looking at it ("iPad", "Mac"), one per page. */
 export const viewers = new Map<string, string[]>();
@@ -276,7 +276,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
     if (closed) return;
     closed = true;
     leave();
-    tmux('kill-session', '-t', `=${viewer}`).catch(() => {});
+    endViewer(viewer).catch(() => {});
     setTimeout(() => void giveSizeBack(windowId).catch(() => {}), SIZE_BACK_MS).unref();
   }
 }
