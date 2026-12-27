@@ -1425,3 +1425,36 @@ test('Switch model before its page is here: the menu has the keys at once, so wh
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Switch model when its page can\'t be had: the menu says so with Try again, the rest of the page stays; then the models, and the menu has the keys', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, input, errors } = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', (page) =>
+    page.addInitScript(() => {
+      localStorage.setItem('ah.shortcuts.v1', JSON.stringify({ 'pick-model': [{ key: 'u', ctrl: true, alt: true }] }));
+      // The page has just loaded again for a missing part: it doesn't once more.
+      sessionStorage.setItem('ah.chunkReload', String(Date.now()));
+    }));
+  let gone = true;
+  await ctx.route('**/assets/pickerPages-*.js', (route) => (gone ? route.fulfill({ status: 404, body: 'Not found' }) : route.continue()));
+  await page.reload();
+  await input.waitFor();
+  await input.fill('Half a thought');
+  await page.keyboard.press('Control+Alt+u');
+  const menu = page.getByRole('dialog', { name: 'Session settings', exact: true });
+  const said = menu.getByRole('alert');
+  await said.waitFor();
+  assert.match(await said.innerText(), /couldn’t load/i);
+  assert.equal(await page.getByText('Something broke').count(), 0);
+  if (shots) await page.screenshot({ path: join(shots, 'model-page-missing.png') });
+  // Still not there: said again.
+  await said.getByRole('button', { name: 'Try again' }).click();
+  await said.getByRole('button', { name: 'Try again' }).waitFor();
+  gone = false;
+  await said.getByRole('button', { name: 'Try again' }).press('Enter');
+  await menu.locator('.picker[aria-label="Model"]').getByRole('button', { name: 'Sonnet' }).waitFor();
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('dialog')), true, 'the menu has the keys');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await input.inputValue(), 'Half a thought');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

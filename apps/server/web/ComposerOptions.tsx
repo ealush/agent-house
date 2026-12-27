@@ -1,4 +1,4 @@
-import { memo, Suspense, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { effortName } from './ModelPicker.tsx';
 import { lazyPage } from './hostReach.ts';
@@ -125,14 +125,32 @@ export const ComposerOptions = memo(function ComposerOptions({ launch, settings,
                 {settings && hasModes && <Setting icon="shield" label="Permissions" value={`${mode?.dangerous ? '⚠ ' : ''}${modeLabel}`} onClick={() => setSection('permissions')} />}
                 {commits > 0 && <Setting icon="branch" label="Commits" value={String(commits)} onClick={() => { close(); onCommits(); }} />}
               </>
-            ) : (
-              <Suspense fallback={null}>{section === 'model' ? modelsView(close) : section === 'effort' ? effortsView(close) : modesView(close)}</Suspense>
-            )}
+            ) : section === 'permissions' ? modesView(close) : <Late key={section} page={section === 'model' ? ModelPicker : EffortPicker}>{section === 'model' ? modelsView(close) : effortsView(close)}</Late>}
           </div>
         </Sheet>, document.body)}
     </>
   );
 });
+
+/** A page of the menu once it's here. One that can't be had says so in its place: the rest of what's on screen is none the worse. */
+function Late({ page, children }: { page: typeof ModelPicker | typeof EffortPicker; children: ReactNode }) {
+  const [is, setIs] = useState<'coming' | 'here' | 'missing' | 'again'>(() => (page.here() ? 'here' : 'coming'));
+  const said = useRef<HTMLDivElement>(null);
+  const bring = () => void page.wait().then(() => {
+    // The button goes: the menu keeps the keys.
+    if (said.current?.contains(document.activeElement)) said.current.closest('dialog')?.focus({ preventScroll: true });
+    setIs('here');
+  }, () => setIs('missing'));
+  useEffect(() => void (is === 'coming' && bring()), []);
+  if (is === 'here') return children;
+  if (is === 'coming') return null;
+  return (
+    <div ref={said} className="picker picker-missing" role="alert">
+      <span>This page couldn’t load.</span>
+      <button type="button" className="btn small" onClick={() => is === 'missing' && (setIs('again'), bring())}>{is === 'again' ? 'Trying…' : 'Try again'}</button>
+    </div>
+  );
+}
 
 /** One setting in the list of them: what it is, what it's at, and its page behind it. */
 export function Setting({ icon, label, value, onClick }: { icon: string; label: string; value: string; onClick: () => void }) {

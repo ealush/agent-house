@@ -1,4 +1,4 @@
-import { createContext, Suspense, useState, type ReactNode } from 'react';
+import { createContext, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { RunsOn, Win } from './api.ts';
 import { contextMenu } from './contextMenu.ts';
@@ -20,9 +20,17 @@ export type PressItem = { label: string; icon?: IconName; danger?: boolean; run:
 
 const TOUCH = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
 
-// The menu itself loads once the page is idle, where a finger can hold a row: held before that, it opens as soon as it's here.
+// The menu itself loads once the page is idle, where a finger can hold a row: held before that, it opens as it comes (`onceHere`).
 const PressMenu = lazyPage(() => import('./PressMenuView.tsx').then((m) => ({ default: m.PressMenu })));
 if (TOUCH) whenIdle(PressMenu.fetch);
+
+/** Runs `open` once the menu is here, unless you've pressed, typed or gone somewhere by then: that calls it off. */
+function onceHere(open: () => void) {
+  if (PressMenu.here()) return open();
+  const off = new AbortController();
+  for (const step of ['pointerdown', 'keydown', 'hashchange', 'popstate']) addEventListener(step, () => off.abort(), { capture: true, signal: off.signal });
+  void PressMenu.wait().then(() => !off.signal.aborted && open()).catch(() => {}).finally(() => off.abort());
+}
 
 /**
  * A list row's menu the way iOS opens one: hold a finger on the row and it lifts out of
@@ -41,7 +49,8 @@ export function usePressMenu(): { bind: (items: () => PressItem[]) => Partial<Re
     const press = contextMenu(() => {
       if (!el) return;
       haptic('rigid');
-      setAt({ el, items: items() });
+      const row = el;
+      onceHere(() => row.isConnected && setAt({ el: row, items: items() }));
     });
     return {
       ...press,
@@ -56,7 +65,7 @@ export function usePressMenu(): { bind: (items: () => PressItem[]) => Partial<Re
     };
   };
   // In the app, not the body: the lifted copy keeps the phone's row layout (.narrow .row).
-  const menu = at && createPortal(<Suspense fallback={null}><PressMenu anchor={at.el} items={at.items} onClose={() => setAt(null)} /></Suspense>, at.el.closest('.app') ?? document.body);
+  const menu = at && createPortal(<PressMenu anchor={at.el} items={at.items} onClose={() => setAt(null)} />, at.el.closest('.app') ?? document.body);
   return { bind, menu };
 }
 

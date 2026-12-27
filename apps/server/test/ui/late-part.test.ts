@@ -2,7 +2,9 @@
 // again for the new build, but never over something you said or wrote that only the page has.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { Page } from 'playwright-core';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
+import type { BrowserContext, Locator, Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
@@ -285,15 +287,69 @@ test('Scrollback before its window is here: it opens as it comes', { skip, timeo
   await done();
 });
 
-test('phone: a row held before its menu is here: the lift opens nothing, and the menu opens as it comes', { skip, timeout: 60_000 }, async () => {
-  const { ctx, page, come, asked, done } = await heldBack(phone, 'sessions', 'PressMenuView');
-  const row = page.locator('.rows .row').first();
-  await row.waitFor({ timeout: 20_000 });
+/** Holds a finger on `row` till its menu would lift, and lets go. */
+async function hold(ctx: BrowserContext, page: Page, row: Locator) {
   const b = (await row.boundingBox())!;
   const cdp = await ctx.newCDPSession(page);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: b.x + 100, y: b.y + b.height / 2, id: 1 }] });
   await page.waitForTimeout(650);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+for (const [how, step] of [
+  ['Escape', (page) => page.keyboard.press('Escape')],
+  ['a tap on the ground', (page) => page.touchscreen.tap(195, 740)],
+  ['going to Settings', (page) => page.evaluate(() => void (location.hash = '#settings'))],
+] as Array<[string, (page: Page) => Promise<unknown>]>) test(`phone: a row held before its menu is here, then ${how}: it's called off, and opens by itself no more`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, come, asked, done } = await heldBack(phone, 'sessions', 'PressMenuView');
+  const row = page.locator('.rows .row').first();
+  await row.waitFor({ timeout: 20_000 });
+  await hold(ctx, page, row);
+  await page.waitForTimeout(300);
+  await step(page);
+  await page.waitForTimeout(300);
+  const came = page.waitForResponse(/PressMenuView-.*\.js/);
+  come();
+  await came;
+  await page.waitForTimeout(1000);
+  assert.ok(asked() > 0, 'its code was asked for');
+  assert.equal(await page.locator('.press-menu').count(), 0);
+  // Held again, it's there.
+  if (how !== 'going to Settings') {
+    await hold(ctx, page, row);
+    await page.locator('.press-menu').waitFor();
+  }
+  await done();
+});
+
+test('phone: two rows held before the menu is here: the last one\'s opens, alone', { skip, timeout: 90_000 }, async () => {
+  execFileSync('git', ['init', '-q', join(host.ah.dir, 'files', 'In-atlas')]);
+  await host.session('In atlas');
+  const { ctx, page, come, done } = await heldBack(phone, 'sessions', 'PressMenuView');
+  // By project, each has a list of its own, and so a menu of its own.
+  await page.evaluate(() => localStorage.setItem('ah.inboxGroup', 'project'));
+  await page.reload();
+  const [first, last] = ['Dictation', 'In atlas'].map((name) => page.locator('.rows .row', { hasText: name }).first());
+  await last.waitFor({ timeout: 20_000 });
+  assert.ok((await page.locator('.rows').count()) > 1, 'two lists');
+  await hold(ctx, page, first);
+  await page.waitForTimeout(300);
+  await hold(ctx, page, last);
+  await page.waitForTimeout(300);
+  come();
+  await page.locator('.press-menu').first().waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('.press-menu').count(), 1);
+  await page.locator('.press-menu').getByRole('menuitem', { name: 'Open', exact: true }).tap();
+  await page.locator('.session-head', { hasText: 'In atlas' }).waitFor({ timeout: 10_000 });
+  await done();
+});
+
+test('phone: a row held before its menu is here: the lift opens nothing, and the menu opens as it comes', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, come, asked, done } = await heldBack(phone, 'sessions', 'PressMenuView');
+  const row = page.locator('.rows .row').first();
+  await row.waitFor({ timeout: 20_000 });
+  await hold(ctx, page, row);
   await page.waitForTimeout(500);
   assert.ok(asked() > 0, 'its code was asked for');
   assert.equal(new URL(page.url()).hash, '#sessions', 'the lift opened nothing');
