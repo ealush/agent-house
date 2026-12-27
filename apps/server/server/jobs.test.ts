@@ -206,6 +206,61 @@ test('scheduler: limits hold runs back instead of dropping them; cancel stops wh
   assert.equal((await b.sched.get(jobs[2].id)).runs[0].state, 'eligible', 'held, not dropped');
 });
 
+test('scheduler: a run whose session waits for you gives up its place, and has it back once you answer', async () => {
+  const b = await bed();
+  b.setBehave((s, text) => s.transcript.push({ role: 'user', text, at: Date.now() })); // takes it, never answers
+  const start = async (name: string) => (await b.sched.runNow((await b.sched.create({ name, action: { ...launchAction, prompt: name }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id)).id;
+  const now = (status: FakeSession['status'], ...uids: string[]) => uids.forEach((uid) => (b.sessions.get(uid)!.status = status));
+  for (const name of ['one', 'two', 'three']) await start(name);
+  await b.settle();
+  const asking = [...b.launched];
+  now('busy', ...asking);
+  const fourth = await start('four');
+  await b.settle();
+  assert.equal(b.launched.length, 3, 'three at work, and no more');
+
+  now('waiting', ...asking); // each asks for a yes, and you're away
+  await b.settle();
+  assert.equal((await b.sched.run(fourth)).state, 'running', 'it holds up nothing');
+  assert.equal(b.launched.length, 4);
+
+  now('busy', ...b.launched); // you're back, and said yes to all three
+  const fifth = await start('five');
+  await b.settle();
+  assert.equal((await b.sched.run(fifth)).state, 'eligible', 'four at work: the next waits its turn');
+  for (const uid of b.launched.slice(0, 2)) {
+    now('idle', uid);
+    b.sessions.get(uid)!.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+  }
+  await b.settle();
+  assert.equal((await b.sched.run(fifth)).state, 'running');
+});
+
+test('scheduler: a job that repeats and asks each time doesn’t pile up sessions while you’re away, and still holds up nobody else', async () => {
+  const b = await bed();
+  b.setBehave((s, text) => {
+    s.transcript.push({ role: 'user', text, at: Date.now() });
+    s.status = 'waiting';
+  });
+  const job = async (name: string) => (await b.sched.create({ name, action: { ...launchAction, prompt: name }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id;
+  const watch = await job('watch');
+  for (let i = 0; i < 6; i++) {
+    await b.sched.runNow(watch);
+    await b.settle();
+  }
+  assert.equal(b.launched.length, 3, 'its own runs that wait count for it');
+  const other = await b.sched.runNow(await job('other'));
+  await b.settle();
+  assert.equal((await b.sched.run(other.id)).state, 'running');
+
+  // One answered: its next run has the place.
+  const [first] = b.launched;
+  Object.assign(b.sessions.get(first)!, { status: 'idle' });
+  b.sessions.get(first)!.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+  await b.settle();
+  assert.equal(b.launched.length, 5);
+});
+
 /** One run at work, holding the only place, and `waiting` more behind it, oldest first (at 100, 101, …). */
 async function fullBed(waiting: number) {
   const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 100, maxRetriesPerMinute: 10 });
@@ -223,6 +278,115 @@ async function fullBed(waiting: number) {
   const stateOf = async (id: string) => (await b.sched.run(id)).state;
   return { ...b, order, run, held, stateOf };
 }
+
+/** The same run `n` times over, all of one second. */
+async function copies(b: Awaited<ReturnType<typeof bed>>, id: string, n: number, attempt: number) {
+  const run = await b.db.jobRun.update({ where: { id }, data: { scheduledFor: 100, attempt } });
+  await b.db.jobRun.createMany({ data: Array.from({ length: n - 1 }, (_, i) => ({ ...run, id: `${id}-${i}`, seq: 1000 + i, idempotencyKey: `${id}-${i}` })) });
+}
+
+for (const why of ['its own sessions wait for you', 'it is paused', 'its agent is at its limit', 'another holds its key', 'too many tries again in a minute'] as const)
+  test(`scheduler: however many runs of a job can't start (${why}), the next job's does`, async () => {
+    const b = await bed({ maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetriesPerMinute: 0 });
+    b.setBehave((s, text) => {
+      s.transcript.push({ role: 'user', text, at: Date.now() });
+      s.status = 'waiting';
+    });
+    b.deps.capacity = async (agent) => (why === 'its agent is at its limit' && agent === 'claude' ? { until: 4_000_000_000, why: 'weekly limit' } : null);
+    const policy = why === 'another holds its key' ? { concurrencyKey: 'repo' } : {};
+    const job = async (name: string, preset: string, policy = {}) => (await b.sched.create({ name, action: { ...launchAction, preset, prompt: name }, trigger: { kind: 'manual' }, policy, createdBy: 'device:Mac' })).id;
+    if (why === 'another holds its key') {
+      await b.sched.runNow(await job('holder', 'claude', policy));
+      await b.settle();
+    }
+    const many = await job('many', 'claude', policy);
+    for (let i = 0; i < 3 && why === 'its own sessions wait for you'; i++) {
+      await b.sched.runNow(many);
+      await b.settle();
+    }
+    await copies(b, (await b.sched.runNow(many)).id, 120, why === 'too many tries again in a minute' ? 2 : 1);
+    if (why === 'it is paused') await b.sched.pause(many);
+    const before = b.launched.length;
+    const next = await b.sched.runNow(await job('next', 'codex'));
+    await b.settle();
+    assert.equal((await b.sched.run(next.id)).state, 'running');
+    assert.equal(b.launched.length, before + 1, 'and only that one');
+  });
+
+/** What's said of a pass that failed, while `run` goes. */
+async function complaints(run: () => Promise<unknown>): Promise<string[]> {
+  const said: string[] = [];
+  const real = console.error;
+  console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '));
+  try {
+    await run();
+  } finally {
+    console.error = real;
+  }
+  return said;
+}
+
+// A question to the database takes a thousand or so values, and one that names them all fails for good.
+for (const [what, jobs, tried] of [['2,000 jobs wait, a run each', 2000, false], ['2,000 runs of one second were tried before', 1, true]] as const)
+  test(`scheduler: ${what}: a message that takes no place goes, and what finishes makes room for the oldest`, async () => {
+    const b = await fullBed(1);
+    const held = await b.db.jobRun.findUniqueOrThrow({ where: { id: b.held[0] } });
+    const job = await b.db.job.findUniqueOrThrow({ where: { id: held.jobId } });
+    const some = Array.from({ length: 2000 }, (_, i) => i);
+    if (jobs > 1) await b.db.job.createMany({ data: some.map((i) => ({ ...job, id: `j${i}` })) });
+    await b.db.jobRun.createMany({ data: some.map((i) => ({ ...held, id: `r${i}`, jobId: jobs > 1 ? `j${i}` : job.id, seq: 1000 + i, idempotencyKey: `r${i}`, scheduledFor: 100, ...(tried ? { deliveryJson: '{"dispatchingAt":1}' } : {}) })) });
+    b.sessions.set('w1', { uid: 'w1', status: 'idle', queue: [], transcript: [] });
+    const told = await b.sched.runNow((await b.sched.create({ name: 'Tell', action: { kind: 'send', target: 'w1', text: 'last in line' }, trigger: { kind: 'manual' }, policy: { until: 'delivered' }, createdBy: 'device:Mac' })).id);
+    const said = await complaints(async () => {
+      await b.settle();
+      assert.deepEqual(b.sent.filter((x) => x.uid === 'w1').map((x) => x.text), ['last in line']);
+      assert.equal(await b.stateOf(told.id), 'succeeded');
+      assert.equal(b.launched.length, 1, 'the limit still holds the others');
+      const [first] = b.sessions.values();
+      first.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+      await b.settle();
+      assert.deepEqual([await b.db.jobRun.count({ where: { state: 'succeeded', sessionUid: first.uid } }), b.launched.length], [1, 2]);
+      const at = await b.db.jobRun.findMany({ where: { state: 'running' } });
+      assert.deepEqual(at.map((r) => r.id), [held.id], 'of one second, the one that came first');
+    });
+    assert.deepEqual(said, []);
+  });
+
+test('scheduler: starts that fail hold up nothing else, and are said once', async () => {
+  const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 });
+  const tell = async (target: string) => {
+    b.sessions.set(target, { uid: target, status: 'idle', queue: [], transcript: [] });
+    return (await b.sched.runNow((await b.sched.create({ name: target, action: { kind: 'send', target, text: `to ${target}` }, trigger: { kind: 'manual' }, policy: { until: 'delivered' }, createdBy: 'device:Mac' })).id)).id;
+  };
+  b.setBehave((s, text) => void s.transcript.push({ role: 'user', text, at: Date.now() }));
+  const work = await b.sched.runNow((await b.sched.create({ name: 'work', action: launchAction, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id);
+  await b.settle();
+  const state = async (id: string) => (await b.sched.run(id)).state;
+
+  // One that can't even be looked at.
+  b.deps.harnessOf = (uid) => { if (uid === 'broken') throw new Error('no such agent'); return null; };
+  const broken = await tell('broken');
+  const behind = await tell('behind');
+  const said = await complaints(b.settle);
+  assert.deepEqual([await state(broken), await state(behind)], ['eligible', 'succeeded']);
+  assert.equal(said.length, 1, said.join('\n'));
+  assert.match(said[0], /no such agent/);
+
+  // None of them can.
+  const real = b.db.jobRun.updateMany;
+  const claims = (o: { data?: { state?: string } }) => o.data?.state === 'running';
+  (b.db.jobRun as { updateMany: unknown }).updateMany = (o: never) => (claims(o) ? Promise.reject(new Error('disk full')) : real.call(b.db.jobRun, o));
+  b.deps.harnessOf = () => null;
+  const more = await complaints(async () => {
+    [...b.sessions.values()][0].transcript.push({ role: 'assistant', text: 'All done', at: Date.now() });
+    await b.settle();
+  });
+  assert.equal(await state(work.id), 'succeeded', 'what finished is seen');
+  assert.equal(more.length, 1, more.join('\n'));
+  (b.db.jobRun as { updateMany: unknown }).updateMany = real;
+  assert.deepEqual(await complaints(b.settle), []);
+  assert.equal(await state(broken), 'succeeded', 'and it goes once it can');
+});
 
 const question = { kind: 'decide', title: 'Ship it?', then: { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'ship it' } };
 
