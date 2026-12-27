@@ -117,8 +117,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   a block that would be empty is not drawn.
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
-  the first is open as a neutral card, as tall as what it asks, with a thin line round it beside a sidebar;
-  each next one is a plain line between hairlines (mark, title, question, time) that a click
+  the first is open, as tall as what it asks;
+  each next one is a plain line (mark, title, question, time) that a click
   opens in place, the keyboard on its title and never on an answer. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
@@ -164,6 +164,20 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   anywhere on the card, and show while the keyboard is in it). Answering keeps focus on the card (SES-7).
 - **Working**, then **Finished** (ended while nobody looked): a row each, its title
   over what it last said, and at its end where it is, its one mark and its time.
+- **What waits on you and is no session** (a review, a job's question, sessions cut off) stands as a session's request does, open or
+  a line: its sign on the same ground with the same ring, its words on the same edge. A job's name is under what it asks in both.
+- **A session's mark** in the Inbox is its agent's own logo in its own color, on a quiet round ground. A ring round it says
+  what it's at, everywhere the same: pink while it needs you, turning in the working color while it works, none otherwise. A
+  row that works says beside it only for how long, and to a screen reader that it works. Its project's name is in a color of its own, the same on
+  every device ([its colors](11-design-system.md)). A bold name has something new: it waits on you, or it finished.
+- **Side by side**: in a window of 1240 px or more (77.5em: wider with a larger text size in the browser), with all sessions shown by status, Needs you, Working and Finished stand
+  beside each other, Quiet under Finished, each in a place of its own: whatever a session does, no other group moves sideways.
+  An empty one says so in a line ("Nothing needs you."). The page's title stands where it does then in every
+  state of that window, also with nothing running or in another grouping: only what's under it is narrower. In a narrower
+  window, on a phone, in a Space and in the other groupings they stand under each other. A row's words run on under its time;
+  a queue or a pull request has its mark beside those words, so the title keeps the first line but for the time.
+- **The page is never shorter than where you've scrolled to** (`useKeptRoom.ts`): a card that goes near its end pulls nothing
+  down under your finger. The room it leaves goes as you scroll up.
 - **"6 quiet"**: the rest (idle and read, or stopped on a limit, which the line
   counts), closed beside a sidebar, which lists them all already. A click opens
   it, and the device remembers. Where there is no sidebar (a phone, a hidden sidebar)

@@ -147,7 +147,7 @@ test("a palette's worked-out colors are there from the first frame of the next v
   const { ctx, page, errors } = await phone('gruvbox-dark');
   const kept = (await page.waitForFunction(() => JSON.parse(localStorage.getItem('ah.palette.fitted') ?? 'null')?.colors)).jsonValue() as Promise<Record<string, string>>;
   const want = await kept;
-  assert.ok(want['--reading'], Object.keys(want).join(' '));
+  assert.ok(want['--reading'] && want['--project-0'], Object.keys(want).join(' '));
   const now = () => page.evaluate((names) => Object.fromEntries(names.map((n) => [n, document.documentElement.style.getPropertyValue(n)])), Object.keys(want));
   assert.deepEqual(await now(), want, 'the first visit, once that part is here');
   await page.addInitScript((names) => {

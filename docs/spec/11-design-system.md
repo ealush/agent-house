@@ -35,10 +35,13 @@ them for new code.
 | Brand (marks) / accent (text) / accent-strong (fills) | `#e91e63` `#f47199` `#d81b60` | `#e91e63` `#c2185b` `#d81b60` |
 | Working / done / limited / danger | `#4dd9ea` `#81d88a` `#f5b84b` `#ff8a80` | `#00737d` `#276b2b` `#8a5a00` `#c62828` |
 | Agents | `--c-<agent>`: one tint each, logos are the agents' own | darker tints |
+| Project names | `--project-0` to `-6`, by the name: no pink, cyan, green or red, which mean something | the same hues, darker |
 | Type | `--ui` Rubik Variable, `--mono` JetBrains Mono | bundled; no third-party fonts (CSP) |
 
-What's worked out from a palette so that words read on it is on the web a part of its own (`fitted.ts`), loaded once one is worn
-and kept on the device: the next visit opens in the colors this one had.
+A project's color reads at 4.5 to 1 or more on every ground a row of the Inbox has, in both of these and in every palette, where
+it's worked out as the palette is put on (`projectTones.ts`, held by its test). On the web
+that and the reading tones are a part of their own (`fitted.ts`), loaded once a palette is worn and kept on the device: the next
+visit opens in the colors this one had.
 
 The app icon, the PWA's theme color and the terminal's palette (sunken
 ground, pink cursor) use the same values.
@@ -59,7 +62,7 @@ ground, pink cursor) use the same values.
 - **Weight**: 400 to read, 600 for headings, what's new and what asks, 700 for a page's title.
   500 is a button's word only: in Rubik it looks like 600, so it never means "less than bold".
 - **Radius**: on the web, by what a thing is (`--corner-*` in `tokens.css`, the only place with
-  numbers): a card that waits on you 16 (20 under a finger), a sheet 20, the message box 24, a menu
+  numbers): a card that waits on you 16 (20 under a finger), a sheet 20, the message box and a group of the Inbox 24, a menu
   14 with rows of 10, a field, code and anything else on its own ground 12, a button and a row 10
   (a capsule and 14 under a finger), what stands in a line of text 4, a picture a quarter of its
   size, a pane and a diff 0. Segmented controls and state labels are capsules. Concentric corners come from

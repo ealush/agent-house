@@ -1,5 +1,5 @@
 import { inboxRows, teamLine, workingSince } from './activity.ts';
-import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { memo, Suspense, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { lazyRetry, loadRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
@@ -26,7 +26,10 @@ import { usePullRefresh } from './pull.ts';
 import { lastPress } from './pointer.ts';
 import { opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrder.ts';
+import { SessionMark } from './SessionMark.tsx';
+import { projectColor } from './projectColor.ts';
 import { useFlip } from './useFlip.ts';
+import { useKeptRoom } from './useKeptRoom.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
 import { handPlace } from './place.ts';
@@ -215,6 +218,10 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   // A device that chose it then sees its sessions by project, the nearest grouping.
   const groups: InboxGroup[] = multiHost ? ['status', 'host', 'project'] : ['status', 'project'];
   const by = groupBy === 'host' && !multiHost ? 'project' : groupBy;
+  // The groups side by side, each in a place of its own: whatever a session does, no other group moves sideways.
+  // The page is as wide for them in any state, so its title stands still.
+  const wide = useRoomFor(COLUMNS) && !narrow && !chosen;
+  const columns = wide && by === 'status' && state.windows.length > 0;
   const waiting = pinsFirst(state.windows.filter((w) => w.status === 'waiting'));
   // In a Space, only what belongs there (needsPlace.ts).
   const reviews = onReview ? (all.review?.alerts ?? []).filter((r) => reviewIn(r, all.hostname, chosen, spaced)) : [];
@@ -281,7 +288,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
     ...asking.map((w): Need => ({
       key: w.key,
       asks: w,
-      mark: <AgentLogo id={w.agent} size={14} />,
+      mark: <SessionMark w={w} />,
       color: look(w.agent).color,
       title: w.title,
       line: snippet(w),
@@ -307,6 +314,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   ];
   const steady = useSteadyOrder(asks);
   const openAsks = useOpenNeeds(steady, chosen ? `${chosen.host}\n${chosen.name}` : '', answered);
+  const room = useKeptRoom(`${chosen?.host}\n${chosen?.name}\n${by}\n${search.open}`);
   const flip = useFlip<HTMLDivElement>(order);
   useStay(flip, '.need-open', '.need-line');
   const follow = useFocusFollows(flip, order);
@@ -328,11 +336,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           {recent.map((h) => (
             <li key={`${h.host}:${h.ref}`}>
               <button className="empty-recent-row" onClick={() => onResume(h)} title={`Resume ${h.title}`}>
-                <span className="chip sm" style={{ '--agent': look(h.harness).color } as React.CSSProperties}>
-                  <AgentLogo id={h.harness} size={13} />
-                </span>
+                <SessionMark w={{ agent: h.harness, status: 'idle' }} />
                 <span className="grow" dir="auto">{h.title}</span>
-                <span className="when">{[h.project, age(h.at)].filter(Boolean).join(' · ')}</span>
+                <span className="when">
+                  {h.project && <><bdi className="of" style={projectColor(h.project)}>{h.project}</bdi> · </>}
+                  {age(h.at)}
+                </span>
                 <span className="resume-word">Resume</span>
               </button>
             </li>
@@ -427,7 +436,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   );
 
   return (
-    <div className="page mission-inbox" data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.quiet-toggle, button.empty-recent-row'}>
+    <div className={`page mission-inbox${wide ? ' wide' : ''}`} data-title={chosen ? chosen.name || NOT_IN_A_SPACE : 'Inbox'} ref={flip} data-rove={searching ? 'a.row, button.row, button.resume, button.search-hit-head' : '.card-title:is(a, button), button.need-line, a.row, button.quiet-toggle, button.empty-recent-row'}>
       <header className="page-head">
         <div className="grow">
           {narrow && searching ? (
@@ -519,10 +528,12 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
         </div>
       ) : (() => {
         const sessionContent = (
-          <div className="inbox-lists" {...holding}>
+          <div className={`inbox-lists${columns ? ' columns' : ''}`} {...holding}>
             {!incidents.length && empty}
 
+            <div className="inbox-col">
             {/* What needs you leads in every grouping, as cards; the rows below leave those sessions out. */}
+            {asks.length === 0 && columns && <><SectionLabel first flip="h:waiting">Needs you</SectionLabel><p className="inbox-none">Nothing needs you.</p></>}
             {asks.length > 0 && (
               <>
                 {/* The one count of what needs you (status.ts), as the sidebar, the tab bar and the tab's title have it. */}
@@ -531,10 +542,13 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
               </>
             )}
             {notices && <Notices notices={notices} client={clientFor(state.hostname)} first={!asks.length} onOpen={opener} />}
+            </div>
             {!chosen && by !== 'status' ? (
               <Grouped windows={state.windows.filter((w) => w.status !== 'waiting')} allWindows={all.windows} by={by} multiHost={multiHost} narrow={narrow} onOpen={onOpen} below={asks.length > 0 || !!notices} />
             ) : (
               <>
+                <div className="inbox-col">
+                {running.length === 0 && columns && <><SectionLabel first flip="h:running">Working</SectionLabel><p className="inbox-none">No one is at work.</p></>}
                 {running.length > 0 && (
                   <>
                     <SectionLabel first={!asks.length && !notices} flip="h:running" count={`${running.length}${nestedWorking > 0 ? ` + ${nestedWorking} worker${nestedWorking === 1 ? '' : 's'}` : ''}`}>
@@ -543,6 +557,9 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     <Rows windows={running} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} inProject={!!chosen} />
                   </>
                 )}
+                </div>
+                <div className="inbox-col">
+                {finished.length === 0 && columns && <><SectionLabel first flip="h:finished">Finished</SectionLabel><p className="inbox-none">Nothing new.</p></>}
                 {finished.length > 0 && (
                   <>
                     <SectionLabel first={!asks.length && !notices && !running.length} flip="h:finished" count={finished.length}>
@@ -570,6 +587,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
                     {quietOpen && <Rows windows={quiet} teams={teams} allWindows={all.windows} multiHost={multiHost} narrow={narrow} onOpen={onOpen} quiet inProject={!!chosen} />}
                   </>
                 )}
+                </div>
               </>
             )}
             {incidents.length > 0 && empty}
@@ -603,6 +621,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
           </spacePage.SpacePortal>
         );
       })()}
+      <div className="kept-room" ref={room} aria-hidden />
     </div>
   );
 }
@@ -660,6 +679,13 @@ function ProjectMenu({ projects, virtualSpaceKeys, detailOf, needs, chosen, mult
       <AhMenu label="Show sessions from" trigger={button} open={open} onOpenChange={setOpen} sheet={narrow} align="start" items={items} className="project-menu" />
     </span>
   );
+}
+
+/** Three groups beside each other need this much, 1240 px at the browser's own text size and more with a larger one; the sidebar is 264 of the window. */
+const COLUMNS = '77.5em';
+function useRoomFor(width: string): boolean {
+  const [query] = useState(() => matchMedia(`(min-width: ${width})`));
+  return useSyncExternalStore((f) => { query.addEventListener('change', f); return () => query.removeEventListener('change', f); }, () => query.matches);
 }
 
 /** One thing that waits on you: as a line (its mark, title, question and time), and as its card. */
@@ -785,7 +811,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
               setPicked(n.key);
             }}
           >
-            <span className="chip">{n.mark}</span>
+            {n.asks ? n.mark : <span className="chip">{n.mark}</span>}
             <span className="need-title" dir="auto"><Coded text={n.title} /></span>
             {n.line && <span className="need-ask" dir="auto">{n.line}</span>}
             <span className="card-age">{n.at ? age(n.at) : ''}</span>
@@ -873,9 +899,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       <div className="card-head">
         {/* The mark says which agent it is; its name and model are in the tooltip, and read aloud. */}
         <span className="glow" title={agent || undefined}>
-          <span className="chip">
-            <AgentLogo id={w.agent} size={narrow ? 20 : 15} />
-          </span>
+          <SessionMark w={w} />
           {agent && <span className="sr-only">{agent}</span>}
         </span>
         <a
@@ -891,7 +915,7 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
           <bdi>{w.title}</bdi>
         </a>
         <FromDevice session={w.key} words={!narrow} />
-        <span className="meta card-from">{inSpace ? [machineNote(w, multiHost), w.project].filter(Boolean).join(' · ') : where(w, machineNote(w, multiHost))}</span>
+        <span className="meta card-from of" style={projectColor(w.project)}>{inSpace ? [machineNote(w, multiHost), w.project].filter(Boolean).join(' · ') : where(w, machineNote(w, multiHost))}</span>
         <span className="card-age">{age(lastActive(w))}</span>
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
@@ -945,7 +969,7 @@ function ReviewCard({ r, onOpen }: { r: ReviewAlert; onOpen: () => void }) {
           <bdi>{r.title}</bdi>
         </button>
         <span className="meta card-from">
-          <bdi>{r.stackTitle}</bdi> · #{r.pr}
+          {r.stackTitle !== r.title && <><bdi>{r.stackTitle}</bdi> · </>}#{r.pr}
         </span>
         <span className="card-age">{r.at ? age(r.at) : ''}</span>
       </div>
@@ -1026,7 +1050,7 @@ const SessionRow = memo(function SessionRow({ w, team, again, manager, multiHost
   );
   // What it last said, asks, or has waiting in its box (sessionLine.tsx), in Detail.
   // A quiet row is one line, unless what it says waits on you.
-  const said = narrow || (quiet && !waitsOnYou(w)) ? null : snippet(w);
+  const said = quiet && !narrow && !waitsOnYou(w) ? null : sessionLine(w);
   return (
     <li className="session-entry" data-flip={again ? undefined : w.key}>
       <Swipe actions={acts ? sessionSwipes(w, api.actions) : []}>
@@ -1044,52 +1068,27 @@ const SessionRow = memo(function SessionRow({ w, team, again, manager, multiHost
           }}
           {...(acts ? api.bind(() => sessionItems(w, api.actions, handoff)) : {})}
         >
-          <span className="chip">
-            <AgentLogo id={w.agent} size={narrow ? 20 : 16} />
+          <SessionMark w={w} />
+          <span className="stack">
+            <span className="name" dir="auto">
+              {w.title}
+              {w.supervision?.role === 'chief' && <span className="chief-badge">Chief</span>}
+            </span>
+            <span className="sub">
+              <FromDevice session={w.key} words />
+              {manager && <>Under <bdi>{manager.title || manager.name}</bdi> · </>}
+              {place && <bdi className="of" style={projectColor(w.project)} title={place}>{place}</bdi>}
+              {said && <>{place ? ' · ' : ''}<span className={since ? 'doing' : undefined}>{said}</span></>}
+            </span>
           </span>
-          {narrow ? (
-            <>
-              <span className="stack">
-                <span className="name" dir="auto">
-                  {w.title}
-                  {w.supervision?.role === 'chief' && <span className="chief-badge" style={{ marginLeft: 6 }}>Chief</span>}
-                </span>
-                <span className="sub">
-                  <FromDevice session={w.key} words />
-                  {manager ? `Under ${manager.title || manager.name} · ` : ''}
-                  {sessionLine(w, { project: !inProject, host: multiHost, status: true })}
-                </span>
-              </span>
-              <span className="when">
-                <span className="age"><QueueCount count={w.queued} />{time}</span>
-                <span className="marks">
-                  <ScmMark scm={w.scm} />
-                  {mark}
-                </span>
-              </span>
-            </>
-          ) : (
-            <>
-              <span className="stack">
-                <span className="name" dir="auto">{w.title}</span>
-                {(said || manager || w.supervision?.role === 'chief') && (
-                  <span className="detail">
-                    {w.supervision?.role === 'chief' && <strong>Chief{said ? ' · ' : ''}</strong>}
-                    {manager && <span>Under <bdi>{manager.title || manager.name}</bdi>{said ? ' · ' : ''}</span>}
-                    {said}
-                  </span>
-                )}
-              </span>
-              <span className="where" title={place}><bdi>{place}</bdi></span>
-              <span className="when">
-                <FromDevice session={w.key} words />
-                <QueueCount count={w.queued} />
-                <ScmMark scm={w.scm} />
-                {mark}
-                {time && <span className="age">{time}</span>}
-              </span>
-            </>
-          )}
+          <span className="when">
+            <span className="marks">
+              <QueueCount count={w.queued} />
+              <ScmMark scm={w.scm} />
+              {!since && mark}
+            </span>
+            {since ? mark : time && <span className="age">{time}</span>}
+          </span>
         </a>
       </Swipe>
       {line}

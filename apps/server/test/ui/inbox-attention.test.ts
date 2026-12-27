@@ -21,7 +21,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** What waits in a session, and its pull request. */ marks?: Record<string, { queued: number; checks: string }>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -34,7 +34,8 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const askId = (title: string) => (more.askId !== undefined ? more.askId : JSON.stringify([more.dialog?.[title]?.question, more.dialog?.[title]?.answered, more.asks?.[title]]));
   state.windows = Object.entries(sessions).map(([title, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`,
-    status, limit: null, queued: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    status, limit: null, queued: more.marks?.[title]?.queued ?? 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1),
+    ...(more.marks?.[title] ? { scm: { branch: 'b', dirty: 0, pull: { number: 10422, title: 'It', url: 'https://github.com/a/b/pull/10422', state: 'open', checks: more.marks[title].checks } } } : {}),
     activity: title === more.used ? now + 60 : one.activity,
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
     ...(status === 'waiting' && more.since ? { waitingSince: more.since } : {}),
@@ -127,7 +128,9 @@ const until = async (is: () => boolean, why: string) => {
 const named = (p: Page, rows: string, name: string) => p.locator(rows).filter({ has: p.getByText(name, { exact: true }) });
 
 const skip = !executablePath && 'no Chromium';
-const desktop = { width: 1440, height: 900 };
+/** One column; from 1240 px beside the sidebar the groups stand side by side (their own tests, below). */
+const desktop = { width: 1180, height: 900 };
+const wide = { width: 1440, height: 900 };
 const all: Record<string, Status> = { Asks: 'waiting', Works: 'busy', Done: 'attention', Rests: 'idle', Sleeps: 'idle' };
 let dist: string;
 let browser: Browser;
@@ -180,7 +183,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
     words.selectNodeContents(el.querySelector('.ask-label') ?? el);
     return { name: el.textContent!.trim(), x: r.x, y: r.y, width: r.width, height: r.height, ground: cs.backgroundColor, edge: parseFloat(cs.borderTopWidth), round: Math.min(parseFloat(cs.borderTopLeftRadius), r.height / 2), text: words.getBoundingClientRect().x - r.x };
   }));
-  const [one, block] = phone ? [24, 14] : [10, 10];
+  const [one, block] = [12, 12];
   const clear = 'rgba(0, 0, 0, 0)';
 
   const long = 'No, pin `better-sqlite3` to the last version that builds, and look at it again when Node 26 has been out for a month';
@@ -199,7 +202,7 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
     assert.ok(a.ground !== clear && a.ground === answers[0].ground, `${a.name}: a ground, and none leads (${a.ground})`);
     assert.ok(Math.abs(a.text - 16) <= 1, `${a.name}: its words start ${a.text} in`);
   }
-  assert.deepEqual(answers.map((a) => a.round), [one, block, one], 'a capsule on one line, a block when it wraps');
+  assert.deepEqual(answers.map((a) => a.round), [one, block, one], 'the same corner, on one line or more');
   const down = [...answers, field].slice(1).map((a, i) => Math.round(a.y - answers[i].y - answers[i].height));
   assert.deepEqual(down, [8, 8, 8], 'one group');
   // Closing it: words only, smaller, further off; Answer comes with something to send.
@@ -226,24 +229,23 @@ for (const phone of [true, false]) test(`${phone ? 'phone' : 'desktop'}: every a
   assert.deepEqual(whole.errors, []);
   await whole.ctx.close();
 
-  // A closed one between two open ones: as far from the card over it as from the one under it, and no hairline along a card.
+  // A closed one between two open ones: as far from the card over it as from the one under it, and no hairline anywhere in the group.
   const rows = await open(browser, dist, size, { A: 'waiting', B: 'waiting', C: 'waiting', D: 'waiting' });
   await named(rows.page, '.need-line', 'C').click();
   await rows.page.waitForFunction(() => document.querySelectorAll('.need-open').length === 2);
   await rows.page.waitForTimeout(500);
   const [over, row, under] = await Promise.all([rows.page.locator('.need-open').first(), rows.page.locator('.need-line').first(), rows.page.locator('.need-open').last()].map(async (l) => (await l.boundingBox())!));
   const [air, below] = [row.y - over.y - over.height, under.y - row.y - row.height];
-  assert.ok(air >= 4 && Math.abs(air - below) < 1, `${air} over it, ${below} under it`);
-  const hairline = (l: Locator) => l.evaluate((el, phone) => { const s = getComputedStyle(el, phone ? undefined : '::after'); return s.content !== 'none' && s.borderBottomColor !== 'rgba(0, 0, 0, 0)'; }, phone);
-  assert.equal(await hairline(rows.page.locator('.need-line').first()), false, 'none along the card');
-  assert.equal(await hairline(rows.page.locator('.need-line').last()), true, 'one under a row that ends the list');
+  assert.ok(air >= 0 && Math.abs(air - below) < 1, `${air} over it, ${below} under it`);
+  const hairline = (l: Locator) => l.evaluate((el, phone) => { const s = getComputedStyle(el, phone ? undefined : '::after'); return s.content !== 'none' && parseFloat(s.borderBottomWidth) > 0 && s.borderBottomColor !== 'rgba(0, 0, 0, 0)'; }, phone);
+  for (const line of await rows.page.locator('.need-line').all()) assert.equal(await hairline(line), false, 'the card holds them together, no lines between them');
   await rows.ctx.close();
 
   const wants = await open(browser, dist, size, { A: 'waiting' }, { choices: [{ key: '1', label: 'Yes' }, { key: '2', label: 'Yes, and always', description: 'For this folder' }, { key: '3', label: 'No' }] });
   await wants.page.locator('.need-open .ask-option').first().waitFor();
   const [yes, always, no] = await looks(wants.page, '.need-open .ask-option');
   assert.ok(yes.ground !== always.ground && always.ground === no.ground && no.ground !== clear, 'one filled, the others alike');
-  assert.deepEqual([yes.round, always.round, no.round], [one, block, one], 'a description makes a block');
+  assert.deepEqual([yes.round, always.round, no.round], [one, block, one], 'the same corner, with a description or without');
   assert.deepEqual(wants.errors, []);
   await wants.ctx.close();
 });
@@ -284,13 +286,17 @@ test('one text edge: headings, titles, questions and answers start on it; a phon
     r.selectNodeContents(e);
     return Math.round(r.getBoundingClientRect().left);
   });
-  for (const width of [1440, 1000]) {
-    const { ctx, page, errors } = await open(browser, dist, { width, height: 900 }, { A: 'waiting', B: 'waiting', C: 'attention' });
+  for (const width of [1440, 1180, 1000]) {
+    const { ctx, page, errors } = await open(browser, dist, { width, height: 900 }, { A: 'waiting', B: 'waiting', D: 'attention' });
     await page.locator('.need-line').waitFor();
-    const at = await edge(page, 'h1 .title-name');
-    for (const sel of ['.section-name', '.card-title', '.need-title', '.rows .name', '.need-open .ask-panel']) assert.ok(Math.abs((await edge(page, sel)) - at) <= 1, `${width}: ${sel} at ${await edge(page, sel)}, the title at ${at}`);
+    // Beside the marks: titles, what's asked, what's said. In a column each group has that edge of its own.
+    const at = await edge(page, '.card-title');
+    for (const sel of ['.need-title', '.need-ask', '.need-open .ask-panel', ...(width === 1440 ? [] : ['.rows .name', '.rows .sub'])]) assert.ok(Math.abs((await edge(page, sel)) - at) <= 1, `${width}: ${sel} at ${await edge(page, sel)}, the card's title at ${at}`);
+    // A group's heading stands over its marks.
+    const mark = await page.locator('.need-line .session-disc').evaluate((e) => e.getBoundingClientRect().left);
+    assert.ok(Math.abs((await edge(page, '.section-name')) - mark) <= 1, `${width}: the heading at ${await edge(page, '.section-name')}, the marks at ${mark}`);
     const list = await page.locator('.inbox-lists').evaluate((e) => e.getBoundingClientRect().width);
-    assert.ok(list <= 920, `${list} wide`);
+    assert.ok(list <= (width === 1440 ? 1280 : 920), `${list} wide`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     assert.deepEqual(errors, []);
     await ctx.close();
@@ -299,13 +305,13 @@ test('one text edge: headings, titles, questions and answers start on it; a phon
   await page.locator('.card-needs').waitFor();
   const card = (await page.locator('.card-needs').boundingBox())!;
   assert.deepEqual([card.x, card.width], [16, 361], '16 px on each side');
-  assert.equal(await edge(page, '.need-open .ask-panel'), 32, 'the question starts on the padding, not after the mark');
+  assert.equal(await edge(page, '.need-open .ask-panel'), 28, 'the question starts on the padding, not after the mark');
   // The mark stands for the agent's name: it's in its tooltip and read aloud, not written beside the title again.
   const mark = page.locator('.card-needs .card-head .glow');
   assert.match((await mark.getAttribute('title')) ?? '', /^Claude Code/);
   assert.match((await mark.locator('.sr-only').textContent()) ?? '', /^Claude Code/);
   assert.doesNotMatch(await page.locator('.card-needs .card-from').innerText(), /Claude/);
-  for (const m of ['.card-head .chip img', '.rows .row .chip img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
+  for (const m of ['.card-head .session-disc img', '.rows .row .session-disc img']) assert.equal((await page.locator(m).first().boundingBox())!.width, 20, `${m}: 20 beside a title of 17`);
   await ctx.close();
 });
 
@@ -316,8 +322,8 @@ test("a request's line says what waits, not the question every request ends in; 
     Long: { kind: 'tool', cut: true, text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  psql --file verify.sql\n  rm -rf ./dist\nDo you want to proceed?' },
   };
   for (const size of [desktop, { width: 393, height: 852 }]) {
-    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
-    await reads(page, ['Needs you', 'First', 'Tool', 'Command', 'Long'], 'four');
+    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Second: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
+    await reads(page, ['Needs you', 'First', 'Second', 'Tool', 'Command', 'Long'], 'five');
     if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-lines-${size.width}.png`) });
     const line = (name: string) => named(page, '.need-line', name).locator('.need-ask').innerText();
     assert.equal(await line('Tool'), 'github - create_issue(title: "Rounding")');
@@ -372,10 +378,10 @@ test('the first that needs you is open, the next a line each; the count is one, 
 });
 
 test('the keyboard stays on its session when the row becomes a waiting line', { skip, timeout: 120_000 }, async () => {
-  const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', One: 'busy', Two: 'busy' });
+  const { ctx, page, errors, push } = await open(browser, dist, desktop, { Asks: 'waiting', Also: 'waiting', One: 'busy', Two: 'busy' });
   await page.locator('main .rows .row', { hasText: 'Two' }).focus();
   // No pointer or key on the lists holds them, so its row moves at once.
-  await push({ Asks: 'waiting', One: 'busy', Two: 'waiting' });
+  await push({ Asks: 'waiting', Also: 'waiting', One: 'busy', Two: 'waiting' });
   await page.locator('.need-line', { hasText: 'Two' }).waitFor();
   assert.match(await page.evaluate(() => document.activeElement?.className + ' ' + document.activeElement?.textContent), /^need-line .*Two/);
   // Enter opens it, and lands on its title: a second Enter gives no answer.
@@ -729,7 +735,7 @@ test('an answer is never given by a key meant for something else', { skip, timeo
   };
 
   // A decision opened with Enter, pressed twice: the second finds its title, not Go ahead.
-  let { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting' }, { decision: 'Ship it' });
+  let { ctx, page, errors, push, sent } = await open(browser, dist, desktop, { A: 'waiting', Also: 'waiting' }, { decision: 'Ship it' });
   await page.locator('.need-line', { hasText: 'Ship it' }).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
@@ -1005,5 +1011,101 @@ test('the highlight stays on the session on screen when the sidebar puts it in a
   await page.waitForFunction((y) => document.querySelector('.side-session.on')!.getBoundingClientRect().top < y - 20, was);
   assert.ok((await off()) <= 1, 'the highlight went with it');
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('wide: the groups stand side by side, each in a place of its own also while it is empty, and words run under the time', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors, push } = await open(browser, dist, wide, all);
+  const heads = () => page.locator('.inbox-col').evaluateAll((cols) => cols.map((c) => [c.querySelector('.section-name')?.textContent, Math.round(c.getBoundingClientRect().left), Math.round(c.getBoundingClientRect().top)]));
+  const three = await heads();
+  assert.deepEqual(three.map((h) => h[0]), ['Needs you', 'Working', 'Finished']);
+  assert.equal(new Set(three.map((h) => h[2])).size, 1, 'on one line');
+  assert.ok((three[0]![1] as number) < (three[1]![1] as number) && (three[1]![1] as number) < (three[2]![1] as number));
+  await push({ Asks: 'waiting', Rests: 'idle' });
+  await page.locator('.inbox-none').first().waitFor();
+  assert.deepEqual(await heads(), three, 'nobody works, nothing is finished: the places stay');
+  assert.equal(await page.locator('.inbox-none').count(), 2, 'and each says so');
+  await push({ Works: 'busy', Done: 'attention' });
+  await page.locator('.inbox-none', { hasText: 'Nothing needs you.' }).waitFor();
+  const line = (sel: string) => page.locator(sel).first().evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e); const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+  assert.ok(Math.abs((await line('.inbox-none')) - (await line('main .rows .name'))) <= 1.5, `its words are on the line of the names beside it: ${await line('.inbox-none')}, ${await line('main .rows .name')}`);
+  await push(all);
+  const row = page.locator('main .rows .row', { hasText: 'Done' });
+  const [sub, when] = [(await row.locator('.sub').boundingBox())!, (await row.locator('.when').boundingBox())!];
+  assert.ok(sub.x + sub.width >= when.x + when.width - 1 && sub.y >= when.y + when.height - 2, `under it: ${JSON.stringify({ sub, when })}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), wide.width);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('wide: a title has its words before a queue and a pull request have their marks, and larger text gives up the columns', { skip, timeout: 120_000 }, async () => {
+  const [works, done] = ['Rework the checkout page', 'Rework the settings page'];
+  const long = { [works]: 'busy', [done]: 'attention', Asks: 'waiting' } as const;
+  const marks = { [works]: { queued: 128, checks: 'fail' }, [done]: { queued: 128, checks: 'pass' } };
+  const { ctx, page, errors } = await open(browser, dist, wide, long, { marks });
+  const seen = () => page.locator('main .rows .row').evaluateAll((rows) => rows.map((row) => {
+    const box = (s: string) => { const r = row.querySelector(s)!.getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom }; };
+    const name = row.querySelector('.name')!;
+    const range = document.createRange();
+    range.selectNodeContents(name);
+    return { whole: name.scrollWidth <= name.clientWidth && range.getClientRects().length === 1, width: name.clientWidth, name: box('.name'), sub: box('.sub'), marks: box('.marks'), time: box('.when > :not(.marks)'), row: { x: row.getBoundingClientRect().x, r: row.getBoundingClientRect().right } };
+  }));
+  await page.locator('.inbox-lists.columns .queue-count').first().waitFor();
+  const wideRows = await seen();
+  assert.equal(wideRows.length, 2);
+  for (const r of wideRows) {
+    assert.ok(r.whole, `the title has all its words: ${JSON.stringify(r)}`);
+    assert.ok(r.marks.y >= r.name.b - 2 && r.marks.x >= r.sub.r - 1 && r.marks.r <= r.row.r, `its marks are beside what it says: ${JSON.stringify(r)}`);
+    assert.ok(r.time.y < r.name.b && r.time.x >= r.name.r - 1, `the time stays beside the title: ${JSON.stringify(r)}`);
+  }
+  const cdp = await ctx.newCDPSession(page);
+  for (const standard of [20, 24, 32]) {
+    // The page isn't told that it changed: it's seen as the Inbox draws next, or as the page loads.
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard } });
+    await page.reload();
+    await page.locator('.inbox-lists:not(.columns) .queue-count').first().waitFor();
+    for (const r of await seen()) assert.ok(r.width >= 280, `text at ${standard}: the title has ${r.width} px`);
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a computer: the title stands still whatever the page holds; only what is under it is narrower', { skip, timeout: 120_000 }, async () => {
+  for (const size of [wide, { width: 1920, height: 1080 }]) {
+    const { ctx, page, errors, push } = await open(browser, dist, size, all);
+    const title = () => page.locator('h1.page-title').evaluate((e) => { const { left, top } = e.getBoundingClientRect(); return [Math.round(left), Math.round(top)]; });
+    const under = () => page.locator('.inbox-lists').evaluate((e) => Math.max(...[...e.children].map((c) => Math.round(c.getBoundingClientRect().width))));
+    const at = await title();
+    await push({ Works: 'busy' });
+    await page.locator('.inbox-none').first().waitFor();
+    assert.deepEqual(await title(), at, `${size.width}: nothing needs you`);
+    await push({});
+    const none = page.locator('.empty-state');
+    await none.waitFor();
+    assert.deepEqual(await title(), at, `${size.width}: nothing runs`);
+    const [box, main] = [(await none.locator('.empty-title').boundingBox())!, (await page.locator('.page.mission-inbox').boundingBox())!];
+    assert.ok(Math.abs(box.x + box.width / 2 - main.x - main.width / 2) <= 8, 'and that stands in the middle');
+    await push(all);
+    await page.locator('.inbox-lists.columns').waitFor();
+    await page.locator('h1.page-title button').first().click();
+    await page.getByRole('menuitemradio', { name: 'Space', exact: true }).click();
+    await page.locator('.inbox-lists:not(.columns)').waitFor();
+    assert.deepEqual(await title(), at, `${size.width}: by project`);
+    assert.ok((await under()) <= 920, `${await under()} wide`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
+test("a row's ground answers the mouse, on the group's card too", { skip, timeout: 120_000 }, async () => {
+  const { ctx, page } = await open(browser, dist, desktop, all);
+  const row = page.locator('main .rows .session-entry-link', { hasText: 'Done' });
+  await row.waitFor();
+  const seen = () => row.evaluate((e) => getComputedStyle(e).backgroundColor);
+  const rest = await seen();
+  await row.hover();
+  await page.waitForTimeout(300);
+  assert.notEqual(await seen(), rest);
+  assert.notEqual(await seen(), await page.locator('main .rows').first().evaluate((e) => getComputedStyle(e).backgroundColor), 'not the card it is on');
   await ctx.close();
 });

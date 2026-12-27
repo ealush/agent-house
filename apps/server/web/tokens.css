@@ -26,6 +26,14 @@
   --sunken: #15161f; /* code and command blocks, fields, the terminal */
   /* what a phone's conversation stands on, and what lies on one there (phone) and on a desktop's surface (read):
      worked out from the four above (readingTones.ts), for a palette as it's applied */
+  /* A project's name (projectTones.ts) */
+  --project-0: #eca47f;
+  --project-1: #dfad6d;
+  --project-2: #c6b96b;
+  --project-3: #7cbff2;
+  --project-4: #97b7f8;
+  --project-5: #b4adf4;
+  --project-6: #cda5e6;
   --reading: #202231;
   --read-raised: #323441;
   --read-sunken: #15161f;
@@ -230,6 +238,7 @@
   --corner-code: 12px;
   --corner-block: var(--corner-code); /* anything else on its own ground: a notice, a picture, a bubble */
   --corner-composer: 24px;
+  --corner-group: 24px; /* a group of the Inbox: its rows on one card */
   --corner-sheet: 20px;
   --corner-mark: 4px; /* inside a line of text: a key, inline code, a box to tick */
   --corner-tile: 25%; /* an agent's or a project's picture, at any size */
@@ -379,6 +388,14 @@
   --sunken: #eceef3;
   /* what a phone's conversation stands on, and what lies on one there (phone) and on a desktop's surface (read):
      worked out from the four above (readingTones.ts), for a palette as it's applied */
+  /* A project's name (projectTones.ts) */
+  --project-0: #9c470d;
+  --project-1: #7f5b2b;
+  --project-2: #6e6429;
+  --project-3: #36688d;
+  --project-4: #3c5fad;
+  --project-5: #6154a8;
+  --project-6: #7c4a98;
   --reading: #ffffff;
   --read-raised: #f5f6f9;
   --read-sunken: #eceef3;
