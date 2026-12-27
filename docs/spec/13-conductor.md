@@ -613,6 +613,10 @@ What a limit holds back (a queue, what other sessions say, SES-6) waits only
 while ah is sure of it: a time it can't read, one that's past, or one more than eight days
 off holds nothing. A message refused costs little, a queue held for days a lot.
 
+After a restart ah reads on from where the failure, or the last attempt, left the
+conversation: what the agent did meanwhile counts, and the error it was just told to go on
+from isn't a new one. So a restart never makes it send the continuation twice.
+
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
 conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
 transcript; for every other agent ah can read, an answer from the model, as the chat shows
