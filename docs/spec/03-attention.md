@@ -117,9 +117,13 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   a block that would be empty is not drawn.
 - **Needs you**, counted once: the heading, the sidebar's and the tab bar's badge and the
   tab's title all show the same number (`needsYou`, status.ts). One column:
-  the first is open, as tall as what it asks;
+  the first two are open, each as tall as what it asks;
   each next one is a plain line (mark, title, question, time) that a click
-  opens in place, the keyboard on its title and never on an answer. A card's title, question
+  opens in place, the keyboard on its title and never on an answer. One that comes later goes below them all. With one open,
+  the line right under it opens by itself, and only that one: over an open card it would push that down. It waits until no hand
+  is near: nothing pressed, scrolled or moved for a second, no mouse over the groups it would move (its own column, where they
+  stand side by side), its line not over the top of the screen; and until a second after an answer of yours, 5 s after a card
+  that went by itself. No open card moves as it opens, and it lets presses pass for its first 400 ms. You open as many as you like. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
   one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).
@@ -142,7 +146,14 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
   comes back if the host still shows the same request 10 s later; another request shows at once. While
   an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
-  another device first, it goes with one quiet line, never as a failure. In the web client an answer refused
+  another device first, it goes with one quiet line, never as a failure. **In the web client the same goes for an answer
+  given in the Inbox**: its card, every count and its session's row say so as soon as the host took it; the conversation
+  itself waits for the host's word. The card goes as part of your own press, however long the host took: what's under it comes up
+  into its place, and an open one that does takes no press for a whole second. For as long, a second press on that spot, or
+  Enter again, opens no line or row that came up there. Pressed something else meanwhile, or scrolled? Then it goes like one that
+  goes by itself, and nothing moves under your hand. One that comes back stands in its own place again, as a line if others are
+  open, and moves nothing you see. A screen in front of the prompt (a sign-in) may ask on after an answer: it goes when the host
+  says so. In the web client an answer refused
   because its request has gone makes the page ask the host for the state at once, however live its
   stream looks: what's there now takes the old card's place, one line says
   the answer wasn't sent, and for 2 s that session's answers are faded and take no press, tap or key: a second,

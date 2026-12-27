@@ -1329,6 +1329,12 @@ a.card-title::after {
 .app .mission-inbox .requests .card-head > .card-from {
   margin-inline-end: -8px;
 }
+.app .mission-inbox .requests .need-open .card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--lines, none);
+  overflow: hidden;
+}
 /* Whose job asks is under what it asks, where it stands while that's a line. */
 .app .mission-inbox .requests .card-decision > .card-head {
   flex-wrap: wrap;

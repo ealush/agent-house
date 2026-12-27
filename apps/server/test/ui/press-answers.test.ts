@@ -1231,12 +1231,12 @@ for (const [name, , path] of ENGINES) for (const named of [true, false]) test(`$
 });
 
 for (const [name, , path] of ENGINES) test(`${name}, the Inbox: a digit too early for a card you just opened shows nothing: the keyboard stays where it was`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, () => inTime(async () => {
-  const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting', B: 'waiting' } }, '', '.need-line');
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'waiting', B: 'waiting', C: 'waiting' } }, '', '.need-line');
   const line = page.locator('.need-line').first();
-  await notes(page, `document.querySelectorAll('.need-open')[1]?.querySelector('.ask-option')`);
+  await notes(page, `document.querySelectorAll('.need-open')[2]?.querySelector('.ask-option')`);
   await line.focus();
   await line.evaluate((e: HTMLElement) => e.click());
-  await page.locator('.need-open').nth(1).locator('.ask-option').first().waitFor();
+  await page.locator('.need-open').nth(2).locator('.ask-option').first().waitFor();
   const at = () => page.evaluate(() => { const e = document.activeElement!; return `${e.closest('[data-need]')?.getAttribute('data-need')} ${e.className}`; });
   const was = await at();
   assert.match(was, /card-title/);

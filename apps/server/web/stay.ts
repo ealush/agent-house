@@ -14,6 +14,12 @@ const OWN_MS = 600;
 let hand = -Infinity;
 if (typeof window !== 'undefined') for (const t of ['pointerdown', 'wheel', 'touchmove', 'keydown']) window.addEventListener(t, () => (hand = performance.now()), { capture: true, passive: true });
 export const yours = (): boolean => performance.now() - hand < OWN_MS;
+let whose: boolean | null = null;
+/** Whether what the next drawing moves is your doing, whenever you pressed: the card you answered goes, or one goes by itself just as your finger comes down (Inbox.tsx). */
+export const yourDoing = (is: boolean): void => void (whose = is);
+/** You're scrolling. */
+let rolled = -Infinity;
+if (typeof window !== 'undefined') for (const t of ['wheel', 'touchmove']) window.addEventListener(t, () => (rolled = performance.now()), { capture: true, passive: true });
 
 /** Room this high was a card's: a line or two needs no word. */
 const CARD_PX = 80;
@@ -85,7 +91,9 @@ export class Stay {
     this.inPlace();
     const now = this.read();
     const kept = now.find(([card, { asks }]) => this.stood(card, asks) && this.seen(this.was.get(card)!.y));
-    if (!kept || yours() || !this.box.clientHeight || this.window !== `${innerWidth} ${innerHeight} ${window.visualViewport?.height}`) {
+    const own = whose === false ? performance.now() - rolled < OWN_MS : whose || yours();
+    whose = null;
+    if (!kept || own || !this.box.clientHeight || this.window !== `${innerWidth} ${innerHeight} ${window.visualViewport?.height}`) {
       this.remember();
       return false;
     }

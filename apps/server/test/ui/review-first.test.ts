@@ -53,14 +53,11 @@ for (const [name, device] of [['desktop', { viewport: { width: 1440, height: 900
     await page.evaluate((h) => (location.hash = h), `review/${host.stackId}/1`);
     await page.locator('.review-diff .dl.add', { hasText: 'export const b = 2;' }).waitFor({ timeout: 20_000 });
     await page.locator('.review-diff .dl.del', { hasText: 'export const b = 1;' }).waitFor();
-    // The Inbox tells the two apart, open and folded.
+    // The Inbox tells the two apart; folded, too (answers-stand-still.test.ts).
     await page.evaluate(() => (location.hash = 'inbox'));
     const never = "Pushed fixes · you haven't reviewed this layer yet";
     const card = (title: string, says: string) => page.locator('.card-review', { hasText: title }).locator('.card-kind', { hasText: says });
     await card('Add b', 'Updated since your review').waitFor({ timeout: 20_000 });
-    const folded = page.locator('.need-line', { hasText: 'Add c' });
-    await folded.locator('.need-ask', { hasText: never }).waitFor();
-    await folded.click();
     await card('Add c', never).waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();

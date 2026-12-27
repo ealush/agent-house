@@ -142,11 +142,16 @@ async function answer(by: Browser, size: keyof typeof SIZES, who: string, how: '
   };
   await page.goto('https://ah.test/');
   const line = page.locator('[data-line]', { hasText: who });
-  await line.waitFor();
+  const open = page.locator('[data-need]', { hasText: who });
+  await line.or(open).first().waitFor();
   await page.waitForTimeout(500);
-  const key = (await line.getAttribute('data-line'))!;
-  await see(line);
-  await press(line);
+  // One of the first two is open already.
+  const key = (await open.count()) ? (await open.getAttribute('data-need'))! : (await line.getAttribute('data-line'))!;
+  if (await open.count()) await open.locator('.card-title').first().focus();
+  else {
+    await see(line);
+    await press(line);
+  }
   const yes = page.locator(`[data-need="${key}"] button`, { hasText: 'Yes' }).first();
   await yes.waitFor();
   // An answer that only just came takes no press (web/askGuard.ts).

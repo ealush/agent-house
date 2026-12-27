@@ -313,9 +313,9 @@ export function nextAfterYours(w: Win | undefined, was?: Win, now = performance.
  * `itself`: it opened by itself. `before`: what it asked when it last stood here.
  * The next part of a question you answered counts from your last press, however late it comes: nothing is
  * sent before the look back, so a wrong pick there can be put right. One answered elsewhere came unasked.
- * `after`: it opened in the place of one you've just answered. (What the same session asks next is known here.)
+ * `after`: it opened in the place of one you've just answered, or came up there, open: when. (What the same session asks next is known here.)
  */
-export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after = false): { asked: number; held: boolean; /** It rests for the longer time. */ long: boolean; used: () => void } {
+export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after: number | boolean = 0): { asked: number; held: boolean; /** It rests for the longer time. */ long: boolean; used: () => void } {
   const asked = useAskSince(w);
   const [was, setWas] = useState(() => ({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w), next: nextAfterYours(w) }));
   // Counted, so one that changes again while it waits waits from then.
@@ -330,9 +330,15 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win, a
     if (w?.askId || next || wasUsed(was.by)) setWait(wait + 1);
   }
   const part = was.part;
-  // Only as it opens: what it asks next waits as any other does.
-  const [opened] = useState(asked);
-  const long = was.next || (after && asked === opened);
+  // Only as it comes there: what it asks next waits as any other does.
+  const [opened, setOpened] = useState(asked);
+  // Open already, and now in that place: from here on as well.
+  const [came, setCame] = useState(after);
+  if (after !== came) {
+    setCame(after);
+    if (after) (setOpened(asked), setWait(wait + 1));
+  }
+  const long = was.next || (!!after && asked === opened);
   const ms = long ? AFTER_MS : SETTLE_MS;
   // Before it's drawn: a part that comes late enough is never seen taking no press.
   useLayoutEffect(() => {

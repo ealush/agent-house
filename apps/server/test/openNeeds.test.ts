@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Win } from '../web/api.ts';
-import { ANSWERED_MS, BARE_MS, nothingOpen, openNext, type Asked, type Now, type Open } from '../web/openNeeds.ts';
+import { ANSWERED_MS, BARE_MS, HAND_MS, nothingOpen, OPEN, openNext, type Asked, type Now, type Open } from '../web/openNeeds.ts';
 
 const asking = (key: string, ask: number) => ({ key, title: key, asks: { uid: key, askId: `${key}${ask}` } as Win });
 
@@ -18,7 +18,7 @@ function page() {
       assert.deepEqual(openNext(was, items, space, all), out, 'a drawing thrown away leaves nothing behind');
       was = out.next;
       pressed = [];
-      return { shown: out.next.shown, place: out.next.place, after: out.after };
+      return { shown: out.next.shown, place: out.next.place, after: out.after, second: out.second, waits: out.waits };
     },
   };
 }
@@ -52,6 +52,7 @@ function walk(seed: number, seen: Map<string, number>) {
   let place: Open['place'] = null;
   /** The last request that went from an open card, and when. */
   let left = { at: -Infinity, yours: false };
+  let first = true;
   const story: string[] = [];
   const told = (rule: string) => `${rule}\nseed ${seed}\n${story.join('\n')}`;
   for (let step = 0; step < 30; step++) {
@@ -75,8 +76,9 @@ function walk(seed: number, seen: Map<string, number>) {
     order = [...order.filter((k) => asks.has(k)), ...[...asks.keys()].filter((k) => !order.includes(k))];
     const items = order.map((k) => asking(k, asks.get(k)!));
     const draws = 1 + one([1, 2, 3]);
+    const near = one([true, false]);
     for (let d = 0; d < draws; d++) {
-      const out = it.draw(items, { at, answered, rests: (w) => refused.has(w?.askId ?? '') });
+      const out = it.draw(items, { at, answered, rests: (w) => refused.has(w?.askId ?? ''), near: () => near });
       story.push(`   ${items.map((n) => `${n.asks!.askId}${out.shown.includes(n.key) ? '*' : ''}`).join(' ')}${out.place ? `  ${out.place.key} ${out.place.line ? 'at its line' : `under ${out.place.under}`} (${out.place.n})` : ''}`);
       const went = shown.filter((k) => asks.get(k) !== asked.get(k));
       if (went.length) {
@@ -87,7 +89,16 @@ function walk(seed: number, seen: Map<string, number>) {
       const wasThere = shown.filter((k) => asks.has(k) && asks.get(k) === asked.get(k));
       for (const k of wasThere) assert.ok(out.shown.includes(k), told(`${k} was open, nobody touched it, and it closed`));
       for (const k of pressed) if (asks.has(k)) assert.ok(out.shown.includes(k), told(`${k}'s line was pressed, and it isn't open`));
-      for (const k of out.shown.filter((k) => !wasThere.includes(k) && !pressed.includes(k))) {
+      if (out.second) {
+        const k = out.second;
+        assert.ok(out.shown.length === OPEN && out.shown.includes(k), told(`${k} opens as the second, and ${out.shown} are open`));
+        const over = out.shown.filter((o) => o !== k && order.indexOf(o) > order.indexOf(k));
+        assert.deepEqual(over, [], told(`${k} opens by itself over one that's open, and pushes it down`));
+        assert.ok(first || !near, told(`${k} opens by itself under a hand`));
+        assert.ok(first || at - left.at >= (left.yours ? HAND_MS : BARE_MS), told(`${k} opens by itself right after another went`));
+        seen.set('a second one', (seen.get('a second one') ?? 0) + 1);
+      }
+      for (const k of out.shown.filter((k) => !wasThere.includes(k) && !pressed.includes(k) && k !== out.second)) {
         const own = out.place?.key === k && out.place.n !== place?.n;
         const why = refused.has(`${k}${asks.get(k)}`) ? 'it rests' : left.yours && (out.after || k === answered.key) ? 'after your answer' : own ? 'in a place of its own' : at - left.at >= BARE_MS ? 'nothing stood there' : null;
         assert.ok(why, told(`${k}${asks.get(k)} stands open where another stood`));
@@ -96,6 +107,7 @@ function walk(seed: number, seen: Map<string, number>) {
         seen.set(why!, (seen.get(why!) ?? 0) + 1);
       }
       [shown, place, asked] = [out.shown, out.place, new Map(asks)];
+      first = false;
     }
   }
 }
@@ -103,16 +115,16 @@ function walk(seed: number, seen: Map<string, number>) {
 test('whatever comes, and however often the page draws: none opens where another stood, a pressed line opens, an open card stays', () => {
   const seen = new Map<string, number>();
   for (let seed = 1; seed <= 5000; seed++) walk(seed, seen);
-  for (const what of [...DOES, 'it rests', 'after your answer', 'in a place of its own', 'nothing stood there']) assert.ok((seen.get(what) ?? 0) > 200, `${what}: ${seen.get(what)}`);
+  for (const what of [...DOES, 'it rests', 'after your answer', 'in a place of its own', 'nothing stood there', 'a second one']) assert.ok((seen.get(what) ?? 0) > 200, `${what}: ${seen.get(what)}`);
 });
 
 test('an answer of yours counts for the card that went by it, not for what goes there after', () => {
   const it = page();
-  const rests = () => false;
-  it.draw([asking('A', 1)], { at: 1000, answered: { key: '', at: -Infinity }, rests });
+  const [rests, near] = [() => false, () => true];
+  it.draw([asking('A', 1)], { at: 1000, answered: { key: '', at: -Infinity }, rests, near });
   const answered = { key: 'A', at: 2000 };
-  assert.equal(it.draw([asking('A', 2)], { at: 2100, answered, rests }).place, null, 'it asks on after your answer');
-  const { shown, place } = it.draw([asking('A', 3)], { at: 4000, answered, rests });
+  assert.equal(it.draw([asking('A', 2)], { at: 2100, answered, rests, near }).place, null, 'it asks on after your answer');
+  const { shown, place } = it.draw([asking('A', 3)], { at: 4000, answered, rests, near });
   assert.deepEqual([shown, place?.under], [['A'], 'A'], 'asked something else with no answer of yours: under its own place');
 });
 
@@ -121,16 +133,20 @@ function told() {
   const it = page();
   let answered = { key: '', at: -Infinity };
   const refused = new Set<string>();
+  let near = true;
   return {
+    /** A hand is at the list until it says so. */
+    away: () => void (near = false),
+    back: () => void (near = true),
     press: it.press,
     answer: (key: string, at: number) => void (answered = { key, at }),
     refuse: (key: string, ask: string) => void ((answered = { key: '', at: -Infinity }), refused.add(ask)),
     rested: () => refused.clear(),
     at(at: number, asks: string, space = '') {
       const items = asks.split(' ').filter(Boolean).map((a) => asking(a[0]!, Number(a[1])));
-      const draw = () => it.draw(items, { at, answered, rests: (w) => refused.has(w?.askId ?? '') }, space);
+      const draw = () => it.draw(items, { at, answered, rests: (w) => refused.has(w?.askId ?? ''), near: () => near }, space);
       const first = draw();
-      for (let i = 0; i < 2; i++) assert.deepEqual({ ...draw(), after: first.after }, first, 'drawn again, it says the same');
+      for (let i = 0; i < 2; i++) assert.deepEqual({ ...draw(), after: first.after, second: first.second, waits: first.waits }, first, 'drawn again, it says the same');
       return { open: first.shown.join(' '), place: first.place && (first.place.line ? 'its line' : `under ${first.place.under}`), after: first.after };
     },
   };
@@ -138,9 +154,7 @@ function told() {
 /** A and B, both open. */
 function both() {
   const t = told();
-  t.at(1000, 'A1 B1');
-  t.press('B');
-  assert.equal(t.at(2000, 'A1 B1').open, 'A B');
+  assert.equal(t.at(1000, 'A1 B1').open, 'A B');
   return t;
 }
 
@@ -166,7 +180,8 @@ test('a line that asked something else, twice, when the open one goes by itself:
 });
 test('a line pressed in the very step its session asks something else opens', () => {
   const t = told();
-  t.at(1000, 'A1 B1');
+  t.at(1000, 'A1');
+  t.at(1500, 'A1 B1');
   t.press('B');
   assert.equal(t.at(2000, 'A1 B2').open, 'A B');
 });
@@ -203,4 +218,52 @@ test('your answer turns out refused once the next one has opened: that one stays
   assert.equal(t.at(2100, 'B1').after, true);
   t.refuse('A', 'A2');
   assert.deepEqual(t.at(2400, 'B1 A2'), { open: 'B', place: null, after: false });
+});
+
+test('the page opens with the first two open, the others are lines', () => {
+  assert.equal(told().at(1000, 'A1 B1 C1 D1').open, 'A B');
+  assert.equal(told().at(1000, 'A1').open, 'A');
+});
+test('one that comes later goes under what is open: a line while a hand is near, open once it is not, and a third stays a line', () => {
+  const t = told();
+  t.at(1000, 'A1');
+  assert.equal(t.at(9000, 'A1 B1').open, 'A');
+  t.away();
+  assert.equal(t.at(9100, 'A1 B1').open, 'A B');
+  assert.equal(t.at(20_000, 'A1 B1 C1').open, 'A B');
+});
+test('your answer sends the first away: the next line waits for your hand to go, and for a second at least', () => {
+  const t = told();
+  t.at(1000, 'A1 B1 C1');
+  t.answer('A', 2000);
+  assert.equal(t.at(2100, 'B1 C1').open, 'B');
+  t.away();
+  assert.equal(t.at(2100 + HAND_MS - 1, 'B1 C1').open, 'B', 'too soon');
+  t.back();
+  assert.equal(t.at(8000, 'B1 C1').open, 'B', 'the hand is near');
+  t.away();
+  assert.equal(t.at(8100, 'B1 C1').open, 'B C');
+});
+test('the second goes by itself: nothing opens in its place for as long as a finger may be on its way to it', () => {
+  const t = told();
+  t.at(1000, 'A1 B1 C1');
+  t.away();
+  assert.equal(t.at(9000, 'A1 C1').open, 'A');
+  assert.equal(t.at(9000 + BARE_MS - 1, 'A1 C1').open, 'A');
+  assert.equal(t.at(9000 + BARE_MS, 'A1 C1').open, 'A C');
+});
+test('a line over the open one never opens by itself: it would push that down', () => {
+  const t = both();
+  t.at(3000, 'A2 B1');
+  t.away();
+  assert.equal(t.at(60_000, 'A2 B1').open, 'B');
+  assert.equal(t.at(60_100, 'A2 B1 C1').open, 'B C');
+});
+test('three you opened stay open, and no other opens beside them', () => {
+  const t = told();
+  t.at(1000, 'A1 B1 C1 D1');
+  t.press('C');
+  t.away();
+  assert.equal(t.at(20_000, 'A1 B1 C1 D1').open, 'A B C');
+  assert.equal(t.at(40_000, 'A1 B1 C1 D1').open, 'A B C');
 });

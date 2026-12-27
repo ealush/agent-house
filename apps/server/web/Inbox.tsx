@@ -12,7 +12,8 @@ import type { HistoryItem, HostApi, ReviewAlert, SearchHit, State, Win } from '.
 import { nothingOpen, openNext, type Open, type Place } from './openNeeds.ts';
 import { landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useSettling, useMayAnswer, useRests, yourNextPart } from './askGuard.ts';
 import { quiet } from './pressAnswers.ts';
-import { useStay } from './stay.ts';
+import { useStay, yourDoing } from './stay.ts';
+import { answeredHere, answerGiven } from './answersHere.ts';
 import { useStill } from './still.ts';
 import { AskPanel, AskSummary, DenyOnly, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
@@ -28,6 +29,7 @@ import { opensElsewhere, sessionLink } from './sessionKeys.ts';
 import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrder.ts';
 import { SessionMark } from './SessionMark.tsx';
 import { projectColor } from './projectColor.ts';
+import { handNear, handStays, holdAgain, watchHand } from './handNear.ts';
 import { useFlip } from './useFlip.ts';
 import { useKeptRoom } from './useKeptRoom.ts';
 import { machineName, machineNote } from './machines.ts';
@@ -271,12 +273,21 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
   const needs = asking.length + cards;
   // For the menu: how many need you in each Space, also in one you're not looking at.
   const needsThere = needsBy(all, (x) => `${x.host}\n${placedSpace(x, spaced)}`);
-  // What needs you, most urgent first: the first open, each other one line that opens in place.
-  const answered = useRef({ key: '', at: -Infinity });
-  const answers = (key: string) => (out: unknown) => {
-    const mine = (answered.current = { key, at: performance.now() });
-    const none = () => void (answered.current === mine && (answered.current = { key: '', at: -Infinity }));
-    void Promise.resolve(out).then((went) => went === false && none(), none);
+  // What needs you, most urgent first: the first two open, each other one line that opens in place.
+  const answered = useRef(NOBODY);
+  const answers = (key: string, w?: Win) => (out: unknown, asksOn = false) => {
+    const mine = (answered.current = { key, at: performance.now(), stays: handStays(key) });
+    // Over as soon as the host took it (answersHere.ts).
+    const over = w && !asksOn ? answerGiven(w) : () => {};
+    const none = () => {
+      if (answered.current === mine) answered.current = NOBODY;
+      over(false);
+    };
+    void Promise.resolve(out).then((went) => {
+      if (went === false) return none();
+      mine.at = performance.now();
+      over(true);
+    }, none);
   };
   const asks: Need[] = [
     ...incidents.map((i): Need => ({
@@ -293,7 +304,7 @@ export function Inbox({ state: all, project: storedChoice, setProject, narrow, s
       title: w.title,
       line: snippet(w),
       at: lastActive(w),
-      card: <AskCard inSpace={!!chosen} w={w} client={answering(clientFor(w.host), answers(w.key), !!w.ask?.dialog && w.ask.dialog.answered + 1 < w.ask.dialog.total)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={(w, a) => answers(w.key)(onAnswer(w, a))} />,
+      card: <AskCard inSpace={!!chosen} w={w} client={answering(clientFor(w.host), answers(w.key, w), !!w.ask?.dialog && w.ask.dialog.answered + 1 < w.ask.dialog.total)} multiHost={multiHost} narrow={narrow} onOpen={onOpen} onAnswer={(w, a) => answers(w.key, w)(onAnswer(w, a))} />,
     })),
     ...reviews.map((r): Need => ({
       key: `${r.stackId}:${r.pr}:${r.kind}`,
@@ -691,31 +702,34 @@ function useRoomFor(width: string): boolean {
 /** One thing that waits on you: as a line (its mark, title, question and time), and as its card. */
 type Need = { key: string; /** The session that asks: it can ask again in the same card. */ asks?: Win; mark: React.ReactNode; color?: string; title: string; line?: React.ReactNode; at?: number; card: React.ReactNode };
 
-/** What needs you, in the order it stands: one that comes while you're here goes below, so it never pushes an answer down under your finger. */
+/** What needs you, in the order it stands: one that comes while you're here goes below, so it never pushes an answer down under your finger.
+ *  One you answered keeps its place until the host is done with it: it may show again (answersHere.ts). */
 function useSteadyOrder(items: Need[]): Need[] {
   const was = useRef<string[]>([]);
   const at = (n: Need) => (was.current.includes(n.key) ? was.current.indexOf(n.key) : was.current.length);
   const steady = [...items].sort((a, b) => at(a) - at(b));
   useLayoutEffect(() => {
-    was.current = steady.map((n) => n.key);
+    const here = steady.map((n) => n.key);
+    was.current = [...was.current.filter((k) => here.includes(k) || answeredHere(k)), ...here.filter((k) => !was.current.includes(k))];
   });
   return steady;
 }
 
 /** The request you last sent an answer to from its card here, and when. */
-type Answered = { current: { key: string; at: number } };
+type Answered = { current: { key: string; at: number; /** The hand that gave it is still there. */ stays: () => boolean } };
+const NOBODY: Answered['current'] = { key: '', at: -Infinity, stays: () => false };
 /** The same host, and `sent` told of each answer that goes to it, with how that ends: only an answer that gets there is one, not a press that
- *  opens or ticks something in the card, a step back, nor a question (`step`) with more of them to come. */
-function answering(client: HostApi, sent: (out: Promise<unknown>) => void, step = false): HostApi {
-  const told = <A extends unknown[], R>(send: (...a: A) => Promise<R>, is: (...a: A) => boolean = () => true) => (...a: A): Promise<R> => {
+ *  opens or ticks something in the card, a step back, nor a question (`step`) with more of them to come. A screen in front of the prompt may ask on (`asksOn`). */
+function answering(client: HostApi, sent: (out: Promise<unknown>, asksOn?: boolean) => void, step = false): HostApi {
+  const told = <A extends unknown[], R>(send: (...a: A) => Promise<R>, is: (...a: A) => boolean = () => true, asksOn = false) => (...a: A): Promise<R> => {
     const out = send(...a);
-    if (is(...a)) sent(out);
+    if (is(...a)) sent(out, asksOn);
     return out;
   };
   const { choose, answerGate, answerQuestion, answerQuestions, decideRun, restore, restoreInterrupted, dismissInterrupted } = client;
   return {
     ...client,
-    choose: told(choose), answerQuestions: told(answerQuestions), answerQuestion: told(answerQuestion, () => !step), answerGate: told(answerGate, (_, a) => !('back' in a)),
+    choose: told(choose), answerQuestions: told(answerQuestions), answerQuestion: told(answerQuestion, () => !step), answerGate: told(answerGate, (_, a) => !('back' in a), true),
     decideRun: told(decideRun), restore: told(restore), restoreInterrupted: told(restoreInterrupted), dismissInterrupted: told(dismissInterrupted),
   };
 }
@@ -730,8 +744,13 @@ function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   const now = performance.now();
   const taken = pressed.current;
   const { stood } = was.current;
-  const { next, lead, after: yours } = openNext(was.current, items, page, { at: now, pressed: taken, answered: answered.current, yourNextPart, rests: (w) => restsUntil(w, now) > now });
+  const near = (line: string) => handNear(document.querySelector(`[data-line="${CSS.escape(line)}"]`));
+  // Your hand has gone on to something else: what goes now may have it on its way there, as if it went by itself.
+  const { next, lead, after: inPlace, up, yours, second, waits } = openNext(was.current, items, page, { at: now, pressed: taken, answered: answered.current.stays() ? answered.current : NOBODY, yourNextPart, rests: (w) => restsUntil(w, now) > now, near });
+  const waiting = waits && waits.key;
   useLayoutEffect(() => {
+    if (yours !== null) yourDoing(yours);
+    if (yours) holdAgain();
     was.current = next;
     pressed.current = pressed.current.filter((k) => !taken.includes(k));
   });
@@ -739,15 +758,25 @@ function useOpenNeeds(items: Need[], page: string, answered: Answered) {
   // Only on a page you haven't touched since it loaded is there no such finger.
   const drawn = useRef(false);
   const settling = useRef<string | null>(null);
+  const settles = useRef<string | null>(null);
   if (lead && (drawn.current || lastPress() > -Infinity)) settling.current = lead;
-  const after = useRef<string | null>(null);
-  if (yours) after.current = lead;
+  if (second && (drawn.current || lastPress() > -Infinity)) settles.current = second;
+  const after = useRef({ keys: [] as string[], at: 0 });
+  if (inPlace || up.length) after.current = { keys: inPlace ? [lead!] : up, at: now };
   useEffect(() => void (drawn.current = true), []);
+  useEffect(watchHand, []);
+  const from = waits?.from ?? 0;
+  // The line under what's open opens by itself once no hand is near.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => performance.now() >= from && !near(waiting) && draw(), 250);
+    return () => clearInterval(timer);
+  }, [waiting, from]);
   const open = (key: string) => {
     pressed.current = [...pressed.current, key];
     draw();
   };
-  return { shown: next.shown, settling: settling.current, after: after.current, place: next.place, stood, open };
+  return { shown: next.shown, settling: [settling.current, settles.current], after: (key: string) => (after.current.keys.includes(key) ? after.current.at : 0), place: next.place, stood, open };
 }
 
 /** The open cards that went from over one that's still open, by that one's key: it stays where it is (stay.ts), and the room says whose it was. */
@@ -784,7 +813,7 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
     <div className="cards requests" ref={box}>
       {items.map((n) =>
         open.shown.includes(n.key) ? (
-          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling === n.key} after={open.after === n.key} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
+          <OpenNeed key={n.key} id={n.key} asks={n.asks} settle={open.settling.includes(n.key)} after={open.after(n.key)} place={open.place?.key === n.key ? open.place : null} before={open.stood.get(n.key)} onSettled={onSettled}>
             {!!gone.get(n.key)?.length && (
               <div className="need-gone">
                 {gone.get(n.key)!.map((g) => (
@@ -826,12 +855,23 @@ function NeedsList({ items, open, onSettled }: { items: Need[]; open: ReturnType
 const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered ?? ''}` : undefined);
 
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
-function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It came up into the place of one you've just answered. */ after: boolean; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
+function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** When it came up into the place of one you've just answered. */ after: number; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
   const { asked, held, long, used } = useSettling(asks, settle, before, after);
   const came = useAskCame(asks);
   const box = useRef<HTMLDivElement>(null);
   useStill(box, asks);
+  // Its title keeps the lines it has as it opens: one that gets longer moves nothing under it.
+  useLayoutEffect(() => {
+    const title = box.current!.querySelector<HTMLElement>('.card-title')!;
+    const fit = () => {
+      title?.style.removeProperty('--lines');
+      title?.style.setProperty('--lines', `${Math.round(title.offsetHeight / parseFloat(getComputedStyle(title).lineHeight))}`);
+    };
+    fit();
+    addEventListener('resize', fit);
+    return () => removeEventListener('resize', fit);
+  }, []);
   const landed = useRef(-Infinity);
   const waited = useRef(false);
   useEffect(() => {
