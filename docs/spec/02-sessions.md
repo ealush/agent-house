@@ -174,10 +174,12 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   whatever its footer says (its update offer takes Enter as "Update now"). The
   message stays queued and goes in once the agent is at its prompt.
 - At a usage limit whose reset the provider named, nothing of it goes in before then: the
-  agent would refuse each message in turn. Nor does what another session or ah itself says,
-  which joins the queue; what you send, and Send now, go in at once, and a queued message
-  that switches the model does, since a limit can be one model's. It's over as soon as the
-  agent answers something, whatever the notice on its screen still says (CND-5).
+  agent would refuse each message in turn. Nor does what another session, a job or ah itself
+  says, which joins the end of the queue. What you send goes in at once, past those waiting,
+  which stay in their order; so does Send now, and a queued message that switches the model,
+  since a limit can be one model's. (A second one of yours, sent before the first is seen in
+  the conversation, joins the queue as always.) It's over as soon as the agent answers
+  something, whatever the notice on its screen still says. In doubt nothing is held (CND-5).
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`, `limit`,
   `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that
   takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:

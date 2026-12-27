@@ -23,7 +23,8 @@ import { conversationKey } from '../registry.ts';
 import { ADAPTERS, DOC_ADAPTERS } from '../feed/feed.ts';
 import type { Entry } from '../feed/schema.ts';
 import type { StoreVersion } from '../feed/storeVersion.ts';
-import { answered, classify, progressed as progressedIn, transcriptErrors, type Finding } from './classify.ts';
+import { answered, classify, lastError, progressed as progressedIn, standing as standingIn, transcriptErrors, type Finding } from './classify.ts';
+import { limitNotice } from '../limitWords.ts';
 import { DomainError } from '../errors.ts';
 
 import type { RecoveryConfig } from './settings.ts';
@@ -78,10 +79,19 @@ export class RecoveryError extends DomainError {
 
 const now = () => Math.floor(Date.now() / 1000);
 const progressed = (adapter: string, lines: string[]) => progressedIn(adapter, lines, ADAPTERS[adapter]);
+const standing = (adapter: string, lines: string[]) => standingIn(adapter, lines, ADAPTERS[adapter]);
+const said = (f: Finding) => f.text.replace(/\s+/g, ' ').trim().slice(0, 400);
 /** Its conversation is a database: no lines to read on from, but each entry says when it was. */
 const isDatabase = (adapter: string) => adapter in DOC_ADAPTERS;
+const afterLastError = (adapter: string, lines: string[]) => lines.slice(lines.findLastIndex((l) => transcriptErrors(adapter, [l]).length > 0) + 1);
 const goingAgain = (row: Row) => (row.state === 'resuming' ? 'the agent is working again after the continuation' : 'the agent went on by itself (or you moved it on)');
 const ACTIVE = ['waiting_capacity', 'recoverable', 'scheduled', 'resuming'];
+/** The agent going on ends these too: you paused it, or its attempts are spent. */
+const OPEN = [...ACTIVE, 'stopped', 'failed'];
+/** No usage limit runs longer: a time further off than this (seconds) was misread, and holds nothing. */
+const LONGEST_LIMIT = 8 * 86_400;
+/** The screen says the minute, the conversation at times the second. */
+const SAME_TIME = 120;
 const parse = <T>(s: string, d: T): T => {
   try {
     return JSON.parse(s) as T;
@@ -89,6 +99,15 @@ const parse = <T>(s: string, d: T): T => {
     return d;
   }
 };
+
+type Mark = { failure?: number; at?: number; notices?: string[] };
+const markOf = (row: Row) => parse<Mark>(row.markJson, {});
+/** A limit's notices, as `limitNotice` labels them: the one it was recorded from, and what its screen has said of it since. */
+const noticesOf = (row: Row): string[] => markOf(row).notices ?? [limitNotice(row.evidence, row.createdAt)?.label ?? row.evidence];
+const together = (a: string[], b: Array<string | null | undefined>) => [...new Set([...a, ...b.filter((x) => !!x) as string[]])].slice(-6);
+/** The time a notice names is that of the limit already known: to the minute, or a time of day alone ("resets 3pm") read anew a day or more on. */
+const sameTime = (notice: string, at: number, known: number) =>
+  Math.abs(at - known) <= SAME_TIME || (at > known && !/resets [A-Z][a-z]{2} \d/.test(notice) && Math.abs(((at - known + 43_200) % 86_400) - 43_200) <= SAME_TIME);
 
 export class RecoveryEngine {
   private db: PrismaClient;
@@ -102,8 +121,10 @@ export class RecoveryEngine {
   private actions: number[] = [];
   /** Each session's agent and status at the last pass: an agent that vanished mid-turn crashed. */
   private seen = new Map<string, { agent: string | null; status: string }>();
-  /** Limits already recovered from, by key: their notice can linger on screen; it isn't news. */
-  private settled = new Map<string, Pick<Row, 'resetsAt' | 'evidence'>>();
+  /** The limit each conversation last went on from: its notices can linger on screen; they aren't news. */
+  private settled = new Map<string, { resetsAt: number | null; notices: string[] }>();
+  /** Conversations that end on their agent's answer, by what was read last: it isn't being refused. */
+  private answeredLast = new Map<string, boolean>();
   /** When a due attempt (by its `nextAttemptAt`) first found its window looking busy, by key. */
   private lookedBusy = new Map<string, { due: number; at: number }>();
   /** The last look for an answer in a conversation that's a database, by key: how it stood, and since when one was looked for. */
@@ -115,10 +136,9 @@ export class RecoveryEngine {
   }
 
   private load(): Promise<void> {
-    // Those over before their reset too: the notice may still be on the screen, for days when it's a weekly one.
-    const over = { state: 'resolved', reason: 'rate_limit', resetsAt: { gt: now() } };
-    return (this.loaded ??= this.db.recovery.findMany({ where: { OR: [{ state: { not: 'resolved' } }, over] } }).then((rows) => {
-      for (const r of rows) r.state === 'resolved' ? this.settled.set(r.key, r) : this.rows.set(r.key, r);
+    // Limits that are over too: the notice may still be on the screen, for as long as nobody says anything there.
+    return (this.loaded ??= this.db.recovery.findMany({ where: { OR: [{ state: { not: 'resolved' } }, { reason: 'rate_limit' }] } }).then((rows) => {
+      for (const r of rows) r.state === 'resolved' ? this.settled.set(r.key, { resetsAt: r.resetsAt, notices: noticesOf(r) }) : this.rows.set(r.key, r);
     }));
   }
 
@@ -140,24 +160,32 @@ export class RecoveryEngine {
 
   /**
    * When the provider lets a session's agent go on, while it's at a usage limit: by its conversation,
-   * to the second, else by the notice on its screen. Null when no time was named, and once the agent
-   * went on: more was bought, or another account signed in, and the notice is still on its screen. Null
-   * too while an attempt to go on is made: "Go on now" is your word that it can.
+   * else by the notice on its screen. Null when no time was named, or none a limit can have, and once
+   * the agent went on: more was bought, or another account signed in, and the notice is still on its
+   * screen. Null too while an attempt to go on is made: "Go on now" is your word that it can. In doubt
+   * null: a message refused costs little, a queue held for days a lot.
    */
   limitedUntil(w: Pick<WindowView, 'uid' | 'agent' | 'harnessId' | 'limit' | 'limitResetsAt'>): number | null {
     const key = conversationKey(w.agent ?? '', w.harnessId ?? undefined, w.uid);
     const row = this.rows.get(key);
     if (row?.state === 'resuming') return null;
-    const said = row?.reason === 'rate_limit' ? row.resetsAt : null;
-    const shown = w.limit && w.limitResetsAt && !this.isOver(key, w.limit, w.limitResetsAt) ? w.limitResetsAt : null;
-    const until = said ?? shown;
-    return until && until > now() ? until : null;
+    const limit = row?.reason === 'rate_limit' ? row : null;
+    // A notice already told of is as old as it was then, whatever time its words would mean by now.
+    const news = w.limit && !this.isOver(key, w.limit, w.limitResetsAt) && !(limit && noticesOf(limit).includes(w.limit));
+    const t = now();
+    const times = [limit?.resetsAt, news ? w.limitResetsAt : null].filter((at): at is number => !!at && at > t && at <= t + LONGEST_LIMIT);
+    return times.length ? Math.max(...times) : null;
   }
 
-  /** The limit a screen's notice names is one the session has already gone on from. */
-  private isOver(key: string, text: string, resetsAt: number | null | undefined): boolean {
+  /** The limit a notice on the screen names is one the session has gone on from, or never was at: its agent only quotes it. */
+  private isOver(key: string, notice: string, resetsAt: number | null | undefined): boolean {
     const done = this.settled.get(key);
-    return !!done && (text === done.evidence || (!!resetsAt && !!done.resetsAt && resetsAt <= done.resetsAt + 120));
+    return !!this.answeredLast.get(key) || (!!done && (done.notices.includes(notice) || (!!resetsAt && !!done.resetsAt && sameTime(notice, resetsAt, done.resetsAt))));
+  }
+
+  /** A limit is over: so is every notice of it, for as long as they stand on the screen. */
+  private over(key: string, resetsAt: number | null | undefined, notices: Array<string | null | undefined>) {
+    this.settled.set(key, { resetsAt: resetsAt ?? null, notices: together([], notices) });
   }
 
   private async event(key: string, state: string, detail: string) {
@@ -180,20 +208,31 @@ export class RecoveryEngine {
     return now() + Math.min(c.maxBackoffSeconds, c.backoffSeconds * 2 ** attempts) + jitter;
   }
 
+  /** The same trouble again: a notice still on the screen, or one more refusal. What can be new in it is until when. */
+  private async seenAgain(prev: Row, f: Finding, source: string): Promise<void> {
+    const known = noticesOf(prev);
+    const named = !!f.notice && !known.includes(f.notice);
+    // The conversation's latest word counts. The screen's does where there's none yet, or for a notice
+    // that says more: not for its rounded minute, nor for one that only looks like tomorrow's by now.
+    const better = !!f.resetsAt && f.resetsAt !== prev.resetsAt && (source !== 'screen' || !prev.resetsAt
+      || (named && !sameTime(f.notice!, f.resetsAt, prev.resetsAt) && (prev.source === 'screen' || f.resetsAt > prev.resetsAt)));
+    if (!better && !named) return;
+    await this.save(prev.key, {
+      uid: prev.uid,
+      ...(f.notice ? { markJson: JSON.stringify({ ...markOf(prev), notices: together(known, [f.notice]) }) } : {}),
+      ...(better ? { resetsAt: f.resetsAt, evidence: said(f), source } : {}),
+      ...(better && prev.state === 'scheduled' ? { nextAttemptAt: this.nextAt(f, prev.attempts) } : {}),
+    });
+  }
+
   /** Something went wrong in a session: record it, and plan what to do about it. */
   async note(uid: string, key: string, f: Finding, source: 'transcript' | 'screen' | 'lifecycle', mark: number): Promise<void> {
     await this.load();
     if (f.reason === 'unknown') return;
-    if (source === 'screen' && this.isOver(key, f.text, f.resetsAt)) return;
+    if (source === 'screen' && this.isOver(key, f.notice ?? f.text, f.resetsAt)) return;
     const prev = this.rows.get(key);
-    // The same thing seen again (a notice still on screen, one error line): nothing new.
-    if (prev && prev.reason === f.reason && ACTIVE.concat(['needs_user', 'stopped', 'failed']).includes(prev.state) && (prev.state !== 'resuming' || source === 'screen')) {
-      // A newer reset time, unless it's the screen's minute-rounded one over the transcript's exact one.
-      const better = f.resetsAt && f.resetsAt !== prev.resetsAt && !(source === 'screen' && prev.source === 'transcript');
-      if (better && prev.state !== 'stopped') await this.save(key, { uid, resetsAt: f.resetsAt, source, ...(prev.state === 'scheduled' ? { nextAttemptAt: this.nextAt(f, prev.attempts) } : {}) });
-      return;
-    }
-    const evidence = f.text.replace(/\s+/g, ' ').trim().slice(0, 400);
+    if (prev && prev.reason === f.reason && [...OPEN, 'needs_user'].includes(prev.state) && (prev.state !== 'resuming' || source === 'screen')) return this.seenAgain(prev, f, source);
+    const evidence = said(f);
     if (f.reason === 'credentials') {
       await this.save(key, { uid, state: 'needs_user', reason: f.reason, evidence, source, nextAttemptAt: null, markJson: JSON.stringify({ failure: mark, at: Date.now() }) });
       await this.event(key, 'needs_user', `${evidence} — sign the agent in again; ah won't retry this on its own.`);
@@ -211,7 +250,7 @@ export class RecoveryEngine {
     }
     const at = auto ? this.nextAt(f, attempts) : null;
     const state = auto ? 'scheduled' : f.reason === 'rate_limit' ? 'waiting_capacity' : 'recoverable';
-    await this.save(key, { uid, state, reason: f.reason, evidence, source, attempts, maxAttempts: max, nextAttemptAt: at, resetsAt: f.resetsAt ?? null, markJson: JSON.stringify({ failure: mark, at: Date.now() }) });
+    await this.save(key, { uid, state, reason: f.reason, evidence, source, attempts, maxAttempts: max, nextAttemptAt: at, resetsAt: f.resetsAt ?? null, markJson: JSON.stringify({ failure: mark, at: Date.now(), ...(f.notice ? { notices: [f.notice] } : {}) }) });
     const why = f.resetsAt ? `the provider said capacity is back at ${new Date(f.resetsAt * 1000).toISOString()}` : f.retryAfter ? `the provider said to wait ${f.retryAfter}s` : `backing off (attempt ${attempts + 1} of ${max})`;
     await this.event(key, state, auto ? `${evidence} — next attempt at ${new Date(at! * 1000).toISOString()}: ${why}.` : `${evidence} — automatic recovery is off for this session${f.resetsAt ? `; it can go on after ${new Date(f.resetsAt * 1000).toISOString()}` : ''}.`);
   }
@@ -259,43 +298,53 @@ export class RecoveryEngine {
       if (!w.agent || !w.harnessId) continue;
       const key = conversationKey(w.agent, w.harnessId, w.uid);
       const t = await this.deps.transcript(w.uid).catch(() => null);
+      const row = this.rows.get(key);
+      const open = !!row && OPEN.includes(row.state);
       if (t && isDatabase(t.adapter)) {
-        const row = this.rows.get(key);
-        if (row && ACTIVE.includes(row.state) && (await this.answeredSince(t, row))) await this.resolve(key, goingAgain(row));
+        if (open && (await this.answeredSince(t, row))) await this.resolve(key, goingAgain(row), w.limit);
       } else if (t) {
         const from = this.offsets.get(key);
-        if (from === undefined) {
-          // First look (a new session, or after a restart): what the transcript ends on now is
-          // current evidence when it's an error with nothing after it, and recent (6 h).
-          const end = (await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0;
-          const tail = await this.deps.readLines(t.file, Math.max(0, end - 256 * 1024)).catch(() => null);
-          this.offsets.set(key, tail?.size ?? end);
-          const errors = tail ? transcriptErrors(t.adapter, tail.lines) : [];
-          if (tail && errors.length) {
-            const f = classify(errors[errors.length - 1]);
-            const lastError = tail.lines.map((l) => transcriptErrors(t.adapter, [l]).length > 0).lastIndexOf(true);
-            const wentOn = progressed(t.adapter, tail.lines.slice(lastError + 1));
-            // Went on while ah was down: its notice, still on the screen, is of a limit that's over.
-            if (wentOn && f.reason === 'rate_limit') this.settled.set(key, { resetsAt: f.resetsAt ?? null, evidence: f.text });
-            else if (!wentOn && (await this.deps.fresh(t.file, 6 * 3600))) await this.note(w.uid, key, f, 'transcript', tail.size);
+        // First look (a new session, or after a restart): at the end of what's there.
+        const end = from ?? (await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0;
+        const got = await this.deps.readLines(t.file, from ?? Math.max(0, end - 256 * 1024)).catch(() => null);
+        this.offsets.set(key, got?.size ?? end);
+        const lines = got?.lines ?? [];
+        const is = standing(t.adapter, lines);
+        if (is.last) this.answeredLast.set(key, is.last === 'answer');
+        const error = lastError(t.adapter, lines);
+        // Read as it's written, a line without a time of its own was written now.
+        const f = error && classify(error.text, error.at ?? (from === undefined ? undefined : now()));
+        const limited = f?.reason === 'rate_limit';
+        // The agent answered since it failed: whoever moved it on, and while ah was down too, it's going
+        // again. At the first look only what follows that failure tells: the end can hold older ones.
+        if (open && (from === undefined ? await this.answeredAfter(t, row) : is.answered)) await this.resolve(key, goingAgain(row), w.limit, f?.notice);
+        else if (is.answered) {
+          // A limit it went on from: its notice, still on the screen, isn't news.
+          if (limited && !open) this.over(key, f.resetsAt, [f.notice]);
+        } else if (from === undefined) {
+          // What it ends on now is current evidence when it's an error with nothing after it, and recent (6 h).
+          if (f && (limited || !progressed(t.adapter, afterLastError(t.adapter, lines)))) {
+            if (await this.deps.fresh(t.file, 6 * 3600)) await this.note(w.uid, key, f, 'transcript', got!.size);
+            else if (limited && f.resetsAt && f.resetsAt <= now()) this.over(key, f.resetsAt, [f.notice]);
           }
         } else {
-          const got = await this.deps.readLines(t.file, from).catch(() => null);
-          if (got && got.size !== from) {
-            this.offsets.set(key, got.size);
-            const row = this.rows.get(key);
-            // The agent wrote real work since the failure: whoever moved it on, it's going again.
-            if (row && ACTIVE.includes(row.state) && progressed(t.adapter, got.lines) && !transcriptErrors(t.adapter, got.lines).length) {
-              await this.resolve(key, goingAgain(row));
-            }
-            for (const text of transcriptErrors(t.adapter, got.lines)) await this.note(w.uid, key, classify(text), 'transcript', got.size);
-          }
+          // It wrote real work since the failure. At a limit a message to it isn't that: it may refuse it.
+          if (open && row.reason !== 'rate_limit' && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
+          for (const text of transcriptErrors(t.adapter, lines).slice(0, -1)) await this.note(w.uid, key, classify(text, now()), 'transcript', got!.size);
+          if (f) await this.note(w.uid, key, f, 'transcript', got!.size);
         }
       }
       // The usage-limit notice on screen, with the reset it prints.
-      if (w.limit && w.limitResetsAt) await this.note(w.uid, key, { reason: 'rate_limit', retryable: true, resetsAt: w.limitResetsAt, text: w.limit }, 'screen', this.offsets.get(key) ?? 0);
+      if (w.limit && w.limitResetsAt) await this.note(w.uid, key, { reason: 'rate_limit', retryable: true, resetsAt: w.limitResetsAt, text: w.limit, notice: w.limit }, 'screen', this.offsets.get(key) ?? 0);
     }
     await this.due(windows);
+  }
+
+  /** Whether the agent answered since it failed, by the lines written after that. */
+  private async answeredAfter(t: { file: string; adapter: string }, row: Row): Promise<boolean> {
+    const mark = markOf(row).failure ?? -1;
+    const got = mark > 0 ? await this.deps.readLines(t.file, mark).catch(() => null) : null;
+    return !!got && standing(t.adapter, got.lines).answered;
   }
 
   /**
@@ -304,7 +353,7 @@ export class RecoveryEngine {
    */
   private async answeredSince(t: { file: string; adapter: string }, row: Row): Promise<boolean> {
     const attempt = row.state === 'resuming' ? parse<{ at?: number }>(row.lastAttemptJson, {}).at : undefined;
-    const since = attempt ? attempt * 1000 : (parse<{ at?: number }>(row.markJson, {}).at ?? row.updatedAt * 1000);
+    const since = attempt ? attempt * 1000 : (markOf(row).at ?? row.updatedAt * 1000);
     const v = await this.deps.version(t.file, t.adapter).catch(() => null);
     const last = this.lookedIn.get(row.key);
     if (v?.settled && last?.version === v.version && last.since === since) return false;
@@ -371,12 +420,14 @@ export class RecoveryEngine {
     const last = parse<{ id?: string }>(row.lastAttemptJson, {});
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
-    const failure = parse<{ failure?: number }>(row.markJson, {}).failure ?? -1;
+    const failure = markOf(row).failure ?? -1;
     if (t && isDatabase(t.adapter)) {
       if (await this.answeredSince(t, row)) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
     } else if (t && failure >= 0) {
       const since = await this.deps.readLines(t.file, failure).catch(() => null);
-      if (since && progressed(t.adapter, since.lines) && !transcriptErrors(t.adapter, since.lines).length) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
+      // At a limit a command of your own (/usage) moves nothing on: only an answer does.
+      const moved = row.reason === 'rate_limit' ? (is: string[]) => standing(t.adapter, is).answered : (is: string[]) => progressed(t.adapter, is) && !transcriptErrors(t.adapter, is).length;
+      if (since && moved(since.lines)) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
     }
     const attempts = row.attempts + 1;
     const id = `rc${attempts}-${row.key.replace(/[^\w]/g, '').slice(-12)}`;
@@ -408,11 +459,13 @@ export class RecoveryEngine {
     }
   }
 
-  private async resolve(key: string, why: string) {
+  /** `shown`: what notices there are of it now, on its screen and in its conversation: they're over with it. */
+  private async resolve(key: string, why: string, ...shown: Array<string | null | undefined>) {
     const row = this.rows.get(key);
     if (!row) return;
-    if (row.reason === 'rate_limit') this.settled.set(key, { resetsAt: row.resetsAt, evidence: row.evidence });
-    await this.save(key, { uid: row.uid, state: 'resolved', nextAttemptAt: null });
+    const notices = together(noticesOf(row), shown);
+    if (row.reason === 'rate_limit') this.over(key, row.resetsAt, notices);
+    await this.save(key, { uid: row.uid, state: 'resolved', nextAttemptAt: null, ...(row.reason === 'rate_limit' ? { markJson: JSON.stringify({ ...markOf(row), notices }) } : {}) });
     await this.event(key, 'resolved', why);
     this.rows.delete(key);
     this.lookedBusy.delete(key);

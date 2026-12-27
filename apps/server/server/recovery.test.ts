@@ -1,10 +1,8 @@
 // What an agent's own error words say, and what they don't.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ensureMigrated, getDb } from './db.ts';
+import { migrated } from '../test/migrated.ts';
+import { getDb } from './db.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import type { WindowView } from './sessions.ts';
 import { classify, transcriptErrors, progressed } from './recovery/classify.ts';
@@ -39,8 +37,7 @@ test('transcript errors and progress, per harness', () => {
 });
 
 test('a crashed agent’s window that still looks busy isn’t the agent working again: it’s waited out, then restarted', async () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-  await ensureMigrated(path);
+  const path = await migrated();
   const restarted: string[] = [];
   const rec = { id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} };
   const engine = new RecoveryEngine(getDb(path), {
@@ -68,8 +65,7 @@ test('a crashed agent’s window that still looks busy isn’t the agent working
 });
 
 test('a limit that’s over while the window only looks busy is still continued; one really at work is left alone', async () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-  await ensureMigrated(path);
+  const path = await migrated();
   const sent: string[] = [];
   const limit = JSON.stringify({ type: 'assistant', isApiErrorMessage: true, message: { content: [{ type: 'text', text: 'Claude AI usage limit reached|1' }] } });
   const lines: string[] = [];
@@ -111,8 +107,7 @@ test('an attempt that comes due while ah is down gets the same half minute, from
   const seconds = () => Math.floor(Date.now() / 1000);
   const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
   for (const settles of [true, false]) {
-    const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-    await ensureMigrated(path);
+    const path = await migrated();
     const sent: string[] = [];
     const lines: string[] = [];
     const start = () =>
@@ -151,8 +146,7 @@ test('an attempt that comes due while ah is down gets the same half minute, from
 
 /** An engine with automatic recovery on, whose agent's conversation is what the test says it is. */
 async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[]; path?: string }) {
-  const path = o.path ?? join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-  await ensureMigrated(path);
+  const path = o.path ?? (await migrated());
   const did: string[] = [];
   let looks = 0;
   const engine = new RecoveryEngine(getDb(path), {

@@ -1769,9 +1769,11 @@ export class Core {
       const answering = asking;
       // One not yet seen in the conversation goes first: this one waits its turn behind it.
       // At its usage limit it would refuse it: what another session or the host says waits in line for
-      // the reset, as the queue does. What you say goes in now, and you see what it answers.
-      const refused = free && !gone && !owner && !launchChange && this.atLimit(w);
-      const ready = free && !gone && !refused && (answering || queued.length === 0) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
+      // the reset, as the queue does. What you say goes in now, past those, which stay as they are: you
+      // see what it answers, and an answer is what lets them go.
+      const limited = free && !gone && this.atLimit(w);
+      const refused = limited && !owner && !launchChange;
+      const ready = free && !gone && !refused && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
       if (ready) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.

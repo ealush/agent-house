@@ -3,7 +3,8 @@ import { chmodSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { agyQuota, takesEnter, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
+import { takesEnter, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
+import { agyQuota, noticeOn, noticeSince, resetTime, screenLimit } from './limitWords.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { DEFAULT_PRESETS, loadConfig } from './config.ts';
 import { beginsOn, parsePicker, screenLines } from './choices.ts';
@@ -391,17 +392,64 @@ test('a shell is at its prompt when it holds the foreground and runs no script',
   assert.equal(atShellPrompt('bash', new Map(), 10, true), true, 'no process table: quiet means idle');
 });
 
+/** What `read` makes of it on a host in `zone`. */
+function hostIn<T>(zone: string, read: () => T): T {
+  const was = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    return read();
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+}
+
 test("an agent's usage-limit notice reads as the limit and when it resets, until then", () => {
-  const at = new Date(2026, 9, 12, 22, 30).getTime() / 1000; // 10:30pm
-  const claude = ['● Working on it', "  ⎿  You've hit your session limit · resets 12am (Asia/Jerusalem)", '❯ '];
-  assert.equal(screenLimit(claude, at, at + 60), 'Session limit · resets 12am');
-  assert.equal(screenLimit(claude, at, at + 2 * 3600), null, 'past midnight it no longer holds');
-  const codex = ["■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), or try again at 11:33 PM.", '› '];
-  assert.equal(screenLimit(codex, at, at + 60), 'Usage limit · resets 11:33 PM');
-  assert.equal(screenLimit(['all good'], at, at), null);
-  assert.equal(resetTime('1:50am', at), new Date(2026, 9, 13, 1, 50).getTime() / 1000, 'the next 1:50am');
-  assert.equal(resetTime('Oct 16, 7am', at), new Date(2026, 9, 16, 7, 0).getTime() / 1000);
-  assert.equal(resetTime('soon', at), null);
+  hostIn('Asia/Jerusalem', () => {
+    const at = new Date(2026, 9, 12, 22, 30).getTime() / 1000; // 10:30pm
+    const claude = ['● Working on it', "  ⎿  You've hit your session limit · resets 12am (Asia/Jerusalem)", '❯ '];
+    assert.equal(screenLimit(claude, at, at + 60), 'Session limit · resets 12am');
+    assert.equal(screenLimit(claude, at, at + 2 * 3600), null, 'past midnight it no longer holds');
+    const codex = ["■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), or try again at 11:33 PM.", '› '];
+    assert.equal(screenLimit(codex, at, at + 60), 'Usage limit · resets 11:33 PM');
+    assert.equal(screenLimit(['all good'], at, at), null);
+    assert.equal(resetTime('1:50am', at), new Date(2026, 9, 13, 1, 50).getTime() / 1000, 'the next 1:50am');
+    assert.equal(resetTime('Oct 16, 7am', at), new Date(2026, 9, 16, 7, 0).getTime() / 1000);
+    assert.equal(resetTime('soon', at), null);
+    // Codex's words for another day, wrapped by its screen.
+    const weekly = ["■ You've hit your usage limit. Upgrade to Pro", '(https://chatgpt.com/explore/pro) or try again at Oct', '16th, 2026 7:00 AM.', '› '];
+    assert.equal(screenLimit(weekly, at, at + 60), 'Usage limit · resets Oct 16th, 2026 7:00 AM');
+    assert.equal(resetTime('Oct 16th, 2026 7:00 AM', at), new Date(2026, 9, 16, 7, 0).getTime() / 1000);
+    // The day nearest to it, whichever year that's in.
+    const eve = new Date(2026, 11, 28, 13, 0).getTime() / 1000;
+    assert.equal(resetTime('Jan 2, 7am', eve), new Date(2027, 0, 2, 7, 0).getTime() / 1000);
+    assert.equal(resetTime('Dec 31, 7am', new Date(2027, 0, 2, 13, 0).getTime() / 1000), new Date(2026, 11, 31, 7, 0).getTime() / 1000);
+    // The latest notice, not the first.
+    assert.equal(screenLimit([...claude, "You've hit your weekly limit · resets Oct 16, 7am (Asia/Jerusalem)"], at, at + 60), 'Weekly limit · resets Oct 16, 7am');
+  });
+  // An agent in another time zone than its host: its words mean its own clock, and say whose.
+  hostIn('UTC', () => {
+    const at = Date.UTC(2026, 11, 20, 13, 0) / 1000;
+    const notice = ["You've hit your session limit · resets 12pm (America/New_York)"];
+    assert.equal(screenLimit(notice, at, at + 60), 'Session limit · resets 12pm (America/New_York)');
+    assert.equal(resetTime('12pm (America/New_York)', at), at + 4 * 3600);
+    assert.equal(screenLimit(notice, at, at + 4 * 3600), null);
+    assert.equal(resetTime('12pm (Nowhere/Atall)', at), null);
+  });
+});
+
+test('a notice counts from when it was first seen: through what covers it, and a restart, until a turn has run without it', () => {
+  const lines = ['● Working on it', "  ⎿  You've hit your session limit · resets 3pm (Europe/Berlin)", '❯ '];
+  const notice = noticeOn(lines);
+  assert.equal(noticeOn(['● Working on it', "  ⎿  You've hit your session limit ·", 'resets 3pm (Europe/Berlin)', '❯ ']), notice, 'however wide its screen');
+  const first = noticeSince(undefined, notice, false, 100);
+  assert.deepEqual(first, { text: notice, at: 100 });
+  assert.equal(noticeSince(first, notice, false, 200), first);
+  assert.equal(noticeSince(first, '', false, 200), first, 'a panel over it');
+  assert.equal(noticeSince(first, notice, false, 300), first);
+  assert.equal(noticeSince(first, notice, true, 300), first);
+  assert.equal(noticeSince(first, '', true, 300), undefined);
+  assert.deepEqual(noticeSince(first, 'Weekly limit Dec 25, 7am', false, 300), { text: 'Weekly limit Dec 25, 7am', at: 300 });
 });
 
 test("agy's quota notice reads as the limit, its countdown as the time it resets, while it's the last thing agy said", () => {

@@ -1,5 +1,5 @@
 // A queue at its agent's usage limit, black box: what waits stays until the reset the provider
-// named, says so, and goes in then. Your own word (a message you send, Send now) goes at once.
+// named, says so, and goes in then. Your own word (a message you send, Send now) goes at once, past it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
@@ -19,22 +19,37 @@ test('what’s queued at a usage limit waits for the reset, and says so; yours g
     const view = async () => (await windows(ah)).find((w) => w.uid === s.uid);
     await send('SLOW 2500');
     await until(async () => (await view())?.status === 'busy', 10_000, 'working');
-    assert.equal((await send('RATELIMIT 25')).json().outcome, 'queued');
+    assert.equal((await send('RATELIMIT 3600')).json().outcome, 'queued');
     assert.equal((await send('queued by you')).json().outcome, 'queued');
     assert.equal((await send('send this now')).json().outcome, 'queued');
     await until(() => got('RATELIMIT') === 1, 20_000, 'it ran into its limit');
     await until(async () => (await view())?.queueHeld?.reason === 'limit', 10_000, 'says what it waits for');
     const theirs = await send('from another session', { 'x-ah-session': other.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', other.id, '#{pane_pid}').trim()) });
     assert.equal(theirs.json().outcome, 'queued', `another session’s waits with them: ${theirs.body}`);
+    const waiting = async (): Promise<Array<{ id: string; text: string }>> => {
+      const queue = (await http(ah, 'GET', `/api/sessions/${s.uid}/queue`)).json();
+      return queue.items ?? queue;
+    };
+    const held = await waiting();
+    assert.equal(held.length, 3);
+
+    // Yours goes in at once, past those. It's refused, as they would be, and they stay as they were.
+    const mine = await send('RATELIMIT 3600 yours');
+    assert.equal(mine.json().outcome, 'delivered', mine.body);
+    await until(() => got('yours') === 1, 10_000, 'yours goes in');
+    await until(async () => (await view())?.queueHeld?.reason === 'limit', 15_000, 'at its limit still');
+    await new Promise((res) => setTimeout(res, 2000));
+    assert.deepEqual((await waiting()).map((q) => q.id), held.map((q) => q.id));
     assert.deepEqual([got('queued by you'), got('send this now'), got('from another session')], [0, 0, 0]);
 
-    const queue = (await http(ah, 'GET', `/api/sessions/${s.uid}/queue`)).json();
-    const now = (queue.items ?? queue).find((q: { text: string }) => q.text === 'send this now');
+    const now = held.find((q) => q.text === 'send this now')!;
     const pressed = await http(ah, 'POST', `/api/sessions/${s.uid}/queue/${now.id}/send-now`);
     assert.equal(pressed.status, 200, pressed.body);
     await until(() => got('send this now') === 1, 10_000, 'Send now is your word');
     // It answered: whatever its notice still says, it isn't at its limit any more.
     await until(() => got('queued by you') === 1 && got('from another session') === 1, 30_000, 'the rest follow');
+    const order = readFileSync(log, 'utf8');
+    assert.ok(order.indexOf('queued by you') < order.indexOf('from another session'), 'in their order');
   } finally {
     await cleanup(ah);
   }
@@ -53,7 +68,7 @@ test('left alone, it goes in at the reset, once, and with “Keep going” on no
       if (auto) await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { auto } });
       await send('SLOW 2500');
       await until(async () => (await view())?.status === 'busy', 10_000, 'working');
-      await send('RATELIMIT 14');
+      await send('RATELIMIT 14 exact');
       await send(text);
       const { resetsAt, state } = await until(async () => (await view())?.recovery, 20_000, 'at its limit');
       assert.equal(state, auto ? 'scheduled' : 'waiting_capacity');

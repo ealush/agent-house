@@ -546,8 +546,11 @@ for word (`evidence`):
   gives), `provider_unavailable` (overloaded, 5xx), `network`, or `credentials` (an
   invalid key, "please run /login", an expired token, billing); anything else is
   `unknown` and ignored;
-- the usage-limit notice on the agent's screen, with the reset it prints (the
-  transcript's exact time wins over the screen's minute);
+- the usage-limit notice on the agent's screen, with the reset it prints. A time in words
+  ("resets 3pm (Europe/Berlin)") is read from when it was said, which a line of the
+  transcript carries and ah keeps for a screen, on the clock of the zone it names; a day
+  without a year is the one nearest to it (`server/limitWords.ts`). The transcript's word
+  wins over the screen's;
 - `process_exit`: an agent gone from its window while it was working (its shell left
   behind), or a session found gone while working after a host restart, that you
   didn't end (Terminate records that you did).
@@ -569,14 +572,21 @@ stopped            you paused it
 resolved           the agent is working again (by the attempt, by itself, or by you)
 ```
 
-A limit the agent went on from before its reset (more was bought, another account signed in)
-is over, though its notice can stay on the screen for days: ah still knows after a restart,
-and sees it when the agent went on while ah was down.
+A limit is over once the agent **answers**, whatever became of its recovery (paused, out of
+attempts) and also while ah was down: more was bought, another account signed in. A message
+to it, or a command like `/usage`, isn't an answer. Its notice can stay on the screen for
+days, and is known as that limit's by its words, after a restart too. A notice on the screen
+of an agent whose conversation ends on its own answer is one it quotes, not one it's at.
+
+What a limit holds back (a queue, what other sessions say, SES-6) waits only
+while ah is sure of it: a time it can't read, one that's past, or one more than eight days
+off holds nothing. A message refused costs little, a queue held for days a lot.
 
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
 conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
 transcript; for every other agent ah can read, an answer from the model, as the chat shows
-it: a turn refused without a word leaves only your message), the last attempt's message
+it: a turn refused without a word leaves only your message; after a usage limit, an answer
+for these two as well), the last attempt's message
 isn't still queued. Then it sends **one** continuation
 (`recovery.prompt`, "Continue where you left off.") through the normal send path,
 queued under an id naming the attempt, which resumes an ended session first: the same
