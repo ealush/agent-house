@@ -1982,22 +1982,35 @@ class ComposerTextView: UITextView {
         for (i, at) in (piece.string as NSString).utf16Offsets(of: 0xFFFC).enumerated() where before + i < next.count {
             piece.addAttribute(.attachment, value: attachment(next[before + i]), range: NSRange(location: at, length: 1))
         }
-        caretStep(undo: selectedRange.location, redo: nil)
+        if carets.count > 40 { carets.removeAll() }
+        carets[textStorage.string] = selectedRange.location
+        carets[words] = caret
         guard let from = position(from: beginningOfDocument, offset: start), let to = position(from: beginningOfDocument, offset: old.count - end), let range = textRange(from: from, to: to),
               (self as any UITextInput).replace?(range, withAttributedText: piece) != nil, text == words else {
             text = words
             return
         }
-        caretStep(undo: nil, redo: caret)
     }
 
-    /// Where Undo, and Redo after it, put the caret. One is registered before a change (Undo comes
-    /// to it last) and one after it (Redo does), so each has the last word on its way.
-    private func caretStep(undo: Int?, redo: Int?) {
-        undoManager?.registerUndo(withTarget: self) { view in
-            if let undo { view.selectedRange = NSRange(location: min(undo, view.textStorage.length), length: 0) }
-            view.caretStep(undo: redo, redo: undo)
+    /// Where the caret was with each text a quote went in or out of, to have it back with the text.
+    private var carets: [String: Int] = [:]
+    /// Undo or Redo just ran: the selection the system makes of what came back isn't kept.
+    private var cameBack = false
+
+    @objc private func undone(_ note: Notification) {
+        guard let manager = undoManager, note.object as? UndoManager === manager, !carets.isEmpty else { return }
+        cameBack = true
+        placeAfterUndo()
+        // The system selects what came back after this too, before the next turn.
+        DispatchQueue.main.async { [weak self] in
+            self?.placeAfterUndo()
+            self?.cameBack = false
         }
+    }
+
+    private func placeAfterUndo() {
+        guard cameBack, let caret = carets[textStorage.string], selectedRange != NSRange(location: caret, length: 0) else { return }
+        selectedRange = NSRange(location: caret, length: 0)
     }
 
     /// A quote has its line to itself: what's typed or pasted right beside one goes on the line over
@@ -2041,6 +2054,7 @@ class ComposerTextView: UITextView {
 
     /// The caret or the selection is elsewhere: a quote marked by Backspace is let go.
     func selectionMoved() {
+        placeAfterUndo()
         guard !quotes.isEmpty else { return }
         markedQuote = nil
         setNeedsLayout()
@@ -2481,6 +2495,8 @@ class ComposerTextView: UITextView {
         // paragraph's room, kerning), which leaves the box as tall as it was and asks for no
         // layout pass by itself. The next pass sees where the chips' letters are now.
         NotificationCenter.default.addObserver(self, selector: #selector(storageEdited), name: NSTextStorage.didProcessEditingNotification, object: textStorage)
+        NotificationCenter.default.addObserver(self, selector: #selector(undone), name: .NSUndoManagerDidUndoChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(undone), name: .NSUndoManagerDidRedoChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

@@ -1334,7 +1334,7 @@ final class ConversationLayoutUITests: XCTestCase {
     private func swipeToQuote(besides: String? = nil) throws {
         let cards = app.descendants(matching: .any).matching(identifier: "snippet-chip-quote")
         let before = cards.count
-        for y in [0.93, 0.8, 0.65, 0.5] {
+        for y in besides == nil ? [0.93, 0.8] : [0.65, 0.5, 0.8] {
             // Its top may be under the bar: the box grew, the keyboard is up.
             let lists = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Point 1: the users query'")).allElementsBoundByIndex
             let shown = try XCTUnwrap(lists.last { $0.frame.maxY < dock.frame.minY && $0.frame.maxY > topEdge + 40 }, "no list of points on screen to swipe")
