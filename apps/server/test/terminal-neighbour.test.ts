@@ -13,6 +13,7 @@ import { WebSocket } from 'ws';
 import { cleanup, http, until, type Ah } from './helpers.ts';
 import { fakePresets, bedDir, startBed } from './fake-agents.ts';
 import { startHouse, windowOf } from './hosts-bed.ts';
+import { keepsLast } from '../server/terminal.ts';
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -22,7 +23,7 @@ async function open(ah: Ah, id: string, cols = 61, rows = 19) {
   let end: string | null = null;
   ws.on('error', () => {});
   ws.on('close', (code, reason) => (end = `${code} ${reason}`));
-  await once(ws, 'message');
+  await Promise.race([once(ws, 'message'), once(ws, 'close')]);
   const say = (m: unknown) => void (ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m)));
   return { type: (d: string) => say({ t: 'i', d }), size: (c: number, r: number) => say({ t: 'r', c, r }), scroll: (n: number) => say({ t: 's', n, c: 5, r: 5 }), end: () => end, close: () => ws.terminate() };
 }
@@ -200,12 +201,78 @@ test('the same when the page just leaves', { timeout: 60_000 }, async (t) => {
   });
 });
 
-test('a tmux that doesn’t know the hook still opens the terminal, on its own window', { timeout: 60_000 }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ah-old-tmux-'));
+/** A host whose tmux is `script` (`"$@"` is what it's asked, `$real` the real one). */
+async function withTmux(script: string, act: (ah: Awaited<ReturnType<typeof startBed>>, dir: string) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-tmux-'));
   const real = execFileSync('sh', ['-c', 'command -v tmux']).toString().trim();
-  writeFileSync(join(dir, 'tmux'), `#!/bin/sh\nfor a; do shift; [ "$a" = session-window-changed ] && a=no-such-hook && echo asked >> '${dir}/asked'; set -- "$@" "$a"; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  writeFileSync(join(dir, 'tmux'), `#!/bin/sh\nreal='${real}' dir='${dir}'\n${script}\nexec "$real" "$@"\n`, { mode: 0o755 });
   const ah = await startBed({}, { PATH: `${dir}:${process.env.PATH}` });
   try {
+    await act(ah, dir);
+  } finally {
+    await cleanup(ah);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+/** Ends what `$dir/ends` names just as a terminal is opened on it: after the host looked, before tmux makes the viewer. */
+const ENDS_FIRST = 'case "$*" in *"new-session -t "*) [ -f "$dir/ends" ] && "$real" $(cat "$dir/ends") && mv "$dir/ends" "$dir/ended";; esac';
+const sessions = (ah: Ah) => ah.tmux('list-sessions', '-F', '#{session_name}').split('\n').filter(Boolean).sort();
+
+test('a session that ends as its terminal opens leaves no shell of ours behind', { timeout: 60_000 }, () =>
+  withTmux(ENDS_FIRST, async (ah, dir) => {
+    await session(ah, ah, { cwd: ah.project });
+    const others = sessions(ah);
+    ah.tmux('new-session', '-d', '-s', 'alone', 'cat');
+    const id = ah.tmux('list-windows', '-t', '=alone', '-F', '#{window_id}').trim();
+    writeFileSync(join(dir, 'ends'), 'kill-session -t =alone');
+    const page = await open(ah, id);
+    await until(() => existsSync(join(dir, 'ended')), 5000, 'it ended in between');
+    await until(() => page.end(), 5000, 'the page hears of it');
+    await pause(500);
+    assert.deepEqual(sessions(ah), others);
+    page.close();
+  }));
+
+for (const beside of [false, true])
+  test(`a window that closes as its terminal opens, ${beside ? 'another page beside it' : 'nobody else there'}: no other session is touched`, { timeout: 60_000 }, () =>
+    withTmux(ENDS_FIRST, async (ah, dir) => {
+      const near = await session(ah, ah, { cwd: ah.project });
+      const gone = await session(ah, ah, { cwd: ah.project });
+      const own = ownSession(ah, gone.there);
+      const pages = beside ? [await open(ah, near.id)] : [];
+      await pause(300);
+      const settings = () => sessions(ah).map((s) => [s, ah.tmux('show-options', '-t', `=${s}:`), ah.tmux('show-hooks', '-t', `=${s}:`)].join('\n'));
+      const before = settings();
+      writeFileSync(join(dir, 'ends'), `kill-window -t ${gone.there}`);
+      const page = await open(ah, gone.id);
+      await until(() => existsSync(join(dir, 'ended')), 5000, 'it closed in between');
+      await until(() => page.end(), 5000, 'the page hears of it');
+      page.close();
+      await pause(500);
+      const after = settings();
+      // Pages come and go: ah's own session, with every window in it, stays.
+      while (pages.length < 2) pages.push(await open(ah, near.id));
+      await pause(300);
+      pages[0].close();
+      await pause(500);
+      assert.ok(sessions(ah).includes(own), 'ah’s own session is there');
+      assert.deepEqual(after, before);
+      pages[1].close();
+    }));
+
+test('which tmux can keep the last windows is told by its numbers', async () => {
+  const ah = await startBed();
+  try {
+    const knows = (v: string) => ah.tmux('display-message', '-p', keepsLast(v)).trim() === '1';
+    const versions = ['2.9a', '3.0a', '3.3a', 'next-3.3', '3.4', '3.5a', '3.8', '3.10', '3.10b', 'next-3.9', 'next-3.10', '4.0', '10.1', 'openbsd-7.6'];
+    assert.deepEqual(versions.filter(knows), ['3.4', '3.5a', '3.8', '3.10', '3.10b', 'next-3.9', 'next-3.10', '4.0', '10.1']);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a tmux that doesn’t know the hook still opens the terminal, on its own window', { timeout: 60_000 }, () =>
+  withTmux('for a; do shift; [ "$a" = session-window-changed ] && a=no-such-hook && echo asked >> "$dir/asked"; set -- "$@" "$a"; done', async (ah, dir) => {
     const near = await session(ah, ah, { cwd: ah.project });
     const own = await session(ah, ah, { cwd: ah.project });
     const page = await open(ah, own.id);
@@ -216,11 +283,7 @@ test('a tmux that doesn’t know the hook still opens the terminal, on its own w
     assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-t', near.there), /typed/);
     assert.equal(page.end(), null);
     page.close();
-  } finally {
-    await cleanup(ah);
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+  }));
 
 test('the same for a session on another machine of the House', { timeout: 90_000 }, async () => {
   const house = await startHouse();
