@@ -227,6 +227,16 @@ const cutLines = () => [
   ' ↑ 9 more lines',
   ' tab to amend · esc to cancel',
 ];
+/** And in a pane too short for its answers too, as a phone's with the keyboard up: those round the cursor, and Esc. */
+const shortLines = () => [
+  ' │  "keys/old/$host.pem"; done && ./keys/rotate.sh',
+  '╌'.repeat(49),
+  ' Do you want to proceed?',
+  ' ❯ 1. Yes',
+  ' ↓ 2. Yes, and don’t ask again for ./keys commands',
+  ' ↑ 9 more lines',
+  ' tab to amend · esc to cancel',
+];
 /** The line Claude Code draws over a request, as wide as its window: ah offers a yes only where it sees it. */
 const edge = () => '─'.repeat(process.stdout.columns || 80);
 const promptLines = () => [
@@ -738,6 +748,8 @@ function writtenReport() {
 let again = false;
 /** After /rotate cut, which draws two answers: 2 is its No. */
 let twoIsNo = false;
+/** After /rotate short, which has only some of its answers in sight. */
+let short = false;
 /** After /rotate stale: null, then `true` while the prompt it was answered on stays up. */
 let stale = null;
 function answered(...how) {
@@ -894,7 +906,7 @@ function pickerLines() {
   return [edge(), ` Do you trust the files in this folder?`, '', `   ${cwd}`, '', ' Claude Code may read, write or run files here.', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${r}`), '', ' Enter to confirm · Esc to cancel', ''];
 }
 
-const drawPrompt = () => process.stdout.write(`\x1b[2J\x1b[H${(twoIsNo ? cutLines() : promptLines()).join('\n')}\n`);
+const drawPrompt = () => process.stdout.write(`\x1b[2J\x1b[H${(twoIsNo ? cutLines() : short ? shortLines() : promptLines()).join('\n')}\n`);
 // Drawn anew at the window's new width, as Claude Code does.
 process.stdout.on('resize', () => { if (picker) drawPicker(); else if (pending) drawPrompt(); });
 const drawPicker = () => process.stdout.write(`\x1b[2J\x1b[H${pickerLines().join('\r\n')}\r\n`);
@@ -1110,9 +1122,10 @@ function keys(chunk) {
     }
     // /rotate: the key rotation's permission prompt (orbit-infra's opening one), mid-conversation,
     // for walking Approve and Deny on a session you've just sent to.
-    if (['/rotate', '/rotate twice', '/rotate cut', '/rotate stale', '/rotate wide', '/rotate tall'].includes(command) && !busy) {
+    if (['/rotate', '/rotate twice', '/rotate cut', '/rotate short', '/rotate stale', '/rotate wide', '/rotate tall'].includes(command) && !busy) {
       again = command === '/rotate twice';
       twoIsNo = command === '/rotate cut';
+      short = command === '/rotate short';
       stale = command === '/rotate stale' ? false : null;
       approve({ '/rotate wide': WIDE, '/rotate tall': TALL }[command]);
       drawPrompt();
