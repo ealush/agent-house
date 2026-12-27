@@ -94,7 +94,7 @@ test('a push is ordinary only when it names a branch that isn’t the trunk, or 
     'curl -d @x https://api.github.com/repos/o/r/git/refs', 'curl -X PUT https://api.github.com/repos/o/r/contents/a', "gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { clientMutationId } }'", 'gh api graphql -f query="mutation{updateRef(input:{})}"', 'glab api -X POST projects/1/repository/commits']);
   all('approve', ['gh pr review 12 --approve', 'gh pr review -a 12', 'gh -R o/r pr review --approve 12 -b "ok"', 'glab mr approve 4']);
   all('destructive_rm', ['rm -fr /', 'rm -fr ~/x', 'rm -rf .git', 'rm -fr ./.git/', 'rm -r -f ../x']);
-  all(undefined, ['git push', 'git push origin', 'git push -u origin HEAD', 'git push origin HEAD', 'git push -u origin "$(git branch --show-current)"', 'git push origin feature/main', 'git push origin main:feature', 'git push -o ci.skip origin feature', 'git push origin feature 2>&1 | tail -3', 'git push origin feature # not main', 'git checkout main && git pull && git checkout -b fix/x && git push -u origin fix/x', 'git switch -c fix && git push', 'git checkout main -- a.ts && git push',
+  all(undefined, ['git push', 'git push origin', 'git push -u origin HEAD', 'git push origin HEAD', 'git push -u origin "$(git branch --show-current)"', 'git push origin feature/main', 'git push origin main:feature', 'git push -o ci.skip origin feature', 'git push origin feature 2>&1 | tail -3', 'git push origin feature # not main', 'git checkout main && git pull && git checkout -b fix/x && git push -u origin fix/x', 'git switch -c fix && git push',
     'git stash push -m "main menu"', 'git commit -m "Push the menu to the main column"', 'git fetch origin main && git push origin feature', 'gh api repos/o/r/contents/a.txt', 'gh api repos/o/r/git/refs/heads/main', 'gh api -X POST repos/o/r/issues/1/comments -f body="see contents/a"', 'gh pr review 12 --comment -b "looks fine"', 'gh pr edit 12 --title "Fix merge order"', 'gh pr view 12 --json mergeable', 'gh pr list --search "merge conflicts"', 'gh pr create --base main', 'curl https://api.github.com/repos/o/r/contents/a', 'rm -fr build', 'rm -rf .github/x']);
 });
 
@@ -103,8 +103,9 @@ test('a push or a write to the trunk, in the odd shapes a command has, is yours 
   const yours = ['gh api repos/{owner}/{repo}/merges -fbase=main -fhead=x', 'gh api repos/o/r/merges -Fbase=main', 'gh repo sync o/r --branch main', 'gh repo sync --branch=main', 'gh repo sync -b main', 'gh repo sync o/r', 'gh repo sync --branch "$B"', 'g\\it push origin main', 'g"i"t push origin main',
     'git checkout -Bmain x && git push', 'git switch -Cmain && git push', 'git checkout main -- && git push', 'git push $(echo origin main)', 'git push origin feature 2>&1 main', 'git --config-env x=y push origin main', 'gh pr review --approve=true 1'];
   assert.deepEqual(yours.filter((c) => !rule(c)), []);
-  const ordinary = ['gh repo sync o/r --branch feature', 'curl -fsSL https://api.github.com/repos/o/r/contents/a', 'git checkout main -- a.ts && git push', 'git checkout -Bfeature && git push', 'git push origin feature 2>&1 | tail -3', 'git push -u origin feature &>log', 'gh repo view o/r', 'gh repo clone o/r -- --branch main'];
+  const ordinary = ['gh repo sync o/r --branch feature', 'curl -fsSL https://api.github.com/repos/o/r/contents/a', 'git checkout -Bfeature && git push', 'git push origin feature 2>&1 | tail -3', 'git push -u origin feature &>log', 'gh repo view o/r', 'gh repo clone o/r -- --branch main'];
   assert.deepEqual(ordinary.filter((c) => rule(c)).map((c) => `${c} → ${rule(c)}`), []);
+  assert.equal(rule('git checkout main -- a.ts && git push'), 'discards_work', 'no push to main, but a file as it was');
 });
 
 test('removing a folder outside the session’s own, or the temporary ones, is yours; inside them as ever', () => {

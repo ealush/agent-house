@@ -14,6 +14,8 @@ const SPINNER = String.raw`[\u2800-\u28FF·✢✳✶✻✽◐◓◑◒◴◵◶�
 export const PROGRESS_ROW = new RegExp(String.raw`^\s*${SPINNER}\s+.*(?:…|\.\.\.)\s*\((?=[^)]*(?:\d+(?:\.\d+)?[hms]\b|esc to interrupt\b))[^)]*\)\s*$`, 'u');
 /** A spinner's frame alone at the start of a line ("⣟  Signing in..."): it turns with each redraw. */
 const SPINNER_FRAME = new RegExp(String.raw`^([\s│]*)${SPINNER}(?=\s|$)`, 'u');
+/** One standing alone anywhere in a row: beside a sign-in's field, or in front of the words behind it ("code > ⠋ Checking"). */
+const SPINNER_ALONE = new RegExp(String.raw`(?<=^|[\s│])${SPINNER}(?=[\s│]|$)`, 'gmu');
 /** In a progress row's bracket: "1m 2s", "3.1k tokens", and the arrow beside them, which turns round. */
 const COUNTS = /\d+(?:\.\d+)?[hms]\b(?:\s+\d+(?:\.\d+)?[hms]\b)*|\d[\d.,]*k?(?= tokens?\b)/g;
 const ARROW = /[↑↓](?= )/g;
@@ -35,8 +37,8 @@ export function steady(text: string): string {
   }).join('\n');
 }
 
-/** A sign-in's words: nothing there is approved, so any time in a bracket of its own stands still too ("Waiting for you (12s)"). */
-export const steadyGate = (text: string): string => steady(text).replace(/\((?:\d+(?:\.\d+)?[hms]\b ?)+\)/g, `(${COUNT})`);
+/** A sign-in's words: nothing there is approved, so a spinner stands still wherever it turns, and any time in a bracket of its own ("Waiting for you (12s)"). */
+export const steadyGate = (text: string): string => steady(text).replace(SPINNER_ALONE, GLYPH).replace(/\((?:\d+(?:\.\d+)?[hms]\b ?)+\)/g, `(${COUNT})`);
 
 /** Whether a row is only an agent at work, or the first of its countdown's notice. */
 export const moves = (row: string): boolean => SPINNER_FRAME.test(row) || steady(row) !== row;

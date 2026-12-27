@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,7 +66,7 @@ before(async () => {
   ah = await startAh({
     idleAfter: 4,
     presets: [
-      claude(drawn, join(logs, 'keys.log'), screen('command-80x24'), cut, forced),
+      { ...claude(drawn, join(logs, 'keys.log'), screen('command-80x24'), cut, forced), feed: 'claude' },
       { id: 'asker', name: 'Asker', command: `${process.execPath} ${asker} question ${logs}/asks.log`, match: '^asker$', questions: 'claude' },
       ...TRUST.map(([agent, shot]) => ({ id: `trusts-${agent}`, name: agent, command: `exec ${process.execPath} ${join(logs, `trusts-${agent}.js`)} ${logs}/trusts-${agent}.log ${path(`../../server/fixtures/gates/${shot}.txt`)}`, match: `^trusts-${agent}$`, trust: DEFAULT_PRESETS.find((p) => p.id === agent)!.trust })),
     ],
@@ -304,4 +304,59 @@ test('on another machine of the House its hub says who asks, and the same holds 
   } finally {
     await house.close();
   }
+});
+
+test("what a Chief approved stands in its worker's conversation; the security log has how it was judged, never the command", async () => {
+  const [chief, s] = [await launch('claude'), await launch('claude')];
+  const put = async (uid: string, body: object) => assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/supervision`, { cookie, body })).status, 200);
+  await put(chief.uid, { role: 'chief' });
+  await put(s.uid, { supervisorUid: chief.uid });
+  const { title } = await chief.w();
+  assert.ok(title);
+  const as = { token: ah.localToken(), headers: await identityOf(ah, chief.uid, cookie) };
+  const PLAIN = 'mkdir -p build/x && cp README.md build/x/';
+  const asks = async (command: string, drawn: RegExp) => {
+    s.hook({ hook_event_name: 'UserPromptSubmit' });
+    tellsOf(ah, s.id, command);
+    s.hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
+    return until(async () => { const w = await s.w(); return w?.status === 'waiting' && w.ask?.options?.length && drawn.test(w.ask.text) ? w : null; }, 15_000, 'needs you');
+  };
+  const at = (what: string) => `/api/sessions/${s.uid}/${what}`;
+  const w = await asks(PLAIN, /mkdir -p/);
+  const yes = await http(ah, 'POST', at('answer'), { ...as, body: { answer: 'approve', prompt: w.askId } });
+  assert.equal(yes.status, 200, yes.body);
+  const kept = await audited('session.approve');
+  assert.equal(kept.uid, s.uid);
+  assert.equal(kept.judged, 'proven');
+
+  // What the agent writes next has the line in front of it.
+  const dir = join(ah.env.CLAUDE_CONFIG_DIR!, 'projects', 'worker');
+  mkdirSync(dir, { recursive: true });
+  const id = (await s.w()).harnessId;
+  assert.ok(id, 'its conversation');
+  const row = { sessionId: id, cwd: `${ah.dir}/files`, isSidechain: false, userType: 'external', version: '2.1.358' };
+  writeFileSync(join(dir, `${id}.jsonl`), [
+    { ...row, type: 'user', uuid: 'u1', parentUuid: null, timestamp: new Date(Date.now() - 600_000).toISOString(), message: { role: 'user', content: 'Make the folder' } },
+    { ...row, type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: new Date(Date.now() + 1000).toISOString(), message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Made.' }] } },
+  ].map((l) => JSON.stringify(l)).join('\n') + '\n');
+  const entries = await until(async () => { const e = (await http(ah, 'GET', at('feed'), { cookie })).json().entries as any[] | undefined; return e?.length === 2 && e; }, 20_000, 'its conversation read');
+  assert.deepEqual(entries.map((e) => e.parts.map((p: any) => [p.type, p.text])), [[['text', 'Make the folder']], [['notice', `Approved by another session, “${title}”: ${PLAIN}`], ['text', 'Made.']]]);
+
+  // Refused: the log says by which rule.
+  const drawn = () => ah.tmux('capture-pane', '-p', '-J', '-t', s.id);
+  s.next();
+  await until(() => /&& git push --force/.test(drawn()), 10_000, 'the screen between');
+  s.next();
+  await until(() => /git push --force/.test(drawn()) && !/&& git push/.test(drawn()), 10_000, 'the forced push drawn');
+  await asks('git push --force origin main', /^(?![\s\S]*&& git push)[\s\S]*git push --force/);
+  // Its id is another once its hook's word is read with it: asked again by the one that stands.
+  const no = await until(async () => {
+    const r = await http(ah, 'POST', at('answer'), { ...as, body: { answer: 'approve', prompt: (await s.w())?.askId } });
+    return r.status !== 409 && r;
+  }, 10_000, 'judged');
+  assert.deepEqual([no.status, no.json().code], [403, 'guardrail_blocked'], no.body);
+  assert.equal((await audited('session.approve.refused')).rule, 'force_push');
+  const log = (await http(ah, 'GET', '/api/auth/overview', { cookie })).json().audit.filter((a: any) => [a.uid, a.ref].includes(s.uid));
+  assert.ok(log.length >= 2);
+  assert.doesNotMatch(JSON.stringify(log), /README|git push/);
 });

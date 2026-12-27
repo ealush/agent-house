@@ -100,6 +100,8 @@ export type RawWindow = {
   width: number;
   /** That its hooks tell what it asks, and of the requests that wait, the last one first (`@ah-told`, permission.ts); '' for hooks that don't. */
   told: string;
+  /** Its last permission notice, whatever its hooks said since: when, and what it asks (`@ah-wants`). */
+  wants: string;
 };
 
 const WINDOW_FIELDS = [
@@ -135,6 +137,7 @@ const WINDOW_FIELDS = [
   'server_sessions',
   'pane_width',
   '@ah-told',
+  '@ah-wants',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -251,6 +254,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       doneAt: Number(f[24]) || 0,
       width: Number(f[28]) || 0,
       told: f[29] ?? '',
+      wants: f[30] ?? '',
     });
   }
   if (pid) {
@@ -695,7 +699,7 @@ const literal = (s: string) => s.replace(/[#,}]/g, '#$&');
 /** A row as tmux looks for it: the whole of it, every sign to the letter ("&&" is not "||"). */
 const rowPattern = (row: string) => literal(`^${row.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}$`);
 /** What an agent's hook reports on its window, all of it at once: a report by its second, so its words count too. */
-const REPORT = ['@ah-state', '@ah-state-at', '@ah-harness', '@ah-ask'];
+const REPORT = ['@ah-state', '@ah-state-at', '@ah-harness', '@ah-ask', '@ah-wants'];
 /** Past this many bytes a report is compared by its length: tmux takes 16 KB in one command, and it shares them with the rows. */
 const REPORT_WHOLE = 4000;
 
@@ -800,6 +804,12 @@ export async function keepTold(windowId: string, told: string, kept: string): Pr
   if (/^[\w: -]+$/.test(told + kept)) await tmux('if-shell', '-F', '-t', windowId, `#{==:#{@ah-told},${told}}`, `set-option -w -q -t ${windowId} @ah-told '${kept}'`);
 }
 
+/** Forgets a permission notice whose request is over, unless another came since. */
+export async function forgetWants(windowId: string, wants: string): Promise<void> {
+  const at = /^\d+/.exec(wants)?.[0];
+  if (at) await tmux('if-shell', '-F', '-t', windowId, `#{m:${at} *,#{@ah-wants}}`, `set-option -w -q -u -t ${windowId} @ah-wants`);
+}
+
 export async function setWindowOption(windowId: string, key: string, value: string): Promise<void> {
   await tmux('set-option', '-w', '-q', '-t', windowId, key, value);
 }
@@ -849,7 +859,7 @@ async function leaveCopyMode(target: string): Promise<void> {
 }
 
 /** A window's screen and what its agent's hook last reported, as they are at one moment: tmux answers both in one go. */
-export async function captureAsking(windowId: string): Promise<Seen & { screen: string; width: number; hook: { state: string; at: number; harness: string; ask: string; told: string } }> {
+export async function captureAsking(windowId: string): Promise<Seen & { screen: string; width: number; hook: { state: string; at: number; harness: string; ask: string; wants: string; told: string } }> {
   const format = [...REPORT.map((o) => `#{${o}}`), '#{@ah-told}', '#{pane_width}'].join(SEP) + END;
   const out = await tmux('display-message', '-p', '-t', windowId, format, ';', 'capture-pane', '-p', '-J', '-t', windowId, ';', 'display-message', '-p', END, ';', 'capture-pane', '-p', '-t', windowId);
   // Its screen twice: a line the window broke as one, and as the rows it's drawn in.
@@ -858,8 +868,8 @@ export async function captureAsking(windowId: string): Promise<Seen & { screen: 
   const report = fields(said);
   const width = Number(report.pop()) || 0;
   const told = report.pop() ?? '';
-  const [state, at, harness, ask] = report;
-  return { screen, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask, told } };
+  const [state, at, harness, ask, wants] = report;
+  return { screen, width, drawn: drawn.split('\n'), report, hook: { state, at: Number(at) || 0, harness, ask, wants, told } };
 }
 
 /** A pane's screen row by row, a line longer than the window broken where the window breaks it. */

@@ -139,3 +139,13 @@ test('joining is a write from no page: X-AH, and never with a cookie or through 
   assert.deepEqual(admitRequest({ ...join, origin: true }), forbidden);
   assert.notEqual(admitRequest({ ...join, path: '/h/other/api/auth/host/join' }).kind, 'peer');
 });
+
+test('signing out comes from the app without an Origin also when its sign-in no longer holds: that path, and no other', () => {
+  const idle: RequestFacts = { ...app, signedIn: false, native: false };
+  assert.deepEqual(admitRequest({ ...idle, path: '/api/auth/logout' }), { kind: 'api', path: '/api/auth/logout' });
+  const refused = { kind: 'deny', status: 403, reason: 'forbidden' };
+  // Not from a page of another site, not with a cookie along, not without X-AH.
+  for (const f of [{ origin: true }, { cookie: true }, { csrfHeader: false }]) assert.deepEqual(admitRequest({ ...idle, path: '/api/auth/logout', ...f }), refused, JSON.stringify(f));
+  for (const path of ['/api/auth/logout/', '/api/auth/logout2', '/api/auth/logout/x', '/api/auth/Logout', '/api/auth/signout-all', '/api/auth/status', '/api/auth/login/options', '/api/push/relay', '/h/box/api/auth/logout', '/h/other/api/auth/logout'])
+    assert.deepEqual(admitRequest({ ...idle, path }), refused, path);
+});

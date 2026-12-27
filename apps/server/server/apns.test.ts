@@ -2,13 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type Http2Server, type ServerHttp2Stream } from 'node:http2';
 import { generateKeyPairSync, verify } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 
 process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), 'ah-apns-'));
-const { Apns, activityState, apnsOrigin, apnsPayload, providerToken, resolvedPayload } = await import('./apns.ts');
+const { Apns, http2Transport, activityState, apnsOrigin, apnsPayload, providerToken, resolvedPayload } = await import('./apns.ts');
 const { Push } = await import('./push.ts');
 
 const dir = mkdtempSync(join(tmpdir(), 'ah-apns-key-'));
@@ -432,6 +432,8 @@ test('a session that stops waiting wakes the app quietly to take its alert down'
 });
 
 test('Push resolves a "needs you" alert once its session moves on or goes, and only one it sent', async () => {
+  // Not what an earlier test's host told of, which this one would take up.
+  rmSync(join(process.env.XDG_STATE_HOME!, 'ah', 'push-told.json'), { force: true });
   const push = new Push();
   const resolved: string[] = [];
   const alerts: Array<{ route: string; prompt?: string | null }> = [];
@@ -446,4 +448,51 @@ test('Push resolves a "needs you" alert once its session moves on or goes, and o
   assert.deepEqual(resolved, ['a:1', 'b:0'], 'b is gone');
   push.observe([win('a', 'busy')]);
   assert.equal(resolved.length, 2, 'each alert is resolved once');
+});
+
+test('a sign-in that ends stops the alert on its way out, and only its own', async () => {
+  const alert = { title: 'Fix login needs you', body: 'web · pnpm test', tag: 'u1', route: 'u1', host: 'workbench', badge: 1, answerable: true };
+  const sent: Array<{ token: string; signal: AbortSignal; done: () => void }> = [];
+  const transport = (_o: string, path: string, _h: object, _b: string, signal?: AbortSignal) =>
+    new Promise<{ status: number }>((resolve, reject) => {
+      signal!.addEventListener('abort', () => reject(signal!.reason));
+      sent.push({ token: path.slice(-64), signal: signal!, done: () => resolve({ status: 200 }) });
+    });
+  const apns = new Apns(config, { file: join(dir, 'on-its-way.json'), transport });
+  apns.register(device(TOKEN));
+  apns.register({ ...device('c'.repeat(64)), sessionId: 's-b' });
+  const all = apns.send('waiting', alert);
+  assert.equal(sent.length, 2);
+  apns.forgetSession('s-a');
+  assert.deepEqual(sent.map((s) => s.signal.aborted), [true, false]);
+  sent[1].done();
+  await all;
+  // Past its last day, though nothing has ended it yet (the machine slept): not sent at all.
+  apns.mayAlert = () => false;
+  await apns.send('waiting', alert);
+  assert.equal(sent.length, 2);
+  await apns.settled();
+});
+
+test('over the wire: stopped before the connection is up, Apple never hears of it', async () => {
+  const apple = await fakeApple();
+  const send = http2Transport();
+  const stop = new AbortController();
+  const gone = send(apple.origin, `/3/device/${TOKEN}`, {}, '{"words":1}', stop.signal);
+  const stays = send(apple.origin, `/3/device/${GONE}`, {}, '{}', new AbortController().signal);
+  stop.abort();
+  await assert.rejects(gone, { name: 'AbortError' });
+  assert.equal((await stays).status, 200);
+  assert.deepEqual(apple.seen.map((s) => s.path), [`/3/device/${GONE}`]);
+  apple.server.close();
+});
+
+test('signed in again: the registration is the new sign-in’s', async () => {
+  const apns = new Apns(config, { file: join(dir, 'moved.json'), transport: async () => ({ status: 200 }) });
+  apns.register(device(TOKEN));
+  assert.equal(apns.alerts('s-a'), true);
+  apns.move('s-a', 's-new');
+  apns.forgetSession('s-a');
+  assert.deepEqual([apns.alerts('s-a'), apns.alerts('s-new')], [false, true]);
+  await apns.settled();
 });

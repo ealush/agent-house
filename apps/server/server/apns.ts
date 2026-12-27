@@ -1,8 +1,8 @@
 // Native push (APNs) for the iPhone/iPad app, beside Web Push (server/push.ts): the same
 // transitions alert the same events, delivered through Apple's provider API with a
 // token-signed (ES256 JWT) HTTP/2 connection. Device tokens belong to one native sign-in:
-// signing out, being revoked or removing the device forgets them, so a lost phone stops
-// receiving alerts the moment it loses access.
+// signing out, being revoked, removing the device or its last day forgets them, and stops what's
+// on its way out. Unused for a day it lets nobody in, but its alerts go on (auth.ts `alertsOnly`).
 //
 // Configured on the host only ("apns" in config.json): the team, the .p8 key Apple issued
 // for it and the app's bundle id. Without it, registration is refused and nothing is sent.
@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import type { WindowView } from './sessions.ts';
 import { asks } from './askLine.ts';
 import { DomainError } from './errors.ts';
+import { InFlight } from './inFlight.ts';
 
 export type ApnsConfig = { teamId: string; keyId: string; keyFile: string; topic: string };
 export type ApnsEnvironment = 'sandbox' | 'production';
@@ -205,10 +206,10 @@ export function resolvedPayload(r: ApnsResolved) {
 }
 
 type Delivery = { status: number; reason?: string };
-type Transport = (origin: string, path: string, headers: Record<string, string>, body: string) => Promise<Delivery>;
+type Transport = (origin: string, path: string, headers: Record<string, string>, body: string, signal?: AbortSignal) => Promise<Delivery>;
 
 /** One HTTP/2 connection per provider origin, reopened when it closes. */
-function http2Transport(): Transport {
+export function http2Transport(): Transport {
   const sessions = new Map<string, ClientHttp2Session>();
   const session = (origin: string) => {
     const open = sessions.get(origin);
@@ -220,9 +221,9 @@ function http2Transport(): Transport {
     sessions.set(origin, s);
     return s;
   };
-  return (origin, path, headers, body) =>
+  return (origin, path, headers, body, signal) =>
     new Promise((resolve, reject) => {
-      const req = session(origin).request({ [constants.HTTP2_HEADER_METHOD]: 'POST', [constants.HTTP2_HEADER_PATH]: path, ...headers });
+      const req = session(origin).request({ [constants.HTTP2_HEADER_METHOD]: 'POST', [constants.HTTP2_HEADER_PATH]: path, ...headers }, { signal });
       let status = 0;
       let text = '';
       req.setTimeout(10_000, () => req.close(constants.NGHTTP2_CANCEL));
@@ -279,8 +280,24 @@ export class Apns {
     } catch {}
   }
 
+  /** Whether this sign-in may still be alerted (Auth.mayAlert). */
+  mayAlert: (sessionId: string) => boolean = () => true;
+  private sending = new InFlight();
+
   get enabled() {
     return !!this.config && !!this.key;
+  }
+
+  /** Whether this sign-in's device has alerts on. */
+  alerts(sessionId: string) {
+    return [...this.devices.values()].some((d) => d.sessionId === sessionId && (d.events.waiting || d.events.done));
+  }
+
+  /** The app signed in again: its registration is the new sign-in's. */
+  move(from: string, to: string) {
+    const mine = [...this.devices.values()].filter((d) => d.sessionId === from);
+    for (const d of mine) d.sessionId = to;
+    if (mine.length) this.persist();
   }
 
   status(sessionId: string | null) {
@@ -304,6 +321,7 @@ export class Apns {
   }
 
   unregister(sessionId: string) {
+    this.sending.stop(sessionId);
     let changed = false;
     for (const [t, d] of this.devices) if (d.sessionId === sessionId && this.devices.delete(t)) changed = true;
     if (changed) this.persist();
@@ -318,6 +336,10 @@ export class Apns {
   /** A native sign-in ended (signed out, revoked, expired, device removed): stop alerting it. */
   forgetSession(sessionId: string) {
     this.unregister(sessionId);
+    this.forgetActivities(sessionId);
+  }
+
+  forgetActivities(sessionId: string) {
     let changed = false;
     for (const [t, a] of this.activities) if (a.sessionId === sessionId && this.activities.delete(t)) changed = true;
     if (changed) this.persistActivities();
@@ -481,9 +503,10 @@ export class Apns {
     this.badgeTimer.unref?.();
   }
 
-  private async deliver(d: Pick<ApnsDevice, 'token' | 'environment'> & { label?: string }, payload: object, headers: Record<string, string>, gone = () => void (this.devices.delete(d.token) && this.persist())) {
+  private async deliver(d: Pick<ApnsDevice, 'token' | 'environment' | 'sessionId'> & { label?: string }, payload: object, headers: Record<string, string>, gone = () => void (this.devices.delete(d.token) && this.persist())) {
+    if (!this.mayAlert(d.sessionId)) return;
     try {
-      const res = await this.transport(apnsOrigin(d.environment), `/3/device/${d.token}`, { authorization: `bearer ${this.token()}`, 'apns-topic': this.config!.topic, ...headers }, JSON.stringify(payload));
+      const res = await this.sending.run(d.sessionId, (signal) => this.transport(apnsOrigin(d.environment), `/3/device/${d.token}`, { authorization: `bearer ${this.token()}`, 'apns-topic': this.config!.topic, ...headers }, JSON.stringify(payload), signal));
       // Apple says the token is gone: forget it (the app registers a fresh one at its next launch).
       if (res.status === 410 || (res.status === 400 && (res.reason === 'BadDeviceToken' || res.reason === 'DeviceTokenNotForTopic'))) {
         gone();
@@ -493,6 +516,8 @@ export class Apns {
         console.error(`apns to ${d.label || 'device'} failed: ${res.status} ${res.reason ?? ''}`);
       }
     } catch (err) {
+      // Its sign-in ended while it was being sent.
+      if ((err as Error).name === 'AbortError') return;
       console.error(`apns to ${d.label || 'device'} failed: ${(err as Error).message}`);
     }
   }

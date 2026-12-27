@@ -84,10 +84,12 @@ export function authRoutes({ auth, address, hosts, hostLinks, joinedElsewhere }:
       auth.audit('host.joined', { host: host.id, name: host.name, os, ...(host.generation ? { again: true } : {}) });
       return send(res, 201, { hostId: host.id, name: host.name, token });
     }),
-    publicRoute('POST', /^\/api\/auth\/logout$/, ({ res, caller }) => {
+    publicRoute('POST', /^\/api\/auth\/logout$/, ({ req, res, caller }) => {
       if (caller?.kind === 'session') auth.endSession(caller.session.id, 'signed out');
       res.setHeader('set-cookie', clearCookies());
-      return send(res, 200, { ok: true });
+      send(res, 200, { ok: true });
+      // Answered first: neither the answer nor its time says whether there was one. Ended in the same turn, before anything else is.
+      if (!caller) auth.signOutAlerts(req);
     }),
 
     // Management: a person's, signed in. What lists, makes or ends a sign-in, a device, a passkey or a
