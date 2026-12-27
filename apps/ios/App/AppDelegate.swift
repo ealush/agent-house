@@ -312,12 +312,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
                 alertLog.debug("answer from a notification failed: \(APIError.wrap(error).message, privacy: .public)")
                 if let failure { NotificationNotes.post(failure, about: payload) }
             }
-        case .reply(let origin, let key, let text):
+        case .reply(let origin, let key, let text, let prompt):
             guard let account = account(origin) else { return }
             // "2" is an answer to what it asks now, and to nothing it asks later.
             let keeps = account.hub.row(key)?.dto.ask?.picks(text) != true
             do {
-                _ = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key), keeps: keeps)
+                _ = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key), keeps: keeps, prompt: prompt)
                 SessionActivities.began(key: key, app: app)
             } catch {
                 // Not delivered (ended, signed out, unreachable): a note that opens it, where the words

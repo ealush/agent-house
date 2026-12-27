@@ -86,6 +86,8 @@ struct TerminalScreen: View {
                         TerminalViewRepresentable(controller: controller, scene: scene, sessionKey: session.key, sticky: StickyModifiers(ctrl: $ctrl, alt: $alt, shift: $shift), attached: attached)
                             .onChange(of: clear, initial: true) { _, clear in controller.stands(clear: clear) }
                             .onChange(of: request.map { session.row?.dto.askId ?? $0.text }) { controller.follow() }
+                            // Put aside, and then a chord meant for it: it's read first.
+                            .onChange(of: session.sight.calls) { setAside = nil }
                             // A view of its own per controller: kept, the last session's frozen
                             // screen stayed up, taking the keys, while the new one wasn't drawn.
                             .id(ObjectIdentifier(controller))

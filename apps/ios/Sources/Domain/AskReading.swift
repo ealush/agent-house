@@ -324,6 +324,12 @@ struct AskParts: Equatable, Sendable {
         return out
     }
 
+    /// Which request it is, for what must not take one for another: its id, and every row an answer can name by its number
+    /// (the host's id doesn't cover a dialog's rows).
+    static func form(_ askId: String?, _ questions: [(question: String, options: [String])]) -> String {
+        ([askId ?? ""] + questions.flatMap { [$0.question] + $0.options }).joined(separator: "\n")
+    }
+
     static func isForm(_ ask: AskDTO) -> Bool {
         ask.kind == .choice && (!(ask.questions ?? []).isEmpty || ask.dialog != nil) && (reviewed(ask.text).isEmpty || (ask.options ?? []).isEmpty)
     }

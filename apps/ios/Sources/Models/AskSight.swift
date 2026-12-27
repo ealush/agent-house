@@ -41,10 +41,16 @@ final class AskSight {
     func stands(_ card: Card, of owner: ObjectIdentifier) { cards[owner] = card }
     func left(_ owner: ObjectIdentifier) { cards[owner] = nil }
 
-    /// As till now: whatever is on screen.
     /// What the press behind what happens now does to `request`. `yes`: it would be one.
     func verdict(for request: String, yes: Bool, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Verdict {
-        .answers
+        let inSight = cards.values.filter { $0.begins() }
+        guard !inSight.isEmpty else { return .calls }
+        // The next one is here, and its card a step behind.
+        guard let card = inSight.first(where: { $0.request == request }) else { return .waits }
+        guard card.yes || !yes else { return .calls }
+        // The press that called for it isn't one to what came into sight, nor is a second one right behind it.
+        if let called, (presses.came(by: now) ?? now) - called < AnswerDoor.usual { return .waits }
+        return card.door.takes(request + card.among, now: now) ? .answers : .waits
     }
 
     func call(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -54,6 +60,7 @@ final class AskSight {
 
     /// Whether the page still has a call to follow: one made before it was there counts too, once.
     func takeCall() -> Bool {
-        false
+        defer { taken = calls }
+        return taken != calls
     }
 }
