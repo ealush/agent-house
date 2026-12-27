@@ -90,6 +90,7 @@ import { nodeSpaceFs } from './spaces/files.ts';
 import { Unanswered } from './unanswered.ts';
 import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
+import { CheckoutSetups } from './checkouts/setup.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
 import { toResponse } from './hosts/pipe.ts';
@@ -238,6 +239,8 @@ const checkouts = new CheckoutsService(getDb(), {
   changed: () => void core.tick().catch(() => {}),
   quiet: () => unanswered.quiet(),
 });
+// What you've agreed to have run and copied in a new checkout of a project you trust.
+const setups = new CheckoutSetups(getDb(), { trusted: (dir) => knownProjects.has(dir) });
 // What every other context needs from sessions, written once (server/sessionGateway.ts).
 const sessions = new SessionGateway(core, config, checkouts);
 // Native app push: delivered beside Web Push; a sign-in that ends stops its alerts.
@@ -1232,9 +1235,10 @@ houseUpdate?.resume();
 
 // Each bounded context's routes (server/api/*.ts), handed only the services they use.
 const { auth: authTable, routes } = apiRoutes({
-  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
+  auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
-  trusted: new Trusted({ projects: knownProjects, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
+  // What you agreed to run there goes with your trust in it: first, so that a failure leaves neither standing alone.
+  trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await setups.forget(project); await knownProjects.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
     const s = await core.published();

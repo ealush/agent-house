@@ -226,3 +226,30 @@ checkout; any branch with work stays.
 - **CLI:** `ah new` supports `--no-worktree` (alongside `--worktree`); `ah checkouts`
   lists repositories, overlaps, and storage, with `ah checkouts gc [--dry-run]`,
   `ah checkouts check <id>`, and `ah checkouts pin <id> [--unpin]`.
+
+## CHK-7 · A project's setup
+
+What a new session's checkout needs before an agent can work in it: one shell line to run, and
+files git ignores (`.env.local`) to copy from the main checkout. Kept per project and per machine
+(`server/checkouts/setup.ts`); it doesn't travel with a session, a backup or the House.
+
+- **Yours to say.** Setting it takes a person signed in, in a browser or the app: not a session, a
+  Chief, an API token or the command line (`403 person_only`).
+- **Two answers.** Trusting a project doesn't accept its setup. Until it's trusted nothing can be
+  set (`409 project_not_trusted`) and its files aren't looked through; taking the trust back forgets the setup.
+- **A project may propose the line**, as `setup` in `.ah/workspace.json`. It's read from the main
+  checkout only, never from a session's own, where an agent could write one. It does nothing until
+  you've answered. An answer names the proposal it was shown; one that has changed since is
+  `409 setup_changed`. A proposal that changes later asks again, the old one beside it, and nothing
+  runs meanwhile.
+- **The line is exactly what you saw.** Clients show it whole, with a mark for every character that
+  can't be seen. One line, up to 2,000 characters; line breaks, control characters and invisible
+  ones are refused (`400 setup_command`).
+- **Files** are ordinary files git ignores, by exact path in the project: no folder, no link, nothing
+  outside it (`400 setup_file`); at most 20 MB each, 50 MB and 50 files in all. One that looks like
+  a secret, by its name or what's in it, is copied only when ticked by itself (`409 setup_secret`,
+  its `files` named). What's in a file is never shown, and neither it nor the line goes in the security log.
+- A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
+
+`GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there
+(`{ cwd, command, files, secrets, proposal }`) answers it, with neither a command nor files for none.

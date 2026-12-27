@@ -1,0 +1,82 @@
+// What a project's setup may be, and when it holds (docs/spec/18-checkouts.md, CHK-9): one shell line and a
+// few ignored files, for the copy of a project a session works in. The line may be somebody else's code: a
+// person has to have seen it, all of it, as it will be typed. Pure.
+
+/** A line as it's drawn: what can be read as it is, and in its place what can't be seen, by name. */
+export type Drawn = Array<{ text: string } | { mark: string }>;
+
+/** What nobody sees in a line: control characters, line breaks, and what hides or turns the text around it. */
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+/** And what looks like a space and isn't one: a shell takes it for part of a word. */
+const ODD_SPACE = /(?! )\p{Zs}/u;
+const NAMED: Record<string, string> = { '\0': 'NUL', '\t': 'TAB', '\n': 'LF', '\r': 'CR', '\x1b': 'ESC', '\x7f': 'DEL', '\b': 'BS', '\x07': 'BEL' };
+const nameOf = (c: string) => NAMED[c] ?? `U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`;
+
+/** All of `line`, however long: nothing is cut, and nothing in it is out of sight. */
+export function drawn(line: string): Drawn {
+  const out: Drawn = [];
+  for (const c of line) {
+    const last = out.at(-1);
+    if (UNSEEN.test(c) || ODD_SPACE.test(c)) out.push({ mark: nameOf(c) });
+    else if (last && 'text' in last) last.text += c;
+    else out.push({ text: c });
+  }
+  return out;
+}
+
+/** The longest line that's typed: more belongs in a script of the project's. */
+export const LINE_MAX = 2000;
+
+/** Why `line` can't be a setup, in words for the person who set it; null when it can. It's typed into a shell to the byte, where a control character is a key. */
+export function refusedLine(line: string): string | null {
+  if (!line.trim()) return 'the command is empty';
+  if (/[\r\n\u2028\u2029]/.test(line)) return 'the command has a line break, and it’s typed as one line: put more than one in a script of the project’s';
+  const hidden = [...line].find((c) => UNSEEN.test(c));
+  if (hidden) return `the command has a character that can’t be seen (${nameOf(hidden)}): take it out, or put it in a script of the project’s`;
+  if (line.length > LINE_MAX) return `the command is longer than ${LINE_MAX} characters: put it in a script of the project’s`;
+  return null;
+}
+
+/** What a project proposes in its `.ah/workspace.json`, to the letter. It does nothing by itself. */
+export function proposedIn(json: string): string | null {
+  try {
+    const setup = (JSON.parse(json) as { setup?: unknown } | null)?.setup;
+    return typeof setup === 'string' && setup.trim() ? setup : null;
+  } catch {
+    return null;
+  }
+}
+
+const INSTALLS: Array<[lockfiles: string[], line: string]> = [
+  [['pnpm-lock.yaml'], 'pnpm install'],
+  [['package-lock.json', 'npm-shrinkwrap.json'], 'npm ci'],
+  [['yarn.lock'], 'yarn install'],
+  [['bun.lock', 'bun.lockb'], 'bun install'],
+  [['uv.lock'], 'uv sync'],
+  [['poetry.lock'], 'poetry install'],
+  [['Gemfile.lock'], 'bundle install'],
+  [['composer.lock'], 'composer install'],
+];
+/** What the lockfiles at a project's top say installs it: only ever shown, and never run by itself. */
+export function suggested(names: Iterable<string>): { command: string; from: string[] } | null {
+  const there = new Set(names);
+  const found = INSTALLS.flatMap(([files, line]) => files.filter((f) => there.has(f)).slice(0, 1).map((from) => ({ from, line })));
+  // Two of one kind (a lockfile left from before) say nothing sure: the first counts.
+  const kept = found.filter((f, i) => i === 0 || !JS.has(f.line) || !found.slice(0, i).some((x) => JS.has(x.line)));
+  return kept.length ? { command: kept.map((f) => f.line).join(' && '), from: kept.map((f) => f.from) } : null;
+}
+const JS = new Set(['pnpm install', 'npm ci', 'yarn install', 'bun install']);
+
+/** What a person answered for a project. No command and no files: they want none. `proposal`: what the project proposed then, as they saw it. */
+export type Answered = { command: string | null; files: string[]; secrets: string[]; proposal: string | null; at: number; by: string | null };
+
+/**
+ * Where a project stands. `ask`: nobody has answered. `changed`: it proposes something else than what was
+ * answered. Neither runs anything, not even what was agreed to before. A proposal taken back asks nothing.
+ */
+export type SetupState = 'ask' | 'changed' | 'set' | 'none';
+export function stateOf(answered: Answered | null, proposal: string | null): SetupState {
+  if (!answered) return 'ask';
+  if (proposal !== null && proposal !== answered.proposal) return 'changed';
+  return answered.command !== null || answered.files.length ? 'set' : 'none';
+}
