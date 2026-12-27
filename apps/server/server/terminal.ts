@@ -89,11 +89,17 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
 }
 
 /**
- * Opens the viewer on its window, and ends it with that window. The windows of a group are all its
- * sessions', so tmux moved a viewer whose window closed on to the next one: another session's agent
- * got what was typed for the closed one, and its size. tmux runs the hook in the step that moved the
- * viewer, before it reads another key or gives the next window a size, which nothing out here could.
- * (The session goes, not only its client: one that is leaving would still give its size.)
+ * What tmux is asked, in one line, to open a viewer on its window and to end it with that window.
+ *
+ * tmux runs the line in one go. Each command names what it's for: one that didn't would be done to
+ * another session, ah's own, if the viewer were gone. And each that fails drops the rest, but for
+ * those in an if-shell.
+ *
+ * The windows of a group are all its sessions', so tmux moved a viewer whose window closed on to the
+ * next one: another session's agent got what was typed for the closed one, and its size. tmux runs
+ * the hook in the step that moved the viewer, before it reads another key or gives the next window a
+ * size, which nothing out here could. (The session goes, not only its client: one that is leaving
+ * would still give its size.)
  *
  * A window you go to with tmux's own keys (prefix n) is yours to be on: `@ah-on` follows, and it's
  * that one's end that counts from there. You went if the one before is on the viewer's own list of
@@ -103,25 +109,27 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
  * A viewer that's the last to hold the windows (their own session was ended) never ends with them
  * in it: it's left without anybody on it.
  */
-export function staysOn(viewer: string, windowId: string): string[] {
-  // Named in every command: once the viewer has ended, tmux would do it to another session, ah's own.
+export function openingLine(session: string, viewer: string, windowId: string): string[] {
   const to = ['-t', `=${viewer}:`];
-  const session = `'=${viewer}'`;
+  const its = `'=${viewer}'`;
   const at = `'=${viewer}:'`; // set-option and if-shell want the colon
   const last = '#{==:#{session_group_size},1}';
   const went = '#{W:#{?#{&&:#{==:#{window_id},#{@ah-on}},#{||:#{window_active},#{window_stack_index}}},1,}}';
-  const leave = `set-option -t ${at} destroy-unattached off ; detach-client -s ${session}`;
-  const end = `if-shell -F -t ${at} '${last}' "${leave}" "kill-session -t ${session}"`;
-  const onIt = `#{==:#{window_id},${windowId}}`;
+  const end = `if-shell -F -t ${at} '${last}' "set-option -t ${at} destroy-unattached off ; detach-client -s ${its}" "kill-session -t ${its}"`;
   return [
-    // The session it was to join ended since we looked: tmux made a new one, with a shell nobody asked
-    // for. Nothing comes between that and this, so a viewer alone here holds no window but its own.
-    ';', 'if-shell', '-F', ...to, `#{?${onIt},,${last}}`, `kill-session -t ${session}`,
+    // Closed, moved or renamed since we looked: nothing is opened. new-session would make a session of
+    // its own instead, with a shell nobody asked for, and maybe a window of the same number.
+    'has-session', '-t', `=${session}:${windowId}`,
+    ';', 'new-session', '-t', `=${session}`, '-s', viewer,
+    ';', 'set-option', ...to, 'destroy-unattached', 'on',
+    ';', 'set-option', ...to, 'status', 'off',
+    ';', 'set-option', ...to, 'mouse', 'on',
+    // Let TUI apps copy to the browser clipboard via OSC 52: tmux forwards the
+    // sequence to the viewer PTY, where xterm's ClipboardAddon writes it out.
+    ';', 'set-option', '-s', 'set-clipboard', 'on',
     ';', 'set-option', ...to, '@ah-on', windowId,
-    // On its window, or nowhere: closed since we looked, it was left on whichever one the group had open.
-    // (By if-shell: tmux drops the rest of a line after an error, and the end is said on the next.)
-    ';', 'if-shell', '-F', ...to, '1', `select-window -t '${viewer}:${windowId}'`,
-    ';', 'if-shell', '-F', ...to, onIt, `set-option -t ${at} detach-on-destroy on`, end,
+    ';', 'if-shell', '-F', ...to, '1', `select-window -t '=${viewer}:${windowId}'`,
+    ';', 'if-shell', '-F', ...to, `#{==:#{window_id},${windowId}}`, `set-option -t ${at} detach-on-destroy on`, end,
     // The page leaving doesn't end the last windows either, where tmux can tell.
     ';', 'if-shell', '-F', ...to, keepsLast(), `set-option -t ${at} destroy-unattached keep-last`,
     // Last: a tmux that doesn't know the hook still opens the terminal, on its own window.
@@ -151,17 +159,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   const viewer = VIEWER_PREFIX + randomBytes(4).toString('hex');
   const term = startPty(
     'tmux',
-    [
-      '-u',
-      'new-session', '-t', `=${target.session}`, '-s', viewer,
-      ';', 'set-option', 'destroy-unattached', 'on',
-      ';', 'set-option', 'status', 'off',
-      ';', 'set-option', 'mouse', 'on',
-      // Let TUI apps copy to the browser clipboard via OSC 52: tmux forwards the
-      // sequence to the viewer PTY, where xterm's ClipboardAddon writes it out.
-      ';', 'set-option', 'set-clipboard', 'on',
-      ...staysOn(viewer, windowId),
-    ],
+    ['-u', ...openingLine(target.session, viewer, windowId)],
     {
       name: 'xterm-256color',
       cols: clamp(cols, 2, 1000, 80),
