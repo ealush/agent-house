@@ -179,7 +179,7 @@ export type InterruptionDeps = {
   resume: (uid: string, stillWanted?: () => void) => Promise<{ uid: string; windowId: string; resumed: boolean }>;
   transcript: (uid: string) => Promise<{ file: string; adapter: string } | null>;
   /** Recovery (server/recovery) stops waiting on a session you brought back. */
-  settle: (uid: string, why: string, byAh: boolean) => Promise<void>;
+  settle: (uid: string, why: string) => Promise<void>;
   alert: (p: { title: string; body: string; tag: string; url: string }) => void;
   changed: () => void;
   /** Each incident once it's told (server/revive.ts brings back what it can). */
@@ -378,7 +378,7 @@ export class Interruptions {
     // resume gets its checkout and Space ready: it stays so (checked again just before it starts).
     this.stillInterrupted(uid, i);
     const out = await this.deps.resume(uid, () => this.stillInterrupted(uid, i));
-    if (o.by !== 'recovery') await this.deps.settle(uid, 'restored after an interruption', o.by === 'ah').catch(() => {});
+    if (o.by !== 'recovery') await this.deps.settle(uid, 'restored after an interruption').catch(() => {});
     this.deps.changed();
     return { ...out, noted, midTurn: i.midTurn };
   }

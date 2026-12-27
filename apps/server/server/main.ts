@@ -621,7 +621,7 @@ const interruptions = new Interruptions({
   queue: { items: (uid) => core.queue(uid), first: (uid, item) => core.queueFirst(uid, item), clear: (uid, id) => core.clearQueue(uid, id) },
   resume: (uid, stillWanted) => core.resume(uid, { stillWanted }),
   transcript: (uid) => sessions.transcriptOf(uid),
-  settle: (uid, why, byAh) => recovery.settle(uid, why, byAh),
+  settle: (uid, why) => recovery.settle(uid, why),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),
   noticed: (incident) => revival.noticed(incident),
