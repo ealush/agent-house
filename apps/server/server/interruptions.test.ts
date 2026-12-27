@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { causeOf, Interruptions, INTERRUPTED, lastStep, noteFor, stepOf, type Interrupted, type InterruptionDeps } from './interruptions.ts';
+import { endingOf } from './ending.ts';
 import { unwrapMessage } from './envelope.ts';
 import { REVIVES } from './revive.ts';
 import type { QueueItem } from './queue.ts';
@@ -217,6 +218,7 @@ test('a closed window is an interruption only mid-turn; dismissing forgets it an
   for (const r of [...b.records.values()]) end(b, x, r);
   x.tick();
   assert.deepEqual(x.list().map((s) => [s.uid, s.cause]), [['a', 'window']]);
+  assert.deepEqual(['a', 'b'].map((id) => endingOf(b.records.get(id), true)), ['cut', 'left']);
   assert.equal(b.alerts[0].body, 'Its window was closed; 1 was working. Restore it in ah.');
   const i = x.list()[0];
   b.queues.set('a', [{ id: `interrupted-${i.at}`, text: 'note', enter: true, at: 1 }, { id: 'q1', text: 'mine', enter: true, at: 1 }]);
@@ -224,13 +226,8 @@ test('a closed window is an interruption only mid-turn; dismissing forgets it an
   assert.deepEqual(b.queues.get('a')!.map((q) => q.id), ['q1'], 'your prompt stays');
   assert.deepEqual(x.list(), []);
   assert.equal(b.records.get('a')!.meta[INTERRUPTED], undefined);
-  // Said by someone, it's ended on purpose: recovery leaves it so. Forgotten by ah alone, it isn't.
-  assert.equal(b.records.get('a')!.meta['ah.endedBy'], undefined);
-  b.records.set('c', rec('c', { status: 'busy' }));
-  end(b, x, b.records.get('c')!);
-  x.tick();
-  assert.equal(x.dismiss({ uids: ['c'], by: 'you' }), 1);
-  assert.equal(b.records.get('c')!.meta['ah.endedBy'], 'you');
+  // For recovery too it's an end now, as one closed at rest is (server/ending.ts).
+  assert.deepEqual(['a', 'b'].map((id) => endingOf(b.records.get(id), true)), ['left', 'left']);
 });
 
 test('after ah restarts: a new tmux server or a reboot is told apart from sessions you closed', async () => {

@@ -171,6 +171,9 @@ test('ended by you at its limit, with "Keep going" on: it stays ended at the res
     assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { action: 'retry' } })).status, 200);
     await until(async () => count(log, CONT) === 1, 20000, 'gone on').catch(why(ah, s.uid, log));
     assert.equal((await said()).leftEnded, undefined);
+    // Refused again in this life: that's planned anew.
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 8 exact' } });
+    await until(async () => count(log, CONT) === 2, 40000, 'gone on by itself').catch(why(ah, s.uid, log));
   } finally {
     await cleanup(ah);
   }

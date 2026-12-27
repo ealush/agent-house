@@ -8,6 +8,7 @@ import { hostName } from './host.ts';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
+import { newLife } from './ending.ts';
 
 /** "Saved" (history only) is not a registry state: those come from transcript discovery. */
 export type Lifecycle = 'starting' | 'live' | 'ended' | 'unavailable';
@@ -293,7 +294,8 @@ export class Registry {
       tmux: f.tmux,
       meta: prev?.meta ?? {},
     };
-    // Running again by itself (its tmux server answered again): no longer interrupted.
+    // Running again by itself (its tmux server answered again): no longer interrupted, and what ended it is past.
+    if (prev?.lifecycle === 'ended') next.meta = { ...next.meta, 'ah.life': newLife() };
     if (prev && prev.lifecycle !== 'live' && ('ah.interrupted' in next.meta || 'ah.halted' in next.meta)) {
       next.meta = { ...next.meta };
       delete next.meta['ah.interrupted'];
@@ -383,17 +385,16 @@ export class Registry {
       lastActivityAt: now(),
       exitCode: null,
       tmux: f.tmux,
-      meta: { ...prev?.meta, ...f.meta },
+      // A life of its own: what was marked on the last one (server/ending.ts) says nothing about this one.
+      meta: { ...prev?.meta, ...f.meta, 'ah.life': newLife() },
     });
-    // Running again: an earlier "you ended it" or "it was interrupted" (server/interruptions)
-    // no longer says anything about this run.
     delete this.records.get(id)!.meta['ah.endedBy'];
     delete this.records.get(id)!.meta['ah.interrupted'];
     delete this.records.get(id)!.meta['ah.halted'];
     this.dirty = true;
     const moved = this.inheritQueue(id);
     this.flush();
-    return { id, before: prev && { ...prev, meta: { ...prev.meta } }, wrote: [...Object.keys(f.meta ?? {}), 'ah.endedBy', 'ah.interrupted', 'ah.halted'], moved };
+    return { id, before: prev && { ...prev, meta: { ...prev.meta } }, wrote: [...Object.keys(f.meta ?? {}), 'ah.life', 'ah.endedBy', 'ah.interrupted', 'ah.halted'], moved };
   }
 
   /**

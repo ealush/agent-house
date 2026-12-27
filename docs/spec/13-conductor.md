@@ -629,11 +629,17 @@ failed attempt; one that ah's own stop cut off before anything was started doesn
 again when ah is back. A limit already recovered from isn't re-detected from its notice still
 on screen.
 
-**Ended on purpose stays ended**, whatever the switch says: by you, another session or a move,
-or by dismissing its interruption (`ah.endedBy`). A crash, or the limit itself, still goes on. Resumed before the attempt's time, it
-goes on by itself as planned; after it, that's yours to say (Go on now). Its page says why it
-stays ended, and how many messages still wait in it. A session that moved is kept going where it
-runs now; the machine it left forgets the attempt.
+**Ended on purpose stays ended**, whatever the switch says: by you, by another session, its window closed
+at rest, or its interruption dismissed. Only one that was cut off (CND-8) goes on. One place says what
+an end is, for both (`server/ending.ts`). Resumed before the attempt's time, it goes on by itself as
+planned; after it, that's yours to say (Go on now), and when it's refused again, that's new trouble.
+Its page says why it stays ended, and how many messages still wait in it. Its conversation taken up
+in another session, in a terminal say, is kept going there. A session that moved is kept going where
+it runs now; the machine it left forgets the attempt, and holds it only while the move can still come
+to nothing.
+
+A session lives more than once: each start is a life (`ah.life`), and what was marked on it or seen of
+it in one (who ended it, where it moved, that it was working) says nothing about the next.
 
 **Off by default.** `recovery.auto` in config sets the host's default; each session has
 its own switch (session menu, `ah recovery <target> --auto on|off`, API). Jobs with

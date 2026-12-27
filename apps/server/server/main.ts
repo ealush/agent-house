@@ -101,6 +101,7 @@ import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
 import { fingerprint, Launches, type LaunchRow } from './hosts/launches.ts';
 import { settledWithin } from './stopping.ts';
+import { endMark } from './ending.ts';
 import { decidedBy, fromHeader, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
@@ -709,10 +710,8 @@ apns.goneAs = (uid) => {
 const recovery = new RecoveryEngine(getDb(), {
   config: () => config.recovery,
   record: (uid) => core.registry.get(uid),
-  away: (uid) => {
-    const r = core.registry.get(uid);
-    return !!r && (!core.registry.isLocal(r) || !!r.meta['ah.movedTo']);
-  },
+  here: (r) => core.registry.isLocal(r),
+  keepGoing: (uid) => core.registry.setMeta(uid, 'ah.recovery.auto', true),
   transcript: (uid) => sessions.transcriptOf(uid),
   readLines: (file, from) => linesAfter(file, from),
   entries: async (file, adapter) => (await DOC_ADAPTERS[adapter]?.(file)) ?? null,
@@ -1038,9 +1037,9 @@ const moves = new Moves({
   sharing: (uid, hostId, root) => core.registry.everywhere().filter((r) => r.id !== uid && r.lifecycle === 'live' && (r.hostId ?? core.registry.hostId) === hostId && (r.cwd === root || r.cwd.startsWith(`${root}/`))).map((r) => r.title || r.id).sort(),
   stop: async (uid) => {
     const rec = core.registry.get(uid)!;
-    if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate'));
+    if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate', { move: true }));
     const w = (await core.tick()).windows.find((x) => x.uid === uid);
-    core.registry.setMeta(uid, 'ah.endedBy', 'move');
+    core.registry.setMeta(uid, 'ah.endedBy', endMark(rec, 'move'));
     await terminals.close(uid);
     if (w) await t.killWindow(w.id);
     await core.tick();

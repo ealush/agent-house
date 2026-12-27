@@ -4,6 +4,7 @@
 import type { Core } from '../core.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
 import { actorUid, callerTag, HttpError, ownerAsks, readJson, send } from '../http.ts';
+import { endMark } from '../ending.ts';
 import { sessionName } from '../names.ts';
 import * as t from '../tmux.ts';
 import { route, type Audit, type Route } from './router.ts';
@@ -41,12 +42,17 @@ export function windowsRoutes({ audit, core, terminals }: WindowsRouteDeps): Rou
     }),
     route('DELETE', /^\/api\/windows\/(@\d+)$/, async ({ req, res, m }) => {
       const id = await existing(m[1]);
-      // Ended on purpose, by whoever asked: recovery (server/recovery) must not take this for a crash.
+      // Ended on purpose, by whoever asked: no crash, whatever it was doing (server/ending.ts). The House
+      // stopping it here for a move says so: that can come to nothing.
+      const { move } = await readJson(req).catch(() => ({ move: false }));
       const ending = (await core.current()).windows.find((w) => w.id === id);
       if (ending) core.assertControl(actorUid(req), ending.uid, 'terminate');
-      if (ending) core.registry.setMeta(ending.uid, 'ah.endedBy', ownerAsks(req) ? 'you' : callerTag(req));
+      if (ending) core.registry.setMeta(ending.uid, 'ah.endedBy', endMark(core.registry.get(ending.uid), move === true ? 'move' : ownerAsks(req) ? 'you' : callerTag(req)));
       if (ending) await terminals.close(ending.uid);
-      await t.killWindow(id);
+      await t.killWindow(id).catch((err) => {
+        if (ending) core.registry.setMeta(ending.uid, 'ah.endedBy', undefined);
+        throw err;
+      });
       audit(req, 'session.kill', { window: id });
       core.tick().catch(() => {});
       return send(res, 200, { ok: true });

@@ -8,6 +8,7 @@ import type { WindowView } from './sessions.ts';
 import { classify, transcriptErrors, progressed } from './recovery/classify.ts';
 import type { Entry } from './feed/schema.ts';
 import { stoppingNow } from './stopping.ts';
+import { endMark, INTERRUPTED, newLife } from './ending.ts';
 
 test('classify: limits with their reset, provider trouble, network, credentials, and the unknown', () => {
   assert.deepEqual(classify('Claude AI usage limit reached|1763112000'), { reason: 'rate_limit', retryable: true, text: 'Claude AI usage limit reached|1763112000', resetsAt: 1763112000 });
@@ -495,7 +496,7 @@ async function atItsLimit(t: TestContext, o: { send?: () => Promise<{ outcome: s
   const engine = new RecoveryEngine(getDb(path), {
     config: () => ({ auto: false, prompt: 'Go on', backoffSeconds: 60, maxBackoffSeconds: 60, jitterSeconds: 0, maxAttempts: 2, maxActionsPerMinute: 10 }) as never,
     record: () => rec as never,
-    away: () => o.away?.() ?? false,
+    here: () => !o.away?.(),
     transcript: async () => ({ adapter: 'claude', file: 'f' }) as never,
     readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
     entries: async () => null,
@@ -510,8 +511,9 @@ async function atItsLimit(t: TestContext, o: { send?: () => Promise<{ outcome: s
   });
   const tick = (open: boolean, status = 'idle') => engine.tick(open ? [{ uid: 'u1', agent: 'claude', status, harnessId: 'c1' } as unknown as WindowView] : []);
   const at = (time: string) => t.mock.timers.setTime(Date.parse(`2026-12-20T${time}Z`));
-  const end = (by?: string) => Object.assign(rec, { lifecycle: 'ended', endedAt: Math.floor(Date.now() / 1000), meta: { ...rec.meta, ...(by ? { 'ah.endedBy': by } : {}) } });
-  const back = () => (Object.assign(rec, { lifecycle: 'live', endedAt: null }), delete rec.meta['ah.endedBy']);
+  const end = (by?: string) => Object.assign(rec, { lifecycle: 'ended', endedAt: Math.floor(Date.now() / 1000), meta: { ...rec.meta, ...(by ? { 'ah.endedBy': endMark(rec as never, by) } : { [INTERRUPTED]: { cause: 'tmux_server' } }) } });
+  // As the registry begins a life: what was marked stays, and is of the last one.
+  const back = () => (Object.assign(rec, { lifecycle: 'live', endedAt: null }), (rec.meta['ah.life'] = newLife()), delete rec.meta[INTERRUPTED]);
   await tick(true, 'busy');
   lines.push(JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), isApiErrorMessage: true, message: { content: [{ type: 'text', text: 'You’ve hit your session limit · resets 9am (UTC)' }] } }));
   await tick(true);
