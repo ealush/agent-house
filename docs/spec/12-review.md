@@ -275,7 +275,10 @@ its own words.
 tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
 rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must
 give exactly what was pushed. What can't be compared (the reviewed commits are gone, git too old to merge
-without a checkout, before 2.38) is reviewed again, never taken for the same. A briefing goes with
+without a checkout, before 2.38) is reviewed again, never taken for the same. *Since your review* compares
+the same way: after a rebase it shows what the push adds to the change you read, never what the trunk
+changed. Where the rebase had to settle a conflict it's git's range-diff, with each new commit's code
+under it. A briefing goes with
 the change it was written about, by the same rule. Reviews from before this rule are
 compared again from their stored commits.
 

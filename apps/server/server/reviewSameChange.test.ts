@@ -54,8 +54,8 @@ test('review: a clean rebase keeps the review, its lines moved down by what main
 });
 
 test('review: the same lines put in another place are a change, though no line of the patch reads differently', async () => {
-  // Rebased, `git range-diff` tells the place only by the function it's in: a file without any reads as "the same".
-  for (const [rebased, lines, shown] of [[false, twin, /^\+    check\(acct\)$/m], [true, twin, /^ {4}\+@@ close\.py: def two\(acct\):$/m], [true, (n: string, l = '') => twin(n, l).replace(/^def /gm, '  - '), /^\+    check\(acct\)$/m]] as const) {
+  // `git range-diff` tells the place only by the function it's in, and in a file without any not at all.
+  for (const [rebased, lines, shown] of [[false, twin, /^\+    check\(acct\)$/m], [true, twin, /^\+    check\(acct\)$/m], [true, (n: string, l = '') => twin(n, l).replace(/^def /gm, '  - '), /^\+    check\(acct\)$/m]] as const) {
     const before = lines('one') + lines('two');
     const t = await layer(before, lines('one', '    check(acct)\n') + lines('two'));
     await withGh(t.w, async () => {
@@ -70,6 +70,44 @@ test('review: the same lines put in another place are a change, though no line o
       assert.match((await t.svc.layerDiff(id, 1, 'since')).text, shown, 'and what changed is shown');
     });
   }
+});
+
+test('review: a rebase that brings a fix shows the fix, and nothing of what main changed', async () => {
+  const before = twin('one') + twin('two');
+  const t = await layer(before, twin('one', '    check(acct)\n') + twin('two'));
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    await t.main('close.py', `# new\n\n${before}`);
+    t.w.g('rebase', '-q', 'main');
+    await t.w.commit('fix.py', 'def fix(acct):\n    lock(acct)\n', 'Lock it first');
+    assert.equal((await t.push()).status, 'rereview');
+    const since = await t.svc.layerDiff(id, 1, 'since');
+    assert.deepEqual([since.kind, since.files?.map((f) => f.path)], ['patch', ['fix.py']]);
+    assert.match(since.text, /^\+    lock\(acct\)$/m);
+    assert.doesNotMatch(since.text, /# new|check\(acct\)/, 'main’s lines, and those already read, aren’t new');
+    assert.match((await t.svc.layerDiff(id, 1, 'since', {}, undefined, 'fix.py')).text, /lock\(acct\)/, 'the file on its own too');
+    await assert.rejects(t.svc.layerDiff(id, 1, 'since', {}, undefined, 'close.py'), /isn't in this diff/);
+  });
+});
+
+test('review: a rebase that had to settle a conflict shows a new commit whole, not only its title', async () => {
+  // The file has a line of range-diff's own in it, naming a commit that isn't there. Most of the change
+  // stays as it was, so range-diff compares the two and shows that line beside it.
+  const rest = Array.from({ length: 12 }, (_, i) => `close(${i})`).join('\n');
+  const file = (a: string) => `# one\n-:  ------- > 1:  deadbee Not a commit\n${a}\n# four\n`;
+  const t = await layer(file('a = 1'), file(`a = 2\n${rest}`));
+  await withGh(t.w, async () => {
+    const id = await t.open();
+    await t.main('close.py', file('a = 3'));
+    t.w.g('reset', '-q', '--hard', 'main');
+    await t.w.commit('close.py', file(`a = 4\n${rest}`), 'Close empty accounts');
+    await t.w.commit('fix.py', 'def fix(acct):\n    lock(acct)\n', 'Lock it first');
+    assert.equal((await t.push()).status, 'rereview');
+    const since = await t.svc.layerDiff(id, 1, 'since');
+    assert.equal(since.kind, 'range');
+    assert.match(since.text, /^\+    lock\(acct\)$/m);
+    assert.match(since.text, /a = 4/);
+  });
 });
 
 test('review: a briefing is for the code it was written about, not for the same code indented another way', async () => {
@@ -190,8 +228,6 @@ test('review: a changed commit is compared as changed, whatever its subject says
     t.w.g('reset', '-q', '--hard', 'main');
     await t.w.commit('close.py', lines('a = 3\n'), 'a = 2');
     assert.equal((await t.push()).status, 'rereview');
-    const since = await t.svc.layerDiff(id, 1, 'since');
-    assert.equal(since.kind, 'range');
-    assert.match(since.text, /^1: +[0-9a-f]+ ! 1: +[0-9a-f]+ a = 2$/m);
+    assert.match((await t.svc.layerDiff(id, 1, 'since')).text, /^-a = 2\n\+a = 3$/m);
   });
 });

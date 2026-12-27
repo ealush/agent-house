@@ -286,11 +286,11 @@ export async function lineAt(root: string, from: string, to: string, path: strin
 }
 
 /**
- * What changed in a layer between two revisions. Same base: the plain diff of
- * the heads, exact. Rebased: `git range-diff`, which pairs the commits and shows
- * how each one's patch changed, so the upstream moving doesn't read as the
- * layer changing. It doesn't say where lines are: where it finds no difference though
- * they moved, what the push is beside the reviewed change carried to the new base.
+ * What changed in a layer between two revisions. Same base: the plain diff of the heads, exact.
+ * Rebased: what the push is beside the reviewed change carried to the new base, so the upstream
+ * moving doesn't read as the layer changing. Where that doesn't carry over cleanly (or changed
+ * nothing): `git range-diff`, which pairs the commits and shows how each one's patch changed. Of a
+ * commit it finds no pair for it has only the title, so those follow it whole.
  */
 export async function sinceReview(
   root: string,
@@ -302,14 +302,16 @@ export async function sinceReview(root: string, from: Range, to: Range, only?: s
 export async function sinceReview(root: string, from: Range, to: Range, only?: string): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[] } | null> {
   for (const s of [from.base, from.head, to.base, to.head]) if (!validSha(s)) throw new Error('invalid revision');
   if (from.base === to.base) return asPatch(await patchFiles(root, from.head, to.head, only));
-  const out = await git(root, ['range-diff', '--no-color', `${from.base}..${from.head}`, `${to.base}..${to.head}`]);
-  // Each commit's own line begins at the margin ("1:  abc = 1:  def Subject"); "=" in the mark's place is one it finds the same.
-  if (out.split('\n').every((line) => !/^\s*(?:\d+|-):/.test(line) || /^\s*\d+:\s+[0-9a-f]+ = /.test(line))) {
-    const tree = await carried(root, from, to.base);
-    const moved = tree ? await patchFiles(root, tree, to.head, only) : null;
-    if (moved?.files.length) return asPatch(moved);
+  const tree = await carried(root, from, to.base);
+  if (tree) {
+    const pushed = await patchFiles(root, tree, to.head, only);
+    if (pushed?.files.length) return asPatch(pushed);
     if (only !== undefined) return null;
   }
+  let out = await git(root, ['range-diff', '--no-color', `${from.base}..${from.head}`, `${to.base}..${to.head}`]);
+  // A commit's own line begins at the margin, a file's four spaces in: "-:  ------- > 2:  def Subject" is one with no pair before.
+  const unpaired = tree ? [] : [...out.matchAll(/^ {0,3}-: +-+ > +\d+: +([0-9a-f]+) /gm)].map((m) => m[1]);
+  for (const sha of unpaired) if (out.length <= PATCH_CAP) out += `\n${await git(root, ['show', '--format=commit %h %s%n', ...PLAIN, sha])}`;
   return out.length > PATCH_CAP ? { kind: 'range', text: out.slice(0, PATCH_CAP), truncated: true } : { kind: 'range', text: out, truncated: false };
 }
 
