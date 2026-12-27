@@ -5,7 +5,11 @@ import { randomUUID } from 'node:crypto';
 import type { SessionRecord } from './registry.ts';
 
 export const INTERRUPTED = 'ah.interrupted';
+/** The life that was cut off, once its interruption was forgotten for its age: that's nobody's end. */
+export const CUT = 'ah.cut';
 type Marked = Pick<SessionRecord, 'meta'>;
+type Ran = Marked & Pick<SessionRecord, 'lifecycle' | 'endedAt'>;
+type SetMeta = (uid: string, key: string, value: unknown) => void;
 
 /** The life a session is in, or was in last. None on one that hasn't been started since ah kept it. */
 export const lifeOf = (r: Marked | undefined): string | undefined => r?.meta['ah.life'] as string | undefined;
@@ -14,6 +18,24 @@ export const newLife = () => randomUUID().slice(0, 8);
 /** The mark that this life is ended on purpose, and by whom: `you`, a caller's tag, or `move`. */
 export const endMark = (r: Marked | undefined, by: string) => ({ by, life: lifeOf(r) });
 
+/** Ends it on purpose. Marked first, so its end finds the mark; one that couldn't be closed runs on, without it. */
+export async function endOnPurpose(registry: { get(uid: string): Marked | undefined; setMeta: SetMeta }, uid: string, by: string, close: () => Promise<unknown>): Promise<void> {
+  registry.setMeta(uid, 'ah.endedBy', endMark(registry.get(uid), by));
+  try {
+    await close();
+  } catch (err) {
+    registry.setMeta(uid, 'ah.endedBy', undefined);
+    throw err;
+  }
+}
+
+/** Its interruption is too old to offer. It was cut off all the same. */
+export const stillCut = (r: Marked | undefined) => ({ life: lifeOf(r) });
+const wasCut = (r: Marked): boolean => {
+  const m = r.meta[CUT] as { life?: unknown } | undefined;
+  return !!m && m.life === lifeOf(r);
+};
+
 export function endedBy(r: Marked): string | null {
   const m = r.meta['ah.endedBy'];
   // (A plain word: an older ah's.)
@@ -21,8 +43,9 @@ export function endedBy(r: Marked): string | null {
   return typeof by === 'string' && life === lifeOf(r) ? by : null;
 }
 
-/** The other host it was moved to when this life was over (server/migrate); null once it has run here again. */
-export function movedOf(r: Marked & Pick<SessionRecord, 'endedAt'>): { host: string; uid: string; at: number } | null {
+/** The other host it was moved to when this life was over (server/migrate); null while it runs here, and once it has again. */
+export function movedOf(r: Ran): { host: string; uid: string; at: number } | null {
+  if (r.lifecycle !== 'ended') return null;
   const m = r.meta['ah.movedTo'] as { host?: unknown; uid?: unknown; at?: unknown; life?: unknown } | undefined;
   if (!m || typeof m.host !== 'string' || typeof m.uid !== 'string' || m.life !== lifeOf(r)) return null;
   const at = typeof m.at === 'number' ? m.at : 0;
@@ -31,7 +54,7 @@ export function movedOf(r: Marked & Pick<SessionRecord, 'endedAt'>): { host: str
 }
 
 /** Somebody meant this life to end here: its end is no crash, whatever it was doing. */
-export const meant = (r: Marked & Pick<SessionRecord, 'endedAt'>): boolean => endedBy(r) !== null || movedOf(r) !== null;
+export const meant = (r: Ran): boolean => endedBy(r) !== null || movedOf(r) !== null;
 
 /**
  * `cut`: it was cut off (server/interruptions says by what), and may be brought back. `left`: ended, by a
@@ -48,5 +71,7 @@ export function endingOf(r: SessionRecord | undefined, here: boolean): Ending {
   if (r.lifecycle !== 'ended') return endedBy(r) ? 'closing' : null;
   if (movedOf(r)) return 'away';
   if (r.meta[INTERRUPTED]) return 'cut';
-  return endedBy(r) === 'move' ? 'moving' : 'left';
+  const by = endedBy(r);
+  if (by === null && wasCut(r)) return 'cut';
+  return by === 'move' ? 'moving' : 'left';
 }

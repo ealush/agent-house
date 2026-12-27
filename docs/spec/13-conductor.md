@@ -630,7 +630,8 @@ again when ah is back. A limit already recovered from isn't re-detected from its
 on screen.
 
 **Ended on purpose stays ended**, whatever the switch says: by you, by another session, its window closed
-at rest, or its interruption dismissed. Only one that was cut off (CND-8) goes on. One place says what
+at rest, or its interruption dismissed. Only one that was cut off (CND-8) goes on, however long ago;
+if it can't be brought back, one notice says so. One place says what
 an end is, for both (`server/ending.ts`). Resumed before the attempt's time, it goes on by itself as
 planned; after it, that's yours to say (Go on now), and when it's refused again, that's new trouble.
 Its page says why it stays ended, and how many messages still wait in it. Its conversation taken up
@@ -827,7 +828,8 @@ until a quiet spell; what it was still bringing back stays yours after it. confi
 `paceSeconds`, `maxCrashes`, `crashWindowMinutes` tune it. The incident says "ah is bringing them
 back" only while ah is bringing that incident back (not for an older one of the same cause, nor
 once it's finished or let go). An interruption is kept to restore for `keepHours` (12): older,
-it's forgotten as if dismissed (the session stays in History, with Resume); `0` keeps it until you act. An agent's own `tmux kill-server`
+it's forgotten (the session stays in History, with Resume); `0` keeps it until you act. Forgotten isn't
+dismissed: nobody ended it, so with "Keep going" on it still goes on at its limit's reset. An agent's own `tmux kill-server`
 in a pane (its `$TMUX` names ah's server whatever `TMUX_TMPDIR` says) can't be stopped from
 ah; it's survived like any other stop.
 

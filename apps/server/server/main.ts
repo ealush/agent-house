@@ -101,7 +101,7 @@ import { Readers } from './hosts/reading.ts';
 import { operations } from './hosts/execute.ts';
 import { fingerprint, Launches, type LaunchRow } from './hosts/launches.ts';
 import { settledWithin } from './stopping.ts';
-import { endMark } from './ending.ts';
+import { endOnPurpose } from './ending.ts';
 import { decidedBy, fromHeader, isAlias } from './hosts/operations.ts';
 import { HostLinks } from './hosts/hub.ts';
 import { readJoined, type Joined } from './hosts/joined.ts';
@@ -1039,9 +1039,10 @@ const moves = new Moves({
     const rec = core.registry.get(uid)!;
     if (!core.registry.isLocal(rec)) return void (await elsewhere.ask(uid, 'terminate', { move: true }));
     const w = (await core.tick()).windows.find((x) => x.uid === uid);
-    core.registry.setMeta(uid, 'ah.endedBy', endMark(rec, 'move'));
-    await terminals.close(uid);
-    if (w) await t.killWindow(w.id);
+    await endOnPurpose(core.registry, uid, 'move', async () => {
+      await terminals.close(uid);
+      if (w) await t.killWindow(w.id);
+    });
     await core.tick();
   },
   resume: async (uid) => {

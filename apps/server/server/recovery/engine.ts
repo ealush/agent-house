@@ -584,6 +584,8 @@ export class RecoveryEngine {
       const f: Finding = { reason: row.reason as Finding['reason'], retryable: true, text: row.evidence };
       const auto = this.auto(row.uid);
       await this.save(row.key, { uid: row.uid, state: attempts >= row.maxAttempts ? 'failed' : auto ? 'scheduled' : 'recoverable', nextAttemptAt: attempts < row.maxAttempts && auto ? this.nextAt(f, attempts) : null });
+      // Said once, with the last of them: nothing else would tell you that it stays as it is.
+      if (attempts >= row.maxAttempts && why === 'scheduled') this.deps.alert({ title: w ? 'An agent couldn’t be continued' : 'A session couldn’t be brought back', body: (err as Error).message.slice(0, 180), tag: `recovery-${row.key}`, url: `/#${row.uid}` });
     }
   }
 

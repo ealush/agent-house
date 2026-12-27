@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { migrated } from '../test/migrated.ts';
 import { getDb } from './db.ts';
-import { endedBy, endingOf, endMark, INTERRUPTED, lifeOf, movedOf, newLife } from './ending.ts';
+import { endedBy, endingOf, endMark, endOnPurpose, INTERRUPTED, lifeOf, meant, movedOf, newLife } from './ending.ts';
 import { Interruptions } from './interruptions.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import { Registry, type SessionRecord } from './registry.ts';
@@ -41,7 +41,7 @@ async function bed(t: TestContext, o: { agent?: string; max?: number; noFile?: b
       fresh: async () => true,
       send: async (uid, text, id) => (did.push(uid), o.send ? o.send(uid, text, id) : { outcome: 'sent' }),
       resume: async (uid) => (did.push(uid), o.resume?.(uid)),
-      restartInPlace: async () => true,
+      restartInPlace: async (uid) => (did.push(uid), true),
       queueIds: () => o.queue?.() ?? [],
       alert: (a) => void alerts.push(a.title),
       changed: () => {},
@@ -96,12 +96,48 @@ test('a mark is of the life it was made in: resumed, it’s past; a start that c
   assert.deepEqual([endingOf(undefined, true), endingOf(rec(), false)], ['gone', 'away']);
 });
 
+test('ended, and it runs on: what was marked on it is taken back, or past at the next ah’s first look', async () => {
+  const path = await migrated();
+  const f = { harness: 'claude', harnessId: 'c1', cwd: '/x', title: 'x', status: 'idle', tmux: { session: 's', windowId: '@1' }, activity: 1 };
+  let r = new Registry(path);
+  await r.ready();
+  r.starting('u1', { harness: 'claude', cwd: '/x', title: 'x', tmux: f.tmux });
+  r.live('u1', f);
+  const how = () => endingOf(r.get('u1'), true);
+  await assert.rejects(endOnPurpose(r, 'u1', 'move', async () => {
+    assert.equal(how(), 'closing', 'marked before its window goes');
+    throw new Error('no answer');
+  }), /no answer/);
+  assert.equal(how(), null);
+  const next = async () => {
+    r.flush();
+    await r.settled();
+    r = new Registry(path);
+    await r.ready();
+  };
+  // ah was killed before its window went.
+  await endOnPurpose(r, 'u1', 'you', async () => {});
+  await next();
+  r.live('u1', f);
+  assert.equal(how(), null);
+  // Killed after that: it's gone at the first look, and was ended.
+  await endOnPurpose(r, 'u1', 'you', async () => {});
+  r.live('u1', f);
+  assert.equal(how(), 'closing', 'only the first look');
+  await next();
+  r.reconcile(new Set());
+  assert.deepEqual([how(), endedBy(r.get('u1')!)], ['left', 'you']);
+});
+
 test('marks an older ah left count as they did, and one of a move not once it ran here since', () => {
   const rec = (meta: object, endedAt = 100) => ({ id: 'u1', harness: 'claude', lifecycle: 'ended', endedAt, meta }) as unknown as SessionRecord;
   assert.equal(endedBy(rec({ 'ah.endedBy': 'you' })), 'you');
   assert.equal(endedBy(rec({ 'ah.endedBy': 'you', 'ah.life': 'b' })), null);
   const moved = { host: 'atlas', uid: 'x', at: 100 };
   assert.deepEqual([100, 101].map((ended) => endingOf(rec({ 'ah.movedTo': moved }, ended), true)), ['away', 'left']);
+  // Running here as ah is updated: it isn't elsewhere.
+  const runs = { ...rec({ 'ah.movedTo': moved }), lifecycle: 'live', endedAt: undefined } as unknown as SessionRecord;
+  assert.deepEqual([movedOf(runs), meant(runs), endingOf(runs, true)], [null, false, null]);
 });
 
 for (const [name, first, again] of [['a limit', LIMIT, 'You’ve hit your session limit · resets 2pm (UTC)'], ['an overload', 'API Error: 529 Overloaded', 'API Error: 529 Overloaded']])
@@ -157,6 +193,18 @@ test('moved to another host once and resumed here since: cut off here, it’s ke
   await s.tick();
   s.at('09:00:30');
   await s.tick();
+  assert.deepEqual(s.did, ['u1']);
+});
+
+test('moved away and resumed here by an older ah, running as ah is updated: its agent gone mid-turn is a crash', async (t) => {
+  const s = await bed(t);
+  s.rec.meta['ah.movedTo'] = { host: 'atlas', uid: 'x', at: T('07:00:00') / 1000 };
+  await s.tick({ status: 'busy' });
+  s.at('08:01:00');
+  await s.tick({ agent: null });
+  assert.equal(s.state(), 'scheduled');
+  s.at('08:03:00');
+  await s.tick({ agent: null });
   assert.deepEqual(s.did, ['u1']);
 });
 
@@ -315,6 +363,64 @@ test('its window closed in the terminal while it rested at its limit: ended, as 
   s.at('09:00:30');
   await s.tick();
   assert.deepEqual([s.did, s.engine.leftEnded('u1')], [[], true]);
+});
+
+/** Cut off by its machine's restart at a weekly limit, not brought back, and its interruption past the 12 hours it's kept. */
+async function forgotten(t: TestContext, o: Parameters<typeof bed>[1] = {}) {
+  const s = await bed(t, o);
+  await s.tick({ status: 'busy' });
+  s.err('You’ve hit your weekly limit · resets Dec 22, 9am (UTC)');
+  await s.tick({});
+  s.at('08:10:00');
+  s.end();
+  const at = T('08:10:00') / 1000;
+  s.rec.meta[INTERRUPTED] = { cause: 'host_restart', at, lastSeenAt: at, incident: 'x', lastStatus: 'idle', midTurn: false };
+  const x = new Interruptions({
+    record: () => s.rec,
+    records: () => [s.rec],
+    setMeta: (_uid: string, k: string, v: unknown) => void (v === undefined ? delete s.rec.meta[k] : (s.rec.meta[k] = v)),
+    server: () => ({ pid: 1, gone: false, empty: false }),
+    bootAt: () => 10,
+    keepHours: () => 12,
+    file: join(mkdtempSync(join(tmpdir(), 'ah-ending-')), 'runtime.json'),
+    queue: { items: () => [], first: () => {}, clear: () => {} },
+    changed: () => {},
+  } as never);
+  await s.tick();
+  assert.equal(x.list().length, 1);
+  return { ...s, x };
+}
+const RESET = Date.parse('2026-12-22T09:00:30Z');
+
+test('cut off by its machine’s restart at a weekly limit: its interruption forgotten after 12 hours, it still goes on at its reset', async (t) => {
+  const s = await forgotten(t);
+  s.at('20:30:00');
+  s.x.tick();
+  assert.deepEqual([s.x.list().length, s.engine.leftEnded('u1')], [0, false]);
+  await s.tick();
+  assert.deepEqual(s.did, []);
+  t.mock.timers.setTime(RESET);
+  await s.tick();
+  assert.deepEqual(s.did, ['u1']);
+});
+
+test('the same, but you dismissed it: that is an end', async (t) => {
+  const s = await forgotten(t);
+  s.x.dismiss();
+  t.mock.timers.setTime(RESET);
+  await s.tick();
+  assert.deepEqual([s.did, s.engine.leftEnded('u1')], [[], true]);
+});
+
+test('and it can’t be brought back then: said once', async (t) => {
+  const s = await forgotten(t, { send: async () => Promise.reject(new Error('its folder is gone')) });
+  s.at('20:30:00');
+  s.x.tick();
+  for (let i = 0; i < 12; i++) {
+    t.mock.timers.setTime(RESET + i * 600_000);
+    await s.tick();
+  }
+  assert.deepEqual([s.did.length, s.alerts, s.state()], [3, ['A session couldn’t be brought back'], 'failed']);
 });
 
 test('its session forgotten: its recovery goes with it, without a word', async (t) => {

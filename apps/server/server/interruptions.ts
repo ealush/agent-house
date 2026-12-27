@@ -23,7 +23,7 @@ import type { QueueItem } from './queue.ts';
 import type { SessionRecord } from './registry.ts';
 import type { ServerSeen } from './tmux.ts';
 import { DomainError } from './errors.ts';
-import { INTERRUPTED, meant } from './ending.ts';
+import { CUT, INTERRUPTED, meant, stillCut } from './ending.ts';
 import { ahSays, wrapMessage } from './envelope.ts';
 
 export type InterruptCause = 'tmux_server' | 'host_restart' | 'window';
@@ -292,8 +292,9 @@ export class Interruptions {
   }
 
   /**
-   * Interruptions older than `keepHours` are forgotten, as if dismissed: by then you've brought
-   * back what you wanted, and the rest are History's (Resume). Looked at once a minute.
+   * Interruptions older than `keepHours` are forgotten: by then you've brought back what you
+   * wanted, and the rest are History's (Resume). Nobody ended them, so recovery still goes on
+   * with one at its time. Looked at once a minute.
    */
   private expire(t: number) {
     const hours = this.deps.keepHours?.() ?? 0;
@@ -302,6 +303,7 @@ export class Interruptions {
     const old = this.list().filter((s) => t - s.at > hours * 3600);
     if (!old.length) return;
     console.log(`interruptions: forgetting ${old.length} interrupted more than ${hours}h ago`);
+    for (const s of old) this.deps.setMeta(s.uid, CUT, stillCut(this.deps.record(s.uid)));
     this.dismiss({ uids: old.map((s) => s.uid) });
   }
 

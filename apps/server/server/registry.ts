@@ -173,6 +173,8 @@ export class Registry {
   /** A write is waiting for the one before it: what changes until it starts goes in with it. */
   private waiting = false;
   private loaded: Promise<void> | null = null;
+  /** Read from disk, and not found running yet by this ah. */
+  private unseen = new Set<string>();
   private db: PrismaClient;
   private dbPath: string;
   private self: string | undefined;
@@ -200,7 +202,10 @@ export class Registry {
       this.self = self;
       for (const r of this.records.values()) r.hostId ??= self;
       for (const row of rows) {
-        if (!this.records.has(row.uid)) this.records.set(row.uid, fromRow(row));
+        if (!this.records.has(row.uid)) {
+          this.records.set(row.uid, fromRow(row));
+          this.unseen.add(row.uid);
+        }
         if (!this.saved.has(row.uid)) this.saved.set(row.uid, JSON.stringify(toRow(fromRow(row))));
       }
     })());
@@ -296,6 +301,12 @@ export class Registry {
     };
     // Running again by itself (its tmux server answered again): no longer interrupted, and what ended it is past.
     if (prev?.lifecycle === 'ended') next.meta = { ...next.meta, 'ah.life': newLife() };
+    // Still running at this ah's first look: whoever was ending it as the last ah stopped didn't.
+    if (this.unseen.delete(id) && 'ah.endedBy' in next.meta) {
+      next.meta = { ...next.meta };
+      delete next.meta['ah.endedBy'];
+      this.dirty = true;
+    }
     if (prev && prev.lifecycle !== 'live' && ('ah.interrupted' in next.meta || 'ah.halted' in next.meta)) {
       next.meta = { ...next.meta };
       delete next.meta['ah.interrupted'];

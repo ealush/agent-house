@@ -562,7 +562,8 @@ for (const from of ['the hub', 'a joined host'])
     try {
       const { hub, farId, farProject } = house;
       const [there, here] = [{ hostId: farId, cwd: farProject }, { hostId: await hubId(house), cwd: house.project }];
-      const s = await begin(house, from === 'the hub' ? {} : there);
+      const s = await begin(house, from === 'the hub' ? {} : { placement: { hostId: farId }, cwd: farProject });
+      assert.equal((await windowOf(hub, s.uid)).host?.id ?? here.hostId, (from === 'the hub' ? here : there).hostId, 'where it starts');
       const to = from === 'the hub' ? there : here;
       assert.equal((await http(hub, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { auto: true } })).status, 200);
       await http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 45' } });
