@@ -279,6 +279,40 @@ async function fullBed(waiting: number) {
   return { ...b, order, run, held, stateOf };
 }
 
+/** The same run `n` times over, all of one second. */
+async function copies(b: Awaited<ReturnType<typeof bed>>, id: string, n: number, attempt: number) {
+  const run = await b.db.jobRun.update({ where: { id }, data: { scheduledFor: 100, attempt } });
+  await b.db.jobRun.createMany({ data: Array.from({ length: n - 1 }, (_, i) => ({ ...run, id: `${id}-${i}`, seq: 1000 + i, idempotencyKey: `${id}-${i}` })) });
+}
+
+for (const why of ['its own sessions wait for you', 'it is paused', 'its agent is at its limit', 'another holds its key', 'too many tries again in a minute'] as const)
+  test(`scheduler: however many runs of a job can't start (${why}), the next job's does`, async () => {
+    const b = await bed({ maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetriesPerMinute: 0 });
+    b.setBehave((s, text) => {
+      s.transcript.push({ role: 'user', text, at: Date.now() });
+      s.status = 'waiting';
+    });
+    b.deps.capacity = async (agent) => (why === 'its agent is at its limit' && agent === 'claude' ? { until: 4_000_000_000, why: 'weekly limit' } : null);
+    const policy = why === 'another holds its key' ? { concurrencyKey: 'repo' } : {};
+    const job = async (name: string, preset: string, policy = {}) => (await b.sched.create({ name, action: { ...launchAction, preset, prompt: name }, trigger: { kind: 'manual' }, policy, createdBy: 'device:Mac' })).id;
+    if (why === 'another holds its key') {
+      await b.sched.runNow(await job('holder', 'claude', policy));
+      await b.settle();
+    }
+    const many = await job('many', 'claude', policy);
+    for (let i = 0; i < 3 && why === 'its own sessions wait for you'; i++) {
+      await b.sched.runNow(many);
+      await b.settle();
+    }
+    await copies(b, (await b.sched.runNow(many)).id, 120, why === 'too many tries again in a minute' ? 2 : 1);
+    if (why === 'it is paused') await b.sched.pause(many);
+    const before = b.launched.length;
+    const next = await b.sched.runNow(await job('next', 'codex'));
+    await b.settle();
+    assert.equal((await b.sched.run(next.id)).state, 'running');
+    assert.equal(b.launched.length, before + 1, 'and only that one');
+  });
+
 const question = { kind: 'decide', title: 'Ship it?', then: { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'ship it' } };
 
 for (const waiting of [1, 60])

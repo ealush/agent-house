@@ -82,8 +82,10 @@ export type Policy = {
 export { JobError };
 
 export type Limits = { maxConcurrent: number; maxLaunchesPerHour: number; maxRetriesPerMinute: number };
-/** The ordinary runs one pass looks at. */
+/** How many runs a pass reads at a time. */
 const PASS_RUNS = 50;
+/** What was done for a run (`deliveryJson`) while nothing has been. */
+const UNTRIED = '{}';
 export const DEFAULT_LIMITS: Limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 };
 
 export type OverlapFact = {
@@ -1590,23 +1592,29 @@ export class Scheduler {
     return parse<Policy>(job.policyJson, {}).until !== 'delivered' && (d.queuedAt === undefined || d.observedAt !== undefined);
   }
 
-  /** The oldest runs whose turn has come, and past them every one that takes no place (a question, a message only to be delivered): no number of runs waiting hides one. */
-  private async due(t: number): Promise<RunRow[]> {
-    const where = { state: 'eligible', scheduledFor: { lte: t } };
-    const oldest = await this.db.jobRun.findMany({ where, orderBy: { scheduledFor: 'asc' }, take: PASS_RUNS });
-    if (oldest.length < PASS_RUNS) return oldest;
-    const waiting = await this.db.jobRun.findMany({ where, distinct: ['jobId'], select: { jobId: true } });
-    const free = new Map((await this.db.job.findMany({ where: { id: { in: waiting.map((r) => r.jobId) }, OR: [{ actionJson: { contains: '"kind":"decide"' } }, { policyJson: { contains: '"until":"delivered"' } }] } })).map((j) => [j.id, j]));
-    const past = await this.db.jobRun.findMany({ where: { ...where, jobId: { in: [...free.keys()] }, id: { notIn: oldest.map((r) => r.id) } }, orderBy: { scheduledFor: 'asc' } });
-    return [...oldest, ...past.filter((r) => !this.takesPlace(r, free.get(r.jobId)!))];
+  /**
+   * The runs whose turn has come, oldest first, a page at a time. `stuck`: jobs of which nothing more starts at
+   * this pass. Their runs that were never tried, which do just what the job says, are left out of the pages
+   * after: every other run is seen, however many wait ahead of it.
+   */
+  private async *due(t: number, stuck: ReadonlySet<string>): AsyncGenerator<RunRow> {
+    let from = 0;
+    let seen: string[] = [];
+    for (;;) {
+      const page = await this.db.jobRun.findMany({ where: { state: 'eligible', scheduledFor: { gte: from, lte: t }, id: { notIn: seen }, NOT: { jobId: { in: [...stuck] }, deliveryJson: UNTRIED } }, orderBy: { scheduledFor: 'asc' }, take: PASS_RUNS });
+      yield* page;
+      if (page.length < PASS_RUNS) return;
+      const last = page.at(-1)!.scheduledFor;
+      seen = [...(last === from ? seen : []), ...page.filter((r) => r.scheduledFor === last).map((r) => r.id)];
+      from = last;
+    }
   }
 
   /** Claims eligible runs within the limits, oldest first, and starts them. */
   private async start(windows: WindowView[]) {
     const limits = this.deps.limits();
     const t = now();
-    const eligible = await this.due(t);
-    if (!eligible.length) return;
+    if (!(await this.db.jobRun.count({ where: { state: 'eligible', scheduledFor: { lte: t } } }))) return;
     const atWork = await this.db.jobRun.findMany({ where: { state: 'running' } });
     const theirs = new Map((await this.db.job.findMany({ where: { id: { in: atWork.map((r) => r.jobId) } } })).map((j) => [j.id, j]));
     // One whose session waits for you costs nothing until you answer, and you may be away for hours.
@@ -1618,30 +1626,45 @@ export class Scheduler {
     const retriesLastMinute = await this.db.jobRun.count({ where: { attempt: { gt: 1 }, startedAt: { gte: t - 60 } } });
     let launches = launchedRecently;
     let retries = retriesLastMinute;
-    for (const run of eligible) {
+    const stuck = new Set<string>();
+    for await (const run of this.due(t, stuck)) {
       const job = await this.db.job.findUnique({ where: { id: run.jobId } });
-      if (!job || job.state === 'cancelled') continue;
-      if (job.state === 'paused') continue;
+      if (!job || job.state === 'cancelled' || job.state === 'paused') {
+        stuck.add(run.jobId);
+        continue;
+      }
       const action = this.doing(run, job);
+      // What holds this one back holds back the job's other runs too: not a question's, which may be answered, or not yet asked.
+      const stop = () => void (run.deliveryJson === UNTRIED && actionOf(job.actionJson).kind !== 'decide' && stuck.add(job.id));
       const policy = parse<Policy>(job.policyJson, {});
       const costs = this.takesPlace(run, job);
       // Backpressure: past a limit a run simply waits its turn (still eligible).
       // Its own job's runs that wait for you count for it: one that asks each time would start session after session while you're away.
-      if (costs && running + asks.filter((r) => r.jobId === run.jobId).length >= limits.maxConcurrent) continue;
-      if (action.kind === 'launch' && launches >= limits.maxLaunchesPerHour) continue;
+      if (costs && running + asks.filter((r) => r.jobId === run.jobId).length >= limits.maxConcurrent) {
+        stop();
+        continue;
+      }
+      if (action.kind === 'launch' && launches >= limits.maxLaunchesPerHour) {
+        stop();
+        continue;
+      }
       // The agent is at a limit its provider stated: the run waits for the reset rather than
       // start work that can't go anywhere (never a switch to another provider).
       const agent = action.kind === 'launch' ? action.preset : action.kind === 'send' ? this.deps.harnessOf?.(action.target) : null;
       const held = agent ? await this.deps.capacity?.(agent).catch(() => null) : null;
       if (held) {
         if (!run.error?.startsWith('waiting for')) await this.setRun(run.id, { error: `waiting for ${agent}'s limit to reset at ${new Date(held.until * 1000).toISOString()} (${held.why})` });
+        stop();
         continue;
       }
       if (run.attempt > 1 && retries >= limits.maxRetriesPerMinute) continue;
       if (policy.concurrencyKey) {
         const busy = await this.db.jobRun.findMany({ where: { state: { in: ['running', 'waiting'] }, NOT: { id: run.id } } });
         const keys = await Promise.all(busy.map(async (b) => parse<Policy>((await this.db.job.findUnique({ where: { id: b.jobId } }))?.policyJson, {}).concurrencyKey));
-        if (keys.includes(policy.concurrencyKey)) continue;
+        if (keys.includes(policy.concurrencyKey)) {
+          stop();
+          continue;
+        }
       }
       const claimed = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'eligible' }, data: { state: 'running', owner: this.instance, leaseUntil: t + 300, startedAt: run.startedAt ?? t, error: null, updatedAt: t } });
       if (!claimed.count) continue;
