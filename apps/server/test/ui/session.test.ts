@@ -1341,7 +1341,7 @@ test('desktop: a pointer on a reply’s paragraph shows Quote and React at its e
   await bar.waitFor({ state: 'detached' });
   assert.ok(await para.evaluate((el) => !el.classList.contains('reacting')));
   // Older messages filled in above scroll the feed under a paragraph that stays put: its buttons
-  // and the reactions stay. A scroll that moves it puts them away.
+  // and the reactions stay. Once its words are out of view, they go.
   const fillIn = () => para.evaluate(async (p) => {
     const el = p.closest('.gui-scroll')!;
     const was = p.getBoundingClientRect().top;
@@ -1361,7 +1361,7 @@ test('desktop: a pointer on a reply’s paragraph shows Quote and React at its e
   await bar.waitFor();
   await fillIn();
   assert.equal(await bar.count(), 1, 'the reactions stay over a paragraph that stays');
-  await page.locator('.gui-scroll').evaluate((el) => el.scrollBy(0, -200));
+  await page.locator('.gui-scroll').evaluate((el) => el.scrollBy(0, -el.clientHeight));
   await bar.waitFor({ state: 'detached' });
   await para.scrollIntoViewIfNeeded();
   // A reaction: sent at once, the paragraph quoted over it.
