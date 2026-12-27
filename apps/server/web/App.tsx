@@ -1893,7 +1893,9 @@ export function App({ onLock }: { onLock: () => void }) {
   openReviewRef.current = openReview;
   const reviewHost = state?.hostname ?? '';
   const reviewState = state?.review ?? null;
-  const reviewContext = useMemo(() => ({ host: reviewHost, state: reviewState, open: (stack: string, pr?: number | null) => openReviewRef.current(stack, pr) }), [reviewHost, reviewState]);
+  const fromHereRef = useRef(fromHere);
+  fromHereRef.current = fromHere;
+  const reviewContext = useMemo(() => ({ host: reviewHost, state: reviewState, open: (stack: string, pr?: number | null) => openReviewRef.current(stack, pr), fromHere: () => fromHereRef.current() }), [reviewHost, reviewState]);
   const sessionActions: SessionActions = {
     open: (w) => open(w.key),
     pin: (w) => void clientFor(w.host).pin(w.uid, !w.pinned).then(() => refresh(w.host), (e) => showError(e, "Couldn't pin")),

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ApiError, type ReviewState } from './api.ts';
+import { ApiError } from './api.ts';
 import { every } from './poll.ts';
 import { reviewCalls } from './reviewCalls.ts';
+import type { ReviewHere } from './reviewContext.ts';
 
 // A link to a pull request on GitHub, in a message or a box, is a chip that opens its review
 // here (POST /api/review/pulls/open), the stack it's in or a new one from its chain. Only for
@@ -94,7 +95,7 @@ export function reviewable(names: Set<string> | null, p: PullRef | null): p is P
 }
 
 /** Where a review opens, and what the live state knows of the layers in review (`ReviewContext`). */
-type Review = { state: ReviewState | null; open: (stack: string, pr?: number | null) => void };
+type Review = Pick<ReviewHere, 'state' | 'open' | 'fromHere'>;
 
 /**
  * A review being started from a pull request's link (web/CreatingReview.tsx draws it): its dialog
@@ -153,7 +154,7 @@ export async function openPullReview(p: PullRef, review: Review, from?: string):
   const known = review.state?.branches.find((b) => b.repo.toLowerCase() === p.repo.toLowerCase() && b.pr === p.number);
   if (known) return review.open(known.stackId, known.pr);
   const id = ++made;
-  const at = location.hash;
+  const still = review.fromHere();
   set({ id, pull: p, url: `https://github.com/${p.repo}/pull/${p.number}`, shown: false, phase: 'creating' });
   const mine = () => (creation?.id === id ? creation : null);
   const telling = setTimeout(() => {
@@ -166,7 +167,7 @@ export async function openPullReview(p: PullRef, review: Review, from?: string):
     const now = mine();
     if (!now) return;
     // Still in the dialog, or answered before it came up: straight there. Gone back to the session, or elsewhere: a notice.
-    if (now.shown || (!now.told && at === location.hash)) {
+    if (now.shown || (!now.told && still())) {
       set(null);
       review.open(route.stack, route.pr);
     } else set({ ...now, phase: 'ready', route });

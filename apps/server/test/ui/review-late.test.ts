@@ -141,6 +141,63 @@ test('a layer merged: gone on to another layer by then, or to a session, you sta
   }
 });
 
+const BACK = ['a layer merged', 'a layer rejected out of the stack', 'a pull request closed'];
+for (const what of BACK)
+  test(`${what}: gone to a session and back to it by then, the page goes on with the address`, { skip, timeout: 60_000 }, async () => {
+    const late = named(what);
+    const { ctx, page, errors, answer } = await asked(late);
+    const from = await page.locator('header.layer-head h2').innerText();
+    await goneTo(page, host.agentUid!, /^Fixer/);
+    await page.goBack();
+    await page.locator('header.layer-head h2', { hasText: from }).waitFor();
+    answer();
+    await until(async () => (await hash(page)) === late.goes(), 10_000, late.goes());
+    await page.locator('header.layer-head h2', { hasText: 'Add c' }).waitFor({ timeout: 5000 });
+    assert.equal(await hash(page), late.goes());
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+/** The palette's "open in a split" for a session, by its title. */
+async function beside(page: Page, title: string) {
+  // Its keys are there once the session is.
+  await page.locator('.composer textarea').first().waitFor();
+  await page.keyboard.press('Control+Shift+P');
+  await page.locator('dialog.palette-tree[open] input').fill(title);
+  await page.locator('.palette-tree .cmd-row.on', { hasText: title }).waitFor();
+  await page.keyboard.press('Meta+Enter');
+  await page.locator('.ws-root > .pane[data-tile]').nth(1).waitFor();
+}
+for (const gone of [true, false])
+  test(`in a split: a review asked for in one pane ${gone ? 'takes nobody along who is typing in the other by then' : 'opens for who is still in it'}`, { skip, timeout: 60_000 }, async () => {
+    const late = named("a session's review started from its stack");
+    const { ctx, page, errors, answer } = await asked({
+      ...late,
+      ask: async (p) => {
+        await beside(p, 'Fixer');
+        await p.locator(`.ws-root > .pane[data-tile*="${apart}"]`).click({ position: { x: 200, y: 200 } });
+        await late.ask(p);
+      },
+    });
+    const panes = () => page.evaluate(() => [...document.querySelectorAll('.ws-root > .pane[data-tile]')].map((el) => el.getAttribute('data-tile')));
+    const were = await panes();
+    const box = page.locator(`.ws-root > .pane[data-tile*="${host.agentUid}"] .composer textarea`);
+    if (gone) {
+      await box.click();
+      await page.keyboard.type('half a sen');
+    }
+    answer();
+    if (!gone) await until(async () => (await hash(page)) === late.goes(), 10_000, late.goes());
+    else {
+      await page.waitForTimeout(700);
+      await page.keyboard.type('tence');
+      assert.deepEqual(await panes(), were);
+      assert.equal(await box.inputValue(), 'half a sentence');
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('what\u2019s gone is left also by somebody who opened it meanwhile: a layer taken out, a stack removed', { skip, timeout: 60_000 }, async () => {
   const out = await asked({ ...named('a layer taken out, from its menu'), at: layer(2), ask: (p) => layerMenu(p, 'Take out of the stack').then(() => yes(p, 'Take out')), held: ['DELETE', /\/layers\/2$/], answer: () => without(2, 3) });
   await goneTo(out.page, layer(3)(), 'Document c');

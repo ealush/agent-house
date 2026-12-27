@@ -37,11 +37,14 @@ const ago = (t: number) => (age(t) === 'now' ? 'just now' : `${age(t)} ago`);
 
 function useRoute() {
   const [route, setRoute] = useState(() => parseReviewHash(location.hash));
+  const shown = useRef(false);
   useEffect(() => {
+    shown.current = true;
     const on = () => setRoute(parseReviewHash(location.hash));
     window.addEventListener('popstate', on);
     window.addEventListener('hashchange', on);
     return () => {
+      shown.current = false;
       window.removeEventListener('popstate', on);
       window.removeEventListener('hashchange', on);
     };
@@ -53,7 +56,9 @@ function useRoute() {
     // Fixing up a place keeps what's behind it, which may be nothing (a link opened straight at it).
     if (opts.replace) history.replaceState({ ...history.state, ah: entry.ah }, '', url);
     else history.pushState(entry, '', url);
-    setRoute({ stack, pr, pick: !!opts.pick });
+    if (shown.current) setRoute({ stack, pr, pick: !!opts.pick });
+    // You went elsewhere and came back while the host was at it: Review is on screen anew, and goes where the address does.
+    else window.dispatchEvent(new HashChangeEvent('hashchange'));
   }, []);
   return { ...route, go };
 }

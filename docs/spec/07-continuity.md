@@ -22,8 +22,8 @@ A session that goes just as you leave it never takes you anywhere but where you 
 
 On the web, what you asked for and left while the host was at it doesn't take you with it when it's done: a session
 started, resumed or forked, a shell from Worktrees, a review opened from a session or a link, and in Review a layer
-merged, closed or taken out, a stack started, added to or removed. It's done all the same. Still there, you go on to
-it, and whoever stands on what's gone leaves it.
+merged, closed or taken out, a stack started, added to or removed. It's done all the same. Still there, or back by
+then, you go on to it, and whoever stands on what's gone leaves it. In a split, there is the pane you asked in.
 
 **Known limit (the web).** A link followed in the few milliseconds of one of four moves the page makes itself may
 lose to it: a split's session taking its new id after a relaunch, an old link (a window's id) becoming its uid, a
