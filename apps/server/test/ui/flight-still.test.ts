@@ -84,9 +84,10 @@ async function open(to: string, options: BrowserContextOptions, host = ah) {
 type Frame = { at: number; stands: number; end: number; away: boolean; landed: boolean; flew: boolean; hidden: number };
 /**
  * Sends `text`; for each frame from the first that has it, where the last of `what` stands, how far the conversation's
- * laid-out end is from the view's, and whether Latest shows. Until `ms` after it was sent, or 250 ms past the landing.
+ * laid-out end is from the view's, and whether Latest shows. Until 250 ms past the landing, however long the host takes:
+ * a busy one takes seconds. `ms`: until then at most, for a message that never lands, or whose landing doesn't matter.
  */
-async function send(page: Page, text: string, what: string, ms = 2500): Promise<Frame[]> {
+async function send(page: Page, text: string, what: string, ms = 15_000): Promise<Frame[]> {
   const box = page.locator('.composer textarea');
   await box.fill(text);
   await page.waitForTimeout(300);
@@ -117,7 +118,7 @@ async function send(page: Page, text: string, what: string, ms = 2500): Promise<
               hidden: Math.max(0, Math.round((mine.querySelector('.bubble') ?? mine).getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom)),
             });
           }
-          if ((landed && now - landed > 250) || (sent && now - sent > ms) || now - began > 12_000) done(out);
+          if ((landed && now - landed > 250) || (sent && now - sent > ms) || now - began > ms + 10_000) done(out);
           else requestAnimationFrame(look);
         };
         look();
@@ -143,7 +144,7 @@ for (const [where, options, flies] of [
   ['phone', PHONE, true],
   ['computer, Reduce Motion', { ...COMPUTER, reducedMotion: 'reduce' }, false],
 ] as [string, BrowserContextOptions, boolean][]) {
-  test(`${where}: the words above stand still while a message flies and as the host's copy lands`, { skip, timeout: 90_000 }, async () => {
+  test(`${where}: the words above stand still while a message flies and as the host's copy lands`, { skip, timeout: 150_000 }, async () => {
     const { ctx, page } = await open(uid, options);
     for (let i = 1; i <= 3; i++) {
       await idle();
