@@ -585,7 +585,8 @@ export class CheckoutsService {
 
     // Its worktree is there, and its branch has put a link where the folder was: it leads out.
     const own = input.worktreeMeta && resolve(input.worktreeMeta.path);
-    if (own && isIn(own, absCwd) && existsSync(absCwd) && (await placeIn(own, absCwd)) === null) absCwd = await folderIn(own, relative(own, absCwd));
+    const named = own && [own, await realpath(own).catch(() => own)].find((top) => isIn(top, absCwd));
+    if (own && named && existsSync(absCwd) && (await placeIn(own, absCwd)) === null) absCwd = await folderIn(own, relative(named, absCwd));
 
     if (!existsSync(absCwd)) {
       return { checkoutId: null, cwd: absCwd, recreated: false, env: {}, rollback: async () => {} };

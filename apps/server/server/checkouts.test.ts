@@ -475,8 +475,8 @@ test('worktrees kept behind a link come back too: tmux names a session’s folde
 });
 
 test('a resume never leaves the worktree through a link its branch has put there since', async () => {
-  for (const there of [false, true]) {
-    const b = await appBed();
+  for (const [there, linked] of [[false, false], [true, false], [true, true]]) {
+    const b = await appBed(linked);
     try {
       const out = join(b.parent, 'elsewhere');
       mkdirSync(there ? join(out, 'app') : out, { recursive: true });
@@ -486,11 +486,14 @@ test('a resume never leaves the worktree through a link its branch has put there
       git(b.top, 'commit', '-qm', 'link');
       git(b.repo, 'worktree', 'remove', '--force', b.top);
       const back = await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd: b.acq.cwd, worktreeMeta: b.acq.worktree! });
-      assert.deepEqual([back.recreated, back.cwd, back.env.AH_WORKSPACE_ROOT], [true, b.top, b.top], there ? 'the folder is there' : 'it isn’t');
+      const real = (path: string | undefined) => path && realpathSync(path);
+      assert.deepEqual([back.recreated, real(back.cwd), real(back.env.AH_WORKSPACE_ROOT)], [true, real(b.top), real(b.top)], there ? 'the folder is there' : 'it isn’t');
       assert.equal(existsSync(join(out, 'app')), there, 'and nothing is made out there');
-      // The worktree is there this time, and the way out of it with it.
-      const again = await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd: b.acq.cwd, worktreeMeta: b.acq.worktree! });
-      assert.deepEqual([again.recreated, again.cwd, again.env.AH_WORKSPACE_ROOT], [false, b.top, b.top]);
+      // The worktree is there this time, and the way out of it with it. tmux names it without the links on the way there.
+      for (const top of [b.top, realpathSync(b.top)]) {
+        const again = await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd: join(top, 'packages', 'app'), worktreeMeta: b.acq.worktree! });
+        assert.deepEqual([again.recreated, real(again.cwd), real(again.env.AH_WORKSPACE_ROOT)], [false, real(b.top), real(b.top)], `${linked} ${top}`);
+      }
     } finally {
       await b.end();
     }
