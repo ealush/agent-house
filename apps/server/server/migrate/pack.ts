@@ -9,7 +9,7 @@
 import { constants, type BigIntStats } from 'node:fs';
 import { chmod, copyFile, lstat, mkdir, open, readlink, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { butCopied } from '../copied.ts';
+import { butCopied, copiedHere } from '../copied.ts';
 import { stateOf, type WorkSaid } from './manifest.ts';
 import { badBranch } from './branchNames.ts';
 import { clashes } from './names.ts';
@@ -30,7 +30,7 @@ export type Item = {
   /** Changes when the file does. */
   stamp: string;
 };
-export type Work = { root: string; branch: string | null; head: string; items: Item[]; /** The index file's, and what's in its place. */ stamp: string };
+export type Work = { root: string; branch: string | null; head: string; items: Item[]; /** What ah copied in, which stays: the index may hold it all the same. */ copied: string[]; /** The index file's, and what's in its place. */ stamp: string };
 export type Trees = { staged: string; files: string };
 export type Bundle = { path: string; size: number; sha256: string };
 /** What was packed, as the other machine is told: `staged` and `files` are the commits of those trees, or the commit before them when there's nothing of that kind. */
@@ -114,8 +114,9 @@ export async function listWork(root: string, also: string[] = []): Promise<Work>
       else await add(path, was);
     }
   }
-  for (const path of [...(await hidden(o, root)), ...also]) if (!items.has(path)) await add(path, { untracked: false, staged: false, head: null, index: null });
-  return { root, branch, head, items: [...items.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), stamp };
+  const copied = await copiedHere(root);
+  for (const path of [...(await hidden(o, root)).filter((p) => !copied.includes(p)), ...also]) if (!items.has(path)) await add(path, { untracked: false, staged: false, head: null, index: null });
+  return { root, branch, head, items: [...items.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), copied, stamp };
 }
 
 /**
@@ -166,6 +167,7 @@ export async function treesOf(work: Work, into: Run, index: string, leave: Set<s
   const gone = (path: string) => ({ mode: NONE, id: none, path });
   const left = items.filter((i) => leave.has(i.path));
   const goes = items.filter((i) => !leave.has(i.path));
+  await put(work.copied.map(gone));
   await put(left.filter((i) => i.staged).map((i) => (i.head ? { ...i.head, path: i.path } : gone(i.path))));
   const staged = await line(o, 'write-tree', '--missing-ok');
   const ids = await hash(into, goes.filter((i) => i.disk === 'file').map((i) => i.path), true);

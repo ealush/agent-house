@@ -259,7 +259,10 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   the main checkout, or in one that's there, gets nothing.
 - **They stay there and go with it.** The changes view, side chat, snapshots, overlaps, every count of
   changes, a move and kept work leave them out by name (`server/copied.ts`), also once the branch stops
-  ignoring them, and they keep no finished checkout from cleanup. One the branch commits is the project's from then on.
+  ignoring them, and staged ones too. A side chat that asks for one is refused, by any name or link. They
+  keep no finished checkout from cleanup, and go with it or not at all. One the branch commits is the project's from then on.
+- **One that's staged is said**: the agent's next commit takes it. The changes view names it, "about to be
+  committed" (`copied: true` on its file), and never shows what's in it.
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there

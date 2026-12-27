@@ -587,7 +587,8 @@ export type OmarchyTheme = { name: string; mode: 'dark' | 'light'; colors: Recor
 export type Changes = {
   root: string;
   branch: string;
-  files: Array<{ code: string; path: string }>;
+  /** `copied`: a file ah copied in from the project's main checkout, staged by the agent: named, its contents never here. */
+  files: Array<{ code: string; path: string; copied?: true }>;
   stat: string;
   patch: string;
   truncated: boolean;

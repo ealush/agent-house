@@ -1,11 +1,11 @@
 // The files ah copied into a session's checkout from the project's main one (checkouts/setup.ts): settings
 // git ignores, some of them secrets. They stay in that checkout and go with it: a change list, a snapshot,
 // a move, kept work and the counts all leave them out, by name. That git ignores them isn't enough: once a
-// branch edits its `.gitignore`, a copied `.env` is a new file like any other.
+// branch edits its `.gitignore`, a copied `.env` is a new file like any other, and `git add -f` takes it as it is.
 //
 // The names are kept in the worktree's own git folder, which git removes with it.
 import { execFile } from 'node:child_process';
-import { readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -50,6 +50,28 @@ export async function copiedHere(root: string): Promise<string[]> {
   const { stdout } = await exec('git', ['-C', root, 'ls-tree', '-z', '--name-only', '--full-tree', 'HEAD', '--', ...names.map((n) => `:(literal)${n}`)], { timeout: 15_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).catch(() => ({ stdout: '' }));
   const committed = new Set(stdout.split('\0'));
   return names.filter((n) => !committed.has(n));
+}
+
+/** Those that are staged: the agent's next commit takes them, whatever git ignores. */
+export async function copiedStaged(root: string): Promise<string[]> {
+  const names = await copiedHere(root);
+  if (!names.length) return [];
+  const { stdout } = await exec('git', ['-C', root, 'ls-files', '-z', '--full-name', '--', ...names.map((n) => `:(top,literal)${n}`)], { timeout: 15_000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
+  const staged = new Set(stdout.split('\0'));
+  return names.filter((n) => staged.has(n));
+}
+
+/** Whether what's read at `path` is one of them, by whatever name or link. */
+export async function isCopied(root: string, path: string): Promise<boolean> {
+  const names = await copiedHere(root);
+  if (!names.length) return false;
+  const at = await stat(path, { bigint: true }).catch(() => null);
+  if (!at) return false;
+  for (const n of names) {
+    const s = await stat(join(root, n), { bigint: true }).catch(() => null);
+    if (s?.ino === at.ino && s.dev === at.dev) return true;
+  }
+  return false;
 }
 
 /** What to put last in a `git status`, `diff` or `ls-files` of the whole checkout, for all of it but those. Nothing when there are none. */

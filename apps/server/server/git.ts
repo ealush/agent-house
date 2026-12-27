@@ -7,7 +7,7 @@ import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat,
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
-import { butCopied, copiedHere } from './copied.ts';
+import { butCopied, copiedHere, copiedStaged } from './copied.ts';
 import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
 import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -523,12 +523,9 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
 const KEPT_FOR = /modified or untracked|is dirty/;
 const saidBy = (err: unknown) => String((err as { stderr?: string }).stderr ?? err).trim();
 
-/** Whether nothing kept a worktree but files ah copied into it, new to git once its branch stopped ignoring them. They're gone then. */
+/** Whether nothing keeps a worktree but files ah copied into it: new to git once its branch stopped ignoring them, or staged. */
 async function onlyCopied(root: string): Promise<boolean> {
-  const copied = await copiedHere(root);
-  if (!copied.length || (await gitBut(root, 'status', '--porcelain')).trim()) return false;
-  for (const name of copied) await rm(join(root, name), { force: true });
-  return true;
+  return !!(await copiedHere(root)).length && !(await gitBut(root, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')).trim();
 }
 
 export async function removeWorktree(path: string, force: boolean): Promise<void> {
@@ -537,12 +534,12 @@ export async function removeWorktree(path: string, force: boolean): Promise<void
   if (!abs.includes(`${sep}.worktrees${sep}`)) throw new GitError('not an ah-managed worktree');
   const main = await mainRepo(abs);
   if (!abs.startsWith(worktreeRoot(main) + sep) || abs !== await toplevel(abs)) throw new GitError('not an ah-managed worktree');
-  const remove = () => git(main, 'worktree', 'remove', ...(force ? ['--force'] : []), abs);
+  const remove = (forced: boolean) => git(main, 'worktree', 'remove', ...(forced ? ['--force'] : []), abs);
   try {
-    await remove().catch(async (err) => {
-      // Asked again, not forced: work that came in between still keeps it.
+    await remove(force).catch(async (err) => {
+      // Git's own look at it, but for the copies, and then git's own removal: they go with the checkout or not at all.
       if (force || !KEPT_FOR.test(saidBy(err)) || !(await onlyCopied(abs))) throw err;
-      await remove();
+      await remove(true);
     });
   } catch (err) {
     const msg = saidBy(err);
@@ -801,7 +798,8 @@ async function lookupPr(root: string, current: string): Promise<PullRequest> {
 export type Changes = {
   root: string;
   branch: string;
-  files: Array<{ code: string; path: string }>;
+  /** `copied`: ah copied it in from the project's main checkout, and it's staged, so about to be committed. Never what's in it. */
+  files: Array<{ code: string; path: string; copied?: true }>;
   stat: string;
   patch: string;
   truncated: boolean;
@@ -819,7 +817,8 @@ export async function changes(dir: string): Promise<Changes> {
   // Canonical prefixes: the caller's diff.mnemonicprefix (c/ w/) would
   // otherwise leak into the Diff view and every patch parser downstream.
   const but = await butCopied(root);
-  const [status, stat, patch] = await Promise.all([
+  const [staged, status, stat, patch] = await Promise.all([
+    copiedStaged(root),
     git(root, 'status', '--porcelain=v1', '-b', '-z', '--untracked-files=all', ...but),
     git(root, 'diff', 'HEAD', '--stat=120', ...but).catch(() => ''),
     git(root, 'diff', 'HEAD', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff', ...but).catch(() => ''),
@@ -833,6 +832,7 @@ export async function changes(dir: string): Promise<Changes> {
     // A renamed or copied file is followed by the name it had.
     files.push({ code: code.trim() || '?', path: /[RC]/.test(code) ? `${entries[++i]} -> ${path}` : path });
   }
+  for (const path of staged) files.push({ code: 'A', path, copied: true });
   return {
     root,
     branch,

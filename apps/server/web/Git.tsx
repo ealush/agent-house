@@ -96,11 +96,12 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
     setFound(at);
   }, [data]);
   const untracked = data?.files.filter((f) => f.code === '??' || f.code === '?') ?? [];
+  const copied = data?.files.filter((f) => f.copied) ?? [];
   // A long patch is cut, so what it holds isn't the whole change: git's own summary counts that.
   const whole = (word: string) => Number(data?.stat.match(new RegExp(`(\\d+) ${word}`))?.[1] ?? 0);
   const totals = data?.truncated
     ? { files: data.files.length, add: whole('insertion'), del: whole('deletion') }
-    : files.reduce((t, f) => ({ ...t, add: t.add + f.add, del: t.del + f.del }), { files: files.length + untracked.length, add: 0, del: 0 });
+    : files.reduce((t, f) => ({ ...t, add: t.add + f.add, del: t.del + f.del }), { files: files.length + untracked.length + copied.length, add: 0, del: 0 });
 
   async function submit(file: string, line: Line) {
     if (!draft.trim() || !onComment || sending) return;
@@ -123,7 +124,7 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
       <div className="panel-body">
         {error && <p className="panel-msg">{error}</p>}
         {!data && !error && <p className="panel-msg">Loading changes…</p>}
-        {data && !files.length && !untracked.length && <p className="panel-msg">Working tree clean on {data.branch}.</p>}
+        {data && !files.length && !untracked.length && !copied.length && <p className="panel-msg">Working tree clean on {data.branch}.</p>}
         {/* ↑↓ walk the commentable lines; Enter opens a comment on one. */}
         <div className="diff" data-rove=".dl[tabindex='0']">
           {files.map((f) => (
@@ -189,6 +190,20 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
               ))}
             </section>
           ))}
+          {copied.length > 0 && (
+            <section>
+              <div className="diff-file">
+                <span className="grow">about to be committed: copied in from the project, contents not shown</span>
+                <span className="add-n">{copied.length.toLocaleString()}</span>
+              </div>
+              {copied.map((c) => (
+                <div key={c.path} className="dl ctx">
+                  <span className="ln">!</span>
+                  <span className="code">{c.path}</span>
+                </div>
+              ))}
+            </section>
+          )}
           {untracked.length > 0 && (
             <section>
               <div className="diff-file">

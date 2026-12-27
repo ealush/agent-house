@@ -4,7 +4,7 @@ import '../test/scratch.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { changedFilesSinceBase } from './checkouts/git.ts';
@@ -12,7 +12,7 @@ import { butCopied, copiedHere, copiedInto, noteCopied } from './copied.ts';
 import { changes, createSnapshot, headInfo, listBranches, listWorktrees, removeWorktree, restoreSnapshot, workingPatch, workingStat, worktreeRoot } from './git.ts';
 import { packWork, sayWork } from './migrate/pack.ts';
 import { survey } from './migrate/stays.ts';
-import { changeContext } from './sidechat.ts';
+import { changeContext, repoToolEnv, runRepoTool } from './sidechat.ts';
 
 const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const WORDS = 'words-of-the-secret';
@@ -47,9 +47,10 @@ for (const ignored of [true, false]) {
 
   test(`a copied file, ${when}, is in no list of changes and no count`, async () => {
     const { root, main, base } = await bed(ignored);
-    const none = async (what: string) => {
+    const none = async (what: string, staged: string[] = []) => {
       const c = await changes(root);
-      assert.deepEqual([c.files, c.stat, c.patch, c.branch], [[], '', '', 'x'], what);
+      // One that's staged goes into the agent's next commit: you're told which, and never what's in it.
+      assert.deepEqual([c.files, c.stat, c.patch, c.branch], [staged.map((path) => ({ code: 'A', path, copied: true })), '', '', 'x'], what);
       assert.deepEqual([(await headInfo(root)).dirty, (await headInfo(root)).changes, (await listBranches(root)).dirty], [0, '', 0], what);
       assert.deepEqual([await workingPatch(root), await workingStat(root)], ['', ''], what);
       assert.equal((await listWorktrees([main]))[0].dirty, 0, what);
@@ -58,7 +59,9 @@ for (const ignored of [true, false]) {
     };
     await none('as copied');
     git(root, 'add', '-f', ...NAMES.map((n) => `:(literal)${n}`));
-    await none('staged by the agent');
+    await none('staged by the agent', NAMES);
+    const heard = (await changeContext(root)).diff;
+    for (const word of [WORDS, ...NAMES]) assert.ok(!heard.includes(word), `staged, the side chat isn’t told: ${word}`);
     git(root, 'reset', '-q');
     put(root, 'new.txt', 'mine\n');
     put(root, 'a.txt', 'changed\n');
@@ -87,17 +90,21 @@ for (const ignored of [true, false]) {
     for (const n of NAMES) assert.equal(readFileSync(join(root, n), 'utf8'), `KEY=${WORDS}\n`, n);
   });
 
-  test(`a copied file, ${when}, never goes with a move or kept work, which says it stays`, async () => {
+  for (const staged of ['', ', staged', ', staged and hidden from git'] as const) test(`a copied file, ${when}${staged}, never goes with a move or kept work, which says it stays`, async () => {
     const { root, parent } = await bed(ignored);
     put(root, 'new.txt', 'mine\n');
+    if (staged) git(root, 'add', '-f', 'new.txt', ...NAMES.map((n) => `:(literal)${n}`));
+    if (staged.includes('hidden')) git(root, 'update-index', '--skip-worktree', ...NAMES);
     const said = await sayWork(root);
     assert.deepEqual([said.n, said.secrets], [1, []]);
     const packed = await packWork(root, join(parent, 'packed'));
     assert.equal(packed.count, 1);
     // All that's sent, opened beside a clone of what the other machine has.
     const there = join(parent, 'there.git');
-    execFileSync('git', ['clone', '-q', '--bare', root, there]);
-    git(there, 'fetch', '-q', packed.work!.path, '+refs/*:refs/packed/*');
+    // Not the way git copies a folder on the same disk: that has every object, sent or not.
+    execFileSync('git', ['clone', '-q', '--bare', '--no-local', root, there]);
+    assert.ok(!blobs(there).includes(WORDS));
+    for (const b of [packed.commits, packed.work]) if (b) git(there, 'fetch', '-q', b.path, '+refs/*:refs/packed/*');
     const names = git(there, '-c', 'core.quotePath=false', 'log', '--all', '--name-only', '--format=');
     assert.match(names, /new\.txt/);
     for (const n of NAMES) assert.ok(!names.includes(n), n);
@@ -105,6 +112,7 @@ for (const ignored of [true, false]) {
     const s = await survey(root, root, 'x');
     assert.equal(s.dirty, 1);
     assert.deepEqual(s.stays.settings?.some, ['.env.local']);
+    if (staged) assert.deepEqual(git(root, 'diff', '--cached', '--name-only').split('\n').length, NAMES.length + 1, 'the agent’s own index is as it was');
   });
 
   test(`a copied file, ${when}, keeps no finished checkout, and goes with it`, async () => {
@@ -123,6 +131,47 @@ for (const ignored of [true, false]) {
     assert.deepEqual(git(main, 'worktree', 'list').split('\n').length, 1);
   });
 }
+
+for (const ignored of [true, false]) test(`a staged copy${ignored ? '' : ', no longer ignored,'} keeps no finished checkout, and isn’t lost when something else does`, async () => {
+  const { root, main } = await bed(ignored);
+  git(root, 'add', '-f', ...NAMES.map((n) => `:(literal)${n}`));
+  put(root, 'new.txt', 'mine\n');
+  await assert.rejects(removeWorktree(root, false), /uncommitted changes/);
+  const there = (what: string) => {
+    for (const n of NAMES) assert.equal(readFileSync(join(root, n), 'utf8'), `KEY=${WORDS}\n`, `${n}: ${what}`);
+    assert.equal(git(root, 'diff', '--cached', '--name-only').split('\n').length, NAMES.length, `staged as they were: ${what}`);
+  };
+  there('kept with the session’s own work');
+  git(root, 'stash', 'push', '-q', '-u', '--', 'new.txt');
+  git(main, 'worktree', 'lock', root);
+  await assert.rejects(removeWorktree(root, false), /locked/);
+  there('locked');
+  git(main, 'worktree', 'unlock', root);
+  await removeWorktree(root, false);
+  assert.ok(!existsSync(root));
+});
+
+test('the side chat can’t read a copied file, by its name, another way of writing it, or a link', async () => {
+  const { root, main } = await bed(true);
+  const env = (await repoToolEnv(root, null, 'x'))!;
+  const read = (path: string) => runRepoTool(env, 'read_file', { path });
+  symlinkSync('.env.local', join(root, 'shown.txt'));
+  put(main, '.env.local', `KEY=${WORDS}\n`);
+  symlinkSync(join(main, '.env.local'), join(root, 'away.txt'));
+  for (const path of [...NAMES, './.env.local', 'src/../.env.local', 'local//deep', 'shown.txt', 'away.txt']) {
+    const said = await read(path);
+    assert.ok(!said.includes(WORDS), path);
+    assert.match(said, /stays in it: not shown|escapes the repo/, path);
+  }
+  const { diff } = await changeContext(root);
+  assert.match(diff, /shown\.txt/, 'a link is named');
+  assert.ok(!diff.includes(WORDS), 'and what it leads to isn’t read');
+  assert.equal(await read('a.txt'), 'a\n');
+  git(root, 'add', '-f', '.env.local');
+  assert.ok(!(await read('.env.local')).includes(WORDS), 'staged');
+  git(root, 'commit', '-qm', 'the project’s now');
+  assert.match(await read('.env.local'), new RegExp(WORDS), 'committed, it’s the project’s like any other');
+});
 
 test('one its branch has committed is the project’s: its changes show like any', async () => {
   const { root } = await bed(false);
