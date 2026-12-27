@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,18 +19,18 @@ function clock(t: any, start = 1_700_000_000) {
 }
 
 /**
- * A host with no saved browsers. A Push reads push.json as it starts, and an earlier test's last
- * save (written, then renamed into place) can still be landing: its browsers would get this test's
- * alerts too. Removed in the same turn as the Push is made, nothing lands between.
+ * A host with no saved browsers. A Push reads push.json as it starts: an earlier test's last save, still
+ * landing (another thread writes it), would give this test its browsers too. So each test waits for them first.
  */
 function fresh() {
-  rmSync(join(process.env.XDG_STATE_HOME!, 'ah', 'push.json'), { force: true });
+  for (const file of ['push.json', 'push-told.json']) rmSync(join(process.env.XDG_STATE_HOME!, 'ah', file), { force: true });
   const push = new Push();
   made.push(push);
   return push;
 }
 /** Every host a test here started with it: their saves share one folder, and go on after the test. */
 const made: InstanceType<typeof Push>[] = [];
+beforeEach(async () => void (await Promise.all(made.map((p) => p.settled()))));
 
 test('notifies on transitions only, never on startup, with per-event filtering', (t) => {
   const at = clock(t);
@@ -463,6 +463,7 @@ test('a session no longer needing you is told to each browser that heard it did,
   push.observe([a, b]);
   push.observe([{ ...a, status: 'waiting' }, { ...b, status: 'waiting' }]);
   assert.equal(out.length, 4, 'needs you, to the two browsers that take it');
+  await answered();
   out.length = 0;
   push.observe([{ ...a, status: 'busy' }, { ...b, status: 'waiting' }]);
   assert.deepEqual(
@@ -487,7 +488,7 @@ test('a session no longer needing you is told to each browser that heard it did,
   for (const n of [8, 9, 10]) push.unsubscribe(SUB(n).endpoint);
 });
 
-test('an alert older than its lifetime (the push service’s 600 s) is history: nothing is sent when it resolves', async (t) => {
+test('an alert that has stood for long is taken back too: it stays as long as its request waits', async (t) => {
   const at = clock(t);
   const push = fresh();
   const out = await carried(t, push);
@@ -495,10 +496,11 @@ test('an alert older than its lifetime (the push service’s 600 s) is history: 
   const a = { ...win('old', 'busy'), title: 'Slow one' };
   push.observe([a]);
   push.observe([{ ...a, status: 'waiting' }]);
+  await answered();
   at(601);
   out.length = 0;
   push.observe([{ ...a, status: 'busy' }]);
-  assert.deepEqual(out, []);
+  assert.deepEqual(out.map((o) => o.payload.title), ['Slow one · answered elsewhere']);
   push.unsubscribe(SUB(11).endpoint);
 });
 
@@ -555,6 +557,298 @@ test('how long a queue on another host has waited is counted here, whatever its 
   push.observe([q], undefined, 600);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /waited 10 min/);
+});
+
+/** What each send comes to: `fails` says why one isn't taken (a status, null for no answer, or why there was no way there), or undefined. */
+async function pushed(t: any, push: InstanceType<typeof Push>) {
+  const webpush = (await import('web-push')).default;
+  const out: Array<{ endpoint: string; payload: any; ttl: number; topic?: string; timeout?: number }> = [];
+  const how: { fails: (endpoint: string) => number | string | null | undefined } = { fails: () => undefined };
+  t.mock.method(webpush, 'sendNotification', async (sub: any, payload: string, o: any) => {
+    out.push({ endpoint: sub.endpoint, payload: JSON.parse(payload), ttl: o.TTL, topic: o.topic, timeout: o.timeout });
+    const status = how.fails(sub.endpoint);
+    if (status !== undefined) throw Object.assign(new Error('not taken'), status === null ? {} : typeof status === 'string' ? { code: status } : { statusCode: status });
+    return {} as any;
+  });
+  t.mock.method(console, 'error', () => {});
+  t.after(() => { for (const endpoint of [...(push as any).devices.keys()]) push.unsubscribe(endpoint); });
+  return { out, how };
+}
+/** Lets what was sent be answered. */
+const answered = () => new Promise((r) => setImmediate(r));
+
+test('a needs-you is kept for a device that is away as long as it waits, and what takes it back replaces it there', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out } = await pushed(t, push);
+  push.subscribe(SUB(20), { waiting: true, done: true }, 'iPhone');
+  const a = { ...win('kept', 'busy'), title: 'Rename the tables' };
+  push.observe([a]);
+  push.observe([{ ...a, status: 'waiting', askId: 'a1' }]);
+  await answered();
+  assert.ok(out[0].ttl >= 7 * 86_400, `kept for ${out[0].ttl} s`);
+  assert.match(out[0].topic ?? '', /^[\w-]{1,32}$/);
+  assert.ok(!Buffer.from(out[0].topic!, 'base64url').toString().includes('kept') && !out[0].topic!.includes('kept'), 'the push service learns no session');
+  // Hours later, on another device.
+  at(5 * 3600);
+  push.observe([{ ...a, status: 'busy' }]);
+  await answered();
+  assert.deepEqual([out.length, out[1].payload.event, out[1].payload.title], [2, 'resolved', 'Rename the tables · answered elsewhere']);
+  assert.deepEqual([out[1].topic, out[1].ttl], [out[0].topic, out[0].ttl], 'in its place, for as long');
+  // Another session's is its own, and "finished" is news for ten minutes.
+  push.observe([{ ...a, status: 'attention' }, win('other', 'waiting')]);
+  at(5 * 3600 + 31);
+  push.observe([{ ...a, status: 'attention' }, win('other', 'waiting')]);
+  const [other, done] = ['waiting', 'done'].map((e) => out.slice(2).find((o) => o.payload.event === e)!);
+  assert.notEqual(other.topic, out[0].topic);
+  assert.deepEqual([done.ttl, done.topic], [600, undefined]);
+});
+
+test("a needs-you its push service didn't take is tried again while it waits, less and less often, and never after", async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  push.subscribe(SUB(21), { waiting: true, done: false }, 'iPhone');
+  push.subscribe(SUB(22), { waiting: true, done: false }, 'Mac');
+  const a = { ...win('again', 'busy'), title: 'Bump the deps' };
+  const see = async (s: number, w: object) => (at(s), push.observe([{ ...a, ...w }]), await answered());
+  how.fails = (e) => (e === SUB(21).endpoint ? 503 : undefined);
+  await see(0, {});
+  await see(1, { status: 'waiting', askId: 'a1' });
+  const tries: number[] = [];
+  for (let s = 2; s < 3600; s++) {
+    const n = out.length;
+    await see(s, { status: 'waiting', askId: 'a1' });
+    if (out.length > n) tries.push(s);
+  }
+  assert.equal(out.filter((o) => o.endpoint === SUB(22).endpoint).length, 1, 'the one that took it hears it once');
+  assert.ok(tries[0] <= 60 && tries.length >= 5 && tries.length <= 12, `tried again at ${tries}`);
+  assert.ok(out[0].timeout! > 0, 'one that never answers is given up on');
+  // It goes through at last: once.
+  how.fails = () => undefined;
+  for (let s = 3600; s < 5400; s += 5) await see(s, { status: 'waiting', askId: 'a1' });
+  const last = out.filter((o) => o.endpoint === SUB(21).endpoint);
+  assert.equal(last.length, tries.length + 2);
+  assert.equal(last.at(-1)!.payload.at, last[0].payload.at, 'with the time it happened');
+
+  // Answered while it's still owed: nobody is told it needs them any more. What takes it back is tried again too.
+  how.fails = (e) => (e === SUB(21).endpoint ? 503 : undefined);
+  await see(6000, { status: 'busy' });
+  await see(6001, { status: 'waiting', askId: 'a2' });
+  await see(6002, { status: 'busy' });
+  how.fails = () => undefined;
+  const n = out.length;
+  for (let s = 6003; s < 7000; s += 5) await see(s, { status: 'busy' });
+  assert.deepEqual(out.slice(n).map((o) => [o.endpoint, o.payload.event]), [[SUB(21).endpoint, 'resolved']]);
+});
+
+test('one still on its way as its session is answered never stands in the place of what took it back', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const webpush = (await import('web-push')).default;
+  const landed: string[] = [];
+  let land!: () => void;
+  t.mock.method(webpush, 'sendNotification', async (_: any, payload: string) => {
+    const { event } = JSON.parse(payload);
+    if (event === 'waiting') await new Promise<void>((r) => (land = r));
+    landed.push(event);
+    return {} as any;
+  });
+  push.subscribe(SUB(23), { waiting: true, done: false }, 'iPhone');
+  t.after(() => push.unsubscribe(SUB(23).endpoint));
+  const a = win('slow', 'busy');
+  push.observe([a]);
+  push.observe([{ ...a, status: 'waiting' }]);
+  at(2);
+  push.observe([a]);
+  await answered();
+  assert.deepEqual(landed, []);
+  land();
+  await answered();
+  assert.deepEqual(landed, ['waiting', 'resolved']);
+  // Nor does the next request, or its end, while one is on its way; and none goes twice.
+  at(60);
+  push.observe([{ ...a, status: 'waiting' }]);
+  push.observe([a]);
+  at(120);
+  push.observe([{ ...a, status: 'waiting' }]);
+  await answered();
+  land();
+  await answered();
+  land();
+  await answered();
+  assert.deepEqual(landed, ['waiting', 'resolved', 'waiting', 'waiting'], 'the one between was already history');
+});
+
+test('answered while ah was down: the browsers that were told hear it when ah is back', async (t) => {
+  // Earlier tests' hosts save into the same folder.
+  await Promise.all(made.map((p) => p.settled()));
+  t.mock.timers.enable({ apis: ['Date'], now: 1_700_000_000_000 });
+  const before = fresh();
+  const { out } = await pushed(t, before);
+  before.subscribe(SUB(24), { waiting: true, done: false }, 'iPhone');
+  const [a, b, c] = ['down-a', 'down-b', 'down-c'].map((u) => ({ ...win(u, 'busy'), title: u }));
+  const waits = (w: object) => ({ ...w, status: 'waiting', askId: 'x' }) as any;
+  before.observe([a, b, c]);
+  before.observe([a, b, c].map(waits));
+  await before.settled();
+  assert.equal(out.length, 3);
+  await answered();
+  out.length = 0;
+  t.mock.timers.setTime(1_700_007_200_000);
+  const push = new Push();
+  made.push(push);
+  const titles = () => out.splice(0).map((o) => o.payload.title);
+  // One was answered meanwhile, one still waits, one isn't listed yet: its machine is still coming back.
+  push.observe([a, waits(b)]);
+  assert.deepEqual(titles(), ['down-a · answered elsewhere'], 'and no needs-you is said again');
+  push.observe([a, waits(b), waits(c)]);
+  assert.deepEqual(titles(), []);
+  push.observe([a, b]);
+  assert.deepEqual(titles(), ['down-b · answered elsewhere', 'down-c · ended']);
+  // One that never comes back has ended, once it had the time to.
+  await answered();
+  push.observe([a, waits(b)]);
+  await answered();
+  assert.deepEqual(titles(), ['down-b needs you']);
+  await push.settled();
+  const third = new Push();
+  made.push(third);
+  third.observe([a]);
+  assert.deepEqual(titles(), []);
+  t.mock.timers.setTime(1_700_007_500_000);
+  third.observe([a]);
+  assert.deepEqual(titles(), ['down-b · ended']);
+  await third.settled();
+});
+
+test('one still owed goes by what the browser wants by then: not at all once turned off, without a name once private, and to its new address', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  const all = { waiting: true, done: true };
+  for (const n of [40, 41, 42]) push.subscribe(SUB(n), all, `n${n}`);
+  const a = { ...win('owed', 'busy'), title: 'Rotate the keys' };
+  const see = async (s: number, status: string) => (at(s), push.observe([{ ...a, status } as any]), await answered());
+  await see(0, 'busy');
+  how.fails = () => 503;
+  await see(1, 'waiting');
+  how.fails = () => undefined;
+  out.length = 0;
+  push.subscribe(SUB(40), { waiting: false, done: true }, 'off');
+  push.subscribe(SUB(41), all, 'private', 'private');
+  push.renew(SUB(42).endpoint, SUB(43));
+  for (let s = 40; s < 2000; s += 10) await see(s, 'waiting');
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.title]).sort(), [[SUB(41).endpoint, 'A session needs you'], [SUB(43).endpoint, 'Rotate the keys needs you']]);
+});
+
+test('nothing is taken back that never got there, a refusal that will not change ends it, and what takes one back is given up on in the end', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const n of [44, 45, 46]) push.subscribe(SUB(n), { waiting: true, done: false }, `n${n}`);
+  const a = win('back', 'busy');
+  const see = async (s: number, status: string) => (at(s), push.observe([{ ...a, status } as any]), await answered());
+  const count = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint).length;
+  await see(0, 'busy');
+  // One never answers, one refuses for good, one takes it.
+  how.fails = (e) => (e === SUB(44).endpoint ? null : e === SUB(45).endpoint ? 403 : undefined);
+  await see(1, 'waiting');
+  for (let s = 40; s < 2000; s += 10) await see(s, 'waiting');
+  assert.equal(count(45), 1, 'not asked again');
+  assert.equal(count(46), 1);
+  assert.equal(count(44), 3, 'it may have had all three');
+  how.fails = () => 503;
+  out.length = 0;
+  for (let s = 2000; s < 3 * 86_400; s += 300) await see(s, 'busy');
+  assert.equal(count(45), 0, 'nothing stands there');
+  assert.equal(count(44), 3, 'one that never answered may have it: three tries');
+  assert.ok(count(46) > 20 && count(46) <= 100, `tried ${count(46)} times`);
+  assert.ok(out.at(-1)!.payload.at < Date.now() - 86_400_000, 'and no more');
+  how.fails = () => undefined;
+  out.length = 0;
+  await see(3 * 86_400 + 1000, 'busy');
+  assert.equal(out.length, 0);
+});
+
+test('one request rings three times at most where no answer comes in time, the next one rings anew; with no way to the push service it goes on trying', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const n of [51, 52]) push.subscribe(SUB(n), { waiting: true, done: false }, `n${n}`);
+  const a = win('late', 'busy');
+  const see = async (s: number, status: string, asked?: number) => (at(s), push.observe([{ ...a, status, waitingSince: asked, lastAskAt: asked } as any]), await answered());
+  const rings = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint && o.payload.event === 'waiting').length;
+  await see(0, 'busy');
+  how.fails = (e) => (e === SUB(51).endpoint ? null : 'ENOTFOUND');
+  for (let s = 10; s < 7200; s += 10) await see(s, 'waiting', 10);
+  assert.equal(rings(51), 3);
+  assert.ok(rings(52) > 8, `tried ${rings(52)} times`);
+  how.fails = (e) => (e === SUB(51).endpoint ? null : undefined);
+  out.length = 0;
+  for (let s = 7200; s < 9000; s += 10) await see(s, 'waiting', 10);
+  assert.deepEqual([rings(51), rings(52)], [0, 1]);
+  out.length = 0;
+  for (let s = 9000; s < 12_000; s += 10) await see(s, 'waiting', 9000);
+  assert.deepEqual([rings(51), rings(52)], [3, 1], 'something else is asked');
+  how.fails = () => null;
+  out.length = 0;
+  for (let s = 12_000; s < 20_000; s += 10) await see(s, 'busy');
+  assert.deepEqual([51, 52].map((n) => out.filter((o) => o.endpoint === SUB(n).endpoint && o.payload.event === 'resolved').length), [3, 3], 'so is what takes it back, also from one that surely has it');
+});
+
+test('an answer cut off in the middle holds up nothing: web-push never ends that one, ah does', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 9e11 });
+  const push = fresh();
+  const { out } = await pushed(t, push);
+  const webpush = (await import('web-push')).default;
+  const says = webpush.sendNotification;
+  let cut = true;
+  t.mock.method(webpush, 'sendNotification', (...a: any[]) => { const said = (says as any)(...a); return cut ? new Promise(() => {}) : said; });
+  push.subscribe(SUB(49), { waiting: true, done: false }, 'n49');
+  const a = win('cut', 'busy');
+  const see = async (status: string, askId?: string) => (push.observe([{ ...a, status, askId } as any]), await answered());
+  await see('busy');
+  await see('waiting', 'a');
+  cut = false;
+  await see('busy');
+  t.mock.timers.tick(40_000);
+  await answered();
+  await see('waiting', 'b');
+  assert.deepEqual(out.map((o) => o.payload.event), ['waiting', 'resolved', 'waiting']);
+});
+
+test('an alert whose push service never answered may be there: it is taken back once answered, and has no name left once its sign-in ends', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const n of [47, 48]) push.subscribe(SUB(n), { waiting: true, done: false }, `n${n}`, 'full', `s${n}`);
+  const a = { ...win('maybe', 'busy'), title: 'Rotate the keys' };
+  const see = async (s: number, status: string) => (at(s), push.observe([{ ...a, status } as any]), await answered());
+  await see(0, 'busy');
+  how.fails = () => null;
+  await see(1, 'waiting');
+  how.fails = () => undefined;
+  out.length = 0;
+  push.forgetSession('s48');
+  await answered();
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.title]), [[SUB(48).endpoint, 'A session needed you']]);
+  out.length = 0;
+  await see(10, 'busy');
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.title]), [[SUB(47).endpoint, 'Rotate the keys · answered elsewhere']]);
+});
+
+test('a browser that renewed its subscription hears that what it was told of is over', async (t) => {
+  clock(t);
+  const push = fresh();
+  const { out } = await pushed(t, push);
+  push.subscribe(SUB(25), { waiting: true, done: false }, 'Pixel');
+  const a = win('renewed', 'busy');
+  push.observe([a]);
+  push.observe([{ ...a, status: 'waiting' }]);
+  push.renew(SUB(25).endpoint, SUB(26));
+  push.observe([a]);
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.event]), [[SUB(25).endpoint, 'waiting'], [SUB(26).endpoint, 'resolved']]);
 });
 
 /**
@@ -620,4 +914,103 @@ test('another request, 5 seconds after the first, is told when the 30 seconds ar
     assert.deepEqual(sent, [3, 33], what);
     t.mock.timers.reset();
   }
+});
+
+test('a browser hears of sessions only while its sign-in holds; run out, it is told once, without a name, and goes on when ah is opened there', async (t) => {
+  const push = fresh();
+  const out = await carried(t, push);
+  const live = new Set(['in-1', 'in-2']);
+  push.holds = (id) => !!id && live.has(id);
+  push.subscribe(SUB(20), { waiting: true, done: false }, 'Phone', 'private', 'in-1');
+  push.subscribe(SUB(21), { waiting: true, done: true }, 'Laptop', 'full', 'in-2');
+  const w = { ...win('s', 'busy'), title: 'Rotate the keys', ask: { kind: 'command', text: 'Bash command\n  cat secrets.env\nDo you want to proceed?' } };
+  const asks = () => (push.observe([w]), push.observe([{ ...w, status: 'waiting' }]));
+  const to = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint).map((o) => o.payload);
+  asks();
+  await answered();
+  assert.deepEqual([to(20).length, to(21).length], [1, 1]);
+  // It runs out with an alert standing: not what became of that one, only a word without its name in its place.
+  live.delete('in-2');
+  push.observe([w]);
+  await answered();
+  assert.deepEqual(to(20).map((p) => p.event), ['waiting', 'resolved']);
+  assert.deepEqual(to(21).slice(1).map((p) => [p.event, p.title, p.body, p.tag]), [['resolved', 'A session needed you', '', 's']]);
+  push.tellStopped();
+  push.tellStopped();
+  assert.equal(to(21).length, 3, 'told once');
+  assert.equal(to(21)[2].title, 'Open ah to keep alerts here');
+  assert.doesNotMatch(JSON.stringify(to(21).slice(1)), /Rotate|secrets/);
+  assert.equal(to(20).length, 2, 'one that is signed in is told nothing');
+  // Opened there again, signed in anew: with the choices it had.
+  live.add('in-3');
+  push.seen(SUB(21).endpoint, 'in-3');
+  assert.deepEqual([push.settings(SUB(21).endpoint), push.preview(SUB(21).endpoint)], [{ waiting: true, done: true }, 'full']);
+  push.observe([{ ...w, uid: 's2', status: 'busy' }]);
+  push.observe([{ ...w, uid: 's2', status: 'waiting' }]);
+  assert.equal(to(21).at(-1).title, 'Rotate the keys needs you');
+  // Signed out or revoked: gone at once, and what it was told of is taken back.
+  await answered();
+  live.delete('in-3');
+  push.forgetSession('in-3');
+  assert.deepEqual([to(21).at(-1).title, to(21).at(-1).tag], ['A session needed you', 's2']);
+  const before = to(21).length;
+  push.tellStopped();
+  push.observe([w]);
+  assert.equal(to(21).length, before);
+  assert.equal(push.settings(SUB(21).endpoint), null);
+  push.unsubscribe(SUB(20).endpoint);
+});
+
+test("what's still held for a browser that is off goes with its sign-in: the word in its place has no name, nor what was asked", async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  const live = new Set(['lost', 'old', 'mine']);
+  push.holds = (id) => !!id && live.has(id);
+  // One revoked, one that runs out, one that stays; and one revoked before its push service ever took it.
+  for (const [n, id] of [[27, 'lost'], [28, 'old'], [29, 'mine'], [30, 'lost']] as const) push.subscribe(SUB(n), { waiting: true, done: false }, id, 'full', id);
+  how.fails = (e) => (e === SUB(30).endpoint ? 503 : undefined);
+  const a = { ...win('held', 'busy'), title: 'Rotate the keys' };
+  const waits = { ...a, status: 'waiting', ask: { kind: 'command', text: 'cat secrets.env' } } as any;
+  push.observe([a]);
+  push.observe([waits]);
+  await answered();
+  const [first] = out;
+  out.length = 0;
+  live.delete('lost'), live.delete('old');
+  push.forgetSession('lost');
+  push.tellStopped();
+  how.fails = () => undefined;
+  for (let s = 5; s < 4000; s += 5) at(s), push.observe([waits]), await answered();
+  const got = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint);
+  for (const n of [27, 28]) assert.deepEqual([got(n)[0].topic, got(n)[0].ttl, got(n)[0].payload.event], [first.topic, first.ttl, 'resolved'], `in its place: ${n}`);
+  assert.deepEqual([27, 28, 29, 30].map((n) => got(n).map((o) => o.payload.title)), [['A session needed you'], ['A session needed you', 'Open ah to keep alerts here'], [], []], 'and nothing where none ever got there');
+  assert.doesNotMatch(JSON.stringify(out), /Rotate|secrets/);
+});
+
+test('a browser from before ah kept its sign-in is told so once an open page had time to come back, and again later if it was not reached', async (t) => {
+  const push = fresh();
+  const webpush = (await import('web-push')).default;
+  const tries: string[] = [];
+  let up = false;
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(webpush, 'sendNotification', async (_: unknown, payload: string) => {
+    tries.push(JSON.parse(payload).title);
+    if (!up) throw Object.assign(new Error('away'), { statusCode: 503 });
+  });
+  push.subscribe(SUB(22), { waiting: true, done: false }, 'Old');
+  delete (push as any).devices.get(SUB(22).endpoint).signIn;
+  push.holds = (id) => !!id;
+  const turn = () => new Promise((r) => setImmediate(r));
+  push.tellStopped();
+  assert.deepEqual(tries, [], 'ah may be open there: it has two minutes to say so');
+  (push as any).began -= 120_000;
+  push.tellStopped();
+  await turn();
+  up = true;
+  push.tellStopped();
+  await turn();
+  push.tellStopped();
+  assert.deepEqual(tries, ['Open ah to keep alerts here', 'Open ah to keep alerts here'], 'once more, then no more');
+  push.unsubscribe(SUB(22).endpoint);
 });

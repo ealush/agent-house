@@ -34,7 +34,8 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 - **A master password** is optional, for browsers without passkeys. Set it on the host with
   `ah auth password`.
 - **Sign-ins end** after 24 hours unused, and after 30 days in any case
-  ([change it](docs/configuration.md#sign-in)). On https they are HttpOnly, `SameSite=Strict`, `__Host-`
+  ([change it](docs/configuration.md#sign-in)). Only the app's alerts go on after those 24 hours,
+  until the 30 days are up or you sign it out. On https they are HttpOnly, `SameSite=Strict`, `__Host-`
   cookies.
 - **The `ah` command** uses a token only your user can read.
 - **An API token is a full shell on this machine.** Whoever holds one, on whatever computer they keep it,
@@ -120,7 +121,14 @@ Approve and Deny check that the session is still asking the same thing before th
 - **A lost or borrowed device.** Every device must sign in with a passkey (or the
   optional master password); sessions expire after 24h idle / 30 days, and can be
   revoked from any signed-in device, which also closes what they have open: terminals and
-  streams, on this machine and on ones linked through it.
+  streams, on this machine and on ones linked through it. The app's alerts are the one thing that
+  outlives the 24h: the owner decided they go on in full, so a phone you've lost shows session
+  names and commands on its lock screen (unless it's set to hide them) until you sign out on
+  it, sign it out or remove it from another device, or its 30 days are up. Signed out on the phone
+  while this host can't be reached, it goes on until the app is next opened and reaches it: sign it
+  out from another device to be sure. It's listed as "alerts only" meanwhile, and
+  can read and answer nothing. Ending it stops at once whatever hasn't left this host; what Apple
+  already holds for a phone that's switched off (up to an hour) can't be called back.
 - **A lost or stolen phone running the native app.** The iPhone/iPad app enrolls with the
   same host-issued one-time code, then holds a device key that never leaves the Secure
   Enclave and needs Face ID/Touch ID to sign. Each sign-in signs a fresh, single-use
@@ -171,7 +179,9 @@ Test paths are inside [`apps/server`](apps/server).
 | Access that ends ends what it has open, at once: a machine's token taken back, a sign-in revoked (linked machines' streams too), a device removed, a machine removed from the House, a sign-in that runs out unused | `test/security/revoked.test.ts`, `revoked-machine.test.ts`, `expired.test.ts`, `native.test.ts` |
 | Native app: writes need X-AH; Origin may be absent only with a native bearer (or on the native sign-in routes) and no cookie; bearer and cookie secrets never substitute for each other | `test/security/native.test.ts` |
 | Native sign-in: code spent only after the key proves possession; signatures bound to purpose/Host/challenge/label; revoking a sign-in or removing a device cuts its streams and terminals | `test/security/native.test.ts` |
-| Native push: only a native sign-in registers an APNs token; signing out, revocation or removing the device drops it; tokens go only to Apple's origins | `test/security/apns.test.ts`, `server/apns.test.ts` |
+| Browser alerts belong to the sign-in that turned them on: signing out, revocation or removing its passkey forgets them at once; one that ran out hears once that its alerts stopped, with no session's name, and nothing more until ah is opened there signed in; either way what it was told, or a push service still holds for it, is replaced by a word with no name | `test/security/web-push.test.ts`, `server/push.test.ts` |
+| Native push: only a native sign-in registers an APNs token; signing out, revocation, removing the device or its 30 days drops it, and stops one being sent; tokens go only to Apple's origins | `test/security/apns.test.ts`, `server/apns.test.ts` |
+| An app's sign-in unused for 24h keeps its alerts, in full, and nothing else: refused on every route, terminal and stream; revoking, removing the device, signing out everywhere or 30 days ends them at once. So does signing out on it: the one write the app may send without an Origin from a sign-in that no longer holds (the owner's decision of 27 December 2026; `POST /api/auth/logout`, that path exactly). It ends only the sign-in whose secret it carries, and answers everybody the same | `test/security/alerts-only.test.ts`, `test/security/authz.test.ts`, `server/auth.test.ts`, `server/admission.test.ts` |
 | Alerts through a relay (`pushRelay`, off until set): only a native sign-in turns them on, for itself; the relay gets a sealed box and a ticket, never a word, a name or an id; the ticket and secret go with the sign-in; they're sent to the relay set and nowhere it points | `test/security/push-relay.test.ts`, `test/push-relay.test.ts`, `apps/relay/test` |
 | Hub never forwards cookies, never follows redirects, never uses plain-http LAN peers | `peers.test.ts` |
 | A joined host is trusted with its own sessions only: what it says it runs is type-checked and bounded, its answers are never served as a page, its conversations never stand for local ones; revoking or re-joining ends its connection at once; its sessions can't make its own ah act | `server/hostStreams.test.ts`, `server/hostLinks.test.ts`, `test/hosts.test.ts` |
@@ -205,7 +215,8 @@ All under `~/.local/state/ah/` (mode 0700 directory, 0600 files):
 | `ah.db` (SQLite via Prisma) | the session registry (titles, directories, conversation ids, queued messages), recent prompts (may contain anything you pasted — `promptHistory: 0` keeps none; Security → Clear prompt history), chat API keys and side-chat history (the API returns a key only masked, its first and last few characters), session environment variables (Settings → Environment; secret values are returned masked the same way, and every window ah starts gets them, so any agent you run can read them), and loose settings. First boot imports `sessions.json`/`prompts.json`/`sidechat.json` once when present; those legacy files are then unused |
 | `audit.log` | sign-ins, failures, enrollments, and session actions (create, send, approve, kill, upload, subscription save/remove, environment variable save/remove by name, never value, voice dictations by size and subscription, never the words) |
 | `server.lock` | nothing: the running server holds a lock on it, so a second one on this folder is refused |
-| `push.json`, `vapid.json` | Web Push subscriptions and keys |
+| `push.json`, `vapid.json` | Web Push subscriptions, each tied to the browser sign-in that made it, and keys |
+| `push-told.json` | Which browsers were told that a session needs you, with its title: they're told when it no longer does |
 | `apns.json` | the native app's APNs device tokens, each tied to the native sign-in that registered it (dropped when that sign-in ends). The APNs signing key itself is wherever `apns.keyFile` points |
 | `push-relay.json` | only with `pushRelay` set: each app sign-in's sealed ticket (this host can't read the device token in it), the secret its alerts are sealed with, and the key this host proves itself to the relay with |
 | `runner.json` | on a joined host only: its hub's address, and this machine's token for it |

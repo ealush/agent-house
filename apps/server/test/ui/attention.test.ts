@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
+import { STOPPED } from '../../server/push.ts';
 import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
@@ -521,6 +522,13 @@ test('a needs-you alert answered elsewhere is replaced in place, quietly; one al
     });
     await pushed(sw, { title: 'Rename the tables needs you', body: 'p · Wants to run psql', tag: 'r-1', url: '/#r-1', event: 'waiting', badge: '2' });
     await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
+    // The same one again (its push service was late to say it had it), and then another request.
+    for (const [i, [asks, at]] of ([['psql', 1000], ['psql', 1000], ['ls', 2000]] as const).entries()) {
+      await pushed(sw, { title: 'Rename the tables needs you', body: `p · Wants to run ${asks}`, tag: 'r-1', url: '/#r-1', event: 'waiting', badge: '2', at });
+      await until(async () => (await shownBy(sw)).length === i + 2, 5000, `alert ${i + 2}`);
+    }
+    assert.deepEqual((await shownBy(sw)).splice(1).map((x) => x.silent), [false, true, false], 'the same alert rings once, another one rings');
+    await sw.evaluate(() => ((self as any).shownLog.splice(1), (self as any).badges.splice(1)));
     await pushed(sw, { title: 'Rename the tables · answered elsewhere', body: '', tag: 'r-1', url: '/#r-1', event: 'resolved', badge: '1' });
     await until(async () => (await shownBy(sw)).length === 2, 5000, 'the replacement');
     assert.deepEqual(
@@ -574,6 +582,32 @@ test('a tapped alert has the open page go there itself, as a tap in it would: th
     // As a tap in the page: Back returns to the session you were in.
     await page.goBack();
     await page.waitForURL(new RegExp(`#${idle}$`), { timeout: 5000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+// An open page from before the update would go to ah's own address in place, and its alerts stay stopped (server/push.ts STOPPED).
+test('a tap on "Open ah to keep alerts here" loads a page anew that knows nothing of asking again', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, sw } = await withWorker('#settings/notifications');
+  try {
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      (window as any).stillHere = true;
+      // What such a page answers: this address isn't its own, so it's the worker's to open.
+      const add = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (this: MessagePort, m: any, ...rest: any[]) {
+        return add.call(this, m && 'ok' in m ? { ok: false } : m, ...(rest as []));
+      };
+    });
+    await watchMoves(sw);
+    await pushed(sw, { ...STOPPED });
+    await until(async () => (await shownBy(sw)).length === 1, 5000, 'the notice');
+    await tap(sw, STOPPED.tag);
+    await until(() => page.evaluate(() => !(window as any).stillHere).catch(() => false), 10_000, 'loaded anew');
+    // The whole Inbox, at ah's own address.
+    await page.waitForURL((u) => u.pathname === '/' && !u.hash, { timeout: 10_000 });
+    await page.locator('.nav-item.on', { hasText: 'Inbox' }).waitFor({ timeout: 10_000 });
   } finally {
     await ctx.close();
   }
