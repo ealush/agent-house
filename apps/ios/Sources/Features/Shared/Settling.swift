@@ -37,7 +37,7 @@ extension PressesDown {
             for press in event.allPresses {
                 guard let code = press.key?.keyCode.rawValue, !KeyPress.modifierUsages.contains(code) else { continue }
                 switch press.phase {
-                case .began: key(code, at: PressTime.came(press.timestamp, now: now))
+                case .began: key(code, at: PressTime.came(press.timestamp, now: now), heard: now)
                 case .ended, .cancelled: keyUp(code, at: now)
                 default: break
                 }

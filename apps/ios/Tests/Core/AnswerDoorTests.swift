@@ -182,17 +182,25 @@ private final class Card {
     #expect(!card.takes(now: 15), "and a button that acts as it comes up")
     card.presses.key(space, at: 15.2)
     #expect(card.takes(now: 15.2))
+    card.presses.keyUp(space, at: 15.3)
     // One let go meanwhile isn't what's pressed.
     card.presses.key(other, at: 20)
     card.up("third", at: 20.1)
     card.presses.key(space, at: 21)
     card.presses.keyUp(other, at: 21.05)
     #expect(card.takes(now: 21.05))
-    // Its release was never seen: away from the app everything is up.
-    card.up("fourth", at: 30)
-    #expect(!card.takes(now: 40))
+    // Its release was never seen. It holds nobody else's press back for long, and away from the app everything is up.
+    card.up("fourth", at: 21.5)
+    #expect(!card.takes(now: 21.95))
+    #expect(card.takes(now: 22.05))
     card.presses.forget()
+    card.presses.key(space, at: 40)
     #expect(card.takes(now: 40))
+    // Heard of late by a busy app: it still went down before the request was there.
+    card.presses.forget()
+    card.presses.key(space, at: 50, heard: 52)
+    card.up("fifth", at: 50.5)
+    #expect(!card.takes(now: 52))
 }
 
 @MainActor
@@ -214,7 +222,8 @@ private final class Card {
     presses.finger(1, at: now - 0.9)
     presses.lifted(1, at: now)
     #expect(!gate.takes(at: clock))
+    // Another tap: its own moment, not one with the last.
     presses.finger(1, at: now - 0.05)
-    presses.lifted(1, at: now)
+    presses.lifted(1, at: now + 0.01)
     #expect(gate.takes(at: clock))
 }
