@@ -11,7 +11,7 @@ import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
@@ -914,6 +914,19 @@ export function typedRows(before: string[], now: string[], text: string): string
 export async function requestUp(windowId: string): Promise<boolean> {
   const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   return pickerLast(tail) && !inputBoxUp(tail);
+}
+
+/**
+ * Words typed by somebody who couldn't see the screen may go in, as a paste: an agent's own input box is up, or a shell waits
+ * for a command. Asked this way round, as a request is drawn in many ways (a phone's width folds its last rows, Grok's has no
+ * numbers), and one not known for one must not get a "1". Any other program, and a screen that can't be read, take none.
+ */
+export async function takesWords(windowId: string): Promise<boolean> {
+  const tail = (await capturePane(windowId, 0)).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+  const pastes = await takesPastes(windowId);
+  if (ownBoxUp(tail)) return pastes !== false;
+  // A shell asks for pastes in brackets only at its prompt: not while its own `read` waits for a "y".
+  return pastes === true && !!tail.length && !pickerLast(tail) && shellPromptCommand(basename(await paneCommand(windowId)));
 }
 
 /** What stands in front of what's typed, in a field that says nothing else or shows words of its own there ("› Ask Codex to do anything"); and a border it may have on both sides. */

@@ -13,6 +13,7 @@ import { terminalArrow } from './terminalKeys.ts';
 import { optionWrites } from './shortcuts.ts';
 import { subscribeTheme, terminalFont } from './theme.ts';
 import { terminalTheme } from './terminalPalette.ts';
+import { toast } from './toast.tsx';
 
 // WebGL is fastest on desktop, but mobile Safari drops GL contexts when backgrounded
 // and headless browsers paint it unreliably; the DOM renderer is the safe default there.
@@ -72,6 +73,14 @@ type Live = {
 };
 
 const PARK_MS = 4000;
+
+/** Words typed before a terminal is there wait for it this long. */
+const EARLY_MS = 30_000;
+/** And the host this long to say whether they went in: one from before it was asked never does. */
+const IN_MS = 5000;
+const lost = (words: string) => {
+  if (words.trim()) toast({ text: 'What you typed didn’t all reach the terminal', tone: 'error', action: { label: 'Copy', run: () => void copyText(words) } });
+};
 const PARK_MAX = 3;
 const parked = new Map<string, Live>();
 
@@ -144,6 +153,46 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   else void WEBGL?.then((m) => !disposed && webgl(m.WebglAddon)).catch(() => {});
 
   let ws: WebSocket | null = null;
+  const say = (data: string) => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'i', d: data }));
+  };
+  /** The first of this connection's screen is here: until then every key is typed blind, and none is sent as one. */
+  let drawn = false;
+  // The keyboard is here before the terminal is. Words typed until then wait, and go in where a box for them is up (the host
+  // looks, server/terminal.ts); sending them is left to you. `rest`: what can't go in. Only at first: null from then on.
+  let blind: { words: string; rest: string; since: number; ended?: boolean } | null = { words: '', rest: '', since: 0 };
+  /** Words the host hasn't said it put in. */
+  let told: { words: string; rest: string; timer: number } | null = null;
+  const typeBlind = (data: string) => {
+    if (!blind) return;
+    if (data === '\r') blind.ended = true;
+    else if (data === '\x7f') {
+      if (!blind.ended) blind.words = [...blind.words].slice(0, -1).join('');
+    } else if (/[\x00-\x1f\x7f-\x9f]/.test(data)) {
+      // Any other key acts on a screen you haven't seen, and pasted lines would be sent one by one: then none of it, not half.
+      blind = { words: '', rest: blind.words + blind.rest + (data.length === 1 || data[0] === '\x1b' ? '' : data), since: 0, ended: true };
+    } else if (blind.ended) blind.rest += data;
+    else {
+      if (!blind.words) blind.since = performance.now();
+      blind.words += data;
+    }
+  };
+  const answered = (went: boolean) => {
+    if (!told) return;
+    clearTimeout(told.timer);
+    lost(went ? told.rest : told.words + told.rest);
+    told = null;
+  };
+  const drawnFirst = () => {
+    drawn = true;
+    if (!blind) return;
+    const { words, rest, since } = blind;
+    blind = null;
+    if (!words || performance.now() - since > EARLY_MS) return lost(words + rest);
+    // A message of its own: a host from before this knows nothing of it, and types nothing.
+    told = { words, rest, timer: window.setTimeout(() => answered(false), IN_MS) };
+    ws?.send(JSON.stringify({ t: 'w', d: words }));
+  };
   const live: Live = {
     windowId,
     el,
@@ -153,7 +202,8 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     pasting: false,
     ws: () => ws,
     send: (data) => {
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'i', d: data }));
+      if (drawn) say(data);
+      else typeBlind(data);
     },
     dispose: () => {},
   };
@@ -186,7 +236,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     if (e.type === 'keydown') {
       const action = terminalArrow(e.key, { meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
       if (action && ws?.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ t: 'i', d: action.send }));
+        live.send(action.send);
         return false;
       }
     }
@@ -241,6 +291,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     const sock = new WebSocket(live.on.wsUrl(windowId, t.cols, t.rows));
     sock.binaryType = 'arraybuffer';
     ws = sock;
+    drawn = false;
     sock.onopen = () => {
       attempt = 0;
       // tmux repaints the whole screen on attach, so start from a clean slate.
@@ -251,7 +302,12 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
       const idle = !document.activeElement || document.activeElement === document.body;
       if (idle && el.isConnected && keyboardFirst()) t.focus();
     };
-    sock.onmessage = (e) => t.write(new Uint8Array(e.data as ArrayBuffer));
+    sock.onmessage = (e) => {
+      if (typeof e.data === 'string') return answered(JSON.parse(e.data).in === true);
+      // Before it's drawn: xterm's own answers to tmux are no keys of yours.
+      if (!drawn && ws === sock) drawnFirst();
+      t.write(new Uint8Array(e.data as ArrayBuffer));
+    };
     sock.onclose = (e) => {
       if (ws === sock) ws = null;
       if (disposed) return;
@@ -285,6 +341,8 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
 
   live.dispose = () => {
     disposed = true;
+    if (blind) lost(blind.words + blind.rest);
+    clearTimeout(told?.timer);
     clearTimeout(retryTimer);
     clearTimeout(timer);
     document.removeEventListener('visibilitychange', wake);
