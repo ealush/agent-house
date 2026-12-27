@@ -109,7 +109,11 @@ function PullCard({ anchor, keys, pull, href, word, onClose }: { anchor: HTMLEle
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<CSSProperties>({ opacity: 0 }); // not hidden: it takes the focus before it's placed
   const label = pullLabel(pull);
-  const title = typeof word === 'object' ? word?.title : undefined;
+  // The page back after a while: how it stands is asked anew, and the card keeps its title and its size meanwhile.
+  const last = useRef(word);
+  if (word) last.current = word;
+  const known = last.current;
+  const title = typeof known === 'object' ? known?.title : undefined;
   const words = word ? standing(word).words : 'Asking GitHub how it stands';
   // Where the name is, as the chat moves under the card (its agent goes on writing); out of sight, it closes.
   const place = () => {
@@ -186,7 +190,7 @@ function PullCard({ anchor, keys, pull, href, word, onClose }: { anchor: HTMLEle
     >
       <b dir="auto">{title || label}</b>
       <span className="pull-card-says">{title ? `${label} · ${words}` : words}</span>
-      {word === 'none' ? (
+      {known === 'none' ? (
         // Nothing to review; what the link is to (an issue, say) is GitHub's to show.
         <a className="btn small" href={href} target="_blank" rel="noreferrer noopener" onClick={onClose}>
           Open on GitHub

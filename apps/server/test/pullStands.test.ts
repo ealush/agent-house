@@ -49,9 +49,11 @@ function world(answers: (repo: string, n: number) => Partial<PullStand> | 'none'
       if (due.length || (at - start) % 5_000 === 0) await settle();
     }
   };
+  /** The page put away, or the computer asleep: time goes by, and nobody looks. */
+  const away = (ms: number) => void (at += ms);
   const get = (n: number) => store.get(pullKey(web(n)));
   const says = (n: number) => { const w = get(n); return w && standing(w, (s) => `+${Math.round(s - start / 1000)}s`).words; };
-  return { store, asked, times, later, get, says, host: (is: typeof host) => (host = is) };
+  return { store, asked, times, later, away, get, says, host: (is: typeof host) => (host = is) };
 }
 const web = (number: number) => ({ repo: 'Orbit/Web', number });
 
@@ -171,6 +173,49 @@ test('those first seen at different times are soon asked for together, with the 
     assert.ok(w.asked.length - from <= 11, `${how}: ${w.asked.length - from} questions in ten minutes`);
     assert.equal(w.asked.at(-1), 'orbit/web 1,2,3,4');
   }
+});
+
+test('a conversation opened again: what was known more than three minutes ago isn’t today’s, until there’s an answer', async () => {
+  for (const how of ['up', 'down', 'hangs'] as const) {
+    let checks: PullStand['checks'] = 'pass';
+    const w = world((_, n) => (n === 3 ? { state: 'merged' } : n === 4 ? { state: 'closed' } : n === 9 ? 'none' : { checks }));
+    const open = () => [1, 3, 4, 9].map((n) => w.store.show(web(n)));
+    const close = (all: Array<() => void>) => all.forEach((hide) => hide());
+    const all = () => [1, 3, 4, 9].map(w.says);
+    let shown = open();
+    await w.later(1_000);
+    const NOW = ['Checks passed', 'Merged', 'Closed', 'No pull request by this number'];
+    assert.deepEqual(all(), NOW);
+    close(shown);
+    await w.later(2 * 60_000);
+    assert.deepEqual(all(), NOW, 'two minutes: it stands');
+    w.away(60 * 60_000);
+    w.host(how);
+    checks = 'fail';
+    // Before it's asked for, too: a page draws it first.
+    assert.deepEqual(all(), [null, 'Merged', null, null], how);
+    shown = open();
+    assert.deepEqual(all(), [null, 'Merged', null, null], how);
+    await w.later(11_000);
+    const old = ['Checks had passed at +0s. No word from GitHub since', 'Merged', 'Closed at +0s. No word from GitHub since', NOW[3]];
+    assert.deepEqual(all(), how === 'up' ? ['Checks failed', ...NOW.slice(1)] : old, how);
+    close(shown);
+  }
+});
+
+test('the page comes back after an hour: the same, for those that were on screen all along; one that stays on screen is never in doubt', async () => {
+  const w = world((_, n) => (n === 4 ? { state: 'closed' } : {}));
+  for (const n of [1, 4]) w.store.show(web(n));
+  const told: Array<string | null> = [];
+  w.store.watch(pullKey(web(4)), () => told.push(w.says(4)));
+  await w.later(20 * 60_000);
+  assert.deepEqual(told, ['Closed'], 'asked again every five minutes, and that isn’t seen');
+  w.away(60 * 60_000);
+  w.store.ask();
+  assert.deepEqual([w.says(1), w.says(4)], [null, null]);
+  await w.later(1_000);
+  assert.deepEqual([w.says(1), w.says(4)], ['Checks passed', 'Closed']);
+  assert.deepEqual(told, ['Closed', null, 'Closed'], 'its place is told each time');
 });
 
 test('its card opens: asked again now, unless it just was', async () => {

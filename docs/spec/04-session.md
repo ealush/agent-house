@@ -158,7 +158,9 @@ older pages on demand). Same live session; switching views restarts nothing.
   word from GitHub, what was last known and when. Each mark has a shape of its own, without its color.
   Asked for a whole reply at a time, again each minute while it's on screen, and in seconds when there was no word
   (`GET /api/review/pulls/states`, feature `reviewPullStates`); three minutes without news, and what's shown says
-  how old it is. **A pull request's name**, there or in a sentence, opens a small card: its title, how it stands,
+  how old it is. Opened again, or back on the page, after longer than that, it isn't known until there's an answer (a
+  plain dot, and the name as at first): nothing old is shown as today's. Merged stays merged.
+  **A pull request's name**, there or in a sentence, opens a small card: its title, how it stands,
   and **Review** (or its page on GitHub, when it's no pull request). It stays by the name as the chat moves, and
   closes once the name is out of sight; Tab goes into it from the name, and on. Nothing here changes a pull
   request. An older host can't say how one stands: a plain dot, and the name opens the review at once. Both

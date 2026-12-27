@@ -49,14 +49,16 @@ const STEP_MS = 5_000;
 const SLOW_MS = 10_000;
 /** Without news for this long, what was known is old. */
 const OLD_MS = 3 * 60_000;
+/** Not looked at for this long, it was away: scrolled out of sight, its conversation closed, the page put away. */
+const AWAY_MS = 3 * STEP_MS;
 /** The host's own answer holds this long: a card opened sooner would only hear it again. */
 const FRESH_MS = 30_000;
 
 export const pullKey = (p: PullRef) => `${p.repo.toLowerCase()}#${p.number}`;
 
 type Read = (repo: string, numbers: number[]) => Promise<{ pulls: PullStand[]; none: number[] }>;
-/** `heard`: when the last news of it came, `at` the time that news gave; `asked`: when it was last asked for, `next` when it is again; `silent`: how often in a row there was no word. */
-type Kept = { word: PullWord | null; heard: number; at: number; asked: number; next: number; silent: number };
+/** `heard`: when the last news of it came, `at` the time that news gave; `asked`: when it was last asked for, `next` when it is again; `silent`: how often in a row there was no word; `looked`: when it was last on screen; `doubt`: back there, with news too old to be how it stands now, and no answer yet. */
+type Kept = { word: PullWord | null; heard: number; at: number; asked: number; next: number; silent: number; looked: number; doubt: boolean };
 
 /** The pull requests on screen and what's known of each: `read` asks the host. */
 export function pullStore(read: Read, now: () => number = Date.now, after: (ms: number, f: () => void) => void = (ms, f) => void setTimeout(f, ms)) {
@@ -67,14 +69,29 @@ export function pullStore(read: Read, now: () => number = Date.now, after: (ms: 
 
   const kept = (key: string): Kept => {
     let k = all.get(key);
-    if (!k) all.set(key, (k = { word: null, heard: 0, at: 0, asked: -Infinity, next: 0, silent: 0 }));
+    if (!k) all.set(key, (k = { word: null, heard: 0, at: 0, asked: -Infinity, next: 0, silent: 0, looked: -Infinity, doubt: false }));
     return k;
   };
+  const tell = (key: string) => watchers.get(key)?.forEach((f) => f());
   const say = (key: string, word: PullWord) => {
     const k = kept(key);
-    if (same(k.word, word)) return;
+    if (same(k.word, word) && !k.doubt) return;
     k.word = word;
-    for (const f of watchers.get(key) ?? []) f();
+    k.doubt = false;
+    tell(key);
+  };
+  /** What was known is from before it was away: not how it stands today. Merged stays merged, and an old one says that it is. */
+  const outdated = (k: Kept) =>
+    now() - k.heard >= OLD_MS && now() - k.looked > AWAY_MS && (typeof k.word === 'object' ? !!k.word?.current && k.word.state !== 'merged' : k.word === 'none');
+  /** It's on screen now. */
+  const looked = (key: string) => {
+    const k = kept(key);
+    if (outdated(k)) {
+      k.doubt = true;
+      k.next = 0;
+      tell(key);
+    }
+    k.looked = now();
   };
   /** When it's asked again: a second before that, or its step is missed by a hair. */
   const again = (k: Kept, ms: number) => (k.next = k.asked + ms - 1_000);
@@ -91,6 +108,7 @@ export function pullStore(read: Read, now: () => number = Date.now, after: (ms: 
     const k = kept(key);
     if (!k.word) say(key, 'silent');
     else if (typeof k.word === 'object' && k.word.state !== 'merged' && k.word.current && now() - k.heard >= OLD_MS) say(key, { ...k.word, at: k.at, current: false });
+    else say(key, k.word);
   };
   const nothing = (key: string) => {
     const k = kept(key);
@@ -99,14 +117,15 @@ export function pullStore(read: Read, now: () => number = Date.now, after: (ms: 
   };
   /** The host's last known, which GitHub gave it no newer word on. */
   const old = (key: string, p: PullStand) => {
-    const { word } = kept(key);
+    const { word, doubt } = kept(key);
     // Heard here not long ago, and the same: one look that failed changes nothing.
-    if (typeof word !== 'object' || !word?.current || word.state !== p.state || word.checks !== p.checks) say(key, p);
+    if (doubt || typeof word !== 'object' || !word?.current || word.state !== p.state || word.checks !== p.checks) say(key, p);
     nothing(key);
   };
 
   const ask = () => {
     waiting = false;
+    for (const key of shown.keys()) looked(key);
     const byRepo = new Map<string, number[]>();
     const due = (ms: number) => [...shown].filter(([key]) => kept(key).next <= now() + ms);
     for (const [key, { pull }] of due(0).length ? due(ALONG_MS) : []) {
@@ -156,6 +175,7 @@ export function pullStore(read: Read, now: () => number = Date.now, after: (ms: 
       const s = shown.get(key) ?? { pull, by: 0 };
       s.by++;
       shown.set(key, s);
+      looked(key);
       if (kept(key).next <= now()) soon();
       return () => {
         if (--s.by === 0) shown.delete(key);
@@ -168,7 +188,11 @@ export function pullStore(read: Read, now: () => number = Date.now, after: (ms: 
       k.next = 0;
       soon();
     },
-    get: (key: string) => all.get(key)?.word ?? null,
+    /** null: nothing's known of it, or not of how it stands now (a page draws it before it's on screen). */
+    get(key: string): PullWord | null {
+      const k = all.get(key);
+      return !k || k.doubt || outdated(k) ? null : k.word;
+    },
     watch(key: string, f: () => void): () => void {
       const mine = watchers.get(key) ?? new Set();
       watchers.set(key, mine.add(f));
@@ -196,6 +220,17 @@ const replies = new Map<Element, Reply>();
 let observer: IntersectionObserver | null = null;
 let stop: (() => void) | null = null;
 
+function whileOpen(): () => void {
+  const stop = every(STEP_MS, store.ask);
+  // A phone that stopped the page at once left `every` nothing to catch up with.
+  const back = () => document.visibilityState === 'visible' && store.ask();
+  document.addEventListener('visibilitychange', back);
+  return () => {
+    stop();
+    document.removeEventListener('visibilitychange', back);
+  };
+}
+
 function whileSeen(el: Element, show: () => () => void): () => void {
   observer ??= new IntersectionObserver(
     (entries) => {
@@ -222,7 +257,7 @@ function whileSeen(el: Element, show: () => () => void): () => void {
   }
   const { seen, names } = reply;
   names.set(el, { show, hide: seen ? show() : null });
-  stop ??= every(STEP_MS, store.ask);
+  stop ??= whileOpen();
   return () => {
     names.get(el)?.hide?.();
     names.delete(el);
