@@ -73,8 +73,43 @@ export class UsageService {
   async copied(file: string): Promise<void> {
     const r = await readFrom(file, Number.MAX_SAFE_INTEGER).catch(() => null);
     if (!r) return;
-    await this.db.usageCursor.upsert({ where: { file }, create: { file, offset: r.size, ino: r.ino, updatedAt: now() }, update: { offset: r.size, ino: r.ino, stateJson: '{}', updatedAt: now() } });
+    await this.db.usageCursor.upsert({ where: { file }, create: { file, offset: r.size, ino: r.ino, updatedAt: now() }, update: { offset: r.size, ino: r.ino, stateJson: '{}', recountTo: null, updatedAt: now() } });
     this.sizes.set(file, r.size);
+  }
+
+  /**
+   * What was counted from a Claude transcript before its hour cache writes were told apart (up to `to`): read
+   * once more for those alone. Of a copy only a part was counted (`copied`), so a row gets the transcript's share
+   * of them for that day and model. One rewritten since is left to the pass, which counts it all again.
+   */
+  private async recountHourWrites(file: string, convKey: string, to: number, ino: number): Promise<number> {
+    const found = new Map<string, { all: number; hour: number }>();
+    const state: ParseState = {};
+    let at = 0;
+    while (at < to) {
+      const r = await readFrom(file, at, Math.min(32 * 1024 * 1024, to - at));
+      if (!r || (ino && r.ino !== ino) || r.size < to) return at;
+      for (const line of r.lines) {
+        const u = parseUsageLine('claude', line, state).usage;
+        if (!u) continue;
+        const k = `${u.day}|${convKey}|${u.model}`;
+        const f = found.get(k) ?? { all: 0, hour: 0 };
+        f.all += u.cacheWriteTokens;
+        f.hour += u.cacheWrite1hTokens ?? 0;
+        found.set(k, f);
+      }
+      if (r.next === at) break;
+      at = r.next;
+    }
+    const rows = await this.db.usageDaily.findMany({ where: { id: { in: [...found].filter(([, f]) => f.hour).map(([id]) => id) } } });
+    await this.db.$transaction([
+      ...rows.map((row) => {
+        const f = found.get(row.id)!;
+        return this.db.usageDaily.update({ where: { id: row.id }, data: { cacheWrite1hTokens: Math.round((row.cacheWriteTokens * f.hour) / f.all) } });
+      }),
+      this.db.usageCursor.update({ where: { file }, data: { recountTo: null } }),
+    ]);
+    return at;
   }
 
   /** One pass over what changed. Shared by concurrent callers. */
@@ -96,6 +131,11 @@ export class UsageService {
       let offset = cursor?.offset ?? 0;
       const known = this.sizes.get(t.file);
       const convKey = conversationKey(t.harness, t.harnessId, '');
+      // Before what's new is added to those rows.
+      if (cursor?.recountTo && t.harness === 'claude') {
+        budget -= await this.recountHourWrites(t.file, convKey, cursor.recountTo, cursor.ino);
+        if (budget <= 0) break;
+      }
       let r = await readFrom(t.file, offset, Math.min(budget, 32 * 1024 * 1024));
       if (!r) continue;
       if (known === r.size && offset >= r.size) continue;
@@ -113,7 +153,7 @@ export class UsageService {
       files++;
       bytes += r.next - offset;
       budget -= r.next - offset;
-      const sums = new Map<string, { day: string; model: string; i: number; o: number; cr: number; cw: number; re: number; m: number }>();
+      const sums = new Map<string, { day: string; model: string; i: number; o: number; cr: number; cw: number; cw1h: number; re: number; m: number }>();
       const limits: Array<{ window: string; usedPercent: number | null; windowMinutes: number | null; resetsAt: number | null; at: number }> = [];
       for (const line of r.lines) {
         const ev = parseUsageLine(t.harness, line, state);
@@ -121,11 +161,12 @@ export class UsageService {
         if (!ev.usage) continue;
         events++;
         const k = `${ev.usage.day}|${convKey}|${ev.usage.model}`;
-        const s = sums.get(k) ?? { day: ev.usage.day, model: ev.usage.model, i: 0, o: 0, cr: 0, cw: 0, re: 0, m: 0 };
+        const s = sums.get(k) ?? { day: ev.usage.day, model: ev.usage.model, i: 0, o: 0, cr: 0, cw: 0, cw1h: 0, re: 0, m: 0 };
         s.i += ev.usage.inputTokens;
         s.o += ev.usage.outputTokens;
         s.cr += ev.usage.cacheReadTokens;
         s.cw += ev.usage.cacheWriteTokens;
+        s.cw1h += ev.usage.cacheWrite1hTokens ?? 0;
         s.re += ev.usage.reasoningTokens;
         s.m++;
         sums.set(k, s);
@@ -136,11 +177,11 @@ export class UsageService {
         ...[...sums].map(([id, s]) =>
           this.db.usageDaily.upsert({
             where: { id },
-            create: { id, day: s.day, host: this.deps.host(), convKey, uid, harness: t.harness, provider: providerOf(s.model, t.harness), model: s.model, inputTokens: s.i, outputTokens: s.o, cacheReadTokens: s.cr, cacheWriteTokens: s.cw, reasoningTokens: s.re, messages: s.m, updatedAt: now() },
-            update: { inputTokens: { increment: s.i }, outputTokens: { increment: s.o }, cacheReadTokens: { increment: s.cr }, cacheWriteTokens: { increment: s.cw }, reasoningTokens: { increment: s.re }, messages: { increment: s.m }, ...(uid ? { uid } : {}), updatedAt: now() },
+            create: { id, day: s.day, host: this.deps.host(), convKey, uid, harness: t.harness, provider: providerOf(s.model, t.harness), model: s.model, inputTokens: s.i, outputTokens: s.o, cacheReadTokens: s.cr, cacheWriteTokens: s.cw, cacheWrite1hTokens: s.cw1h, reasoningTokens: s.re, messages: s.m, updatedAt: now() },
+            update: { inputTokens: { increment: s.i }, outputTokens: { increment: s.o }, cacheReadTokens: { increment: s.cr }, cacheWriteTokens: { increment: s.cw }, cacheWrite1hTokens: { increment: s.cw1h }, reasoningTokens: { increment: s.re }, messages: { increment: s.m }, ...(uid ? { uid } : {}), updatedAt: now() },
           }),
         ),
-        this.db.usageCursor.upsert({ where: { file: t.file }, create: { file: t.file, offset: r.next, ino: r.ino, stateJson: JSON.stringify(state), updatedAt: now() }, update: { offset: r.next, ino: r.ino, stateJson: JSON.stringify(state), updatedAt: now() } }),
+        this.db.usageCursor.upsert({ where: { file: t.file }, create: { file: t.file, offset: r.next, ino: r.ino, stateJson: JSON.stringify(state), updatedAt: now() }, update: { offset: r.next, ino: r.ino, stateJson: JSON.stringify(state), recountTo: null, updatedAt: now() } }),
       ]);
       await this.recordLimits(t.harness, limits);
     }
@@ -166,7 +207,7 @@ export class UsageService {
     return { days: a.count, samples: b.count };
   }
 
-  private cost(provider: string, model: string, t: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }) {
+  private cost(provider: string, model: string, t: { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; cacheWrite1hTokens: number }) {
     const cfg = this.deps.config();
     const p = priceOf(model, cfg.prices);
     const usd = estimate(t, p);
@@ -236,16 +277,18 @@ export class UsageService {
     const convKey = conversationKey(harness, harnessId, '');
     const rows = await this.db.usageDaily.findMany({ where: { convKey } });
     const byModel = new Map<string, { model: string; input: number; output: number; cacheRead: number; cacheWrite: number; messages: number }>();
+    const hour = new Map<string, number>();
     for (const r of rows) {
       const m = byModel.get(r.model) ?? { model: r.model, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, messages: 0 };
       m.input += r.inputTokens;
       m.output += r.outputTokens;
       m.cacheRead += r.cacheReadTokens;
       m.cacheWrite += r.cacheWriteTokens;
+      hour.set(r.model, (hour.get(r.model) ?? 0) + r.cacheWrite1hTokens);
       m.messages += r.messages;
       byModel.set(r.model, m);
     }
-    const models = [...byModel.values()].map((m) => ({ ...m, cost: this.cost(providerOf(m.model, harness), m.model, { inputTokens: m.input, outputTokens: m.output, cacheReadTokens: m.cacheRead, cacheWriteTokens: m.cacheWrite }) }));
+    const models = [...byModel.values()].map((m) => ({ ...m, cost: this.cost(providerOf(m.model, harness), m.model, { inputTokens: m.input, outputTokens: m.output, cacheReadTokens: m.cacheRead, cacheWriteTokens: m.cacheWrite, cacheWrite1hTokens: hour.get(m.model) ?? 0 }) }));
     return { metered: METERED.has(harness), models, notes: this.notes() };
   }
 
@@ -296,6 +339,7 @@ export class UsageService {
       output_tokens: r.outputTokens,
       cache_read_tokens: r.cacheReadTokens,
       cache_write_tokens: r.cacheWriteTokens,
+      cache_write_1h_tokens: r.cacheWrite1hTokens,
       reasoning_tokens: r.reasoningTokens,
       messages: r.messages,
       estimate_usd: this.cost(r.provider, r.model, r).estimateUsd,

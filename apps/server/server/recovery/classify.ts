@@ -2,6 +2,7 @@
 // the text a harness wrote (an API error line in its transcript, a notice on its
 // screen) in, a reason and any retry hint out. Unknown text is `unknown`, never
 // guessed into something recoverable.
+import type { Entry } from '../feed/schema.ts';
 
 export type Reason = 'rate_limit' | 'provider_unavailable' | 'credentials' | 'network' | 'process_exit' | 'unknown';
 
@@ -74,8 +75,17 @@ export function transcriptErrors(adapter: string, lines: string[]): string[] {
   return out;
 }
 
-/** A transcript line that shows the agent working again (a new user turn, or assistant output), after an error. */
-export function progressed(adapter: string, lines: string[]): boolean {
+/** The model said or did something. A message sent to it isn't that, nor a note that it was stopped. */
+export function answered(e: Entry | null): boolean {
+  return e?.role === 'assistant' && e.parts.some((p) => p.type !== 'notice');
+}
+
+/**
+ * Transcript lines that show the agent working again after an error: a new turn or its output, for
+ * Claude Code and Codex, whose errors are lines too. For the others only its answer, as their feed
+ * reads it (`read`): a turn refused without a word leaves your message there and nothing more.
+ */
+export function progressed(adapter: string, lines: string[], read?: (line: unknown, seq: number) => Entry | null): boolean {
   for (const line of lines) {
     let d: any;
     try {
@@ -85,6 +95,7 @@ export function progressed(adapter: string, lines: string[]): boolean {
     }
     if (adapter === 'claude' && (d?.type === 'assistant' || d?.type === 'user') && !d.isApiErrorMessage && !d.isMeta) return true;
     if (adapter === 'codex' && d?.type === 'response_item') return true;
+    if (adapter !== 'claude' && adapter !== 'codex' && read && answered(read(d, 0))) return true;
   }
   return false;
 }
