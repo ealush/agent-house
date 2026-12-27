@@ -102,11 +102,19 @@ export async function initRepo(dir: string): Promise<void> {
 
 export type Worktree = { path: string; branch: string; repo: string };
 
+/** A branch and folder nobody has yet, by this name: a few short tries, then ones too long to be taken. */
+async function freeName(main: string, name: string): Promise<{ path: string; branch: string }> {
+  for (let tries = 0; ; tries++) {
+    const slug = `${name}-${randomBytes(tries < 3 ? 2 : 8).toString('hex')}`;
+    const at = { path: join(worktreeRoot(main), slug), branch: `ah/${slug}` };
+    const taken = existsSync(at.path) || (await git(main, 'show-ref', '--verify', '--quiet', `refs/heads/${at.branch}`).then(() => true, () => false));
+    if (!taken || tries >= 5) return at;
+  }
+}
+
 export async function createWorktree(dir: string, name: string, fromRef?: string): Promise<Worktree> {
   const main = await mainRepo(dir);
-  const slug = `${slugify(name)}-${randomBytes(2).toString('hex')}`;
-  const path = join(worktreeRoot(main), slug);
-  const branch = `ah/${slug}`;
+  const { path, branch } = await freeName(main, slugify(name));
   await mkdir(dirname(path), { recursive: true });
   try {
     // `fromRef` pins the base (a fork starts from its parent's branch HEAD, which
