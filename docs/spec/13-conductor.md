@@ -37,6 +37,11 @@ TypeScript sources of truth are named beside each section.
   queued answers `queued` (its `queueId` is the id) and one already typed answers
   `delivered`, with nothing typed twice: each session remembers the ids of its last 64
   delivered messages, across restarts. Without an id, every send is a new message.
+- **A message names the request it answers** (`answerOnce` 2): `prompt`, optional, is the `askId` its sender saw.
+  One key ("2") picks a row of that request; when the session asks something else by now it's 409 `prompt_changed`,
+  when it waits for nothing 409 `not_waiting`, and nothing is typed or queued. Words that would be typed as the
+  answer to another request are refused the same way; words that wait for a picker, or go in as a message, go on
+  as before. An older host doesn't read it.
 
 Every feature and its current version is in [`versions.json`](../../packages/protocol/versions.json). The
 ones this page is about:
