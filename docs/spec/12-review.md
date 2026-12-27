@@ -205,8 +205,8 @@ judge, not to follow.
 
 That holds in every order for your own layers too (a fix, a restack, a merge), as a contributor can put their
 pull request on one of them at any time: it's left out, and ah says so in its own words. Merging a fork's is
-yours to do, never an agent's. A layer stored by an older ah that didn't keep whose it is counts as a fork's
-until GitHub has said.
+yours to do, never an agent's. For a layer stored by an older ah, which didn't keep whose it is, GitHub is asked
+first; while it doesn't answer, the review opens and reads as before and only the order waits, and says why.
 
 What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
 when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
