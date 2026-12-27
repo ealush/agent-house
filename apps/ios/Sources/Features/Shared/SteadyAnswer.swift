@@ -51,6 +51,8 @@ final class SteadyGroundView: UIView {
         super.didMoveToWindow()
         standing = AnswerStanding(moment: Self.moment)
         offsets = [:]
+        // Back in the same place it has to be seen there again, or nobody knows it stands there till a finger comes.
+        laidOut = []
         AnswerWatch.shared.watch(self, window != nil)
     }
 
@@ -67,6 +69,14 @@ final class SteadyGroundView: UIView {
 
     /// Asked at rest, so without a layer's `presentation()`: that wakes the run loop each time, and nothing slept.
     fileprivate var isLaidOutAnew: Bool { window.map { whereLaidOut(in: $0) != laidOut } ?? false }
+
+    /// Drawn somewhere else than where it's laid out, it or what lies over it: an animation that waits, or runs slowly,
+    /// still has it there, and will take it on without waking anyone.
+    fileprivate var isOnItsWay: Bool {
+        guard let window else { return false }
+        let drawn = [onScreen(in: window)] + AnswerWatch.shared.covers(of: self, in: window) { $0.onScreen(in: $1) }
+        return zip(drawn, whereLaidOut(in: window)).contains { abs($0.minX - $1.minX) > 0.5 || abs($0.minY - $1.minY) > 0.5 || abs($0.maxX - $1.maxX) > 0.5 || abs($0.maxY - $1.maxY) > 0.5 }
+    }
 
     private func whereLaidOut(in window: UIWindow) -> [CGRect] {
         [convert(bounds, to: window)] + AnswerWatch.shared.covers(of: self, in: window) { $0.convert($0.bounds, to: $1) }
@@ -90,14 +100,21 @@ final class SteadyGroundView: UIView {
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard let window, bounds.contains(point) else { return nil }
-        // Passing over it isn't a press, nor is a wheel. Anything else is judged, whatever a pointer's click is called.
-        if let type = event?.type, type == .hover || type == .scroll || type == .transform { return nil }
+        guard let window, bounds.contains(point), !answersLieBare else { return nil }
+        if event?.isPress == false { return nil }
         let now = CACurrentMediaTime()
         // News to the finger too: this look has seen it set off, so the watch wouldn't, and nobody saw it arrive.
         if look(at: now) { AnswerWatch.shared.follow(at: now) }
-        return standing.takes(convert(point, to: window), at: now) ? nil : self
+        return standing.takes(convert(point, to: window), at: event?.came ?? now) ? nil : self
     }
+}
+
+extension UIEvent {
+    /// Passing over something isn't a press, nor is a wheel. Anything else is, whatever a pointer's click is called.
+    var isPress: Bool { type != .hover && type != .scroll && type != .transform }
+
+    /// When the finger came down, which a busy app hears of late.
+    var came: TimeInterval { PressTime.came(timestamp, now: CACurrentMediaTime()) }
 }
 
 /// Behind a toast, a nudge, a pill: says where it lies.
@@ -150,9 +167,9 @@ final class AnswerWatch: NSObject {
 
     func watch(_ answer: SteadyGroundView, _ on: Bool) {
         if on {
+            // Looked at once it's drawn, as the run loop goes to sleep: before that nobody has seen it.
             answers.add(answer)
             start()
-            look()
         } else {
             answers.remove(answer)
             if answers.allObjects.isEmpty { stop() }
@@ -222,11 +239,13 @@ final class AnswerWatch: NSObject {
         lastLook = now
         var news = false
         for answer in answers.allObjects where answer.look(at: now) { news = true }
-        // Longer than the list's own moves: where it comes to rest is seen when it does, not when it's pressed.
-        if news { follow(at: now) } else if now - lastNews >= 0.6 {
-            frames?.invalidate()
-            frames = nil
-        }
+        // Longer than the list's own moves: where it comes to rest is seen when it does, not when it's pressed. One that
+        // still stands away from its place hasn't come to rest; but an animation that never ends keeps nobody awake.
+        if news { return follow(at: now) }
+        let still = now - lastNews
+        guard still >= 0.6, still >= AnswerStanding.patience || !answers.allObjects.contains(where: \.isOnItsWay) else { return }
+        frames?.invalidate()
+        frames = nil
     }
 
     /// Something was seen to move: look frame by frame until it has come to rest.

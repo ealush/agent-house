@@ -15,8 +15,12 @@ final class AnswerGate {
     /// or let one through.
     private var up: ContinuousClock.Instant?
     private let keys: KeysDown
+    private let presses: PressesDown
 
-    init(keys: KeysDown = .shared) { self.keys = keys }
+    init(keys: KeysDown = .shared, presses: PressesDown = .shared) {
+        self.keys = keys
+        self.presses = presses
+    }
 
     /// The request that waits now (the host's `askId`), nil when none does. The same one again changes nothing.
     func asks(_ id: String?, at now: ContinuousClock.Instant = .now) {
@@ -31,11 +35,11 @@ final class AnswerGate {
     /// An answer is on its way: what comes next is another request, the same words or not.
     func answered(at now: ContinuousClock.Instant = .now) { shown(at: now) }
 
-    /// Whether the key being pressed may answer.
+    /// Whether the key being pressed may answer; or the finger or the click, on Approve in a menu or the palette.
     func takes(at now: ContinuousClock.Instant = .now) -> Bool {
         guard let up else { return true }
         let ready = up + Self.settle
-        return now >= ready && (keys.last.map { $0.at >= ready } ?? true)
+        return now >= ready && now - .seconds(presses.age()) >= ready && (keys.last.map { $0.at >= ready } ?? true)
     }
 }
 

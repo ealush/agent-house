@@ -3,18 +3,38 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Its one view at the height it wants, but at most two thirds of what there is.
-struct UpToTwoThirds: Layout {
+/// What a view is in a `TerminalStack`.
+enum TerminalPart: LayoutValueKey {
+    case terminal, question, card
+    static let defaultValue = TerminalPart.terminal
+}
+
+/// The terminal, the line that it asks you something, and a request's card, each where `TerminalRoom` puts it.
+struct TerminalStack: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let view = subviews.first else { return .zero }
-        var size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        if let room = proposal.height { size.height = min(size.height, (room * 2 / 3).rounded(.down)) }
-        return size
+        proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        func wanted(_ part: TerminalPart) -> CGFloat {
+            subviews.first { $0[TerminalPart.self] == part }?.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height ?? 0
+        }
+        let room = TerminalRoom(height: bounds.height, question: wanted(.question), card: wanted(.card))
+        for view in subviews {
+            let (y, height): (Double, Double) = switch view[TerminalPart.self] {
+            case .terminal: (0, room.terminalHeight)
+            case .question: (room.questionY, room.questionHeight)
+            case .card: (room.cardY, room.cardHeight)
+            }
+            view.place(at: CGPoint(x: bounds.midX, y: bounds.minY + CGFloat(y)), anchor: .top, proposal: ProposedViewSize(width: bounds.width, height: CGFloat(height)))
+        }
     }
+}
+
+/// Cut off at its top, where a raised terminal would run up under the bars; not at its foot, where it goes on under
+/// the home indicator.
+private struct CutAtTheTop: Shape {
+    func path(in rect: CGRect) -> Path { Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + 400)) }
 }
 
 /// A session's real terminal: SwiftTerm's emulator fed by a WebSocket to a tmux viewer of
@@ -36,22 +56,45 @@ struct TerminalScreen: View {
     @State private var setAside: String?
     /// How tall the terminal and the card over it are together.
     @State private var room: CGFloat?
+    /// How tall the card and the line that it asks you something stand there.
+    @State private var cardHeight: CGFloat = 0
+    @State private var questionHeight: CGFloat = 0
     /// Bumped to attach afresh (back from the background).
     @State private var attachment = 0
     @Environment(\.theme) private var theme
 
+    private var ground: SwiftUI.Color { SwiftUI.Color(uiColor: UIColor(hex: theme.palette.terminal.background)) }
+    private var asksHere: Bool { !attached && !session.questions.isEmpty }
+    /// The request whose card stands over the terminal. It can be put aside (a sign-in that wants its code pasted into
+    /// the terminal, a screen it reads wrong): it's back for the next question.
+    private var request: AskDTO? {
+        guard !attached, session.waiting, let ask = session.row?.dto.ask, setAside != (session.row?.dto.askId ?? ask.text) else { return nil }
+        return ask
+    }
+    /// How much of the emulator's view, from its top, the card leaves in sight; nil without one.
+    private var clear: CGFloat? {
+        guard request != nil, let room else { return nil }
+        return CGFloat(TerminalRoom(height: room, question: asksHere ? questionHeight : 0, card: cardHeight).clear) - Self.top
+    }
+    private static let top: CGFloat = 6
+
     var body: some View {
         VStack(spacing: 0) {
-            VStack(spacing: 0) {
+            TerminalStack {
                 ZStack(alignment: .top) {
                     if let controller {
                         TerminalViewRepresentable(controller: controller, scene: scene, sessionKey: session.key, sticky: StickyModifiers(ctrl: $ctrl, alt: $alt, shift: $shift), attached: attached)
+                            .onChange(of: clear, initial: true) { _, clear in controller.stands(clear: clear) }
+                            .onChange(of: request.map { session.row?.dto.askId ?? $0.text }) { controller.follow() }
                             // A view of its own per controller: kept, the last session's frozen
                             // screen stayed up, taking the keys, while the new one wasn't drawn.
                             .id(ObjectIdentifier(controller))
+                            // Its last words over a card, by moving it: never by its size, which the host is told.
+                            .offset(y: -controller.raised)
+                            .clipShape(CutAtTheTop())
                             // A little breathing room inside the terminal's own background.
                             .padding(.horizontal, 10)
-                            .padding(.top, 6)
+                            .padding(.top, Self.top)
                             .ignoresSafeArea(.container, edges: .bottom)
                     }
                     if let controller {
@@ -72,25 +115,28 @@ struct TerminalScreen: View {
                     return controller != nil
                 }
                 // Over the terminal's own request, which stays where it is.
-                if !attached, !session.questions.isEmpty {
+                if asksHere {
                     QuestionInTerminal(session: session, scene: scene)
+                        .frame(maxWidth: .infinity)
+                        .background(ground)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
+                        .layoutValue(key: TerminalPart.self, value: .question)
                 }
-                // Over the terminal it answers in, the card can be put aside (a sign-in that wants its
-                // code pasted into the terminal, a screen it reads wrong): it's back for the next question.
-                if !attached, session.waiting, let ask = session.row?.dto.ask, setAside != (session.row?.dto.askId ?? ask.text) {
-                    // As tall as what it asks, up to two thirds of the room: every row it takes is one less for the
-                    // agent's own window, which the host reads the request off. Past that its words scroll. For the
-                    // same reason they stop growing at an ordinary size, sooner with three answers or more: so the
-                    // command's first line and every answer are in sight together. The terminal's never grow at all.
-                    UpToTwoThirds {
-                        AskPanelView(target: AskTarget(session: session), room: (room ?? .infinity) * 2 / 3 - 20, keyboard: AskKeyboard(scene: scene, key: session.key, leave: .terminal(session.key)), onReply: { scene.requestFocus(.terminal(session.key)) }, onUseTerminal: {
-                            setAside = session.row?.dto.askId ?? ask.text
-                            scene.requestFocus(.terminal(session.key))
-                        })
-                            .padding(10)
-                    }
+                if let ask = request {
+                    // As tall as what it asks, up to about two thirds of the room; past that its words scroll. They stop
+                    // growing at an ordinary size, sooner with three answers or more: so the command's first line and
+                    // every answer are in sight together, and some of the terminal over them. The terminal's never
+                    // grow at all.
+                    AskPanelView(target: AskTarget(session: session), room: room.map { CGFloat(TerminalRoom(height: $0).cardMost) - 20 } ?? .infinity, keyboard: AskKeyboard(scene: scene, key: session.key, leave: .terminal(session.key)), onReply: { scene.requestFocus(.terminal(session.key)) }, onUseTerminal: {
+                        setAside = session.row?.dto.askId ?? ask.text
+                        scene.requestFocus(.terminal(session.key))
+                    })
+                    .padding(10)
                     .dynamicTypeSize(...((ask.options?.count ?? 0) > 2 ? DynamicTypeSize.xLarge : .xxxLarge))
-                    .layoutPriority(1)
+                    // No rows of the terminal round its edges.
+                    .background(ground)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { cardHeight = $0 }
+                    .layoutValue(key: TerminalPart.self, value: .card)
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
@@ -102,7 +148,7 @@ struct TerminalScreen: View {
                 }
             }
         }
-        .background(Color(uiColor: UIColor(hex: theme.palette.terminal.background)))
+        .background(ground)
         .task(id: "\(session.key)#\(attached)#\(attachment)") {
             let made = TerminalController(session: session, fontSize: scene.app.preferences.terminalFontSize, palette: theme.palette.terminal, attached: attached)
             // The one before (another session's, in the same pane) detaches: left running, its
@@ -147,11 +193,20 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     let isCompanion: Bool
     let view: AppTerminalView
     private let connection: TerminalConnection
+    @ObservationIgnored private lazy var outbox = TerminalOutbox(connection) { [weak self] in
+        // Ended stays ended: nothing reconnects it, so "Reconnecting…" never resolved.
+        if case .ended? = self?.status { return }
+        self?.status = .reconnecting("Not connected: that key wasn’t sent")
+    }
     private(set) var status: Status = .connecting
     /// The terminal has the keyboard (the key bar offers to put an on-screen one away).
     var hasKeyboard = false
     private var events: Task<Void, Never>?
     private var lastSize: (cols: Int, rows: Int) = (0, 0)
+    /// How far the terminal is moved up, for its last words to stand over a card.
+    private(set) var raised: CGFloat = 0
+    @ObservationIgnored private var clear: CGFloat?
+    @ObservationIgnored private var look = TerminalLook()
     /// Attached before: the next attach starts the screen afresh.
     private var attached = false
 
@@ -217,6 +272,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
                     if self.lastSize.cols > 0 { await stream.resize(columns: self.lastSize.cols, rows: self.lastSize.rows) }
                 case .output(let data):
                     self.view.feed(byteArray: [UInt8](data)[...])
+                    if self.clear != nil { self.raise() }
                 case .disconnected(let reason, _):
                     self.status = .reconnecting(reason)
                 case .ended(let end):
@@ -229,8 +285,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     func stop() {
         events?.cancel()
         events = nil
-        let connection = connection
-        Task { await connection.stop() }
+        outbox.close()
     }
 
     func reconnect() {
@@ -238,20 +293,50 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         Task { await connection.reconnect() }
     }
 
+    /// A card covers the terminal's lower part, down from `clear` points; nil: none does.
+    func stands(clear: CGFloat?) {
+        self.clear = clear
+        raise()
+    }
+
+    /// Its last words over the card again, after a drag.
+    func follow() {
+        guard clear != nil else { return }
+        look.follow()
+        raise()
+    }
+
+    /// A drag by so many rows: what's left of it for the host's history.
+    func drag(_ rows: Int) -> Int {
+        let rest = look.drag(rows)
+        raise()
+        return rest
+    }
+
+    private func raise() {
+        var line: CGFloat = 0
+        if let clear {
+            let screen = view.terminalStateSnapshot()
+            line = view.getOptimalFrameSize().height / CGFloat(max(1, screen.dimensions.rows))
+            guard line > 0 else { return }
+            look.end = TerminalLook.end(of: screen.visibleRows.map(\.text), cursor: screen.cursor.row)
+            look.clear = Int(clear / line)
+        } else {
+            look.clear = nil
+        }
+        let up = CGFloat(look.up) * line
+        if raised != up { raised = up }
+    }
+
     /// Bytes from the key bar or a hardware key: sent only on a live socket.
     func send(_ text: String) {
-        let connection = connection
-        Task { [weak self] in
-            let delivered = await connection.send(.input(text))
-            if !delivered {
-                await MainActor.run {
-                    // Ended stays ended: nothing reconnects it, so "Reconnecting…" never resolved.
-                    if case .ended? = self?.status { return }
-                    self?.status = .reconnecting("Not connected: that key wasn’t sent")
-                }
-            }
-        }
+        outbox.put(.typed(text))
+        // What you type shows where it goes.
+        follow()
     }
+
+    /// What the emulator answers by itself (`AppTerminalView.send(source: Terminal…)`).
+    func answer(_ text: String) { outbox.put(.answer(text)) }
 
     /// What's selected in the terminal now, if anything.
     var selection: String? {
@@ -309,18 +394,16 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     }
 
     /// Touch scrolling scrolls tmux's history by exact lines (`server/terminal.ts scrollLines`).
-    func scroll(lines: Int, column: Int, row: Int) {
-        let connection = connection
-        Task { _ = await connection.send(.scroll(lines: lines, column: column, row: row)) }
-    }
+    func scroll(lines: Int, column: Int, row: Int) { outbox.put(.scroll(lines: lines, column: column, row: row)) }
 
     // MARK: TerminalViewDelegate
 
     nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         MainActor.assumeIsolated {
             lastSize = (newCols, newRows)
-            let connection = connection
-            Task { await connection.resize(columns: newCols, rows: newRows) }
+            outbox.put(.resize(columns: newCols, rows: newRows))
+            // Once SwiftTerm is through with it.
+            if clear != nil { Task { self.raise() } }
         }
     }
 
@@ -354,6 +437,15 @@ final class AppTerminalView: TerminalView {
     private var focusTarget: SceneModel.FocusTarget? { sessionKey.map { attached ? .attachedTerminal($0) : .terminal($0) } }
     var sticky: StickyModifiers?
     private var panRemainder: CGFloat = 0
+
+    /// The emulator's own words to the host: its answers to tmux (a mouse report comes this way too). What's typed or
+    /// pasted goes through the delegate. The main queue keeps their order, as the superclass's own way there does.
+    nonisolated override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        let text = String(decoding: data, as: UTF8.self)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.controller?.answer(text) }
+        }
+    }
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
@@ -475,8 +567,9 @@ final class AppTerminalView: TerminalView {
         guard lines != 0 else { return }
         let column = max(1, Int(point.x / max(1, font.pointSize * 0.6)) + 1)
         let row = max(1, Int(point.y / max(1, lineHeight)) + 1)
-        // Finger down moves the text down: older output, a positive line count.
-        controller?.scroll(lines: lines, column: column, row: row)
+        // Finger down moves the text down: older output, a positive line count. Under a card, its own rows first.
+        let rest = controller?.drag(lines) ?? lines
+        if rest != 0 { controller?.scroll(lines: rest, column: column, row: row) }
     }
 
     @objc private func pinched(_ pinch: UIPinchGestureRecognizer) {

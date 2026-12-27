@@ -199,6 +199,12 @@ struct AskParts: Equatable, Sendable {
         return words.range(of: #"\b(always|auto|all)\b|don't ask|for this session"#, options: .regularExpression) == nil
     }
 
+    /// Whether an answer lets it go ahead at all, once or for longer: a yes that mustn't stand where what it's to
+    /// isn't in sight.
+    static func permits(_ label: String) -> Bool {
+        choiceLabel(label).lowercased().range(of: #"^(yes|allow|always|approve|proceed|accept|trust|run)\b"#, options: .regularExpression) != nil
+    }
+
     /// The words alone, where code can't be drawn as code: without its ticks, a block on lines of its own.
     static func plain(_ words: String) -> String {
         var out = "", after = false

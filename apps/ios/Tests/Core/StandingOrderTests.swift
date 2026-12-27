@@ -143,6 +143,57 @@ private struct Stood {
     #expect(!Stood(places, until: 1, scrolled: { $0 < 1 ? .zero : CGPoint(x: 0, y: 128) }).takes(onNo))
 }
 
+/// A busy app hears of a finger late: when it came down is what counts, not when it's asked about.
+@Test func aFingerIsJudgedByWhenItCameDownHoweverLateThatsHeard() {
+    // "Yes, and don't ask again" comes to where "No" was, and the app looks no more until it hears of the finger.
+    var standing = AnswerStanding()
+    standing.saw(no.offsetBy(dx: 0, dy: -72), at: 0)
+    standing.saw(no, at: 2)
+    #expect(!standing.takes(onNo, at: 2.05), "it was on its way when that came")
+    #expect(!standing.takes(onNo, at: 1.9), "it was down before that came")
+    #expect(standing.takes(onNo, at: 2.5))
+    // It moves a little while the finger waits to be heard, still under it: neither changes.
+    standing.saw(no.offsetBy(dx: 0, dy: 4), at: 3)
+    #expect(!standing.takes(onNo, at: 2.05))
+    #expect(standing.takes(onNo, at: 2.5))
+    // Gone from there meanwhile, it isn't what the finger meets.
+    standing.saw(no.offsetBy(dx: 0, dy: 72), at: 3.2)
+    #expect(!standing.takes(onNo, at: 2.5))
+}
+
+@Test func aSmallMoveSinceTheFingerCameDoesntForgetWhereItStood() {
+    var standing = AnswerStanding()
+    for (at, down) in [(0.0, 0.0), (1.0, 4.0), (1.6, 0.0)] { standing.saw(no.offsetBy(dx: 0, dy: down), at: at) }
+    #expect(standing.takes(onNo, at: 1.05), "under the finger all along")
+}
+
+/// A card takes nothing until what it asks has been on screen for a moment, whenever that's heard.
+@Test func aCardsMomentStartsWhenItsDrawn() {
+    var card = CardStanding(moment: 0.4)
+    let first = card.asks("a")
+    #expect(first && !card.takes(at: 9), "nobody has seen it")
+    card.drawn(at: 10)
+    #expect(!card.takes(at: 9.9) && !card.takes(at: 10.05))
+    #expect(card.takes(at: 10.5))
+    // Drawn again, or asked the same again: nothing new.
+    let again = card.asks("a")
+    card.drawn(at: 20)
+    #expect(!again && card.takes(at: 20.1))
+    let next = card.asks("b")
+    #expect(next && !card.takes(at: 21), "another one, on its way to the screen")
+    card.drawn(at: 21)
+    #expect(!card.takes(at: 21.1) && card.takes(at: 21.5))
+}
+
+@Test func anEventSaysWhenItCame() {
+    #expect(PressTime.came(100, now: 100.6) == 100)
+    #expect(PressTime.came(0, now: 100.6) == 100.6, "it doesn't say")
+    #expect(PressTime.came(101, now: 100.6) == 100.6, "never ahead")
+    let now = ContinuousClock.now, came = PressTime.instant(100, uptime: 100.5, now: now)
+    #expect(came == now - .seconds(0.5))
+    #expect(PressTime.instant(0, uptime: 100.5, now: now) == now)
+}
+
 /// At rest nothing looks: one look says where it has been since.
 @Test func atRestOneLookIsEnough() {
     var standing = AnswerStanding()

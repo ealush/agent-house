@@ -24,7 +24,7 @@ struct JobsView: View {
                     }
                     if !decisions.isEmpty {
                         AhSection {
-                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
+                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards).environment(\.stands, decisions.prefix { $0.runId != decision.runId }.map(\.runId).joined(separator: " ")) }
                         } header: {
                             AhSectionHeader(title: "Needs you", count: open.count)
                         }
@@ -275,11 +275,13 @@ struct JobDecisionCard: View {
     let model: JobsModel
     /// Under what the asking session said: who asks is plain there.
     var inItsChat = false
+    @Environment(\.stands) private var among
     @Environment(\.theme) private var page
     /// On a request's card.
     private var theme: Theme { page.inRequest }
     @State private var expanded = false
     @State private var copied = false
+    @State private var door = AnswerDoor()
     @FocusState private var typing: Bool
 
     /// Kept by the question's run: a row scrolled away and back, or the Inbox's card, has them as they were.
@@ -287,7 +289,12 @@ struct JobDecisionCard: View {
         Binding { model.drafts[decision.runId] ?? "" } set: { model.drafts[decision.runId] = $0.isEmpty ? nil : $0 }
     }
     private var said: String { words.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
+    /// Over with your words on it, other buttons stand where the answers were.
+    private var asked: String { (model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)") + among }
+    private func answer(_ answer: DecisionAnswer) {
+        guard door.takes(asked) else { return }
+        Task { _ = await model.decide(run: decision.runId, answer) }
+    }
     /// Who asks, and until when.
     private var source: String? {
         let until = decision.expiresAt.map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) }
@@ -304,11 +311,9 @@ struct JobDecisionCard: View {
                     .frame(width: MacCheck.on ? 22 : InboxView.rowMark).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     AskWords.text(decision.title, theme, style: .headline, links: true).font(.ah(.headline)).foregroundStyle(theme.text)
-                    // On a Mac the title's tooltip says whose it is.
-                    if !MacCheck.on || inItsChat, let source { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                    if let source { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 }
             }
-            .help(MacCheck.on && !inItsChat ? "From \(source ?? "")" : "")
             VStack(alignment: .leading, spacing: 12) {
                 if !decision.body.isEmpty {
                     AskWords.text(decision.body, theme, style: .callout, limit: expanded ? nil : 600, links: true)
@@ -339,8 +344,7 @@ struct JobDecisionCard: View {
             .padding(.leading, MacCheck.on ? 32 : 0)
         }
         .disabled(model.busy.contains(decision.runId))
-        // Over with your words on it, other buttons stand where the answers were.
-        .settles(as: model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)")
+        .settles(as: asked, by: door)
         .decisionCard()
         .accessibilityElement(children: .contain)
     }

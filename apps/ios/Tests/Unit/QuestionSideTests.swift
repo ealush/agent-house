@@ -9,7 +9,7 @@ import UIKit
 @MainActor private func margins(header: String, question: String, options: [String]) -> (left: CGFloat, right: CGFloat) {
     let form = QuestionForm(questions: [AskDTO.Question(question: question, header: header, multiSelect: false, options: options.map { AskDTO.Option(label: $0, description: nil, checked: nil) })])
     let width: CGFloat = 360, band = 30
-    let view = QuestionFormView(form: form, progress: nil, keys: AskKeyInput()) { _ in true }
+    let view = QuestionFormView(form: form, progress: nil, keys: AskKeyInput(), takesPress: { true }) { _ in true }
         .frame(width: width).background(Color.white).environment(\.theme, Theme(palette: .light, followsSystem: false))
     let host = UIHostingController(rootView: view)
     host.safeAreaRegions = []

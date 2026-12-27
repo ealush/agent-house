@@ -83,6 +83,9 @@ private let start = Date(timeIntervalSince1970: 1_000_000)
     pile.add([nudge(2, "b")], at: start)
     #expect(!pile.takesPress(at: start.addingTimeInterval(0.39)))
     #expect(pile.takesPress(at: start.addingTimeInterval(0.41)))
+    #expect(!pile.takesPress(at: start.addingTimeInterval(0.6), pressed: 0.3), "the finger was down before, however late it lifts")
+    #expect(!pile.takesPress(at: start.addingTimeInterval(0.6), pressed: 2))
+    #expect(pile.takesPress(at: start.addingTimeInterval(0.9), pressed: 0.3))
     // One that goes behind the front one changes nothing under the finger.
     let later = start.addingTimeInterval(5)
     pile.remove(at: later) { $0.key == "a" }

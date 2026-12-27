@@ -39,10 +39,10 @@ struct NudgePile: Equatable, Sendable {
 
     /// The cross or a swipe on it: all of them, fanned out that one. What has only just come stays: it
     /// wasn't there yet when you reached for it.
-    mutating func putAway(_ nudge: SceneModel.Nudge, at now: Date) {
+    mutating func putAway(_ nudge: SceneModel.Nudge, at now: Date, pressed ago: TimeInterval = 0) {
         let one = isFanned
-        guard !one || takesPress(at: now) else { return }
-        let read = Set(nudges.filter { Self.settled(came[$0.id], at: now) }.map(\.id))
+        guard !one || takesPress(at: now, pressed: ago) else { return }
+        let read = Set(nudges.filter { Self.settled(came[$0.id], at: now, pressed: ago) }.map(\.id))
         remove { (!one || $0.key == nudge.key) && read.contains($0.id) }
     }
 
@@ -67,12 +67,13 @@ struct NudgePile: Equatable, Sendable {
         change(at: now) { $0.nudges = Self.ordered($0.nudges) }
     }
 
-    func takesPress(at now: Date) -> Bool { Self.settled(moved, at: now) }
+    /// `ago`: how long since the finger came down, which is what counts.
+    func takesPress(at now: Date, pressed ago: TimeInterval = 0) -> Bool { Self.settled(moved, at: now, pressed: ago) }
 
-    private static func settled(_ since: Date?, at now: Date) -> Bool {
+    private static func settled(_ since: Date?, at now: Date, pressed ago: TimeInterval) -> Bool {
         guard let since else { return true }
         let time = now.timeIntervalSince(since)
-        return time < 0 || time >= settling
+        return time < 0 || time - ago >= settling
     }
 
     /// A finished one never takes the card of one that needs you.

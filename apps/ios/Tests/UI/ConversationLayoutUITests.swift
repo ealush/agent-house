@@ -642,11 +642,11 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertGreaterThan(asked, 60, "the drag didn't swipe the block (\(swipe ?? [:]))")
         XCTAssertGreaterThan(shown, asked * 0.8, "the block was drawn \(Int(shown)) pt along of the \(Int(asked)) the finger took it (\(swipe ?? [:]))")
         XCTAssertEqual(rest, 0, accuracy: 0.5, "the rest of the message moved with the block (\(swipe ?? [:]))")
-        let chips = app.descendants(matching: .any)["composer-snippets"]
+        let chips = app.descendants(matching: .any)["snippet-chip-quote"]
         XCTAssertTrue(chips.waitForExistence(timeout: 5), "letting go past the mark put no quote in the box")
         keep("swiped-to-quote")
         // Out of the box again, so the next test's box starts empty.
-        chips.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        removeQuote()
         XCTAssertTrue(chips.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
 
         // From the screen's edge, across the same words: Back, not a quote. An iPad has the list beside it.
@@ -948,7 +948,7 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(chip.label.contains("- Point "), "the quote isn't the list's item: \(chip.label)")
         XCTAssertFalse(chip.label.contains("After step"), "the quote took the list's heading too: \(chip.label)")
         keep("swiped-a-block")
-        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        removeQuote()
         XCTAssertTrue(chip.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
         // The quote raised the keyboard, and the steps above the list went under the top bar.
         transcript.swipeDown()
@@ -1045,7 +1045,7 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(chip.label.contains("```sql") && chip.label.contains("SELECT"), "the quote isn't the code block: \(chip.label)")
         XCTAssertFalse(chip.label.contains("slow query"), "the quote took the paragraph before it too: \(chip.label)")
         keep("swiped-a-wide-block")
-        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        removeQuote()
     }
 
     /// 32. Words selected in a reply and quoted from their edit menu are a quote over the box's
@@ -1078,7 +1078,7 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(!preview.isEmpty && shownWords.contains(preview), "the quote isn't from the held words: \(card.label)")
         XCTAssertFalse((composer.value as? String ?? "").contains("> "), "the quote went into the words as lines: \(composer.value ?? "")")
         keep("quoted-selection")
-        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        removeQuote()
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "× left the quote in the box")
     }
 
@@ -1167,7 +1167,7 @@ final class ConversationLayoutUITests: XCTestCase {
         quote.tap()
         let quoted = try await host.quotes(Self.main).last ?? ""
         XCTAssertTrue(quoted.hasPrefix("invalidation fix") && quoted.contains("CI rerun"), "the handle didn't take the words on into the second paragraph: \(quoted)")
-        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        removeQuote()
     }
 
     /// 40. A quote right under a paragraph, its italic holding bold words and a file link (a Gemini
@@ -1234,37 +1234,126 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(card.waitForExistence(timeout: 5), "Quote in Reply put no quote in the box")
         keep("quoted-across-\(name)")
         let quoted = try await host.quotes(Self.main)
-        app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+        removeQuote()
         XCTAssertTrue(card.waitForNonExistence(timeout: 5), "× left the quote in the box")
         return try XCTUnwrap(quoted.last, "the box kept no quote with its draft")
     }
 
-    /// 33. Many quotes in the box stay in reach: their cards scroll inside a cap, the box and its
-    /// words stay on screen with the keyboard up, and each card's ✕ takes it out (five quotes,
-    /// kept with the draft on the host as another device would leave them).
+    /// Takes the first quote in the box out by its ✕.
+    private func removeQuote() { app.buttons["Remove Quoted reply"].firstMatch.tap() }
+
+    /// 33. Many quotes in the box stay in reach: the box grows as for words, no more, and scrolls
+    /// inside, with the keyboard up; each card's ✕ takes it out (five quotes, kept with the draft
+    /// on the host as another device would leave them).
     func test33ManyQuotesStayInReach() async throws {
         let quotes = (1...5).map { "Quoted block \($0), first line.\nIts second line.\nAnd a third." }
         try await host.draft(Self.main, quotes: quotes)
         open(Self.main, keepDraft: true)
         let cards = app.descendants(matching: .any).matching(identifier: "snippet-chip-quote")
-        let area = app.descendants(matching: .any)["composer-snippets"]
-        XCTAssertTrue(area.waitForExistence(timeout: 10), "the draft's quotes didn't come back as cards")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10), "the draft's quotes didn't come back as cards")
         focusComposer()
         settle(1)
-        XCTAssertLessThanOrEqual(area.frame.height, 170, "the quotes took \(Int(area.frame.height)) pt of the box")
-        XCTAssertGreaterThan(composer.frame.minY, area.frame.maxY - 1, "the words aren't under the quotes")
-        XCTAssertTrue(area.frame.minY > topEdge, "the quotes went under the top bar (\(area.frame), top \(topEdge))")
-        XCTAssertTrue(composer.isHittable, "the box's words are out of reach under five quotes")
+        XCTAssertLessThanOrEqual(composer.frame.height, 260, "five quotes made the box \(Int(composer.frame.height)) pt tall")
+        XCTAssertTrue(composer.frame.minY > topEdge, "the box went under the top bar (\(composer.frame), top \(topEdge))")
         keep("many-quotes")
         // Each ✕ in reach, scrolled to where it isn't.
-        let removes = area.buttons.matching(NSPredicate(format: "label == 'Remove Quoted reply'"))
+        let removes = app.buttons.matching(NSPredicate(format: "label == 'Remove Quoted reply'"))
         var taps = 0
-        while removes.count > 0 && taps < 12 {
-            if let shown = removes.allElementsBoundByIndex.first(where: { $0.isHittable }) { shown.tap() } else { area.swipeDown() }
+        while removes.count > 0 && taps < 16 {
+            if let shown = removes.allElementsBoundByIndex.first(where: { $0.isHittable && composer.frame.contains(CGPoint(x: $0.frame.midX, y: $0.frame.midY)) }) { shown.tap() } else { composer.swipeDown() }
             taps += 1
             settle(0.5)
         }
         XCTAssertEqual(cards.count, 0, "\(cards.count) quotes left in the box after \(taps) tries")
+    }
+
+    /// 52. The owner's own: a paragraph dragged into the box, a reply under it, another dragged,
+    /// and a reply under that one. The box shows them in that order, and that's what it would send.
+    func test52EachQuoteGoesWhereYouWrite() async throws {
+        try await host.send(Self.main, ["/long 2"])
+        open(Self.main)
+        settle(1.5)
+        let cards = app.descendants(matching: .any).matching(identifier: "snippet-chip-quote")
+        try swipeToQuote()
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 5), "the first drag put no quote in the box")
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "no keyboard after the first quote")
+        composer.typeText("Yes to this.")
+        // Another of the list's items, now that the keyboard has moved it.
+        settle(1)
+        try swipeToQuote(besides: cards.firstMatch.label)
+        XCTAssertEqual(cards.count, 2, "the second drag put no quote of its own in the box")
+        composer.typeText("Not this one.")
+        settle(1)
+        keep("quotes-in-place")
+        let shown = cards.allElementsBoundByIndex.map(\.frame).sorted { $0.minY < $1.minY }
+        XCTAssertGreaterThan(shown[1].minY - shown[0].maxY, 15, "no line of words between the two quotes: \(shown)")
+
+        let sent = try await host.draftText(Self.main, until: { $0.hasSuffix("Not this one.") })
+        let blocks = sent.components(separatedBy: "\n\n")
+        XCTAssertEqual(blocks.count, 4, "not a quote, a reply, a quote, a reply: \(sent)")
+        guard blocks.count == 4 else { return }
+        XCTAssertTrue(blocks[0].hasPrefix("> ") && blocks[1] == "Yes to this." && blocks[2].hasPrefix("> ") && blocks[3] == "Not this one.", "not in the order they were written: \(sent)")
+        XCTAssertNotEqual(blocks[0], blocks[2])
+
+        // Left and come back to: each in its place still.
+        app.terminate()
+        app.launch()
+        if !composer.waitForExistence(timeout: 10) { open(Self.main, keepDraft: true) }
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 10), "the quotes came back as words")
+        XCTAssertEqual(cards.count, 2)
+        let again = try await host.draftText(Self.main, until: { !$0.isEmpty })
+        XCTAssertEqual(again, sent, "opening the draft changed it")
+    }
+
+    /// 53. Backspace right under a quote marks it, again takes it out, and Undo brings it back
+    /// where it was; Select All and typing go over the quotes as over any words.
+    func test53BackspaceAndUndoTakeAQuoteAsOneThing() async throws {
+        try await host.draft(Self.main, quotes: ["The first paragraph."], words: "")
+        open(Self.main, keepDraft: true)
+        let card = app.descendants(matching: .any)["snippet-chip-quote"]
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "the draft's quote didn't come back as a card")
+        focusComposer()
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+        settle(0.5)
+        XCTAssertTrue(card.exists && card.isSelected, "the first Backspace didn't mark the quote")
+        keep("quote-marked")
+        composer.typeText(XCUIKeyboardKey.delete.rawValue)
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the second Backspace left the quote in")
+        wakeHardwareKeys()
+        composer.typeKey("z", modifierFlags: .command)
+        XCTAssertTrue(card.waitForExistence(timeout: 5), "Undo didn't bring the quote back")
+        composer.typeText("Under it.")
+        let sent = try await host.draftText(Self.main, until: { $0.hasSuffix("Under it.") })
+        XCTAssertEqual(sent, "> The first paragraph.\n\nUnder it.")
+        composer.typeKey("a", modifierFlags: .command)
+        composer.typeText("All new")
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5), "typing over everything left the quote")
+        XCTAssertEqual(composer.value as? String, "All new")
+    }
+
+    /// The simulator drops the first hardware key a test sends (it never reaches the app): an arrow
+    /// goes first, so that ⌘Z isn't the one lost.
+    private func wakeHardwareKeys() {
+        app.typeKey(.rightArrow, modifierFlags: [])
+        settle(0.5)
+    }
+
+    /// Drags an item of the demo's lists right until it's quoted: one that isn't `besides`.
+    private func swipeToQuote(besides: String? = nil) throws {
+        let cards = app.descendants(matching: .any).matching(identifier: "snippet-chip-quote")
+        let before = cards.count
+        for y in besides == nil ? [0.93, 0.8] : [0.65, 0.5, 0.8] {
+            // Its top may be under the bar: the box grew, the keyboard is up.
+            let lists = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Point 1: the users query'")).allElementsBoundByIndex
+            let shown = try XCTUnwrap(lists.last { $0.frame.maxY < dock.frame.minY && $0.frame.maxY > topEdge + 40 }, "no list of points on screen to swipe")
+            guard shown.frame.minY + shown.frame.height * y > topEdge + 20 else { continue }
+            let start = shown.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+            settle(1)
+            guard cards.count > before else { continue }
+            if besides == nil || cards.allElementsBoundByIndex.contains(where: { $0.label != besides }) { return }
+        }
+        XCTFail("no drag put another quote in the box")
     }
 
     /// 34. A block swiped from a "#N" chip in its words moves whole, chip and all: held on the chip
@@ -1321,7 +1410,7 @@ final class ConversationLayoutUITests: XCTestCase {
             XCTAssertTrue(card.label.contains(block.quoted), "\(block.starts): the quote isn't its block: \(card.label)")
             // The link's press ended with the swipe: still in the conversation, nothing opened.
             XCTAssertTrue(transcript.exists && composer.exists, "\(block.starts): letting go opened the #\(block.chip) link")
-            app.descendants(matching: .any)["composer-snippets"].buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
+            removeQuote()
             XCTAssertTrue(card.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
             // And the chip is as it was before it was touched: not lit, not lifted.
             let after = try chipOf(block).screenshot().image
@@ -1601,6 +1690,38 @@ final class ConversationLayoutUITests: XCTestCase {
         changes.tap()
         XCTAssertTrue(changedLine.waitForExistence(timeout: 15), "no line to comment on")
         settle(1)
+    }
+
+    /// 50. A tap on what you quoted goes to where it's from: near the end, and in a part not read in yet.
+    func test50ATapOnAQuoteGoesToItsParagraph() async throws {
+        try await host.send(Self.main, ["/long 120"])
+        open(Self.main)
+        // A point of the 118th turn's list and one of the first turn's, each there once.
+        for request in [2357, 17] {
+            let point = "Point 2: the users query misses the cache on request \(request)."
+            try await host.send(Self.main, ["> - \(point)\n\nWhy this one?"])
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: ' AND label CONTAINS %@", "request \(request).")).firstMatch
+            XCTAssertTrue(said.waitForExistence(timeout: 20), "the message with the quote isn't there")
+            // Its answer says the words again; until it's in, the message moves up under the finger.
+            XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Done: noted' AND value CONTAINS %@", point)).firstMatch.waitForExistence(timeout: 40), "\(request): no answer")
+            let latest = app.buttons["jump-to-latest"].firstMatch
+            settle(2)
+            if latest.exists { latest.tap(); settle(1.5) }
+            keep("quote \(request), before")
+            // Its first lines are the quote's, your words are under them.
+            said.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0)).withOffset(CGVector(dx: 0, dy: 22)).tap()
+            let list = app.textViews.matching(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS 'Point 1:'", point)).firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 60), "\(request): the conversation didn't go there")
+            settle(2.5)
+            keep("quote \(request), gone to")
+            XCTAssertTrue(list.exists, "\(request): it left again")
+            // The point is the list's second: its text starts a little over the edge the point stands under.
+            XCTAssertLessThan(list.frame.minY, topEdge + 20, "\(request): the point isn't at the top")
+            XCTAssertGreaterThan(list.frame.maxY, topEdge + 20, "\(request): the point is over the top edge")
+            XCTAssertTrue(latest.exists, "\(request): no way back to the end")
+            latest.tap()
+            settle(1.5)
+        }
     }
 
     private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
@@ -2106,6 +2227,19 @@ struct DemoHost {
             try await Task.sleep(for: .milliseconds(500))
         }
         return []
+    }
+
+    /// The draft's text once it's as asked for (a box saves it a moment after it's typed).
+    func draftText(_ title: String, until ready: @Sendable (String) -> Bool) async throws -> String {
+        let uid = try await uid(title)
+        var text = ""
+        for _ in 0..<20 {
+            let answer = try await call("GET", "/api/sessions/\(uid)/draft") as? [String: Any]
+            text = (answer?["draft"] as? [String: Any])?["text"] as? String ?? ""
+            if ready(text) { return text }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        return text
     }
 
     /// A draft left with quotes over its words, as a box that held them keeps it (`draftParts`).

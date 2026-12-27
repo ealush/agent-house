@@ -763,8 +763,9 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             guard !KeyPress.modifierUsages.contains(code) else { continue }
             switch press.phase {
             case .began:
-                KeysDown.shared.down(code)
-                if KeyPress(press.key!).acts(in: scene.keyScope) { SpentKey.shared.down(code) }
+                let came = PressTime.instant(press.timestamp)
+                KeysDown.shared.down(code, at: came)
+                if KeyPress(press.key!).acts(in: scene.keyScope) { SpentKey.shared.down(code, at: came) }
             case .ended, .cancelled:
                 KeysDown.shared.up(code)
                 SpentKey.shared.up(code)
@@ -809,6 +810,11 @@ private final class OverlayWindow: UIWindow {
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func sendEvent(_ event: UIEvent) {
+        PressesDown.shared.saw(event, in: self)
+        super.sendEvent(event)
+    }
 
     /// The keyboard stays with the app's window beneath.
     override var canBecomeKey: Bool { false }

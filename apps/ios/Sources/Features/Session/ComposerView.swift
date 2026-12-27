@@ -96,9 +96,8 @@ struct ComposerView: View {
         guard roomHeight.isFinite else { return .infinity }
         let queueLine: CGFloat = session.panel == .queue || session.queue.isEmpty || roomHeight < Self.roomForQueueLine ? 0 : 60
         let tiles: CGFloat = composer.attachments.isEmpty ? 0 : 76
-        // A quote's card is up to three lines, the quotes at most their cap; the other chips share one row.
-        let quotes = composer.snippets.count { $0.kind == .quote }
-        let chips: CGFloat = min(CGFloat(quotes) * 76, SnippetChips.quotesCap) + (composer.snippets.count > quotes ? 54 : 0)
+        // The chips share one row; a quote is in the text.
+        let chips: CGFloat = composer.snippets.contains { $0.kind != .quote } ? 54 : 0
         let keeps = roomHeight > 300 ? Self.transcriptKeeps : 0
         return max(ComposerTextView.leastHeight, roomHeight - queueLine - tiles - chips - 36 - keeps)
     }
@@ -1421,6 +1420,8 @@ struct ComposerTextField: UIViewRepresentable {
     var keyboardAsk: Int? = nil
     /// Told as it takes the keyboard and lets it go.
     var typing: (Bool) -> Void = { _ in }
+    /// A quote in it was tapped: to edit.
+    var openQuote: (ComposerModel.Snippet) -> Void = { _ in }
     @Environment(\.theme) private var theme
     @Environment(\.hostFiles) private var hostFiles
 
@@ -1518,8 +1519,19 @@ struct ComposerTextField: UIViewRepresentable {
             if view.isFirstResponder { view.reloadInputViews() }
         }
         view.takesMedia = role.takesFiles
+        view.quoteColors = QuoteCard.Colors(ground: UIColor(theme.tile), bar: UIColor(theme.accent), words: UIColor(theme.text2), cross: UIColor(theme.muted))
+        view.openQuote = openQuote
+        view.removeQuote = { [composer] id in
+            Haptics.selection()
+            composer.removeSnippet(id)
+        }
+        let quotes = composer.snippets.filter { $0.kind == .quote }
         if view.text != composer.text {
-            view.text = composer.text
+            context.coordinator.filling = true
+            // Something you did (a quote in or out) can be undone; a draft that opened, or a box
+            // emptied by Send, can't.
+            view.fill(composer.text, quotes: quotes, caret: composer.placeCaret)
+            context.coordinator.filling = false
             view.invalidateIntrinsicContentSize()
             // Where the change left the caret (after a picked file, a snippet put in, dictation's
             // words mid-text), not always the end.
@@ -1527,6 +1539,16 @@ struct ComposerTextField: UIViewRepresentable {
             composer.placeCaret = nil
             let caret = offset.flatMap { view.position(from: view.beginningOfDocument, offset: $0) } ?? view.endOfDocument
             view.selectedTextRange = view.textRange(from: caret, to: caret)
+        } else if let wanted = composer.placeCaret {
+            // Quoted again, what was there already: only the caret goes to it.
+            composer.placeCaret = nil
+            if let caret = view.position(from: view.beginningOfDocument, offset: min(max(0, wanted), view.text.utf16.count)) {
+                view.selectedTextRange = view.textRange(from: caret, to: caret)
+            }
+        }
+        if view.quotes != quotes {
+            view.quotes = quotes
+            view.invalidateIntrinsicContentSize()
         }
         // "@path" naming a file that's there: a chip in the text, opened or taken out from it.
         view.mention = theme.inField.mention
@@ -1599,6 +1621,8 @@ struct ComposerTextField: UIViewRepresentable {
         var theme: Theme?
         /// The box's height for a text at a width, as last measured.
         var measured: [ComposerTextView.Measure: CGFloat] = [:]
+        /// The box is being given the model's text: nothing to tell it back.
+        var filling = false
 
         init(parent: ComposerTextField) { self.parent = parent }
 
@@ -1606,15 +1630,26 @@ struct ComposerTextField: UIViewRepresentable {
         private var scene: SceneModel { parent.scene }
 
         func textViewDidChange(_ textView: UITextView) {
+            guard !filling else { return }
+            filling = true
+            (textView as? ComposerTextView)?.partQuotes()
+            filling = false
             // SwiftUI measures the box again only when told: a line more or less is a new size.
             textView.invalidateIntrinsicContentSize()
             scene.fieldState = fieldState(textView)
-            composer.text = textView.text
+            // With its quotes: one deleted with the words round it, or back by Undo.
+            if let (text, quotes) = (textView as? ComposerTextView)?.written, !quotes.isEmpty || composer.snippets.contains(where: { $0.kind == .quote }) {
+                composer.update(text, snippets: composer.snippets.filter { $0.kind != .quote } + quotes)
+            } else {
+                composer.text = textView.text
+            }
             composer.caret = textView.offset(from: textView.beginningOfDocument, to: textView.selectedTextRange?.start ?? textView.endOfDocument)
             composer.edited()
         }
 
         func textViewDidChangeSelection(_ textView: UITextView) {
+            guard !filling else { return }
+            (textView as? ComposerTextView)?.selectionMoved()
             scene.fieldState = fieldState(textView)
             // Mid-keystroke the caret moves before the text arrives: suggestions worked out from
             // the old text emptied the list (and a quick Return sent the half-typed @mention).
@@ -1887,6 +1922,212 @@ class ComposerTextView: UITextView {
     /// The kerning on the space between two chips side by side, at the font size it was measured
     /// at: what stands their boxes `MentionChip.gap` apart (`layoutChips`).
     private var between: (size: CGFloat, kern: CGFloat)?
+
+    // MARK: Quotes
+    //
+    // A quote is one character of the text (`QuotedMessage.mark`), as tall as its card, which lies
+    // over it. So the caret, a selection, Undo, dictation and the input methods work through the
+    // whole message, over the quotes.
+
+    /// The quotes in the text, one for each mark, in order.
+    var quotes: [ComposerModel.Snippet] = [] {
+        didSet { if quotes != oldValue { styleQuotes(); setNeedsLayout() } }
+    }
+    var quoteColors = QuoteCard.Colors() { didSet { if quoteColors != oldValue { setNeedsLayout() } } }
+    var openQuote: ((ComposerModel.Snippet) -> Void)?
+    var removeQuote: ((Int) -> Void)?
+    private var quoteCards: [Int: QuoteCard] = [:]
+    /// The quote a first Backspace marked: the second takes it out.
+    private var markedQuote: Int?
+
+    private var marks: [Int] {
+        guard !quotes.isEmpty else { return [] }
+        return (textStorage.string as NSString).utf16Offsets(of: 0xFFFC)
+    }
+
+    /// The text as it stands and the quote of each of its marks. A mark that's no quote of ours (a
+    /// picture's, pasted in) isn't in it.
+    var written: (text: String, quotes: [ComposerModel.Snippet]) {
+        let storage = textStorage, string = storage.string as NSString
+        var units = Array(storage.string.utf16)
+        var found: [ComposerModel.Snippet] = []
+        for at in string.utf16Offsets(of: 0xFFFC).reversed() {
+            if let quote = (storage.attribute(.attachment, at: at, effectiveRange: nil) as? QuoteAttachment)?.quote {
+                found.insert(quote, at: 0)
+            } else {
+                units.remove(at: at)
+            }
+        }
+        return (String(decoding: units, as: UTF16.self), found)
+    }
+
+    /// The model's text in the box. With a `caret` it's something you did: around a quote only what
+    /// differs is put in, as typing would, a step for Undo with those before it still there, and
+    /// Undo and Redo put the caret back too (by themselves they leave the quote selected, and the
+    /// next letter took its place).
+    func fill(_ words: String, quotes next: [ComposerModel.Snippet], caret: Int?) {
+        defer { quotes = next; styleQuotes() }
+        guard let caret, !next.isEmpty || !quotes.isEmpty, markedTextRange == nil else {
+            text = words
+            return
+        }
+        let old = Array(textStorage.string.utf16), new = Array(words.utf16)
+        var start = zip(old, new).prefix { $0 == $1 }.count
+        var end = zip(old.dropFirst(start).reversed(), new.dropFirst(start).reversed()).prefix { $0 == $1 }.count
+        // Never through the two halves of one letter.
+        if start > 0, UTF16.isLeadSurrogate(new[start - 1]) { start -= 1 }
+        if end > 0, UTF16.isTrailSurrogate(new[new.count - end]) { end -= 1 }
+        let piece = NSMutableAttributedString(string: String(decoding: new[start..<(new.count - end)], as: UTF16.self), attributes: [.font: font ?? AhType.uiFont(.body), .foregroundColor: plainColor])
+        let before = new[..<start].count { $0 == 0xFFFC }
+        for (i, at) in (piece.string as NSString).utf16Offsets(of: 0xFFFC).enumerated() where before + i < next.count {
+            piece.addAttribute(.attachment, value: attachment(next[before + i]), range: NSRange(location: at, length: 1))
+        }
+        if carets.count > 40 { carets.removeAll() }
+        carets[textStorage.string] = selectedRange.location
+        carets[words] = caret
+        guard let from = position(from: beginningOfDocument, offset: start), let to = position(from: beginningOfDocument, offset: old.count - end), let range = textRange(from: from, to: to),
+              (self as any UITextInput).replace?(range, withAttributedText: piece) != nil, text == words else {
+            text = words
+            return
+        }
+    }
+
+    /// Where the caret was with each text a quote went in or out of, to have it back with the text.
+    private var carets: [String: Int] = [:]
+    /// Undo or Redo just ran: the selection the system makes of what came back isn't kept.
+    private var cameBack = false
+
+    @objc private func undone(_ note: Notification) {
+        guard let manager = undoManager, note.object as? UndoManager === manager, !carets.isEmpty else { return }
+        cameBack = true
+        placeAfterUndo()
+        // The system selects what came back after this too, before the next turn.
+        DispatchQueue.main.async { [weak self] in
+            self?.placeAfterUndo()
+            self?.cameBack = false
+        }
+    }
+
+    private func placeAfterUndo() {
+        guard cameBack, let caret = carets[textStorage.string], selectedRange != NSRange(location: caret, length: 0) else { return }
+        selectedRange = NSRange(location: caret, length: 0)
+    }
+
+    /// A quote has its line to itself: what's typed or pasted right beside one goes on the line over
+    /// or under it. Not while an input method's word is unfinished, nor on the way back by Undo.
+    func partQuotes() {
+        guard !quotes.isEmpty, markedTextRange == nil, undoManager?.isUndoing != true, undoManager?.isRedoing != true else { return }
+        let string = textStorage.string as NSString
+        var caret = selectedRange.location
+        var breaks: [Int] = []
+        for at in string.utf16Offsets(of: 0xFFFC) {
+            if at > 0, string.character(at: at - 1) != 10 { breaks.append(at) }
+            if at + 1 < string.length, string.character(at: at + 1) != 10 { breaks.append(at + 1) }
+        }
+        guard !breaks.isEmpty else { return }
+        for at in breaks.reversed() {
+            guard let place = position(from: beginningOfDocument, offset: at), let range = textRange(from: place, to: place) else { continue }
+            replace(range, withText: "\n")
+            if at < caret { caret += 1 }
+        }
+        selectedRange = NSRange(location: caret, length: 0)
+    }
+
+    private func attachment(_ quote: ComposerModel.Snippet) -> QuoteAttachment {
+        QuoteAttachment(quote, font: QuoteAttachment.font(in: font ?? AhType.uiFont(.body)))
+    }
+
+    /// Each mark its own quote, at the size of the words round it; set only where it isn't already.
+    private func styleQuotes() {
+        guard markedTextRange == nil else { return }
+        let storage = textStorage
+        let size = QuoteAttachment.font(in: font ?? AhType.uiFont(.body))
+        let wrong = zip(marks, quotes).filter { at, quote in
+            let have = storage.attribute(.attachment, at: at, effectiveRange: nil) as? QuoteAttachment
+            return have?.quote != quote || have?.font != size
+        }
+        guard !wrong.isEmpty else { return }
+        storage.beginEditing()
+        for (at, quote) in wrong { storage.addAttribute(.attachment, value: attachment(quote), range: NSRange(location: at, length: 1)) }
+        storage.endEditing()
+    }
+
+    /// The caret or the selection is elsewhere: a quote marked by Backspace is let go.
+    func selectionMoved() {
+        placeAfterUndo()
+        guard !quotes.isEmpty else { return }
+        markedQuote = nil
+        setNeedsLayout()
+    }
+
+    /// Each card over its character, wherever the text has it now.
+    private func layoutQuotes() {
+        let places = Array(zip(marks, quotes))
+        for (id, card) in quoteCards where !places.contains(where: { $0.1.id == id }) {
+            card.removeFromSuperview()
+            quoteCards[id] = nil
+        }
+        guard !places.isEmpty else { return }
+        let size = QuoteAttachment.font(in: font ?? AhType.uiFont(.body))
+        let selected = selectedRange
+        for (at, quote) in places {
+            guard let start = position(from: beginningOfDocument, offset: at), let end = position(from: start, offset: 1), let range = textRange(from: start, to: end) else { continue }
+            let rect = firstRect(for: range)
+            guard !rect.isNull, !rect.isInfinite, rect.height > 0 else { continue }
+            let id = quote.id
+            let card = quoteCards[id] ?? QuoteCard(onOpen: { [weak self] in
+                guard let self, let quote = quotes.first(where: { $0.id == id }) else { return }
+                Haptics.tap()
+                openQuote?(quote)
+            }, onRemove: { [weak self] in self?.removeQuote?(id) })
+            if quoteCards[id] == nil {
+                quoteCards[id] = card
+                addSubview(card)
+            }
+            let width = max(80, bounds.width - textContainerInset.left - textContainerInset.right - textContainer.lineFragmentPadding * 2)
+            let height = QuoteCard.height(quote.quoted, width: width, font: size)
+            let frame = CGRect(x: textContainerInset.left + textContainer.lineFragmentPadding, y: rect.minY + QuoteCard.apart, width: width, height: height)
+            if card.frame != frame { card.frame = frame }
+            card.show(quote, font: size, colors: quoteColors, marked: markedQuote == id || NSLocationInRange(at, selected))
+        }
+    }
+
+    /// Backspace right under a quote marks it, and again takes it out.
+    override func deleteBackward() {
+        if markedTextRange == nil, selectedRange.length == 0, !quotes.isEmpty,
+           let index = QuotedMessage(text: text, quotes: quotes.map(\.body)).quote(endingAt: selectedRange.location), quotes.indices.contains(index) {
+            let quote = quotes[index]
+            if markedQuote == quote.id {
+                markedQuote = nil
+                removeQuote?(quote.id)
+            } else {
+                markedQuote = quote.id
+                setNeedsLayout()
+                UIAccessibility.post(notification: .announcement, argument: "\(quote.kind.title) selected. Delete again to remove it.")
+            }
+            return
+        }
+        markedQuote = nil
+        super.deleteBackward()
+    }
+
+    /// What's selected as it would be sent, when a quote is in it: other apps know nothing of its character.
+    private var selectedMessage: String? {
+        let range = selectedRange
+        guard range.length > 0, marks.contains(where: { NSLocationInRange($0, range) }) else { return nil }
+        return QuotedMessage(text: text, quotes: quotes.map(\.body)).part(range.location..<NSMaxRange(range)).message
+    }
+
+    override func copy(_ sender: Any?) {
+        guard let message = selectedMessage else { return super.copy(sender) }
+        UIPasteboard.general.string = message
+    }
+
+    override func cut(_ sender: Any?) {
+        guard let message = selectedMessage, let range = selectedTextRange else { return super.cut(sender) }
+        UIPasteboard.general.string = message
+        replace(range, withText: "")
+    }
 
     /// The tint on each mention's letters and none elsewhere, set only where it isn't already:
     /// restyling all the text on each keystroke disturbs autocorrect and the predictions.
@@ -2254,6 +2495,8 @@ class ComposerTextView: UITextView {
         // paragraph's room, kerning), which leaves the box as tall as it was and asks for no
         // layout pass by itself. The next pass sees where the chips' letters are now.
         NotificationCenter.default.addObserver(self, selector: #selector(storageEdited), name: NSTextStorage.didProcessEditingNotification, object: textStorage)
+        NotificationCenter.default.addObserver(self, selector: #selector(undone), name: .NSUndoManagerDidUndoChange, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(undone), name: .NSUndoManagerDidRedoChange, object: nil)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -2279,6 +2522,7 @@ class ComposerTextView: UITextView {
             fadeEdges()
         }
         layoutChips()
+        layoutQuotes()
         placeholderLabel.frame = CGRect(x: textContainerInset.left + 5, y: textContainerInset.top, width: bounds.width - textContainerInset.left - textContainerInset.right - 10, height: placeholderLabel.font.lineHeight)
         // Hints drop from the end, whole, rather than end mid-word in an ellipsis. Fitted again
         // only when the hint, its room or its type size changes: this runs on every scroll.
@@ -2334,7 +2578,7 @@ class ComposerTextView: UITextView {
 
     @objc private func textChanged() { placeholderLabel.isHidden = !text.isEmpty }
 
-    @objc private func storageEdited() { if !mentions.isEmpty || !pulls.isEmpty { setNeedsLayout() } }
+    @objc private func storageEdited() { if !mentions.isEmpty || !pulls.isEmpty || !quotes.isEmpty { setNeedsLayout() } }
 
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         // Composing with an input method (Japanese, Pinyin): Return picks the candidate, the
@@ -2362,6 +2606,7 @@ class ComposerTextView: UITextView {
     func setFont(_ font: UIFont) {
         self.font = font
         placeholderLabel.font = font
+        styleQuotes()
         invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
@@ -2432,6 +2677,8 @@ class ComposerTextView: UITextView {
         let text: String
         let lines: CGFloat
         let line: CGFloat
+        /// What its quotes say: as tall as their cards.
+        var quotes: [String] = []
     }
 
     func fitting(_ proposal: ProposedViewSize, maxHeight: CGFloat, kept: inout [Measure: CGFloat]) -> CGSize {
@@ -2443,7 +2690,7 @@ class ComposerTextView: UITextView {
         let lines = width - inset.left - inset.right - textContainer.lineFragmentPadding * 2
         // SwiftUI asks several times a pass, at the same few widths: each answer is kept until
         // the text, the width or the type size changes.
-        let key = Measure(text: text ?? "", lines: lines, line: line)
+        let key = Measure(text: text ?? "", lines: lines, line: line, quotes: quotes.map(\.quoted))
         let cap = max(Self.leastHeight, maxHeight)
         if let known = kept[key] { return CGSize(width: width, height: min(known, cap)) }
         let text = attributedText ?? NSAttributedString()
@@ -2460,6 +2707,11 @@ class ComposerTextView: UITextView {
         kept[key] = fitted
         return CGSize(width: width, height: min(fitted, cap))
     }
+}
+
+private extension NSString {
+    /// Where a UTF-16 unit is, each time.
+    func utf16Offsets(of unit: unichar) -> [Int] { (0..<length).filter { character(at: $0) == unit } }
 }
 
 /// Whether a hardware keyboard is attached: hints name keys only when there are keys.
@@ -3102,110 +3354,35 @@ struct AttachmentTiles: View {
     }
 }
 
-/// What the composer holds over its words: each quote as a quotation (its first lines beside a
-/// bar, ✕ to take it out), then reused prompts and large pasted text as compact pillbox chips.
-/// Tapping any of them opens an editable popover so large references stay editable without
-/// overcrowding the composer text box.
+/// What the composer holds over its words: reused prompts and large pasted text, as compact
+/// pillbox chips (a quote stands in the words, `QuoteCard`). Tapping one opens an editable popover
+/// so large references stay editable without overcrowding the composer text box.
 struct SnippetChips: View {
-    /// The most the quotes take of the box: two cards and a bit. More scroll inside it, the
-    /// newest showing, so every card and its ✕ stay in reach with the keyboard up.
-    static let quotesCap: CGFloat = 160
-
     let composer: ComposerModel
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var editing: ComposerModel.Snippet?
-    @State private var quotesHeight: CGFloat = 0
 
     var body: some View {
-        let quotes = composer.snippets.filter { $0.kind == .quote }
         let chips = composer.snippets.filter { $0.kind != .quote }
-        VStack(alignment: .leading, spacing: 6) {
-            if !quotes.isEmpty {
-                ScrollView(.vertical) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(quotes) { quote in
-                            card(quote)
-                                .transition(.comes(.scale(scale: 0.95, anchor: .bottom).combined(with: .opacity)))
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { quotesHeight = $0 }
+        pills(chips)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: chips.map(\.id))
+            .popover(item: $editing, arrowEdge: .bottom) { snippet in
+                SnippetEditorPopover(snippet: snippet) { updated in
+                    composer.updateSnippet(snippet.id, body: updated)
+                    editing = nil
+                } onRemove: {
+                    remove(snippet)
+                    editing = nil
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .defaultScrollAnchor(.bottom)
-                // As tall as the cards, up to the cap: the box's own fixed size can't bound a
-                // scroll view (its ideal height is all of what's in it).
-                .frame(height: min(quotesHeight, Self.quotesCap))
+                .presentationCompactAdaptation(.popover)
             }
-            if !chips.isEmpty { pills(chips) }
-        }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: composer.snippets.map(\.id))
-        .popover(item: $editing, arrowEdge: .bottom) { snippet in
-            SnippetEditorPopover(snippet: snippet) { updated in
-                composer.updateSnippet(snippet.id, body: updated)
-                editing = nil
-            } onRemove: {
-                remove(snippet)
-                editing = nil
-            }
-            .presentationCompactAdaptation(.popover)
-        }
     }
 
     private func remove(_ snippet: ComposerModel.Snippet) {
         withAnimation(reduceMotion ? nil : .snappy(duration: 0.2)) {
             composer.removeSnippet(snippet.id)
         }
-    }
-
-    /// A quote as a reply shows it: a bar down its side, its first lines, ✕ in the corner.
-    private func card(_ quote: ComposerModel.Snippet) -> some View {
-        HStack(alignment: .top, spacing: 4) {
-            Button {
-                Haptics.tap()
-                editing = quote
-            } label: {
-                HStack(spacing: 9) {
-                    Capsule()
-                        .fill(theme.accent)
-                        .frame(width: 3)
-                    Text(quote.quoted)
-                        .font(.ah(.subheadline))
-                        .foregroundStyle(theme.text2)
-                        .lineLimit(3)
-                        .truncationMode(.tail)
-                        .multilineTextAlignment(.leading)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                // A Hebrew or Arabic quote reads from the right, its bar there too, as a quote
-                // in the conversation has it. Its ✕ stays in the corner.
-                .readingDirection(Bidi.firstStrong(quote.quoted))
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("snippet-chip-\(quote.kind.rawValue)")
-            .accessibilityLabel("\(quote.kind.title), \(quote.body.count) characters, \(quote.preview)")
-            .accessibilityHint("Opens popover to edit this text")
-
-            Button {
-                Haptics.selection()
-                remove(quote)
-            } label: {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 17))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(theme.muted)
-                    .touchTarget(32)
-            }
-            .buttonStyle(.ahPress)
-            .accessibilityLabel("Remove \(quote.kind.title)")
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, 10)
-        .padding(.trailing, 2)
-        .padding(.vertical, 6)
-        .background(theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private func pills(_ chips: [ComposerModel.Snippet]) -> some View {
@@ -3281,7 +3458,7 @@ struct SnippetChips: View {
 }
 
 /// Popover editor opened when tapping a quoted/pasted snippet pillbox inside the composer.
-private struct SnippetEditorPopover: View {
+struct SnippetEditorPopover: View {
     let snippet: ComposerModel.Snippet
     let onSave: (String) -> Void
     let onRemove: () -> Void

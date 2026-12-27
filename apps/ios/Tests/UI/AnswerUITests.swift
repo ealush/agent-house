@@ -232,6 +232,13 @@ final class AnswerUITests: XCTestCase {
             guard copy.isHittable, first.isHittable, no.isHittable else { throw Failure("\(asked): out of sight over the terminal, the command \(copy.frame), first \(first.frame), no \(no.frame)") }
             guard copy.frame.midY < first.frame.minY, no.frame.maxY < app.frame.maxY else { throw Failure("\(asked): the command \(copy.frame) isn't over the answers, \(first.frame) \(no.frame)") }
             guard !app.buttons["Open Terminal"].exists else { throw Failure("\(asked): a way to the terminal, over the terminal") }
+            // The yes stays: the card's height takes no row of the window the host reads the request off.
+            if asked == "/rotate" {
+                for _ in 0..<16 {
+                    guard yes.exists else { throw Failure("\(asked): the yes went away over the terminal") }
+                    try await Task.sleep(for: .milliseconds(400))
+                }
+            }
             no.tap()
             try await answered("\(asked): No, at the largest text over the terminal", .declined)
             try tap(app.buttons["Session menu"].firstMatch)
@@ -239,6 +246,83 @@ final class AnswerUITests: XCTestCase {
             guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("it didn't go back to its messages") }
             app.terminate()
             try launch(touch: true)
+        }
+    }
+
+    /// The host reads a request off the terminal the card lies over. At the largest text the two chased each other,
+    /// every second and a half: the card with its Yes left the terminal too short to show all of the request, the one
+    /// without gave it the room back. At every size the card holds still.
+    func testTheCardOverTheTerminalStandsStill() async throws {
+        // Paired at an ordinary size, where all of the form is on the screen.
+        try launch(touch: true)
+        let arguments = app.launchArguments
+        for size in ["AccessibilityXXXL", "XXXL", "L"] {
+            app.terminate()
+            app.launchArguments = arguments + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            try launch(touch: true)
+            try await ask("/rotate")
+            let uid = try await host.uid(Self.session)
+            app.open(URL(string: "agenthub://local/\(uid)?view=terminal")!)
+            let card = app.buttons["Copy code"].firstMatch.waitForExistence(timeout: 15)
+            // Its window is the phone's now, and the host has read the request off it again.
+            try await Task.sleep(for: .seconds(8))
+            let seen = await cardsSeen(for: 10)
+            attach("card over the terminal, \(size)")
+            // The session goes back to its messages first, whatever was seen: the next test opens it there.
+            app.open(URL(string: "agenthub://local/\(uid)?view=gui")!)
+            try await host.reset(Self.session)
+            guard try await host.waits(Self.session, false) else { throw Failure("\(size): it still waits") }
+            guard card, seen.first != "no card" else { throw Failure("\(size): no card over the terminal") }
+            guard seen.count == 1 else { throw Failure("\(size): the card changed \(seen.count - 1) times in 10 s: \(seen.prefix(4).joined(separator: ", then "))") }
+        }
+    }
+
+    /// The card over the terminal as it stood, one entry each time it changed: where its command and its answers are.
+    /// Read as they're drawn, never asked whether they can be tapped: of one that's just gone that's a failure.
+    private func cardsSeen(for seconds: TimeInterval) async -> [String] {
+        let parts = [("command", app.buttons["Copy code"].firstMatch), ("Yes", answer("Yes")), ("No", answer("No, and tell"))]
+        let end = Date(timeIntervalSinceNow: seconds)
+        var seen: [String] = []
+        repeat {
+            let now = parts.compactMap { name, element in (try? element.snapshot()).map { "\(name) at \(Int($0.frame.minY.rounded()))" } }
+            let card = now.isEmpty ? "no card" : now.joined(separator: " ")
+            if seen.last != card { seen.append(card) }
+            try? await Task.sleep(for: .milliseconds(200))
+        } while Date() < end
+        return seen
+    }
+
+    /// In a low room over the terminal a yes never stands without the beginning of its command, however the card is
+    /// dragged. With no room for both it's left out, and a line says so.
+    func testAYesOverTheTerminalNeverStandsWithoutItsCommand() async throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        try launch(touch: true)
+        for (place, keyboard) in [("on its side", false), ("keyboard up", true), ("on its side, keyboard up", true)] {
+            try await ask("/rotate")
+            app.open(URL(string: "agenthub://local/\(try await host.uid(Self.session))?view=terminal")!)
+            try await Task.sleep(for: .seconds(4))
+            guard answer("No, and tell").waitForExistence(timeout: 15) else { throw Failure("\(place): no card over the terminal") }
+            XCUIDevice.shared.orientation = place.hasPrefix("on its side") ? .landscapeLeft : .portrait
+            if keyboard { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap() }
+            try await Task.sleep(for: .seconds(3))
+            attach("\(place) 0")
+            let copy = app.buttons["Copy code"].firstMatch, yes = answer("Yes"), no = answer("No, and tell")
+            if !yes.exists {
+                let why = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'There’s too little room here'")).firstMatch
+                guard why.exists else { throw Failure("\(place): no yes, and nothing says why") }
+            }
+            for step in 1...5 {
+                guard !(yes.exists && yes.isHittable) || copy.isHittable else { throw Failure("\(place): a yes without its command, after \(step - 1) drags") }
+                let from = (yes.exists && yes.isHittable ? yes : no).coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -45)), withVelocity: .slow, thenHoldForDuration: 0.1)
+                attach("\(place) \(step)")
+            }
+            XCUIDevice.shared.orientation = .portrait
+            app.terminate()
+            try launch(touch: true)
+            try open()
+            try tap(answer("No, and tell"))
+            guard try await host.waits(Self.session, false) else { throw Failure("\(place): not answered") }
         }
     }
 
@@ -470,6 +554,24 @@ final class AnswerUITests: XCTestCase {
         try await ask("/rotate twice")
         try open()
         try await tapsTwice("the session")
+    }
+
+    /// The next request can come up between UIKit's look for what's under the finger and the finger's lift: then
+    /// nothing that lies over its answers is ever asked (4 of 10 on an iPad). So with nothing over them it must hold too.
+    func testTwoTapsInTheSessionAnswerOneRequestWithNothingOverTheAnswers() async throws {
+        app.launchArguments += ["-AHNoGrounds"]
+        try launch(touch: true)
+        try await ask("/rotate twice")
+        try open()
+        try await tapsTwice("the session, nothing over its answers")
+    }
+
+    func testTwoTapsOnTheInboxCardAnswerOneRequestWithNothingOverTheAnswers() async throws {
+        app.launchArguments += ["-AHNoGrounds"]
+        try launch(touch: true)
+        try await ask("/rotate twice")
+        if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
+        try await tapsTwice("the Inbox's card, nothing over its answers")
     }
 
     func testTwoTapsOnTheInboxCardAnswerOneRequest() async throws {

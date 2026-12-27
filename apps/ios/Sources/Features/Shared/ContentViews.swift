@@ -93,6 +93,8 @@ extension EnvironmentValues {
 extension EnvironmentValues {
     /// The ink of a text's paragraphs, where it isn't the quieter one of notes and reviews.
     @Entry var proseInk: Color?
+    /// Set in your own message: what a tap on a quote in it does (the quote's blocks as written, no chips in them).
+    @Entry var quoteTapped: (@MainActor @Sendable ([MarkdownBlock]) -> Void)?
     /// Whether a link that leads nowhere is its words alone (everywhere in Review), not a link nothing answers.
     @Entry var dropsDeadLinks = false
 }
@@ -156,12 +158,12 @@ struct MarkdownView: View {
                     case .prose(let prose):
                         SelectableProse(blocks: prose, compact: compact, menu: textMenu, sources: sources.map { Array($0[entry.at..<entry.at + prose.count]) })
                             .spaceOver(space(over: entry.at, in: blocks))
-                    case .block(let block): BlockView(block: block, source: sources?[entry.at]).spaceOver(space(over: entry.at, in: blocks))
+                    case .block(let block): BlockView(block: block, source: sources?[entry.at]).modifier(QuoteTap(block: self.blocks[entry.at])).spaceOver(space(over: entry.at, in: blocks))
                     }
                 }
             } else {
                 ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                    BlockView(block: block, source: sources?[index]).spaceOver(space(over: index, in: blocks))
+                    BlockView(block: block, source: sources?[index]).modifier(QuoteTap(block: self.blocks[index])).spaceOver(space(over: index, in: blocks))
                 }
             }
         }
@@ -261,6 +263,21 @@ extension MarkdownView {
         let numbers = home == nil ? [] : Markdown.barePullNumbers(blocks)
         let known = home.flatMap { repo in numbers.isEmpty ? Set<Int>() : hostFiles?.pullKnown?(repo, numbers) }
         return Markdown.linkingPulls(blocks, repos: repos, home: home, known: known)
+    }
+}
+
+/// A quote in your own message is a way to where it's from. A link in it still opens, a hold still has the
+/// message's menu, a swipe is still the message's.
+private struct QuoteTap: ViewModifier {
+    let block: MarkdownBlock
+    @Environment(\.quoteTapped) private var quoteTapped
+
+    func body(content: Content) -> some View {
+        if let quoteTapped, case .quote(let blocks) = block {
+            content.contentShape(Rectangle()).onTapGesture { quoteTapped(blocks) }
+        } else {
+            content
+        }
     }
 }
 

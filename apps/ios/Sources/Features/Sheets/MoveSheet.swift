@@ -86,6 +86,7 @@ private struct MoveForm: View {
                 guard wait == nil else { return }
                 await model.refresh()
             }
+            .shows("\(model.list)", to: model.door, moment: model.moment)
             // It got there though the answer was lost: done.
             .onChange(of: model.arrived(on: here)) { _, arrived in if arrived, scene.sheet?.id == SceneModel.Sheet.move(session.key).id { done(to: model.chosen?.name) } }
             .sheet(isPresented: $choosingFolder) {
@@ -210,6 +211,7 @@ private struct MoveForm: View {
     }
 
     private func go() {
+        guard model.takesPress else { return }
         let name = model.chosen?.name ?? "the other machine", key = session.key
         let sheet = SceneModel.Sheet.move(key)
         Task {

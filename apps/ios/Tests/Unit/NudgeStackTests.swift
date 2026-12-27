@@ -110,8 +110,34 @@ func onlyWhileFannedIsATouchElsewhereTheNoticesOwn() async throws {
     try await Task.sleep(for: .milliseconds(700))
     #expect(overlay.hitTest(elsewhere, with: nil) != nil, "fanned: the notices'")
     scene.foldNudges()
-    try await Task.sleep(for: .milliseconds(700))
-    #expect(overlay.hitTest(elsewhere, with: nil) == nil, "folded again: the page's")
+    #expect(overlay.hitTest(elsewhere, with: nil) == nil, "folded again: the page's at once, not once they've moved")
+}
+
+/// The screen beside the cards is theirs for as long as they're fanned, whatever is still fading.
+@Test @MainActor
+func theScreenIsTheNoticesOnlyWhileTheyAreFanned() async throws {
+    let shown = try Shown(window()), scene = shown.scene
+    defer { shown.window.isHidden = true }
+    let elsewhere = CGPoint(x: shown.window.bounds.midX, y: shown.window.bounds.height * 0.8)
+    var isTheirs: Bool { shown.targets.contains(elsewhere) }
+    scene.notice(try rows("busy"))
+    scene.notice(try rows("waiting"))
+    try await shown.still()
+    #expect(!isTheirs)
+    scene.fanNudges()
+    try await shown.still()
+    #expect(isTheirs)
+    // Fanned again while the last time still fades: what goes then takes nothing from this one.
+    scene.foldNudges()
+    #expect(!isTheirs)
+    try await Task.sleep(for: .milliseconds(100))
+    scene.fanNudges()
+    try await shown.still()
+    #expect(isTheirs, "fanned again within the fade")
+    // One is left, with nothing to fan out.
+    for nudge in scene.nudges.dropFirst() { scene.dismissNudge(nudge) }
+    #expect(scene.nudges.count == 1 && !scene.pile.isFanned)
+    #expect(!isTheirs, "the others went while they were fanned")
 }
 
 /// Escape as the window hears it, before anything that would act on it.

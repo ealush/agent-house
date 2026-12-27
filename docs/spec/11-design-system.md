@@ -217,7 +217,9 @@ The parts every page is made of, one component each:
     Those past the third are a quiet line after the last card, *2 more in the Inbox*: a press opens the Inbox, and the
     stack goes. When a card is put away, the next of them takes the end.
   - **It folds** as the mouse or the keyboard leaves, on Escape and on a tap elsewhere. That key and that tap do nothing
-    else: no agent is stopped, and a request's Yes under the finger isn't pressed.
+    else: no agent is stopped, and a request's Yes under the finger isn't pressed. As they start to fold, the
+    page has its touches again; an answer that lay under them takes a press
+    once they have faded and 0.4 s more.
   - **Folded, × and a swipe put away the whole stack**, every one it counts; everything is in the Inbox still. What came
     less than 0.4 s before the press stays: it isn't what was put away.
   - Finished ones go together, 4 s after the last one came (6 on iPhone and iPad), and not while it's fanned out, under a
@@ -420,7 +422,16 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   keyboard's cursor until an arrow puts it there, and each request starts without one.
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
-  answers at once. (Keys: half a second, and never one that was down before.)
+  answers at once. (Keys: half a second, and never one that was down before.) In the app the moment starts when
+  the card is on screen, and a finger, a click or a key counts from when it came down, however late a busy app
+  hears of it. **The button itself asks**, as it's pressed and before anything is felt, shown or sent
+  (`AnswerDoor`): what lies over the answers can be passed by, as the system looks once for what's under a
+  finger, and an answer that comes there afterwards still gets its lift. So does every answer of a request, whatever gives it:
+  a card's in the Inbox, a conversation or over the terminal, a question's Answer, a sign-in's Send, a job's
+  decision, Restore and Dismiss, and the confirming Merge and Move, whose list may have changed (then a second).
+  A press on a request its card hasn't shown yet is held too, and starts that one's moment.
+  VoiceOver, Switch Control and Voice Control press without a finger: that press counts as coming now, so the
+  first moment is all it ever waits. An alert's and a Live Activity's Approve names its request to the host instead.
 - **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
   the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
   light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its
