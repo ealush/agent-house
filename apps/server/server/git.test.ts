@@ -34,7 +34,7 @@ test('pullRequest: parses gh output for the current branch, null when gh fails o
   const argsFile = join(bin, 'args');
   await writeFile(
     join(bin, 'gh'),
-    `#!/bin/sh\necho "$@" > "${argsFile}"\nif [ "$AH_GH_FAIL" = "1" ]; then echo "nope" >&2; exit 1; fi\necho '[{"number":42,"url":"https://github.com/ealush/ah/pull/42"}]'\n`,
+    `#!/bin/sh\necho "$@" > "${argsFile}"\nif [ "$AH_GH_FAIL" = "1" ]; then echo "nope" >&2; exit 1; fi\necho '[{"number":42,"url":"https://github.com/ealush/ah/pull/42","isCrossRepository":false}]'\n`,
   );
   await chmod(join(bin, 'gh'), 0o755);
   const savedPath = process.env.PATH ?? '';
@@ -57,6 +57,29 @@ test('pullRequest: parses gh output for the current branch, null when gh fails o
   // A detached HEAD never shells out to gh.
   execFileSync('git', ['-C', dir, 'checkout', '-q', '--detach', 'HEAD']);
   assert.equal(await pullRequest(dir), null);
+});
+
+test("pullRequest: a fork's pull request from a branch of the same name isn't this branch's own", async () => {
+  const bin = await mkdtemp(join(tmpdir(), 'ah-gh-'));
+  const of = (number: number, more: object) => ({ number, url: `https://github.com/ealush/ah/pull/${number}`, ...more });
+  // As gh does: it finds a head branch by its name alone, a fork's too, newest first, and as many as it's asked for.
+  await writeFile(join(bin, 'gh'), `#!/usr/bin/env node\nconst n = Number(process.argv[process.argv.indexOf('--limit') + 1]);\nconsole.log(JSON.stringify(JSON.parse(process.env.AH_GH_PULLS).slice(0, n)));\n`);
+  await chmod(join(bin, 'gh'), 0o755);
+  const saved = process.env.PATH ?? '';
+  process.env.PATH = `${bin}:${saved}`;
+  try {
+    const asked = async (...pulls: object[]) => {
+      process.env.AH_GH_PULLS = JSON.stringify(pulls);
+      return (await pullRequest(await repo()))?.number ?? null;
+    };
+    const fork = of(43, { isCrossRepository: true });
+    assert.equal(await asked(fork), null);
+    assert.equal(await asked(fork, of(42, { isCrossRepository: false })), 42, 'its own, behind a newer one of a fork');
+    assert.equal(await asked(of(44, {})), null, "one GitHub doesn't say is from here");
+  } finally {
+    process.env.PATH = saved;
+    delete process.env.AH_GH_PULLS;
+  }
 });
 
 test('branches: list local recency, switch local, track remote, create new, reject bad names and clobbering switches', async () => {
