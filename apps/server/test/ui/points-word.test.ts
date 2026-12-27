@@ -79,6 +79,10 @@ test('GitHub gives no word at first: said so, not "no pull request", and the mar
   await page.clock.install();
   await page.reload();
   await until(async () => { await page.clock.runFor(100); return (await kinds(page))[7] === 'No word from GitHub yet'; }, 20_000, 'no word on it');
+  // Up to it by the wheel, as its reader goes: a click's own scroll is a script's, and the chat goes on following its end.
+  await reply(page).hover();
+  await page.mouse.wheel(0, -5_000);
+  await until(() => page.locator('.gui-scroll').evaluate((e) => e.scrollTop === 0), 10_000, 'the top');
   await name(page, 'Wrong').click();
   assert.match(await page.locator('.pull-card').innerText(), /^proj#999\s+No word from GitHub yet\s+Review$/);
   // A bare "#4" is a name only once GitHub says that it is one (#1 to #3 are in review here).
@@ -89,6 +93,7 @@ test('GitHub gives no word at first: said so, not "no pull request", and the mar
   let gone = 0;
   await until(async () => { await page.clock.runFor(1_000); gone++; return JSON.stringify(await kinds(page)) === JSON.stringify(NOW); }, 20_000, 'how each stands');
   assert.ok(gone <= 45, `${gone} seconds of the page's, ${Date.now() - from} ms`);
+  await page.waitForTimeout(300); // the signs' words made the chat longer: it stays where its reader is
   assert.match(await page.locator('.pull-card').innerText(), /^proj#999\s+No pull request by this number\s+Open on GitHub$/);
   assert.deepEqual(errors, []);
   await ctx.close();

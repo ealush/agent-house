@@ -51,6 +51,7 @@ async function signingIn(gate: string, turn: number | null, wide = 0, deaf = fal
   await gated();
   if (wide) ah.tmux('resize-window', '-t', id, '-x', String(wide), '-y', '24');
   return {
+    window,
     send: (text = CODE) => http(host, 'POST', `/api/sessions/${uid}/gate`, { body: { text } }), gated, back: () => process.kill(pid, 'SIGUSR2'), request: () => process.kill(pid, 'SIGUSR1'),
     keys: () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8').trim().split('\n') : []),
     end: () => http(host, 'DELETE', `/api/windows/${encodeURIComponent(id)}`),
@@ -150,6 +151,23 @@ test('words behind the field, or a hint in its box, stay what they were: a right
     await until(() => (s.keys().includes(ENTER) ? true : null), 5000, `${what}: its Enter`);
     await s.end();
   }
+});
+
+test('a spinner that turns beside the field leaves it the same request, however long the code is on its way', { timeout: 60_000 }, async () => {
+  const s = await signingIn(`${FIELDS[0][1]}  {s}`, null, 100);
+  await sleep(300);
+  const ids = new Set<string>();
+  const words = new Set<string>();
+  // Until the host has read it at three of its frames.
+  await until(async () => {
+    const w = await s.window();
+    ids.add(w.askId);
+    words.add(w.ask?.text);
+    return words.size > 2;
+  }, 20_000, 'it turned');
+  assert.equal(ids.size, 1);
+  assert.equal((await s.send()).status, 200);
+  await s.end();
 });
 
 test("what ah didn't type itself, in this run, it neither clears nor sends", { timeout: 90_000 }, async () => {

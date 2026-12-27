@@ -149,6 +149,8 @@ function read(all: string[][]): Landing | null {
 export interface Places {
   home: string;
   temp: string;
+  /** Whether a project's own packages, from `dir` up, have a program by this name. */
+  has?: (dir: string, name: string) => boolean;
 }
 /** With neither told, `~` is a folder outside every session's, and only the usual temporary ones count. */
 export const NO_PLACES: Places = { home: '/~', temp: '/tmp' };

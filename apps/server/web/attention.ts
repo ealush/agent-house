@@ -223,7 +223,7 @@ export function attend(o: { open: (key: string) => void; inbox: () => void; push
     } else if (m?.type === 'ah:open') {
       const to = new URL(String(m.url), location.href);
       // Only ah's own page goes there in place; anything else is the worker's to open.
-      if (to.origin !== location.origin || to.pathname !== location.pathname) return reply.postMessage({ ok: false });
+      if (to.origin !== location.origin || to.pathname.replace('/index.html', '/') !== location.pathname) return reply.postMessage({ ok: false });
       if (to.hash !== location.hash) location.hash = to.hash;
       reply.postMessage({ ok: true });
     }

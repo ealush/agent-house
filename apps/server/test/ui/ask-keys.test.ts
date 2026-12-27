@@ -88,12 +88,23 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
-/** In the page: once it's `dead`, its streams stay open and nothing they say arrives. */
+/** In the page: once it's `dead`, its streams stay open and nothing they say arrives. With `held`, it arrives, in order, when that's let go. */
 function deaf() {
+  const w = window as { dead?: boolean; held?: Array<() => void>; letGo?: () => void };
+  w.letGo = () => {
+    const held = w.held ?? [];
+    w.held = undefined;
+    for (const say of held) say();
+  };
   window.EventSource = class extends EventSource {
     constructor(url: string | URL, o?: EventSourceInit) {
       super(url, o);
-      for (const name of ['state', 'patch', 'ping', 'snapshot', 'append']) this.addEventListener(name, (e) => (window as { dead?: boolean }).dead && e.stopImmediatePropagation());
+      for (const name of ['state', 'patch', 'ping', 'snapshot', 'append']) this.addEventListener(name, (e) => {
+        if (!w.dead && !w.held) return;
+        e.stopImmediatePropagation();
+        const { data, lastEventId, origin } = e as MessageEvent;
+        w.held?.push(() => this.dispatchEvent(new MessageEvent(name, { data, lastEventId, origin })));
+      });
     }
   };
 }
@@ -500,29 +511,33 @@ for (const [after, view, rests] of [[200, 'gui', true], [3000, 'gui', false], [3
     await page.waitForTimeout(STOOD + PAUSE_MS);
     let sent = 0;
     page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/choose') && sent++);
-    await page.evaluate(() => Object.assign(window, { dead: true }));
+    await page.evaluate(() => Object.assign(window, { held: [] }));
     const asked = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
     const { uid, askId } = await asked();
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
     await until(async () => !(await asked()).ask, 10_000, 'nothing asked');
+    // The host is at its next request before the page hears of the old one's end. When that reaches the page is the page's own
+    // time, not how long the agent, tmux and the host take: what it's told as it's refused is from before, and its stream is held.
+    const between = (await http(ah, 'GET', '/api/state')).json();
+    writeFileSync(next, '');
+    await until(async () => (await asked()).ask?.text.includes('build-2'), 10_000, 'the next request, at the host');
+    await page.route('**/api/state', async (route) => ((await page.evaluate(() => !!(window as any).held)) ? route.fulfill({ json: between }) : route.continue()));
     // In the page's own time: when the refusal came, the new card, and whether it ever rested.
-    await page.evaluate((sel) => {
+    await page.evaluate(([sel, after]) => {
       const w = Object.assign(window, { seen: { refused: 0, shown: 0, rested: false } });
       const fetched = window.fetch;
       window.fetch = async (...a) => { const r = await fetched(...a); if (r.status === 409) w.seen.refused = performance.now(); return r; };
+      let gone = false;
       const look = () => {
+        if (!gone && w.seen.refused && !document.querySelector(sel)) (gone = true, setTimeout(() => (window as any).letGo(), after));
         if (!w.seen.shown && document.querySelector(sel)?.textContent?.includes('build-2')) w.seen.shown = performance.now();
         w.seen.rested ||= !!document.querySelector('[data-rests]');
         requestAnimationFrame(look);
       };
       look();
-    }, view === 'gui' ? '.approval' : '.ask-banner');
+    }, [view === 'gui' ? '.approval' : '.ask-banner', after] as const);
     const seen = () => page.evaluate(() => ({ ...(window as any).seen, now: performance.now() }) as { refused: number; shown: number; rested: boolean; now: number });
     await yes.click();
-    await card.waitFor({ state: 'detached', timeout: 4000 });
-    await page.evaluate(() => Object.assign(window, { dead: false }));
-    await page.waitForTimeout(after);
-    writeFileSync(next, '');
     await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 10_000 });
     const b = (await yes.boundingBox())!;
     const press = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
@@ -689,6 +704,127 @@ test('a message being typed as the agent asks is not its answer, and stays in th
   await page.keyboard.press('Enter');
   await until(async () => answers().length > 0, 10_000, 'the answer');
   assert.deepEqual(answers(), ['1:1']);
+  await page.context().close();
+});
+
+/** The request on `page`, which never hears of it from here, is answered elsewhere: the host has the next one, if there is one. */
+async function answeredElsewhere(name: string, next: string | null) {
+  const its = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
+  const w = await its();
+  assert.equal((await http(ah, 'POST', `/api/sessions/${w.uid}/choose`, { body: { key: '1', prompt: w.askId } })).status, 200);
+  await until(async () => { const now = await its(); return next ? now.askId && now.askId !== w.askId && now.ask?.text?.includes(next) : now.status !== 'waiting'; }, 15_000, `the host reads ${next ?? 'that it asks nothing'}`);
+}
+
+test('a number sent as the next request comes up is not its answer: it stays in the box, and says why', { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-number-late');
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  const box = page.locator('.composer textarea');
+  await box.click();
+  await page.keyboard.type('1');
+  await page.waitForTimeout(1000);
+  // On its way as the first is answered elsewhere.
+  await page.route('**/api/sessions/*/send', async (r) => {
+    await answeredElsewhere('zz-number-late', 'build-2');
+    await r.continue();
+  }, { times: 1 });
+  await page.keyboard.press('Enter');
+  await page.locator('.failed-draft', { hasText: 'it asked something since' }).waitFor({ timeout: 30_000 });
+  assert.deepEqual(answers(), ['1:1'], 'the one given elsewhere');
+  assert.equal(await box.inputValue(), '1');
+  // Read by now, and sent again: it's for the one that's there.
+  await on(page, 2).locator('.ask-option').first().waitFor();
+  await page.waitForTimeout(2500);
+  await until(async () => (await page.keyboard.press('Enter'), await page.waitForTimeout(700), answers().length > 1), 10_000, 'the answer');
+  assert.deepEqual(answers(), ['1:1', '2:1']);
+  await page.context().close();
+});
+
+test('a number written for the request before is not sent to the one in its place, until you send it again', { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-number-before');
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  const box = page.locator('.composer textarea');
+  await box.click();
+  await page.keyboard.type('1');
+  await answeredElsewhere('zz-number-before', 'build-2');
+  await on(page, 2).locator('.ask-option').first().waitFor();
+  // Long enough to be read: it isn't held for coming too soon.
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('Enter');
+  await page.locator('.toast', { hasText: 'just asked something' }).waitFor({ timeout: 5000 });
+  await page.waitForTimeout(500);
+  assert.deepEqual(answers(), ['1:1']);
+  assert.equal(await box.inputValue(), '1');
+  await page.keyboard.press('Enter');
+  await until(async () => answers().length > 1, 10_000, 'the answer');
+  assert.deepEqual(answers(), ['1:1', '2:1']);
+  await page.context().close();
+});
+
+for (const [away, leave, back] of [
+  ['another session was looked at', (page: Page) => page.locator('.side-session', { hasText: 'zz-elsewhere' }).first().click(), (page: Page, name: string) => page.locator('.side-session', { hasText: name }).first().click()],
+  ['the page was loaded again', (page: Page) => page.goto('about:blank'), (page: Page) => page.goBack({ waitUntil: 'domcontentloaded' })],
+] as Array<[string, (page: Page) => Promise<unknown>, (page: Page, name: string) => Promise<unknown>]>)
+  test(`a number written for the request before is held too when ${away} in between`, { skip, timeout: 90_000 }, async () => {
+    const name = `zz-left-${away.includes('page') ? 'load' : 'look'}`;
+    ah.tmux('new-window', '-t', 'it', '-n', 'zz-elsewhere', 'sleep 300');
+    const { page, answers } = await asking(name);
+    await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+    const box = page.locator('.composer textarea');
+    await box.click();
+    await page.keyboard.type('1');
+    // Long enough for the host to have it.
+    await page.waitForTimeout(1500);
+    await leave(page);
+    await answeredElsewhere(name, 'build-2');
+    await back(page, name);
+    await on(page, 2).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+    await until(async () => (await box.inputValue()) === '1', 10_000, 'the draft is back');
+    await page.waitForTimeout(2500);
+    await box.click();
+    await page.keyboard.press('Enter');
+    await page.locator('.toast', { hasText: 'just asked something' }).waitFor({ timeout: 5000 });
+    await page.waitForTimeout(500);
+    assert.deepEqual(answers(), ['1:1'], 'the one given elsewhere');
+    assert.equal(await box.inputValue(), '1');
+    await page.keyboard.press('Enter');
+    await until(async () => answers().length > 1, 10_000, 'the answer');
+    assert.deepEqual(answers(), ['1:1', '2:1']);
+    await page.context().close();
+  });
+
+test('a number written for a request still answers that one after the page was loaded again, with no word', { skip, timeout: 90_000 }, async () => {
+  const { page, answers } = await asking('zz-same-load');
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  const box = page.locator('.composer textarea');
+  await box.click();
+  await page.keyboard.type('1');
+  await page.waitForTimeout(1500);
+  await page.goto('about:blank');
+  await page.goBack({ waitUntil: 'domcontentloaded' });
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await until(async () => (await box.inputValue()) === '1', 10_000, 'the draft is back');
+  await page.waitForTimeout(2500);
+  await box.click();
+  await page.keyboard.press('Enter');
+  await until(async () => answers().length > 0, 10_000, 'the answer').catch(async (e) => assert.fail(`${e.message}: ${await page.locator('.toast').allInnerTexts()}`));
+  assert.deepEqual(answers(), ['1:1']);
+  await page.context().close();
+});
+
+test('a number for a request that is gone is no message of one letter', { skip, timeout: 60_000 }, async () => {
+  const { page } = await asking('zz-number-gone', { then: join(scratch, 'never') });
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  const box = page.locator('.composer textarea');
+  await box.click();
+  await page.keyboard.type('1');
+  await answeredElsewhere('zz-number-gone', null);
+  await on(page, 1).waitFor({ state: 'detached' });
+  await page.waitForTimeout(700);
+  const sent = page.waitForResponse('**/api/sessions/*/send');
+  await page.keyboard.press('Enter');
+  assert.equal((await sent).status(), 409);
+  await page.locator('.failed-draft', { hasText: 'Not sent' }).waitFor();
+  assert.equal(await box.inputValue(), '1');
   await page.context().close();
 });
 

@@ -16,7 +16,7 @@ const cases: Case[] = JSON.parse(readFileSync(FILE, 'utf8'));
 function sent(c: Case) {
   // Each is drawn in a window as wide as the line Claude Code draws over it.
   const screen = screenLines(c.screen.join('\n'), Infinity, 60);
-  const p = readPermission(screen.lines, c.hook, beginsOn({ id: 'claude' }, screen)!);
+  const p = readPermission(screen.lines, c.hook, beginsOn({ id: 'claude' }, screen)!, { width: screen.width });
   const session = { ask: p.ask, detail: p.command && `$ ${p.command}` };
   const [asked, place] = [asks(session), besides(c.project)];
   return { approve: asked.whole && place.plain, session, alert: `${place.name} · ${asked.line}` };

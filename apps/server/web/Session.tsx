@@ -2,7 +2,7 @@ import { workingSince } from './activity.ts';
 import { copies, onlyHeld, pastes, steered, typedGoesTo, writes } from './pageChange.ts';
 import { mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
 import { broughtByKey } from './pointer.ts';
-import { pressingWords, wakes } from './pressAnswers.ts';
+import { pressingWords, quiet, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { lazyPage, lazyRetry, loadRetry } from './hostReach.ts';
@@ -550,6 +550,20 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const a = document.activeElement;
     return !!a && !!body.current?.contains(a);
   }
+
+  // A question with the keyboard, on none of its answers yet: a letter is no answer, so it begins your message, and the
+  // rest goes on there. A digit is the question's, too early or not. (Its own keys and shortcuts are taken by now; one still
+  // held, as Reply's after its Ctrl and Alt, writes nothing.)
+  // Not where a mouse left the keyboard: no key does anything there (pressAnswers.ts).
+  useEffect(() => {
+    const begin = (e: KeyboardEvent) => {
+      const at = document.activeElement;
+      if (e.defaultPrevented || e.repeat || !(writes(e) || pastes(e)) || /^\d$/.test(e.key)) return;
+      if (live.current.view === 'gui' && at?.matches('.ask-panel') && !quiet(at) && body.current?.contains(at)) composer.current?.write();
+    };
+    window.addEventListener('keydown', begin);
+    return () => window.removeEventListener('keydown', begin);
+  }, []);
 
   // Moving between panes (App's focusPane) hands the keyboard over within the keystroke:
   // a key typed straight after it would otherwise reach the pane just left (its terminal)

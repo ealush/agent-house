@@ -42,7 +42,7 @@ export type ExecuteDeps = {
   launches: Launches;
   /** How a launch this host wrote down ended, when it stopped in between. */
   settleLaunch: (row: LaunchRow) => Promise<Record<string, unknown>>;
-  say: (uid: string, text: string, o: { enter: boolean; id?: string; actor: string | null; said: MessageFrom | null; person: boolean; open: boolean; device: string | null; unattended: boolean }) => Promise<unknown>;
+  say: (uid: string, text: string, o: { enter: boolean; id?: string; prompt?: string; actor: string | null; said: MessageFrom | null; person: boolean; open: boolean; device: string | null; unattended: boolean }) => Promise<unknown>;
   /** Its window now, if it still runs, and the tmux server that's in. */
   windowOf: (uid: string) => Promise<{ id: string; epoch: string; cwd: string } | null>;
   /** Its attached shell's window (attachedTerminal.ts), and the tmux server that's in. */
@@ -230,9 +230,9 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     say: async (a) => {
       const by = decidedBy(a);
       const rec = known(a.uid);
-      if (!by || typeof a.text !== 'string' || typeof a.enter !== 'boolean' || !(a.id === null || typeof a.id === 'string')) throw bad();
+      if (!by || typeof a.text !== 'string' || typeof a.enter !== 'boolean' || !(a.id === null || typeof a.id === 'string') || !(a.prompt === undefined || typeof a.prompt === 'string')) throw bad();
       told(rec.id, a.house);
-      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), actor: by.actor, said: saidBy(a.from), person: by.person === true, open: by.open === true, device: by.device ?? null, unattended: a.unattended === true }));
+      const out = await decision.run(by, () => d.say(rec.id, a.text as string, { enter: a.enter as boolean, ...(a.id ? { id: a.id as string } : {}), ...(a.prompt ? { prompt: a.prompt as string } : {}), actor: by.actor, said: saidBy(a.from), person: by.person === true, open: by.open === true, device: by.device ?? null, unattended: a.unattended === true }));
       return { status: 200, body: out };
     },
 

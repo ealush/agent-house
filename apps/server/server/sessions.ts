@@ -11,7 +11,7 @@ import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
-import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
+import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants, type Proc } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -19,7 +19,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { PART_NOTE, asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
+import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -223,11 +223,17 @@ export function askFingerprint(ask: Ask | null, asked?: Question[], since?: numb
  * twice (as the tool starts, then as a notification). `still`: as in `askFingerprint`.
  */
 export function requestOf(ask: Ask, hook: { ask: Ask | null; at: number } | null, still = ask.text): Request {
-  const bare = (...words: string[]) => words.join('').replace(/\s+/g, '');
+  // Nor the lines of the box it's drawn in, as long as its window is wide, or a hint there's only room for in a wide one.
+  const bare = (...words: string[]) => words.flatMap((w) => w.split('\n')).map((l) => l.replace(REPORT, '')).join('').replace(/[\s\u2500-\u257f▔▁]+/g, '');
   if (ask.gate) return { key: `gate:${ask.gate.kind}`, drawn: true };
   if (hook) return { key: `hook:${asksLeave(hook.ask) ? hook.at : bare(hook.ask?.text ?? '', ...(hook.ask?.questions ?? []).map((q) => q.question))}`, at: hook.at };
   const words = ask.dialog ? [ask.dialog.question, ...ask.dialog.options.map((o) => o.label)] : [still];
   return { key: bare(...words), drawn: true, ...(ask.cut ? { cut: true } : {}) };
+}
+
+/** The same, from a screen just read (`readRequest`). */
+export function requestIn(read: Read, hook: { ask: Ask | null; at: number } | null): Request {
+  return { ...requestOf(read.asks, hook, read.still), ...(hook ? { asDrawn: () => { const drawn = read.drawn?.(); return drawn ? requestOf(drawn.asks, null, drawn.still) : null; } } : {}) };
 }
 
 /**
@@ -643,13 +649,31 @@ export async function promptUp(windowId: string, preset: Pick<Preset, 'waitingPa
 /** agy's question, with nothing on screen that names it: its conversation does (agyAskingFor). */
 const unnamed = (tail: string[]) => isAgyQuestion(tail) && !parseQuestionDialog(tail) && !parseAgyQuestion(tail);
 
+/** What its hook's last permission notice asks, and when that was (`@ah-wants`). */
+const noticeOf = (wants: string): { ask: Ask; at: number } | null => {
+  const [, at, said] = /^(\d+) (.*)$/s.exec(wants) ?? [];
+  const ask = parseJson<Ask>(said ?? '');
+  return ask && { ask, at: Number(at) };
+};
+/**
+ * A request told before its hook's last word, and still drawn: the main agent goes on while a subagent waits, and what it says is
+ * of itself. Null: none is. One its agent asked after that notice isn't it: its own is still to come.
+ */
+function standing(o: { screen: Screen; agent: string | null; begins: Begins | null; wants: string; told: string }): { ask: Ask; at: number } | null {
+  const hook = noticeOf(o.wants);
+  const tail = o.screen.lines.slice(-TAIL);
+  if (!hook || !leaveStands(tail) || isQuestionDialog(tail) || isQuestionReview(tail)) return null;
+  const entry = toldOf(readRequest({ ...o, gate: null, hook, asked: null }).ask)?.entry;
+  return entry && Number(entry.split(':')[3]) > hook.at ? null : hook;
+}
+
 /** Only Claude Code's hooks tell what is asked; what one left that was killed isn't about the agent that came after it. */
 const toldBy = (config: Config, agent: string | null, told: string) => (agent === 'claude' || config.presets.find((p) => p.id === agent)?.feed === 'claude' ? told : '');
 
 /** How many of a screen's last lines tell what its agent is doing: what it asks may begin above them. */
 const TAIL = 40;
 
-type Read = { ask: Ask; /** What it asks, without what ah says about it: its clock goes by this. */ asks: Ask; /** Its words with what moves outside of them standing still: its id and its clock go by these. */ still: string; permission: Permission | null; askId: string | null };
+type Read = { ask: Ask; /** What it asks, without what ah says about it: its clock goes by this. */ asks: Ask; /** Its words with what moves outside of them standing still: its id and its clock go by these. */ still: string; /** Told by a hook: the same read off its screen alone. */ drawn?: () => Read; permission: Permission | null; askId: string | null };
 
 /**
  * What a waiting window asks, and its id: from its screen and what its hook reported, nothing else. `begins`: how what's to
@@ -663,7 +687,7 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
   const { told = '' } = o;
   const whole = !!told && drawnWhole(all, o.screen.width, told);
   // Its hook says something needs permission; what, only its screen does (permission.ts).
-  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(all, hook.ask, begins ?? undefined, whole) : null;
+  const permission = !gate && hook?.ask && asksLeave(hook.ask) && !isQuestionDialog(tail) ? readPermission(all, hook.ask, begins ?? undefined, { width: o.screen.width, said: told }) : null;
   let ask: Ask;
   /** Where it isn't its text to the letter. */
   let still: string | undefined;
@@ -728,7 +752,9 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
     ask = stillTold(ask, { ...ask, ...doubt, unseen: true, ...(options ? { options } : {}) });
   }
   still ??= plain.text;
-  return { ask, asks: plain, still, permission, askId: askFingerprint(plain, hook?.ask?.questions, permission ? hook!.at : undefined, still) };
+  // As it was read before its hook told of it: the same request, in the words its screen has.
+  const drawn = hook && (gate || promptAbove(tail)) ? () => readRequest({ ...o, hook: null }) : undefined;
+  return { ask, asks: plain, still, ...(drawn ? { drawn } : {}), permission, askId: askFingerprint(plain, hook?.ask?.questions, permission ? hook!.at : undefined, still) };
 }
 
 /** What of Approve and Deny a request can be given from outside its terminal. */
@@ -803,12 +829,15 @@ export async function askingNow(w: Pick<WindowView, 'id' | 'agent' | 'harnessId'
   const lines = shown.lines.slice(-TAIL);
   const begins = beginsOn(preset, shown);
   const hook = said.state && said.state !== 'ended' && said.harness === w.agent && !hookOnlyEnds(w.agent) ? { ask: parseJson<Ask>(said.ask), at: said.at } : null;
+  const told = toldBy(config, w.agent, said.told);
+  const stands = hook && said.state !== 'waiting' ? standing({ screen: shown, agent: w.agent, begins, wants: said.wants, told }) : null;
+  if (hook && stands) Object.assign(hook, stands);
   const gate = preset ? readGate(lines, compileGates(preset), above, { hooked: !!hook }) : null;
   const rules = (preset?.waitingPatterns ?? []).map((p) => new RegExp(p, 'm'));
   const shows = hook ? null : screenWaits(lines, rules);
-  const waits = gate || (hook ? said.state === 'waiting' && !questionGone(hook.ask, lines) : shows!.drawn || shows!.asks);
-  const request = waits ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told: toldBy(config, w.agent, said.told), asked }) : null;
-  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told: toldBy(config, w.agent, said.told), asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? requestRows(request.ask, begins, shown, { screen, drawn }) : null, words: request ? rowsOf(request.ask, drawn) : [] };
+  const waits = gate || (hook ? !!stands || (said.state === 'waiting' && !questionGone(hook.ask, lines)) : shows!.drawn || shows!.asks);
+  const request = waits ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told, asked }) : null;
+  return { screen, lines, askId: request?.askId ?? null, unnamedId: asked && request ? readRequest({ screen: shown, agent: w.agent, begins, gate, hook, told, asked: null }).askId : null, ask: request?.ask ?? null, hook: hook?.ask ?? null, drawn, report, rows: request ? requestRows(request.ask, begins, shown, { screen, drawn }) : null, words: request ? rowsOf(request.ask, drawn) : [] };
 }
 
 /** Which question keys go to: its words, and how many of the numbered rows are its options (the next is for words of your own). */
@@ -999,6 +1028,8 @@ const busyClock = new Map<string, number>();
 const drawnTold = new Map<string, { said: string; entry?: string }>();
 /** Since when its input box stands there with nothing over it. */
 const boxSince = new Map<string, number>();
+/** When a window's request was last seen to stand, while its notice is kept (`standing`). */
+const stoodAt = new Map<string, number>();
 
 export function trackContent(prev: { text: string; at: number } | undefined, text: string, activity: number, now: number): { text: string; at: number } {
   // tmux's whole seconds: from the end of that one, as in `outputQuiet`. From its start, an agent still
@@ -1239,22 +1270,32 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const content = trackContent(contentClock.get(w.windowId), tail.join('\n'), w.activity, now);
       contentClock.set(w.windowId, content);
       const quiet = outputQuiet(now, w.activity, config.idleAfter) || now - content.at >= config.idleAfter;
-      const hookAsk = hooked ? parseJson<Ask>(w.hookAsk) : null;
+      let hookAsk = hooked ? parseJson<Ask>(w.hookAsk) : null;
+      let hookAt = w.hookAt;
       // A question recorded at PreToolUse counts as waiting only while its dialog is
       // drawn: cancelling it with Esc sends no hook, and must not leave "needs you" stuck.
       let hookState = w.hookState;
       // A 2.1.346 footer at the bottom is enough here: the hook already says a question is up,
       // and Esc takes the footer away with the dialog.
+      if (hooked && hookState === 'waiting' && questionGone(hookAsk, tail)) hookState = 'working';
+      const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
+      const begins = beginsOn(config.presets.find((p) => p.id === agent), shown);
+      if (hooked && w.wants) {
+        let stands = hookState === 'waiting' ? null : standing({ screen: shown, agent, begins, wants: w.wants, told: toldBy(config, agent, w.told) });
+        if (stands || (hookState === 'waiting' && hookAsk?.kind !== 'choice')) stoodAt.set(w.windowId, now);
+        // Neither it nor the box that comes after it: its screen is being drawn again.
+        else if (now - (stoodAt.get(w.windowId) ?? 0) < 2 && !inputBoxUp(tail) && !parsePicker(tail)) stands = noticeOf(w.wants);
+        if (stands) [hookState, hookAsk, hookAt] = ['waiting', stands.ask, stands.at];
+      }
       // Words in its box as it came: it's drawn over them, and waits like any other.
       const overBox = hooked && hookState === 'waiting' && asksOverBox(tail);
-      if (hooked && hookState === 'waiting' && questionGone(hookAsk, tail)) hookState = 'working';
       // A permission prompt ends without a word: a yes to a subagent's is heard only from the
       // subagent (whose events aren't the session's), a no to anyone's from nobody. The screen says
       // so, and only by proof: the agent's input box, where the dialog was, a moment after the hook
       // spoke. A dialog that can't be read is still one. Quiet proves nothing either way:
       // a subagent at work moves the footer every second.
       const boxed = hooked && hookState === 'waiting' && (hookAsk?.kind === 'tool' || hookAsk?.kind === 'command') && !overBox && inputBoxUp(tail);
-      if (boxed && now - w.hookAt >= 1) hookState = !quiet && tail.some((l) => PROGRESS_ROW.test(l)) ? 'working' : 'done';
+      if (boxed && now - hookAt >= 1) hookState = !quiet && tail.some((l) => PROGRESS_ROW.test(l)) ? 'working' : 'done';
       const rules = agent ? (waitingRules.get(agent) ?? []) : [];
       // A screen in front of the prompt (trust, sign-in, setup) is read hooks or not:
       // an agent's hooks don't run before its folder is trusted or it's signed in.
@@ -1271,8 +1312,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // A prompt the hook reports is a free test of the screen rules hookless sessions use
       // (server/audit.ts). Its first moments are skipped: the TUI may not have drawn it yet.
       // One over the agent's box is left out: there those rules take the box for proof that nothing asks.
-      if (hooked && agent && hookState === 'waiting' && !overBox && now - w.hookAt >= 1.5) {
-        const key = `${w.windowId}:${w.hookAt}`;
+      if (hooked && agent && hookState === 'waiting' && !overBox && now - hookAt >= 1.5) {
+        const key = `${w.windowId}:${hookAt}`;
         const sees = rules.length > 0 && (isQuestionDialog(tail) || isQuestionReview(tail) || (screenAsks(tail, rules) && !!parsePicker(tail)) || (quiet && screenAsks(tail, rules)));
         screenAudit.observe(key, agent, sees, hookAsk?.kind ?? 'prompt', tail.join('\n'));
         waitingEpisodes.add(key);
@@ -1292,7 +1333,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         viewers,
         idleAfter: config.idleAfter,
         quiet,
-        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: w.hookAt, doneAt: w.doneAt } : null,
+        hook: reported && !gate && !(onlyEnds && (dialog || asks || inTurn)) ? { state: hookState, at: hookAt, doneAt: w.doneAt } : null,
         screenWaiting: asks,
         dialog,
         // Codex's own row says whether a turn runs; a shell under it without one is a background
@@ -1339,14 +1380,13 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       if (runsAs !== seenAs) registry.setMeta(uid, 'ah.agentProcess', runsAs);
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       const asked = status === 'waiting' && agent && !gate && unnamed(tail) ? await agyAskingFor(config, agent, rec.harnessId) : null;
-      const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
-      const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins: beginsOn(config.presets.find((p) => p.id === agent), shown), gate, hook: hooked ? { ask: hookAsk, at: w.hookAt } : null, told: toldBy(config, agent, w.told), asked }) : null;
+      const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins, gate, hook: hooked ? { ask: hookAsk, at: hookAt } : null, told: toldBy(config, agent, w.told), asked }) : null;
       const ask = request?.ask ?? null;
       const permission = request?.permission ?? null;
       // Its input box is back with nothing over it, so what it asked is over (a no in the terminal tells no hook). No request in sight is no proof: a view may lie over it. Not one told this very moment, unless it was drawn already: it may not be yet.
       // The box has to stand there without a break, told of or not: one seen, gone and back starts again.
       if (!asksNothing(tail, w.width)) boxSince.delete(w.windowId);
-      if (someAsked(w.told) && tail.length) {
+      if ((someAsked(w.told) || w.wants) && tail.length) {
         if (parsePicker(tail) && (status === 'waiting' || !inputBoxUp(tail))) {
           // They're drawn one after another, so the one that was drawn before is over.
           const [was, entry] = [drawnTold.get(w.windowId)?.entry, toldOf(ask)?.entry];
@@ -1358,7 +1398,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
           const since = boxSince.get(w.windowId) ?? Date.now();
           boxSince.set(w.windowId, since);
           const old = drawnTold.get(w.windowId)?.said === w.told || !(Date.now() / 1000 - Number(/ (?:main|sub|MAIN|SUB)[^ ]*:(\d+)(?: |$)/.exec(w.told)?.[1]) <= 2);
-          if (old && Date.now() - since >= 1000) keepTold(w.windowId, w.told, onlyBegun(w.told)).catch(() => {});
+          if (Date.now() - since >= 1000 && now - (noticeOf(w.wants)?.at ?? now) >= 2) forgetWants(w.windowId, w.wants).catch(() => {});
+          if (someAsked(w.told) && old && Date.now() - since >= 1000) keepTold(w.windowId, w.told, onlyBegun(w.told)).catch(() => {});
         }
       }
       const preset = agent ? config.presets.find((p) => p.id === agent) : undefined;
@@ -1398,7 +1439,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         busyClock.delete(w.windowId);
       }
       const busySince = status === 'busy' ? (busyClock.get(w.windowId) ?? Math.floor(now)) : null;
-      const waitingSince = waitedSince(registry, uid, status === 'waiting' && request ? requestOf(request.asks, hooked ? { ask: hookAsk, at: w.hookAt } : null, request?.still) : null, w.createdAt);
+      const waitingSince = waitedSince(registry, uid, status === 'waiting' && request ? requestIn(request, hooked ? { ask: hookAsk, at: hookAt } : null) : null, w.createdAt);
       return {
         id: w.windowId,
         session: w.session,
@@ -1471,6 +1512,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of contentClock.keys()) if (!liveIds.has(id)) contentClock.delete(id);
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
   for (const id of drawnTold.keys()) if (!liveIds.has(id)) drawnTold.delete(id);
+  for (const id of stoodAt.keys()) if (!liveIds.has(id)) stoodAt.delete(id);
   for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);

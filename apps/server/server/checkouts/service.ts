@@ -5,7 +5,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, stat } from 'node:fs/promises';
-import { basename, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
 import { createWorktree, folderIn, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
@@ -55,6 +55,9 @@ import { titleAsSender } from '../names.ts';
 
 /** Whether `path` is `top` or in it. */
 const isIn = (top: string, path: string) => path === top || path.startsWith(top + '/');
+
+/** Where the worktree named `path` is, as git and tmux name it. A link in its own stead isn't followed: that leads to another checkout. */
+const placeOf = async (path: string) => join(await realpath(dirname(path)).catch(() => dirname(path)), basename(path));
 
 export type LiveSessionFact = {
   uid: string;
@@ -403,7 +406,7 @@ export class CheckoutsService {
 
     // Shells are observers: never claim or collide with writer ownership, just track the row if present.
     if (!isWriter) {
-      const existing = await this.db.checkout.findUnique({ where: { path: id.checkoutRoot } });
+      const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       if (!existing) {
         return { checkoutId: null, worktree: null, cwd: absCwd, env: { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot }, ports: null, rollback: async () => {} };
       }
@@ -422,7 +425,7 @@ export class CheckoutsService {
     const claimed = await this.claimExistingCheckout({
       uid: input.uid,
       repoRoot: id.repoRoot,
-      path: id.checkoutRoot,
+      path: await this.knownAs(id.checkoutRoot),
       kind,
       branch: id.branch,
       headSha: id.headSha,
@@ -598,7 +601,7 @@ export class CheckoutsService {
     }
 
     if (!isCodingAgentPreset(input.preset)) {
-      const existing = await this.db.checkout.findUnique({ where: { path: id.checkoutRoot } });
+      const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       const env = existing ? await this.buildEnv(existing) : { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot };
       return { checkoutId: existing?.id ?? null, cwd: absCwd, recreated, env, rollback: async () => {} };
     }
@@ -606,7 +609,7 @@ export class CheckoutsService {
     const claimed = await this.claimExistingCheckout({
       uid: input.uid,
       repoRoot: id.repoRoot,
-      path: id.checkoutRoot,
+      path: await this.knownAs(id.checkoutRoot),
       kind: id.isWorktree ? 'worktree' : 'main',
       branch: id.branch,
       headSha: id.headSha,
@@ -644,6 +647,18 @@ export class CheckoutsService {
     if (named) return named;
     const places = await Promise.all(rows.map((r) => placeIn(r.path, abs)));
     return innermost(rows.filter((_, i) => places[i] !== null));
+  }
+
+  /**
+   * The path a worktree's row has: git and tmux name one kept behind a link by its real place, ah's row
+   * by the name it was made under. Should an earlier version have made a second: the one that has a
+   * writer, then ah's own.
+   */
+  private async knownAs(path: string): Promise<string> {
+    const rows = await this.db.checkout.findMany({ where: { kind: 'worktree' }, select: { path: true, managed: true, ownerUid: true } });
+    const places = await Promise.all(rows.map((r) => placeOf(r.path)));
+    const same = rows.filter((r, i) => r.path === path || places[i] === path);
+    return (same.find((r) => r.ownerUid && r.managed) ?? same.find((r) => r.ownerUid) ?? same.find((r) => r.managed))?.path ?? path;
   }
 
   /** Releases exclusive writer ownership when a session ends. */
@@ -700,6 +715,26 @@ export class CheckoutsService {
       if (root) repos.add(root);
     }
 
+    const places = new Map(await Promise.all(rows.map(async (r) => [r.id, await placeOf(r.path)] as const)));
+    const liveIn = (row: CheckoutRow) => live.filter((w) => isIn(row.path, w.cwd) || isIn(places.get(row.id) ?? row.path, w.cwd));
+    // Grace period for claims whose tmux window is still mid-launch between acquireForLaunch and Core.launch.
+    const recentlyClaimed = (row: CheckoutRow) => !!row.ownerUid && nowSec - row.lastActivityAt < 10;
+
+    // A second row an earlier version made for one of ah's own worktrees, under its real place (knownAs):
+    // it goes once nobody is in there, who may have its ports.
+    for (const row of rows.filter((r) => r.kind === 'worktree' && !r.managed)) {
+      const own = rows.find((r) => r.managed && places.get(r.id) === row.path);
+      if (!own || (row.ownerUid && activeUids.has(row.ownerUid)) || recentlyClaimed(row) || liveIn(row).length) continue;
+      // In one step, unless it was claimed meanwhile. What fails is done at the next look.
+      const gone = await this.db.$transaction(async (tx) => {
+        const { count } = await tx.checkout.deleteMany({ where: { id: row.id, ownerUid: row.ownerUid, lastActivityAt: row.lastActivityAt } });
+        if (count && row.pinned) await tx.checkout.update({ where: { id: own.id }, data: { pinned: true } });
+        return count > 0;
+      }).catch(() => false);
+      if (!gone) continue;
+      if (row.tempDir) await rm(row.tempDir, { recursive: true, force: true }).catch(() => {});
+      rows.splice(rows.indexOf(row), 1);
+    }
     const byPath = new Map<string, CheckoutRow>(rows.map((r) => [resolve(r.path), r]));
 
     // Ensure every discovered repo's main checkout & managed worktrees are represented in SQLite.
@@ -765,10 +800,8 @@ export class CheckoutsService {
     let activeCount = 0;
     for (const row of byPath.values()) {
       const exists = existsSync(row.path);
-      // Grace period for claims whose tmux window is still mid-launch between acquireForLaunch and Core.launch.
-      const recentlyClaimed = !!row.ownerUid && nowSec - row.lastActivityAt < 10;
-      const staleOwner = row.ownerUid && !activeUids.has(row.ownerUid) && !recentlyClaimed;
-      const liveHere = live.filter((w) => w.cwd === row.path || w.cwd.startsWith(row.path + '/'));
+      const staleOwner = row.ownerUid && !activeUids.has(row.ownerUid) && !recentlyClaimed(row);
+      const liveHere = liveIn(row);
       const liveWriter = liveHere.find((w) => w.agent && w.agent !== 'shell');
 
       let nextOwner = staleOwner || row.kind === 'main' ? null : row.ownerUid;

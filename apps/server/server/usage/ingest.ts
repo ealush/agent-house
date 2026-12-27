@@ -16,7 +16,9 @@ export type UsageEvent = {
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
+  /** All of them; `cacheWrite1hTokens` of them kept for an hour (Claude says which). */
   cacheWriteTokens: number;
+  cacheWrite1hTokens?: number;
   reasoningTokens: number;
 };
 
@@ -52,8 +54,9 @@ export function parseUsageLine(adapter: string, line: string, state: ParseState,
       seen.push(id);
       if (seen.length > 64) seen.splice(0, seen.length - 64);
     }
+    const cacheWriteTokens = n(u.cache_creation_input_tokens);
     return {
-      usage: { day: dayOf(d.timestamp, now), model: m.model, inputTokens: n(u.input_tokens), outputTokens: n(u.output_tokens), cacheReadTokens: n(u.cache_read_input_tokens), cacheWriteTokens: n(u.cache_creation_input_tokens), reasoningTokens: 0 },
+      usage: { day: dayOf(d.timestamp, now), model: m.model, inputTokens: n(u.input_tokens), outputTokens: n(u.output_tokens), cacheReadTokens: n(u.cache_read_input_tokens), cacheWriteTokens, cacheWrite1hTokens: Math.min(cacheWriteTokens, n(u.cache_creation?.ephemeral_1h_input_tokens)), reasoningTokens: 0 },
       limits: [],
     };
   }
