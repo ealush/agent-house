@@ -1345,15 +1345,15 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     }
 
     private func findQuoted(_ quote: [MarkdownBlock], from item: TranscriptItem) async {
-        var read: [String: QuotedMessage] = [:]
+        var read: [String: SearchedMessage] = [:]
         // As far back as a link to a message goes.
         for page in 0...20 {
             let before = blocks(before: item).filter { $0.block.isAgent || $0.block.isYours }
             let texts = before.map { (key: ($0.block.isYours ? "you " : "agent ") + $0.block.text, parts: $0.block.texts, yours: $0.block.isYours) }
             let known = read
-            let looked = await Task.detached(priority: .userInitiated) { () -> (messages: [String: QuotedMessage], place: QuotedPlace?) in
+            let looked = await Task.detached(priority: .userInitiated) { () -> (messages: [String: SearchedMessage], place: QuotedPlace?) in
                 var messages = known
-                for text in texts where messages[text.key] == nil { messages[text.key] = QuotedMessage(text.parts, yours: text.yours) }
+                for text in texts where messages[text.key] == nil { messages[text.key] = SearchedMessage(text.parts, yours: text.yours) }
                 return (messages, QuotedWords.place(of: quote, in: texts.compactMap { messages[$0.key] }))
             }.value
             guard !Task.isCancelled else { return }

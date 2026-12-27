@@ -60,7 +60,7 @@ private struct QuoteCases: Decodable {
 }
 
 @Test(arguments: QuoteCases.all.cases) private func aQuoteLeadsWhereThePageLeads(_ one: QuoteCases.Case) throws {
-    let messages = one.before.map { QuotedMessage([$0.blocks.map(\.markdown).joined(separator: "\n\n")], yours: $0.by == "you") }
+    let messages = one.before.map { SearchedMessage([$0.blocks.map(\.markdown).joined(separator: "\n\n")], yours: $0.by == "you") }
     // As it stands in the message that was sent.
     let sent = one.quote.components(separatedBy: "\n").map { $0.isEmpty ? ">" : "> \($0)" }.joined(separator: "\n") + "\n\nAnd why?"
     let quote = try #require(Markdown.quotes(sent).first)
@@ -71,7 +71,7 @@ private struct QuoteCases: Decodable {
 /// What it's found as is what's drawn: an item of an inner list is drawn in the outer one, and of two blocks with the
 /// same words it's the second.
 @Test func aPlaceNamesWhatIsDrawnThere() throws {
-    let reply = QuotedMessage(["Steps:\n\n- Build it\n  - Then run the harbour tests\n- Ship the page tonight", "Ship the page tonight\n\n| Harbour | Depth |\n| --- | --- |\n| Orbit | 3.2 m, in the morning |\n\nShip the page tonight"])
+    let reply = SearchedMessage(["Steps:\n\n- Build it\n  - Then run the harbour tests\n- Ship the page tonight", "Ship the page tonight\n\n| Harbour | Depth |\n| --- | --- |\n| Orbit | 3.2 m, in the morning |\n\nShip the page tonight"])
     func place(_ words: String) -> QuotedPlace? { QuotedWords.place(of: Markdown.parse(words), in: [reply]) }
     let inner = try #require(place("Then run the harbour tests"))
     #expect(inner.source == "- Build it\n  - Then run the harbour tests" && inner.nth == 0)

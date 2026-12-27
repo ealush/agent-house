@@ -4,7 +4,7 @@ import Foundation
 struct QuotedPlace: Equatable, Sendable {
     /// Among the messages looked through, the oldest first.
     var message: Int
-    /// Among the message's blocks (`QuotedMessage`).
+    /// Among the message's blocks (`SearchedMessage`).
     var block: Int
     /// A table's row, its header 0.
     var row: Int?
@@ -15,7 +15,7 @@ struct QuotedPlace: Equatable, Sendable {
 
 /// A message as a quote is looked for in it: its paragraphs, headings, code, tables and the items of its lists, top
 /// to bottom. Read once, as every page of earlier messages has them all looked through again.
-struct QuotedMessage: Sendable {
+struct SearchedMessage: Sendable {
     struct Block: Sendable {
         var words: String
         /// A table's, row by row.
@@ -74,7 +74,7 @@ enum QuotedWords {
 
     /// The place `quote` is from, or nil where nothing is sure: a block that is these words, the nearest message
     /// first and in it the last; else where a message has them, in one block or running on into the next.
-    static func place(of quote: [MarkdownBlock], in messages: [QuotedMessage]) -> QuotedPlace? {
+    static func place(of quote: [MarkdownBlock], in messages: [SearchedMessage]) -> QuotedPlace? {
         let words = cut(bare(quote))
         guard !words.isEmpty else { return nil }
         for (m, message) in messages.enumerated().reversed() {
@@ -90,8 +90,8 @@ enum QuotedWords {
     }
 
     /// Few words: only where they stand as words of their own, and only if that's in one place.
-    private static func once(_ words: String, in messages: [QuotedMessage]) -> QuotedPlace? {
-        var found: (Int, QuotedMessage, String.Index)?
+    private static func once(_ words: String, in messages: [SearchedMessage]) -> QuotedPlace? {
+        var found: (Int, SearchedMessage, String.Index)?
         for (m, message) in messages.enumerated() {
             let text = message.words
             var from = text.startIndex
@@ -107,7 +107,7 @@ enum QuotedWords {
     }
 
     /// The block, and in a table the row, that a place in the message's words is in.
-    private static func place(_ m: Int, _ message: QuotedMessage, _ at: String.Index) -> QuotedPlace? {
+    private static func place(_ m: Int, _ message: SearchedMessage, _ at: String.Index) -> QuotedPlace? {
         var over = message.words.utf8.distance(from: message.words.startIndex, to: at)
         guard let b = holder(message.blocks.map(\.words), &over) else { return nil }
         let rows = message.blocks[b].rows
@@ -123,7 +123,7 @@ enum QuotedWords {
         return nil
     }
 
-    private static func place(_ m: Int, _ message: QuotedMessage, _ b: Int, row: Int?) -> QuotedPlace {
+    private static func place(_ m: Int, _ message: SearchedMessage, _ b: Int, row: Int?) -> QuotedPlace {
         let block = message.blocks[b]
         let same = Set(message.blocks[..<b].filter { $0.source == block.source && $0.drawn != block.drawn }.map(\.drawn))
         return QuotedPlace(message: m, block: b, row: row, source: block.source, nth: same.count)
