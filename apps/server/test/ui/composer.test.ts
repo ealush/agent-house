@@ -648,7 +648,8 @@ test('desktop: + pressed before its menu’s code is here opens it once it is, b
   await on('Mention a file');
   await held.page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
-  await held.page.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Add to message', null, { timeout: 5000 });
+  // The button itself: its aria-label is only there while its tooltip shows, which it doesn't for a focus given back.
+  await held.page.waitForFunction(() => document.activeElement?.matches('.composer-add'), null, { timeout: 5000 });
   assert.deepEqual(held.errors, []);
   await held.ctx.close();
 
