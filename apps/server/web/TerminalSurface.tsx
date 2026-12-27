@@ -99,6 +99,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const room = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const asked = useRef<string | null | undefined>(null);
+  /** Where its first answer lay as it was last measured, what was scrolled by then, and how tall the note was over it (AskSummary). */
+  const lay = useRef<{ at: number | string; size: string; note: number; gone: boolean; first: number; scrolled: number; lift: number } | null>(null);
   /** Whether the keyboard is anywhere on the card or its bar: it's the terminal's again once they go. */
   const footHeld = useRef(false);
   useLayoutEffect(() => {
@@ -183,6 +185,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       const answers = [...foot.querySelectorAll<HTMLElement>('.ask-option, .ask-banner .actions .btn')];
       const moved = Math.abs(foot.scrollTop - Math.min(begins, foot.scrollHeight - foot.clientHeight)) > 1;
       const was = foot.scrollTop;
+      const before = lay.current;
+      lay.current = null;
       if (folded) {
         foot.classList.remove('no-room');
         box.style.setProperty('--last-rows', '0px');
@@ -190,32 +194,57 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
         // As it all stands with room for it: then what of it gives way.
         foot.scrollTop = 0;
         foot.classList.remove('no-room');
-        const at = (e: Element) => e.getBoundingClientRect();
+        const rect = (e: Element) => e.getBoundingClientRect();
         const summary = said.closest('.ask-summary')!;
-        const first = at(summary.querySelector(':scope > :not(.card-kind)')!).top;
-        const [top, end] = [at(all).top, at(summary).bottom];
+        const size = `${box.clientWidth} ${box.clientHeight}`;
+        const same = before && before.at === at && before.size === size ? before : null;
+        const cut = summary.querySelector<HTMLElement>('.ask-cut');
+        const gone = !!cut?.classList.contains('gone');
+        // The place of a note that's gone goes as well where scrolling back makes up for it: else it stays empty (AskSummary).
+        if (!gone) foot.classList.remove('note-left');
+        else if (same && !same.gone) {
+          const tall = rect(summary).height;
+          foot.classList.add('note-left');
+          if (tall - rect(summary).height > was) foot.classList.remove('note-left');
+        }
+        const first = rect(summary.querySelector(':scope > :not(.card-kind)')!).top;
+        const [top, end] = [rect(all).top, rect(summary).bottom];
         const line = parseFloat(getComputedStyle(said).lineHeight);
         const open = said.classList.contains('open');
         const fits = cardRoom({
           room: box.clientHeight,
           rows: 2 * (term.current?.row() ?? 0) + parseFloat(getComputedStyle(box.querySelector('.term-wrap')!).paddingTop),
           heading: first - top,
-          kept: end - first - at(said).height, // not its rounded offsetHeight: what's set from it would change it, frame after frame
-          one: at(answers[0]).bottom - end + 4,
-          all: at(all).bottom - end,
+          kept: end - first - rect(said).height, // not its rounded offsetHeight: what's set from it would change it, frame after frame
+          one: rect(answers[0]).bottom - end + 4,
+          all: rect(all).bottom - end,
           line,
           words: Math.min(said.scrollHeight, open ? innerHeight * 0.6 : 8 * line),
           open,
         });
         // What it asks stays as the answers scroll under it; the heading over it doesn't.
-        foot.style.setProperty('--asks-at', `${at(summary).top - first}px`);
+        foot.style.setProperty('--asks-at', `${rect(summary).top - first}px`);
         foot.classList.toggle('no-room', !fits);
         box.style.setProperty('--ask-room', `${fits?.command ?? 2 * line}px`);
         box.style.setProperty('--last-rows', `${fits?.free ?? 0}px`);
         foot.style.scrollPaddingTop = `${end - first}px`;
+        let lift = same?.lift ?? 0;
         // It begins with what it asks where there's no room for all of it.
-        begins = Math.min(first - top, foot.scrollHeight - foot.clientHeight);
+        begins = Math.min(first - top + lift, foot.scrollHeight - foot.clientHeight);
         foot.scrollTop = moved ? was : begins;
+        // The note that part may be missing comes a moment later, is a taller button then, or goes: the answers stay where they were,
+        // and the card scrolls under what it asks by as much. A press meant for one of them would give the one above it.
+        const note = cut?.offsetHeight ?? 0;
+        const lies = () => rect(answers[0]).top - rect(box).top;
+        if (fits && same && note !== same.note) {
+          const by = lies() - (same.first + same.scrolled - was);
+          foot.scrollTop += by;
+          if (!moved) {
+            begins = foot.scrollTop;
+            lift = begins - (first - top); // as far as it could scroll
+          }
+        }
+        if (fits) lay.current = { at, size, note, gone, first: lies(), scrolled: foot.scrollTop, lift };
       } else for (const own of ['--ask-room', '--last-rows']) box.style.removeProperty(own);
       sign();
       const covers = foot.offsetHeight - parseFloat(getComputedStyle(box).paddingBottom);
@@ -229,9 +258,10 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     seen.observe(foot.firstElementChild!);
     seen.observe(foot);
     seen.observe(box);
-    // "Show all" where the command has all the room it may have changes no size: then what may give way for it does.
+    // "Show all" where the command has all the room it may have changes no size: then what may give way for it does. Nor does a note
+    // that goes (AskSummary).
     const opened = new MutationObserver(measure);
-    opened.observe(foot, { subtree: true, attributeFilter: ['aria-expanded'] });
+    opened.observe(foot, { subtree: true, attributeFilter: ['aria-expanded', 'aria-hidden'] });
     return () => {
       seen.disconnect();
       opened.disconnect();
@@ -319,7 +349,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
                     <Icon name="chevron-down" size={16} />
                   </button>
                 {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-                  {w.ask.kind !== 'choice' && <AskSummary w={w} key={w.askId ?? ''} onRead={few === at ? fold : undefined} />}
+                  {w.ask.kind !== 'choice' && <AskSummary w={w} key={at} onRead={few === at ? fold : undefined} aside={folded} />}
                   {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
                     // A phone can't comfortably drive a picker through the key bar: answer it here.
                     <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />

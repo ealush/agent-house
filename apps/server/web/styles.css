@@ -9874,6 +9874,12 @@ ul.queue-items {
   font-size: var(--type-13);
   color: var(--text);
 }
+.ask-cut.gone {
+  visibility: hidden;
+}
+.term-foot.note-left .ask-cut.gone {
+  display: none;
+}
 .ask-cut .icon {
   flex: none;
 }
