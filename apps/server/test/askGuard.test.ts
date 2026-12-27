@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answered, answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, justAnswered, landing, left, listen, mayAnswer, nameOf, nextAfterYours, PAUSE_MS, pointed, pressed, readable, refused, REST_MS, restsUntil, sawAll, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
+import { answered, answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, justAnswered, landing, left, listen, mayAnswer, nameOf, nextAfterYours, notAnswered, PAUSE_MS, pointed, pressed, readable, refused, REST_MS, restsUntil, sawAll, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -387,6 +387,8 @@ test('what a session asks next after your answer is known by its name, whenever 
   answered(part(0), 70_000);
   assert.equal(nextAfterYours(part(1), part(0), 70_100), false, 'the next part of your question counts from your press');
   assert.equal(nextAfterYours(asks('n', 'look back'), part(0), 70_100), true);
+  notAnswered('n');
+  assert.equal(nextAfterYours(asks('n', 'later'), part(0), 70_200), false, 'the host refused it: no answer');
   // A question an agent put to you itself (ah ask) has no request.
   answered({ uid: 'q' }, 1000);
   assert.deepEqual([justAnswered('q', 5900), justAnswered('q', 6100), justAnswered('r', 1000), justAnswered(undefined, 1000)], [true, false, false, false]);

@@ -291,6 +291,8 @@ export const yourNextPart = (before?: Win, now?: Win): boolean => wasUsed(before
 const yours = new Map<string, { to: Pick<Win, 'uid'> & Partial<Win>; at: number }>();
 /** Your answer to it is on its way. */
 export const answered = (to: Pick<Win, 'uid'> & Partial<Win>, at = performance.now()): void => void yours.set(to.uid, { to, at });
+/** Refused, it was no answer: what comes instead rests by the refusal (`refused`), and what the agent asks later is new. */
+export const notAnswered = (uid: string): void => void yours.delete(uid);
 /** With its card gone in between, the second press of an impatient finger comes no later than this. */
 const AGAIN_MS = 5000;
 export const justAnswered = (uid: string | undefined, now = performance.now()): boolean => !!uid && now - (yours.get(uid)?.at ?? -Infinity) < AGAIN_MS;

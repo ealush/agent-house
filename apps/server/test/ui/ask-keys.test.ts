@@ -1023,7 +1023,8 @@ test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboa
   /** Approve, and Enter again and again until the keyboard has been elsewhere in the list for a while. */
   const mashed = async (n: number) => {
     await inbox.click();
-    await approve.waitFor({ timeout: 30_000 });
+    // What it asks after your answer rests a second.
+    await page.locator('.need-open:not([inert])', { has: approve }).waitFor({ timeout: 30_000 });
     await page.waitForTimeout(PAUSE_MS + 200);
     await approve.focus();
     const from = Date.now();
