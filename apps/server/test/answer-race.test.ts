@@ -468,8 +468,15 @@ for (const hooked of [true, false])
         const question = f.startsWith('question');
         const file = join(SCREENS, 'question-dialog', /-multi-/.test(f) ? 'ask-multi.json' : /-two-/.test(f) ? 'ask-two.json' : 'ask.json');
         const s = await asking([readFileSync(join(SCREENS, f), 'utf8').trimEnd()], !hooked ? null : question ? { all: JSON.parse(readFileSync(file, 'utf8')) } : 'pnpm test', 'claude', [Number(cols), Number(rows)]);
-        await sleep(900);
-        const w = await s.window();
+        // As its hook told it, and for longer than a pass takes: until then ah may tell of the pass before, read off the screen
+        // alone, and refuses an answer to that one.
+        let w = await s.window();
+        for (let since = Date.now(), until = since + 15_000; Date.now() < until && ((hooked && w.statusSource !== 'hook') || Date.now() - since < 2000);) {
+          await sleep(200);
+          const now = await s.window();
+          if ([now.askId, now.status, now.statusSource].join() !== [w.askId, w.status, w.statusSource].join()) since = Date.now();
+          w = now;
+        }
         const prompt = w.askId;
         const [way, sent] = w.status !== 'waiting' ? ['not waiting']
           : w.ask.options?.length ? ['a row', s.post('choose', { key: w.ask.options[0].key, prompt })]
