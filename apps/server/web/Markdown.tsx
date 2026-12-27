@@ -1,33 +1,9 @@
-import { useEffect, useState, type ComponentType } from 'react';
+import { useEffect, useState } from 'react';
 import type { MarkdownProps } from './MarkdownView.tsx';
+import { loadMarkdown, markdownView, waiting } from './markdownLoad.ts';
 
-let View: ComponentType<MarkdownProps> | null = null;
-let loading: Promise<void> | null = null;
-/** Markdown still showing its words as written, told when the renderer is here. */
-const waiting = new Set<() => void>();
 /** How soon a renderer that didn't come is asked for again (and at once when the device is back online). */
 const RETRY_MS = 5000;
-
-/**
- * Loads the renderer (MarkdownView.tsx), once; main.tsx asks for it when the page is idle.
- * A load that fails (offline, Tailscale reconnecting, a deploy that took the chunk away, which
- * main.tsx's `vite:preloadError` reload doesn't repeat within 30 s) is forgotten, so the next
- * ask tries again: a failure kept would leave markdown unrendered until a reload.
- */
-export function loadMarkdown(): Promise<void> {
-  loading ??= import('./MarkdownView.tsx')
-    .then((m) => {
-      // A failure main.tsx took over (to reload the page) arrives as nothing at all.
-      if (!m?.MarkdownView) throw new Error("the markdown renderer didn't load");
-      View = m.MarkdownView;
-      for (const done of waiting) done();
-    })
-    .catch((e) => {
-      loading = null;
-      throw e;
-    });
-  return loading;
-}
 
 /**
  * Model markdown: GFM tables, links, lists and code come free. Raw HTML is
@@ -42,7 +18,7 @@ export function loadMarkdown(): Promise<void> {
 export function Markdown(props: MarkdownProps) {
   const [, loaded] = useState(0);
   useEffect(() => {
-    if (View) return;
+    if (markdownView()) return;
     let stopped = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
     const done = () => !stopped && loaded((n) => n + 1);
@@ -54,7 +30,7 @@ export function Markdown(props: MarkdownProps) {
     };
     waiting.add(done);
     // Loaded while this one was mounting.
-    if (View) done();
+    if (markdownView()) done();
     else attempt();
     addEventListener('online', attempt);
     return () => {
@@ -64,5 +40,6 @@ export function Markdown(props: MarkdownProps) {
       removeEventListener('online', attempt);
     };
   }, []);
+  const View = markdownView();
   return View ? <View {...props} /> : <div className="md md-loading">{props.text}</div>;
 }

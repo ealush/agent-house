@@ -1,4 +1,3 @@
-import { useSyncExternalStore } from 'react';
 
 // iPadOS 26 draws a window's buttons (close, minimize, tile) over its top-left corner.
 // A native app in a window gets a 32pt strip at the top for them; a home-screen web app
@@ -50,11 +49,11 @@ export function windowInfo(win: Window): WindowInfo {
   };
 }
 
-let mode: WindowControlsMode = 'auto';
+export let mode: WindowControlsMode = 'auto';
 try {
   mode = parseMode(localStorage.getItem(KEY));
 } catch {}
-const subs = new Set<() => void>();
+export const subs = new Set<() => void>();
 
 function apply() {
   if (typeof window === 'undefined') return;
@@ -84,19 +83,4 @@ export function setWindowControls(next: WindowControlsMode) {
   } catch {}
   apply();
   for (const f of subs) f();
-}
-
-/** The setting, and whether this device could have window buttons at all (an iPad). */
-export function useWindowControls(): { mode: WindowControlsMode; ipad: boolean; on: boolean } {
-  const m = useSyncExternalStore(
-    (f) => {
-      subs.add(f);
-      return () => subs.delete(f);
-    },
-    () => mode,
-    () => 'auto' as const,
-  );
-  const ipad = typeof window !== 'undefined' && windowInfo(window).ipad;
-  const on = typeof document !== 'undefined' && document.documentElement.hasAttribute('data-window-controls');
-  return { mode: m, ipad, on };
 }

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Finding, Layer, ReviewApi, Verdict } from '../reviewApi.ts';
-import { askText, offerUndo, showError } from '../ask.tsx';
+import { offerUndo, showError } from '../ask.tsx';
+import { askText } from '../askMore.ts';
 import { age } from '../agents.ts';
 import { Icon } from '../icons.tsx';
 import { SEV_WORD, SeveritySeg, splitNote, type Severity } from './Diff.tsx';

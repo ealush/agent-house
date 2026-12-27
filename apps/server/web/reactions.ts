@@ -10,15 +10,6 @@ import { snippet, type Snippet } from './snippets.ts';
 
 export type Reaction = { emoji: string; label: string };
 
-/** The reactions, in the order they're offered. The app offers the same, in the same order. */
-export const REACTIONS: readonly Reaction[] = [
-  { emoji: '👍', label: 'Agree' },
-  { emoji: '👎', label: 'Disagree' },
-  { emoji: '❓', label: 'Explain' },
-  { emoji: '✅', label: 'Do it' },
-  { emoji: '🚢', label: 'Ship it' },
-];
-
 /** What a reaction says under its quote. */
 export const reactionWords = (r: Reaction) => `${r.emoji} ${r.label}`;
 
@@ -27,7 +18,3 @@ export const reactionMessage = (quote: string, r: Reaction): { snippets: Snippet
   snippets: [snippet('quote', quote.trim())],
   words: reactionWords(r),
 });
-
-/** Asks the session's box to send a reaction to a block (Composer's `ah:react`). */
-export const react = (uid: string, quote: string, reaction: Reaction) =>
-  window.dispatchEvent(new CustomEvent('ah:react', { detail: { uid, quote, reaction } }));
