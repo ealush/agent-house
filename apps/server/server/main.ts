@@ -245,8 +245,16 @@ auth.onSessionEnd = (id, expired) => {
   if (expired) core.push.tellStopped();
   else core.push.forgetSession(id);
 };
+auth.hasAlerts = (id) => apns.alerts(id) || relay.alerts(id);
+// A lock screen's live progress ends as before; alerts go on.
+auth.onAlertsOnly = (id) => apns.forgetActivities(id);
+auth.onAlertsMoved = (from, to) => {
+  apns.move(from, to);
+  relay.move(from, to);
+};
+apns.mayAlert = relay.mayAlert = (id) => auth.mayAlert(id);
 core.push.holds = (signIn) => !auth.enabled || (!!signIn && auth.stands(signIn));
-// A sign-in left unused past its idle limit ends on its own (and its push registration with it).
+// A sign-in left unused past its idle limit ends on its own; an app's with alerts on is kept for those.
 auth.prune();
 apns.retain(auth.sessionIds());
 relay.retain(auth.sessionIds());

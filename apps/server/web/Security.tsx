@@ -157,14 +157,14 @@ export function Security({ onLocked }: { onLocked: () => void }) {
                 {s.label} {s.current && <span className="dim">this device</span>}
               </span>
               <span className="sub">
-                via {s.via} · signed in {age(sec(s.createdAt))} · last seen {age(sec(s.lastSeenAt))}
+                {s.alertsOnly ? `alerts only, until ${new Date(s.expiresAt).toLocaleDateString([], { day: 'numeric', month: 'long' })}` : `via ${s.via} · signed in ${age(sec(s.createdAt))}`} · last seen {age(sec(s.lastSeenAt))}
               </span>
             </span>
             {!s.current && (
               <button
                 className="btn ghost small danger quiet-act"
                 onClick={() =>
-                  void askConfirm({ title: `Sign out ${s.label}?`, body: 'That sign-in ends now; it needs to sign in again to reach this host.', confirm: 'Sign Out', danger: true }).then(
+                  void askConfirm({ title: `Sign out ${s.label}?`, body: s.alertsOnly ? 'Its alerts stop now.' : 'That sign-in ends now; it needs to sign in again to reach this host.', confirm: 'Sign Out', danger: true }).then(
                     (ok) => ok && void act(() => authApi.revoke(s.id), `Signed out ${s.label}.`),
                   )
                 }

@@ -6,6 +6,7 @@ export type AuditEntry = Overview['audit'][number];
 export const EVENT_TEXT: Record<string, string> = {
   'auth.signin': 'Signed in',
   'auth.signout': 'Signed out',
+  'auth.alerts_only': 'App unused for a while: only its alerts go on',
   'auth.failed': 'Failed sign-in',
   'auth.passkey_added': 'Passkey added',
   'auth.passkey_removed': 'Passkey removed',

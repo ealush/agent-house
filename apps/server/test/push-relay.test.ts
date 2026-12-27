@@ -240,3 +240,33 @@ test('the transitions that alert the web app alert the phone, and take it down a
   while (seen.length < 2) await new Promise((ok) => setTimeout(ok, 5));
   assert.deepEqual([seen[1].body.kind, inside(seen[1]).ah.event, inside(seen[1]).ah.waiting], ['quiet', 'resolved', 0]);
 });
+
+test('signed in again, its alerts are the new sign-in’s, sent with the key its ticket names', async () => {
+  const r = make();
+  const { sender } = r.status('s1');
+  r.register(phone());
+  r.move('s1', 's2');
+  r.forgetSession('s1');
+  assert.equal(r.status('s2').sender, sender, 'the ticket the app has is still the right one');
+  assert.deepEqual([r.alerts('s1'), r.alerts('s2')], [false, true]);
+  await r.send('waiting', alert);
+  assert.equal(seen.length, 1);
+  assert.equal(createHash('sha256').update(Buffer.from(String(seen[0].headers.authorization).slice(7), 'base64url')).digest('base64url'), sender);
+  r.register(phone({ sessionId: 's2', ticket: ticket('B') }));
+  await r.settled();
+  assert.equal(make().status('s2').sender, sender, 'also with a new ticket, and after a restart');
+});
+
+test('a sign-in that ends stops the alert on its way out', async (t) => {
+  let cut: AbortSignal | undefined;
+  t.mock.method(globalThis, 'fetch', (_: string, o: RequestInit) => new Promise((_ok, no) => (cut = o.signal!).addEventListener('abort', () => no(cut!.reason))));
+  const errors = t.mock.method(console, 'error', () => {});
+  const r = make();
+  r.register(phone());
+  const going = r.send('waiting', alert);
+  assert.equal(cut!.aborted, false);
+  r.forgetSession('s1');
+  await going;
+  assert.equal(cut!.aborted, true);
+  assert.equal(errors.mock.callCount(), 0, 'no failure to tell');
+});
