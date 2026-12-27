@@ -31,8 +31,8 @@ draw it as a conversation. All of them can resume an earlier conversation.
 **Checked whole** means Agent House can tell that all of a request is on the screen: see
 [Answering a request](#answering-a-request).
 
-**Cursor and Grok.** On 30 November 2026 Cursor and the Grok command-line tool became one product,
-[Grok Build](https://grok.com/news/cursor-is-now-grok-build). Its command is `grok`, from version 2 on;
+**Cursor and Grok.** On 30 November 2026 Cursor and the Grok command-line tool came under one name,
+[Grok Build](https://grok.com/news/cursor-is-now-grok-build). The command is `grok`, from version 2 on;
 `cursor-agent` is the older one, [which can be moved to it](https://docs.grok.com/build/whats-new). In
 New session, **Grok** runs `grok` and **Cursor Agent** runs `cursor-agent`. Agent House was checked with
 version 1 of `grok`, not yet with version 2. `grok --version` tells you which one you have.
@@ -43,16 +43,18 @@ shows every agent, its version, and a switch for whether New session offers it.
 ## Answering a request
 
 When an agent asks for a yes, its card has the answers the terminal shows, on every device you're signed in
-on. That goes for every agent whose dialog lists its answers. One that doesn't, such as "Allow? (y/n)", gets
-its yes in the terminal.
+on. That works for answers numbered from 1, and for a list with a line such as "Enter to confirm" under it.
+Any other dialog, such as "Allow? (y/n)", answers with letters, or buttons side by side, has no answers on
+its card: give them in the terminal.
 
-Agent House also checks that all of the request is on the screen. When it can't tell, which is always so for
-an agent with a "no" under **Checked whole**, the card says "Part of this may be missing. Read it in the
-terminal before you answer." The yes is still yours to give, but a Chief or another session can't give it for
-you.
+Where the card has the answers, Agent House also checks that all of the request is on the screen. When it
+can't tell, which is always so for an agent with a "no" under **Checked whole**, the card says "Part of this
+may be missing. Read it in the terminal before you answer." The yes is still yours to give, but a Chief or
+another session can't give it for you.
 
-For Claude Code, Codex and Gemini, an alert that shows all of a request has **Deny** and **Approve** on it.
-In a browser, Approve opens the request. Any other alert has no buttons: open it to answer.
+**Alerts with buttons.** In a browser, an alert for a request of Claude Code, Codex or Gemini has **Deny** and
+**Approve**; Approve opens the request. In the app, only an alert that shows a whole one-line command of
+Claude Code has them. For any other, open the alert to answer.
 
 ## Hooks
 
