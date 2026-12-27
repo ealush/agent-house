@@ -111,6 +111,10 @@ for it). The Mac app's DMG comes from [`.github/workflows/mac-release.yml`](.git
 which runs only by hand (a `mac/v*` tag, or Run workflow): never on a pull request or `main`, so
 CI needs none of its signing secrets.
 
+[`.github/workflows/app-store-release.yml`](.github/workflows/app-store-release.yml) can submit the app
+to the App Store every three days. It's off until the owner sets the repository variable
+`AH_AUTO_RELEASE` ([how](apps/ios/docs/app-store-auto-release.md)): never set it, or run it, on your own.
+
 ## Boundaries that don't move
 
 - The server binds loopback only and never changes its own exposure; no plain-http fallback.
