@@ -1528,7 +1528,9 @@ struct ComposerTextField: UIViewRepresentable {
         let quotes = composer.snippets.filter { $0.kind == .quote }
         if view.text != composer.text {
             context.coordinator.filling = true
-            view.fill(composer.text, quotes: quotes)
+            // Something you did (a quote in or out) can be undone; a draft that opened, or a box
+            // emptied by Send, can't.
+            view.fill(composer.text, quotes: quotes, undoable: composer.placeCaret != nil)
             context.coordinator.filling = false
             view.invalidateIntrinsicContentSize()
             // Where the change left the caret (after a picked file, a snippet put in, dictation's
@@ -1956,11 +1958,11 @@ class ComposerTextView: UITextView {
         return (String(decoding: units, as: UTF16.self), found)
     }
 
-    /// The model's text in the box. Around a quote only what differs is put in, as typing would,
-    /// so Undo still has the steps before it.
-    func fill(_ words: String, quotes next: [ComposerModel.Snippet]) {
+    /// The model's text in the box. `undoable`: around a quote only what differs is put in, as
+    /// typing would, a step for Undo with those before it still there.
+    func fill(_ words: String, quotes next: [ComposerModel.Snippet], undoable: Bool) {
         defer { quotes = next; styleQuotes() }
-        guard !next.isEmpty || !quotes.isEmpty, markedTextRange == nil else {
+        guard undoable, !next.isEmpty || !quotes.isEmpty, markedTextRange == nil else {
             text = words
             return
         }

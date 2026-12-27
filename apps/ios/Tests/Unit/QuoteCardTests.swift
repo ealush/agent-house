@@ -19,7 +19,7 @@ private let mark = String(QuotedMessage.mark)
     view.textContainerInset = UIEdgeInsets(top: 6, left: 40, bottom: 6, right: 44)
     view.frame = CGRect(x: 10, y: 100, width: 373, height: 500)
     window.rootViewController?.view.addSubview(view)
-    view.fill(drawing.replacingOccurrences(of: "¶", with: mark), quotes: snippets(quotes))
+    view.fill(drawing.replacingOccurrences(of: "¶", with: mark), quotes: snippets(quotes), undoable: false)
     view.becomeFirstResponder()
     view.layoutIfNeeded()
     return (view, window)
@@ -60,7 +60,7 @@ private func snippets(_ bodies: [String]) -> [ComposerModel.Snippet] {
 @Test @MainActor func undoTakesAQuoteAwayAndBringsItBack() throws {
     let (view, window) = try box("Words.")
     defer { window.isHidden = true }
-    view.fill("Words.\n\(mark)\n", quotes: snippets(["q"]))
+    view.fill("Words.\n\(mark)\n", quotes: snippets(["q"]), undoable: true)
     #expect(shown(view) == "Words.\n¶\n|q")
     let undo = try #require(view.undoManager)
     try #require(undo.canUndo, "putting a quote in is a step to undo")
@@ -73,7 +73,8 @@ private func snippets(_ bodies: [String]) -> [ComposerModel.Snippet] {
 @Test @MainActor func undoBringsBackAQuoteTakenOut() throws {
     let (view, window) = try box("One\n¶\nTwo", "q")
     defer { window.isHidden = true }
-    view.fill("One\nTwo", quotes: [])
+    #expect(view.undoManager?.canUndo == false, "a draft that opened isn't a step to undo")
+    view.fill("One\nTwo", quotes: [], undoable: true)
     #expect(shown(view) == "One\nTwo" && cards(view).isEmpty)
     try #require(view.undoManager).undo()
     #expect(shown(view) == "One\n¶\nTwo|q")
