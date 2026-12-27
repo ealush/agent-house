@@ -1,5 +1,5 @@
 // Test runs leave nothing in /tmp: not when they pass, not when they fail, not when Ctrl-C
-// ends them. Each run below gets a TMPDIR of its own, so what's left in it is what that
+// ends them, nor when they're killed outright. Each run below gets a TMPDIR of its own, so what's left in it is what that
 // run leaked (other runs on this machine share /tmp, and its per-user quota: 3,300 leaked
 // dirs, 5 GB, blocked every other run on 2026-12-03).
 import test from 'node:test';
@@ -16,7 +16,7 @@ const LEAKY = 'test/fixtures/leaky-suite.ts';
 // Loaded the way `pnpm test` loads it into every test file (scratch.ts, by --import).
 const preload = (JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts.test.match(/--import \S+/g) ?? []).flatMap((f: string) => f.split(' '));
 
-function run(args: string[], env: Record<string, string> = {}, interrupt?: () => boolean) {
+function run(args: string[], env: Record<string, string> = {}, interrupt?: () => boolean, end: (runner: number) => void = (runner) => process.kill(-runner, 'SIGINT')) {
   const tmp = mkdtempSync(join(tmpdir(), 'run-'));
   // A runner of its own, not a file of this one's.
   const runEnv: NodeJS.ProcessEnv = { ...process.env, ...env, TMPDIR: tmp };
@@ -36,7 +36,7 @@ function run(args: string[], env: Record<string, string> = {}, interrupt?: () =>
     const poll = setInterval(() => {
       if (interrupt()) {
         clearInterval(poll);
-        process.kill(-proc.pid!, 'SIGINT');
+        end(proc.pid!);
       }
     }, 100);
     void ended.then(() => clearInterval(poll));
@@ -94,3 +94,25 @@ test('Ctrl-C mid-run leaves nothing: no folder, daemon or tmux server', { timeou
   assert.equal(existsSync(dir), false);
   await until(() => gone(daemon) && gone(tmux), 5000, 'its daemon and tmux server to end');
 });
+
+// Nothing in the test's own process can tidy up then. A page test's browser library listens to SIGTERM and only closes its
+// browser: a time limit on such a run left its host, with 200 stand-in agents, more than once (575 processes on 2026-12-27).
+for (const [how, end] of [
+  ['a time limit, while something else in the test listens to its signal', (runner) => process.kill(-runner, 'SIGTERM')],
+  ['kill -9 of the runner alone', (runner) => process.kill(runner, 'SIGKILL')],
+  ['kill -9 of the runner and its test', (runner) => process.kill(-runner, 'SIGKILL')],
+] as [string, (runner: number) => void][])
+  test(`${how} leaves nothing: no folder, daemon or tmux server`, { timeout: 60_000 }, async () => {
+    const mark = join(mkdtempSync(join(tmpdir(), 'mark-')), 'mark.json');
+    let group = 0;
+    const ended = run([LEAKY], { LEAKY: 'deaf', LEAKY_MARK: mark }, () => existsSync(mark), (runner) => end((group = runner)));
+    await until(() => existsSync(mark), 30_000, 'its host');
+    const { scratch, daemon, tmux } = JSON.parse(readFileSync(mark, 'utf8'));
+    try {
+      await ended;
+      await until(() => gone(daemon) && gone(tmux) && !existsSync(scratch), 10_000, 'its daemon, its tmux server and its folder to go');
+    } finally {
+      for (const pid of [daemon, tmux]) if (!gone(pid)) process.kill(pid, 'SIGKILL');
+      if (group && running(-group)) process.kill(-group, 'SIGKILL');
+    }
+  });

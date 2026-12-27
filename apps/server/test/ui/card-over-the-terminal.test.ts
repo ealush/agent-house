@@ -69,9 +69,9 @@ before(async () => {
     join(bin, 'claude'),
     `#!/bin/bash
 ${ASKS}draw() { size=$(stty size); { for i in $(seq 60); do echo "earlier words $i"; done; [ -e "$file.go" ] && { edge; cat "$file"; }; } > "$file.all"; printf '\\033[H\\033[2J%s' "$(tail -n "\${size% *}" "$file.all")"; }
-file=$1; draw; while [ ! -e "$file.go" ]; do sleep 0.1; done; draw
-while true; do IFS= read -rsn1 -t 0.2 key; heard=$?; [ $heard -eq 0 ] && { printf %s "$key" > "$file.got"; break; }; [ $heard -le 128 ] && exit; [ -e "$file.next" ] && { mv "$file.next" "$file"; draw; }; [ -e "$file.hold" ] || [ "$(stty size)" = "$size" ] || draw; done
-sleep 600
+file=$1; draw; while [ ! -e "$file.go" ]; do nap 0.1; done; draw
+while true; do IFS= read -rsn1 -t 0.2 key; heard=$?; [ $heard -eq 0 ] && { printf %s "$key" > "$file.got"; break; }; [ $heard -le 128 ] && exit; [ -e "$file.next" ] && { mv "$file.next" "$file"; draw; }; nap 0.01; [ -n "$resized" ] && [ ! -e "$file.hold" ] && { resized=; [ "$(stty size)" = "$size" ] || draw; }; done
+while true; do nap 1; done
 `,
   );
   chmodSync(join(bin, 'claude'), 0o755);
@@ -95,9 +95,7 @@ sleep 600
     const file = join(scratch, `ask-${i}`);
     files.set(name, [file, `asks-${i}`]);
     writeFileSync(file, words);
-    ah.tmux('new-window', '-d', '-t', 'it', '-n', `asks-${i}`, `claude ${file}`);
   }
-  await until(async () => (await windows()).filter((w) => w.name.startsWith('asks-')).length === all.length, 30_000, 'every agent is there');
   browser = await chromium.launch({ executablePath: chrome });
 });
 
@@ -124,8 +122,21 @@ async function steady(name: string) {
   await until(() => execFileSync('stty', ['-F', tty, 'size'], { encoding: 'utf8' }).trim() === size, 5000, 'the terminal has its window’s size');
 }
 
+/** The agents of a row, and the others it speaks of (`others`), each in a window of its own: opened as the row begins, not for every row at once. */
+async function stand(name: string) {
+  const there = new Set((await windows()).map((w) => w.name));
+  const mine = [...files].filter(([of]) => of === name || of.startsWith(`${name}, from `) || of.startsWith(`${name} and `)).map(([, at]) => at);
+  for (const [file, window] of mine.filter(([, window]) => !there.has(window))) {
+    const id = ah.tmux('new-window', '-d', '-P', '-F', '#{window_id}', '-t', 'it', '-n', window, `claude ${file}`).trim();
+    // Of one size whoever looks at the session by then.
+    ah.tmux('resize-window', '-t', id, '-x', '120', '-y', '60', ';', 'set-option', '-w', '-u', '-t', id, 'window-size');
+  }
+  await until(async () => { const now = (await windows()).map((w) => w.name); return mine.every(([, window]) => now.includes(window)); }, 30_000, 'its agents are there');
+}
+
 /** Its terminal, attached and at rest; `told`: every size sent to the host, `sent`: everything else. */
 async function open(name: string, width: number, height: number, font: number, options: BrowserContextOptions, on = browser, first?: (page: Page) => Promise<unknown>) {
+  await stand(name);
   const uid = (await windows()).find((w) => w.name === files.get(name)![1])!.uid;
   const ctx = await on.newContext({ ...options, viewport: { width, height } });
   const page = await ctx.newPage();

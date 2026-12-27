@@ -1,7 +1,7 @@
 // Black-box harness: runs the real server as a child process with throwaway state,
 // its own config, and its own tmux server (TMUX_TMPDIR), so tests can never touch
 // the developer's real sessions, and every test sees exactly what a client would.
-import { atTeardown } from './scratch.ts';
+import { atTeardown, guarded } from './scratch.ts';
 import { after } from 'node:test';
 import { spawn, execFileSync, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
@@ -191,6 +191,7 @@ export async function startAh(config: Record<string, unknown> = {}, dir = mkdtem
   }
 
   const proc = spawn(process.execPath, [MAIN, '--port', String(o.port ?? 0)], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (proc.pid) guarded(proc.pid, socket(dir));
   let out = '';
   proc.stdout!.on('data', (d) => (out += d));
   proc.stderr!.on('data', (d) => (out += d));
