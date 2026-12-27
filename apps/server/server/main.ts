@@ -238,15 +238,20 @@ const sessions = new SessionGateway(core, config, checkouts);
 const apns = new Apns(config.apns);
 // Without an Apple key of this host's own: sealed, through a relay, when one is set.
 const relay = new PushRelay(apns.enabled ? null : config.pushRelay);
-auth.onSessionEnd = (id) => {
+auth.onSessionEnd = (id, expired) => {
   apns.forgetSession(id);
   relay.forgetSession(id);
+  // A browser's too. One whose sign-in ran out is told so, once: its alerts mustn't stop without a word.
+  if (expired) core.push.tellStopped();
+  else core.push.forgetSession(id);
 };
+core.push.holds = (signIn) => !auth.enabled || (!!signIn && auth.stands(signIn));
 // A sign-in left unused past its idle limit ends on its own (and its push registration with it).
 auth.prune();
 apns.retain(auth.sessionIds());
 relay.retain(auth.sessionIds());
-setInterval(() => auth.prune(), 3600_000).unref();
+core.push.tellStopped();
+setInterval(() => (auth.prune(), core.push.tellStopped()), 3600_000).unref();
 // Each agent CLI's current modes and efforts, and the host's hidden and added agents.
 const harnesses = new Harnesses();
 const drafts = new Drafts();

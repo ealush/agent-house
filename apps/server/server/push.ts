@@ -22,7 +22,17 @@ export type PushEvents = { waiting: boolean; done: boolean };
 /** What an alert says on this device: everything, or (private) only that a session needs you or finished, as the app's lock-screen setting. */
 export type PushPreview = 'full' | 'private';
 type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } };
-type Device = { subscription: Subscription; events: PushEvents; label: string; at: number; preview?: PushPreview };
+type Device = {
+  subscription: Subscription;
+  events: PushEvents;
+  label: string;
+  at: number;
+  preview?: PushPreview;
+  /** The sign-in (or token) that made it: its alerts last as long. Null with auth off; absent on one from before ah kept it. */
+  signIn?: string | null;
+  /** When it was told that its alerts stopped with its sign-in. */
+  told?: number;
+};
 /** A private alert's title: no session's name or question on a lock screen (apns.ts apnsPayload). */
 const PRIVATE_TITLE = { waiting: 'A session needs you', done: 'A session finished' };
 
@@ -33,6 +43,10 @@ const SUBS_FILE = join(DIR, 'push.json');
 const COOLDOWN_S = 30;
 /** How long a push service keeps an alert for a device that's away (seconds); one older than that is history. */
 const TTL_S = 600;
+/** That alerts stopped is news for longer: a week. */
+const STOPPED_TTL_S = 7 * 86_400;
+/** All a browser without a sign-in still hears, once: no session's name, nor what it asks. */
+const STOPPED = { title: 'Open ah to keep alerts here', body: 'This device gets no more alerts until you do.', tag: 'sign-in', url: '/', event: 'waiting' };
 
 /** What each of these is called where its name says who it is. */
 const namesIn = (windows: WindowView[]) => {
@@ -61,6 +75,8 @@ export class Push {
   /** Which turns have truly ended: a "finished" goes out once one has stayed done a while. */
   private finishes = new Finishes();
   private primed = false;
+  /** Whether a sign-in still holds (Auth.stands). Only then does its browser hear of sessions. */
+  holds: (signIn: string | null | undefined) => boolean = () => true;
   /** The last file write, so the next waits for it (save). */
   private writing: Promise<unknown> = Promise.resolve();
   /** Native app delivery (server/apns.ts), beside Web Push; main.ts wires it. */
@@ -85,12 +101,43 @@ export class Push {
     return this.keys.publicKey;
   }
 
-  subscribe(subscription: Subscription, events: PushEvents, label: string, preview: PushPreview = 'full') {
+  subscribe(subscription: Subscription, events: PushEvents, label: string, preview: PushPreview = 'full', signIn: string | null = null) {
     if (!subscription?.endpoint?.startsWith('https://') || !subscription.keys?.p256dh || !subscription.keys?.auth) {
       throw new Error('invalid push subscription');
     }
-    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview });
+    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview, signIn });
     this.persist();
+  }
+
+  /** ah is open in this browser, by this sign-in: its alerts are that one's from now on, and go on if they had stopped. */
+  seen(endpoint: string, signIn: string | null) {
+    const d = this.devices.get(endpoint);
+    if (!d || (d.signIn === signIn && !d.told)) return;
+    d.signIn = signIn;
+    delete d.told;
+    this.persist();
+  }
+
+  /** Signed out, revoked or removed: its browsers are forgotten at once, and hear nothing more. */
+  forgetSession(signIn: string) {
+    for (const [endpoint, d] of this.devices) if (d.signIn === signIn) this.unsubscribe(endpoint);
+  }
+
+  /**
+   * Browsers whose sign-in ran out, or that are from before ah kept it, are told once that their alerts
+   * stopped. Their choices stay, for when ah is opened there again (`seen`). Not reached, they're told later.
+   */
+  tellStopped() {
+    for (const [endpoint, d] of this.devices) {
+      if (d.told || this.holds(d.signIn)) continue;
+      const at = (d.told = Date.now());
+      this.persist();
+      void this.deliver(endpoint, d, JSON.stringify({ ...STOPPED, at }), 'normal', STOPPED_TTL_S).then((sent) => {
+        if (sent || d.told !== at) return;
+        delete d.told;
+        this.persist();
+      });
+    }
   }
 
   /**
@@ -98,9 +145,9 @@ export class Push {
    * or the page finding the host had forgotten it): the new one keeps the old one's events, name and
    * preview, and the old one goes. One the host never had starts as a new device does, needs-you only.
    */
-  renew(replaces: string, subscription: Subscription, label = '') {
+  renew(replaces: string, subscription: Subscription, label = '', signIn: string | null = null) {
     const was = this.devices.get(replaces);
-    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview);
+    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview, signIn);
     if (replaces !== subscription.endpoint) this.unsubscribe(replaces);
   }
 
@@ -300,7 +347,7 @@ export class Push {
     const session = event === 'waiting' && this.alerted.has(payload.tag) ? payload.tag : null;
     if (session) this.webAlerted.set(session, { title: this.titles.get(session) ?? payload.title, at: Date.now() / 1000, endpoints: new Set() });
     for (const [endpoint, d] of this.devices) {
-      if (!d.events[event]) continue;
+      if (!d.events[event] || !this.holds(d.signIn)) continue;
       if (session) this.webAlerted.get(session)!.endpoints.add(endpoint);
       this.deliver(endpoint, d, d.preview === 'private' ? quiet : web, event === 'waiting' ? 'high' : 'normal');
     }
@@ -319,19 +366,24 @@ export class Push {
     if (!told || Date.now() / 1000 - told.at > TTL_S) return;
     for (const endpoint of told.endpoints) {
       const d = this.devices.get(endpoint);
-      if (!d) continue;
+      if (!d || !this.holds(d.signIn)) continue;
       const title = d.preview === 'private' ? `A session no longer needs you` : `${told.title} · ${why}`;
       const payload = JSON.stringify({ title, body: '', tag: uid, url: `/#${uid}`, badge, event: 'resolved', at: Date.now() });
       this.deliver(endpoint, d, payload, 'normal');
     }
   }
 
-  private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal') {
-    webpush.sendNotification(d.subscription, payload, { TTL: TTL_S, urgency }).catch((err) => {
-      // Gone/expired subscriptions are dropped; anything else is logged and kept.
-      if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
-      else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-    });
+  /** Whether the push service took it. */
+  private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S): Promise<boolean> {
+    return webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency }).then(
+      () => true,
+      (err) => {
+        // Gone/expired subscriptions are dropped; anything else is logged and kept.
+        if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
+        else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+        return false;
+      },
+    );
   }
 
   private lastWaiting(): number {
