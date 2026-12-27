@@ -37,7 +37,8 @@ import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import * as t from './tmux.ts';
-import { createWorktree, changes, projectId, sameFolderIn } from './git.ts';
+import { createWorktree, changes, endUnfinished, projectId, sameFolderIn } from './git.ts';
+import { keepMakingIn } from './making.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
@@ -1794,6 +1795,9 @@ try {
   updateFailedAtStartup(STATE_DIR, `can't read the session registry: ${(err as Error).message}`);
   process.exit(1);
 }
+// What the last ah was making as it was stopped: the project's hook may still run. A big one takes a while to go.
+keepMakingIn(join(STATE_DIR, 'making'));
+void endUnfinished().catch((err) => console.error('checkouts left half made:', err));
 // Before the first pass, which would take what the last ah left half started for sessions.
 try {
   const never = await core.undoStartsCutShort();

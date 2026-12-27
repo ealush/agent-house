@@ -117,7 +117,9 @@ A start is finished before ah stops too, and answered (15 s at most). Killed in 
 the next ah knows it by its window: the command that opens it gives it its uid and `@ah-starting`, and
 the one that presses Enter on the agent's line takes that off. Found still on it, no agent is coming:
 the start is `never_started`, and the shell is closed if nobody has touched it (`Core.undoStartsCutShort`,
-before the first pass). A worktree made for it, or only begun, stays for the usual sweep.
+before the first pass). A worktree made for it stays, for the
+usual sweep; one that was still being made is written down in the state folder (`making.ts`) and marked as its lock's
+reason: the next ah ends git and the project's hook, and takes it back.
 
 Reading tmux into windows (`buildWindows`) is one read at a time: a read registers what
 it finds (a new window gets its uid), so two overlapping reads could register one

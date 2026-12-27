@@ -3,10 +3,13 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { access, constants, mkdir, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
+import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
+import { uptime } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
+import { beingMade, forgetMaking, newMark, reasonOf, unfinished, writeMaking, type Making } from './making.ts';
+import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
 import { DomainError } from './errors.ts';
 import { githubLimit, refusedForLimit } from './githubLimit.ts';
@@ -121,9 +124,10 @@ const MAKING_MS = 10 * 60_000;
  * hook started ends with it; what a hook leaves running on purpose isn't waited for. `end`: how it ended,
  * and the last it said.
  */
-function gitFor(cwd: string, limitMs: number, args: string[]): Promise<{ code: number | null; late: boolean; said: string }> {
+function gitFor(cwd: string, limitMs: number, args: string[], began: (pid: number) => void): Promise<{ code: number | null; late: boolean; said: string }> {
   return new Promise((done, reject) => {
     const p = spawn('git', ['-C', cwd, ...args], { env: gitEnvironment(), detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
+    if (p.pid) began(p.pid);
     let said = '';
     let late = false;
     const kill = (signal: NodeJS.Signals) => {
@@ -150,12 +154,32 @@ function gitFor(cwd: string, limitMs: number, args: string[]): Promise<{ code: n
   });
 }
 
-/** What git lists at `path`: no worktree, one it hasn't finished (locked till then), or a whole one (only the project's hook runs after that). */
-async function listedAt(main: string, path: string): Promise<'none' | 'part' | 'whole'> {
-  const there = await realpath(path).catch(() => path);
-  const entry = (await git(main, 'worktree', 'list', '--porcelain')).split('\n\n').find((e) => [path, there].includes(e.split('\n', 1)[0].slice('worktree '.length)));
-  return !entry ? 'none' : /^locked/m.test(entry) ? 'part' : 'whole';
+/** The git folder of the worktree that's being made, wherever it is; null when git hadn't begun it, or has taken it back. */
+async function ownTree(m: Making): Promise<string | null> {
+  const trees = join((await git(m.main, 'rev-parse', '--path-format=absolute', '--git-common-dir')).trim(), 'worktrees');
+  for (const name of await readdir(trees).catch(() => [] as string[])) if ((await readFile(join(trees, name, 'locked'), 'utf8').catch(() => '')).trim() === reasonOf(m)) return join(trees, name);
+  return null;
 }
+/** Git writes a worktree's index once all its files are there: only the project's hook runs after that. */
+const whole = (own: string) => existsSync(join(own, 'index'));
+
+/** What was begun of it goes, and nothing else: no folder that was there before, nor another's worktree at the same path. */
+async function takeBack(m: Making): Promise<void> {
+  const own = await ownTree(m);
+  if (own) {
+    const leads = (await readFile(join(m.path, '.git'), 'utf8').catch(() => '')).match(/^gitdir: (.+)$/m)?.[1];
+    const real = (p: string) => realpath(p).catch(() => p);
+    if (leads && (await real(resolve(m.path, leads))) === (await real(own))) await rm(m.path, { recursive: true, force: true });
+    // The empty one git begins with.
+    else await rmdir(m.path).catch(() => {});
+    await rm(own, { recursive: true, force: true });
+  }
+  // Its branch, when nothing was added to it.
+  if (m.branch && m.start && (await tipOf(m.main, m.branch)) === m.start) await git(m.main, 'branch', '-D', m.branch).catch(() => {});
+  // The folders all of a project's go in: neither goes with anything in it.
+  if (m.first) await rmdir(dirname(m.path)).then(() => rmdir(dirname(dirname(m.path)))).catch(() => {});
+}
+const tipOf = (main: string, branch: string) => git(main, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`).then((x) => x.trim(), () => null);
 
 /** The project's hook that git runs once a worktree is made, named from the project's folder. Null without one. */
 async function checkoutHook(main: string): Promise<string | null> {
@@ -171,35 +195,87 @@ async function checkoutHook(main: string): Promise<string | null> {
  * that went wrong is the project's hook, git had made it, and it's kept.
  */
 export async function addWorktree(main: string, path: string, o: { newBranch?: string; at?: string; detach?: boolean; keepWhole?: boolean }, limitMs = MAKING_MS): Promise<void> {
-  const ref = o.newBranch && `refs/heads/${o.newBranch}`;
-  const tip = () => git(main, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`).then((x) => x.trim(), () => null);
   const start = (await git(main, 'rev-parse', '--verify', '--quiet', `${o.at ?? 'HEAD'}^{commit}`).catch(() => '')).trim();
-  const taken = !!ref && !!(await tip());
-  // One that's away (on a disk that isn't there, deleted by hand) is listed too, and somebody's.
-  const before = await listedAt(main, path);
-  // The folder all of a project's go in, when this is the first.
-  const first = !existsSync(dirname(path));
-  await mkdir(dirname(path), { recursive: true });
-  const { code, late, said } = await gitFor(main, limitMs, ['worktree', 'add', ...(o.newBranch ? ['-b', o.newBranch] : []), ...(o.detach ? ['--detach'] : []), path, ...(o.at ? [o.at] : [])]);
-  if (code === 0) return;
-  const made = before === 'none' ? await listedAt(main, path).catch(() => 'none' as const) : 'none';
-  const hook = made === 'whole' ? ((await checkoutHook(main)) ?? 'post-checkout') : null;
-  const minutes = limitMs >= 60_000 ? `${Math.round(limitMs / 60_000)} minutes` : `${Math.round(limitMs / 1000)} seconds`;
-  const what = late ? `hadn’t finished after ${minutes} and was stopped` : `failed (exit ${code ?? 'by a signal'})`;
-  if (hook && o.keepWhole) return console.warn(`git: the project’s hook ${hook} ${what}; the worktree is there`);
-  if (made !== 'none') {
-    await git(main, 'worktree', 'remove', '--force', '--force', path).catch(() => {});
-    await rm(path, { recursive: true, force: true }).catch(() => {});
-    await git(main, 'worktree', 'prune').catch(() => {});
+  const m: Making = { mark: newMark(), main, path, at: Date.now(), start, first: !existsSync(dirname(path)) };
+  await writeMaking(m);
+  try {
+    // By itself, and refused when there's one of that name: so it's known to be this one's to take back.
+    if (o.newBranch) {
+      await git(main, 'branch', o.newBranch, ...(o.at ? [o.at] : [])).catch((err) => {
+        throw new GitError(String((err as { stderr?: string }).stderr || (err as Error).message).trim());
+      });
+      m.branch = o.newBranch;
+      await writeMaking(m);
+    }
+    await mkdir(dirname(path), { recursive: true });
+    let noted = Promise.resolve();
+    const { code, late, said } = await gitFor(main, limitMs, ['worktree', 'add', '--lock', '--reason', reasonOf(m), ...(o.detach ? ['--detach'] : []), path, ...(o.newBranch ? [o.newBranch] : o.at ? [o.at] : [])], (pid) => {
+      noted = processStarted(pid).then((started) => writeMaking(Object.assign(m, { pid, started }))).catch((err) => console.error('git: the checkout being made:', err));
+    });
+    await noted;
+    const unlock = () => git(main, 'worktree', 'unlock', path);
+    if (code === 0) return void (await unlock());
+    const own = await ownTree(m);
+    const hook = own && whole(own) ? ((await checkoutHook(main)) ?? 'post-checkout') : null;
+    const minutes = limitMs >= 60_000 ? `${Math.round(limitMs / 60_000)} minutes` : `${Math.round(limitMs / 1000)} seconds`;
+    const what = late ? `hadn’t finished after ${minutes} and was stopped` : `failed (exit ${code ?? 'by a signal'})`;
+    if (hook && o.keepWhole) {
+      await unlock();
+      return console.warn(`git: the project’s hook ${hook} ${what}; the worktree is there`);
+    }
+    const words = said.replace(/^Preparing worktree.*\n?/m, '').split('\n').slice(-6).join('\n').trim();
+    throw new GitError(hook ? `the project’s hook ${hook} ${what}, so the new checkout was taken back${words ? `: ${words}` : ''}` : late ? `git ${what} while it made the checkout` : words || `git worktree add ${what}`);
+  } catch (err) {
+    await takeBack(m).catch((e) => console.error(`git: what was begun at ${path}:`, e));
+    throw err;
+  } finally {
+    await forgetMaking(m).catch((err) => console.error('git: the checkout that was being made:', err));
   }
-  // Its branch, when this made it and nothing was added to it.
-  if (ref && !taken && start && (await tip()) === start) await git(main, 'branch', '-D', o.newBranch!).catch(() => {});
-  if (first) {
-    await rmdir(dirname(path)).catch(() => {});
-    await rmdir(dirname(dirname(path))).catch(() => {});
+}
+
+/**
+ * What an ah that was stopped was still making, once, before this one makes any: git and the project's hook end, and
+ * what they made goes, as its start was never answered. One whose hook had come to its end by itself stays when
+ * something was done in it since: it's an ordinary worktree then.
+ */
+export async function endUnfinished(): Promise<void> {
+  for (const m of await unfinished()) {
+    try {
+      // On a disk that isn't there: at a later start.
+      if (!existsSync(m.main)) continue;
+      const cut = (await endGroup(m)) || m.at < Date.now() - uptime() * 1000;
+      const own = await ownTree(m);
+      if (own && !cut && whole(own) && !(await asMade(m))) {
+        await git(m.main, 'worktree', 'unlock', m.path);
+        console.warn(`git: ${m.path} was made as ah stopped, and has been worked in since: it stays`);
+      } else {
+        await takeBack(m);
+        console.warn(`git: ah was stopped while it made ${m.path}: taken back`);
+      }
+      await forgetMaking(m);
+    } catch (err) {
+      console.error(`git: what was left half made at ${m.path}:`, err);
+    }
   }
-  const words = said.replace(/^Preparing worktree.*\n?/m, '').split('\n').slice(-6).join('\n').trim();
-  throw new GitError(hook ? `the project’s hook ${hook} ${what}, so the new checkout was taken back${words ? `: ${words}` : ''}` : late ? `git ${what} while it made the checkout` : words || `git worktree add ${what}`);
+}
+/** Nothing in it but what git put there, and what git ignores. One that can't be asked may have more. */
+const asMade = async (m: Making) => {
+  const [head, status] = await Promise.all([git(m.path, 'rev-parse', 'HEAD'), git(m.path, 'status', '--porcelain')]).catch(() => ['', '?']);
+  return head.trim() === m.start && !status.trim();
+};
+/** Ends git and the hook it waits for, if they still run. Only that very process: its number may be another's by now. */
+async function endGroup(m: Making): Promise<boolean> {
+  const runs = async () => !!m.pid && !!m.started && (await processStarted(m.pid)) === m.started;
+  if (!(await runs())) return false;
+  for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
+    try {
+      process.kill(-m.pid!, signal);
+    } catch {
+      return true;
+    }
+    for (let i = 0; i < 20 && (await runs()); i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  return true;
 }
 
 export async function createWorktree(dir: string, name: string, fromRef?: string, limitMs?: number): Promise<Worktree> {
@@ -366,7 +442,7 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
     const base = (await git(repo, 'rev-parse', '--abbrev-ref', 'HEAD').catch(() => 'HEAD')).trim();
     for (const block of porcelain.split('\n\n')) {
       const path = block.match(/^worktree (.+)$/m)?.[1];
-      if (!path || !path.startsWith(root)) continue;
+      if (!path || !path.startsWith(root) || beingMade(block)) continue;
       const branch = block.match(/^branch refs\/heads\/(.+)$/m)?.[1] ?? '(detached)';
       const head = block.match(/^HEAD (\w+)$/m)?.[1]?.slice(0, 7) ?? '';
       const [status, ahead] = await Promise.all([

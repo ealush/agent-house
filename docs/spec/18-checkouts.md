@@ -57,7 +57,11 @@ when `checkouts.autoIsolate` is enabled (the default).
 Making it may take up to ten minutes: git runs the project's own `post-checkout` hook with it, and one
 that installs takes a while. One that can't be made is taken back, folder and branch, and the refusal
 names the hook when that's what failed or never ended. A checkout made again for a session that goes on
-stays also when its hook fails: all of it is there.
+stays also when its hook fails: all of it is there. Two sessions that shared one and come back at once
+get the same one again. Only the start that made something takes it away. Meanwhile everything else goes
+on: a fork holds nothing of its parent while its checkout is made. An ah that's stopped while the hook
+runs answers nobody, so the next one ends the hook and takes the checkout and its branch back; one whose
+hook had ended by itself, and that has been worked in since, stays.
 
 Isolation is skipped automatically when:
 - the preset is a plain shell (`!preset.command` or `preset.id === "shell"`),
