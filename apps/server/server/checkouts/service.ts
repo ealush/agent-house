@@ -403,7 +403,7 @@ export class CheckoutsService {
 
     // Shells are observers: never claim or collide with writer ownership, just track the row if present.
     if (!isWriter) {
-      const existing = await this.db.checkout.findUnique({ where: { path: id.checkoutRoot } });
+      const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       if (!existing) {
         return { checkoutId: null, worktree: null, cwd: absCwd, env: { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot }, ports: null, rollback: async () => {} };
       }
@@ -422,7 +422,7 @@ export class CheckoutsService {
     const claimed = await this.claimExistingCheckout({
       uid: input.uid,
       repoRoot: id.repoRoot,
-      path: id.checkoutRoot,
+      path: await this.knownAs(id.checkoutRoot),
       kind,
       branch: id.branch,
       headSha: id.headSha,
@@ -598,7 +598,7 @@ export class CheckoutsService {
     }
 
     if (!isCodingAgentPreset(input.preset)) {
-      const existing = await this.db.checkout.findUnique({ where: { path: id.checkoutRoot } });
+      const existing = await this.db.checkout.findUnique({ where: { path: await this.knownAs(id.checkoutRoot) } });
       const env = existing ? await this.buildEnv(existing) : { AH_WORKSPACE_ROOT: id.checkoutRoot, AH_REPO_ROOT: id.repoRoot };
       return { checkoutId: existing?.id ?? null, cwd: absCwd, recreated, env, rollback: async () => {} };
     }
@@ -606,7 +606,7 @@ export class CheckoutsService {
     const claimed = await this.claimExistingCheckout({
       uid: input.uid,
       repoRoot: id.repoRoot,
-      path: id.checkoutRoot,
+      path: await this.knownAs(id.checkoutRoot),
       kind: id.isWorktree ? 'worktree' : 'main',
       branch: id.branch,
       headSha: id.headSha,
@@ -644,6 +644,18 @@ export class CheckoutsService {
     if (named) return named;
     const places = await Promise.all(rows.map((r) => placeIn(r.path, abs)));
     return innermost(rows.filter((_, i) => places[i] !== null));
+  }
+
+  /**
+   * The path a worktree's row has: git and tmux name one kept behind a link by its real place, ah's
+   * row by the name it was made under. Ah's own row, should an earlier version have made a second.
+   */
+  private async knownAs(path: string): Promise<string> {
+    const placeOf = (p: string) => realpath(p).catch(() => p);
+    const rows = await this.db.checkout.findMany({ where: { kind: 'worktree' }, select: { path: true, managed: true } });
+    const [place, ...places] = await Promise.all([path, ...rows.map((r) => r.path)].map(placeOf));
+    const same = rows.filter((r, i) => places[i] === place);
+    return (same.find((r) => r.managed) ?? same.find((r) => r.path === path) ?? same[0])?.path ?? path;
   }
 
   /** Releases exclusive writer ownership when a session ends. */
@@ -700,6 +712,14 @@ export class CheckoutsService {
       if (root) repos.add(root);
     }
 
+    // A second row an earlier version made for one of ah's own worktrees, under its real place (knownAs):
+    // it goes once no session has its ports.
+    const own = await Promise.all(rows.filter((r) => r.managed).map(async (r) => [r.path, await realpath(r.path).catch(() => r.path)]));
+    const behindLinks = new Set(own.filter(([path, place]) => path !== place).map(([, place]) => place));
+    for (const row of rows.filter((r) => behindLinks.has(r.path) && !r.managed && !(r.ownerUid && activeUids.has(r.ownerUid)))) {
+      await this.db.checkout.delete({ where: { id: row.id } }).catch(() => {});
+      rows.splice(rows.indexOf(row), 1);
+    }
     const byPath = new Map<string, CheckoutRow>(rows.map((r) => [resolve(r.path), r]));
 
     // Ensure every discovered repo's main checkout & managed worktrees are represented in SQLite.

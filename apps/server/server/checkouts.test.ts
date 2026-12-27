@@ -500,6 +500,44 @@ test('a resume never leaves the worktree through a link its branch has put there
   }
 });
 
+test('a worktree kept behind a link is one checkout, by either of its names: one row, one block of ports, one writer', async () => {
+  for (const linked of [false, true]) {
+    const b = await appBed(linked);
+    try {
+      const { ports, checkoutId } = b.acq;
+      const real = realpathSync(b.top);
+      const rows = async () => (await b.db.checkout.findMany({ where: { kind: 'worktree' } })).map((r) => [r.id, r.path, r.managed]);
+      // The regular look at what's on disk: git names it by its real place.
+      b.facts.live = [{ uid: 'u1', cwd: join(real, 'packages', 'app'), agent: 'claude' } as LiveSessionFact];
+      b.facts.records = [{ id: 'u1', harnessId: 'h1', lifecycle: 'live', cwd: b.acq.cwd, worktree: b.acq.worktree!, lastActivityAt: 0 } as SessionRecordFact];
+      await b.svc.reconcile();
+      assert.deepEqual(await rows(), [[checkoutId, b.top, true]], `${linked} the regular look`);
+      for (const cwd of [b.acq.cwd, join(real, 'packages', 'app')]) {
+        const back = await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd, worktreeMeta: b.acq.worktree! });
+        assert.deepEqual([back.checkoutId, back.env.AH_DEV_PORT], [checkoutId, String(ports!.start)], `${linked} resumed in ${cwd}`);
+        const shell = await b.svc.acquireForLaunch({ uid: 'sh', preset: { id: 'shell', command: '' }, cwd, name: 'Shell' });
+        assert.equal(shell.checkoutId, checkoutId, `${linked} a shell in ${cwd}`);
+        // Another agent isn't let in beside its writer.
+        await assert.rejects(b.svc.acquireForLaunch({ uid: 'u2', preset: b.claude, cwd, name: 'Second', explicitWorktree: false }), (err: CheckoutError) => err.code === 'checkout_owned', `${linked} ${cwd}`);
+      }
+      assert.deepEqual(await rows(), [[checkoutId, b.top, true]], `${linked} still one`);
+      if (!linked) continue;
+      // A host that has a second one from before: it stays while a session has its ports, and the first is used again.
+      await b.db.checkout.create({ data: { id: 'second', repoRoot: b.repo, path: real, kind: 'worktree', managed: false, ownerUid: 'u1', portStart: 41_996, portEnd: 41_999 } });
+      await b.svc.reconcile();
+      assert.equal((await rows()).length, 2);
+      assert.equal((await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd: real, worktreeMeta: b.acq.worktree! })).checkoutId, checkoutId);
+      b.facts.live = [];
+      b.facts.records = [];
+      await b.svc.releaseOwner('u1');
+      await b.svc.reconcile();
+      assert.deepEqual(await rows(), [[checkoutId, b.top, true]], 'gone with its session');
+    } finally {
+      await b.end();
+    }
+  }
+});
+
 test('cleanup knows a worktree by the conversation and the session in a folder of it', async () => {
   for (const linked of [false, true]) {
     const b = await appBed(linked);
