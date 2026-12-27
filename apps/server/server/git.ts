@@ -3,8 +3,8 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, rmdir, stat, lstat } from 'node:fs/promises';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { mkdir, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -102,11 +102,19 @@ export async function initRepo(dir: string): Promise<void> {
 
 export type Worktree = { path: string; branch: string; repo: string };
 
+/** A branch and folder nobody has yet, by this name: a few short tries, then ones too long to be taken. */
+async function freeName(main: string, name: string): Promise<{ path: string; branch: string }> {
+  for (let tries = 0; ; tries++) {
+    const slug = `${name}-${randomBytes(tries < 3 ? 2 : 8).toString('hex')}`;
+    const at = { path: join(worktreeRoot(main), slug), branch: `ah/${slug}` };
+    const taken = existsSync(at.path) || (await git(main, 'show-ref', '--verify', '--quiet', `refs/heads/${at.branch}`).then(() => true, () => false));
+    if (!taken || tries >= 5) return at;
+  }
+}
+
 export async function createWorktree(dir: string, name: string, fromRef?: string): Promise<Worktree> {
   const main = await mainRepo(dir);
-  const slug = `${slugify(name)}-${randomBytes(2).toString('hex')}`;
-  const path = join(worktreeRoot(main), slug);
-  const branch = `ah/${slug}`;
+  const { path, branch } = await freeName(main, slugify(name));
   await mkdir(dirname(path), { recursive: true });
   try {
     // `fromRef` pins the base (a fork starts from its parent's branch HEAD, which
@@ -116,6 +124,41 @@ export async function createWorktree(dir: string, name: string, fromRef?: string
     throw new GitError(String((err as { stderr?: string }).stderr ?? err).trim());
   }
   return { path, branch, repo: main };
+}
+
+/** `path` with the links in as much of it as there is taken out: a folder that's gone has a parent, which may be one. */
+async function settled(path: string): Promise<string> {
+  const abs = resolve(path);
+  for (let at = abs; ; at = dirname(at)) {
+    const real = await realpath(at).catch(() => null);
+    if (real) return join(real, relative(at, abs));
+    if (at === dirname(at)) return abs;
+  }
+}
+
+/** Where `path` is in the folder `top`, by where both really are: '' for `top` itself, null outside it. Either may be gone. */
+export async function placeIn(top: string, path: string): Promise<string | null> {
+  const [at, there] = await Promise.all([settled(top), settled(path)]);
+  return there === at ? '' : there.startsWith(at + sep) ? there.slice(at.length + 1) : null;
+}
+
+/** The folder at `place` in a worktree, or the nearest one above it that's there. Never through a link that leads out of it. */
+export async function folderIn(worktree: string, place: string): Promise<string> {
+  for (let at = place; at && at !== '.'; at = dirname(at)) {
+    const there = join(worktree, at);
+    if ((await stat(there).catch(() => null))?.isDirectory() && (await placeIn(worktree, there))) return there;
+  }
+  return worktree;
+}
+
+/**
+ * Where `dir`, a folder of a project, is in another worktree of it: what's started in packages/app
+ * runs in the worktree's packages/app. The nearest folder above it when the worktree's commit
+ * hasn't that one (nobody committed it), and never one a link there leads out to.
+ */
+export async function sameFolderIn(worktree: string, dir: string): Promise<string> {
+  // git's word for it, not the path's: `dir` may be reached through a link.
+  return folderIn(worktree, (await git(dir, 'rev-parse', '--show-prefix').catch(() => '')).replace(/\/?\n$/, ''));
 }
 
 const origin = async (dir: string) => (await git(dir, 'remote', 'get-url', 'origin').catch(() => '')).trim();
