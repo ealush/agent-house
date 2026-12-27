@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, firefox, webkit, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
-import { ASKS } from './asks.ts';
+import { ASKS, olderHost } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { chrome } from './reviewHost.ts';
 
@@ -37,7 +37,7 @@ const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a deskt
 /** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
 const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -109,11 +109,12 @@ const asks = (name: string) => writeFileSync(`${files.get(name)![0]}.go`, '');
 const rowsOf = async (name: string) => Number(ah.tmux('display-message', '-p', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, '#{window_height}'));
 
 /** Its terminal, attached and at rest; `told`: every size sent to the host, `sent`: everything else. */
-async function open(name: string, width: number, height: number, font: number, options: BrowserContextOptions, on = browser) {
+async function open(name: string, width: number, height: number, font: number, options: BrowserContextOptions, on = browser, first?: (page: Page) => Promise<unknown>) {
   const uid = (await windows()).find((w) => w.name === files.get(name)![1])!.uid;
   const ctx = await on.newContext({ ...options, viewport: { width, height } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15_000);
+  await first?.(page);
   const told: number[] = [];
   const sent: { t: string; d?: string; n?: number }[] = [];
   page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => {
@@ -620,7 +621,7 @@ for (const [name, width, height, options] of FOLDS) {
     const aside = await over(page);
     if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-2.png`) });
     assert.ok(aside.answers === 0 && aside.bar <= 56 && aside.rows >= before.rows + 6, JSON.stringify([before, aside]));
-    assert.equal(/xterm-helper/.test(aside.keyboard), !phone, 'the terminal has the keyboard, where no finger would raise one over it');
+    assert.doesNotMatch(aside.keyboard, /xterm-helper/, 'the terminal has the keyboard once you go there');
     assert.ok((await inSight(page)).some((l) => l.includes('No, and tell Claude')), (await inSight(page)).slice(-3).join(' | '));
     // Pressed twice, the second press lands where the card has just come back.
     const answer = await middle(bar.getByRole('button', { name: 'Answer' }));
@@ -655,7 +656,7 @@ test('a card with room can be folded too, at no cost of a row; the next request 
   await small.focus();
   await page.keyboard.press('Enter');
   await page.locator('.ask-folded').waitFor();
-  assert.match((await over(page)).keyboard, /xterm-helper/);
+  assert.doesNotMatch((await over(page)).keyboard, /xterm-helper/);
   // The key that approves gives no answer that isn't in sight.
   await page.waitForTimeout(600);
   await page.keyboard.press('Control+Alt+Enter');
@@ -675,6 +676,65 @@ test('a card with room can be folded too, at no cost of a row; the next request 
   await page.locator('.ask-banner', { hasText: 'publish' }).waitFor();
   assert.equal(await page.locator('.ask-folded').count(), 0);
   assert.ok(!got(), 'and nothing was answered');
+  await ctx.close();
+});
+
+/** A key held down as a keyboard repeats it, or pressed twice in a row. */
+const held = async (page: Page, key: string) => { for (let i = 0; i < 12; i++) { await page.keyboard.down(key); await page.waitForTimeout(i ? 33 : 500); } await page.keyboard.up(key); };
+const twice = async (page: Page, key: string) => { await page.keyboard.press(key); await page.waitForTimeout(120); await page.keyboard.press(key); };
+
+for (const [engine, type, path] of ENGINES) {
+  const name = `cut, by key in ${engine}`;
+  test(`${name}: the key that folds the card never reaches the agent, held or pressed twice; Shift+Tab goes to the terminal`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const { ctx, page } = await open(name, 1280, 420, 12, {}, own ?? browser);
+    asks(name);
+    const got = () => existsSync(`${files.get(name)![0]}.got`);
+    const bar = page.locator('.ask-folded');
+    const folds = [page.locator('button.ask-cut', { hasText: 'Read it in the terminal' }), page.getByRole('button', { name: 'Fold this card' })];
+    for (const by of folds)
+      for (const [how, press, key] of [['held', held, 'Enter'], ['twice', twice, 'Enter'], ['twice', twice, 'Space']] as const) {
+        await by.waitFor();
+        await page.waitForTimeout(600);
+        await by.focus();
+        await press(page, key);
+        await page.waitForTimeout(500);
+        if (process.env.AH_SHOTS && how === 'held') await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}.png`) });
+        assert.deepEqual([got(), await bar.count()], [false, 1], `${key} ${how}: the agent heard nothing, and the card stays aside`);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Answer');
+        await held(page, 'Enter');
+        await bar.waitFor({ state: 'detached' });
+        await page.waitForTimeout(500);
+        assert.ok(!got(), 'nor of the way back');
+      }
+    await folds[0].focus();
+    await page.keyboard.press('Enter');
+    await bar.waitFor();
+    await page.keyboard.press('Shift+Tab');
+    assert.match((await over(page)).keyboard, /xterm-helper/);
+    await page.keyboard.press('x');
+    await until(got, 5000, 'the terminal takes keys again');
+    await ctx.close();
+  });
+}
+
+test('a card with a plain Approve comes back by key without a key for the terminal', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded by key, a plain Approve';
+  const { ctx, page } = await open(name, 1280, 720, 12, {}, browser, olderHost);
+  asks(name);
+  await page.locator('.ask-banner .actions .btn', { hasText: 'Approve' }).waitFor();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Fold this card' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.ask-folded').waitFor();
+  await page.getByRole('button', { name: 'Answer', exact: true }).focus();
+  await held(page, 'Enter');
+  await page.locator('.ask-folded').waitFor({ state: 'detached' });
+  await page.waitForTimeout(500);
+  assert.ok(!existsSync(`${files.get(name)![0]}.got`), 'the agent heard nothing');
+  assert.doesNotMatch((await over(page)).keyboard, /xterm-helper/);
   await ctx.close();
 });
 
