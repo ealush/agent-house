@@ -328,6 +328,36 @@ const WAITS_OVER_BOX = [
     hooks: [{ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_03', tool_input: { questions: [{ question: 'Which color should the orbit page have?', header: 'Color', multiSelect: false, options: [{ label: 'Blue', description: 'Calm' }, { label: 'Green', description: 'Fresh' }] }] } }],
   },
 ];
+// The owner's own report: a card with only No, where the terminal had three answers.
+test('a command longer than a narrow terminal, under a warning and a countdown: every answer it has, and the yes goes in', async () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'ah-it-')), 'narrow.txt');
+  writeFileSync(file, [
+    ' │ node /var/tmp/orbit/scratchpad/try.mts', ' │  2>&1 | grep -v Warn;', ' │  node_modules/.bin/tsc --noEmit -p . | head', '╌'.repeat(49),
+    ' Dangerous rm operation not ruled out — the shell', ' may read this command differently than it was', ' parsed', '',
+    ' ⚠ Claude Code will automatically block this', ' request in 1:32, to avoid holding up an', ' unattended session', '',
+    ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and switch to auto mode · auto mode', '      handles these prompts for you', '   3. No', ' ↑ 14 more lines', ' tab to amend · ctrl+x ctrl+k t… · esc to cancel',
+  ].join('\n'));
+  const { ah, uid, log, window, hook } = await session('49x20', file);
+  try {
+    const call = { tool_name: 'Bash', tool_input: { command: 'cd /home/me/code/orbit && pnpm vitest run;\nnode /var/tmp/orbit/scratchpad/try.mts 2>&1 | grep -v Warn; node_modules/.bin/tsc --noEmit -p . | head' }, tool_use_id: 'toolu_01' };
+    hook({ hook_event_name: 'SessionStart', source: 'startup' });
+    hook({ hook_event_name: 'UserPromptSubmit' });
+    hook({ hook_event_name: 'PreToolUse', ...call });
+    hook({ hook_event_name: 'PermissionRequest', ...call });
+    hook(PROMPT);
+    const w = await until(async () => { const q = await window(); return q?.status === 'waiting' && q.statusSource === 'hook' && q.ask?.options?.length ? q : null; }, 15_000, 'asks');
+    assert.deepEqual(w.ask.options.map((o: any) => o.label), ['Yes', 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No']);
+    assert.deepEqual([w.ask.unseen, w.answerable], [true, false], 'said as seen in part, and no Approve on an alert');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve', prompt: w.askId } })).status, 409);
+    assert.equal(keys(log), '');
+    const yes = await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: w.askId } });
+    assert.equal(yes.status, 200, yes.body);
+    await until(() => keys(log) === '1', 5000, 'answered');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 for (const { screens, ask, says, hooks } of WAITS_OVER_BOX) {
   test(`one that came while words stood in the box waits, for its terminal only (${ask})`, async () => {
     const beds = await Promise.all(screens.map((name) => session(name.split('-').at(-1)!, path(`../server/fixtures/over-a-request/claude-2.1.358-${name}.txt`), 'answered-main-running-80x24')));

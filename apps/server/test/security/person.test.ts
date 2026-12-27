@@ -189,18 +189,17 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
     refused(await http(ah, 'POST', at('send'), { ...call, body: { text: '2' } }), 'person_only', `${who}, typed`);
   }
   assert.equal(s.keys(), '', 'nothing typed');
-  // Two rules, in this order (Core.answer, Core.choose): who may give a yes, then whether one can be given at all. Out of
-  // sight in part, it can't be, so a person hears that; anyone else hears first that it isn't theirs to give.
+  // Out of sight in part, a yes is a person's alone, by its own row; Approve's key isn't one for them either.
   w = await prompted(/&& git push --force/, 'pnpm test && git push --force origin main');
   await until(async () => (await s.w())?.ask?.unseen, 10_000, 'known to be cut');
   w = await s.w();
-  for (const [who, call] of others()) {
-    const r = await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } });
-    assert.deepEqual([r.status, r.json().code], [403, 'guardrail_blocked'], `${who}, cut off: ${r.body}`);
+  for (const [who, call] of others()) for (const [how, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) {
+    const r = await http(ah, 'POST', at(how), { ...call, body: { ...body, prompt: w.askId } });
+    assert.deepEqual([r.status, r.json().code], [403, 'guardrail_blocked'], `${who}, cut off, ${how}: ${r.body}`);
     assert.match(r.json().error, /^only you can approve this: it can't be checked that its screen shows all of it/, who);
   }
-  for (const [who, call] of people()) for (const [how, body] of [['answer', { answer: 'approve' }], ['choose', { key: '1' }]] as const) {
-    const r = await http(ah, 'POST', at(how), { ...call, body: { ...body, prompt: w.askId } });
+  for (const [who, call] of people()) {
+    const r = await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } });
     assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], `${who}, cut off: ${r.body}`);
   }
   assert.equal(s.keys(), '', 'nothing typed');

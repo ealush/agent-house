@@ -804,7 +804,7 @@ test('a request is read from its beginning, however tall it is; what an agent do
   for (const activity of [10, 10, 11]) assert.deepEqual([(await read('@1', activity)).length, (await read('@1', activity))[0], read.kept.get('@1')!.lines.length], [40, 'row 10', 50]);
 });
 
-test('a yes is offered on every recorded request that is whole, and on none that is cut or whose agent has no proof', async () => {
+test('every recorded request keeps its yes, and one that is cut or whose agent has no proof says so', async () => {
   const dir = new URL('./fixtures/permission/', import.meta.url);
   const wrong: string[] = [];
   let whole = 0;
@@ -814,10 +814,10 @@ test('a yes is offered on every recorded request that is whole, and on none that
     // Codex's question about edits leaves the edit out; a tool of an MCP server has a form of its own.
     const cut = rows.some((l) => /↑ \d+ more lines?|\[… \d+ lines?\]/.test(l)) || /edits|mcp/.test(name) && name.startsWith('codex');
     const { ask } = await reading(rows, { agent: name.split('-')[0], cols });
-    if (!!ask.unseen !== cut || !!ask.options?.some((o) => /^(?:Yes|Allow)\b/.test(o.label)) === cut) wrong.push(`${name}: ${JSON.stringify(ask).slice(0, 200)}`);
+    if (!!ask.unseen !== cut || !ask.options?.some((o) => /^(?:Yes|Allow)\b/.test(o.label))) wrong.push(`${name}: ${JSON.stringify(ask).slice(0, 200)}`);
     if (!cut) whole++;
     // The same screen of an agent ah knows no proof of.
-    if (!(await reading(rows, { agent: 'muse', cols })).ask.unseen) wrong.push(`${name}: no proof is known, and it has a yes`);
+    if (!(await reading(rows, { agent: 'muse', cols })).ask.unseen) wrong.push(`${name}: no proof is known, and it doesn't say so`);
   }
   assert.deepEqual(wrong, []);
   assert.ok(whole >= 14, `${whole} whole ones`);

@@ -359,8 +359,8 @@ function shownItem(q: QueueItem): QueueItem {
 /** What picks a picker's option: its key, or for a cursor list the moves and Enter. */
 const pickKeys = (picker: { cursor?: number }, key: string) => (key.startsWith('nav:') ? cursorKeys(picker.cursor ?? 0, Number(key.slice(4))) : [key]);
 
-/** Why there's no yes from here to a request whose beginning is off its screen (Ask.unseen). */
-const unseen = (ask: WindowView['ask']) => `${ask?.cut ? 'only part of this request is on its screen' : "ah can't tell whether all of this request is on its screen"}: read all of it in its terminal, and approve it there`;
+/** Why Approve isn't taken for a request that isn't all in sight (Ask.unseen): its own row is. */
+const unseen = (ask: WindowView['ask']) => `${ask?.cut ? 'only part of this request is on its screen' : "ah can't tell whether all of this request is on its screen"}: open it and pick its own yes, or answer it in its terminal`;
 
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
 type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; /** The question they go to, once `ready`. */ asks: () => Asked; stale: string; tries?: number };
@@ -2592,10 +2592,6 @@ export class Core {
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
-    if (!opt && w.ask?.unseen) {
-      this.guard(w, actorUid, owner);
-      throw new CoreError(409, unseen(w.ask), 'not_a_yes');
-    }
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
     const yes = !readsAsNo(opt.label);
     if (yes) this.guard(w, actorUid, owner);
