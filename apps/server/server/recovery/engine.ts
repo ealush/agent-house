@@ -24,7 +24,7 @@ import { ADAPTERS, DOC_ADAPTERS } from '../feed/feed.ts';
 import type { Entry } from '../feed/schema.ts';
 import type { StoreVersion } from '../feed/storeVersion.ts';
 import { answered, classify, lastError, quotedIn, progressed as progressedIn, standing as standingIn, transcriptErrors, type Finding } from './classify.ts';
-import { limitNotice } from '../limitWords.ts';
+import { limitNotice, noticesIn } from '../limitWords.ts';
 import { DomainError } from '../errors.ts';
 
 import type { RecoveryConfig } from './settings.ts';
@@ -322,7 +322,7 @@ export class RecoveryEngine {
         const is = standing(t.adapter, lines);
         if (is.last) this.answeredLast.set(key, is.last === 'answer');
         const quoted = quotedIn(t.adapter, lines, ADAPTERS[t.adapter]);
-        if (quoted.length) this.quotes.set(key, { notices: together(this.quotes.get(key)?.notices ?? [], quoted) });
+        if (quoted.length) this.quotes.set(key, { notices: [...new Set([...(this.quotes.get(key)?.notices ?? []), ...quoted])].slice(-50) });
         const done = this.settled.get(key);
         if (is.answered && done) done.until = null;
         const error = lastError(t.adapter, lines);
@@ -382,7 +382,7 @@ export class RecoveryEngine {
     if (v?.settled && this.quotes.get(key)?.version === v.version) return;
     const entries = await this.deps.entries(t.file, t.adapter).catch(() => null);
     this.answeredLast.set(key, !entries);
-    if (entries) this.quotes.set(key, { version: v?.settled ? v.version : undefined, notices: entries.slice(-50).flatMap((e) => e.parts.flatMap((p) => (p.type === 'text' && limitNotice(p.text, e.at / 1000)?.label) || [])) });
+    if (entries) this.quotes.set(key, { version: v?.settled ? v.version : undefined, notices: entries.slice(-50).flatMap((e) => noticesIn(e.parts.filter((p) => p.type !== 'notice'), e.at / 1000)) });
   }
 
   private budget(): boolean {

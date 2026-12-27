@@ -3,7 +3,7 @@
 // screen) in, a reason and any retry hint out. Unknown text is `unknown`, never
 // guessed into something recoverable.
 import type { Entry } from '../feed/schema.ts';
-import { limitNotice } from '../limitWords.ts';
+import { limitNotice, noticesIn } from '../limitWords.ts';
 
 export type Reason = 'rate_limit' | 'provider_unavailable' | 'credentials' | 'network' | 'process_exit' | 'unknown';
 
@@ -95,8 +95,6 @@ export function lastError(adapter: string, lines: string[]): { text: string; at?
   return null;
 }
 
-const wordsIn = (content: unknown): string =>
-  typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join(' ') : '';
 /**
  * What a transcript line is, between an agent and its provider: the model's own word or work, an error
  * in place of it, or something for it to answer (a message, a command's output). Null for the rest.
@@ -115,14 +113,16 @@ function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: numb
   return answered(e) ? 'answer' : e?.role === 'user' ? 'asked' : null;
 }
 
-/** The usage limits these lines quote, as `limitNotice` labels them: an agent, or you, that words a notice isn't refused by it. */
+/**
+ * The usage limits these lines quote, as `limitNotice` labels them: an agent, or you, that words a notice isn't
+ * refused by it, nor when a command prints one or it writes one into a file: those stand on its screen too.
+ */
 export function quotedIn(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): string[] {
   return lines.flatMap((line) => {
     const d = /hit your/i.test(line) ? read(line) : null;
     if (!d || errorIn(adapter, d) !== null) return [];
     const at = Date.parse(d.timestamp) || Date.now();
-    const said = wordsIn((d.message ?? d.payload)?.content) || (entry?.(d, 0)?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join(' ');
-    return limitNotice(said, at / 1000)?.label ?? [];
+    return noticesIn(d.message ?? (d.type === 'response_item' ? d.payload : entry?.(d, 0)?.parts.filter((p) => p.type !== 'notice')), at / 1000);
   });
 }
 

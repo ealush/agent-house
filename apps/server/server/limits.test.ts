@@ -315,12 +315,45 @@ test('refused once more just after the minute its notice names, it’s held for 
 
 test('a time of day that has just passed is that one, one that passed long ago is tomorrow’s, and a date is what it says', () => {
   const at = Date.parse('2026-12-20T14:00:40Z') / 1000; // 3:00:40 pm in Berlin
-  const of = (when: string, from = at) => (resetTime(`${when} (Europe/Berlin)`, from)! - at) / 60;
+  const of = (when: string, from = at, limit?: string) => (resetTime(`${when} (Europe/Berlin)`, from, limit)! - at) / 60;
   assert.deepEqual([of('3pm'), of('2:58pm'), of('3:01pm')].map((m) => Math.round(m * 60)), [-40, -160, 20]);
   assert.equal(Math.round(of('1pm') / 60), 22, 'tomorrow, by then');
   assert.equal(Math.round(of('Dec 21, 3pm') / 60), 24);
+  // How far off a time without its day can be depends on the limit. A session's runs five hours: further off, it has passed.
+  assert.deepEqual([of('1pm', at, 'Session limit'), of('6pm', at, 'Session limit'), of('9:30pm', at, 'Session limit')].map((m) => Math.round(m / 6) / 10), [-2, 3, -17.5]);
+  // Claude Code leaves the day out up to 24 hours ahead: a weekly one's 2 pm, said at 3, is tomorrow's.
+  assert.deepEqual([of('2pm', at, 'Weekly limit'), of('2:58pm', at, 'Weekly limit')].map((m) => Math.round(m)), [22 * 60 + 59, -3]);
+  // Codex leaves it out for today only.
+  const today = (h: number) => new Date(2026, 11, 20, h).getTime() / 1000;
+  assert.deepEqual([resetTime('8:00 AM', today(15), 'Usage limit'), resetTime('11:00 PM', today(15), 'Usage limit')], [today(8), today(23)]);
   // Just past midnight, 11:59 pm is yesterday's.
   assert.equal(resetTime('11:59pm (Europe/Berlin)', Date.parse('2026-12-20T23:00:10Z') / 1000), Date.parse('2026-12-20T22:59:00Z') / 1000);
+});
+
+test('Codex naming no time holds nothing, whatever time stands further down', async (t) => {
+  clock(t);
+  const screen = "■ You've hit your usage limit. Try again later.\n\n› The build is down, try again at Dec 27th, 2026 3:00 PM.";
+  const b = await bed({ agent: 'codex', lines: [codex('user', 'Fix it')] });
+  await b.tick(null, 'busy');
+  await b.tick(screen);
+  assert.equal(b.held(screen), null);
+});
+
+test('a weekly limit that ends at that time tomorrow is held until then, also in the hour after it', async (t) => {
+  for (const auto of [false, true]) for (const past of [6, 30, 59]) {
+    const go = clock(t, '2026-12-20T14:00:00Z'); // 3 pm in Berlin
+    go(past / 60);
+    const notice = "You've hit your weekly limit · resets 3pm (Europe/Berlin)";
+    const b = await bed({ auto, lines: [claude('user', 'Fix it')] });
+    await b.tick(null, 'busy');
+    b.lines.push(claude('assistant', notice, true));
+    await b.tick(notice);
+    assert.equal(b.held(notice), Math.round((24 - past / 60) * 100) / 100, `${past} minutes after`);
+    go(24 - past / 60 + 0.01);
+    await b.tick(notice);
+    assert.deepEqual([b.held(notice), b.did], [null, auto ? ['Go on'] : []]);
+    t.mock.timers.reset();
+  }
 });
 
 const QUOTED = "You've hit your weekly limit · resets Dec 27, 3pm (Europe/Berlin)";
@@ -349,6 +382,44 @@ test('a quoted notice holds nothing after Esc, or a command of yours, either', a
       await again.tick(QUOTED);
       assert.deepEqual([again.held(QUOTED), again.state()], [null, undefined], `${agent}: ${what}, and ah started again`);
       go(0);
+    }
+    t.mock.timers.reset();
+  }
+});
+
+test('nor however it’s quoted: without its time zone, in bold or as code, printed by a command, written into a file', async (t) => {
+  const bare = "You've hit your weekly limit · resets Dec 27, 3pm";
+  const codexs = "You've hit your usage limit. Upgrade to Pro or try again at Dec 27th, 2026 3:00 PM.";
+  const wrote = (agent: string, kind: 'call' | 'output', text: string) =>
+    agent === 'claude'
+      ? JSON.stringify({ type: kind === 'call' ? 'assistant' : 'user', timestamp: new Date().toISOString(), message: { content: [kind === 'call' ? { type: 'tool_use', id: 't1', name: 'Write', input: { file_path: 'a.txt', content: text } } : { type: 'tool_result', tool_use_id: 't1', content: text }] } })
+      : JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload: kind === 'call' ? { type: 'function_call', name: 'shell', arguments: JSON.stringify({ command: ['echo', text] }) } : { type: 'function_call_output', call_id: 'c', output: text } });
+  for (const agent of ['claude', 'codex'] as const) for (const auto of [false, true]) {
+    clock(t);
+    const says = agent === 'claude' ? claude : codex;
+    // What it writes, and how that stands on its screen.
+    const quotes: Record<string, [string, string]> = {
+      'words after it': [says('assistant', `It says "${bare}", so it was the weekly one.`), `● It says "${bare}", so it was the weekly one.`],
+      'at its end': [says('assistant', `It says: ${bare}`), `● It says: ${bare}`],
+      'as code': [says('assistant', `It looks for \`${bare}\` there.`), `● It looks for ${bare} there.`],
+      'in bold': [says('assistant', "You've hit your **weekly limit** · resets **Dec 27, 3pm**"), `● ${bare}`],
+      'Codex’s words': [says('assistant', `"${codexs}"`), `● "${codexs}"`],
+      'a command’s output': [wrote(agent, 'output', `a.txt:1:${bare}\na.txt:2:${codexs}`), `  ⎿  a.txt:1:${bare}`],
+      'a file it writes': [wrote(agent, 'call', `${bare}\nand more`), `  ⎿  1 ${bare}`],
+    };
+    for (const [what, [line, shown]] of Object.entries(quotes)) for (const below of ['❯ and now?\n  ⎿  Interrupted', '❯ /model\n  ⎿  Set model to Opus']) {
+      const screen = `${shown}\n\n${below}\n────────\n❯ `;
+      const b = await bed({ agent, auto, lines: [says('user', 'Hello')] });
+      await b.tick(null, 'busy');
+      b.lines.push(says('user', 'How is a limit worded?'), line);
+      await b.tick(shown);
+      b.lines.push(says('user', 'and now?'));
+      await b.tick(screen);
+      await b.tick(screen);
+      assert.deepEqual([b.held(screen), b.state()], [null, undefined], `${agent}: ${what}`);
+      const again = await bed({ agent, auto, lines: b.lines });
+      await again.tick(screen);
+      assert.deepEqual([again.held(screen), again.state()], [null, undefined], `${agent}: ${what}, and ah started again`);
     }
     t.mock.timers.reset();
   }
