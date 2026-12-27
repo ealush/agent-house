@@ -143,7 +143,8 @@ const RUN_OPENS = new RegExp(`(?:${RUNNERS}\\s*[({]?\\s*[[(]?|do shell script|\\
 const RUN_CALL = new RegExp(`${RUNNERS}\\s*\\(\\s*\\[?([^()\\n]{0,200})`, 'g');
 const EVALS = /\.(?:then|map|forEach)\(\s*(?:eval|exec|Function)\b|(?<!\.)\b(?:exec|eval|Function|compile|loadstring)\s*[(\s]|\b(?:instance_eval|class_eval|runInThisContext|runInNewContext)\b/;
 const ONLINE = /urlopen|requests\.|urllib|httpx|\bfetch\s*\(|https?:\/\/|https?\.get|LWP|Net::HTTP|open-uri|curl_exec|file_get_contents\s*\(\s*['"]http/;
-const REMOVERS = String.raw`\b(?:rmtree|rmSync|rimraf\w*|rm_rf|rm_r|remove_entry_secure|remove_tree|emptyDir\w*|removeSync|remove_dir_all|removeDirectory|fs(?:p|\.promises)?\.rm|rmdirSync)\s*[(\s]`;
+/** Perl's `unlink glob` as well: one file by its name is no more than `rm` of it, all that a pattern finds is. */
+const REMOVERS = String.raw`\b(?:unlink[(\s]+glob|rmtree|rmSync|rimraf\w*|rm_rf|rm_r|remove_entry_secure|remove_tree|emptyDir\w*|removeSync|remove_dir_all|removeDirectory|fs(?:p|\.promises)?\.rm|rmdirSync)\s*[(\s]`;
 const REMOVES = new RegExp(REMOVERS);
 const REMOVE_CALL = new RegExp(`${REMOVERS}\\s*([^()\\n]{0,200})`, 'g');
 const REMOVE_OPENS = new RegExp(`${REMOVERS}[^'"\`;\\n]{0,80}$`);

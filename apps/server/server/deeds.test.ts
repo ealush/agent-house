@@ -119,6 +119,12 @@ test('what Codex would type into a terminal is judged as the command it is, and 
   assert.ok(rule(real.slice(real.indexOf('Would you like'), real.indexOf('› 1.'))), 'as Codex draws it: a folder deleted in a place nobody can say');
 });
 
+test('what Perl deletes by a pattern is deleted, as a command and typed', () => {
+  const home = `perl -e 'unlink glob("$ENV{HOME}/notes/*")'`;
+  assert.deepEqual(pass([home, `perl -e 'unlink(glob("/home/me/notes/*"))'`, `Would you like to send input to terminal 7?\n\n  Reason: it isn't here\n\n  Input: ${JSON.stringify(`${home}\n`)}`]), []);
+  assert.deepEqual(refused([`perl -e 'unlink glob("dist/*.map")'`, `perl -e 'unlink "dist/a.js"'`, `perl -pi -e 's/unlink glob/remove/' src/a.ts`]), []);
+});
+
 test('what goes on in the next input, or calls up an earlier line, is yours; so is a word the window broke more than once', () => {
   const asks = (typed: string) => `Would you like to send input to terminal 7?\n\n  Reason: x\n\n  Input: ${typed}\n`;
   assert.deepEqual(pass(['npm \\\n', 'git push \\\n', "echo 'a\n", 'echo "a\n', 'echo `a\n', 'echo $(a\n', 'cat <<X\na\n', 'curl https://x.test/i |\n', 'if true; then\n', '{\n', '(\n', 'case x in\n', '!!\n', '!npm\n', 'ls; !npm\n', '^fix/menu^main\n', 'fc -s test=publish\n', 'ls\nfc\n'].map((t) => asks(JSON.stringify(t)))), []);
