@@ -10,9 +10,11 @@ import { durations, measure, MOST, shards, uiFiles } from '../../../scripts/ui-s
 import times from '../../../scripts/ui-times.mjs';
 
 const ci = readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8');
-/** The server-ui job, and its shards' numbers. */
-const job = ci.slice(ci.indexOf('\n  server-ui:\n')).split(/\n  \S+:\n/).slice(0, 2).join('');
-const numbers = (/^ +shard: \[([\d, ]+)\]$/m.exec(job)?.[1] ?? '').split(',').map(Number);
+/** A job of CI's, and its shards' numbers. */
+const jobOf = (name: string) => ci.slice(ci.indexOf(`\n  ${name}:\n`)).split(/\n  \S+:\n/).slice(0, 2).join('');
+const numbersOf = (job: string) => (/^ +shard: \[([\d, ]+)\]$/m.exec(job)?.[1] ?? '').split(',').map(Number);
+const job = jobOf('server-ui');
+const numbers = numbersOf(job);
 
 test('every UI test file is in exactly one shard, for any number of shards', () => {
   const files: string[] = uiFiles();
@@ -41,8 +43,11 @@ test("a file not measured yet counts as a minute and still lands in a shard; the
 });
 
 test('CI runs each shard of as many as it has, and says how many in one place', () => {
-  assert.deepEqual(numbers, numbers.map((_, i) => i + 1), 'numbered from 1, none left out');
-  assert.ok(numbers.length > 1);
+  for (const n of [numbers, numbersOf(jobOf('server'))]) {
+    assert.deepEqual(n, n.map((_, i) => i + 1), 'numbered from 1, none left out');
+    assert.ok(n.length > 1);
+  }
+  assert.deepEqual(jobOf('server').match(/TEST_SHARD: .*/g), ['TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}'], 'the server’s');
   assert.ok(job.includes('ui-shards.mjs --check ${{ strategy.job-total }}'), 'checked');
   assert.ok(job.includes('$(node scripts/ui-shards.mjs ${{ matrix.shard }} ${{ strategy.job-total }})'), 'run');
   assert.equal(job.match(/ui-shards\.mjs/g)!.length, 2, 'and by no other number');

@@ -62,8 +62,10 @@ jobs:
       # The landing page: its files, its links into this repository, and its install steps against README.md.
       - run: node site/build.mjs
 
-  # Three shards in parallel, each file in exactly one (node's --test-shard, by its place in the
-  # list): the whole suite came to 19 of one job's 20 minutes. ci-ok fails if any shard does.
+  # Shards in parallel, each file in exactly one (node's --test-shard, by its place in the list, not by
+  # what it takes: a new file moves every one after it to another shard). How many is said here alone: to
+  # add one, add its number. In three, one came to 19.8 of its 20 minutes; the last step warns from 15.
+  # ci-ok fails if any shard does.
   server:
     needs: changes
     if: needs.changes.outputs.server == 'true'
@@ -72,9 +74,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
-    name: server (${{ matrix.shard }}/3)
+        shard: [1, 2, 3, 4, 5]
+    name: server (${{ matrix.shard }}/${{ strategy.job-total }})
     steps:
+      - run: echo "BEGAN=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
         with:
@@ -93,10 +96,15 @@ jobs:
       - run: pnpm build
       - run: pnpm prisma:check
       # Unit, API, lifecycle, security, and the contract's server side (routes, wire shapes
-      # against a disposable host, fixtures, versions): this shard's third of them.
+      # against a disposable host, fixtures, versions): this shard's part of them.
       - run: pnpm test
         env:
-          TEST_SHARD: ${{ matrix.shard }}/3
+          TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      - if: ${{ !cancelled() }}
+        run: |
+          took=$(( ($(date +%s) - BEGAN) / 60 ))
+          echo "$took of this job's 20 minutes"
+          if [ "$took" -ge 15 ]; then echo "::warning title=The server tests are near their limit::This shard took $took of its job's 20 minutes. Add a shard to the server job's matrix (.github/workflows/ci.yml)."; fi
 
   # The real page in Playwright's matching browser, against a throwaway ah. Shards in parallel,
   # each file in exactly one, balanced by what each file took here (scripts/ui-shards.mjs,
