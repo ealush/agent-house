@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
-import { attachKey, sentLine, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { attachKey, fromFork, sentLine, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, askText, showError } from '../ask.tsx';
 import { Glide } from '../Glide.tsx';
 import { SectionLabel } from '../PageHead.tsx';
@@ -265,10 +265,14 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
   if (layer.needs === 'conflict')
     return (
       <div className="layer-band needs">
-        <span className="grow">Conflicts with {layer.baseRef}.</span>
-        <button className="btn small" onClick={onResend}>
-          Ask the agent to rebase
-        </button>
+        <span className="grow">
+          Conflicts with {layer.baseRef}.{fromFork(layer) && ' It comes from a fork: only its author can rebase it.'}
+        </span>
+        {!fromFork(layer) && (
+          <button className="btn small" onClick={onResend}>
+            Ask the agent to rebase
+          </button>
+        )}
       </div>
     );
   return null;

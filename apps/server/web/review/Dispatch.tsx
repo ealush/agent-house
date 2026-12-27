@@ -5,7 +5,7 @@ import { SessionActionsContext } from '../PressMenu.tsx';
 import { clientOf, noFilesFor } from '../machines.ts';
 import { ReviewContext } from '../reviewContext.ts';
 import { ConfirmButton } from '../ConfirmButton.tsx';
-import { shownAt, type Layer, type OwnerSuggestion, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { fromFork, shownAt, type Layer, type OwnerSuggestion, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { look } from '../agents.ts';
 import { SheetBar } from '../sheet.tsx';
 import { useAhDialog } from '../dialog.tsx';
@@ -140,7 +140,9 @@ export function DispatchDialog({
         setText(t.text);
         setDrafted(t.text);
         setOwners(o);
-        setTarget((cur) => cur || o[0]?.uid || '');
+        // Only one that has to do with it is picked for you; one that merely works in the repository is yours to choose.
+        const its = o[0] && (o[0].origin || (o[0].reason === 'branch' && !fromFork(layer))) ? o[0].uid : '';
+        setTarget((cur) => cur || its);
       })
       .catch((e) => live && setError(errorText(e)))
       .finally(() => live && setLoading(false));
@@ -190,12 +192,15 @@ export function DispatchDialog({
         <p className="hint">
           {kind === 'merge'
             ? `Drafted from the merge order, the heads you reviewed and how each layer lands. Edit it as you like. When the agent finishes, ah checks that ${label} merged.`
-            : 'Drafted from your findings, decisions and the layers above. Edit it as you like. When the agent finishes and pushes, the layer comes back for a re-review.'}
+            : fromFork(layer)
+              ? 'Drafted from your findings and decisions. It comes from a fork, so the agent pushes nothing: it says what it changed and where.'
+              : 'Drafted from your findings, decisions and the layers above. Edit it as you like. When the agent finishes and pushes, the layer comes back for a re-review.'}
         </p>
         <label className="field">
           <span>Session</span>
           <select aria-label="Session to send to" value={target} onChange={(e) => setTarget(e.target.value)} disabled={loading}>
             {!owners.length && !agents.length && <option value="">No agent works in {stack.repo.split('/')[1]} — start one first</option>}
+            {!target && !loading && (owners.length > 0 || agents.length > 0) && <option value="">Choose a session</option>}
             {owners.length > 0 && (
               <optgroup label="Sessions">
                 {owners.map((o) => (

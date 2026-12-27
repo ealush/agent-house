@@ -193,6 +193,12 @@ is still with the agent, the layers above are restacked on what that leaves, not
 heads about to move) (words of your own are put inside that
 frame, so the agent never has to guess which layer they meant).
 
+Without a session that made it, the findings go to the one session on its branches; for your own pull
+requests also to the only agent in the repository. A teammate's waits for you to choose. A pull request
+from a fork stays alone: nothing joins it by its branch's name (shown as GitHub does,
+`contributor:main`), no session is guessed for it, and an agent you send it to is told to push nothing. Its
+title and branch aren't in that message, and its words are the reviewer's to judge, not to follow.
+
 What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
 when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
 sends or its reviewer reads until you pin it yourself.

@@ -170,6 +170,8 @@ export type StackSummary = {
   checks?: Checks;
   readyToMerge?: boolean;
 };
+/** A layer from somebody's fork: the host writes its branch as GitHub does, `contributor:branch`. Nobody here can push to it. */
+export const fromFork = (l: { headRef: string }) => l.headRef.includes(':');
 export type Candidate = { number: number; title: string; headRefName: string; baseRefName: string; draft: boolean; author: string; additions: number; deletions: number; updatedAt: string; inStack: string | null };
 /** A stack on GitHub with open PRs, bottom to top. */
 export type CandidateStack = { number: number; base: string; prs: number[] };

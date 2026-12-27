@@ -148,6 +148,7 @@ export type GhPr = {
   body: string;
   state: 'OPEN' | 'MERGED' | 'CLOSED';
   isDraft: boolean;
+  /** Its branch. A fork's is written as GitHub writes it, `contributor:main`: no branch here can have that name, so it's never taken for one of ours. */
   headRefName: string;
   baseRefName: string;
   headRefOid: string;
@@ -163,7 +164,7 @@ export type GhPr = {
   mergedAt: string;
 };
 
-const FIELDS = 'number,title,url,body,state,isDraft,headRefName,baseRefName,headRefOid,baseRefOid,isCrossRepository,mergeable,mergeStateStatus,author,statusCheckRollup,additions,deletions,updatedAt,mergedAt';
+const FIELDS = 'number,title,url,body,state,isDraft,headRefName,baseRefName,headRefOid,baseRefOid,isCrossRepository,headRepositoryOwner,mergeable,mergeStateStatus,author,statusCheckRollup,additions,deletions,updatedAt,mergedAt';
 
 /** Check rollup as GitHub reports it: check runs (status + conclusion) and commit statuses (state). */
 export function rollup(items: unknown): Checks {
@@ -187,6 +188,8 @@ function toPr(v: Record<string, unknown>): GhPr | null {
   if (typeof v.number !== 'number') return null;
   const s = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
   const state = s('state').toUpperCase();
+  const login = (k: string) => String((v[k] as { login?: unknown } | null | undefined)?.login ?? '');
+  const fork = v.isCrossRepository === true;
   return {
     number: v.number,
     title: s('title'),
@@ -194,14 +197,15 @@ function toPr(v: Record<string, unknown>): GhPr | null {
     body: s('body'),
     state: state === 'MERGED' ? 'MERGED' : state === 'CLOSED' ? 'CLOSED' : 'OPEN',
     isDraft: v.isDraft === true,
-    headRefName: s('headRefName'),
+    // A fork that's gone has no owner any more: then its author's name.
+    headRefName: fork ? `${login('headRepositoryOwner') || login('author') || 'fork'}:${s('headRefName')}` : s('headRefName'),
     baseRefName: s('baseRefName'),
     headRefOid: s('headRefOid'),
     baseRefOid: s('baseRefOid'),
-    crossRepo: v.isCrossRepository === true,
+    crossRepo: fork,
     mergeable: s('mergeable') || null,
     mergeState: s('mergeStateStatus') || null,
-    author: typeof v.author === 'object' && v.author ? String((v.author as { login?: unknown }).login ?? '') : '',
+    author: login('author'),
     checks: rollup(v.statusCheckRollup),
     additions: typeof v.additions === 'number' ? v.additions : 0,
     deletions: typeof v.deletions === 'number' ? v.deletions : 0,
