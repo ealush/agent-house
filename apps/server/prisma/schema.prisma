@@ -188,6 +188,8 @@ model ReviewLayer {
   author        String  @default("")
   headRef       String  @default("")
   baseRef       String  @default("")
+  /// Whether it comes from somebody's fork, as GitHub said; null: stored by an ah that didn't keep it, and not known until its next sync.
+  fork          Boolean?
   headSha       String  @default("")
   baseSha       String  @default("")
   draft         Boolean @default(false)

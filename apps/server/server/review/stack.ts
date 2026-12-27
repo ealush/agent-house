@@ -5,11 +5,8 @@
 export type Node = { number: number; headRefName: string; baseRefName: string };
 export type Tree<T extends Node = Node> = { pr: T; children: Tree<T>[] };
 
-/**
- * Whether a layer comes from somebody's fork: its branch is written `contributor:branch` (GhPr.headRefName).
- * One an older ah stored has the bare name until its next sync; a branch into itself can only be a fork's.
- */
-export const fromFork = (l: { headRef: string; baseRef: string }): boolean => l.headRef.includes(':') || (!!l.headRef && l.headRef === l.baseRef);
+/** Whether a layer is to be treated as somebody's fork: it is one, or GitHub hasn't said yet that it isn't (stored by an older ah). */
+export const fromFork = (l: { fork: boolean | null }): boolean => l.fork !== false;
 
 /** The PR this one sits on: the one whose head branch is its base. */
 export function parentOf<T extends Node>(prs: T[], pr: T): T | null {

@@ -35,7 +35,7 @@ test("a fork's pull request: you choose the session, the agent is told to push n
   assert.match(await dialog.getByRole('textbox', { name: 'Message' }).inputValue(), /Push nothing, neither to the fork nor here/);
   // A session started for it stands in your own code, and it says so.
   const fresh = session.locator('option', { hasText: /^New / }).first();
-  assert.match((await fresh.textContent()) ?? '', /, in a worktree at main$/);
+  assert.match((await fresh.textContent()) ?? '', /, in a worktree of your own trunk$/);
   await session.selectOption((await fresh.getAttribute('value'))!);
   await dialog.getByText("It starts in a new worktree in your own code, not the fork's, and gets this message first.").waitFor();
   await session.selectOption((await session.locator('option', { hasText: 'Fixer' }).first().getAttribute('value'))!);

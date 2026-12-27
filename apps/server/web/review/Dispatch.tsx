@@ -214,7 +214,7 @@ export function DispatchDialog({
               <optgroup label="Start a new session">
                 {agents.map((p) => (
                   <option key={p.id} value={`new:${p.id}`}>
-                    New {look(p.id).name} session, in a worktree at {fromFork(layer) ? layer.baseRef : layer.headRef}
+                    New {look(p.id).name} session, in a worktree {fromFork(layer) ? 'of your own trunk' : `at ${layer.headRef}`}
                   </option>
                 ))}
               </optgroup>

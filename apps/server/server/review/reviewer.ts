@@ -20,6 +20,8 @@ export type LayerCtx = {
   draft: boolean;
   headRef: string;
   baseRef: string;
+  /** Null: not known yet, and treated as one (`fromFork`). */
+  fork: boolean | null;
   /** Current revision; null until the layer has synced. */
   base: string | null;
   head: string | null;

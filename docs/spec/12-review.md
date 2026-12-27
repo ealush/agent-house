@@ -198,9 +198,15 @@ requests also to the only agent in the repository. A teammate's waits for you to
 from a fork stays alone: nothing joins it by its branch's name (shown as GitHub does,
 `contributor:main`), no session is guessed for it, and an agent you send it to is told to push nothing: finishing
 without a push is its right end, not an alert. Its code stays out of the agent's checkout, since an agent
-takes instructions and hooks from the files in its folder: a new session starts at the pull request's base,
-and is told how to look at the fork's commit from there. Its title, branch and the names of its checks aren't
-in what's sent, and its words are the reviewer's to judge, not to follow.
+takes instructions and hooks from the files in its folder: a new session starts at the newest commit
+of your own trunk, whatever the pull request is based on, and is told how to look at the fork's commit from
+there. Its title, branch and the names of its checks aren't in what's sent, and its words are the reviewer's to
+judge, not to follow.
+
+That holds in every order for your own layers too (a fix, a restack, a merge), as a contributor can put their
+pull request on one of them at any time: it's left out, and ah says so in its own words. Merging a fork's is
+yours to do, never an agent's. A layer stored by an older ah that didn't keep whose it is counts as a fork's
+until GitHub has said.
 
 What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
 when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
