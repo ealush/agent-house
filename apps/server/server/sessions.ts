@@ -25,7 +25,8 @@ import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dial
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
-import { forgetWhole, wholeOf, withWhole } from './wholeCommand.ts';
+import { wholeOf } from './askWords.ts';
+import { forgetWhole, withWhole } from './wholeCommand.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 import { waitedSince, type Request } from './waitClock.ts';
 

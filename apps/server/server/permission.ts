@@ -7,14 +7,13 @@
 // be read whole, that is what's said, never another command.
 import { createHash } from 'node:crypto';
 import { plain, WHOLE_MAX } from './askLine.ts';
+import { CUT_NOTE } from './askWords.ts';
 import { asksOverBox, inputBoxUp, pickerLast } from './agentgate.ts';
 import { approveRow, leftOut, parsePicker, type Begins } from './choices.ts';
 import type { Ask } from './sessions.ts';
 import { noticeSteady } from './steady.ts';
 
-/** Installed apps know no `cut`: the words themselves say it. The web client says it its own way, and leaves this line out. */
-export const CUT_NOTE = '(The beginning has scrolled off: read it in the terminal before you answer.)';
-/** The same where nothing shows which part is missing, or whether one is. */
+/** As CUT_NOTE, where nothing shows which part is missing, or whether one is. */
 export const PART_NOTE = '(Part of this may be missing: read it in the terminal before you answer.)';
 export const UNREAD = "Needs your permission, for something ah can't read on its screen: look in the terminal before you answer.";
 

@@ -9,7 +9,8 @@ import { beginsOn, screenLines } from './choices.ts';
 import { digestOf, toldOf } from './permission.ts';
 import { readRequest } from './sessions.ts';
 import { guarded } from './supervision.ts';
-import { wholeOf, withWhole, wordsInSight } from './wholeCommand.ts';
+import { wholeOf, wordsInSight } from './askWords.ts';
+import { withWhole } from './wholeCommand.ts';
 import { readAsk } from '../web/askView.ts';
 
 const COMMAND = 'cd /home/me/code/orbit && pnpm vitest run --reporter=dot;\nnode /var/tmp/orbit/scratchpad/try.mts 2>&1 | grep -v Warn; node_modules/.bin/tsc --noEmit -p . | head';

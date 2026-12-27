@@ -3,7 +3,7 @@
 // only beside a line proven to say it all (`ask.whole`, permission.ts). packages/protocol/approve.json
 // holds the cases, for this and for the app's `AskParts.said`.
 import type { GateKind } from './agentgate.ts';
-import { CUT_NOTE } from './permission.ts';
+import { CUT_NOTE } from './askWords.ts';
 import type { WindowView } from './sessions.ts';
 
 type Asked = Pick<WindowView, 'ask'> & Partial<Pick<WindowView, 'detail'>>;

@@ -5,8 +5,9 @@
 import { createHash } from 'node:crypto';
 import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { saidFor } from './askWords.ts';
 import { clipped } from './names.ts';
-import { CUT_NOTE, saidWhole, toldEnd, type ToldCall } from './permission.ts';
+import { saidWhole, toldEnd, type ToldCall } from './permission.ts';
 import type { Ask } from './sessions.ts';
 
 /** A call that waits stands at the end of its conversation; what's longer than this isn't looked for. */
@@ -76,16 +77,9 @@ export async function withWhole(ask: Ask, o: { windowId: string; rows: string[];
   const [call, ...beside] = await Promise.all([end.asked, ...end.beside].map(commandOf));
   if (!call || call.command.length > LONGEST || !end.ends(call.command) || beside.some((b) => !b || end.ends(b.command))) return ask;
   const whole = saidWhole(ask, o.rows, o.width, { ...call, sub: !!end.asked.sub });
-  said.set(whole, { command: call.command.trimEnd(), drawn: ask });
+  saidFor(whole, { command: call.command.trimEnd(), drawn: ask });
   return whole;
 }
-
-const said = new WeakMap<Ask, { command: string; drawn: Ask }>();
-/** The command such a request was said whole with, to the letter: for its line breaks, which its text has and an app may look for in `detail`. */
-export const wholeOf = (ask: Ask): string | null => said.get(ask)?.command ?? null;
-
-/** A request in the words its screen has, for what tells another session of it: no more of its command than was in sight. */
-export const wordsInSight = (ask: Ask): string => (ask.unseen && ask.cut === false ? (said.get(ask)?.drawn.text ?? CUT_NOTE) : ask.text);
 
 /** Without those of windows that are gone. */
 export const forgetWhole = (live: ReadonlySet<string>): void => {
