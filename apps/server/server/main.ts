@@ -37,8 +37,8 @@ import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import * as t from './tmux.ts';
-import { createWorktree, changes, endUnfinished, projectId, sameFolderIn } from './git.ts';
-import { keepMakingIn } from './making.ts';
+import { createWorktree, changes, endUnfinished, leftoverSettled, placeIn, projectId, sameFolderIn } from './git.ts';
+import { keepMakingIn, unfinished } from './making.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
@@ -383,7 +383,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
     const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });
     return { uid: out.uid, harnessId: out.harnessId };
   },
-  isDir: (p) => sessions.isDir(p),
+  isDir: (p) => leftoverSettled(p).then(() => sessions.isDir(p)),
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
   recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
@@ -1795,9 +1795,13 @@ try {
   updateFailedAtStartup(STATE_DIR, `can't read the session registry: ${(err as Error).message}`);
   process.exit(1);
 }
-// What the last ah was making as it was stopped: the project's hook may still run. A big one takes a while to go.
+// What the last ah was making as it was stopped: the project's hook may still run. A big one takes a while to go;
+// which there are is known before anybody can ask for one of them (git.ts, leftoverSettled).
 keepMakingIn(join(STATE_DIR, 'making'));
-void endUnfinished().catch((err) => console.error('checkouts left half made:', err));
+void endUnfinished(await unfinished(), async (path) => {
+  for (const w of await t.listWindows()) if ((await placeIn(path, w.path)) !== null) return true;
+  return false;
+});
 // Before the first pass, which would take what the last ah left half started for sessions.
 try {
   const never = await core.undoStartsCutShort();

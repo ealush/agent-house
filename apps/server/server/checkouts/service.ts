@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
-import { createWorktree, folderIn, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
+import { createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';
 import {
@@ -300,6 +300,9 @@ export class CheckoutsService {
    */
   async acquireForLaunch(input: AcquireLaunchInput): Promise<AcquiredCheckout> {
     const absCwd = resolve(input.cwd);
+    const there = existsSync(absCwd);
+    await leftoverSettled(absCwd);
+    if (there && !existsSync(absCwd)) throw new CheckoutError(404, 'checkout_not_found', 'That checkout was only half made when ah was stopped, so it was taken back. Start from its project instead.');
     const id = await repoIdentity(absCwd);
     if (!id.isGit || !id.repoRoot || !id.checkoutRoot) {
       // Asked outright for a worktree of a folder that isn't a repository: refuse, as before Checkouts.
@@ -561,6 +564,7 @@ export class CheckoutsService {
     let absCwd = resolve(input.cwd);
     let recreated = false;
 
+    await leftoverSettled(absCwd);
     if (!existsSync(absCwd)) {
       const row = await this.rowAround(absCwd);
       const kept = input.worktreeMeta && (await placeIn(input.worktreeMeta.path, absCwd)) !== null ? input.worktreeMeta : undefined;
@@ -1131,6 +1135,7 @@ export class CheckoutsService {
     const row = await this.db.checkout.findUnique({ where: { id } });
     if (!row) throw new CheckoutError(404, 'checkout_not_found', 'No checkout with that id.');
     if (row.kind === 'main') return this.get(id);
+    await leftoverSettled(row.path);
     if (!existsSync(row.path)) {
       try {
         await recreateWorktree(row.repoRoot, row.path, row.branch, row.baseSha);
@@ -1161,6 +1166,7 @@ export class CheckoutsService {
     if (row.kind === 'main') {
       throw new CheckoutError(409, 'checkout_main_protected', 'The canonical repository checkout cannot be removed.');
     }
+    await leftoverSettled(row.path);
     const [live, records] = await Promise.all([this.deps.liveWindows(), Promise.resolve(this.deps.records())]);
     const inUse =
       live.some((w) => w.uid === row.ownerUid || w.cwd === row.path || w.cwd.startsWith(row.path + '/')) ||

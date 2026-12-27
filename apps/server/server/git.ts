@@ -4,11 +4,10 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
-import { uptime } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
-import { beingMade, forgetMaking, newMark, reasonOf, unfinished, writeMaking, type Making } from './making.ts';
+import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
 import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
 import { DomainError } from './errors.ts';
@@ -163,13 +162,18 @@ async function ownTree(m: Making): Promise<string | null> {
 /** Git writes a worktree's index once all its files are there: only the project's hook runs after that. */
 const whole = (own: string) => existsSync(join(own, 'index'));
 
+/** Whether the folder at `path` is the worktree whose git folder is `own`. */
+async function leadsTo(path: string, own: string): Promise<boolean> {
+  const leads = (await readFile(join(path, '.git'), 'utf8').catch(() => '')).match(/^gitdir: (.+)$/m)?.[1];
+  const real = (p: string) => realpath(p).catch(() => p);
+  return !!leads && (await real(resolve(path, leads))) === (await real(own));
+}
+
 /** What was begun of it goes, and nothing else: no folder that was there before, nor another's worktree at the same path. */
 async function takeBack(m: Making): Promise<void> {
   const own = await ownTree(m);
   if (own) {
-    const leads = (await readFile(join(m.path, '.git'), 'utf8').catch(() => '')).match(/^gitdir: (.+)$/m)?.[1];
-    const real = (p: string) => realpath(p).catch(() => p);
-    if (leads && (await real(resolve(m.path, leads))) === (await real(own))) await rm(m.path, { recursive: true, force: true });
+    if (await leadsTo(m.path, own)) await rm(m.path, { recursive: true, force: true });
     // The empty one git begins with.
     else await rmdir(m.path).catch(() => {});
     await rm(own, { recursive: true, force: true });
@@ -196,7 +200,7 @@ async function checkoutHook(main: string): Promise<string | null> {
  */
 export async function addWorktree(main: string, path: string, o: { newBranch?: string; at?: string; detach?: boolean; keepWhole?: boolean }, limitMs = MAKING_MS): Promise<void> {
   const start = (await git(main, 'rev-parse', '--verify', '--quiet', `${o.at ?? 'HEAD'}^{commit}`).catch(() => '')).trim();
-  const m: Making = { mark: newMark(), main, path, at: Date.now(), start, first: !existsSync(dirname(path)) };
+  const m: Making = { mark: newMark(), main, path, start, first: !existsSync(dirname(path)) };
   await writeMaking(m);
   try {
     // By itself, and refused when there's one of that name: so it's known to be this one's to take back.
@@ -233,36 +237,73 @@ export async function addWorktree(main: string, path: string, o: { newBranch?: s
   }
 }
 
+/** What the last ah left half made, until it has gone or stays. */
+const unsettled = new Map<Making, Promise<void>>();
+
 /**
- * What an ah that was stopped was still making, once, before this one makes any: git and the project's hook end, and
- * what they made goes, as its start was never answered. One whose hook had come to its end by itself stays when
- * something was done in it since: it's an ordinary worktree then.
+ * Once what the last ah left half made around `path` has gone, or stays. Whoever starts something in a checkout, or
+ * makes one again, waits for this first: what's cleared is nobody's, and nobody takes it up meanwhile.
  */
-export async function endUnfinished(): Promise<void> {
-  for (const m of await unfinished()) {
-    try {
-      // On a disk that isn't there: at a later start.
-      if (!existsSync(m.main)) continue;
-      const cut = (await endGroup(m)) || m.at < Date.now() - uptime() * 1000;
-      const own = await ownTree(m);
-      if (own && !cut && whole(own) && !(await asMade(m))) {
-        await git(m.main, 'worktree', 'unlock', m.path);
-        console.warn(`git: ${m.path} was made as ah stopped, and has been worked in since: it stays`);
-      } else {
-        await takeBack(m);
-        console.warn(`git: ah was stopped while it made ${m.path}: taken back`);
-      }
-      await forgetMaking(m);
-    } catch (err) {
-      console.error(`git: what was left half made at ${m.path}:`, err);
+export async function leftoverSettled(path: string): Promise<void> {
+  for (const [m, done] of unsettled) if ((await placeIn(m.path, path)) !== null) await done;
+}
+
+/**
+ * What an ah that was stopped was still making (`left`), once, before this one makes any: git and the project's hook
+ * end, and what they made goes, as its start was never answered. Not where somebody has taken it up since, with work
+ * in it or a session (`sessionIn`): that one is made whole and stays, an ordinary worktree.
+ */
+export async function endUnfinished(left: Making[], sessionIn: (path: string) => Promise<boolean>): Promise<void> {
+  let before = Promise.resolve();
+  for (const m of left) {
+    before = before
+      .then(() => settleOne(m, sessionIn))
+      .catch((err) => console.error(`git: what was left half made at ${m.path}:`, err))
+      .finally(() => unsettled.delete(m));
+    unsettled.set(m, before);
+  }
+  await before;
+}
+
+async function settleOne(m: Making, sessionIn: (path: string) => Promise<boolean>): Promise<void> {
+  // On a disk that isn't there: at a later start.
+  if (!existsSync(m.main)) return;
+  const cut = await endGroup(m);
+  const own = await ownTree(m);
+  // Who's in it is asked last, right before it goes.
+  if (own && (await leadsTo(m.path, own)) && ((await workedIn(m, own, cut)) || (await sessionIn(m.path)))) {
+    if (!whole(own)) {
+      await git(m.path, 'read-tree', 'HEAD');
+      // Only the files that aren't there: one that is, is left as it is, and git says so by failing.
+      await gitEnv(m.path, {}, ['checkout-index', '--all', '--quiet']).catch(() => {});
     }
+    await git(m.main, 'worktree', 'unlock', m.path);
+    console.warn(`git: ${m.path} was being made as ah stopped, and is in use since: it stays`);
+  } else {
+    await takeBack(m);
+    console.warn(`git: ah was stopped while it made ${m.path}: taken back`);
+  }
+  await forgetMaking(m);
+}
+
+/** Whether anything is in it but what git put there, and what git ignores. `cut`: the hook ran until now, so files it was still writing are no work. */
+async function workedIn(m: Making, own: string, cut: boolean): Promise<boolean> {
+  const look = join(own, 'ah-look');
+  try {
+    if ((await git(m.path, 'rev-parse', 'HEAD')).trim() !== m.start) return true;
+    if (cut) return false;
+    const status = ['status', '--porcelain', '--untracked-files=normal'];
+    if (whole(own)) return !!(await git(m.path, ...status)).trim();
+    // Git itself was cut off: what it hadn't written yet isn't anybody's deletion.
+    await git(m.path, 'read-tree', `--index-output=${look}`, 'HEAD');
+    return (await gitEnv(m.path, { GIT_INDEX_FILE: look }, status)).split('\n').some((l) => l && !l.startsWith(' D'));
+  } catch {
+    // One that can't be asked may have work in it.
+    return (await readdir(m.path).catch(() => [] as string[])).some((name) => name !== '.git');
+  } finally {
+    await rm(look, { force: true });
   }
 }
-/** Nothing in it but what git put there, and what git ignores. One that can't be asked may have more. */
-const asMade = async (m: Making) => {
-  const [head, status] = await Promise.all([git(m.path, 'rev-parse', 'HEAD'), git(m.path, 'status', '--porcelain')]).catch(() => ['', '?']);
-  return head.trim() === m.start && !status.trim();
-};
 /** Ends git and the hook it waits for, if they still run. Only that very process: its number may be another's by now. */
 async function endGroup(m: Making): Promise<boolean> {
   const runs = async () => !!m.pid && !!m.started && (await processStarted(m.pid)) === m.started;

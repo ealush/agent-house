@@ -6,8 +6,8 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-/** `branch`: made with it, so it goes with it. `start`: the commit both begin at. `pid`, `started`: git's own process, whose group the hook runs in. `at`: when, in ms. `first`: the folder it goes in was made for it. */
-export type Making = { mark: string; main: string; path: string; at: number; start: string; first: boolean; branch?: string; pid?: number; started?: string };
+/** `branch`: made with it, so it goes with it. `start`: the commit both begin at. `pid`, `started`: git's own process, whose group the hook runs in. `first`: the folder it goes in was made for it. */
+export type Making = { mark: string; main: string; path: string; start: string; first: boolean; branch?: string; pid?: number; started?: string };
 
 /** Written by git itself as the reason of the worktree's lock, before anything else of it: whose it is, is known from its first moment. */
 const REASON = 'ah is making it: ';
