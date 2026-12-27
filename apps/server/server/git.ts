@@ -4,7 +4,7 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
-import { basename, dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -126,21 +126,39 @@ export async function createWorktree(dir: string, name: string, fromRef?: string
   return { path, branch, repo: main };
 }
 
+/** `path` with the links in as much of it as there is taken out: a folder that's gone has a parent, which may be one. */
+async function settled(path: string): Promise<string> {
+  const abs = resolve(path);
+  for (let at = abs; ; at = dirname(at)) {
+    const real = await realpath(at).catch(() => null);
+    if (real) return join(real, relative(at, abs));
+    if (at === dirname(at)) return abs;
+  }
+}
+
+/** Where `path` is in the folder `top`, by where both really are: '' for `top` itself, null outside it. Either may be gone. */
+export async function placeIn(top: string, path: string): Promise<string | null> {
+  const [at, there] = await Promise.all([settled(top), settled(path)]);
+  return there === at ? '' : there.startsWith(at + sep) ? there.slice(at.length + 1) : null;
+}
+
+/** The folder at `place` in a worktree, or the nearest one above it that's there. Never through a link that leads out of it. */
+export async function folderIn(worktree: string, place: string): Promise<string> {
+  for (let at = place; at && at !== '.'; at = dirname(at)) {
+    const there = join(worktree, at);
+    if ((await stat(there).catch(() => null))?.isDirectory() && (await placeIn(worktree, there))) return there;
+  }
+  return worktree;
+}
+
 /**
  * Where `dir`, a folder of a project, is in another worktree of it: what's started in packages/app
  * runs in the worktree's packages/app. The nearest folder above it when the worktree's commit
  * hasn't that one (nobody committed it), and never one a link there leads out to.
  */
 export async function sameFolderIn(worktree: string, dir: string): Promise<string> {
-  const top = await realpath(worktree).catch(() => worktree);
   // git's word for it, not the path's: `dir` may be reached through a link.
-  const prefix = (await git(dir, 'rev-parse', '--show-prefix').catch(() => '')).replace(/\/?\n$/, '');
-  for (let at = prefix; at && at !== '.'; at = dirname(at)) {
-    const there = join(worktree, at);
-    const real = await realpath(there).catch(() => null);
-    if (real?.startsWith(top + sep) && (await stat(real).catch(() => null))?.isDirectory()) return there;
-  }
-  return worktree;
+  return folderIn(worktree, (await git(dir, 'rev-parse', '--show-prefix').catch(() => '')).replace(/\/?\n$/, ''));
 }
 
 const origin = async (dir: string) => (await git(dir, 'remote', 'get-url', 'origin').catch(() => '')).trim();

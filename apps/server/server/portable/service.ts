@@ -76,8 +76,8 @@ export type PortableDeps = {
   isDir: (p: string) => Promise<boolean>;
   /** Read-only fallback when the source conversation's folder is gone (e.g. a reclaimed/removed worktree). */
   fallbackCwd?: (cwd: string, uid: string | null) => Promise<MissingCwdFallback | null>;
-  /** Recreates a removed worktree from its preserved branch; returns false if git refuses. */
-  recreateWorktree?: (repoRoot: string, targetPath: string, branch: string) => Promise<boolean>;
+  /** Recreates a removed worktree from its preserved branch, and says which folder of it to go on in for `cwd`; null if git refuses. */
+  recreateWorktree?: (repoRoot: string, targetPath: string, branch: string, cwd: string) => Promise<string | null>;
   uploadDirs: () => string[];
   changed: () => void;
 };
@@ -459,8 +459,9 @@ export class PortableService {
         meta['ah.worktree'] = wt;
       } else {
         if (!(await this.deps.isDir(cwd)) && draft.recreate && this.deps.recreateWorktree) {
-          const ok = await this.deps.recreateWorktree(draft.recreate.repoRoot, draft.recreate.worktreePath, draft.recreate.branch).catch(() => false);
-          if (!ok && (await this.deps.isDir(draft.recreate.fallbackCwd))) cwd = draft.recreate.fallbackCwd;
+          const back = await this.deps.recreateWorktree(draft.recreate.repoRoot, draft.recreate.worktreePath, draft.recreate.branch, cwd).catch(() => null);
+          if (back) cwd = back;
+          else if (await this.deps.isDir(draft.recreate.fallbackCwd)) cwd = draft.recreate.fallbackCwd;
         }
         if (!(await this.deps.isDir(cwd))) {
           throw new PortableError(409, 'cwd_missing', `the conversation's folder is gone: ${cwd}`);

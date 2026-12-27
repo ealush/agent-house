@@ -365,7 +365,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   },
   isDir: (p) => sessions.isDir(p),
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
-  recreateWorktree: (repoRoot, targetPath, branch) => sessions.recreateWorktree(repoRoot, targetPath, branch),
+  recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
   changed: () => sessions.changed(),
 });

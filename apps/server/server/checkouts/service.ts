@@ -4,10 +4,10 @@
 // startup + periodic disk-pressure-aware worktree garbage collection.
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, stat } from 'node:fs/promises';
-import { basename, join, resolve } from 'node:path';
+import { mkdir, realpath, rm, stat } from 'node:fs/promises';
+import { basename, join, relative, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
-import { createWorktree, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
+import { createWorktree, folderIn, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';
 import {
@@ -555,29 +555,37 @@ export class CheckoutsService {
    * - Acquires exclusive writer ownership for coding agents.
    */
   async ensureForResume(input: ResumeAcquireInput): Promise<AcquiredResume> {
-    const absCwd = resolve(input.cwd);
+    let absCwd = resolve(input.cwd);
     let recreated = false;
 
     if (!existsSync(absCwd)) {
       const row = await this.rowAround(absCwd);
-      const kept = input.worktreeMeta && isIn(resolve(input.worktreeMeta.path), absCwd) ? input.worktreeMeta : undefined;
+      const kept = input.worktreeMeta && (await placeIn(input.worktreeMeta.path, absCwd)) !== null ? input.worktreeMeta : undefined;
       const top = row?.path ?? (kept ? resolve(kept.path) : null);
       const repoRoot = row?.repoRoot ?? kept?.repo;
       const branch = row?.branch ?? kept?.branch ?? null;
       const baseSha = row?.baseSha ?? '';
       if (top && repoRoot && existsSync(repoRoot) && (row?.kind === 'worktree' || !!kept)) {
         try {
+          const place = (await placeIn(top, absCwd)) ?? '';
           const res = await recreateWorktree(repoRoot, top, branch, baseSha);
           recreated = res.recreated;
           // Its branch may have done away with the folder since. Agents keep a conversation under the
-          // folder it was in, and find it only from there; git doesn't see an empty one.
-          await mkdir(absCwd, { recursive: true });
+          // folder it was in, and find it only from there; git doesn't see an empty one. Where the way
+          // to it leads out of the worktree by now, or is a file: the nearest folder that's left.
+          const inside = (await placeIn(top, absCwd)) !== null;
+          if (inside) await mkdir(absCwd, { recursive: true }).catch(() => {});
+          if (!inside || !existsSync(absCwd)) absCwd = await folderIn(top, place);
         } catch (err) {
           // Resume still works, in the home folder as it always did when a folder was gone.
           console.warn(`checkouts: could not recreate ${absCwd} for resume: ${(err as Error).message}`);
         }
       }
     }
+
+    // Its worktree is there, and its branch has put a link where the folder was: it leads out.
+    const own = input.worktreeMeta && resolve(input.worktreeMeta.path);
+    if (own && isIn(own, absCwd) && existsSync(absCwd) && (await placeIn(own, absCwd)) === null) absCwd = await folderIn(own, relative(own, absCwd));
 
     if (!existsSync(absCwd)) {
       return { checkoutId: null, cwd: absCwd, recreated: false, env: {}, rollback: async () => {} };
@@ -625,12 +633,16 @@ export class CheckoutsService {
     return row && { path: row.path, repoRoot: row.repoRoot, branch: row.branch, kind: row.kind };
   }
 
-  /** The checkout at `abs`, else the worktree it's in: the innermost, should one be inside another. */
+  /** The checkout at `abs`, else the worktree it's in: the innermost, should one be inside another. By its real place, where worktrees are kept behind a link. */
   private async rowAround(abs: string): Promise<CheckoutRow | null> {
     const exact = await this.db.checkout.findUnique({ where: { path: abs } });
     if (exact) return exact;
     const rows = await this.db.checkout.findMany({ where: { kind: 'worktree' } });
-    return rows.filter((r) => isIn(r.path, abs)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
+    const innermost = (of: CheckoutRow[]) => of.sort((a, b) => b.path.length - a.path.length)[0] ?? null;
+    const named = innermost(rows.filter((r) => isIn(r.path, abs)));
+    if (named) return named;
+    const places = await Promise.all(rows.map((r) => placeIn(r.path, abs)));
+    return innermost(rows.filter((_, i) => places[i] !== null));
   }
 
   /** Releases exclusive writer ownership when a session ends. */
@@ -879,17 +891,15 @@ export class CheckoutsService {
         const size = exists && row.kind === 'worktree' ? cachedSize(row.path) : null;
         const mtime = exists ? await stat(row.path).then((s) => Math.floor(s.mtimeMs / 1000)).catch(() => 0) : 0;
 
-        const liveSessions = live.filter(
-          (w) =>
-            w.cwd === row.path ||
-            w.cwd.startsWith(row.path + '/') ||
-            w.uid === row.ownerUid,
-        );
+        // tmux names a session's folder without the links on the way to it.
+        const real = exists ? await realpath(row.path).catch(() => row.path) : row.path;
+        const inIt = (cwd: string) => isIn(row.path, cwd) || isIn(real, cwd);
+        const liveSessions = live.filter((w) => inIt(w.cwd) || w.uid === row.ownerUid);
         const relatedRecs = records.filter(
           (r) =>
             r.id === row.ownerUid ||
             (r.worktree?.path && resolve(r.worktree.path) === row.path) ||
-            resolve(r.cwd) === row.path,
+            inIt(resolve(r.cwd)),
         );
         const hasActiveOwner = !!row.ownerUid && (liveByUid.has(row.ownerUid) || recByUid.get(row.ownerUid)?.lifecycle === 'starting');
         const hasLiveProcess = liveSessions.length > 0;

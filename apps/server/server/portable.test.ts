@@ -215,6 +215,8 @@ function portableFixture(opts: {
   existingDirs: Set<string>;
   fallback?: Awaited<ReturnType<NonNullable<PortableDeps['fallbackCwd']>>>;
   recreateOk?: boolean;
+  /** The folder of the worktree to go on in, once it's made again. */
+  backIn?: string;
 }) {
   const d = dir();
   const file = join(d, 'src.jsonl');
@@ -275,10 +277,10 @@ function portableFixture(opts: {
     recreateWorktree: async (repoRoot, targetPath, branch) => {
       recreated.push({ repoRoot, targetPath, branch });
       if (opts.recreateOk !== false) {
-        opts.existingDirs.add(targetPath);
-        return true;
+        for (const p of [targetPath, opts.backIn ?? targetPath]) opts.existingDirs.add(p);
+        return opts.backIn ?? targetPath;
       }
-      return false;
+      return null;
     },
     uploadDirs: () => [],
     changed: () => {},
@@ -360,6 +362,17 @@ test('a conversation of a folder in the project goes on in that folder of its ne
   });
   await g.svc.continue('u1', { by: 'owner', to: 'codex', worktree: true });
   assert.deepEqual(g.worktrees[0], { cwd: sub, name: 'Debug', fromRef: 'ah/old-wt' });
+
+  // In place, and its branch has done away with the folder: on in what's left of the way to it.
+  const h = portableFixture({
+    sourceCwd: `${wt}/packages/app`,
+    existingDirs: new Set(['/repo', sub]),
+    fallback: { mode: 'recreate', repoRoot: '/repo', worktreePath: wt, cwd: `${wt}/packages/app`, branch: 'ah/old-wt', fallbackCwd: sub },
+    backIn: `${wt}/packages`,
+  });
+  assert.equal((await h.svc.preview('u1', { to: 'codex' })).blocked, null);
+  await h.svc.continue('u1', { by: 'owner', to: 'codex' });
+  assert.equal(h.launched[0].cwd, `${wt}/packages`);
 });
 
 test('continuing from a truly gone folder blocks in preview and refuses before creating a link', async () => {
