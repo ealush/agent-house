@@ -531,8 +531,8 @@ private struct MacRecoveryRow: View {
                 .accessibilityHint("Shows when and why")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 HStack(spacing: MacSpace.s) {
-                    Button("Dismiss") { if door.takes() { Task { await model.dismiss(incident) } } }.ahQuiet().takesSteadyTaps()
-                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { if door.takes() { Task { await model.restoreAll(incident) } } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
+                    Button("Dismiss") { if door.takes(incident.id) { Task { await model.dismiss(incident) } } }.ahQuiet().takesSteadyTaps()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { if door.takes(incident.id) { Task { await model.restoreAll(incident) } } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
                 }
                 .lineLimit(1).fixedSize()
                 // "These two" can become "all of them" where the pointer is: the Space went, or you left it.

@@ -26,11 +26,11 @@ struct InterruptedCard: View {
                 if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, door: door, open: open) }
                 InterruptedFailures(incident: nil, error: model.errors[incident.id])
                 HStack(spacing: 10) {
-                    Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { if door.takes() { Task { await model.restoreAll(incident) } } }
+                    Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { if door.takes(incident.id) { Task { await model.restoreAll(incident) } } }
                         .ahFilled()
                         .lineLimit(1).fixedSize()
                         .takesSteadyTaps()
-                    Button("Dismiss") { if door.takes() { Task { await model.dismiss(incident) } } }
+                    Button("Dismiss") { if door.takes(incident.id) { Task { await model.dismiss(incident) } } }
                         .ahQuiet()
                         .lineLimit(1).fixedSize()
                         .takesSteadyTaps()
@@ -73,7 +73,7 @@ struct InterruptedSessions: View {
                     Spacer(minLength: 4)
                     Text([row.dto.host?.name, row.dto.interrupted?.midTurn == true ? (row.dto.interrupted?.lastStatus == "waiting" ? "was asking" : "was working") : "had finished"].compactMap { $0 }.joined(separator: " · "))
                         .font(.ah(.caption)).foregroundStyle(theme.muted)
-                    Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { if door.takes() { Task { await model.restore(row, of: incident.id) } } }
+                    Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { if door.takes(incident.id) { Task { await model.restore(row, of: incident.id) } } }
                         .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                         .accessibilityLabel("Restore \(row.dto.title)")
                         .takesSteadyTaps()

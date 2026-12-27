@@ -69,9 +69,10 @@ final class MergeDialog {
     /// How long that list needs before a press on Merge is meant for it: a changed one longer than the one you opened.
     var moment: TimeInterval { list == 0 ? AnswerDoor.usual : settle / Duration.seconds(1) }
     /// What Merge asks as it's pressed (`takesPress`).
-    @ObservationIgnored let door = AnswerDoor()
+    @ObservationIgnored let door: AnswerDoor
 
-    init(_ what: What, stack: ReviewStack, settle: Duration = .seconds(1)) {
+    init(_ what: What, stack: ReviewStack, settle: Duration = .seconds(1), door: AnswerDoor = AnswerDoor()) {
+        self.door = door
         self.what = what
         self.stack = stack
         self.settle = settle
@@ -99,7 +100,7 @@ final class MergeDialog {
 
     var canMerge: Bool { !lands.isEmpty && !merging && !settling && result == nil && !stuck }
     /// Whether the press behind what happens now may merge: it came down after this list had stood for its moment.
-    var takesPress: Bool { canMerge && door.takes() }
+    var takesPress: Bool { canMerge && door.takes("\(list)") }
     /// This layer can't be asked for again from here: it needs your review, or isn't open any more.
     private(set) var stuck = false
 

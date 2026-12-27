@@ -57,19 +57,29 @@ struct CardStanding: Equatable, Sendable {
     private var request: String?
     /// Since when it's on screen; nil while it's only on its way there.
     private var since: TimeInterval?
+    /// Known from a press on it, before the card said so.
+    private var isHeardOf = false
 
     init(moment: TimeInterval) { self.moment = moment }
-
-    var isAsked: Bool { request != nil }
 
     /// What it asks now. Whether that's another request, not on screen yet.
     /// `moment`: how long that one needs, where it isn't as long as the last.
     mutating func asks(_ request: String, moment: TimeInterval? = nil) -> Bool {
-        guard request != self.request else { return false }
+        guard request != self.request || isHeardOf else { return false }
         self.request = request
+        isHeardOf = false
         if let moment { self.moment = moment }
         since = nil
         return true
+    }
+
+    /// Somebody presses an answer to it. One this didn't know of is there from now on: nobody has had the moment to read
+    /// it, and the next press has. It starts anew when the card itself says it's drawn.
+    mutating func pressed(for request: String, at now: TimeInterval) {
+        guard request != self.request else { return }
+        self.request = request
+        since = now
+        isHeardOf = true
     }
 
     /// A frame with it in has gone to the screen.

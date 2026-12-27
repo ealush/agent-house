@@ -74,7 +74,7 @@ private func anAnswerIsFeltAsAPressThenOnceAsWhatBecameOfIt(_ what: Pressed, _ r
     let waiting = try state(asking: true), working = try state(asking: false)
     hub.useCache(HubStore.StateCache(load: { waiting }, store: { _ in }))
     var said: [String] = []
-    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { text, _ in said.append(text) }
+    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { text, _ in said.append(text) }.through(.open)
     let form = QuestionFormModel(form: twoRows()) { await target.answerQuestions($0) }
     let heard = Haptics.Heard()
     Haptics.$heard.withValue(heard) { press(what, target, form) }
@@ -100,12 +100,11 @@ private func aPressForTheRequestBeforeAnswersNothing(_ what: Pressed, _ after: D
     let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID())))
     let waiting = try state(asking: true)
     hub.useCache(HubStore.StateCache(load: { waiting }, store: { _ in }))
-    var target = AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }
     let door = AnswerDoor(presses: presses)
-    target.door = door
+    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }.through(door)
     let now = ProcessInfo.processInfo.systemUptime, cursor = RowCursor()
     // The next request is on screen; the finger came down `after` that and has just lifted.
-    _ = door.asks("the next")
+    _ = door.asks(target.asked)
     door.drawn(at: now - 0.31)
     presses.finger(1, at: now - 0.31 + after)
     presses.lifted(1, at: now)
@@ -136,7 +135,7 @@ private func aPressForTheRequestBeforeAnswersNothing(_ what: Pressed, _ after: D
     let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID())))
     let waiting = try state(asking: true)
     hub.useCache(HubStore.StateCache(load: { waiting }, store: { _ in }))
-    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }
+    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }.through(.open)
     let heard = Haptics.Heard()
     Haptics.$heard.withValue(heard) { ApproveDenyView.answer(true, cursor: RowCursor(), target: target) }
     try await waitFor("it's on its way") { host.answers == 1 }

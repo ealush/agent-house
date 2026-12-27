@@ -57,10 +57,11 @@ final class MoveModel {
     /// One the host changed under the tap needs longer than one you asked for.
     private(set) var moment = AnswerDoor.usual
     /// What Move asks as it's pressed (`takesPress`).
-    @ObservationIgnored let door = AnswerDoor()
+    @ObservationIgnored let door: AnswerDoor
 
     /// `from`: the machine it's on (nil: the hub).
-    init(uid: String, agent: String?, from: String?, machines: Machines, api: APIClient, settle: Duration = .seconds(1)) {
+    init(uid: String, agent: String?, from: String?, machines: Machines, api: APIClient, settle: Duration = .seconds(1), door: AnswerDoor = AnswerDoor()) {
+        self.door = door
         self.uid = uid
         self.settle = settle
         self.api = api
@@ -132,7 +133,7 @@ final class MoveModel {
     }
 
     /// Whether the press behind what happens now may move it: it came down after what's shown had stood for its moment.
-    var takesPress: Bool { canMove && door.takes() }
+    var takesPress: Bool { canMove && door.takes("\(list)") }
 
     /// Moves it, having shown what the plan said. Nil when it didn't go: `moveError` says why,
     /// and the plan is asked for again when the host refused, as what it said may have changed.

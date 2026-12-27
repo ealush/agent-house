@@ -290,8 +290,10 @@ struct JobDecisionCard: View {
         Binding { model.drafts[decision.runId] ?? "" } set: { model.drafts[decision.runId] = $0.isEmpty ? nil : $0 }
     }
     private var said: String { words.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Over with your words on it, other buttons stand where the answers were.
+    private var asked: String { (model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)") + among }
     private func answer(_ answer: DecisionAnswer) {
-        guard door.takes() else { return }
+        guard door.takes(asked) else { return }
         Task { _ = await model.decide(run: decision.runId, answer) }
     }
     /// Who asks, and until when.
@@ -343,8 +345,7 @@ struct JobDecisionCard: View {
             .padding(.leading, MacCheck.on ? 32 : 0)
         }
         .disabled(model.busy.contains(decision.runId))
-        // Over with your words on it, other buttons stand where the answers were.
-        .settles(as: (model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)") + among, by: door)
+        .settles(as: asked, by: door)
         .decisionCard()
         .accessibilityElement(children: .contain)
     }

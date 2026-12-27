@@ -68,7 +68,7 @@ private func model(_ host: StackHost) -> ReviewModel {
 @MainActor
 @Test func aStackThatChangesUnderItsDialogIsAskedForAsItWasShown() async {
     let shown = stack([layer(1), layer(2)]), host = StackHost(shown), model = model(host)
-    let dialog = MergeDialog(.stack, stack: shown, settle: .zero)
+    let dialog = MergeDialog(.stack, stack: shown, settle: .zero, door: .open)
     // Reordered, with one more in it, while the dialog is open; the page has read it already.
     host.now = stack([layer(1), layer(9), layer(2)])
     await model.open(ReviewRoute(stack: "s1", pr: nil), selecting: false)
@@ -92,7 +92,7 @@ private func model(_ host: StackHost) -> ReviewModel {
 @MainActor
 @Test func aListThatJustChangedCantBeConfirmedByTheTapBefore() async {
     let shown = stack([layer(1), layer(2)]), host = StackHost(shown)
-    let dialog = MergeDialog(.stack, stack: shown, settle: .seconds(60))
+    let dialog = MergeDialog(.stack, stack: shown, settle: .seconds(60), door: .open)
     host.now = stack([layer(1), layer(2, head: "new")])
     await dialog.merge(with: model(host), hostHoldsPlan: true)
     #expect(dialog.changed != nil && !dialog.canMerge)
@@ -103,18 +103,23 @@ private func model(_ host: StackHost) -> ReviewModel {
 /// The button can be reached with the list still new to you: what counts is when the press came down.
 @MainActor
 @Test func aPressThatCameBeforeItsListMergesNothing() async {
-    let shown = stack([layer(1), layer(2)]), host = StackHost(shown)
-    let dialog = MergeDialog(.stack, stack: shown, settle: .zero), now = ProcessInfo.processInfo.systemUptime
+    let shown = stack([layer(1), layer(2)]), host = StackHost(shown), now = ProcessInfo.processInfo.systemUptime
+    let dialog = MergeDialog(.stack, stack: shown)
     _ = dialog.door.asks("0")
     await dialog.merge(with: model(host), hostHoldsPlan: true)
     #expect(host.asked.isEmpty, "not on screen yet")
     dialog.door.drawn(at: now)
     await dialog.merge(with: model(host), hostHoldsPlan: true)
     #expect(host.asked.isEmpty, "nor for a moment")
-    // Another list, read.
-    _ = dialog.door.asks("1")
-    dialog.door.drawn(at: now - 5)
-    await dialog.merge(with: model(host), hostHoldsPlan: true)
+    // One whose list never said a word is as shut.
+    let mute = MergeDialog(.stack, stack: shown)
+    await mute.merge(with: model(host), hostHoldsPlan: true)
+    #expect(host.asked.isEmpty)
+    // Read.
+    let read = MergeDialog(.stack, stack: shown)
+    _ = read.door.asks("0")
+    read.door.drawn(at: now - 5)
+    await read.merge(with: model(host), hostHoldsPlan: true)
     #expect(host.asked.count == 1)
 }
 
@@ -125,7 +130,7 @@ private func model(_ host: StackHost) -> ReviewModel {
     #expect(shown.landing(with: 2).map(\.pr) == [3, 2])
     #expect(shown.landing(with: 1).isEmpty, "merged already")
     let host = StackHost(shown)
-    let outcome = await MergeDialog(.layer(2, approving: false), stack: shown).merge(with: model(host), hostHoldsPlan: true)
+    let outcome = await MergeDialog(.layer(2, approving: false), stack: shown, door: .open).merge(with: model(host), hostHoldsPlan: true)
     #expect(host.asked == [.init(path: "/api/review/stacks/s1/layers/2/merge", upTo: nil, expectedHead: nil, plan: [MergeLanding(pr: 3, head: "h3"), MergeLanding(pr: 2, head: "h2")])])
     #expect(outcome?.toast(pr: 2) == "Merged #3, #2")
 }
@@ -134,13 +139,13 @@ private func model(_ host: StackHost) -> ReviewModel {
 @Test func aLayersDialogAsksAgainOnlyForAHeadYouHaveSeen() async {
     let shown = stack([layer(2, gh: 5, pos: 2)]), host = StackHost(shown)
     host.now = stack([layer(2, gh: 5, pos: 2), layer(3, gh: 5, pos: 1)])
-    let other = MergeDialog(.layer(2, approving: false), stack: shown, settle: .zero)
+    let other = MergeDialog(.layer(2, approving: false), stack: shown, settle: .zero, door: .open)
     _ = await other.merge(with: model(host), hostHoldsPlan: true)
     while other.settling { await Task.yield() }
     #expect(other.changed != nil && other.lands.map(\.pr) == [3, 2] && other.canMerge, "the same head, with another under it")
 
     host.now = stack([layer(2, head: "new", approved: false, gh: 5, pos: 2)])
-    let own = MergeDialog(.layer(2, approving: true), stack: shown, settle: .zero)
+    let own = MergeDialog(.layer(2, approving: true), stack: shown, settle: .zero, door: .open)
     _ = await own.merge(with: model(host), hostHoldsPlan: true)
     while own.settling { await Task.yield() }
     #expect(own.changed != nil && own.stuck && !own.canMerge, "never approves a commit you haven't seen")
@@ -150,7 +155,7 @@ private func model(_ host: StackHost) -> ReviewModel {
 @Test func anOlderHostStillMergesAndTheAppComparesForIt() async {
     let shown = stack([layer(1), layer(2)]), host = StackHost(shown)
     host.holdsPlan = false
-    let dialog = MergeDialog(.stack, stack: shown, settle: .zero)
+    let dialog = MergeDialog(.stack, stack: shown, settle: .zero, door: .open)
     // It would land whatever is there up to #2: compared here first, nothing is sent.
     host.now = stack([layer(1), layer(9), layer(2)])
     await dialog.merge(with: model(host), hostHoldsPlan: false)
@@ -159,7 +164,7 @@ private func model(_ host: StackHost) -> ReviewModel {
     await dialog.merge(with: model(host), hostHoldsPlan: false)
     #expect(host.asked.map(\.upTo) == [2] && dialog.result?.merged == [1, 9, 2])
 
-    let one = MergeDialog(.layer(1, approving: false), stack: shown, settle: .zero)
+    let one = MergeDialog(.layer(1, approving: false), stack: shown, settle: .zero, door: .open)
     let outcome = await one.merge(with: model(host), hostHoldsPlan: false)
     #expect(outcome == .merged(next: nil, restack: [], waiting: nil))
     #expect(host.asked.last?.expectedHead == "h1", "all it holds a layer to")
@@ -168,7 +173,7 @@ private func model(_ host: StackHost) -> ReviewModel {
 @MainActor
 @Test func approvingNamesTheHeadItApproves() async {
     let shown = stack([layer(1, approved: false)]), host = StackHost(shown)
-    _ = await MergeDialog(.layer(1, approving: true), stack: shown).merge(with: model(host), hostHoldsPlan: true)
+    _ = await MergeDialog(.layer(1, approving: true), stack: shown, door: .open).merge(with: model(host), hostHoldsPlan: true)
     #expect(host.asked.map(\.expectedHead) == ["h1"])
 }
 
@@ -176,7 +181,7 @@ private func model(_ host: StackHost) -> ReviewModel {
 @Test func aMergeThatStopsPartwaySaysWhatLandedAndWhy() async {
     let shown = stack([layer(1), layer(2)]), host = StackHost(shown)
     host.stopped = .init(pr: 2, why: "#2 would merge with #3 now, and wasn't in what you confirmed")
-    let dialog = MergeDialog(.stack, stack: shown)
+    let dialog = MergeDialog(.stack, stack: shown, door: .open)
     await dialog.merge(with: model(host), hostHoldsPlan: true)
     #expect(dialog.result?.merged == [1] && dialog.result?.stopped == host.stopped)
     #expect(!dialog.canMerge)
@@ -187,7 +192,7 @@ private func model(_ host: StackHost) -> ReviewModel {
     let shown = stack([layer(1)]), host = StackHost(shown)
     host.now = stack([layer(1, head: "new")])
     host.unreadable = true
-    let dialog = MergeDialog(.stack, stack: shown)
+    let dialog = MergeDialog(.stack, stack: shown, door: .open)
     await dialog.merge(with: model(host), hostHoldsPlan: true)
     #expect(dialog.failure == "#9 would land too. The new list couldn’t be read: GitHub is away")
     #expect(dialog.changed == nil && dialog.lands.map(\.shownHead) == ["h1"])

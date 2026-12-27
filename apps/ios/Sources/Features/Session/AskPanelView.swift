@@ -106,8 +106,8 @@ struct AskTarget {
     var forms: AskFormStore?
     /// Holds back a key pressed before the request was up (an Inbox card takes none).
     var gate: AnswerGate?
-    /// The card's, which each press asks as it answers.
-    var door: AnswerDoor?
+    /// The card's (`through`), which each press asks as it answers. Without one of its own it's shut to a first press.
+    private(set) var door = AnswerDoor()
 
     init(row: SessionRow, hub: HubStore, notify: @escaping (String, Bool) -> Void) {
         self.row = row
@@ -130,7 +130,22 @@ struct AskTarget {
     }
 
     /// Whether the press behind what happens now may answer: it came down after what's asked had stood for a moment.
-    func takesPress() -> Bool { door?.takes() ?? true }
+    func takesPress() -> Bool { door.takes(asked) }
+
+    func through(_ door: AnswerDoor) -> AskTarget {
+        var target = self
+        target.door = door
+        return target
+    }
+
+    /// What its card asks, answers and all: another one is another request to the door.
+    var asked: String {
+        let ask = row.dto.ask
+        var asked: [(question: String, options: [String])] = [(question: ask?.text ?? "", options: (ask?.options ?? []).map(\.label))]
+        for question in ask?.questions ?? [] { asked.append((question: question.question, options: question.options.map(\.label))) }
+        if let dialog = ask?.dialog { asked.append((question: dialog.question, options: dialog.options.map(\.label))) }
+        return AskPanelView.form(row.asking, asked)
+    }
 
     /// The answer on its way to this request, from here or anywhere else in the app.
     var answering: String? { hub.answering(row) }
@@ -278,11 +293,7 @@ struct AskPanelView: View {
     private let given: AskTarget
     @State private var door = AnswerDoor()
     /// Every answer on the card goes through its door.
-    private var target: AskTarget {
-        var target = given
-        target.door = door
-        return target
-    }
+    private var target: AskTarget { given.through(door) }
     var compact = false
     /// Over the terminal: how tall it can be. Its words scroll in that, and its answers are held at its foot.
     var room: CGFloat? = nil
@@ -328,7 +339,7 @@ struct AskPanelView: View {
                 let dialog = !review && ask.kind == .choice && questions.isEmpty ? ask.dialog : nil
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })
-                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, door: door, kept: target.forms.map { ($0, id) }) { answers in
+                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, takesPress: target.takesPress, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
                     .modifier(CardScroll(on: room != nil, toTheFoot: true))
@@ -343,11 +354,11 @@ struct AskPanelView: View {
                         form: QuestionForm(questions: [question], initial: [dialog.options.enumerated().compactMap { $0.element.checked == true ? $0.offset : nil }]),
                         progress: dialog.total > 1 ? "Question \(min(dialog.answered + 1, dialog.total)) of \(dialog.total)" : nil,
                         keys: keys,
+                        takesPress: target.takesPress,
                         edge: edge,
                         leave: leave,
                         chat: { await target.chatAbout(question: dialog.question) },
                         terminal: onUseTerminal,
-                        door: door,
                         kept: target.forms.map { ($0, id) }
                     ) { answers in
                         guard let answer = answers.first else { return false }
@@ -388,7 +399,7 @@ struct AskPanelView: View {
                     }
                 }
             }
-            .settles(as: Self.form(row.asking, [(ask.text, (ask.options ?? []).map(\.label))] + (ask.questions ?? []).map { ($0.question, $0.options.map(\.label)) } + (ask.dialog.map { [($0.question, $0.options.map(\.label))] } ?? [])), by: door)
+            .settles(as: target.asked, by: door)
             // Its answers' column is narrower than the card on a Mac: the card keeps its width.
             .frame(maxWidth: MacCheck.on ? .infinity : nil, alignment: .leading)
             .padding(compact ? 0 : 16)
@@ -403,7 +414,7 @@ struct AskPanelView: View {
                 if keyboard != nil { keys.press((note.object as? String) == "up" ? .up : .down) }
             }
             #endif
-            .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() && target.takesPress() } }
+            .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
             .environment(\.theme, compact ? theme : theme.inRequest)
             // The keyboard's place is a ring on the answer it's at, never one around the card.
             .modifier(OwnGround(on: !compact))
@@ -1093,6 +1104,9 @@ struct QuestionFormView: View {
     @State private var model: QuestionFormModel
     let progress: String?
     let keys: AskKeyInput
+    /// What its card's door says, asked by the press itself and not by what it sends: a form kept with the session
+    /// outlives its card.
+    let takesPress: () -> Bool
     /// Where the question and its answers start.
     let edge: CGFloat
     var leave: () -> Void = {}
@@ -1100,8 +1114,6 @@ struct QuestionFormView: View {
     var chat: (() async -> Bool)? = nil
     /// To the session's terminal, where there is one to go to.
     var terminal: (() -> Void)? = nil
-    /// The card's, asked by the press itself and not by what it sends: a form kept with the session outlives its card.
-    var door: AnswerDoor? = nil
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -1111,19 +1123,17 @@ struct QuestionFormView: View {
 
     /// `kept`: the session's store and this form's identity there, so the form drawn again (a
     /// transcript row scrolled back to) has what was picked.
-    init(form: QuestionForm, progress: String?, keys: AskKeyInput, edge: CGFloat = 0, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, terminal: (() -> Void)? = nil, door: AnswerDoor? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
+    init(form: QuestionForm, progress: String?, keys: AskKeyInput, takesPress: @escaping () -> Bool, edge: CGFloat = 0, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, terminal: (() -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
         let make = { QuestionFormModel(form: form, submit: submit) }
         _model = State(initialValue: kept.map { $0.0.model($0.1, make: make) } ?? make())
         self.progress = progress
         self.keys = keys
+        self.takesPress = takesPress
         self.edge = edge
         self.leave = leave
         self.chat = chat
         self.terminal = terminal
-        self.door = door
     }
-
-    private func takesPress() -> Bool { door?.takes() ?? true }
 
     /// From the answers to what isn't one: sending them, the other ways out.
     private static let apart: CGFloat = 14
@@ -1206,7 +1216,7 @@ struct QuestionFormView: View {
                 }
             }
         }
-        .background(KeyHandler(keys: keys) { [model, leave] key in model.key(key, leave: leave) })
+        .background(KeyHandler(keys: keys) { [model, leave, takesPress] key in (key.answers && !takesPress()) || model.key(key, leave: leave) })
         .onChange(of: model.typing) { _, field in
             guard let field else { return }
             typing = field

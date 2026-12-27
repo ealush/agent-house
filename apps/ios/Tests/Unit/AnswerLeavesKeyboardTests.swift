@@ -29,7 +29,7 @@ private func waiting(on host: CountingHost) throws -> AskTarget {
     let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
     let hub = HubStore(api: APIClient(origin: URL(string: "https://studio.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c")))
     hub.useCache(HubStore.StateCache(load: { state }, store: { _ in }))
-    return AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }
+    return AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }.through(.open)
 }
 
 /// `card` in a window, over a box with the caret in it.

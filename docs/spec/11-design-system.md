@@ -427,6 +427,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   finger, and an answer that comes there afterwards still gets its lift. So does every answer of a request, whatever gives it:
   a card's in the Inbox, a conversation or over the terminal, a question's Answer, a sign-in's Send, a job's
   decision, Restore and Dismiss, and the confirming Merge and Move, whose list may have changed (then a second).
+  A press on a request its card hasn't shown yet is held too, and starts that one's moment.
   VoiceOver, Switch Control and Voice Control press without a finger: that press counts as coming now, so the
   first moment is all it ever waits. An alert's and a Live Activity's Approve names its request to the host instead.
 - **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off

@@ -88,8 +88,14 @@ final class AnswerDoor {
     /// A press that came down then.
     func takes(at came: TimeInterval) -> Bool { standing.takes(at: came) }
 
-    /// The press behind what happens now. A door no card has said anything to has nothing on screen to be misread.
-    func takes(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
-        !standing.isAsked || standing.takes(at: presses.came(by: now) ?? now)
+    /// The press behind what happens now, on an answer to `request`: what the button was drawn for. A button can have the
+    /// next one a step before its card says so, and a form that's kept can have the last one. Either is held, and counts
+    /// as on screen from now: shut is what a door is that knows nothing, but never for good.
+    func takes(_ request: String, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        standing.pressed(for: request, at: now)
+        return standing.takes(at: presses.came(by: now) ?? now)
     }
+
+    /// Where there's no screen, and so nothing on it to misread. Said by name: a door left out is a shut one.
+    static var open: AnswerDoor { AnswerDoor(moment: 0) }
 }

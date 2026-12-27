@@ -39,8 +39,8 @@ func onlyAQuestionsWordsTakeAHyphen(size: UIContentSizeCategory) throws {
     let request = AskPanelView(target: AskTarget(row: SessionRow(key: "u1", host: "box", isLocal: true, dto: dto), hub: HubStore(api: api)) { _, _ in })
     let command = AskSummaryView(parts: AskParts(AskDTO(kind: .command, text: "Bash command\n./pruefen \(word)\n\(words)\nDo you want to proceed?", questions: nil, options: nil, dialog: nil)), showTerminalText: true)
     let job = JobDecisionCard(decision: JobsStateDTO.Waiting(id: "jb-1", name: "Regeln", runId: "jr-1", title: words, body: words), model: JobsModel(api: api))
-    let question = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words, header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput()) { _ in true }
-    let linked = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words + " https://example.com/regeln", header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput()) { _ in true }
+    let question = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words, header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput(), takesPress: { true }) { _ in true }
+    let linked = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words + " https://example.com/regeln", header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput(), takesPress: { true }) { _ in true }
     /// Every stretch with the word in it while `view` was drawn on a phone.
     func drawn(_ view: some View) -> [(written: String, shown: String)] {
         AskWords.drawn = []
