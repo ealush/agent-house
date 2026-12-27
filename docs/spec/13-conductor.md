@@ -470,16 +470,37 @@ Which reply is its own is told by one thing, the place of its message in the con
 last the agent said after that message in the same turn, whenever it was written. The
 place is the line the session's queue saw the message land in, by its id; where no id is known, the
 one line with its words. Neither the time of an answer nor a session at rest says whose it is.
-A message that comes once the agent has said its last begins another turn, and what's said then isn't this run's; one
-that comes while the agent is at work is in the same turn. That turn's last words answer both, so the run is done all the
-same, and wherever its answer is shown it says *Answered together with another message* (`outcome.shared`).
-The words an error leaves (a usage limit's notice) are no answer, nor is what was said before it: the run goes on with the turn,
-and what ah itself types to have it go on is nobody's message.
-A run whose own answer can't be told is **`uncertain`**, with why, never done and not said again
-by itself: its turn was stopped, or its place isn't known. Only this one alerts you.
+What has become of its turn is told by two things: how that turn stands in the conversation since its message, and whether
+the session's agent is still in its window. This table is the whole rule (`server/jobs/turn.ts`, a row of its test for each
+line). *At rest* is the session neither working nor waiting for you.
+
+| How its turn stands | Its agent there | Its agent gone from the window | Another turn has begun since |
+|---|---|---|---|
+| **Ended by itself**: the agent's own mark says so (Claude Code's `end_turn`, Codex's `final_answer` and `task_complete`) | done, at rest | done | done |
+| **Words are the last**, of an agent that marks nothing | done, at rest | not sure | done |
+| **A command's result is the last** | done with what it last said, if anything, after 10 s at rest with nothing written | not sure | not sure |
+| **A command has no result**, or its words say it goes on ("I'll look") | awaited, however quiet | not sure | not sure |
+| **Nothing yet** since the message | awaited | not sure | not sure |
+| **Broken off**: an error (a usage limit, a sign-in), or its agent was gone in the middle of it | after an error awaited; after its agent went, not sure, also once you start it again | not sure | not sure |
+| **ah had it go on** after that, and nothing came yet | awaited | not sure | not sure |
+| **Stopped** by a person | not sure, at rest | not sure | not sure |
+| Which message is its own can't be told | not sure, at rest | not sure | not sure |
+
+- *Done* carries the last the agent said in that turn after the message. *Not sure* is **`uncertain`**, with why: never done, and
+  not said again by itself. Only this one alerts you. *Awaited* goes on till the run's time limit.
+- *Gone* counts after 10 s, and not while ah is about to start that agent again and have it go on (automatic recovery).
+- Another message is in the same turn when it comes before the agent has done anything, or behind a command's result: that's
+  where agents take one while at work. That turn's last words answer both, so the run is done all the same, and wherever its
+  answer is shown it says *Answered together with another message* (`outcome.shared`). Behind anything else it begins another
+  turn, and what's said then isn't this run's.
+- After a turn broke off, only two things lead to an answer: ah's own go-on, or that turn going on by itself. Somebody else's
+  message in between, also right behind ah's go-on, leaves it not sure. What was said before the break is no answer, nor is
+  the error's own notice.
+
 On another machine that machine says all this. An older ah there can't: only what came after the message was
-first seen there counts, and only while no other message came.
-A session that ends first, or in the middle of the turn, fails the run (retryable); so does the timeout.
+first seen there counts, and only while no other message came; that its agent went isn't known then.
+An agent whose conversation ah can't read has done it once its session is at rest, and is not sure when it's gone by then.
+A session that ends, its window closed, in the middle of the turn or before it, fails the run (retryable); so does the timeout.
 `timeoutSeconds` counts from when the agent took the message, or from when the try began while it hasn't.
 A try that ends with its message still on its way (queued, being typed in, or typed in and not in the
 conversation) leaves it there, and the next one asks for that very message: the queue holds and types an

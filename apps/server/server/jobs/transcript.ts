@@ -5,114 +5,13 @@
 // says (`ownAfter`), which misses nothing in between.
 import { open, stat } from 'node:fs/promises';
 import { ADAPTERS } from '../feed/feed.ts';
-import type { Entry } from '../feed/schema.ts';
-import { transcriptErrors } from '../recovery/classify.ts';
+import { turnMark } from '../recovery/classify.ts';
+import { brokenOff, follow, seek, wordsOf, type Following, type Own, type OwnAsk, type Place, type Sought } from './turn.ts';
 
 const SPAN = 2 * 1024 * 1024;
 
-export type AfterMark = { size: number; user: string[]; replies: Array<{ text: string; at: number }> };
-
-/** The message a run asks about: by its id, as the session's queue knows it; `want`: its words, where no id says. */
-export type OwnAsk = {
-  id: string;
-  want: string | null;
-  /** Where it was found to stand before. */
-  at?: number;
-  /** ah stopped as it was typed in, so its id may not be noted: its words say. */
-  words?: true;
-};
-
-/**
- * Where one message stands in its conversation, and what came of it. An answer is its own by that place alone: the
- * last the agent said after its line in the same turn, whenever it was written. The next message begins another
- * turn once the agent had said its last; one that comes while it's at work is in this one.
- */
-export type Own = {
-  /** Where its line begins. Null: which one is its own can't be told. */
-  at: number | null;
-  /** The last the agent said after it in its turn. */
-  reply?: { text: string; at: number };
-  /** Something it did stands after that: it may not have been done. */
-  open?: true;
-  /** Its turn was stopped. */
-  cut?: true;
-  /** An error broke its turn off (a usage limit), or ah had it go on after one: nothing was said since. */
-  broke?: true;
-  /** Another message is in the same turn: what's said is to both. */
-  shared?: true;
-  /** Another turn has begun since: this is all there'll be. */
-  over?: true;
-};
-
-/** Where the session's queue says a message stands; that it `waits` still; that it was `typed` in, with no line known; null: it isn't known there. */
-export type Place = { file: string; turn: number } | 'waits' | 'typed' | null;
-
-/** As far as a conversation was followed: `said`, the last message's words until its own is found, then those of its own; `busy`: that turn hadn't ended when its own came. */
-type Following = { own: Own | null; said: string; busy?: boolean };
-/** `at`: its line, by its id (`sure`) or as found before. */
-type Sought = { want: string | null; at?: number; sure?: boolean };
-
-/** How to look for the message `own`, by where the queue says it is; null: it isn't in the conversation. */
-export function seek(own: OwnAsk, place: Place): Sought | null {
-  if (place === 'waits') return null;
-  if (place && place !== 'typed') return { want: null, at: place.turn, sure: true };
-  if (own.at !== undefined) return { want: own.want, at: own.at };
-  // Not known there: taken out of the queue, or never in it. The same words are somebody else's.
-  return place || own.words ? { want: own.want } : null;
-}
-
-const wordsOf = (e: Pick<Entry, 'role' | 'parts' | 'from'>): string => {
-  const text = e.parts.map((p) => (p.type === 'text' ? p.text : '')).filter(Boolean).join('\n').trim();
-  // What ah said about a question is known by its run: an answer can be one short word.
-  return e.role === 'user' && text && e.from?.run ? `${text}\n${e.from.run}` : text;
-};
-
-/** ah itself had a turn go on after a limit, a crash or a restart: no message of anybody's. */
-const goesOn = (e: Pick<Entry, 'from'>): boolean => e.from?.by === 'ah' && (e.from.event === 'continue' || e.from.event === 'interrupted');
-const stopped = (e: Pick<Entry, 'parts'>): boolean => e.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted');
-const isMessage = (e: Pick<Entry, 'role' | 'parts'>, text: string): boolean => e.role === 'user' && (!!text || e.parts.some((p) => p.type === 'media'));
-const works = (e: Pick<Entry, 'role' | 'parts'>): boolean => e.role === 'tool' || (e.role === 'assistant' && e.parts.some((p) => p.type === 'tool_call'));
-
-/** One entry further on, up to its own message: what it came into. */
-function ahead(f: Following, e: Pick<Entry, 'role' | 'parts' | 'from'>): Following {
-  const text = wordsOf(e);
-  if (stopped(e)) return { ...f, busy: false };
-  if (isMessage(e, text)) return { ...f, busy: true, said: text };
-  if (works(e)) return { ...f, busy: true, said: '' };
-  return e.role === 'assistant' && text ? { ...f, busy: false } : f;
-}
-
-/** One entry further on. `error`: the agent's own notice that an error broke its turn off. */
-export function follow(f: Following, e: Pick<Entry, 'role' | 'parts' | 'from' | 'at'>, key: number, o: Sought, error = false): Following {
-  const text = wordsOf(e);
-  const message = isMessage(e, text);
-  const itsWords = message && !!o.want && text.includes(o.want);
-  const { own } = f;
-  if (!own) {
-    if (o.at === undefined ? !itsWords : key < o.at) return ahead(f, e);
-    if (o.at !== undefined && !(key === o.at && message && (o.sure || itsWords))) return { ...f, own: { at: null } };
-    // Typed in twice, with nothing in between, is one question.
-    return { own: { at: key, ...(f.busy && f.said !== text ? { shared: true } : {}) }, said: text };
-  }
-  if (own.at === null) return f;
-  // Its line isn't known, and another one has its words.
-  const twice = !own.reply && !own.open && !own.cut && !own.broke && text === f.said;
-  if (itsWords && o.at === undefined && !twice) return { ...f, own: { at: null } };
-  if (own.over) return f;
-  const { at, shared } = own;
-  const so = { at, ...(shared ? { shared } : {}) };
-  if (stopped(e)) return { ...f, own: { ...own, cut: true } };
-  // What it said before isn't the answer: it's asked to go on from there.
-  if ((error && !own.cut) || (message && goesOn(e))) return { ...f, own: { ...so, broke: true } };
-  if (message) {
-    if (twice) return f;
-    if (own.cut || (own.reply && !own.open)) return { ...f, own: { ...own, over: true } };
-    return { ...f, own: { ...own, shared: true } };
-  }
-  const reply = e.role === 'assistant' && text ? { text, at: e.at } : own.reply;
-  if (works(e)) return { ...f, own: { ...so, ...(reply ? { reply } : {}), open: true } };
-  return e.role === 'assistant' && text ? { ...f, own: { ...so, reply } } : f;
-}
+/** `gone`: its agent isn't in its window any more. */
+export type AfterMark = { size: number; user: string[]; replies: Array<{ text: string; at: number }>; gone?: true };
 
 /** How far each message asked about was followed, so a long turn is read once. The latest used are kept. */
 const followed = new Map<string, Following & { pos: number }>();
@@ -125,13 +24,13 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
   const size = (await stat(file).catch(() => null))?.size;
   const start = o.at ?? from;
   // Not a conversation with that line in it any more.
-  if (!parse || size === undefined || start > size) return o.at === undefined ? null : { at: null };
+  if (!parse || size === undefined || start > size) return o.at === undefined ? null : { at: null, turn: 'taken' };
   const key = JSON.stringify([file, adapter, start, o]);
   const was = followed.get(key);
-  let f: Following & { pos: number } = was && was.pos <= size ? was : { own: null, said: '', pos: start };
+  let f: Following & { pos: number } = was && was.pos <= size ? was : { own: null, pos: start };
   if (f.pos < size) {
     const fh = await open(file, 'r');
-    const take = (line: string, at: number | null): boolean => {
+    const take = (line: string, at: number): boolean => {
       if (!line.trim()) return true;
       let d: unknown;
       try {
@@ -140,12 +39,8 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
         return false;
       }
       const e = parse(d, 1);
-      if (at === null) {
-        if (e) f = { ...f, ...ahead(f, e) };
-        return true;
-      }
-      const error = /"(isApiErrorMessage|error|stream_error)"/.test(line) && transcriptErrors(adapter, [line]).length > 0;
-      if (e || error) f = { ...f, ...follow(f, e ?? { role: 'system', parts: [], at: 0 }, at, o, error) };
+      const mark = turnMark(adapter, d);
+      if (e || mark) f = { ...f, ...follow(f, e ?? { role: 'system', parts: [], at: 0 }, at, o, mark) };
       return true;
     };
     try {
@@ -153,7 +48,7 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
         const from = Math.max(0, start - BEFORE);
         const lines = (await slice(file, from, start - from)).split('\n');
         // The first is cut, unless the file begins there. Its own isn't among them.
-        for (const line of from ? lines.slice(1) : lines) take(line, null);
+        for (const line of from ? lines.slice(1) : lines) take(line, -1);
       }
       for (let length = SPAN; f.pos < size; ) {
         const buf = Buffer.alloc(Math.min(length, size - f.pos));
@@ -176,6 +71,7 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
       await fh.close();
     }
   }
+  if (o.gone !== undefined && f.pos >= o.gone) f = { ...f, ...brokenOff(f) };
   followed.delete(key);
   followed.set(key, f);
   if (followed.size > FOLLOWED) followed.delete(followed.keys().next().value!);

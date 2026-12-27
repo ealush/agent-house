@@ -21,7 +21,7 @@ import { ALIAS_BASE, aliasOf, asked, has, hostRoute, isAlias, windowRoute, type 
 import { deliver, drawn, joinSockets, toResponse } from './pipe.ts';
 import { summed, type Interrupted, type InterruptedSession, type InterruptionsState } from '../interruptions.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
-import type { OwnAsk } from '../jobs/transcript.ts';
+import type { OwnAsk } from '../jobs/turn.ts';
 import { parseInventory, parseOwn, statusOf, type Inventory, type Said } from './protocol.ts';
 import type { Transcript } from '../review/service.ts';
 import type { RepoTools } from '../sidechat.ts';
@@ -862,7 +862,7 @@ export class Elsewhere {
     const reply = await this.d.links.call(rec.hostId!, 'said', { uid, from, ...(own ? { own } : {}) });
     if (reply.status !== 200) throw refusal(reply);
     const b = reply.body as Said | null;
-    return b && typeof b.size === 'number' && Array.isArray(b.user) && Array.isArray(b.replies) ? { size: b.size, user: b.user, replies: b.replies, own: parseOwn(b.own) } : null;
+    return b && typeof b.size === 'number' && Array.isArray(b.user) && Array.isArray(b.replies) ? { size: b.size, user: b.user, replies: b.replies, own: parseOwn(b.own), ...(b.gone === true ? { gone: true } : {}) } : null;
   }
 
   /** Its conversation as text, the latest of it. */

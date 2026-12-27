@@ -5,7 +5,7 @@
 import { continuedAs, INT32, parseWindow, text as plain } from './window.ts';
 import type { Interrupted } from '../interruptions.ts';
 import { continuedOf } from '../continued.ts';
-import type { Own } from '../jobs/transcript.ts';
+import { TURNS, type Own } from '../jobs/turn.ts';
 import type { HistoryItem } from '../sessions.ts';
 import { parseOffers, type HostPreset } from './offers.ts';
 
@@ -70,18 +70,18 @@ export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<strin
 /**
  * What was said in a conversation after some point: how far it is now, the messages to the agent, its replies.
  * `own`: where the one message asked about stands and what came after it; null: it isn't there. Absent from a
- * host too old to say.
+ * host too old to say. `gone`: its agent isn't in its window any more.
  */
-export type Said = { size: number; user: string[]; replies: Array<{ text: string; at: number }>; own?: Own | null };
+export type Said = { size: number; user: string[]; replies: Array<{ text: string; at: number }>; own?: Own | null; gone?: true };
 
 /** A host's word on that one message; undefined when it says nothing ah can read, as from one too old to say. */
 export function parseOwn(v: unknown): Own | null | undefined {
   if (v === null) return null;
   if (!isObject(v) || !(v.at === null || (Number.isInteger(v.at) && (v.at as number) >= 0))) return undefined;
   const r = isObject(v.reply) && typeof v.reply.text === 'string' ? { text: v.reply.text, at: typeof v.reply.at === 'number' ? v.reply.at : 0 } : null;
-  const own: Own = { at: v.at as number | null, ...(r ? { reply: r } : {}) };
-  for (const k of ['open', 'cut', 'broke', 'shared', 'over'] as const) if (v[k] === true) own[k] = true;
-  return own;
+  const turn = TURNS.find((t) => t === v.turn);
+  if (!turn) return undefined;
+  return { at: v.at as number | null, turn, ...(r ? { reply: r } : {}), ...(v.shared === true ? { shared: true } : {}), ...(v.over === true ? { over: true } : {}) };
 }
 
 /** What a host says of one that ended there, beyond what the hub keeps of it: only those with something to say. */

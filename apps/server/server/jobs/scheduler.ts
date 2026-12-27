@@ -22,7 +22,8 @@ import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
-import type { AfterMark, Own, OwnAsk } from './transcript.ts';
+import type { AfterMark } from './transcript.ts';
+import { comesTo, type Own, type OwnAsk } from './turn.ts';
 import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, takenBack, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
@@ -116,6 +117,8 @@ export type SchedulerDeps = {
   waits?: (uid: string, id: string) => boolean;
   /** Messages and replies in the session's transcript after byte `from`. `own`: also where that one message stands and what came after it (null: it isn't there); an older ah on another machine leaves that out. */
   readTranscript: (uid: string, from: number, own?: OwnAsk) => Promise<(AfterMark & { own?: Own | null }) | null>;
+  /** Whether the agent of a session on this machine isn't in its window any more. */
+  agentGone?: (w: WindowView) => boolean;
   /** What sits unsent in the session's input box ('' empty, null unknown). */
   inputBox: (uid: string) => Promise<string | null>;
   alert: (p: Alert) => void;
@@ -217,20 +220,20 @@ const saidOf = (w: WindowView | undefined): string | null => (w?.reply ? `${w.re
 const REPEAT_UNREAD_SECONDS = 600;
 /** How long a run is left open that may have been answered before an older ah on another machine was first asked: past it, that can't be told. */
 const UNTOLD_SECONDS = 30;
-/** Seconds a session is at rest, its conversation no further, before a turn that didn't end with words is over: how it stands is heard apart from what it said. */
+/** Seconds a session is at rest, its conversation no further, before a turn that didn't end with words is over, and its agent is gone before that turn broke off: how it stands is heard apart from what it said. */
 const REST_SECONDS = 10;
 /** How often a run another machine was asked for, and didn't answer, is asked about again. */
 const ASK_AGAIN_SECONDS = 5;
 
-/** Why the answer to a message can't be told, or null while it can, or may still come. */
-function doubtOf(own: Own): string | null {
-  if (own.at === null) return 'which answer in the conversation is to its message can’t be told';
-  return own.cut ? 'its turn was stopped before it was done' : null;
-}
+/** How long an agent is gone from its window before that's more than a pass that caught it half way. */
+const GONE_SECONDS = 3;
+
+/** Whether ah has a session's agent go on after an error or a crash: soon, or it just did. */
+const goesOnSoon = (w: WindowView | undefined): boolean => w?.recovery?.state === 'resuming' || (w?.recovery?.state === 'scheduled' && w.recovery.auto);
 
 /** What a run whose turn is over came to: the last said in it, and whether that's to another message too. */
 const answerOf = (own: Own | null): { reply?: string; shared?: true } =>
-  own?.reply && !own.cut && !own.broke ? { reply: own.reply.text.slice(0, 16_000), ...(own.shared ? { shared: true } : {}) } : {};
+  own?.reply && own.turn !== 'stopped' ? { reply: own.reply.text.slice(0, 16_000), ...(own.shared ? { shared: true } : {}) } : {};
 
 /** What to look for in a transcript to know a message arrived: its longest line, as written. */
 function needle(text: string): string {
@@ -261,6 +264,7 @@ export type Delivery = { mark?: number; dispatchingAt?: number; acceptedAt?: num
 type Asked = { action: LaunchAction | SendAction; name: string; createdBy: string; /** Whose words they are, when not its maker's (`wordsOf`). */ wordsBy?: string; autoRecover?: boolean; from?: Sender };
 /** `expiresAt`: when it stops waiting for you, if it does. `held`: your devices haven't been told yet (its supervisor has it first). */
 type Put = Pick<DecideAction, 'title' | 'then' | 'options' | 'freeText'> & { expiresAt?: number; held?: boolean };
+type Since = { size: number; at: number };
 type Kept = Delivery & {
   text?: string;
   asked?: Asked;
@@ -271,7 +275,7 @@ type Kept = Delivery & {
    * Where its message stands in the conversation (`at`). `from`: of an older ah on another machine, that doesn't
    * say; its words were there by then, so what comes after stands after them. `early`: the agent had said something by then.
    */
-  own?: { at?: number; from?: number; early?: true; /** At rest though the last it did wasn't to say something: how far the conversation was, and since when. */ rest?: { size: number; at: number } };
+  own?: { at?: number; from?: number; early?: true; /** At rest though the last it did wasn't to say something: how far the conversation was, and since when. */ rest?: Since; /** The same of its agent, gone from the window in the middle of the turn. */ gone?: Since };
 };
 /** The id a run's message goes under, in its session's queue. */
 const messageOf = (run: RunRow): string => parse<Kept>(run.deliveryJson, {}).message ?? run.id;
@@ -1206,7 +1210,7 @@ export class Scheduler {
     const rec = this.deps.record(uid);
     const noTranscript = this.deps.hasTranscript ? !this.deps.hasTranscript(uid) : false;
     const waits = this.waits(uid, messageOf(run));
-    const t = noTranscript || waits ? null : await this.deps.readTranscript(uid, d.mark ?? 0, { id: messageOf(run), want: await this.textOf(run, job), ...(d.own?.at === undefined ? {} : { at: d.own.at }), ...(d.outcome === 'typed' ? { words: true } : {}) }).catch(() => null);
+    const t = noTranscript || waits ? null : await this.deps.readTranscript(uid, d.mark ?? 0, { id: messageOf(run), want: await this.textOf(run, job), ...(d.own?.at === undefined ? {} : { at: d.own.at }), ...(d.own?.gone && now() - d.own.gone.at >= GONE_SECONDS ? { gone: d.own.gone.size } : {}), ...(d.outcome === 'typed' ? { words: true } : {}) }).catch(() => null);
     // Which messages wait on another machine isn't known here, only how many.
     const waitsThere = !!w?.host && w.queued > 0;
     // Only its own place says which answer is its own: neither the time of one, nor that the session is at rest.
@@ -1216,19 +1220,23 @@ export class Scheduler {
     const observed = !!own || !!d.observedAt || (noTranscript && !stillQueued);
     if (observed && !d.observedAt) run = await this.setDelivery(run, { observedAt: now() });
     const settled = w && w.status !== 'busy' && w.status !== 'waiting' && !stillQueued;
+    const gone = noTranscript ? !!w && !stillQueued && !!this.deps.agentGone?.(w) : !!t?.gone;
     let kept = d.own;
-    if (typeof own?.at === 'number' && t?.own) {
-      const rest = own.open && settled ? (d.own?.rest?.size === t.size ? d.own.rest : { size: t.size, at: now() }) : undefined;
-      kept = { at: own.at, ...(rest ? { rest } : {}) };
+    if (noTranscript || (typeof own?.at === 'number' && t?.own)) {
+      const size = t?.size ?? 0;
+      const rest = own?.turn === 'did' && settled && !gone ? (d.own?.rest?.size === size ? d.own.rest : { size, at: now() }) : undefined;
+      const left = this.goneSince(d.own?.gone, own, gone, size);
+      kept = noTranscript && !left ? undefined : { ...(own ? { at: own.at! } : {}), ...(rest ? { rest } : {}), ...(left ? { gone: left } : {}) };
       if (JSON.stringify(kept) !== JSON.stringify(d.own)) run = await this.setDelivery(run, { own: kept });
     }
-    const doubt = own && doubtOf(own);
-    // Its turn is over by itself: another one has begun, or the session is at rest after its last words.
-    const ended = own && !doubt && !own.broke && (own.over || (settled && (own.open ? !!kept?.rest && now() - kept.rest.at >= REST_SECONDS : !!own.reply)));
-    if (observed && (policy.until === 'delivered' || ended || (settled && noTranscript && (w.status === 'attention' || now() - (d.typedAt ?? d.acceptedAt) >= 3)))) {
+    const since = (x: Since | undefined) => !!x && now() - x.at >= REST_SECONDS;
+    const left = since(kept?.gone) && !goesOnSoon(w);
+    const end = own ? comesTo(own, { settled: !!settled, quiet: since(kept?.rest), gone, left }) : null;
+    if (observed && (policy.until === 'delivered' || end === 'done' || (settled && noTranscript && !gone && (w.status === 'attention' || now() - (d.typedAt ?? d.acceptedAt) >= 3)))) {
       return this.succeed(run, answerOf(own));
     }
-    if ((settled || own?.over) && doubt) return this.doubt(run, job, doubt);
+    if (end && end !== 'done') return this.doubt(run, job, end.why);
+    if (noTranscript && gone && left) return this.doubt(run, job, 'its agent went away before it was seen to be done');
     const timeout = policy.timeoutSeconds ?? 6 * 3600;
     // From when the agent took it: a message that waited long isn't sent again while it's worked on.
     const from = parse<Delivery>(run.deliveryJson, {}).observedAt ?? run.startedAt;
@@ -1240,10 +1248,19 @@ export class Scheduler {
       return this.fail(run.id, w?.host ? `its message wasn’t seen to go in within ${minutes}: it may still wait in the session’s queue there` : `its message waited ${minutes} in the session’s queue: it goes in when its turn comes`, true);
     }
     if (!w && rec && (rec.lifecycle === 'ended' || rec.lifecycle === 'unavailable')) {
-      if (own && !doubt && !own.broke && !own.open && own.reply) return this.succeed(run, answerOf(own));
-      if (doubt && !own!.cut) return this.doubt(run, job, doubt);
+      const last = own && own.turn !== 'stopped' ? comesTo(own, { settled: true, quiet: false, gone: false, left: false }) : null;
+      if (last === 'done') return this.succeed(run, answerOf(own));
+      if (last) return this.doubt(run, job, last.why);
       return this.fail(run.id, observed ? 'the session ended before its turn finished' : 'the session ended before it took the message', true);
     }
+  }
+
+  /** Since when, and at what length of the conversation, its agent is gone in the middle of the turn, while that hasn't gone on since. */
+  private goneSince(was: Since | undefined, own: Own | null, gone: boolean, size: number): Since | undefined {
+    if (own && (own.over || own.turn === 'ended' || own.turn === 'stopped')) return undefined;
+    // Back, or gone a second time: another crash is another time.
+    if (!gone) return own?.turn === 'broken' && was && now() - was.at >= GONE_SECONDS ? was : undefined;
+    return was && (was.size === size || own?.turn === 'broken') ? was : { size, at: now() };
   }
 
   /**
@@ -1255,12 +1272,12 @@ export class Scheduler {
     if (own?.from === undefined) {
       const want = await this.textOf(run, job);
       if (waitsThere || !want || !t.user.some((u) => u.includes(want))) return [run, null];
-      return [await this.setDelivery(run, { own: { from: t.size, ...(t.replies.length ? { early: true } : {}) } }), { at: t.size }];
+      return [await this.setDelivery(run, { own: { from: t.size, ...(t.replies.length ? { early: true } : {}) } }), { at: t.size, turn: 'taken' }];
     }
     const since = await this.deps.readTranscript(run.sessionUid!, own.from).catch(() => null);
     const reply = since?.replies.at(-1);
-    if (!since || (!reply && !(own.early && now() - observedAt > UNTOLD_SECONDS))) return [run, { at: own.from }];
-    return [run, reply && !since.user.length ? { at: own.from, reply } : { at: null }];
+    if (!since || (!reply && !(own.early && now() - observedAt > UNTOLD_SECONDS))) return [run, { at: own.from, turn: 'taken' }];
+    return [run, reply && !since.user.length ? { at: own.from, turn: 'said', reply } : { at: null, turn: 'taken' }];
   }
 
   /** What came of it can't be told: yours to say. Never done on a guess, nor said again. */

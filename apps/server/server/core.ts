@@ -2475,8 +2475,14 @@ export class Core {
    * hand without a `match` that ah never saw is typed into as before, and one it saw isn't gone
    * while the process it saw lives, under whatever name (`ah.agentProcess`, sessions.ts).
    */
-  private agentGone(w: Pick<WindowView, 'uid' | 'agent'>): boolean {
+  agentGone(w: Pick<WindowView, 'uid' | 'agent'>): boolean {
     return !w.agent && this.agentSession(w.uid) && this.registry.get(w.uid)?.meta['ah.agentProcess'] === undefined;
+  }
+
+  /** The same of a session of this machine, by its last pass. One with no window has ended: that's told apart. */
+  async agentGoneFrom(uid: string): Promise<boolean> {
+    const w = (await this.current()).windows.find((x) => x.uid === uid);
+    return !!w && this.agentGone(w);
   }
 
   /**

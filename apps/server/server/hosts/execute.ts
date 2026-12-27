@@ -23,7 +23,7 @@ import { moveFile, moveOp } from './moveEnds.ts';
 import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, headerText, hostRoute, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
 import { drawn, fromResponse, joinPort, pour } from './pipe.ts';
-import type { OwnAsk } from '../jobs/transcript.ts';
+import type { OwnAsk } from '../jobs/turn.ts';
 import type { Said } from './protocol.ts';
 import type { Op } from './runner.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
@@ -109,9 +109,9 @@ const FROM = ['session', 'title', 'agent', 'role', 'space', 'event', 'subject', 
 /** Who the hub says a message is from, as this ah writes it on the message; null for you. */
 /** The message a run of the hub's asks about. */
 function ownAsked(v: unknown): OwnAsk | undefined {
-  const { id, want, at, words } = (v ?? {}) as Record<string, unknown>;
+  const { id, want, at, words, gone } = (v ?? {}) as Record<string, unknown>;
   if (typeof id !== 'string' || !(want === null || typeof want === 'string')) return undefined;
-  return { id, want, ...(Number.isInteger(at) && (at as number) >= 0 ? { at: at as number } : {}), ...(words === true ? { words } : {}) };
+  return { id, want, ...(Number.isInteger(at) && (at as number) >= 0 ? { at: at as number } : {}), ...(words === true ? { words } : {}), ...(Number.isInteger(gone) && (gone as number) >= 0 ? { gone: gone as number } : {}) };
 }
 
 function saidBy(v: unknown): MessageFrom | null {
@@ -331,7 +331,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const got = await d.said(known(a.uid).id, from, ownAsked(a.own));
       const cut = (t: string) => t.slice(0, 40_000);
       const own = got?.own;
-      return { status: 200, body: got && { size: got.size, user: got.user.slice(-50).map(cut), replies: got.replies.slice(-3).map((r) => ({ ...r, text: cut(r.text) })), ...(own === undefined ? {} : { own: own?.reply ? { ...own, reply: { ...own.reply, text: cut(own.reply.text) } } : own }) } };
+      return { status: 200, body: got && { size: got.size, user: got.user.slice(-50).map(cut), replies: got.replies.slice(-3).map((r) => ({ ...r, text: cut(r.text) })), ...(own === undefined ? {} : { own: own?.reply ? { ...own, reply: { ...own.reply, text: cut(own.reply.text) } } : own }), ...(got.gone ? { gone: true } : {}) } };
     },
 
     // The hub's sessions here, by what was said in them: it names which are its own.

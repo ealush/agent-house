@@ -113,7 +113,8 @@ import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
 import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
-import { linesAfter, ownAfter, readAfter, type OwnAsk } from './jobs/transcript.ts';
+import { linesAfter, ownAfter, readAfter } from './jobs/transcript.ts';
+import type { OwnAsk } from './jobs/turn.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import { DOC_ADAPTERS } from './feed/feed.ts';
 import { storeVersion } from './feed/storeVersion.ts';
@@ -393,7 +394,11 @@ core.afterTick.add(() => portable.reconcile());
 async function saidHere(uid: string, from: number, own?: OwnAsk) {
   const t = await sessions.transcriptOf(uid);
   if (!t) return null;
-  return own ? ownAfter(t.file, t.adapter, from, own, core.messagePlace(uid, own.id)) : readAfter(t.file, t.adapter, from);
+  if (!own) return readAfter(t.file, t.adapter, from);
+  // Asked first: an agent that's gone by now has written all it will.
+  const gone = await core.agentGoneFrom(uid);
+  const said = await ownAfter(t.file, t.adapter, from, own, core.messagePlace(uid, own.id));
+  return said && gone ? { ...said, gone } : said;
 }
 
 /** Whether an agent can be started so; on another host of the House, by what that host says it has. */
@@ -509,6 +514,7 @@ const scheduler = new Scheduler(getDb(), {
     const rec = core.registry.get(uid);
     return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from, own) : saidHere(uid, from, own);
   },
+  agentGone: (w) => core.agentGone(w),
   inputBox: async (uid) => {
     const w = (await core.current()).windows.find((x) => x.uid === uid);
     // One that holds messages may hold the very one that's asked about: nobody can tell.

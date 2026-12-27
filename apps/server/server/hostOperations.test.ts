@@ -142,9 +142,9 @@ test('what a host says of sessions that ended there is checked', () => {
 });
 
 test('what a host says of one message is read whole, or as nothing at all', () => {
-  const own = { at: 5, reply: { text: 'All green', at: 7 }, open: true, cut: true, broke: true, shared: true, over: true };
+  const own = { at: 5, turn: 'ended', reply: { text: 'All green', at: 7 }, shared: true, over: true };
   assert.deepEqual(parseOwn({ ...own, more: 1 }), own);
-  assert.deepEqual([parseOwn(null), parseOwn({ at: null }), parseOwn({ at: 0, reply: { text: 5 }, cut: 'yes' })], [null, { at: null }, { at: 0 }]);
+  assert.deepEqual([parseOwn(null), parseOwn({ at: null, turn: 'taken' }), parseOwn({ at: 0, turn: 'did', reply: { text: 5 }, shared: 'yes' })], [null, { at: null, turn: 'taken' }, { at: 0, turn: 'did' }]);
   // Too old to say, or not to be read: nothing is known, which is never "it isn't there".
-  for (const v of [undefined, 'x', [], {}, { at: -1 }, { at: 1.5 }, { at: '5' }]) assert.equal(parseOwn(v), undefined, JSON.stringify(v));
+  for (const v of [undefined, 'x', [], {}, { at: -1, turn: 'did' }, { at: 1.5, turn: 'did' }, { at: '5', turn: 'did' }, { at: 5 }, { at: 5, turn: 'other' }]) assert.equal(parseOwn(v), undefined, JSON.stringify(v));
 });

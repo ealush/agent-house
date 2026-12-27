@@ -12,6 +12,8 @@
 //                        hidden: Codex's in its conversation only)
 //   CRASH [ms]           exits mid-turn (an unexpected process exit), after ms of working
 //                        (with TALKING, writing to its transcript as it goes)
+//                        COMMAND, with these two: it's a command that takes that long; it has no result
+//                        when the agent crashes in it
 //   AUTHFAIL             answers with the harness's "sign in again" error
 //   SLOW <ms> [LOUD]     works that long before answering; LOUD prints as it goes (a turn ah
 //                        reads as working however long, not one gone quiet)
@@ -27,6 +29,8 @@
 //                        times once idle: a task notification, a turn of work, idle again
 //                        with nothing said (a `gh pr checks --watch` or a Monitor)
 // FAKE_HARNESS_LOG, when set, gets one line per prompt received (for duplicate checks).
+// FAKE_HARNESS_MARKS, when set: it says of its words whether they're its last, and where a turn begins and ends,
+// as Claude Code (stop_reason, turn_duration) and Codex (phase, task_started, task_complete) do.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +44,7 @@ if (args[0] === '--version' || args[0] === '--help') {
   process.exit();
 }
 const cwd = process.cwd();
+const marks = !!process.env.FAKE_HARNESS_MARKS;
 
 const tmuxSet = (opts) => {
   if (!process.env.TMUX_PANE) return;
@@ -121,9 +126,9 @@ if (kind === 'claude') {
 
 // Like the real one, an assistant message is one line per content block, each with the
 // message's id and usage (counted once); ids are unique across resumes.
-const claudeLine = (type, content, extra = {}) => {
+const claudeLine = (type, content, extra = {}, more = false) => {
   const msgId = `msg_${randomUUID().replace(/-/g, '').slice(0, 20)}`;
-  const line = (blocks) => JSON.stringify({ type, uuid: randomUUID(), sessionId: id, cwd, gitBranch: 'main', timestamp: now(), message: type === 'assistant' ? { role: 'assistant', model: 'claude-opus-5-5', id: msgId, content: blocks, usage: { input_tokens: 1200, cache_read_input_tokens: 800, cache_creation_input_tokens: 100, output_tokens: 60 } } : { role: type, content: blocks }, ...extra }) + '\n';
+  const line = (blocks) => JSON.stringify({ type, uuid: randomUUID(), sessionId: id, cwd, gitBranch: 'main', timestamp: now(), message: type === 'assistant' ? { role: 'assistant', model: 'claude-opus-5-5', id: msgId, content: blocks, ...(marks ? { stop_reason: blocks[0].type === 'tool_use' || more ? 'tool_use' : 'end_turn' } : {}), usage: { input_tokens: 1200, cache_read_input_tokens: 800, cache_creation_input_tokens: 100, output_tokens: 60 } } : { role: type, content: blocks }, ...extra }) + '\n';
   appendFileSync(file, line(content));
   if (type === 'assistant' && !extra.isApiErrorMessage) appendFileSync(file, line([{ type: 'thinking', thinking: '' }]));
 };
@@ -132,7 +137,10 @@ const codexLine = (type, payload) => appendFileSync(file, JSON.stringify({ times
 function prompt(text) {
   if (process.env.FAKE_HARNESS_LOG) appendFileSync(process.env.FAKE_HARNESS_LOG, `${kind} ${id} ${JSON.stringify(firstLine(text).slice(0, 120))}\n`);
   if (kind === 'claude') claudeLine('user', text);
-  else codexLine('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+  else {
+    if (marks) codexLine('event_msg', { type: 'task_started' });
+    codexLine('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+  }
 }
 
 /** A message given to the model during its turn. */
@@ -141,16 +149,33 @@ function joined(text) {
   else codexLine('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 }
 
-function reply(text) {
-  if (kind === 'claude') claudeLine('assistant', [{ type: 'text', text }]);
+/** `more`: it goes on after these words. */
+function reply(text, more = false) {
+  if (kind === 'claude') claudeLine('assistant', [{ type: 'text', text }], {}, more);
   else {
-    codexLine('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
+    codexLine('response_item', { type: 'message', role: 'assistant', ...(marks ? { phase: more ? 'commentary' : 'final_answer' } : {}), content: [{ type: 'output_text', text }] });
     codexLine('event_msg', { type: 'token_count', info: { last_token_usage: { input_tokens: 2000, cached_input_tokens: 1500, output_tokens: 80, reasoning_output_tokens: 20, total_tokens: 2080 } }, rate_limits: { primary: { used_percent: 12.5, window_minutes: 300, resets_in_seconds: 3600 }, secondary: { used_percent: 40, window_minutes: 10080, resets_in_seconds: 86400 } } });
   }
 }
 
 /** A turn that failed, as Codex ends it in its conversation. */
 const codexFailed = (message, codex_error_info) => codexLine('event_msg', { type: 'task_complete', turn_id: randomUUID(), last_agent_message: null, error: { message, codex_error_info }, duration_ms: 296 });
+
+/** A command it starts, and what it came to. */
+function command(id, result) {
+  if (kind === 'claude') {
+    if (result === undefined) claudeLine('assistant', [{ type: 'tool_use', id, name: 'Bash', input: { command: 'make' } }]);
+    else claudeLine('user', [{ type: 'tool_result', tool_use_id: id, content: result }]);
+  } else if (result === undefined) codexLine('response_item', { type: 'function_call', name: 'shell', arguments: JSON.stringify({ command: ['make'] }), call_id: id });
+  else codexLine('response_item', { type: 'function_call_output', call_id: id, output: result });
+}
+
+/** Its turn ended by itself. */
+function turnOver() {
+  if (!marks) return;
+  if (kind === 'claude') appendFileSync(file, JSON.stringify({ type: 'system', subtype: 'turn_duration', uuid: randomUUID(), sessionId: id, cwd, timestamp: now(), durationMs: 900 }) + '\n');
+  else codexLine('event_msg', { type: 'task_complete', last_agent_message: null });
+}
 
 /**
  * As Claude Code 2.1 and Codex 0.180 word it, on the screen and in the conversation. `exact`: the second, as older
@@ -279,27 +304,32 @@ function submit(text) {
   const kids = first.match(/^SPAWN (\d+) (\d+|HOLD)((?: BG| NEST)*)/);
   const bgtask = first.match(/^BGTASK (\d+)/);
   const loud = slow && / LOUD\b/.test(first) ? setInterval(() => process.stdout.write('.'), 1000) : null;
+  const making = (slow || crash) && / COMMAND\b/.test(first);
+  if (making && / TALKING\b/.test(first)) reply('I’ll look', true);
+  if (making) command('made');
   const spawning = kids ? spawn(Number(kids[1]), kids[2] === 'HOLD' ? 'HOLD' : Number(kids[2]), kids[3].includes('BG'), kids[3].includes('NEST')) : Promise.resolve();
   setTimeout(async () => {
     await spawning;
     if (loud) clearInterval(loud);
     if (crash) {
-      if (/ TALKING\b/.test(first)) reply('On it: one more file to go');
+      if (!making && / TALKING\b/.test(first)) reply('On it: one more file to go', true);
       process.exit(3);
     }
+    if (making) command('made', 'ok');
     if (limit) limitNotice(Number(limit[1]), !!limit[2], !!limit[3]);
     else if (first.startsWith('AUTHFAIL')) {
       if (kind === 'claude') claudeLine('assistant', [{ type: 'text', text: 'Invalid API key · Please run /login' }], { isApiErrorMessage: true });
       else codexFailed('unexpected status 401 Unauthorized: Please run codex login', 'unauthorized');
     }
     else if (slow && / STOPPED\b/.test(first)) {
-      reply('On it');
+      reply('On it', true);
       if (kind === 'claude') claudeLine('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
       else codexLine('event_msg', { type: 'turn_aborted', reason: 'interrupted' });
     }
     else {
       if (slow && / JOINED\b/.test(first)) joined('Count the boats');
       reply(`Got: ${first.slice(0, 80)}`);
+      turnOver();
     }
     busy = false;
     state('done');
