@@ -10,8 +10,9 @@ struct TerminalRoom: Equatable, Sendable {
     var question = 0.0
     var card = 0.0
 
-    /// At most two thirds of the room; past that its words scroll.
-    var cardHeight: Double { min(max(0, card), (height * 2 / 3).rounded(.down)) }
+    /// How tall the card can be; past that it scrolls.
+    var cardMost: Double { (height * 2 / 3).rounded(.down) }
+    var cardHeight: Double { min(max(0, card), cardMost) }
     var questionHeight: Double { min(max(0, question), height) }
     /// Not the card's business. The line that it asks you something takes its room: it's one height, whatever it asks,
     /// and may stand for hours.
@@ -36,6 +37,14 @@ struct TerminalLook: Equatable, Sendable {
     /// How many rows are out of sight at the top.
     var up: Int { min(dragged ?? furthest, furthest) }
 
+    /// Back to the last words: something was typed, or another request came.
+    mutating func follow() {}
+
+    /// Where a screen's last words, or its cursor, end.
+    static func end(of rows: [String], cursor: Int) -> Int {
+        max(rows.lastIndex { !$0.allSatisfy(\.isWhitespace) } ?? -1, cursor) + 1
+    }
+
     /// A drag by so many rows (down is more than 0, to what's above): the rows here come into sight first, and what's
     /// left over is the host's, to scroll its history by.
     mutating func drag(_ rows: Int) -> Int {
@@ -43,4 +52,20 @@ struct TerminalLook: Equatable, Sendable {
         dragged = to < furthest ? to : nil
         return rows - (from - to)
     }
+}
+
+/// How a request stands on a card with only so much room: what it asks over its answers.
+struct AnswerRoom: Equatable, Sendable {
+    let room: Double
+    /// From the card's top to the end of the command's first line; without one, a heading and a line.
+    let beginning: Double
+    /// All of the answers, with the space round them.
+    let answers: Double
+    /// One answer, with that space and a piece of the next.
+    let first: Double
+
+    /// How much the answers have under the beginning, which stays; nil: all of it scrolls as one.
+    var under: Double? { beginning + answers <= room ? answers : nil }
+    /// Whether a yes may stand there.
+    var yes: Bool { true }
 }

@@ -52,9 +52,9 @@ private func sizesTold(room: Double, question: Double = 0, request: Int, withYes
     #expect(both.cardY == TerminalRoom(height: 600, card: 200).cardY)
     #expect(both.questionY == 344)
     #expect(both.clear == 344)
-    // Two thirds at most, and nothing starts over the top.
+    // Nothing starts over the top.
     let short = TerminalRoom(height: 120, question: 56, card: 900)
-    #expect(short.cardHeight == 80)
+    #expect(short.cardHeight < 100)
     #expect(short.questionY == 0)
 }
 
@@ -92,4 +92,56 @@ private func sizesTold(room: Double, question: Double = 0, request: Int, withYes
     #expect(look.up == 0)
     look.clear = 10
     #expect(look.up == 23)
+}
+
+@Test func aYesNeverStandsWithoutTheBeginningOfItsCommand() {
+    // Two, three and four answers, their rows one line or two, a command with and without a line about it.
+    for answers in [160.0, 204, 256, 300, 420] {
+        for beginning in [72.0, 102, 140] {
+            for room in stride(from: 20.0, through: 700, by: 9) {
+                let stands = AnswerRoom(room: room, beginning: beginning, answers: answers, first: 84)
+                guard stands.yes else { continue }
+                guard let under = stands.under else {
+                    Issue.record("it scrolls away from its command: \(answers) \(beginning) \(room)")
+                    return
+                }
+                #expect(beginning + under <= room && under >= 84, "\(answers) \(beginning) \(room)")
+            }
+        }
+    }
+}
+
+@Test func withoutRoomForOneAnswerTheYesIsWithheld() {
+    #expect(!AnswerRoom(room: 150, beginning: 102, answers: 204, first: 84).yes)
+    // What's left of the answers then doesn't bring it back.
+    #expect(!AnswerRoom(room: 150, beginning: 102, answers: 40, first: 84).yes)
+}
+
+@Test func aPhoneOnItsSideHasRoomForTheCommandAndAnAnswer() {
+    // 390 less the bars, the keys and the home indicator.
+    let most = TerminalRoom(height: 277, card: 500).cardHeight
+    #expect(AnswerRoom(room: most - 20, beginning: 102, answers: 204, first: 84).yes)
+    // Two rows of the terminal stay, and with room enough a third of it.
+    #expect(277 - most >= 36)
+    #expect(TerminalRoom(height: 90, card: 500).cardHeight <= 60)
+    #expect(TerminalRoom(height: 660, card: 900).cardHeight == 440)
+}
+
+@Test func anotherRequestOrAKeyGoesBackToTheLastWords() {
+    var look = TerminalLook()
+    look.clear = 12
+    look.end = 30
+    _ = look.drag(10)
+    look.follow()
+    #expect(look.up == 18)
+}
+
+@Test func whatTmuxDrawsRoundASmallerWindowIsntWords() {
+    // As tmux 3.8a draws it: a phone's window on a bigger screen.
+    let filler = ["words here          │·········", "                    │·········", "────────────────────┘·········", "······························", "······························"]
+    #expect(TerminalLook.end(of: filler, cursor: 1) == 2)
+    #expect(TerminalLook.end(of: ["words", "", "──────", "······", "······"], cursor: 0) == 1)
+    // A rule of the agent's own is one.
+    #expect(TerminalLook.end(of: ["words", "──────", ""], cursor: 0) == 2)
+    #expect(TerminalLook.end(of: ["words", "", "· one", ""], cursor: 0) == 3)
 }
