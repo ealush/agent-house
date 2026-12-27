@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { autoCopySelection, copyText, legacyCopy } from '../web/selection.ts';
+import { copyText, legacyCopy } from '../web/selection.ts';
+import { autoCopySelection } from '../web/copyOnSelect.ts';
 
 function harness(write?: (text: string) => Promise<void>) {
   const document = new EventTarget();

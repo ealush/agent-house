@@ -8,7 +8,8 @@
 import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { expandHome, type Config, type Preset } from './config.ts';
-import type { Core, SendResult, Sender } from './core.ts';
+import type { Core, SendResult } from './core.ts';
+import type { Says } from './envelope.ts';
 import { withCatalog } from './catalog.ts';
 import { buildLaunch, type LaunchSelection } from './launch.ts';
 import { createWorktree, removeWorktree, type Worktree } from './git.ts';
@@ -126,8 +127,8 @@ export class SessionGateway {
    * Says `text` to a session as a program (a job, a continuation, recovery), not as you:
    * with its idempotency id, and not remembered in your recent prompts.
    */
-  sendAs(uid: string, text: string, id: string, actorUid?: string | null, from?: Sender): Promise<SendResult> {
-    return this.core.send(uid, text, true, undefined, { id, remember: false, actorUid, from });
+  sendAs(uid: string, text: string, id: string, by: Says, actorUid?: string | null): Promise<SendResult> {
+    return this.core.send(uid, text, true, undefined, { id, remember: false, by, actorUid });
   }
 
   /** The uid for a session uid or `harness:harnessId`, among the sessions ah knows. */

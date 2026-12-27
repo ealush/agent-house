@@ -1,6 +1,23 @@
 import Foundation
 import Observation
 
+/// A comment on a line of a session's changes, half-written: its words, and its line as it read (VIEW-9).
+struct UnsentComment: Equatable, Sendable {
+    var text: String
+    var file: String
+    var index: Int
+    var line: DiffLine
+
+    /// Where that line is now: only if it still says the same, and no other in its file does.
+    func place(in files: [FileDiff]) -> (file: Int, line: Int)? {
+        guard let at = files.firstIndex(where: { $0.path == file }) else { return nil }
+        let lines = files[at].lines
+        if lines.indices.contains(index), lines[index] == line { return (at, index) }
+        let same = lines.indices.filter { lines[$0].kind == line.kind && lines[$0].text == line.text }
+        return same.count == 1 ? (at, same[0]) : nil
+    }
+}
+
 /// Working changes beside a session (`apps/server/web/Git.tsx`), polled while shown, with a
 /// line-anchored comment that goes to the agent as an ordinary message.
 @MainActor
@@ -14,10 +31,22 @@ final class DiffModel {
     private(set) var branches: BranchList?
     private(set) var pull: PullInfo?
     @ObservationIgnored private var poll: Task<Void, Never>?
+    /// A comment is open on a line. The changes stand still until it's sent or closed, so the line it's on
+    /// stays where you saw it, whatever the agent writes above it (VIEW-9).
+    @ObservationIgnored var commenting = false { didSet { if commenting != oldValue { heldChanged() } } }
+    /// Comments on their way: one that doesn't go comes back on its line.
+    @ObservationIgnored private var sending = 0
+    /// Counts what made the changes stand still: a read from before that is dropped, however late it comes.
+    @ObservationIgnored private var holds = 0
+    private var held: Bool { commenting || sending > 0 }
 
     init(api: APIClient, uid: String) {
         self.api = api
         self.uid = uid
+    }
+
+    private func heldChanged() {
+        if held { holds += 1 } else if poll != nil { Task { await load() } }
     }
 
     var untracked: [Changes.File] { changes?.files.filter { $0.code == "??" || $0.code == "?" } ?? [] }
@@ -37,12 +66,16 @@ final class DiffModel {
     }
 
     func load() async {
+        guard !held else { return }
+        let before = holds
         do {
             let c = try await settled { [api, uid] in try await api.changes(uid) }
+            guard holds == before else { return }
             changes = c
             files = FileDiff.files(in: c.patch)
             error = nil
         } catch {
+            guard holds == before else { return }
             self.error = APIError.shown(error)
         }
     }
@@ -69,10 +102,20 @@ final class DiffModel {
         return "Comment on \(where_)\(removed):\n> \(line.text.trimmingCharacters(in: .whitespaces))\n\n\(text.trimmingCharacters(in: .whitespacesAndNewlines))"
     }
 
+    @ObservationIgnored private var commentID = MessageID()
     func send(comment: String, file: String, line: DiffLine) async -> SendResult? {
         guard !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        sending += 1
+        heldChanged()
+        defer {
+            sending -= 1
+            heldChanged()
+        }
         do {
-            return try await api.send(uid, text: Self.comment(file: file, line: line, text: comment))
+            let text = Self.comment(file: file, line: line, text: comment)
+            let result = try await api.send(uid, text: text, id: commentID.of(text, to: uid))
+            commentID.gone()
+            return result
         } catch {
             self.error = "Couldn’t send the comment: \(APIError.wrap(error).message)"
             return nil
@@ -303,6 +346,8 @@ final class SearchModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     /// Bumped by each new search: a page asked for under an older one is dropped.
     @ObservationIgnored private var generation = 0
+    /// What the shown answer was asked with.
+    @ObservationIgnored private var answered: SearchQuery?
     /// A next page on its way (More Results shows it).
     private(set) var loadingMore = false
 
@@ -329,6 +374,7 @@ final class SearchModel {
                 let result = try await api.search(request, allHosts: allHosts)
                 guard !Task.isCancelled else { return }
                 self?.response = result
+                self?.answered = q
                 self?.error = nil
             } catch {
                 guard !Task.isCancelled else { return }
@@ -350,10 +396,29 @@ final class SearchModel {
         do {
             let page = try await api.search(request, allHosts: allHosts)
             guard asked == generation, response == current else { return }
-            response = SearchResponse(enabled: page.enabled, building: page.building, results: current.results + page.results, total: page.total, tookMs: page.tookMs, notes: page.notes)
+            // The pages before this one may still miss something, whatever this one says.
+            response = SearchResponse(enabled: page.enabled, building: current.building || page.building, results: current.results + page.results, total: page.total, tookMs: page.tookMs, notes: page.notes)
         } catch {
             guard asked == generation else { return }
             self.error = APIError.wrap(error).message
+        }
+    }
+
+    /// While the host is still bringing its index up to date, what's shown may miss something: the same is asked
+    /// again, quietly, until it doesn't. It runs as long as the page is in view, one ask at a time.
+    func askAgain(every pace: Duration = SearchResponse.askAgainPace) async {
+        while response?.building == true {
+            guard (try? await Task.sleep(for: pace)) != nil else { return }
+            guard !loadingMore, query == answered, let shown = response, shown.building else { continue }
+            let asked = generation
+            var request = query
+            // All the pages shown, as far as a host gives in one.
+            request.limit = min(50, max(request.limit ?? 20, shown.results.count))
+            let fresh = try? await api.search(request, allHosts: allHosts)
+            guard !Task.isCancelled else { return }
+            guard let fresh, asked == generation, !loadingMore, response == shown else { continue }
+            let next = shown.broughtUpToDate(by: fresh)
+            if next != shown { response = next }
         }
     }
 
@@ -416,11 +481,14 @@ enum HistoryFilter {
         matches([row.title, row.dto.project, row.dto.agent ?? "shell", row.dto.cwd, row.host, row.dto.host?.name ?? "", row.dto.model ?? "", row.dto.branch ?? ""], query)
     }
 
-    /// Live sessions for Search: the latest active first (pins on top), as the query narrows them.
+    /// Live sessions for Search, as the query narrows them: with every word in the name first, then
+    /// elsewhere; in each the latest active first (pins on top).
     static func live(_ rows: [SessionRow], _ query: SearchQuery, statuses: Set<SessionStatusFilter> = []) -> [SessionRow] {
-        SessionOrdering.byRecency(rows.filter { row in
+        let found = SessionOrdering.byRecency(rows.filter { row in
             (statuses.isEmpty || statuses.contains(.of(row))) && matches(row, query.q) && (query.host == nil || row.host == query.host) && (query.from.map { max(row.lastActive, row.dto.createdAt) * 1000 >= $0 } ?? true)
         })
+        func named(_ row: SessionRow) -> Bool { CommandMatcher.closeness(query.q, name: row.title) == 2 }
+        return found.filter(named) + found.filter { !named($0) }
     }
 
     /// Past conversations for Search, in the host's order (pinned, then newest), as the query narrows them.

@@ -212,6 +212,17 @@ test('phone: the review reads in the sheet, in the dark too', { skip, timeout: 9
   assert.equal(await loaded(viewer.locator('img.md-picture')), 48);
   await viewer.locator('.mermaid-diagram svg').waitFor({ timeout: 20_000 });
   if (shots) await page.waitForTimeout(600).then(() => page.screenshot({ path: join(shots, 'phone-review-dark.png') }));
+  // Which file it is, on a line too short for its path: the folder is cut, not the name.
+  const over = await viewer.locator('.file-preview-path').evaluate((line) => {
+    const walk = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    let last = walk.nextNode()!;
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) last = n;
+    const range = document.createRange();
+    range.setStart(last, last.textContent!.indexOf('review.md'));
+    range.setEnd(last, last.textContent!.length);
+    return Math.round(range.getBoundingClientRect().right - line.getBoundingClientRect().right);
+  });
+  assert.ok(over <= 0, `the name ends ${over} px past its line`);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

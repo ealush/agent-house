@@ -49,6 +49,19 @@ private func window() throws -> SceneModel {
 }
 
 @MainActor
+@Test func backFindsTheInboxAsYouLeftIt() throws {
+    let s = try window()
+    s.restore(copyingNewest: false)
+    s.show(.inbox)
+    s.inboxShowsNotes = true
+    s.open("a")
+    s.goBack()
+    #expect(s.route == .inbox && s.inboxShowsNotes)
+    s.go(Place(.inbox))
+    #expect(!s.inboxShowsNotes, "something that needs you, from an alert or a link: nothing may leave it out")
+}
+
+@MainActor
 @Test func theKeyboardMovesOverWhatTheSearchFound() throws {
     let api = APIClient(origin: URL(string: "https://box.tail.ts.net")!, transport: URLSessionTransport(), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "Mac", client: "c"))
     let model = SearchModel(api: api)

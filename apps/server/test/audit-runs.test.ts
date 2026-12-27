@@ -65,3 +65,13 @@ test('where it came from is said in words, and a person or an address as it is',
   assert.equal(of({ via: 'passkey:Laptop', from: '10.0.0.1' }), 'passkey Laptop · 10.0.0.1');
   assert.equal(of({ from: 'someone@example.com' }), 'someone@example.com');
 });
+
+test('an entry says who asked: a browser on this host isn’t a shell on it', () => {
+  const said = (asker: object, more: object = {}) => whose({ at: '', event: 'job.decide', asker, from: 'local', ...more });
+  assert.equal(said({ kind: 'person', device: 'iPhone' }), 'iPhone · this host');
+  assert.equal(said({ kind: 'terminal' }), 'the command line · this host');
+  assert.equal(said({ kind: 'token', name: 'script' }), 'API token “script” · this host');
+  assert.equal(said({ kind: 'preview', device: 'iPhone preview' }), 'iPhone preview · this host');
+  assert.equal(said({ kind: 'open' }), 'sign-in off · this host');
+  assert.equal(whose({ at: '', event: 'job.decide', from: 'local' }), 'this host', 'one from before ah kept it');
+});

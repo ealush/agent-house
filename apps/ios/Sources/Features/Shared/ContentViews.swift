@@ -388,6 +388,12 @@ extension View {
             self
         }
     }
+
+    /// An agent's words across the room they have, from the side `text` starts on: Hebrew at the right, as in the
+    /// message over it. What stands beside them (a mark, a key) keeps the app's side.
+    func onItsOwnSide(_ text: String) -> some View {
+        frame(maxWidth: .infinity, alignment: .leading).readingDirection(Bidi.firstStrong(text))
+    }
 }
 
 /// The room between two blocks: a heading stands off what's over it and close to what it heads.
@@ -691,7 +697,7 @@ private struct TableBlock: View {
                 if rows[row].indices.contains(column) {
                     cell(rows[row][column], row: row + 1, column: column, style: column == 1 ? .footnote : .callout)
                         .font(.ah(column == 1 ? .footnote : .callout))
-                        .foregroundStyle(column == 0 ? theme.text : column == 1 ? theme.muted : ink ?? theme.text2)
+                        .foregroundStyle(column == 0 ? theme.text : ink ?? theme.text2)
                 }
             } else {
                 words(header[column], style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.muted)
@@ -767,7 +773,7 @@ struct CodeBlockView: View {
     @Environment(\.theme) private var theme
     @Environment(\.snippetRun) private var snippetRun
     @Environment(\.selectsAcross) private var selectsAcross
-    @State private var copied = false
+    @State private var copied = Copied()
 
     enum Tone { case plain, command, error }
 
@@ -818,17 +824,13 @@ struct CodeBlockView: View {
                 }
                 Button {
                     UIPasteboard.general.string = code
-                    copied = true
+                    copied.say()
                     Haptics.tap()
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.5))
-                        copied = false
-                    }
                 } label: {
-                    glyph(copied ? "checkmark" : "doc.on.doc", tint: copied ? theme.done : theme.muted)
+                    glyph(copied.isShown ? "checkmark" : "doc.on.doc", tint: copied.isShown ? theme.done : theme.muted)
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(copied ? "Copied" : "Copy code")
+                .accessibilityLabel(copied.isShown ? "Copied" : "Copy code")
                 // Its mark ends where the words do; its reach goes on into the card's own room.
                 .padding(.trailing, whole ? -12 : 0)
             }
@@ -998,6 +1000,9 @@ struct DiffLinesView: View {
     /// The same, with the line's place among `lines` (what `selected` counts in).
     var onLineAt: ((Int, DiffLine) -> Void)? = nil
     var selected: Set<Int> = []
+    /// The selected line is kept in sight: scrolled there each time this changes (the place of what lies over
+    /// the list: a box, on the keyboard).
+    var inSightOver: CGRect? = nil
     /// The keyboard cursor's line, outlined.
     var cursor: Int? = nil
     /// Gives each line a scroll id "<prefix>:<index>" so the cursor can be kept in view.
@@ -1017,6 +1022,7 @@ struct DiffLinesView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, line in
                     DiffLineRow(line: line, selected: selected.contains(index))
+                        .background { if let inSightOver, selected.contains(index) { KeptInSight(from: inSightOver) } }
                         .overlay { if cursor == index { Rectangle().strokeBorder(theme.accentStrong, lineWidth: 1.5) } }
                         .overlay(alignment: .leading) { if let mark = marks[index] { Rectangle().fill(mark).frame(width: 3) } }
                         .contentShape(Rectangle())
@@ -1038,6 +1044,66 @@ struct DiffLinesView: View {
         #if !targetEnvironment(macCatalyst)
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         #endif
+    }
+}
+
+/// Behind a part of a list's row: scrolls it above what lies over the list. A list scrolls to its rows only,
+/// and a file's lines are one row; told a point of it, it left a line near the file's end behind the box.
+private struct KeptInSight: UIViewRepresentable {
+    /// Looked at again whenever this changes.
+    let from: CGRect
+
+    func makeUIView(context: Context) -> SightView { SightView() }
+    func updateUIView(_ view: SightView, context: Context) { view.keep(from) }
+}
+
+private final class SightView: UIView {
+    private var from: CGRect?
+    private var looking: Task<Void, Never>?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    func keep(_ from: CGRect) {
+        guard from != self.from else { return }
+        self.from = from
+        looking?.cancel()
+        // The box, the keyboard and a phone's sheet each take their room in their own time, and the list's
+        // new insets end a scroll that's under way: looked at until they rest.
+        looking = Task { [weak self] in
+            for wait in [0, 350, 350, 350] {
+                try? await Task.sleep(for: .milliseconds(wait))
+                guard !Task.isCancelled, let self, self.scroll() else { return }
+            }
+        }
+    }
+
+    override func willMove(toWindow window: UIWindow?) {
+        super.willMove(toWindow: window)
+        if window == nil { looking?.cancel() }
+    }
+
+    /// Whether to look again: not once a finger moves the list.
+    private func scroll() -> Bool {
+        var above = superview
+        while let parent = above, !(parent is UIScrollView) { above = parent.superview }
+        guard let list = above as? UIScrollView, window != nil, !list.isTracking, !list.isDecelerating else { return false }
+        // In the list's own measure: where the window has it is a moment old while its sheet moves.
+        let line = convert(bounds, to: list), air = min(line.height, 24)
+        let top = list.contentOffset.y + list.adjustedContentInset.top
+        let bottom = list.contentOffset.y + list.bounds.height - list.adjustedContentInset.bottom
+        var by: CGFloat = 0
+        if line.maxY + air > bottom { by = line.maxY + air - bottom }
+        // Never its start out of sight for its end.
+        if line.minY - air < top + by { by = line.minY - air - top }
+        guard abs(by) > 0.5 else { return true }
+        let y = max(-list.adjustedContentInset.top, list.contentOffset.y + by)
+        list.setContentOffset(CGPoint(x: list.contentOffset.x, y: y), animated: !UIAccessibility.isReduceMotionEnabled)
+        return true
     }
 }
 
@@ -1309,6 +1375,23 @@ struct EmptyState: View {
                 #endif
             }
         }
+        #if targetEnvironment(macCatalyst)
+        // In a list's row the Mac leaves it as wide as its words, at the row's start.
+        .frame(maxWidth: .infinity)
+        #endif
+    }
+}
+
+/// Where sessions would be, with nothing read yet and no host to ask (`HubStore.unreached`). Retry
+/// stands in the banner over it.
+struct NotConnected: View {
+    let scene: SceneModel
+
+    var body: some View {
+        // Its sessions' boxes can't be opened: what was written for them can be read all the same.
+        let unsent = scene.hub.map { scene.app.outbox.unsent.count(origin: $0.api.origin.absoluteString) } ?? 0
+        EmptyState(symbol: "wifi.slash", title: "Not Connected", message: "Your sessions show here once your host answers.",
+                   action: unsent == 0 ? nil : ("Show Unsent Messages", { scene.sheet = .unsent }))
     }
 }
 

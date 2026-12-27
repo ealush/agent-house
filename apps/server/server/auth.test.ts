@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -67,6 +67,60 @@ test('sessions: idle expiry, revocation closes live connections', async () => {
   assert.equal(auth.identify(req({ cookie: cookieOf(again.cookie) })), null);
 });
 
+test('holds: whether one let in earlier still would be, without its looking counting as use', async () => {
+  const auth = new Auth(cfg);
+  await auth.setPassword('correct horse battery');
+  const { cookie, session } = await auth.passwordLogin(req(), 'correct horse battery', 'left open');
+  const caller = auth.identify(req({ cookie: cookieOf(cookie) }))!;
+  // Used two hours ago: asked as often as you like, that stays so.
+  const used = (session.lastSeenAt = Date.now() - 2 * 3600_000);
+  for (let i = 0; i < 3; i++) assert.equal(auth.holds(caller), true);
+  assert.equal(session.lastSeenAt, used);
+  session.lastSeenAt = Date.now() - 25 * 3600_000;
+  assert.equal(auth.holds(caller), false, 'idle too long');
+  session.lastSeenAt = Date.now();
+  session.expiresAt = Date.now() - 1;
+  assert.equal(auth.holds(caller), false, 'past its last day');
+  const token = auth.createToken('peer');
+  const peer = auth.identify(req({ authorization: `Bearer ${token}` }))!;
+  assert.equal(auth.holds(peer), true);
+  auth.removeToken(peer.kind === 'token' ? peer.token.id : '');
+  assert.equal(auth.holds(peer), false);
+  assert.equal(auth.holds(auth.identify(req({ authorization: `Bearer ${auth.localToken}` }))!), true);
+});
+
+test('a sign-in that runs out ends then, with what it has open, though nobody asks', async (t) => {
+  const auth = new Auth(cfg);
+  await auth.setPassword('correct horse battery');
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const open = async (label: string) => {
+    const { cookie, session } = await auth.passwordLogin(req(), 'correct horse battery', label);
+    const r = req({ cookie: cookieOf(cookie) });
+    const at = { closed: 0, use: () => auth.identify(r), session };
+    auth.track(auth.identify(r)!, { close: () => at.closed++ });
+    return at;
+  };
+  const [left, used] = [await open('left open'), await open('used')];
+  const hours = (n: number) => t.mock.timers.tick(n * 3600_000);
+  hours(20);
+  assert.ok(used.use());
+  hours(3.9);
+  assert.deepEqual([left.closed, used.closed], [0, 0]);
+  hours(0.2);
+  assert.deepEqual([left.closed, used.closed], [1, 0], 'a day unused; the other was used since');
+  // Used every day, it lasts its 30 days and no longer.
+  used.use();
+  for (let day = 1; day < 30; day++) {
+    hours(20);
+    used.use();
+  }
+  assert.equal(used.closed, 0);
+  while (Date.now() < used.session.expiresAt - 3600_000) (hours(1), used.use());
+  assert.equal(used.closed, 0);
+  hours(1.1);
+  assert.equal(used.closed, 1, 'its last day over');
+});
+
 test('the last way in cannot be removed', async () => {
   const auth = new Auth(cfg);
   (auth as any).store.password = undefined; // state file is shared across tests
@@ -112,8 +166,68 @@ test('a sign-in left unused past its idle limit ends on its own, with what belon
   assert.deepEqual([...auth.sessionIds()].filter((id) => id === idle.session.id || id === fresh.session.id), [fresh.session.id]);
 });
 
+test('sign-ins from before ah remembered their passkey: ended with it when it can be told, said when it can’t', () => {
+  const auth = new Auth(cfg);
+  const hour = 3600_000;
+  const t = Date.now();
+  const store = (auth as any).store;
+  const pk = (id: string, label: string, createdAt: number, lastUsedAt: number) => ({ id, publicKey: '', counter: 0, rpID: 'x', label, createdAt, lastUsedAt });
+  const old = (id: string, via: string, createdAt: number) => ({ id, hash: id, label: id, via, createdAt, lastSeenAt: t, expiresAt: t + hour });
+  store.passkeys = [
+    pk('desk', 'Desk', t - 90 * hour, t - 20 * hour),
+    pk('twin1', 'Laptop', t - 80 * hour, t - 2 * hour),
+    pk('twin2', 'Laptop', t - 70 * hour, t - 1 * hour),
+    pk('twin3', 'Laptop', t - 60 * hour, t - 50 * hour),
+  ];
+  store.sessions = [
+    old('enrolled', 'passkey', t - 80 * hour + 4), // made as twin1 was
+    old('desk1', 'passkey:Desk', t - 20 * hour),
+    old('early', 'passkey:Laptop', t - 75 * hour), // only twin1 was there yet
+    old('either', 'passkey:Laptop', t - 10 * hour), // twin1 or twin2; twin3 was last used long before
+    old('typed', 'password', t - 10 * hour),
+    old('orphan', 'passkey:Gone', t - 10 * hour),
+  ];
+  const madeWith = Object.fromEntries(auth.overview(null).sessions.map((s) => [s.id, s.madeWith]));
+  assert.deepEqual(madeWith, { enrolled: ['twin1'], desk1: ['desk'], early: ['twin1'], either: ['twin1', 'twin2'], typed: [], orphan: [] });
+
+  const ids = () => store.sessions.map((s: any) => s.id);
+  assert.equal(auth.removePasskey('twin1'), 2);
+  assert.deepEqual(ids(), ['desk1', 'either', 'typed', 'orphan'], 'the one that can’t be told stays, unless you say');
+  assert.equal(auth.removePasskey('twin2', true), 1, 'said: it ends too');
+  assert.deepEqual(ids(), ['desk1', 'typed', 'orphan']);
+});
+
+test('starting on an auth file from before: a sign-in whose passkey is gone ends, once; every other stays', () => {
+  const hour = 3600_000;
+  const t = Date.now();
+  const dir = join(process.env.XDG_STATE_HOME!, 'ah');
+  const pk = (id: string, label: string, createdAt: number) => ({ id, publicKey: '', counter: 0, rpID: 'x', label, createdAt, lastUsedAt: t - hour });
+  const old = (id: string, via: string, createdAt: number, more = {}) => ({ id, hash: id, label: id, via, createdAt, lastSeenAt: t, expiresAt: t + hour, ...more });
+  writeFileSync(join(dir, 'auth.json'), JSON.stringify({
+    userId: 'u',
+    passkeys: [pk('desk', 'Desk', t - 90 * hour), pk('twin1', 'Laptop', t - 80 * hour), pk('twin2', 'Laptop', t - 70 * hour)],
+    sessions: [
+      old('gone', 'passkey:Lost laptop', t - 10 * hour),
+      old('gone-enrolled', 'passkey', t - 60 * hour), // made as a passkey was, and none here was then
+      old('known', 'passkey:Desk', t - 10 * hour),
+      old('known-enrolled', 'passkey', t - 90 * hour + 4),
+      old('unsure', 'passkey:Laptop', t - 10 * hour),
+      old('typed', 'password', t - 10 * hour),
+      old('app', 'native', t - 10 * hour, { bearer: true, keyId: 'phone' }),
+      old('app-preview', 'native-preview', t - 10 * hour, { parent: 'app' }),
+    ],
+    tokens: [],
+    nativeKeys: [],
+  }));
+  const ended = () => readFileSync(join(dir, 'audit.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.reason === 'passkey removed earlier').map((l) => l.session);
+  const stay = ['known', 'known-enrolled', 'unsure', 'typed', 'app', 'app-preview'];
+  assert.deepEqual([...new Auth(cfg).sessionIds()], stay);
+  assert.deepEqual(ended(), ['gone', 'gone-enrolled']);
+  assert.deepEqual([...new Auth(cfg).sessionIds()], stay);
+  assert.equal(ended().length, 2, 'nothing more at the next start');
+});
+
 test('an unreadable auth store refuses to start rather than starting empty', async () => {
-  const { writeFileSync } = await import('node:fs');
   writeFileSync(join(process.env.XDG_STATE_HOME!, 'ah', 'auth.json'), '{ not json');
   assert.throws(() => new Auth(cfg), /unreadable/);
 });

@@ -235,6 +235,82 @@ private func windowWithoutHost() throws -> SceneModel {
     #expect(!scene.hoverFocus([.first], now: now.addingTimeInterval(1)), "turned off")
 }
 
+/// A window with a pane on each of two sessions, `s` waiting on a yes.
+@MainActor
+private func windowWithARequest(_ asked: String = "a1") throws -> SceneModel {
+    let origin = "https://box.example.ts.net"
+    let services = AppServices(
+        database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
+        transport: URLSessionTransport(), device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true
+    )
+    try services.accounts.save(Account(origin: origin, hostname: "box", deviceId: "d", label: "iPad", enrolledAt: 1, lastUsedAt: 1))
+    try services.vault.save(NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4e12, idleHours: 24), origin: origin)
+    let scene = SceneModel(sceneID: "asks", app: AppModel(services: services))
+    scene.hardwareKeyboard = true
+    try show(asked, in: scene)
+    scene.open("other")
+    scene.workspace.openTile("s", wide: true)
+    scene.workspace.focus([.first])
+    return scene
+}
+
+@MainActor
+private func show(_ asked: String, in scene: SceneModel) throws {
+    func window(_ uid: String, _ rest: String) -> String {
+        #"{"id":"@\#(uid)","uid":"\#(uid)","name":"\#(uid)","title":"\#(uid)","statusSource":"hook","project":"app","projectPath":"~/app","activity":1,"agent":"claude","feed":"claude","branch":"main",\#(rest)}"#
+    }
+    let waits = #""status":"waiting","askId":"\#(asked)","answerable":true,"ask":{"kind":"command","text":"ls","options":[{"key":"1","label":"Yes"},{"key":"2","label":"No"}]}"#
+    let json = #"{"api":28,"hostname":"box","windows":[\#(window("s", waits)),\#(window("other", #""status":"idle","answerable":false"#))],"history":[],"presets":[],"features":{}}"#
+    let state = try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
+    try #require(scene.hub).useCache(HubStore.StateCache(load: { state }, store: { _ in }))
+}
+
+/// The pointer on its way somewhere passes over a pane whose agent asks: what's typed next isn't a yes.
+@MainActor
+@Test func aPointerThatOnlyMovesGivesARequestNoKeys() async throws {
+    let scene = try windowWithARequest(), session = try #require(scene.session("s"))
+    // Read out first: a failure would print all of the window.
+    let asks = scene.answerFocus(session), answers = { scene.boxAnswers(session) }
+    #expect(asks == .ask("s"), "it asks")
+    let now = Date().addingTimeInterval(1)
+    #expect(scene.hoverFocus([.second], now: now))
+    #expect(scene.workspace.focusedKey == "s", "the pane is the one in use")
+    #expect(scene.focusRequest?.target == .composer("s"), "its box has the caret, not the card's answers")
+    #expect(!answers(), "nor does Return or a digit in the empty box answer")
+
+    // Another request comes up while the pane is the one in use: as ever.
+    try show("a2", in: scene)
+    #expect(answers())
+}
+
+/// A key or a click that goes there means it.
+@MainActor
+@Test func aKeyOrAClickGivesARequestItsKeys() async throws {
+    let scene = try windowWithARequest(), session = try #require(scene.session("s"))
+    let answers = { scene.boxAnswers(session) }
+    var now = Date().addingTimeInterval(1)
+    scene.hoverFocus([.second], now: now)
+    scene.didFocus(.composer("s"))
+    await scene.tapPane([.second])
+    #expect(answers(), "clicked")
+
+    now += 1
+    #expect(scene.hoverFocus([.first], now: now))
+    #expect(answers(), "the pointer is elsewhere")
+    scene.goTo("s")
+    #expect(scene.focusRequest?.target == .ask("s"), "gone to by its name or its key")
+    #expect(answers())
+
+    now += 1
+    scene.hoverFocus([.first], now: now)
+    scene.hoverFocus([.second], now: now)
+    #expect(!answers())
+    scene.perform("reply")
+    #expect(scene.focusRequest?.target == .ask("s"), "Reply asks for the answers")
+    #expect(answers())
+}
+
 @MainActor
 @Test func tappingAPaneOutsideItsTextBoxBringsTheKeyboard() async throws {
     let scene = try windowWithoutHost()
@@ -339,7 +415,10 @@ private func row(_ key: String, _ title: String, status: String) throws -> Sessi
     scene.notice([try row("a", "Here", status: "idle"), try row("b", "Keys", status: "busy"), try row("c", "Docs", status: "attention")], at: start.addingTimeInterval(32))
     #expect(scene.nudges.map(\.key) == ["c"])
     // Opening it from the nudge takes you there and clears it.
+    // (not within a moment of its coming to the front in the other's place).
     scene.openNudge(scene.nudges[0])
+    #expect(scene.nudges.map(\.key) == ["c"])
+    scene.openNudge(scene.nudges[0], at: Date().addingTimeInterval(1))
     #expect(scene.nudges.isEmpty)
     #expect(scene.workspace.focusedKey == "c" || scene.route == .session("c"))
 }
@@ -407,7 +486,7 @@ private func row(_ key: String, _ title: String, status: String) throws -> Sessi
     scene.backInFront(since: start, told: [])
     #expect(scene.nudges.map(\.key) == ["b"])
     scene.backInFront(since: start.addingTimeInterval(2), told: [])
-    #expect(scene.nudges.map(\.key) == ["b", "a"])
+    #expect(scene.nudges.map(\.key) == ["a", "b"], "the newest in front")
 }
 
 @MainActor

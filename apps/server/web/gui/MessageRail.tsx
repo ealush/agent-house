@@ -9,6 +9,7 @@ import { calm } from '../motion.ts';
 import { haptic } from '../haptic.ts';
 import { markJump } from './jumpMark.ts';
 import { room } from './room.ts';
+import { toFeedEnd } from './feedHeight.ts';
 
 const PITCH = 12; // px per tick: matches .gui-rail-tick's height
 const MAX = 15;
@@ -67,7 +68,7 @@ export function MessageRail({ items, scroller, onJump, onSeek }: { items: RailIt
       // The turn you're reading is the last one that starts above a third of the way down;
       // at the end it's the newest, however low it sits.
       let i = 0;
-      if (el.scrollHeight - el.scrollTop - el.clientHeight < 80) i = all.length - 1;
+      if (toFeedEnd(el) < 80) i = all.length - 1;
       else {
         const line = box.top + el.clientHeight / 3;
         for (let j = 0; j < all.length; j++) {

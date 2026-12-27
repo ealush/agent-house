@@ -1,8 +1,12 @@
 // Pure supervision, unidirectional hierarchy control (`CoS > session`), attention-routing,
 // and external approval-guardrail policies for cross-session orchestration.
 // Zero I/O: tested directly with plain values.
+import { leftOut } from './choices.ts';
+import { PART_NOTE, type Told } from './permission.ts';
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
+import { titleAsSender } from './names.ts';
+import { breaks, madeFolders, NO_PLACES, type Places } from './trunk.ts';
 
 export type SessionRole = 'chief' | 'worker' | 'reviewer';
 export const SESSION_ROLES: readonly SessionRole[] = ['chief', 'worker', 'reviewer'];
@@ -238,46 +242,98 @@ export function claimedBy(prev: Supervision | null, chief: string): Supervision 
   return { ...(prev ?? {}), role: prev?.role ?? 'worker', managedBy: chief };
 }
 
+/** The code of a refusal of what only a signed-in person decides (`ownerAsks`, http.ts). */
+export const PERSON_ONLY = 'person_only';
+/** Its one line, on the command line too: what, and where it's done. `on`: the machine to be signed in to. */
+export const onlyYou = (what: string, on: string | null = null): string => `only you can ${what}, signed in${on ? ` to ${on}` : ''}: do it in ah in your browser or the app`;
+
+/** `git` with options of its own before the command (`git -C ../x reset`), as a pattern's opening. Each option is read one way only: with two, a long row of them takes for ever. */
+const GIT = String.raw`\bgit(?:\s+(?:-[Cc]\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s"']\S*)|-(?![Cc]\s)\S+))*\s+`;
+
+/** The longest request that's checked: past it nobody but the owner approves it. */
+const CHECKED_MAX = 20_000;
+const CHECKED_ROWS = 250;
+/** The most characters read for one request, over all the ways it's read (`readings`). */
+export const CHECKED_WORK = 1_000_000;
+
 /** High-risk command/action patterns that another session may never silently auto-approve. */
 const DANGEROUS_APPROVAL_RULES: Array<{ rule: string; re: RegExp }> = [
+  // Read from the line's first rm alone, and from the last curl before a pipe: from each, a long line takes seconds.
   // Catch rm with recursive + force in any flag order (-rf, -fr, -r -f, --recursive --force) against /, /home/..., ~, .., $HOME, "$HOME", *, or .
   {
     rule: 'destructive_rm',
-    re: /\brm\b(?=[^\n]*(?:-[^\n\s]*r|--recursive))(?=[^\n]*(?:-[^\n\s]*f|--force))[^\n]*(?:\s+["']?\/(?:home\b|Users\b|\s|$|\*)|\s+["']?~(?:\/|\s|$|["'])|\s+["']?\.\.(?:\/|\s|$|["'])|\s+["']?\$\{?HOME\}?(?:\/|\s|$|["'])|\s+\*(?:\s|$)|\s+\.(?:\/|\s|$))/i,
+    re: /^(?:(?!\brm\b)[^\n])*\brm\b(?=[^\n]*(?:-[^\n\s]*r|--recursive))(?=[^\n]*(?:-[^\n\s]*f|--force))[^\n]*(?:\s+["']?\/(?:home\b|Users\b|\s|$|\*)|\s+["']?~(?:\/|\s|$|["'])|\s+["']?\.\.(?:\/|\s|$|["'])|\s+["']?\$\{?HOME\}?(?:\/|\s|$|["'])|\s+\*(?:\s|$)|\s+\.\/?\*?(?:\s|$)|\s+["']?(?:\S*\/)?\.git(?:\/|\s|$|["']))/im,
   },
-  // Catch --force, --force-with-lease, -f, --delete, --mirror, AND refspec force push (`git push origin +main`, `+HEAD:main`)
-  { rule: 'force_push', re: /\bgit\s+push\b[^\n]*(?:--force(?:-with-lease)?|--delete|--mirror|-f(?:\s|$)|\s\+[A-Za-z0-9_./:-]+)/i },
-  { rule: 'hard_reset', re: /\bgit\s+reset\s+--hard\b/i },
-  { rule: 'git_clean_force', re: /\bgit\s+clean\b[^\n]*-[^\n]*f/i },
+  { rule: 'hard_reset', re: new RegExp(GIT + String.raw`reset\b[^\n;&|]*\s--hard\b`, 'i') },
+  { rule: 'git_clean_force', re: new RegExp(GIT + String.raw`clean\b[^\n]*-[^\n]*f`, 'i') },
   { rule: 'destructive_find', re: /\bfind\s+\/(?:\s|$)[^\n]*-delete\b/i },
   { rule: 'infra_destroy', re: /\b(?:terraform|tofu|pulumi)\s+destroy\b/i },
   { rule: 'sql_destructive', re: /\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b/i },
   { rule: 'disk_wipe', re: /\b(?:mkfs(?:\.\w+)?|dd\s+if=|wipefs|shred)\b/i },
-  { rule: 'pipe_to_shell', re: /\b(?:curl|wget)\b[^\n|]*\|\s*(?:ba|z|da|k)?sh\b/i },
+  { rule: 'pipe_to_shell', re: /\b(?:curl|wget)\b(?:(?!\b(?:curl|wget)\b)[^\n|])*\|\s*(?:ba|z|da|k)?sh\b/i },
   { rule: 'chmod_world', re: /\bchmod\s+-R\s+777\b/i },
   { rule: 'system_power', re: /\b(?:shutdown|reboot|poweroff|halt)\b/i },
 ];
+
+const TOO_LONG = { rule: 'too_long', reason: "it's too long to be checked: forward this prompt to the user instead" };
+/**
+ * A request in each way it's read: as drawn, and as it was before the window broke it, at its spaces, and inside a
+ * word at any one of them. null when that's more than CHECKED_WORK characters in all: a reading for each row.
+ */
+export function readings(text: string): string[] | null {
+  const rows = text.split('\n').map((l) => l.trim());
+  if (text.length > CHECKED_MAX || rows.length > CHECKED_ROWS || text.length * (rows.length + 1) > CHECKED_WORK) return null;
+  return [text, rows.join(' '), ...rows.slice(1).map((_, i) => `${rows.slice(0, i + 1).join(' ')}${rows.slice(i + 1).join(' ')}`)];
+}
 
 /**
  * Evaluates a waiting session's prompt against external safety guardrails.
  * Returns the matched rule name if blocked, or null if allowed for delegated approval.
  */
-export function checkApprovalGuardrail(ask: Ask | null | undefined): { rule: string; reason: string } | null {
+export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The session's own folder. */ cwd: string | null = null, places: Places = NO_PLACES): { rule: string; reason: string } | null {
   if (!ask) return null;
   if (ask.gate && (ask.gate.kind === 'signin' || ask.gate.kind === 'setup')) {
     return { rule: `gate_${ask.gate.kind}`, reason: `${ask.gate.kind} gates must be handled by the user (forward it instead)` };
   }
   const text = ask.text ?? '';
   if (ask.cut) return { rule: 'not_seen_whole', reason: "the beginning of what it asks about has scrolled off its screen, so it can't be checked: forward this prompt to the user instead" };
-  // As drawn, and as it was before the window broke it: at its spaces, and inside a word at any one of them.
-  const rows = text.split('\n').map((l) => l.trim());
-  const read = [text, rows.join(' '), ...rows.slice(1).map((_, i) => `${rows.slice(0, i + 1).join(' ')}${rows.slice(i + 1).join(' ')}`)];
-  for (const { rule, re } of DANGEROUS_APPROVAL_RULES) {
-    if (read.some((t) => re.test(t))) {
-      return { rule, reason: `blocked by external guardrail (${rule}): forward this prompt to the user instead of auto-approving` };
-    }
-  }
-  return null;
+  const read = readings(madeFolders(text));
+  if (!read) return TOO_LONG;
+  // What lands on the trunk is the owner's (trunk.ts), and so is what can't be undone.
+  const set = new Map<string, string>();
+  let broken: string | undefined = DANGEROUS_APPROVAL_RULES.find(({ re }) => read.some((t) => re.test(t)))?.rule;
+  for (let i = 0; !broken && i < read.length; i++) broken = breaks(read[i]!, cwd, i === 0, set, places) ?? undefined;
+  return broken ? { rule: broken, reason: `blocked by external guardrail (${broken}): forward this prompt to the user instead of auto-approving` } : null;
+}
+
+/** Claude Code's heading over a command, or over a subagent's request of any kind. */
+const CALLS = /^\s*bash command\b|\S\s+·\s+from\s/im;
+
+/** What Claude Code asks about that runs no command of its own: files, the web, a plan, a tool of a server it was given. Any other heading is one nobody but the owner says yes to. */
+const NO_COMMAND = /^\s*(?:(?:(?:edit|create|overwrite|write|read|delete) (?:files?|notebook)|fetch|web ?(?:search|fetch)|search|tool use|use skill)\b|approve the plan\b)/i;
+
+/** Its agent says that it left lines out; or it asks for a command, and it isn't proven that all of it stands there. */
+const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its screen shows all of what it asks: forward this prompt to the user instead" };
+
+/** Its hook says nothing of what it asks: hooks from before they did (`ah hooks install`), or a Claude Code that can't. */
+const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which command this is, so it can't be checked that the screen shows all of it (run `ah hooks install` and restart the session, or update Claude Code): forward this prompt to the user instead" };
+
+/**
+ * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and nobody can judge what isn't known to
+ * be all there. `told` (permission.ts) proves that of a command; without the proof the last command its hook told is judged as
+ * well. `tells`: its agent's hooks tell its commands (Claude Code), so one that wasn't told isn't known. Of any other request only
+ * the agent's own signs for lines left out tell. An agent's question to its user isn't one to approve.
+ */
+export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = null, places = NO_PLACES, tells = false }: { cwd?: string | null; places?: Places; tells?: boolean } = {}): { rule: string; reason: string } | null {
+  // Warned of for want of a proof alone: what is there is judged all the same.
+  const drawn = checkApprovalGuardrail(ask?.text?.startsWith(PART_NOTE) ? { ...ask, cut: false } : ask, cwd, places);
+  // Cut can be its beginning or, by its own signs, any part of it: said as what it is, below.
+  if (!ask || told?.proven || (drawn && drawn.rule !== 'not_seen_whole')) return drawn;
+  const said = told?.command && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
+  if (said) return said;
+  const command = ask.kind === 'command' || CALLS.test(ask.text ?? '') || (!!told?.tells && !(told.headed && NO_COMMAND.test(ask.text ?? '')));
+  if (told?.command || (tells && command)) return tells && command && !told?.tells ? UNTOLD : UNSEEN;
+  return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : drawn;
 }
 
 export type ControlAction =
@@ -503,7 +559,7 @@ export function buildChiefBrief(o: {
   if (o.sessions?.length) {
     lines.push('', `Live sessions currently in "${o.spaceName}":`);
     for (const s of o.sessions) {
-      lines.push(`- ${s.uid}  "${s.title}" (${s.agent ?? 'shell'}, ${s.status})`);
+      lines.push(`- ${s.uid}  "${titleAsSender(s.title, s.uid)}" (${s.agent ?? 'shell'}, ${s.status})`);
     }
   }
   if (o.customInstructions?.trim()) {
@@ -578,6 +634,17 @@ export function checkSupervisionMutation(o: {
     }
   }
   return { ok: true };
+}
+
+/**
+ * Whether a change of supervision gives a session control of others: a supervisor it didn't have, the
+ * chief's role, or a chief's wider scope. Taking it away, tags and alerts don't.
+ */
+export function givesControl(current: Supervision | null | undefined, patch: Record<string, unknown> | null | undefined): boolean {
+  if (!patch) return false;
+  if (typeof patch.managedBy === 'string' && patch.managedBy && patch.managedBy !== current?.managedBy) return true;
+  if (patch.role === 'chief' && current?.role !== 'chief') return true;
+  return current?.role === 'chief' && patch.role === undefined && 'space' in patch && (patch.space || null) !== (current.space ?? null);
 }
 
 /**

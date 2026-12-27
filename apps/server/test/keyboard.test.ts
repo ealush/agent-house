@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyModifiers, cycleKey, terminalArrow } from '../web/keyboard.ts';
+import { cycleKey } from '../web/keyboard.ts';
+import { applyModifiers, terminalArrow } from '../web/terminalKeys.ts';
 
 test('Shift changes letters, punctuation, Tab, and multiline Enter', () => {
   for (const [input, expected] of [['a', 'A'], ['1', '!'], ['/', '?'], ['-', '_'], ['\\', '|'], ['\t', '\x1b[Z'], ['\r', '\n']]) {

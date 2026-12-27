@@ -3,9 +3,10 @@
 // command. It waits in the queue for an agent in the window.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { shellPromptCommand } from '../server/sessions.ts';
 import { cleanup, echoAgent, http, until } from './helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
 
@@ -124,6 +125,64 @@ test('an agent added by hand that ah saw running, once it exits, gets nothing ty
     assert.equal(again.json().outcome, 'queued', again.body);
     await new Promise((r) => setTimeout(r, 4000));
     assert.doesNotMatch(after.tmux('capture-pane', '-p', '-J', '-t', id), /AFTER-THE-RESTART|TYPED-INTO-THE-SHELL/);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// A launcher without a `match` whose script ends in `exec <agent>`: seen under its own name, then
+// running under another. That read as gone for good, and every message stayed queued.
+test('an agent added by hand whose launcher becomes another program is typed into while that runs, and nothing is once it quits', async () => {
+  const launcher = join(mkdtempSync(join(tmpdir(), 'ah-launcher-')), 'launcher');
+  writeFileSync(launcher, '#!/bin/sh\nsleep 3\nexec cat\n', { mode: 0o755 });
+  let ah = await startBed({ presets: [{ id: 'custom-launcher', name: 'Launcher', command: launcher }] });
+  const shows = (id: string) => ah.tmux('capture-pane', '-p', '-J', '-t', id);
+  const runs = (id: string) => ah.tmux('display-message', '-p', '-t', id, '#{pane_current_command}').trim();
+  const send = async (uid: string, text: string) => (await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json().outcome;
+  try {
+    const { uid, id } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'custom-launcher', cwd: ah.project } })).json();
+    await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.agent === 'custom-launcher'), 15000, 'seen under its own name');
+    await until(async () => runs(id) === 'cat' && (await windows(ah)).some((w) => w.uid === uid && !w.agent), 15000, 'another program now');
+    // Past the first prompt's wait for an agent to start.
+    await new Promise((r) => setTimeout(r, 5500));
+    assert.equal(await send(uid, 'hello launcher'), 'delivered');
+    await until(() => shows(id).includes('hello launcher'), 10000, 'typed into it');
+    // An ah started since, which only ever saw it under the other name.
+    ah = await ah.restart();
+    assert.equal(await send(uid, 'hello again'), 'delivered');
+    await until(() => shows(id).includes('hello again'), 10000, 'typed into it after the restart');
+
+    // It quits and another program starts in its shell at once, between two of ah's looks.
+    ah.tmux('send-keys', '-t', id, 'C-d');
+    await until(() => shellPromptCommand(runs(id)), 10000, 'its shell back');
+    ah.tmux('send-keys', '-t', id, 'tail -f /dev/null', 'Enter');
+    await until(() => runs(id) === 'tail', 10000, 'another program in that shell');
+    assert.equal(await send(uid, 'NOT-FOR-THIS-ONE'), 'queued');
+    ah = await ah.restart();
+    assert.equal(await send(uid, 'NOR-THIS'), 'queued');
+    await new Promise((r) => setTimeout(r, 4000));
+    assert.doesNotMatch(shows(id), /NOT-FOR-THIS-ONE|NOR-THIS/);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+// The same process again, and no agent: a launcher that leaves you in a shell of its own.
+test('a launcher that ends as a shell is no agent any more: nothing typed into it, nor into what runs there', async () => {
+  const launcher = join(mkdtempSync(join(tmpdir(), 'ah-launcher-')), 'launcher');
+  writeFileSync(launcher, '#!/bin/sh\nsleep 3\nexec bash --norc\n', { mode: 0o755 });
+  const ah = await startBed({ presets: [{ id: 'custom-launcher', name: 'Launcher', command: launcher }] });
+  try {
+    const { uid, id } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'custom-launcher', cwd: ah.project } })).json();
+    await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.agent === 'custom-launcher'), 15000, 'seen under its own name');
+    await until(async () => (await windows(ah)).some((w) => w.uid === uid && !w.agent && w.command === 'bash'), 15000, 'a shell now');
+    await new Promise((r) => setTimeout(r, 5500));
+    ah.tmux('send-keys', '-t', id, 'tail -f /dev/null', 'Enter');
+    await until(async () => (await windows(ah)).some((w) => w.uid === uid && w.command === 'tail'), 10000, 'a program in it');
+    const sent = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'NOT-FOR-THIS-ONE' } });
+    assert.equal(sent.json().outcome, 'queued', sent.body);
+    await new Promise((r) => setTimeout(r, 4000));
+    assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-J', '-t', id), /NOT-FOR-THIS-ONE/);
   } finally {
     await cleanup(ah);
   }

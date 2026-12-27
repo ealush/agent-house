@@ -15,6 +15,7 @@ import { cleanup, until } from '../helpers.ts';
 import { startBed } from '../fake-agents.ts';
 import { writeRecord, type UpdatePlan, type UpdateRecord } from '../../server/updateWatchdog.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -150,6 +151,7 @@ test("a page newer than the server running it (rebuilt, not restarted) says so w
 
   // The server still running an older build: it announces fewer features than the page knows.
   const older = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await overHttp(older);
   await older.route('**/api/events**', (r) => r.abort());
   await older.route('**/api/state', async (r) => {
     const res = await r.fetch();

@@ -233,7 +233,7 @@ re-homed to the destination's folder. A running session stays where it is
 (409 `source_running`); live hand-off of a running process is not offered.
 
 **Trust.** The source pushes, with the token the destination issued it
-(`ah auth token <source>` on the destination, `ah peers trust <dest> <token>` on the
+(made in Settings → Security on the destination, `ah peers trust <dest> <token>` on the
 source): the same trust as the multi-host proxy. The destination's
 `/api/migrations/incoming/*` routes take only such a machine token (a device's
 sign-in gets 403 `machine_only`), and validate everything sent.
@@ -400,7 +400,7 @@ later run tells of the same session (`skippedBecause`). Harnesses without a tran
 reader settle once their queue drains and the session settles (or immediately for
 `until: 'delivered'`).
 
-### A session asks you (`askUser` v1)
+### A session asks you (`askUser` v2)
 
 Any session, whatever its role, asks you something with `ask_user` (MCP) or `ah ask "…"`, both
 `POST /api/jobs/ask`. It's a decision run made waiting at once, always open to an answer in words.
@@ -420,6 +420,23 @@ Any session, whatever its role, asks you something with `ask_user` (MCP) or `ah 
   once. From a session whose alerts are muted, the push waits as a prompt's does
   ([03-attention.md](03-attention.md)), and its supervisor gets it as mail straight away. The same
   goes for a plain decision a muted session makes.
+- **It's in that session's chat too**, not only in the Inbox: the same card, answered by the same call, so answered in
+  one place it goes in both. It stands at the foot of the conversation, over the box, several oldest first. The session's
+  own prompt stays nearest the box, and nothing that comes or goes over it moves it. A card never takes the keyboard or a key, and what you write
+  in the box is a message, not an answer. One you don't see, because you read above or another is in the way, has the
+  *Question* button. In the terminal view it's one line, *It asks you something*, that leads to the card.
+- **Somebody may be first**: another device of yours, a script, the session taking it back, its time. If you had
+  answered it then, or only begun your own words, the card doesn't just go. In its place, in the chat and in the
+  Inbox, it says who was first and what counted, with your own words to copy, until you close it. *You answered it
+  first* is only said of the person's own answer. Words you had sent go in that session's message box if it's empty,
+  and the keyboard doesn't follow them there, so a second Enter sends nothing. It no longer counts as needing you.
+- **What came of it stays in the conversation**: *You answered* with the question and your words, *Question expired*,
+  *You closed a question*. The session's transcript has those once it has read them. Until then, and for one taken
+  back (*Question withdrawn*), which no session is told of, the state says it: `jobs.over: [{ runId, uid, at, from,
+  text }]` (v2), the last day's, `from` and `text` as a feed entry has them. An
+  answer in the session's queue is in both: the queue says what goes in next, the conversation what you said. A client leaves out one only once its feed has that `run`. It stands after the turn it happened in, and one
+  older than what's shown isn't shown. On a host from before v2 the cards
+  are there all the same, and what came of one shows once the session has read it.
 - The same question asked again while it's open is the one already asked. A session has at most 10
   open (429 `too_many_questions`). A shell can't ask (409 `not_an_agent`): the answer would run in it. Once over, it isn't listed among the jobs.
 
@@ -484,7 +501,7 @@ A session that ends first fails the run (retryable); so does the timeout.
 | `GET /api/jobs` | | `{ jobs: [Job], state: JobsState }` |
 | `POST /api/jobs` | `{ name, action, trigger, policy? }` | 201 `Job`; 400 `invalid_action` / `invalid_launch` / `invalid_trigger` / `invalid_policy` / `unknown_target` / `dangerous_mode` |
 | `GET /api/jobs/:id` | | `Job & { runs: [Run] }` (newest 100) |
-| `PATCH /api/jobs/:id` | `{ name?, action?, trigger?, policy? }` | `Job` (a new trigger re-arms it) |
+| `PATCH /api/jobs/:id` | `{ name?, action?, trigger?, policy? }` | `Job` (a new trigger re-arms it). A job of a person's is changed by a person, a session's by itself or a person: 403. What it says is from whoever last changed its `action` |
 | `POST /api/jobs/:id/pause` · `resume` · `cancel` · `run` | | `Job` (`run`: the new `Run`) |
 | `GET /api/jobs/runs/:run` | | `Run` |
 | `POST /api/jobs/runs/:run/decide` | one of `{ approve: boolean }`, `{ choice }`, `{ text }`; `note?` | `Run`; 400 `choice_required` / `unknown_choice` / `invalid_decision`, 409 `not_waiting` |
@@ -512,6 +529,10 @@ Decisions and failures notify your devices (Web Push and APNs, as "needs you").
 - **CLI:** `ah jobs`, `ah job add … [--at|--in|--daily|--cron|--after|--when-idle|--when-ended]`,
   `ah job show|pause|resume|cancel|run <id>`, `ah job decide <run> yes|no|--choice …|--text …`,
   `ah job resolve <run> resend|leave`.
+- **Who decides:** a person signed in, in the browser or the app, and nobody else: a session, an API
+  token and a call that names nobody (`ah job decide` in a terminal) get `person_only`. Where sign-in is
+  off anyone decides, since ah can't tell who asks; the session that asked is then told it was answered,
+  and that who did isn't known, never that it's your own answer.
 
 ## CND-5 Recovery from limits, provider errors and crashes (`recovery` v1)
 
@@ -676,18 +697,20 @@ survive an ah restart.
 ```ts
 { phase: 'working' | 'waiting' | 'finished' | 'limited' | 'starting' | 'failed',
   detail: string | null,   // one line, ≤ 120 chars; null under a private preview
-  answerable: boolean,     // an ask the Lock Screen can approve or deny
+  answerable: boolean,     // always false: apps before `whole` cut `detail` at two lines and drew Approve under it
+  whole?: true,            // `detail` says all that a yes would do: Approve may stand under it, all of it in sight
+  prompt?: string,         // with `whole`: the request it's about, sent back with the answer
   since: number,           // when this phase began (epoch seconds)
   until?: number | null }  // limited: the reset, or when ah will carry on
 ```
 
-`starting`, `failed`, `interrupted` and `until` are newer than the first app build: a client that
-doesn't know a phase shows its name, and ignores `until`.
+`starting`, `failed`, `interrupted`, `until` and `whole` are newer than the first app build: a client that
+doesn't know a phase shows its name, and ignores `until` and `whole`.
 
 | The session | Phase | Ends it |
 |---|---|---|
 | working (`busy`) | `working`, with what it's doing | |
-| asking (`waiting`) | `waiting`, with the ask; `answerable` when it can be answered there | |
+| asking (`waiting`) | `waiting`, with the ask; `whole` when it can be answered there | |
 | at a limit, automatic recovery planned (`recovery.state` `scheduled`) | `limited`, "Going on after the reset", `until` = the attempt | no |
 | at a limit, no plan | `limited`, the notice, `until` = its reset | yes |
 | another failure with a retry planned | `limited`, "Trying again", `until` | no |

@@ -38,9 +38,10 @@ export function watchBoxes() {
 }
 
 /** What no box shows: a dictation, an answer's picks, a closed New session's first message. */
-const others = new Set<() => boolean>();
-export function alsoUnsent(has: () => boolean) {
-  others.add(has);
+const others = new Map<() => boolean, 'page' | undefined>();
+/** `of`: 'page' for what no session holds: it's there however the sessions are drawn. */
+export function alsoUnsent(has: () => boolean, of?: 'page') {
+  others.set(has, of);
   return () => void others.delete(has);
 }
 
@@ -49,13 +50,16 @@ export function useUnsent(on: boolean) {
   useEffect(() => (on ? alsoUnsent(() => true) : undefined), [on]);
 }
 
-/** Whether a reload would lose something you said or wrote. (A message box's last words: `settleDrafts`.) */
-export function unsent(): boolean {
+/**
+ * Whether a reload would lose something you said or wrote. (A message box's last words: `settleDrafts`.)
+ * `inSession`: only what goes when a session is drawn anew, so nothing of New session's.
+ */
+export function unsent(inSession = false): boolean {
   for (const [el, was] of before) {
     if (!el.isConnected) before.delete(el);
-    else if (el.value !== was && el.value !== el.dataset.saved) return true;
+    else if (el.value !== was && el.value !== el.dataset.saved && !(inSession && el.closest('[data-focus-owner]'))) return true;
   }
-  return [...others].some((has) => has());
+  return [...others].some(([has, of]) => !(inSession && of) && has());
 }
 
 /** Resolves once a reload would lose nothing: nothing unsent for a moment, and every draft with the host. */

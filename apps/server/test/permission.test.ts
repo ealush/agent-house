@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { asks } from '../server/askLine.ts';
 import { cleanup, http, sleep, startAh, until } from './helpers.ts';
 
 const path = (rel: string) => fileURLToPath(new URL(rel, import.meta.url));
@@ -102,12 +103,46 @@ test('a prompt taller than its pane says its beginning is missing, names no othe
 /** Asked, and shown to need you. */
 async function asked(s: Awaited<ReturnType<typeof session>>) {
   turn(s.hook);
+  return prompted(s);
+}
+
+async function prompted(s: Awaited<ReturnType<typeof session>>) {
   s.hook(PROMPT);
   return until(async () => {
     const w = await s.window();
     return w?.status === 'waiting' && w.ask ? w : null;
   }, 10_000, 'needs you');
 }
+
+test('an alert has a command whole only where the screen proves it, through a real session', async (t) => {
+  const drawn = readFileSync(screen('command-80x24'), 'utf8');
+  const own = 'mkdir -p build/x && cp README.md build/x/';
+  const [top, foot] = [drawn.indexOf(' Bash command\n'), drawn.indexOf(' Do you want to proceed?')];
+  assert.ok(top > 0 && foot > top);
+  // As Claude Code drew it before it put rules round a command: the command, then the words about it.
+  const before = (...rows: string[]) => `${drawn.slice(0, top)} Bash command\n${rows.map((r) => `   ${r}\n`).join('')}${drawn.slice(foot)}`;
+  const cases = {
+    'between rules, words about it beside them': [drawn, own, `Wants to run ${own}`, true],
+    'no rules, and what is below only the last call says is not the command': [before('git status', 'rm -rf ./data'), 'git status', 'Wants to run git status …', false],
+    'no rules, going on where the last call ends': [before('git status && rm -rf ./data'), 'git status', 'Wants to run git status && rm -rf ./data', false],
+    'no rules, nothing below it': [before('git status'), 'git status', 'Wants to run git status', false],
+  } as const;
+  await Promise.all(Object.entries(cases).map(([name, [text, last, line, whole]]) => t.test(name, async () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'ah-it-')), 'screen.txt');
+    writeFileSync(file, text);
+    const s = await session('80x24', file);
+    try {
+      // The main agent's call is still going as the prompt comes: its words are the hook's.
+      s.hook({ hook_event_name: 'UserPromptSubmit' });
+      s.hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: last }, tool_use_id: 'toolu_01main' });
+      const w = await prompted(s);
+      assert.deepEqual(asks(w), { line, whole }, JSON.stringify([w.ask, w.detail]));
+      assert.equal(w.answerable, true, 'its card shows all of it, and still answers');
+    } finally {
+      await cleanup(s.ah);
+    }
+  })));
+});
 
 test('a request answered in the terminal stops waiting, though the agent it was for works on', async () => {
   const s = await session('100x45', 'subagent-100x45', 'answered-subagent-running-100x45');
@@ -224,7 +259,8 @@ test('a request stays while its dialog is up, moving or still, whole or not', as
   const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
   // Claude counts down in the dialog itself, in an unattended session.
   const ticking = join(dir, 'ticking.txt');
-  writeFileSync(ticking, readFileSync(path('../server/fixtures/countdown/claude-auto-deny-49x37-0m30.txt'), 'utf8').replace('0:30', '{t}:30'));
+  const top = `${'─'.repeat(49)}\n Bash command\n Clear the old pictures\n${'╌'.repeat(49)}\n rm -rf /home/me/.cache/ws5/shots/l7-*/*\n`;
+  writeFileSync(ticking, top + readFileSync(path('../server/fixtures/countdown/claude-auto-deny-49x37-0m30.txt'), 'utf8').replace('0:30', '{t}:30'));
   // One that ah can't read: Claude Code's words another day.
   const other = join(dir, 'other.txt');
   writeFileSync(other, readFileSync(screen('subagent-49x37'), 'utf8').replace(/ [❯ ] \d\. /g, '   ').replace('Do you want to proceed?', 'Shall it?'));
@@ -235,7 +271,7 @@ test('a request stays while its dialog is up, moving or still, whole or not', as
     const then = await Promise.all(beds.map((s) => s.window()));
     assert.deepEqual(then.map((w) => w.status), ['waiting', 'waiting', 'waiting']);
     assert.deepEqual(then.map((w) => w.askId), first.map((w) => w.askId), 'the same requests');
-    assert.deepEqual(then.map((w) => w.answerable), [true, true, false], 'one that was not read is answered in the terminal');
+    assert.deepEqual(then.map((w) => [w.answerable, !!w.denies]), [[true, false], [false, true], [false, false]], 'one cut off can be denied; one that was not read is answered in the terminal');
     const late = await http(beds[2].ah, 'POST', `/api/sessions/${beds[2].uid}/answer`, { body: { answer: 'approve' } });
     assert.deepEqual([late.status, late.json().code], [409, 'not_waiting'], late.body);
     assert.equal(keys(beds[2].log), '');
@@ -280,3 +316,49 @@ test('a message never answers a request, said by the hook or not yet, its rows o
     await Promise.all(beds.map((s) => cleanup(s.ah)));
   }
 });
+
+// Recorded: Claude Code 2.1.358 draws a request that comes while words stand in its box over the box, "Send or
+// clear your message to answer" under it. A key goes into the words, and Enter sends them.
+const WAITS_OVER_BOX = [
+  { screens: ['typed-under-request-100x45', 'typed-under-request-49x8', 'typed-under-request-38x9'], ask: 'tool', says: /^Needs your permission, for something ah can't read/, hooks: [PROMPT] },
+  {
+    screens: ['question-under-words-100x45', 'question-under-words-49x24'],
+    ask: 'choice',
+    says: /^Which color should the orbit page have\?$/,
+    hooks: [{ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_use_id: 'toolu_03', tool_input: { questions: [{ question: 'Which color should the orbit page have?', header: 'Color', multiSelect: false, options: [{ label: 'Blue', description: 'Calm' }, { label: 'Green', description: 'Fresh' }] }] } }],
+  },
+];
+for (const { screens, ask, says, hooks } of WAITS_OVER_BOX) {
+  test(`one that came while words stood in the box waits, for its terminal only (${ask})`, async () => {
+    const beds = await Promise.all(screens.map((name) => session(name.split('-').at(-1)!, path(`../server/fixtures/over-a-request/claude-2.1.358-${name}.txt`), 'answered-main-running-80x24')));
+    try {
+      await Promise.all(beds.map(async (s) => {
+        turn(s.hook);
+        for (const h of hooks) s.hook(h);
+        // Longer than it takes to be taken for answered.
+        await sleep(3000);
+        const w = await until(async () => {
+          const now = await s.window();
+          return now?.status === 'waiting' && now.ask ? now : null;
+        }, 10_000, 'needs you');
+        assert.deepEqual([w.ask.kind, w.ask.options, w.ask.questions, w.ask.dialog, w.answerable], [ask, undefined, undefined, undefined, false]);
+        assert.match(w.ask.text, says);
+        const post = (what: string, body: object) => http(s.ah, 'POST', `/api/sessions/${s.uid}/${what}`, { body });
+        for (const prompt of [undefined, w.askId])
+          for (const [what, body] of [['answer', { answer: 'approve' }], ['answer', { answer: 'deny' }], ['choose', { key: '1' }], ['questions', { answers: [{ selected: [0] }] }]] as const) {
+            const r = await post(what, { ...body, ...(prompt ? { prompt } : {}) });
+            assert.ok(r.status === 409 || r.status === 400, `${what} ${JSON.stringify(body)}: ${r.status} ${r.body}`);
+          }
+        const sent = await post('send', { text: 'and then the docs' });
+        assert.equal(sent.json().outcome, 'queued', sent.body);
+        await sleep(1500);
+        assert.equal(keys(s.log), '', 'nothing typed into the words in the box');
+        // Answered in the terminal: the box is alone again.
+        s.next();
+        await until(async () => (await s.window()).status !== 'waiting', 10_000, 'it is over');
+      }));
+    } finally {
+      await Promise.all(beds.map((s) => cleanup(s.ah)));
+    }
+  });
+}

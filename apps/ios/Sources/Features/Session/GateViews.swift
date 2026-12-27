@@ -18,7 +18,7 @@ struct GateTextView: View {
                 if let code = gate.code, line == code {
                     GateCodeView(code: code)
                 } else {
-                    Text(Self.linked(line, tint: theme.link))
+                    Text(AskWords.linked(line, tint: theme.link))
                         .font(.ah(.callout))
                         .foregroundStyle(theme.text)
                         .fixedSize(horizontal: false, vertical: true)
@@ -26,38 +26,13 @@ struct GateTextView: View {
             }
         }
     }
-
-    /// A line with each link as a tappable host and path, never its whole query.
-    static func linked(_ line: String, tint: Color) -> AttributedString {
-        var out = AttributedString()
-        var rest = Substring(line)
-        while let range = rest.range(of: #"https?://[^\s<>"'`]+"#, options: .regularExpression) {
-            out += AttributedString(rest[..<range.lowerBound])
-            let raw = String(rest[range]).trimmingCharacters(in: CharacterSet(charactersIn: ".,;:"))
-            var link = AttributedString(shortLink(raw))
-            link.link = URL(string: raw)
-            link.foregroundColor = tint
-            link.underlineStyle = .single
-            out += link
-            rest = rest[rest.index(range.lowerBound, offsetBy: raw.count)...]
-        }
-        out += AttributedString(rest)
-        return out
-    }
-
-    /// "auth.openai.com/codex/device"; a long path or any query ends in "…".
-    static func shortLink(_ url: String) -> String {
-        guard let u = URLComponents(string: url), let host = u.host else { return url.count > 40 ? "\(url.prefix(40))…" : url }
-        let shown = host + (u.path == "/" ? "" : u.path)
-        return shown.count > 40 || u.query != nil ? "\(shown.prefix(40))…" : shown
-    }
 }
 
 /// The code to type on another page: large enough to read off, and one tap to copy.
 private struct GateCodeView: View {
     let code: String
     @Environment(\.theme) private var theme
-    @State private var copied = false
+    @State private var copied = Copied()
 
     var body: some View {
         HStack(spacing: 10) {
@@ -67,10 +42,10 @@ private struct GateCodeView: View {
                 .foregroundStyle(theme.text)
                 .textSelection(.enabled)
                 .accessibilityLabel("One-time code \(code.map(String.init).joined(separator: " "))")
-            Button(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc") {
+            Button(copied.isShown ? "Copied" : "Copy", systemImage: copied.isShown ? "checkmark" : "doc.on.doc") {
                 UIPasteboard.general.string = code
                 Haptics.selection()
-                copied = true
+                copied.say()
             }
             .labelStyle(.titleAndIcon)
             .font(.ah(.footnote).weight(.medium))
@@ -80,11 +55,6 @@ private struct GateCodeView: View {
         .padding(.horizontal, 12)
         .background(theme.sunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.line, lineWidth: 0.5))
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .seconds(1.5))
-            copied = false
-        }
     }
 }
 
@@ -125,7 +95,7 @@ struct GateActionsView: View {
     }
 
     private func openTitle(_ link: String) -> String {
-        gate.kind == "signin" ? "Open the sign-in page" : "Open \(GateTextView.shortLink(link))"
+        gate.kind == "signin" ? "Open the sign-in page" : "Open \(WordLinks.shown(link) ?? "the page")"
     }
 }
 

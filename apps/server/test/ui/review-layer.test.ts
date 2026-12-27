@@ -5,11 +5,11 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { devices } from 'playwright-core';
+import { devices, type Locator } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { contrast } from '../../web/statusColors.ts';
 import { readPixels } from './paint.ts';
-import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
+import { chrome, markReviewed, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_REVIEW_LAYER_SHOTS');
@@ -28,6 +28,27 @@ after(async () => {
 
 const finding = async (o: Record<string, unknown>) => (await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/findings`, { body: { ownerPr: 2, severity: 'should', ...o } })).json() as { id: number };
 const findings = async () => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}/findings`)).json() as { id: number; title: string; body: string; state: string }[];
+
+test("a stack's next layer: a long title has the width, its button under it; a short one has it beside", { skip, timeout: 120_000 }, async () => {
+  for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['iPad', { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } }]] as const) {
+    const { ctx, page, errors } = await host.open(options, `review/${host.stackId}`);
+    const next = page.locator('section.up-next');
+    await next.getByRole('button', { name: /^Review / }).waitFor({ timeout: 20_000 });
+    // What's next is a pull request by its title, whatever this stack's own is; only the room is asked about here.
+    const at = (title: string) => next.evaluate((el, title) => {
+      el.className = 'up-next todo';
+      el.querySelector('h2')!.textContent = title;
+      const [words, button, page] = [el.querySelector('.grow')!, el.querySelector('.btn')!, el].map((e) => e.getBoundingClientRect());
+      return { under: button.top >= words.bottom, beside: button.top < words.bottom && button.left >= words.right, share: words.width / page.width, buttons: new Set([...el.querySelectorAll('.btn')].map((b) => Math.round(b.getBoundingClientRect().top + b.getBoundingClientRect().height / 2))).size };
+    }, title);
+    const short = await at('Add b');
+    assert.ok(short.beside && short.buttons === 1, `${name}, short: ${JSON.stringify(short)}`);
+    const long = await at('Cache the users query for thirty seconds, drop it when a team changes, and measure what that saves for tenants with many members');
+    assert.ok(long.under && long.share > 0.8 && long.buttons === 1, `${name}, long: ${JSON.stringify(long)}`);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
 
 test('desktop: CI checks put failures first and mute skipped and neutral runs', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}/2`);
@@ -125,7 +146,7 @@ test('desktop: a finding with the agent closes from where it is, and any finding
 test('desktop: Up next reviews the stack through before the bottom layer, ready, is up to merge', { skip, timeout: 120_000 }, async () => {
   // #1 reviewed with its gates open: ready to merge, while #2 and #3 haven't been read.
   await until(async () => !!(await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json().layers.find((l: { pr: number }) => l.pr === 1)?.current, 20_000, '#1 fetched');
-  assert.equal((await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/1/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(host.ah, host.stackId, 1), 200);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, `review/${host.stackId}`);
   const next = page.locator('section.up-next');
   await next.waitFor({ timeout: 20_000 });
@@ -227,6 +248,24 @@ test('desktop: a layer says who opened it, when and why, where it sits, what was
   await ctx.close();
 });
 
+test('iPad: a long name in the line under a layer’s title ends in dots, and what follows it is in sight', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 820, height: 1180 } }, `review/${host.stackId}/2`);
+  const login = 'bartholomew-fitzgerald-of-northwind-industries-holdings';
+  await page.route('**/layers/2/context', (route) => route.fulfill({ json: { ...CONTEXT, github: { ...CONTEXT.github, author: { ...CONTEXT.github.author, login } } } }));
+  await page.reload();
+  const under = page.locator('header.layer-head .layer-sub');
+  await under.getByText('opened it').waitFor({ timeout: 20_000 });
+  const line = await under.evaluate((el) => {
+    const edge = el.getBoundingClientRect().right;
+    const who = el.querySelector<HTMLElement>('.opened-by')!;
+    return { over: [...el.children].map((c) => Math.round(c.getBoundingClientRect().right - edge)), cut: who.scrollWidth > who.clientWidth, dots: getComputedStyle(who).textOverflow };
+  });
+  assert.ok(line.over.every((n) => n <= 0), `nothing past the line's end: ${JSON.stringify(line)}`);
+  assert.ok(!line.cut || line.dots === 'ellipsis', JSON.stringify(line));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test("desktop: one thing in a layer's history is one event, at the time as the rest of ah writes it; the reviewer's first questions wait till they're known to belong, clear of their title", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 }, locale: 'en-US', timezoneId: 'UTC' }, `review/${host.stackId}/1`);
   await page.route('**/layers/1/context', (route) => route.fulfill({ json: { ...CONTEXT, pr: 1, events: [{ ...CONTEXT.events[0], at: '2026-11-03T15:04:00Z' }] } }));
@@ -270,12 +309,82 @@ test('desktop: a stack opens on what it is for, who started it, how big it is an
   const layers = page.getByRole('navigation', { name: 'Layers', exact: true }).getByRole('listitem');
   assert.equal(await layers.count(), 3);
   if (shots) await page.screenshot({ path: join(shots, 'desktop-stack-about.png') });
+  // Its next step takes only a press meant for it (web/still.ts): not one where something pushed it to.
+  await page.waitForTimeout(700);
+  const p = await page.locator('section.up-next').evaluate((box) => {
+    const button = box.querySelector<HTMLElement>('.btn')!;
+    const t = window as unknown as { hits: number };
+    t.hits = 0;
+    button.addEventListener('click', (e) => (t.hits++, e.stopPropagation()));
+    const over = document.createElement('div');
+    over.style.height = '70px';
+    box.before(over);
+    const r = button.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const hits = () => page.evaluate(() => (window as unknown as { hits: number }).hits);
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await hits(), 0, 'it only just came there');
+  assert.match(await page.locator('section.up-next').evaluate((el) => getComputedStyle(el, '::after').content), /Not sent: the page had just changed there\./, 'and says so');
+  await page.waitForTimeout(700);
+  await page.mouse.click(p.x, p.y);
+  assert.equal(await hits(), 1, 'it has stood there');
   // The top layer is at the top.
   await layers.nth(0).getByRole('button').click();
   await until(async () => /\/3$/.test(page.url()), 20_000, 'on #3');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+for (const [on, device] of [['phone', devices['iPhone 15 Pro']], ['iPad', { ...devices['iPad Air'], viewport: { width: 820, height: 1180 } }], ['desktop', { viewport: { width: 1440, height: 900 } }]] as const) {
+  test(`${on}: a stack's page stands still while who started it and what it's for are read, and has both at once when you come back`, { skip, timeout: 90_000 }, async () => {
+    const { ctx, page, errors } = await host.open(device, 'inbox');
+    page.setDefaultTimeout(15_000);
+    const answer: { who: () => void; plan: () => void } = { who: () => {}, plan: () => {} };
+    let asked = 0;
+    // A narrow page cuts a long name; beside the numbers there's room for a usual one.
+    const login = on === 'desktop' ? 'robin' : 'robin-of-the-northern-harbour-lights';
+    const holds = [new Promise<void>((r) => (answer.who = r)), new Promise<void>((r) => (answer.plan = r))];
+    // The second time, neither is answered.
+    await page.route('**/layers/1/context', async (route) => {
+      await holds[0];
+      await route.fulfill({ json: { ...CONTEXT, pr: 1, github: { ...CONTEXT.github, author: { login, avatar: null, bot: false } } } });
+    });
+    await page.route(`**/stacks/${host.stackId}/plan`, async (route) => {
+      if (asked++) return;
+      await holds[1];
+      await route.fulfill({ json: { path: null, text: 'Keeps the list for 30 s.\n\nAnd drops it when a team changes.' } });
+    });
+    const go = (hash: string) => page.evaluate((to) => void (location.hash = to), hash);
+    await go(`#review/${host.stackId}`);
+    const about = page.getByRole('region', { name: 'About this stack' });
+    const next = page.locator('section.up-next');
+    const details = page.locator('details.stack-details');
+    const top = async (l: Locator) => Math.round(await l.evaluate((el) => el.getBoundingClientRect().top));
+    await next.waitFor();
+    await page.waitForTimeout(600);
+    const was = await top(next);
+    answer.who();
+    await about.getByText(login).waitFor();
+    assert.equal(await top(next), was, 'what to do next stays put as the name comes');
+    const mid = (l: Locator) => l.evaluate((el) => (el.getBoundingClientRect().top + el.getBoundingClientRect().bottom) / 2);
+    assert.ok(Math.abs((await mid(about.locator('.avatar'))) - (await mid(about.locator('.started')))) < 3, 'the initial and the name are on one line');
+    // What stands under the description comes with it, not before to be pushed down.
+    assert.equal(await details.count(), 0);
+    answer.plan();
+    await details.waitFor();
+    assert.ok((await top(details)) > (await about.getByText('And drops it').boundingBox())!.y);
+    assert.equal(await top(next), was);
+
+    await go(`#review/${host.stackId}/2`);
+    await about.waitFor({ state: 'detached' });
+    await page.goBack();
+    await about.waitFor();
+    assert.match((await about.textContent())!, /started it[\s\S]*Keeps the list for 30 s/, 'both there with the page');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
 
 test("phone: the dot between two of a stack's facts goes with the line's break, never left at its end or its start", { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 15 Pro'], `review/${host.stackId}`);

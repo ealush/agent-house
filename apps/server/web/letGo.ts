@@ -7,6 +7,8 @@
  * nobody's, as before: it was meant for the dialog, not for what's behind it (in a terminal it would
  * interrupt the agent). So is the second of a double click: that one was meant for the dialog too.
  *
+ * With no `opener` the keyboard is nobody's: something chosen in the dialog is still to come.
+ *
  * Returns what makes it a modal dialog again (its owner kept it), or null when it can't let go
  * (not a modal dialog, or a browser without popovers): then it leaves as it did.
  */
@@ -26,7 +28,7 @@ export function letGo(el: HTMLElement, opener: Element | null): { back: () => vo
   el.inert = true;
   // Not left to `close()`: a field that took focus as the dialog was drawn is what it would go back to.
   if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
-  else if (el.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  else (document.activeElement as HTMLElement | null)?.blur();
 
   const swallow = (e: KeyboardEvent) => {
     if (e.key !== 'Escape') return;

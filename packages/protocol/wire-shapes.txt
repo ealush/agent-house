@@ -26,6 +26,7 @@ GET /api/capabilities.features.capabilities: number
 GET /api/capabilities.features.checkouts: number
 GET /api/capabilities.features.concurrentCreate: number
 GET /api/capabilities.features.cwdGone: number
+GET /api/capabilities.features.draftOver: number
 GET /api/capabilities.features.draftParts: number
 GET /api/capabilities.features.draftPreview: number
 GET /api/capabilities.features.fleet: number
@@ -34,6 +35,8 @@ GET /api/capabilities.features.hostPresets: number
 GET /api/capabilities.features.houseUpdate: number
 GET /api/capabilities.features.interruptions: number
 GET /api/capabilities.features.jobs: number
+GET /api/capabilities.features.lastAsk: number
+GET /api/capabilities.features.live: number
 GET /api/capabilities.features.logging: number
 GET /api/capabilities.features.media: number
 GET /api/capabilities.features.messageFrom: number
@@ -44,6 +47,7 @@ GET /api/capabilities.features.moveWork: number
 GET /api/capabilities.features.multiHostExecution: number
 GET /api/capabilities.features.notes: number
 GET /api/capabilities.features.notices: number
+GET /api/capabilities.features.passkeySignIns: number
 GET /api/capabilities.features.portable: number
 GET /api/capabilities.features.pushRelay: number
 GET /api/capabilities.features.queueHeld: number
@@ -53,12 +57,16 @@ GET /api/capabilities.features.replyUserAt: number
 GET /api/capabilities.features.resumeInPlace: number
 GET /api/capabilities.features.reviewChecks: number
 GET /api/capabilities.features.reviewContext: number
+GET /api/capabilities.features.reviewDiffFiles: number
 GET /api/capabilities.features.reviewKnownPulls: number
 GET /api/capabilities.features.reviewLinks: number
 GET /api/capabilities.features.reviewMergePlan: number
+GET /api/capabilities.features.reviewMessagePhase: number
 GET /api/capabilities.features.reviewPost: number
+GET /api/capabilities.features.reviewPullStates: number
 GET /api/capabilities.features.reviewPulls: number
 GET /api/capabilities.features.reviewReady: number
+GET /api/capabilities.features.reviewShownCommit: number
 GET /api/capabilities.features.reviewVerdict: number
 GET /api/capabilities.features.sendId: number
 GET /api/capabilities.features.serverUpdate: number
@@ -92,6 +100,7 @@ GET /api/fleet/mailbox.messages[].id: string
 GET /api/fleet/mailbox.messages[].kind: string
 GET /api/fleet/mailbox.messages[].meta: object
 GET /api/fleet/mailbox.messages[].readAt: null
+GET /api/fleet/mailbox.messages[].sender: string
 GET /api/fleet/mailbox.messages[].subject: string
 GET /api/fleet/mailbox.messages[].threadId: null
 GET /api/fleet/mailbox.messages[].toUid: string
@@ -125,6 +134,7 @@ GET /api/hello.features.capabilities: number
 GET /api/hello.features.checkouts: number
 GET /api/hello.features.concurrentCreate: number
 GET /api/hello.features.cwdGone: number
+GET /api/hello.features.draftOver: number
 GET /api/hello.features.draftParts: number
 GET /api/hello.features.draftPreview: number
 GET /api/hello.features.fleet: number
@@ -133,6 +143,8 @@ GET /api/hello.features.hostPresets: number
 GET /api/hello.features.houseUpdate: number
 GET /api/hello.features.interruptions: number
 GET /api/hello.features.jobs: number
+GET /api/hello.features.lastAsk: number
+GET /api/hello.features.live: number
 GET /api/hello.features.logging: number
 GET /api/hello.features.media: number
 GET /api/hello.features.messageFrom: number
@@ -143,6 +155,7 @@ GET /api/hello.features.moveWork: number
 GET /api/hello.features.multiHostExecution: number
 GET /api/hello.features.notes: number
 GET /api/hello.features.notices: number
+GET /api/hello.features.passkeySignIns: number
 GET /api/hello.features.portable: number
 GET /api/hello.features.pushRelay: number
 GET /api/hello.features.queueHeld: number
@@ -152,12 +165,16 @@ GET /api/hello.features.replyUserAt: number
 GET /api/hello.features.resumeInPlace: number
 GET /api/hello.features.reviewChecks: number
 GET /api/hello.features.reviewContext: number
+GET /api/hello.features.reviewDiffFiles: number
 GET /api/hello.features.reviewKnownPulls: number
 GET /api/hello.features.reviewLinks: number
 GET /api/hello.features.reviewMergePlan: number
+GET /api/hello.features.reviewMessagePhase: number
 GET /api/hello.features.reviewPost: number
+GET /api/hello.features.reviewPullStates: number
 GET /api/hello.features.reviewPulls: number
 GET /api/hello.features.reviewReady: number
+GET /api/hello.features.reviewShownCommit: number
 GET /api/hello.features.reviewVerdict: number
 GET /api/hello.features.sendId: number
 GET /api/hello.features.serverUpdate: number
@@ -197,6 +214,8 @@ GET /api/sessions/:uid/queue[].id: string
 GET /api/sessions/:uid/queue[].named: boolean
 GET /api/sessions/:uid/queue[].text: string
 GET /api/sessions/:uid/queue[]: object
+GET /api/sessions/:uid/sent/:id.state: null|string
+GET /api/sessions/:uid/sent/:id: object
 GET /api/spaces.projects: array
 GET /api/spaces.projects[].conversations: number
 GET /api/spaces.projects[].live: number
@@ -265,6 +284,7 @@ GET /api/state.features.capabilities: number
 GET /api/state.features.checkouts: number
 GET /api/state.features.concurrentCreate: number
 GET /api/state.features.cwdGone: number
+GET /api/state.features.draftOver: number
 GET /api/state.features.draftParts: number
 GET /api/state.features.draftPreview: number
 GET /api/state.features.fleet: number
@@ -273,6 +293,8 @@ GET /api/state.features.hostPresets: number
 GET /api/state.features.houseUpdate: number
 GET /api/state.features.interruptions: number
 GET /api/state.features.jobs: number
+GET /api/state.features.lastAsk: number
+GET /api/state.features.live: number
 GET /api/state.features.logging: number
 GET /api/state.features.media: number
 GET /api/state.features.messageFrom: number
@@ -283,6 +305,7 @@ GET /api/state.features.moveWork: number
 GET /api/state.features.multiHostExecution: number
 GET /api/state.features.notes: number
 GET /api/state.features.notices: number
+GET /api/state.features.passkeySignIns: number
 GET /api/state.features.portable: number
 GET /api/state.features.pushRelay: number
 GET /api/state.features.queueHeld: number
@@ -292,12 +315,16 @@ GET /api/state.features.replyUserAt: number
 GET /api/state.features.resumeInPlace: number
 GET /api/state.features.reviewChecks: number
 GET /api/state.features.reviewContext: number
+GET /api/state.features.reviewDiffFiles: number
 GET /api/state.features.reviewKnownPulls: number
 GET /api/state.features.reviewLinks: number
 GET /api/state.features.reviewMergePlan: number
+GET /api/state.features.reviewMessagePhase: number
 GET /api/state.features.reviewPost: number
+GET /api/state.features.reviewPullStates: number
 GET /api/state.features.reviewPulls: number
 GET /api/state.features.reviewReady: number
+GET /api/state.features.reviewShownCommit: number
 GET /api/state.features.reviewVerdict: number
 GET /api/state.features.sendId: number
 GET /api/state.features.serverUpdate: number
@@ -332,6 +359,20 @@ GET /api/state.interruptions.incidents: array
 GET /api/state.interruptions.midTurn: number
 GET /api/state.interruptions: object
 GET /api/state.jobs.next: array
+GET /api/state.jobs.over: array
+GET /api/state.jobs.over[].at: number
+GET /api/state.jobs.over[].from.by: string
+GET /api/state.jobs.over[].from.event: string
+GET /api/state.jobs.over[].from.kind: string
+GET /api/state.jobs.over[].from.question: string
+GET /api/state.jobs.over[].from.run: string
+GET /api/state.jobs.over[].from.session: string
+GET /api/state.jobs.over[].from.title: string
+GET /api/state.jobs.over[].from: object
+GET /api/state.jobs.over[].runId: string
+GET /api/state.jobs.over[].text: string
+GET /api/state.jobs.over[].uid: string
+GET /api/state.jobs.over[]: object
 GET /api/state.jobs.running: array
 GET /api/state.jobs.uncertain: array
 GET /api/state.jobs.waiting: array
@@ -489,6 +530,7 @@ GET /api/state.windows[].fork: null
 GET /api/state.windows[].harnessId: null
 GET /api/state.windows[].id: string
 GET /api/state.windows[].index: number
+GET /api/state.windows[].lastAskAt: number
 GET /api/state.windows[].launch: null
 GET /api/state.windows[].launchEffort: null
 GET /api/state.windows[].launchMode: null
@@ -619,6 +661,7 @@ House GET /api/state.features.capabilities: number
 House GET /api/state.features.checkouts: number
 House GET /api/state.features.concurrentCreate: number
 House GET /api/state.features.cwdGone: number
+House GET /api/state.features.draftOver: number
 House GET /api/state.features.draftParts: number
 House GET /api/state.features.draftPreview: number
 House GET /api/state.features.fleet: number
@@ -627,6 +670,8 @@ House GET /api/state.features.hostPresets: number
 House GET /api/state.features.houseUpdate: number
 House GET /api/state.features.interruptions: number
 House GET /api/state.features.jobs: number
+House GET /api/state.features.lastAsk: number
+House GET /api/state.features.live: number
 House GET /api/state.features.logging: number
 House GET /api/state.features.media: number
 House GET /api/state.features.messageFrom: number
@@ -637,6 +682,7 @@ House GET /api/state.features.moveWork: number
 House GET /api/state.features.multiHostExecution: number
 House GET /api/state.features.notes: number
 House GET /api/state.features.notices: number
+House GET /api/state.features.passkeySignIns: number
 House GET /api/state.features.portable: number
 House GET /api/state.features.pushRelay: number
 House GET /api/state.features.queueHeld: number
@@ -646,12 +692,16 @@ House GET /api/state.features.replyUserAt: number
 House GET /api/state.features.resumeInPlace: number
 House GET /api/state.features.reviewChecks: number
 House GET /api/state.features.reviewContext: number
+House GET /api/state.features.reviewDiffFiles: number
 House GET /api/state.features.reviewKnownPulls: number
 House GET /api/state.features.reviewLinks: number
 House GET /api/state.features.reviewMergePlan: number
+House GET /api/state.features.reviewMessagePhase: number
 House GET /api/state.features.reviewPost: number
+House GET /api/state.features.reviewPullStates: number
 House GET /api/state.features.reviewPulls: number
 House GET /api/state.features.reviewReady: number
+House GET /api/state.features.reviewShownCommit: number
 House GET /api/state.features.reviewVerdict: number
 House GET /api/state.features.sendId: number
 House GET /api/state.features.serverUpdate: number
@@ -709,6 +759,7 @@ House GET /api/state.jobs.next[].at: number
 House GET /api/state.jobs.next[].id: string
 House GET /api/state.jobs.next[].name: string
 House GET /api/state.jobs.next[]: object
+House GET /api/state.jobs.over: array
 House GET /api/state.jobs.running: array
 House GET /api/state.jobs.uncertain: array
 House GET /api/state.jobs.waiting: array
@@ -942,6 +993,7 @@ POST /api/fleet/mailbox.id: string
 POST /api/fleet/mailbox.kind: string
 POST /api/fleet/mailbox.meta: object
 POST /api/fleet/mailbox.readAt: null
+POST /api/fleet/mailbox.sender: string
 POST /api/fleet/mailbox.subject: string
 POST /api/fleet/mailbox.threadId: null
 POST /api/fleet/mailbox.toUid: string
@@ -1056,6 +1108,7 @@ SSE /api/events state.features.capabilities: number
 SSE /api/events state.features.checkouts: number
 SSE /api/events state.features.concurrentCreate: number
 SSE /api/events state.features.cwdGone: number
+SSE /api/events state.features.draftOver: number
 SSE /api/events state.features.draftParts: number
 SSE /api/events state.features.draftPreview: number
 SSE /api/events state.features.fleet: number
@@ -1064,6 +1117,8 @@ SSE /api/events state.features.hostPresets: number
 SSE /api/events state.features.houseUpdate: number
 SSE /api/events state.features.interruptions: number
 SSE /api/events state.features.jobs: number
+SSE /api/events state.features.lastAsk: number
+SSE /api/events state.features.live: number
 SSE /api/events state.features.logging: number
 SSE /api/events state.features.media: number
 SSE /api/events state.features.messageFrom: number
@@ -1074,6 +1129,7 @@ SSE /api/events state.features.moveWork: number
 SSE /api/events state.features.multiHostExecution: number
 SSE /api/events state.features.notes: number
 SSE /api/events state.features.notices: number
+SSE /api/events state.features.passkeySignIns: number
 SSE /api/events state.features.portable: number
 SSE /api/events state.features.pushRelay: number
 SSE /api/events state.features.queueHeld: number
@@ -1083,12 +1139,16 @@ SSE /api/events state.features.replyUserAt: number
 SSE /api/events state.features.resumeInPlace: number
 SSE /api/events state.features.reviewChecks: number
 SSE /api/events state.features.reviewContext: number
+SSE /api/events state.features.reviewDiffFiles: number
 SSE /api/events state.features.reviewKnownPulls: number
 SSE /api/events state.features.reviewLinks: number
 SSE /api/events state.features.reviewMergePlan: number
+SSE /api/events state.features.reviewMessagePhase: number
 SSE /api/events state.features.reviewPost: number
+SSE /api/events state.features.reviewPullStates: number
 SSE /api/events state.features.reviewPulls: number
 SSE /api/events state.features.reviewReady: number
+SSE /api/events state.features.reviewShownCommit: number
 SSE /api/events state.features.reviewVerdict: number
 SSE /api/events state.features.sendId: number
 SSE /api/events state.features.serverUpdate: number
@@ -1123,6 +1183,20 @@ SSE /api/events state.interruptions.incidents: array
 SSE /api/events state.interruptions.midTurn: number
 SSE /api/events state.interruptions: object
 SSE /api/events state.jobs.next: array
+SSE /api/events state.jobs.over: array
+SSE /api/events state.jobs.over[].at: number
+SSE /api/events state.jobs.over[].from.by: string
+SSE /api/events state.jobs.over[].from.event: string
+SSE /api/events state.jobs.over[].from.kind: string
+SSE /api/events state.jobs.over[].from.question: string
+SSE /api/events state.jobs.over[].from.run: string
+SSE /api/events state.jobs.over[].from.session: string
+SSE /api/events state.jobs.over[].from.title: string
+SSE /api/events state.jobs.over[].from: object
+SSE /api/events state.jobs.over[].runId: string
+SSE /api/events state.jobs.over[].text: string
+SSE /api/events state.jobs.over[].uid: string
+SSE /api/events state.jobs.over[]: object
 SSE /api/events state.jobs.running: array
 SSE /api/events state.jobs.uncertain: array
 SSE /api/events state.jobs.waiting: array
@@ -1289,6 +1363,7 @@ SSE /api/events state.windows[].fork: null
 SSE /api/events state.windows[].harnessId: null
 SSE /api/events state.windows[].id: string
 SSE /api/events state.windows[].index: number
+SSE /api/events state.windows[].lastAskAt: number
 SSE /api/events state.windows[].launch: null
 SSE /api/events state.windows[].launchEffort: null
 SSE /api/events state.windows[].launchMode: null

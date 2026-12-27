@@ -6,7 +6,8 @@
 // run right now. Pure functions; the dialog is CommandPalette in shortcuts.tsx.
 import type { IconName } from './icons.tsx';
 import { provide, type PaletteNode, type ProviderId } from './paletteProviders.ts';
-import { COMMANDS, commandActive, commandDetail, fuzzy, loadCommandDetails, type CommandId, type SearchTerms } from './shortcuts.ts';
+import { COMMANDS, commandActive, commandDetail, loadCommandDetails, type CommandId, type SearchTerms } from './shortcuts.ts';
+import { fuzzy } from './letterMatch.ts';
 
 export type { PaletteNode, ProviderId } from './paletteProviders.ts';
 export { registerProvider } from './paletteProviders.ts';

@@ -439,7 +439,7 @@ struct TilePress: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+            .animation(.moves(.spring(response: 0.25, dampingFraction: 0.7)), value: configuration.isPressed)
     }
 }
 
@@ -520,7 +520,7 @@ struct FillingRing: View {
                     .stroke(ink, style: StrokeStyle(lineWidth: size > 20 ? 3 : 2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: size, height: size)
-                    .animation(.spring(duration: 0.35, bounce: 0), value: fraction)
+                    .animation(.moves(.spring(duration: 0.35, bounce: 0)), value: fraction)
             } else {
                 ProgressView().tint(ink).controlSize(size > 20 ? .regular : .small)
             }

@@ -10,7 +10,7 @@ import { blank, OTHER, PROVIDERS, providerFor, switchProvider, type Form } from 
 import { reviewApi } from './reviewApi.ts';
 import { radioGridMove } from './rove.ts';
 import { SubscriptionMark } from './SubscriptionPicker.tsx';
-import { RoomWait, useRoom } from './states.tsx';
+import { RoomWait, useRoom } from './loadingStates.tsx';
 
 const review = reviewApi();
 

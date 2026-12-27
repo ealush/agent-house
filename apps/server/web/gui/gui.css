@@ -58,9 +58,20 @@
 .gui .jump-mark {
   --peak: 0.16;
   position: relative;
-  border-radius: var(--corner-tile);
-  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+  isolation: isolate;
   animation: jump-mark var(--dur-mark) var(--ease-settle) both;
+}
+
+/* The wash reaches a little past the message, so the bar stands beside its words and not in them. It's
+   laid under them and takes no room: nothing moves as it comes or goes. */
+.gui .jump-mark::after {
+  content: '';
+  position: absolute;
+  inset: -6px -12px;
+  z-index: -1;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+  pointer-events: none;
 }
 
 .gui .jump-mark.deep {
@@ -72,9 +83,9 @@
 .gui .jump-mark::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 4px;
-  bottom: 4px;
+  left: -12px;
+  top: -2px;
+  bottom: -2px;
   width: 3px;
   border-radius: var(--radius-full);
   background: var(--accent);
@@ -117,6 +128,53 @@
   100% {
     --mark: 0;
   }
+}
+
+/* A list's item with its mark, on the side it's on. */
+.gui li.jump-mark::after {
+  inset: -6px auto;
+  inset-inline: -24px -12px;
+}
+
+.gui li.jump-mark::before {
+  left: auto;
+  inset-inline-start: -24px;
+}
+
+/* A table's row, or all of one, as a paragraph is lit. A box laid under a row would be a cell, so its first cell
+   draws it, over the row's whole length; and the table's own box, which cuts off what's outside it, opens that far
+   while it's lit: the words stay where they are. */
+.gui :is(tr, table).jump-mark::before,
+.gui :is(tr, table).jump-mark::after {
+  content: none;
+}
+
+.gui .md-table:not(.stacked):has(.jump-mark) {
+  margin-inline: -12px;
+  padding-inline: 12px;
+  max-width: calc(100% + 24px);
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::before,
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::after {
+  inset: 0 -12px;
+  z-index: -1;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::before {
+  inset: 2px auto 2px -12px;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  opacity: min(0.95, calc(var(--mark) * 5));
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -781,6 +839,126 @@
   margin-inline-start: -20px;
 }
 
+/* Points (Points.tsx): a list whose every item opens in bold, or with a pull request's name. Where the
+   bullet was stands a mark as tall as the first line: a dot, or how the pull request stands. What an
+   opening is followed by stands beside it when it fits there, else under it, whole. */
+.gui .md ul.points {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.gui .md .point {
+  position: relative;
+}
+
+.gui .md :is(ul.points, ol.points:has(> .point[data-live])) > li.point {
+  padding-inline-start: calc(1.5em + 8px);
+}
+
+.gui .md ul.points > li.point[dir] {
+  margin-inline-start: 0;
+}
+
+.gui .md .point + .point {
+  margin-top: 10px;
+}
+
+.gui .md .point > p:first-of-type {
+  margin-top: 0;
+}
+
+.gui .md .point-rest {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  color: var(--text-2);
+}
+
+.gui .point-mark {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: var(--radius-full);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gui .point-mark > span {
+  display: grid;
+}
+
+/* A point's mark is in its box, where another list's bullet is outside: lit (jumpMark.ts), it reaches no further
+   than a paragraph. */
+.gui ul.points > li.point.jump-mark::after {
+  inset-inline: -12px;
+}
+
+.gui ul.points > li.point.jump-mark::before {
+  inset-inline-start: -12px;
+}
+
+/* A numbered point keeps its number, and needs no dot. */
+.gui ul.points > .point > .point-mark:not([role])::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+}
+
+.gui :is(.is-pass, .is-merged) {
+  --tone: var(--done);
+}
+
+.gui .is-fail {
+  --tone: var(--danger);
+}
+
+.gui .is-pending {
+  --tone: var(--run);
+}
+
+.gui :is(.is-draft, .is-closed, .is-open, .is-old, .is-none) {
+  --tone: var(--muted);
+}
+
+.gui .point-mark[role] {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+}
+
+.gui .point-mark:is(.is-pass, .is-merged) {
+  color: var(--done-tinted);
+}
+
+/* The one that needs somebody is the one that's filled. */
+.gui .point-mark.is-fail {
+  color: var(--danger-ink);
+  background: var(--danger);
+}
+
+.gui .point-mark:is(.is-draft, .is-closed, .is-open, .is-old, .is-none) {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gui .point-mark > .turned {
+    animation: point-turned var(--dur-bouncy) var(--spring-bouncy) both;
+  }
+}
+
+@keyframes point-turned {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
 /* An item that reads the other way from its list (an English one in a Hebrew list) has its marker
    on its own side, with room for it there (bidi.ts). */
 .gui .md :is(ul, ol)[dir='rtl'] > li[dir='ltr'],
@@ -836,8 +1014,99 @@
   overflow-wrap: normal;
 }
 
+/* How it stands, on its glyph. */
+.gui .md a.pull-chip > .pull-mark {
+  display: grid;
+  flex: none;
+  color: var(--tone);
+}
+
 :where(:root:not([data-touch])) .gui .md a.mention-chip:hover {
   text-decoration: none;
+}
+
+/* The name of the pull request a point is about: its mark says the rest, so it's a word with a line under it. */
+.gui .md a.pull-chip.pull-name {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--corner-mark);
+  outline: none;
+  background: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.gui .md a.pull-chip.pull-name:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* A finger's room: as wide as one, and up to the points over and under it, never into them. */
+:root[data-touch] .gui .md a.pull-chip.pull-name {
+  position: relative;
+}
+
+:root[data-touch] .gui .md a.pull-chip.pull-name::after {
+  content: '';
+  position: absolute;
+  inset: -7px -11px;
+}
+
+:where(:root:not([data-touch])) .gui .md a.pull-chip.pull-name:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* What a pull request's name opens (Points.tsx). */
+.pull-card {
+  position: fixed;
+  z-index: var(--layer-panel);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--corner-card);
+  background: var(--raised);
+  box-shadow: var(--elev-2);
+  font-size: var(--type-14);
+  line-height: 1.4;
+}
+
+.pull-card > b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pull-card-says {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+
+.pull-card > .btn {
+  grid-area: 1 / 2 / 3 / 3;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pull-card {
+    animation: pull-card-in var(--dur-snappy) var(--spring-snappy) both;
+  }
+}
+
+@keyframes pull-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
 }
 
 :where(:root:not([data-touch])) .gui .md a:hover,
@@ -846,7 +1115,7 @@
 }
 
 .gui .md code {
-  font: 0.86em var(--mono);
+  font: max(var(--type-12), 0.86em) var(--mono);
   font-variant-ligatures: none;
   padding: 0.12em 0.36em;
   border-radius: var(--corner-mark);
@@ -1004,6 +1273,22 @@
   color: var(--muted);
 }
 
+/* In your own message, it goes to where it's from. */
+.gui .md .quote-goes {
+  position: relative;
+  cursor: pointer;
+}
+
+:where(:root:not([data-touch])) .gui .md .quote-goes:hover {
+  color: var(--text);
+}
+
+.gui .md .quote-goes:has(> .quote-go:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+  border-radius: var(--corner-block);
+}
+
 .gui .md-table {
   overflow-x: auto;
   margin: 0.5em 0;
@@ -1091,8 +1376,8 @@
 }
 
 /* A phone's table whose columns don't fit (TableBox.tsx): a row is a block, its first two cells on one line
-   and the rest under them at full width. The heads stay for a screen reader, and before a cell that says
-   nothing without one (a number, a tick). */
+   and the rest under them at full width, each but the first after its column's name: beside it where both
+   fit on a line, else under it. The heads stay for a screen reader, which so hears a name once. */
 .gui .md-table.stacked {
   overflow: visible;
   mask-image: none;
@@ -1148,20 +1433,30 @@
 }
 
 .gui .md-table.stacked td:nth-child(2) {
-  color: var(--muted);
   font-size: var(--type-13);
+}
+
+.gui .md-table.stacked td:not(:first-child) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 6px;
 }
 
 .gui .md-table.stacked td:empty {
   display: none;
 }
 
-.gui .md-table.stacked td.bare::before {
+.gui .md-table.stacked td:not(:first-child, [data-label=''])::before {
   content: attr(data-label);
-  margin-inline-end: 6px;
+  content: attr(data-label) / '';
+  min-width: 0;
   color: var(--muted);
   font-size: var(--type-13);
-  font-weight: 400;
+}
+
+.gui .md-table.stacked .cell {
+  min-width: 0;
 }
 
 .gui .md-img {
@@ -1459,11 +1754,16 @@
   min-width: 0;
 }
 
-/* Opening a step unfolds it: the rows below move down with it instead of jumping. */
+/* Opening a step unfolds it: the rows below move down with it instead of jumping. So does one that comes in open
+   while you watch, or in a run you unfold. One already open as the conversation is drawn is open (StepBody). */
 @media (prefers-reduced-motion: no-preference) {
   .gui .tool-body {
     interpolate-size: allow-keywords;
     overflow: clip;
+  }
+
+  .gui .tool-body.pressed,
+  .gui :is(.fresh, .tool-fold-steps) .tool-body.arrives {
     animation: unfold var(--dur-2) var(--ease);
   }
 }
@@ -2174,10 +2474,6 @@
   bottom: calc(var(--mobile-composer-height, 112px) - 16px);
 }
 
-.gui .msg.user.pending .bubble {
-  white-space: pre-wrap;
-}
-
 /* Browsing messages by keyboard: the focused message is the cursor. */
 .gui .msg:focus {
   outline: none;
@@ -2230,12 +2526,35 @@
 
 /* A request stands at the end, over the box, however little is said above it: it's often drawn before the
    conversation has come, and stays there whether that is long, short or none at all. */
-.gui .gui-feed:has(> .approval) {
+.gui .gui-feed:has(> .approval, > .asks-you) {
   min-height: 100%;
 }
 
-.gui .gui-feed > .approval {
+.gui .gui-feed > .approval,
+.gui .gui-feed > .asks-you {
   margin-top: auto;
+}
+
+/* The Inbox's card, on the ground and in the frame of a request here, as wide as one. */
+.app .gui .asks-you.requests > .card-decision {
+  margin: 0;
+  padding: 16px;
+  border: 1px solid var(--line-2);
+  background: var(--ask-ground);
+  box-shadow: none;
+}
+
+.gui .asks-you .card-head {
+  align-items: flex-start;
+}
+
+:is(.narrow, [data-touch]) .gui .asks-you .card-title {
+  font-size: var(--type-16);
+}
+
+/* More than one: the first has the room over them all. */
+.gui .gui-feed > .asks-you ~ :is(.asks-you, .approval) {
+  margin-top: 0;
 }
 
 /* A new session: centred in the space above the composer, the project's recent sessions under it. */
@@ -2546,8 +2865,8 @@
 }
 
 /* Reacting to a reply's block (BlockReactions.tsx, VIEW-5). A pointer resting on a block: Quote and
-   React at its end, small, over the page. The reactions: a pill over the block (under it when
-   there's no room), the block lit while they're open. */
+   React at its end, small, over the page. The reactions: a pill right over React, or over the block
+   a finger swiped (under it when there's no room), the block lit while they're open. */
 .gui .md .reacting {
   border-radius: var(--corner-mark);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
@@ -2581,7 +2900,8 @@
 }
 
 :where(:root:not([data-touch])) .block-act:hover,
-.block-act:focus-visible {
+.block-act:focus-visible,
+.block-act[aria-expanded='true'] {
   background: var(--line);
   color: var(--text);
 }

@@ -70,6 +70,8 @@ type Session = {
   bearer?: boolean;
   /** The native device key this sign-in came from; removing the key ends it. */
   keyId?: string;
+  /** The passkey this sign-in was made with; removing the passkey ends it. Absent on one from before ah kept it (`makers`). */
+  passkeyId?: string;
   /** Derived from another sign-in (a native app's preview web view); ends with it. */
   parent?: string;
 };
@@ -92,6 +94,8 @@ export type Caller = { kind: 'session'; session: Session } | { kind: 'token'; to
 export class AuthError extends DomainError {}
 
 const now = () => Date.now();
+/** What setTimeout can wait; past it, it wouldn't wait at all. */
+const LONGEST_TIMER_MS = 2 ** 31 - 1;
 const b64url = (b: Uint8Array) => Buffer.from(b).toString('base64url');
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 const newSecret = () => randomBytes(32).toString('base64url');
@@ -113,6 +117,8 @@ export class Auth {
   private failures = new Map<string, number[]>();
   /** Live sockets/streams per session, so revoking a device also cuts its terminals. */
   private live = new Map<string, Set<{ close: () => void }>>();
+  /** For the sign-in that runs out next. */
+  private next: ReturnType<typeof setTimeout> | undefined;
   readonly localToken: string;
 
   constructor(config: AuthConfig) {
@@ -135,6 +141,8 @@ export class Auth {
     mkdirSync(DIR, { recursive: true, mode: 0o700 });
     writeFileSync(LOCAL_TOKEN_FILE, this.localToken, { mode: 0o600 });
     this.save();
+    // Until ah ended them with their passkey, removing one left its sign-ins standing: a lost laptop's.
+    for (const s of this.store.sessions.filter((s) => (s.via === 'passkey' || s.via.startsWith('passkey:')) && !this.makers(s).length)) this.endSession(s.id, 'passkey removed earlier');
   }
 
   get enabled() {
@@ -162,8 +170,12 @@ export class Auth {
     writeFileSync(FILE, JSON.stringify(this.store, null, 2), { mode: 0o600 });
   }
 
+  /** Who the request being answered is from (main.ts), for the entries written here. */
+  askedBy: () => object | undefined = () => undefined;
+
   audit(event: string, detail: Record<string, unknown> = {}) {
-    const line = JSON.stringify({ at: new Date().toISOString(), event, ...detail });
+    const asker = this.askedBy();
+    const line = JSON.stringify({ at: new Date().toISOString(), event, ...detail, ...(asker && !detail.asker ? { asker } : {}) });
     try {
       appendFileSync(AUDIT, line + '\n', { mode: 0o600 });
     } catch {}
@@ -250,19 +262,38 @@ export class Auth {
     return { kind: 'session', session: s };
   }
 
-  /** Registers something to close if the session is revoked (WebSocket, event stream). */
+  /**
+   * Whether `caller`, let in earlier, still would be. It only looks: a sign-in counts as used when its
+   * device asks for something, not because a page of it was left open.
+   */
+  holds(caller: Caller): boolean {
+    if (caller.kind === 'open') return !this.enabled;
+    if (caller.kind === 'token') return caller.token.id === 'local' || this.store.tokens.some((t) => t.id === caller.token.id);
+    const s = this.store.sessions.find((x) => x.id === caller.session.id);
+    const t = now();
+    return !!s && t <= s.expiresAt && t - s.lastSeenAt <= this.config.idleHours * 3600_000;
+  }
+
+  /** Registers something to close when what let the caller in ends: its sign-in, or its machine's token (WebSocket, event stream). */
   track(caller: Caller, conn: { close: () => void }): () => void {
-    if (caller.kind !== 'session') return () => {};
-    const set = this.live.get(caller.session.id) ?? new Set();
+    if (caller.kind === 'open') return () => {};
+    const id = caller.kind === 'session' ? caller.session.id : caller.token.id;
+    const set = this.live.get(id) ?? new Set();
     set.add(conn);
-    this.live.set(caller.session.id, set);
+    this.live.set(id, set);
     return () => set.delete(conn);
   }
 
-  private newSession(req: IncomingMessage, label: string, via: string): { cookie: string; session: Session } {
+  /** Closes everything open by the sign-in or token `id`. */
+  private cut(id: string) {
+    for (const c of this.live.get(id) ?? []) c.close();
+    this.live.delete(id);
+  }
+
+  private newSession(req: IncomingMessage, label: string, via: string, passkeyId?: string): { cookie: string; session: Session } {
     const secret = newSecret();
     const t = now();
-    const session: Session = { id: shortId(), hash: sha256(secret), label: label.slice(0, 60) || 'device', via, createdAt: t, lastSeenAt: t, expiresAt: t + this.config.maxDays * 86400_000 };
+    const session: Session = { id: shortId(), hash: sha256(secret), label: label.slice(0, 60) || 'device', via, createdAt: t, lastSeenAt: t, expiresAt: t + this.config.maxDays * 86400_000, ...(passkeyId ? { passkeyId } : {}) };
     this.store.sessions.push(session);
     this.prune(t);
     this.save();
@@ -282,7 +313,7 @@ export class Auth {
    * The host CLI has no cache; with auth off there is no sign-in to tie it to.
    */
   cacheKey(caller: Caller): string | null {
-    if (caller.kind === 'token') return null;
+    if (caller.kind === 'token' || (caller.kind === 'session' && !signedIn(caller))) return null;
     const subject = caller.kind === 'session' ? `session:${caller.session.hash}` : 'open';
     return createHmac('sha256', this.store.cacheSecret!).update(subject).digest('base64url');
   }
@@ -295,6 +326,11 @@ export class Auth {
   prune(t = now()) {
     const dead = this.store.sessions.filter((s) => t > s.expiresAt || t - s.lastSeenAt > this.config.idleHours * 3600_000);
     for (const s of dead) this.endSession(s.id, 'expired');
+    // The next to run out ends then, with what it has open. Used meanwhile it ends later, and is
+    // looked at once for nothing. A machine that slept is late by its sleep: main.ts looks hourly too.
+    clearTimeout(this.next);
+    const ends = this.store.sessions.map((s) => Math.min(s.expiresAt, s.lastSeenAt + this.config.idleHours * 3600_000));
+    if (ends.length) this.next = setTimeout(() => this.prune(), Math.min(Math.max(Math.min(...ends) - now() + 1, 1), LONGEST_TIMER_MS)).unref();
   }
 
   /** The sign-ins that still hold. */
@@ -309,8 +345,7 @@ export class Auth {
       this.save();
       this.audit('auth.signout', { session: id, reason });
     }
-    for (const c of this.live.get(id) ?? []) c.close();
-    this.live.delete(id);
+    this.cut(id);
     this.onSessionEnd(id);
     // Sign-ins derived from this one (a native app's preview web view) end with it.
     for (const child of this.store.sessions.filter((s) => s.parent === id)) this.endSession(child.id, reason);
@@ -383,10 +418,15 @@ export class Auth {
     return { origin, rpID: host };
   }
 
+  /** What a signed-in device began adding (a passkey, an app) is taken only while that sign-in holds: ended, it can't let itself back in. */
+  private stillSignedIn(ch: { sessionId?: string }, req: IncomingMessage) {
+    if (ch.sessionId && !this.store.sessions.some((s) => s.id === ch.sessionId)) this.fail('the device that started this was signed out', req);
+  }
+
   /** Step 1 of adding a passkey: either with a host-issued code, or from a signed-in device. */
   async registrationOptions(req: IncomingMessage, caller: Caller | null, code: string | undefined) {
     let enrollCode: string | undefined;
-    if (!caller || caller.kind !== 'session') {
+    if (!signedIn(caller)) {
       this.throttle('code', req);
       const c = code && this.takeCode(code, false);
       if (!c) this.fail('invalid or expired setup code', req, 'code');
@@ -420,6 +460,7 @@ export class Auth {
       this.fail(`passkey not accepted: ${(err as Error).message}`, req);
     }
     if (!result.verified) this.fail('passkey not accepted', req);
+    this.stillSignedIn(ch, req);
     // …and is spent only now that a verified passkey exists: a failed attempt keeps it usable.
     if (ch.enrollCode && !this.takeCode(ch.enrollCode, true)) this.fail('invalid or expired setup code', req, 'code');
     const { credential } = result.registrationInfo;
@@ -428,7 +469,7 @@ export class Auth {
     this.save();
     this.audit('auth.passkey_added', { label, rpID: ch.rpID, from: who(req) });
     // Enrolling signs this device in; adding a passkey from a signed-in device keeps its session.
-    return ch.sessionId ? null : this.newSession(req, label, 'passkey');
+    return ch.sessionId ? null : this.newSession(req, label, 'passkey', credential.id);
   }
 
   async authenticationOptions(req: IncomingMessage) {
@@ -459,10 +500,12 @@ export class Auth {
       this.fail(`passkey not accepted: ${(err as Error).message}`, req);
     }
     if (!result.verified) this.fail('passkey not accepted', req);
+    // Removed while its signature was being checked: it signs nobody in any more.
+    if (!this.store.passkeys.includes(pk)) this.fail('unknown passkey', req);
     pk.counter = result.authenticationInfo.newCounter;
     pk.lastUsedAt = now();
     this.save();
-    return this.newSession(req, label, `passkey:${pk.label}`);
+    return this.newSession(req, label, `passkey:${pk.label}`, pk.id);
   }
 
   // ---------- master password (optional, set on the host)
@@ -508,14 +551,14 @@ export class Auth {
   /** Step 1 of enrolling a native app: a challenge for its new device key to sign. */
   nativeEnrollOptions(req: IncomingMessage, caller: Caller | null, code: string | undefined) {
     let enrollCode: string | undefined;
-    if (!caller || caller.kind !== 'session') {
+    if (!signedIn(caller)) {
       this.throttle('code', req);
       const c = code && this.takeCode(code, false);
       if (!c) this.fail('invalid or expired setup code', req, 'code');
       enrollCode = c;
     }
     const challenge = newSecret();
-    const challengeId = this.newChallenge({ challenge, rpID: hostHeader(req), origin: '', expires: now() + CHALLENGE_TTL_MS, enrollCode, native: 'enroll' });
+    const challengeId = this.newChallenge({ challenge, rpID: hostHeader(req), origin: '', expires: now() + CHALLENGE_TTL_MS, enrollCode, sessionId: caller?.kind === 'session' ? caller.session.id : undefined, native: 'enroll' });
     return { challengeId, challenge, host: hostHeader(req) };
   }
 
@@ -524,6 +567,7 @@ export class Auth {
     this.challenges.delete(challengeId);
     if (!ch || ch.expires < now() || ch.native !== 'enroll') this.fail('setup timed out, try again', req);
     if (ch.rpID !== hostHeader(req)) this.fail('setup was started on another address', req);
+    this.stillSignedIn(ch, req);
     if (ch.enrollCode && !this.takeCode(ch.enrollCode, false)) this.fail('invalid or expired setup code', req, 'code');
     const key = nativePublicKey(publicKey);
     if (!key) this.fail('device key not accepted', req);
@@ -604,7 +648,19 @@ export class Auth {
       passkeys: this.store.passkeys.map(({ id, label, rpID, createdAt, lastUsedAt }) => ({ id, label, rpID, createdAt, lastUsedAt })),
       sessions: this.store.sessions
         .filter((s) => s.expiresAt > now())
-        .map(({ id, label, via, createdAt, lastSeenAt, expiresAt, bearer, keyId }) => ({ id, label, via, createdAt, lastSeenAt, expiresAt, current: current?.kind === 'session' && current.session.id === id, native: !!bearer, deviceId: keyId ?? null })),
+        .map((s) => ({
+          id: s.id,
+          label: s.label,
+          via: s.via,
+          createdAt: s.createdAt,
+          lastSeenAt: s.lastSeenAt,
+          expiresAt: s.expiresAt,
+          current: current?.kind === 'session' && current.session.id === s.id,
+          native: !!s.bearer,
+          deviceId: s.keyId ?? null,
+          /** The passkeys that can have made it: one when it's known, more when it can't be told, none when none did. */
+          madeWith: this.makers(s).map((p) => p.id),
+        })),
       devices: this.nativeKeys.map(({ id, label, createdAt, lastUsedAt }) => ({ id, label, createdAt, lastUsedAt, current: current?.kind === 'session' && current.session.keyId === id })),
       tokens: this.store.tokens.map(({ id, name, createdAt, lastUsedAt }) => ({ id, name, createdAt, lastUsedAt })),
       password: !!this.store.password,
@@ -614,19 +670,43 @@ export class Auth {
     };
   }
 
-  removePasskey(id: string) {
+  /**
+   * The passkeys that can have made this sign-in. One from before ah kept the passkey's id knows only
+   * its label, which two can share: then those that were there, and were used since. (Sign-ins last
+   * `maxDays` at most, so after that long none of these is left.)
+   */
+  private makers(s: Session): Passkey[] {
+    if (s.passkeyId) return this.store.passkeys.filter((p) => p.id === s.passkeyId);
+    // Made as the passkey was, a moment after it.
+    if (s.via === 'passkey') return this.store.passkeys.filter((p) => s.createdAt >= p.createdAt && s.createdAt - p.createdAt < 5000);
+    // A sign-in marks its passkey used, just before it's made.
+    return this.store.passkeys.filter((p) => s.via === `passkey:${p.label}` && p.createdAt <= s.createdAt && p.lastUsedAt >= s.createdAt - 5000);
+  }
+
+  /**
+   * Removes a passkey and ends every sign-in made with it, this device's own too. Those that may be
+   * another passkey's (`makers`) end only when asked for: `unsure`. Returns how many ended.
+   */
+  removePasskey(id: string, unsure = false): number {
     const pk = this.store.passkeys.find((p) => p.id === id);
     if (!pk) throw new AuthError(404, 'no such passkey');
     if (this.store.passkeys.length === 1 && !this.store.password && !this.nativeKeys.length) throw new AuthError(409, 'that is the last way in — add another passkey first');
+    const made = this.store.sessions.filter((s) => {
+      const by = this.makers(s);
+      return by.includes(pk) && (unsure || by.length === 1);
+    });
     this.store.passkeys = this.store.passkeys.filter((p) => p.id !== id);
     this.save();
     this.audit('auth.passkey_removed', { label: pk.label });
+    for (const s of made) this.endSession(s.id, 'passkey removed');
+    return made.length;
   }
 
   removeToken(id: string) {
     this.store.tokens = this.store.tokens.filter((t) => t.id !== id);
     this.save();
     this.audit('auth.token_removed', { id });
+    this.cut(id);
   }
 
   signOutEverywhere(except?: string) {
@@ -690,6 +770,9 @@ function checkSignature(key: ReturnType<typeof createPublicKey>, message: Buffer
     return false;
   }
 }
+
+/** A person's own sign-in, null for anything else: the preview web view's is only derived from one. */
+export const signedIn = (caller: Caller | null) => (caller?.kind === 'session' && caller.session.via !== 'native-preview' ? caller.session : null);
 
 function who(req: IncomingMessage): string {
   return String(req.headers['tailscale-user-login'] ?? req.socket.remoteAddress ?? '?');

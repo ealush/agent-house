@@ -228,6 +228,9 @@ struct JobRunDTO: Codable, Equatable, Sendable, Identifiable {
         var reply: String?
         var body: String?
         var decision: String?
+        /// The option chosen, and the answer in words (that option, or your own).
+        var choice: String?
+        var answer: String?
         var note: String?
         var skippedBecause: String?
     }
@@ -357,6 +360,8 @@ struct RaisedBy: Codable, Equatable, Sendable {
     var uid: String
     var title: String
     var agent: String?
+
+    var name: String { title.isEmpty ? "An agent" : title }
 }
 
 /// Your answer to a decision: go ahead or not, one of its options, or your own words.
@@ -386,7 +391,11 @@ struct NoticesStateDTO: Codable, Equatable, Sendable {
         var text: String
         var at: Double
         var from: RaisedBy?
+        /// It came without a session: who told you isn't known (`messageFrom` 3).
+        var unknown: Bool? = nil
 
+        /// Who told you, when that's known or known not to be.
+        var teller: String? { from?.name ?? (unknown == true ? MessageFrom.senderUnknown : nil) }
         var needsAttention: Bool { level == "attention" }
     }
 
@@ -415,25 +424,42 @@ struct JobsStateDTO: Codable, Equatable, Sendable {
         var askedAt: Double?
         /// The session that asked (`askUser` 1).
         var from: RaisedBy?
+        /// Asked without a session: who asks isn't known (`messageFrom` 3).
+        var unknown: Bool? = nil
 
+        /// Who asks; a job's own decision by its name.
+        var asker: String { from?.name ?? (unknown == true ? MessageFrom.senderUnknown : name) }
         /// Answered with an option or words, not with Go Ahead.
         var isQuestion: Bool { options?.isEmpty == false || freeText == true }
     }
     struct Uncertain: Codable, Equatable, Sendable { var id: String; var name: String; var runId: String }
+    /// How a session's question ended, in the last day (`askUser` 2), whether its transcript has it or not:
+    /// `from` and `text` as an entry there has them.
+    struct Over: Codable, Equatable, Sendable {
+        var runId: String
+        /// The session that asked.
+        var uid: String
+        /// Epoch seconds when it ended.
+        var at: Double
+        var from: MessageFrom
+        var text: String
+    }
 
     var next: [Next]
     var running: [Running]
     var waiting: [Waiting]
     var uncertain: [Uncertain]
+    var over: [Over]
 
-    init(next: [Next] = [], running: [Running] = [], waiting: [Waiting] = [], uncertain: [Uncertain] = []) {
+    init(next: [Next] = [], running: [Running] = [], waiting: [Waiting] = [], uncertain: [Uncertain] = [], over: [Over] = []) {
         self.next = next
         self.running = running
         self.waiting = waiting
         self.uncertain = uncertain
+        self.over = over
     }
 
-    private enum CodingKeys: String, CodingKey { case next, running, waiting, uncertain }
+    private enum CodingKeys: String, CodingKey { case next, running, waiting, uncertain, over }
 
     // One list this build can't read leaves the others.
     init(from decoder: any Decoder) throws {
@@ -442,6 +468,7 @@ struct JobsStateDTO: Codable, Equatable, Sendable {
         running = (try? c.decodeIfPresent([Running].self, forKey: .running)) ?? []
         waiting = (try? c.decodeIfPresent([Waiting].self, forKey: .waiting)) ?? []
         uncertain = (try? c.decodeIfPresent([Uncertain].self, forKey: .uncertain)) ?? []
+        over = (try? c.decodeIfPresent([Over].self, forKey: .over)) ?? []
     }
 }
 

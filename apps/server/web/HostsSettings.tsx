@@ -11,7 +11,9 @@ import { errorText } from './errors.ts';
 import { CHECK_THERE, joinCommand, osName, sessionsOn } from './machines.ts';
 import { copyText } from './selection.ts';
 import { SheetBar } from './sheet.tsx';
-import { Loading, RoomWait, useRoom } from './states.tsx';
+import { Loading, RoomWait, useRoom } from './loadingStates.tsx';
+import { useBriefly } from './useBriefly.ts';
+import { clearWords, onMachine } from './words.ts';
 
 /** What GET /api/hosts leaves out for the ah itself, which never introduced itself to anyone. */
 type Here = { version: string | null; roots: string[] };
@@ -174,7 +176,9 @@ function HostRow({ h, here, state, kept, onKept, onChanged }: { h: HouseHost; he
       confirm: 'Remove',
       danger: true,
     });
-    if (ok) await act(async () => void (await api.removeHost(h.id), await onChanged()));
+    if (!ok) return;
+    const its = onMachine(h.id, [...state.history.map((x) => ({ uid: x.ref, on: x.runsOn?.id })), ...state.windows.map((w) => ({ uid: w.uid, on: w.runsOn?.id }))]);
+    await act(async () => void (await api.removeHost(h.id), clearWords(its), await onChanged()));
   }
   // That machine's own CLIs: what one says its version, models and modes are, it says here by itself.
   const checks = h.online && (h.features.hostPresets ?? 0) >= CHECK_THERE && (state.features?.hostPresets ?? 0) >= CHECK_THERE;
@@ -261,7 +265,7 @@ function AddMachine({ hosts, onClose }: { hosts: HouseHost[] | null; onClose: ()
   const [code, setCode] = useState<{ code: string; until: number } | null>(null);
   const [spent, setSpent] = useState(false);
   const [left, setLeft] = useState(0);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [copied, setCopied] = useBriefly<string>(2000);
   const [error, setError] = useState<string | null>(null);
   const before = useRef<Set<string> | null>(null);
   if (!before.current && hosts) before.current = new Set(hosts.map((h) => h.id));
@@ -329,12 +333,8 @@ function AddMachine({ hosts, onClose }: { hosts: HouseHost[] | null; onClose: ()
               <div className="actions">
                 <button
                   className="btn"
-                  onClick={() =>
-                    void copyText(joinCommand(address ?? '', code.code)).then((ok) => {
-                      setCopied(ok ? 'Copied' : "Couldn't copy");
-                      setTimeout(() => setCopied(null), 2000);
-                    })
-                  }
+                  data-room="Copied"
+                  onClick={() => void copyText(joinCommand(address ?? '', code.code)).then((ok) => setCopied(ok ? 'Copied' : "Couldn't copy"))}
                 >
                   {copied ?? 'Copy'}
                 </button>

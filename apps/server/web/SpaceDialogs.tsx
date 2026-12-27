@@ -6,9 +6,11 @@ import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
-import { attachedSpaceFor, KIND_LABEL, knownProjects, newSpace, projectName, removalText } from './spaces.ts';
+import { KIND_LABEL, newSpace } from './spaces.ts';
+import { attachedSpaceFor, knownProjects, projectName, removalText } from './spaceProjects.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
+import { useBriefly } from './useBriefly.ts';
 
 /** The projects to offer: what New session offers on this host (`/api/projects`) and `extra` (live sessions' projects). */
 function useKnownProjects(client: HostApi, extra: string[], root: string, on: boolean): string[] {
@@ -324,7 +326,7 @@ export function SpaceSettingsDialog({
   const [memory, setMemory] = useState<MemoryFile[] | null>(null);
   const [newFile, setNewFile] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [saved, setSaved] = useBriefly<true>(1600);
   const [busy, setBusy] = useState(false);
   const [page, setPage] = useState<SettingsPage | null>(null);
   const from = useRef<SettingsPage | null>(null);
@@ -373,7 +375,6 @@ export function SpaceSettingsDialog({
       const p = await client.putSpacePreferences(space.name, prefs.text, prefs.updatedAt > 0 ? prefs.updatedAt : undefined);
       setPrefs({ text: p.text, saved: p.text, updatedAt: p.updatedAt });
       setSaved(true);
-      setTimeout(() => setSaved(false), 1600);
     });
     setBusy(false);
   }

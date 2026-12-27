@@ -18,6 +18,7 @@ import { bedDir, fakePresets, say, withHost } from '../fake-agents.ts';
 import { hostNamed, joinCli, startHouse, state, windowOf, type House } from '../hosts-bed.ts';
 import { menuEntries, openLevel } from './menus.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -260,6 +261,7 @@ test('New session: with a peer too, every machine is in one menu, and picking on
   const page = await device(house.project);
   // A peer that answers for itself, with no joined hosts of its own.
   const peer = { ...(await state(house.hub)), hostname: 'attic', hosts: undefined, executionHosts: null, windows: [], history: [] };
+  await overHttp(page);
   await page.route('**/h/attic/api/**', async (r) => {
     const path = new URL(r.request().url()).pathname;
     if (path.endsWith('/api/state')) return r.fulfill({ json: peer });
@@ -295,6 +297,7 @@ async function withState(page: Page, change: (s: any) => void) {
     change(s);
     return s;
   };
+  await overHttp(page);
   await page.route('**/api/state', async (r) => r.fulfill({ json: await asked() }));
   // One whole state, then the stream ends: the page asks again by itself, every few seconds.
   await page.route('**/api/events*', async (r) => r.fulfill({ contentType: 'text/event-stream', body: `retry: 500\nevent: state\ndata: ${JSON.stringify(await asked())}\n\n` }));
@@ -1132,6 +1135,21 @@ test('a Chief of Staff runs on the machine picked for it', { skip, timeout: 60_0
   await dialog.getByRole('button', { name: 'Start Chief of Staff' }).click();
   const chief = await until(async () => (await state(hub)).windows.find((w: any) => w.supervision?.role === 'chief'), 15_000, 'a Chief');
   assert.deepEqual([chief.host?.id, chief.space], [farId, 'Harbour']);
+  // A session started there in its Space is that Chief's, and New session says so first; in no Space, nobody's.
+  await openNew(page);
+  await pick(page, 'far');
+  const whose = async (space: string) => {
+    await setting(page, 'Space').click();
+    await choices(page, 'Space').getByRole('button', { name: space }).click();
+    return (await setting(page, 'Supervision').locator('.ns-set-value').innerText()).trim();
+  };
+  assert.equal(await whose('Harbour'), chief.title);
+  assert.equal(await whose('No Space'), 'Independent');
+  assert.equal(await whose('Harbour'), chief.title);
+  const before = new Set((await state(hub)).windows.map((w: any) => w.uid));
+  await form(page).getByRole('button', { name: /^Start / }).click();
+  const made = await until(async () => (await state(hub)).windows.find((w: any) => !before.has(w.uid)), 15_000, 'started');
+  assert.deepEqual([made.host?.id, made.supervision?.managedBy], [farId, chief.uid], 'the one it named');
   await page.context().close();
 });
 
@@ -1256,6 +1274,17 @@ test('a session elsewhere, below what its ah can do: no subagents, no terminal i
   // The pill opens their dialog (its code isn't in the page's first load).
   await now.locator('.subagents-pill').first().click();
   await now.getByRole('dialog', { name: 'Subagents' }).waitFor();
+  // On a phone it's a sheet from edge to edge, down to the screen's end.
+  await now.setViewportSize({ width: 390, height: 844 });
+  await now.locator('.app.narrow').waitFor();
+  const sheet = () => now.getByRole('dialog', { name: 'Subagents' }).evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.right, r.bottom].map(Math.round).join(); });
+  await until(async () => (await sheet()) === '0,390,844', 5000, 'edge to edge');
+  // There the pill is its mark and a number, so the title has the room; its name says the rest.
+  const pill = now.locator('.subagents-pill');
+  assert.equal((await pill.innerText()).replace(/\s+/g, ' ').trim(), '⑃ 1');
+  assert.equal(await pill.getAttribute('aria-label'), 'Subagents, 1 active');
+  const title = await now.locator('.session-head .name').evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  assert.ok(title[0] <= title[1], `its title is whole: ${title}`);
   await now.context().close();
 });
 

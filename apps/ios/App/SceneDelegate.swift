@@ -70,8 +70,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         window.rootViewController = root
         window.onHardwareKey = { [weak model, weak root] event in
             if model?.hardwareKeyboard == false { model?.hardwareKeyboard = true }
+            if root?.foldsNudges(event) == true { return true }
             root?.takeKeys()
             root?.sawKeys(event)
+            return false
         }
         window.onTouch = { [weak root] in root?.touched() }
         window.makeKeyAndVisible()
@@ -85,7 +87,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
                 let screen = windowScene.screen.bounds
                 let size = CGSize(width: min(1360, max(860, screen.width - 120)), height: min(880, max(560, screen.height - 120)))
                 let origin = CGPoint(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2)
-                windowScene.requestGeometryUpdate(.Mac(systemFrame: CGRect(origin: origin, size: size))) { _ in }
+                windowScene.requestGeometryUpdate(.Mac(systemFrame: CGRect(origin: origin, size: size))) { @Sendable _ in }
             }
         }
         #endif
@@ -98,12 +100,15 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         #if targetEnvironment(macCatalyst)
         for activity in options.userActivities where handleSpotlight(activity) { break }
         #endif
-        if let link = (options.userActivities.first?.userInfo?["link"] as? String).flatMap(URL.init(string:)) { handle(link) }
+        if let link = (options.userActivities.first?.userInfo?["link"] as? String).flatMap(URL.init(string:)) {
+            model.askedAbout = options.userActivities.first?.userInfo?["question"] as? String
+            handle(link)
+        }
         // A tap that opened the app (an action never opens a window); the app delegate hears
         // the same response and leaves it to this window.
         if let response = options.notificationResponse, response.actionIdentifier == NotificationResponses.defaultAction,
            let payload = SealedAlerts.payload(response.notification.request), NotificationClaims.claim(NotificationClaims.id(response)) {
-            open(payload.link, origin: payload.origin)
+            open(payload.link, origin: payload.origin, question: PushPayload.question(alert: response.notification.request.identifier))
             if let draft = payload.draft, let key = payload.link.sessionKey(localHost: model.account?.hostname) { Self.draft(draft, into: key) }
         }
         if let item = options.shortcutItem { _ = perform(item) }
@@ -116,7 +121,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     private func perform(_ item: UIApplicationShortcutItem) -> Bool {
         guard let action = QuickAction(rawValue: item.type), let model else { return false }
-        model.perform(action.command)
+        // It says how many need you: all of them, not one Space's.
+        if action == .inbox { model.go(Place(.inbox)) } else { model.perform(action.command) }
         return true
     }
 
@@ -165,6 +171,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ClientLog.shared.event("app", ["phase": .string("active")])
         // A key let go while another app was in front never said so.
         KeysDown.shared.forget()
+        SpentKey.shared.forget()
         guard let model else { return }
         var shown = Set(model.workspace.visibleKeys)
         if case .session(let key) = model.route { shown.insert(key) }
@@ -247,8 +254,10 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     }
 
     /// Goes to a link in this window: picks the account that serves its host, then the place.
-    func open(_ link: DeepLink, origin: String?) {
+    /// `question`: the job whose question it's about, for the Inbox to open.
+    func open(_ link: DeepLink, origin: String?, question: String? = nil) {
         guard let model else { return }
+        model.askedAbout = question
         let app = model.app
         if let origin { model.useAccount(origin) }
         else if let host = link.host, let account = app.accounts.first(where: { $0.hostname == host || $0.hub.hosts.contains { $0.name == host } }) {
@@ -297,20 +306,21 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         activity.userInfo = info
         let options = UIWindowScene.ActivationRequestOptions()
         options.preferredPresentationStyle = .standard
-        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { _ in }
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: options) { @Sendable _ in }
     }
 
     /// From the app delegate (a notification tap): the foreground window, else the most recent.
-    static func open(_ link: DeepLink, origin: String?) {
+    static func open(_ link: DeepLink, origin: String?, question: String? = nil) {
         if let delegate = front {
-            delegate.open(link, origin: origin)
+            delegate.open(link, origin: origin, question: question)
         } else {
             // No window yet: ask for one; it opens the link once connected.
             let activity = NSUserActivity(activityType: activityType)
             var info: [String: Any] = ["link": link.url.absoluteString]
             if let origin { info["origin"] = origin }
+            if let question { info["question"] = question }
             activity.userInfo = info
-            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { _ in }
+            UIApplication.shared.requestSceneSessionActivation(nil, userActivity: activity, options: nil) { @Sendable _ in }
         }
     }
 }
@@ -340,14 +350,14 @@ private final class StartupFailureController: UIViewController {
 /// not at all for a keyboard the system forwards (a Mac's, in the Simulator), and the window
 /// should move keyboard focus with navigation from the first key on.
 final class KeyboardSensingWindow: UIWindow {
-    /// Every event carrying a hardware key, before any responder sees it.
-    var onHardwareKey: ((UIPressesEvent) -> Void)?
+    /// Every event carrying a hardware key, before any responder sees it; true, and none does.
+    var onHardwareKey: ((UIPressesEvent) -> Bool)?
     /// A finger coming down on the screen (not a pointer's click), before anything sees it.
     var onTouch: (() -> Void)?
 
     override func sendEvent(_ event: UIEvent) {
         if let presses = event as? UIPressesEvent, presses.allPresses.contains(where: { $0.key != nil }) {
-            onHardwareKey?(presses)
+            if onHardwareKey?(presses) == true { return }
         } else if event.type == .touches, event.allTouches?.contains(where: { $0.phase == .began && $0.type == .direct }) == true {
             onTouch?()
         }

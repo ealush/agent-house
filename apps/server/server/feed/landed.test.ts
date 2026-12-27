@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { conversationAnswered as answered, findLanded, markConversation, linesFor, type ConversationMark, type Sought } from './landed.ts';
+import { conversationAnswered as answered, findLanded, markConversation, linesFor, mayComeBack, type ConversationMark, type Sought } from './landed.ts';
 import { linkHints } from '../sessionLinks.ts';
 import { wrapMessage } from '../envelope.ts';
 import { agyFixture, agyReplyStep, agyUserStep, writeAgyConversation } from '../../test/agy.ts';
@@ -248,7 +248,7 @@ test('messages an agent joined into one turn are each there, when all of it is w
 test("what's put around a message on its way is no part of it, and who it's from is", async () => {
   const chief = { kind: 'message', session: 'c', title: 'Chief <1>', role: 'chief' } as const;
   const [ours, theirs] = [wrapMessage(chief, 'look at the logs'), wrapMessage({ ...chief, session: 'd' }, 'look at the logs')];
-  const linked = linkHints('go on from #ab12cd34', () => 'Fix the "queue"', 'ah');
+  const linked = linkHints('go on from #ab12cd34', () => true, 'ah');
   const picture = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } };
   const midTurn = (prompt: unknown) => JSON.stringify({ type: 'attachment', timestamp: new Date().toISOString(), attachment: { type: 'queued_command', prompt, commandMode: 'prompt', origin: { kind: 'human' } } }) + '\n';
   const cases: Array<[adapter: string, line: string, text: string, is?: string]> = [
@@ -348,6 +348,51 @@ test('how often the agent went on after a tool call without a message says it ha
     assert.deepEqual(await look('look at the build'), { landed: 'no', steps: 2 });
     appendFileSync(file, user('look at the build') + step(3));
     assert.equal((await look('look at the build')).landed, 'yes');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a prompt may still be handed back until its answer begins, or the turn is written down as interrupted', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('before') + agentSays('Done.'));
+    const mark = await markConversation('claude', file);
+    const may = () => mayComeBack(file, [{ mark, text: 'look at the logs' }]);
+    assert.equal(await may(), true, 'not even written yet');
+    appendFileSync(file, user('look at the logs'));
+    assert.equal(await may(), true, 'there, without a word of answer');
+    const there = await markConversation('claude', file);
+    // What Claude Code writes of a prompt it keeps, and of one it hands back never.
+    appendFileSync(file, user('[Request interrupted by user]'));
+    assert.equal(await may(), false);
+    writeFileSync(file, user('before') + agentSays('Done.') + user('look at the logs') + agentSays('Looking.'));
+    assert.equal(await may(), false, 'answered');
+    assert.equal(await mayComeBack(file, [{ mark: { ...there, size: 1 << 30 }, text: 'look at the logs' }]), false, "can't tell: not waited for");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a message gone in as one with another of ah’s has landed, run together or not; the other alone is not it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-landed-'));
+  try {
+    const file = join(dir, 't.jsonl');
+    writeFileSync(file, user('before'));
+    const mark = await markConversation('claude', file);
+    const [first, next] = ['Paint the fence green.', 'Then water the plants'];
+    const find = async (turn: string, text: string, beside?: string) => {
+      writeFileSync(file, user('before') + user(turn));
+      return (await findLanded(file, [{ mark, text, beside }]))[0].landed;
+    };
+    assert.equal(await find(first + next, next), 'unsure', 'nobody said what it went in with');
+    for (const turn of [first + next, `${first}\n\n${next}`]) {
+      assert.equal(await find(turn, next, first), 'yes');
+      assert.equal(await find(turn, first, next), 'yes', 'so has the other');
+    }
+    assert.equal(await find(`${first}${next} And more.`, next, first), 'unsure', "somebody's own words among them");
+    assert.equal(await find(`${next}, please`, next, `${next}, please`), 'no', 'the other one, which has all its words');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

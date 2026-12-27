@@ -70,7 +70,7 @@ test('delivery is matched by its words, not by the tag around them', () => {
   // A picture's path in the sender's title doesn't break the tag's line up into "words".
   assert.deepEqual(linesFor(wrapMessage({ ...event, title: 'Check ./screen.png output for the whole long title here' }, words)), linesFor(words));
   // A link's line ah adds to the words goes inside the tag, and is still read back without it.
-  const hinted = linkHints('Compare with #abcd1234', (uid) => (uid === 'abcd1234' ? 'Rust' : null), 'ah');
+  const hinted = linkHints('Compare with #abcd1234', (uid) => uid === 'abcd1234', 'ah');
   const entry = ADAPTERS.claude(claudeLine(wrapMessage(event, hinted)), 1)!;
   assert.deepEqual(entry.parts, [{ type: 'text', text: 'Compare with #abcd1234' }]);
   assert.equal(entry.from?.session, 'ef4a94b9');

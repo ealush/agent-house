@@ -12,6 +12,14 @@ enum ConnectionPhase: Equatable, Sendable {
     /// The host no longer accepts this device's sign-in (expired, revoked, signed out).
     case signedOut
 
+    /// Nobody answers, or not to this device. (While the stream only reconnects, polling asks.)
+    var isLost: Bool {
+        switch self {
+        case .offline, .signedOut: true
+        case .connecting, .live, .polling: false
+        }
+    }
+
     var isUsable: Bool {
         switch self {
         case .live, .polling: return true
@@ -25,11 +33,21 @@ struct StateUpdate: Sendable, Equatable {
     let phase: ConnectionPhase
 }
 
+/// Where `HubStore` hears a host's state from: its live stream, or a test that speaks for the host.
+protocol StateSource: Sendable {
+    func updates() async -> AsyncStream<StateUpdate>
+    func start() async
+    func stop() async
+    func resync() async
+    func wake() async
+    func refresh() async
+}
+
 /// One host's live state (`apps/server/web/api.ts subscribe`): the full state over SSE, then
 /// patches; a fresh parser and baseline per connection; reconnect with backoff; polling
 /// while the stream is down (never concurrently, so an old poll can't overwrite a newer
 /// stream snapshot); and a forced resync when the app comes back to the foreground.
-actor StateStream {
+actor StateStream: StateSource {
     private let api: APIClient
     private let pollInterval: Duration
     private let maxBackoff: Duration
@@ -186,11 +204,15 @@ actor StateStream {
     private func pollOnce(after failure: APIError) async -> Bool {
         do {
             var reducer = HubStateReducer()
-            try reducer.adopt(try await api.state())
+            let state = try await api.state()
+            // Another round has begun since: what this one was told is older than what that one shows.
+            try Task.checkCancellation()
+            try reducer.adopt(state)
             latest = reducer.state
             publish(.polling(failure.message))
             return true
         } catch {
+            guard !Task.isCancelled else { return false }
             let error = APIError.wrap(error)
             if case .unauthorized = error {
                 latest = nil

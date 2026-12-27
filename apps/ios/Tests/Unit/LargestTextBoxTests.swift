@@ -12,6 +12,7 @@ private struct NoHost: HTTPTransport {
 
 /// A session's box on a phone's width: where its words go is seen and can be tapped at every text size.
 /// At the usual ones they're between + and Send, at the largest, where nothing fits there, over them.
+/// The box says where they start, for the line over it ("Continued from iPhone").
 @MainActor
 @Test(arguments: [UIContentSizeCategory.large, .extraExtraExtraLarge, .accessibilityExtraExtraExtraLarge])
 func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) async throws {
@@ -22,7 +23,8 @@ func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) as
     )))
     let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: NoHost(), credentials: AccountCredentials(token: "t", onRejected: {}), device: device))
     let session = SessionModel(key: "s", hub: hub, outbox: Outbox(), surface: .gui)
-    let box = ComposerBox(composer: session.composer, role: .session(session), scene: scene) { SendStandIn() }
+    var said: CGFloat = 0
+    let box = ComposerBox(composer: session.composer, role: .session(session), scene: scene, wordsStart: { said = $0 }) { SendStandIn() }
     let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
     window.frame = CGRect(x: 0, y: 0, width: 366, height: 700)
     window.rootViewController = UIHostingController(rootView: box)
@@ -52,6 +54,8 @@ func aMessageBoxHasRoomForWordsAtEveryTextSize(_ size: UIContentSizeCategory) as
     }
     let start = text.caretRect(for: text.beginningOfDocument), end = text.caretRect(for: text.endOfDocument)
     #expect(end.minY > start.maxY, "\(size): one line, \(end)")
+    let first = text.convert(start, to: window).minX
+    #expect(abs(said - first) <= 1.5, "\(size): the words start at \(first), the box says \(said)")
     let all = try #require(text.textRange(from: text.beginningOfDocument, to: text.endOfDocument))
     for part in text.selectionRects(for: all) where !part.rect.isEmpty {
         #expect(part.rect.minX >= 0 && part.rect.maxX <= text.bounds.width, "\(size): \(part.rect) in \(text.bounds.width)")

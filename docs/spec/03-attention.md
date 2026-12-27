@@ -74,8 +74,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   host ("name — host" with several hosts); then **Space settings…** (with one
   shown) and **New Space…** (SPC-6). The choice is checked, kept per
   device, and falls back to All Spaces when its Space is gone or removed. With one
-  chosen, every list on the page is that project's: the cards of sessions
-  that need you (review and job cards stay), the sections, the Project/Host
+  chosen, every list on the page is that project's: what needs you
+  and what agents told you (below), the sections, the Project/Host
   blocks, and the search's Sessions, History and content hits. The title
   is its name in place of "Inbox" ("orbit-api." and the chevron, in the
   accent; a long name ends in an ellipsis), with "On mac" under it with several
@@ -85,7 +85,29 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   conversation, on its host (the global ⌃⇧↵ stays as it was). All Spaces
   brings "Inbox." back. The tab badge and the sidebar's count stay the
   whole Inbox's.
+- **What needs you, by Space**: the main Inbox has all of it; a Space (or *Not in a
+  Space*) only what belongs there. A session's request and its question, and what it
+  told you, are where that session is, also once it has ended (its row in History says
+  where); a review is where its repository's sessions are (the alert's `project` and
+  `space`, placed by the host); of sessions cut off together each Space has its own, and
+  *Restore all* and *Dismiss* there are for those. What can't be placed (a scheduled
+  job's question, a session nobody knows any more, another machine's session with the
+  same id) shows in the main Inbox only. So that nothing is missed, the title's menu
+  says beside each Space how many need you there, and the sidebar beside its block.
   Arrows, Enter and Escape work the menu, as the app's other menus.
+- **What needs you, by Space**: the main Inbox has all of it; a Space (or *Not in a
+  Space*) only what belongs there. A session's request and its question, and what it
+  told you, are where that session is, also once it has ended (its row in History says
+  where); a review is where its repository's sessions are (the alert's `project` and
+  `space`, placed by the host; the app places an older host's by its repository's
+  checkout); of sessions cut off together each Space has its own, and
+  *Restore all* and *Dismiss* there are for those. What can't be placed (a scheduled
+  job's question, a session nobody knows any more, another machine's session with the
+  same id) shows in the main Inbox only. So that nothing is missed, the title's menu
+  says beside each Space how many need you there, and the sidebar beside its block.
+  In the app, a Space where nothing needs you says how many do elsewhere ("2 need you
+  elsewhere"), a line that leads to all of them; and an alert, a link to the Inbox and the
+  Home Screen's "3 Need You" open the main Inbox, a question's alert at that question.
 
 - **Group by** Status | Host | Space: at the end of the title's menu, per device
   (Host only with several hosts), offered while all sessions show. Status is the
@@ -100,12 +122,40 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   opens in place, the keyboard on its title and never on an answer. A card's title, question
   and answers start where every row's title does. An open card stays open until
   it's answered; then the next one opens where it was, and for 400 ms lets presses pass, so
-  one meant for the last card doesn't answer this one. In the iPhone, iPad and Mac app a request is over as soon as the host
+  one meant for the last card doesn't answer this one. On the web answers that were moved do the same (SES-7).
+  On the web that's for a card you sent an answer from, there, no more than 5 s before. Opening or ticking something in it is
+  none, nor an answer that didn't get to the host, nor a question with more of its form to come. The next one, in its place,
+  takes no press for a whole second then: a finger pressing twice still means the one you answered. It says so, as a moved
+  answer does. One that goes by itself (answered on another device, in a terminal, or by its agent) may have a finger on
+  its way to it: the next one opens where its own line stood, down from there, and the room over it says whose it was. Its title and question are in sight: from the very bottom the page scrolls
+  just as far as they need. Lines over the card that went stay lines.
+  The place it leaves is given to nobody: one that wasn't there yet, coming with that or up to 5 s after, opens under it
+  (several: the first of them, the others are lines below), and so does what the same session asks next, but for the next part of
+  a question you're answering, and after an answer of yours that was refused (above). With another card open, it's a line. The room stays until you've scrolled it off the top, and
+  nothing on the screen moves as it goes.
+  After an answer the page doesn't scroll by itself: what stood under the card closes up, and nothing above it moves. The keyboard goes to the session's new
+  row, or to the next item when it has none (a worker folded into its Chief's line), also seconds later, and takes the page nowhere.
+  Answered by a key, that row is seen whole: once it stands, the page scrolls just as far as it needs, and not at all if it's in view.
+  It is still seen when the lists regroup, 4 s after your last key, and the row goes on to its own place.
+  In the iPhone, iPad and Mac app a request is over as soon as the host
   took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It
   comes back if the host still shows the same request 10 s later; another request shows at once. While
   an answer is on its way its buttons take no second one and a spinner stands on it. Answered on
-  another device first, it goes with one quiet line, never as a failure. A card: agent mark, title (the
+  another device first, it goes with one quiet line, never as a failure. In the web client an answer refused
+  because its request has gone makes the page ask the host for the state at once, however live its
+  stream looks: what's there now takes the old card's place, one line says
+  the answer wasn't sent, and for 2 s that session's answers are faded and take no press, tap or key: a second,
+  impatient press on the same spot was meant for the old one. A card that just goes needs neither, and what the
+  agent asks after that is new: it's answered as ever, but for the 2 s from the refusal. The line shows
+  as well when the old card is still there a second later, or the host doesn't say.
+  **In the app an answer stays under
+  the finger**: while an open request is in sight, nothing goes in or out over it (DS-11), and an answer
+  takes a finger or a click only where it has already covered that point for 400 ms, as it comes down, and
+  was the thing on top there: a toast, an undo, a menu or a sheet that has just gone leaves it no tap. The
+  finger's own scroll doesn't count, nor does movement that leaves it on the same answer; one refused
+  shows nothing and sends nothing. Keys and VoiceOver press as ever. The same in a session, where a
+  queue that grows or empties moves the card. A card: agent mark, title (the
   link to the session), its place and agent quietly beside the time; the ask's summary
   (VIEW-6: what it wants, the command as code with its description, or the question;
   "Show terminal text" on request); the options as plain lines (digits work from
@@ -138,12 +188,37 @@ comes all the way out or goes back up. ⌘F brings it out on either.
 
 A question an agent asks you (`ask_user`, `ah ask`: [CND-4](13-conductor.md), *A session asks you*)
 is in **Needs you** at once, whoever supervises it: the whole question, its options as buttons, a field for your own
-words, Dismiss to close it unanswered, who asks and until when. An alert opens the question; it never
+words, Dismiss to close it unanswered, who asks and until when. It's in the chat of the session that asks as well ([CND-4](13-conductor.md)). An alert opens the question; it never
 answers from a browser's notification, which can't ask who you are first. Your devices hear of it at once too, unless the
 session's alerts are muted; then the push waits for its supervisor as a prompt's does
 (`escalateAfterSeconds`, 120 by default). What comes due together is one alert ("11 questions from
 your agents"), and there's at most one such alert every two minutes. What's held survives a restart,
 and nothing is said of what you answered meanwhile.
+
+**In the iPhone, iPad and Mac app** the question also stands in its session's conversation, at the foot: the
+Inbox's card without the line saying who asks. Several stand one under the other, the oldest first, over the
+terminal's own request, which stays next to the box and never moves for them. Answered in either place it's over
+in both at once, and your half-written words are in both. It takes no key of its own, and what you send from the
+box is a message, not an answer. How it ended ("You answered", or "Answered" where nobody signed in did, "You
+closed a question", "Question expired", "Question withdrawn") is said at once, from the state until ah's message
+about it is in the conversation: at its own time among the messages, and not at all when it's older than the
+first one shown. A host before `askUser` 2 doesn't say it there: the app asks for each, says "Answered" for one
+answered on another device, and one the session took back is gone when the conversation is opened anew. Another
+question goes under those in sight without moving them. Over the terminal there's one line, "It asks you
+something", above the terminal's own request, which leads to the card; where the session has no conversation, to
+the question in the Inbox, with all Spaces shown. A refused answer says why on the card.
+
+An answer that comes second is never dropped. The card stays in its place, in the conversation, the Inbox and Jobs,
+until Close: how it ended ("You answered it first, somewhere else:", or "not by you" where the host says so, "It was dismissed first, without an answer."), the answer that
+counted, and yours ("Your answer didn't count:"). It no longer counts as something that needs you. Your own words, once sent,
+also go into the session's box, to send or delete, if nothing is there on this device or the host; else the card has Copy.
+Words begun and not sent stay on the card only ("You had begun:"). Word for word the same answer: nothing is said. A
+question the host stops listing keeps its card and your words until the host says how it ended.
+
+A **link** in a question's words or a notice opens its page in a new tab, and does nothing else: no answer, no
+row opened, the keyboard where it was. Only `http` and `https`. It reads as its address, the real host whole
+and first (`orbit.example/notes/12…`), never as other words. An answer, a one-line row, a command and
+code show an address as plain text.
 
 A **notice** (`notify_user`, `ah notify "…"`; `notices` v1) is something to know, not to answer. Any
 session raises one, whatever its role.
@@ -193,7 +268,8 @@ swipes and held-finger menu) and **History** (ATT-4). Typing filters both
 at once, in the page: every word must be in the row's title, project, agent,
 model, host or folder. With nothing to list: one empty state; with nothing
 found anywhere: "No matches". `/` focuses the field; ↓ or Enter from it
-reaches the first row; Escape clears it, then leaves search. A link to
+reaches the first row; Escape clears it, then leaves search. A live session with every word typed in its
+name comes before one that has them in its project, folder or branch; within each, the latest first. A link to
 Search puts the keyboard in the field on a desktop only: a phone or iPad
 comes to look through the list.
 
@@ -206,18 +282,26 @@ Its own filters sit with it, labelled fields like every other form:
 In (transcripts and chats / transcripts / chats), Who (any / you / agent),
 From, To; on a phone they open from "Filter what was said". The switcher's
 "See all results" opens the Inbox searching for its words; the palette's
-Search and ⌃⇧5 show the Inbox with the keyboard in the field. Content
+Search and ⌃⇧5 show the Inbox with the keyboard in the field. While the
+host's index is being brought up to date a search says so, and is asked
+again every 2 s, unseen, until it is; in the app what that adds comes after
+the rows shown, which stay where they are. Content
 search can be switched off (drops the index) in Settings → Search; the
 lists stay.
 
 ## ATT-6 · Switcher (⌘K / ⌃⇧K) — shipped
 
 "Jump, resume, or search conversations." Live sessions first (status dot,
-agent mark, project · detail), then history, then content matches. Filters:
+agent mark, project · detail), then history, then content matches. In each of the two, those with
+everything typed in their name come first, then those that have it elsewhere, then those with only its
+letters in that order; the list a new pane is chosen from goes the same way. Filters:
 `h:` host or agent, `s:` status, `p:` project, `m:` model, `in:chats`,
 `role:`, time ranges. Enter opens or resumes; ⌃↵ opens as a new pane (WS-4);
 open-at-message for content hits. Works while a text field or another dialog
-is open.
+is open. While it's open the rows keep their places as sessions work and move, and
+the choice is a session, not a row number: if that one ends, nothing is chosen and
+Enter does nothing until you pick again. The pane chooser, @, # and / lists and New
+session's agents hold your choice the same way.
 
 ## ATT-7 · Handoff mark — shipped
 

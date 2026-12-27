@@ -87,7 +87,15 @@ struct AnswerGround: ViewModifier {
     }
 }
 
-/// An answer you press. Its words start 16 points in, or stand in the middle of one that hugs them.
+extension View {
+    /// One of the answers to a request: how it's drawn, and that it takes no tap while it's on the move.
+    func answer(look: AnswerGround.Look = .plain, ring: Bool = false, centered: Bool = false) -> some View {
+        buttonStyle(AnswerStyle(look: look, ring: ring, centered: centered)).takesSteadyTaps()
+    }
+}
+
+/// An answer you press, as drawn. Its words start 16 points in, or stand in the middle of one that hugs them.
+/// On a request use `.answer(…)`: without it, it takes a tap while it's on the move.
 struct AnswerStyle: ButtonStyle {
     var look: AnswerGround.Look = .plain
     var ring = false
@@ -121,17 +129,26 @@ private struct AnswerFace: View {
 
 /// Your own words as an answer: the others' height, corner and edge. A tap anywhere on it types.
 struct AnswerField<Field: View>: View {
+    /// What stands in it while it's empty. Drawn here, not as the field's prompt: that has one line, and was cut
+    /// at the largest text. The field says what it's for itself (`accessibilityLabel`).
+    let hint: String
+    let empty: Bool
     let focus: () -> Void
     @ViewBuilder let field: Field
+    @Environment(\.theme) private var theme
 
     var body: some View {
-        field
-            .textFieldStyle(.plain)
-            .padding(.horizontal, AnswerLayout.side)
-            .padding(.vertical, AnswerLayout.air)
-            .frame(maxWidth: .infinity, minHeight: AnswerLayout.height, alignment: .leading)
-            .modifier(AnswerGround(look: .field))
-            .onTapGesture(perform: focus)
+        ZStack(alignment: .topLeading) {
+            if empty { Text(hint).foregroundStyle(theme.answer(\.hint)).allowsHitTesting(false).accessibilityHidden(true) }
+            field.textFieldStyle(.plain)
+        }
+        .padding(.horizontal, AnswerLayout.side)
+        .padding(.vertical, AnswerLayout.air)
+        .frame(maxWidth: .infinity, minHeight: AnswerLayout.height, alignment: .leading)
+        // As tall as its words, however little it's offered, as the answers are.
+        .fixedSize(horizontal: false, vertical: true)
+        .modifier(AnswerGround(look: .field))
+        .onTapGesture(perform: focus)
     }
 }
 
@@ -143,24 +160,60 @@ struct AskWords {
         AskParts.codeSpans(words).map(\.words).joined()
     }
 
+    #if DEBUG
+    /// Each stretch of words as it was written and as it's drawn, while a test asks (it holds whose may differ).
+    @MainActor static var drawn: [(written: String, shown: String)]?
+    #endif
+
     /// `style`: the size of the words around it, which the caller sets. `film`: behind `code`, where
     /// it isn't the card's (on the filled answer). A block of code stands on lines of its own; `oneLine`:
     /// in a row that has only one, among the words. `keepsPaths`: a path stays on one line; not where the text is
-    /// so large that none holds it, and it would break inside a word instead of after a slash.
-    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil, oneLine: Bool = false, keepsPaths: Bool = true) -> Text {
+    /// so large that none holds it, and it would break inside a word instead of after a slash. `links`: its
+    /// addresses open; not in a row or an answer, whose own tap does something else.
+    ///
+    /// `breaksWords`: a word wider than its line may break at a hyphen that isn't in it. Only for a question's own words:
+    /// never where something is run, allowed or edited, nor where the words can be selected and copied. Not in one with an
+    /// address either: what's read out would be a label over the whole text, and VoiceOver would lose the link.
+    @MainActor static func text(_ words: String, _ theme: Theme, on place: AnswerTones.Place = .card, film: Color? = nil, style: Font.TextStyle = .body, limit: Int? = nil, oneLine: Bool = false, keepsPaths: Bool = true, links: Bool = false, breaksWords: Bool = false) -> Text {
+        let spans = AskParts.codeSpans(words, limit: limit)
+        let breaks = breaksWords && !(links && spans.contains { !$0.code && WordLinks.pieces($0.words).contains { $0.url != nil } })
+        // A word wider than its line breaks where its language breaks it.
+        let large = UITraitCollection.current.preferredContentSizeCategory.isAccessibilityCategory
+        var hyphens = false
         var out = AttributedString()
         var after = false
-        for span in AskParts.codeSpans(words, limit: limit) {
+        for span in spans {
             if !out.characters.isEmpty, span.block || after { out += AttributedString(oneLine ? " " : "\n") }
             after = span.block
             let words = oneLine ? span.words.replacingOccurrences(of: "\n", with: " ") : span.words
-            var part = AttributedString(keepsPaths ? AskParts.keepingPaths(words) : words)
+            let kept = keepsPaths ? AskParts.keepingPaths(words) : words
+            let shown = breaks && !span.code ? Hyphens.soft(kept, large: large) : kept
+            if shown != kept { hyphens = true }
+            #if DEBUG
+            drawn?.append((words, shown))
+            #endif
+            var part = links && !span.code && shown == kept ? linked(words, tint: theme.link) { keepsPaths ? AskParts.keepingPaths($0) : $0 } : AttributedString(shown)
             if span.code {
                 part.font = .ahMono(style)
                 part.backgroundColor = film ?? theme.codeFilm(on: place)
             }
             out += part
         }
-        return Text(out)
+        return hyphens ? Text(out).accessibilityLabel(Text(spoken(words))) : Text(out)
+    }
+
+    /// Words with their addresses to tap (`WordLinks`), the rest as `plain` has it. An address may break over
+    /// lines: it's never cut there.
+    static func linked(_ words: String, tint: Color, plain: (String) -> String = { $0 }) -> AttributedString {
+        // Among Hebrew or Arabic words an address still reads from its host on.
+        let apart = words.unicodeScalars.contains { Bidi.strong($0) == .rightToLeft }
+        return WordLinks.pieces(words).reduce(into: AttributedString()) { out, piece in
+            guard let url = piece.url else { out += AttributedString(plain(piece.words)); return }
+            var link = AttributedString(apart ? Bidi.leftToRightIsolate + piece.words + Bidi.popIsolate : piece.words)
+            link.link = url
+            link.foregroundColor = tint
+            link.underlineStyle = .single
+            out += link
+        }
     }
 }

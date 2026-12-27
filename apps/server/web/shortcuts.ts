@@ -9,6 +9,8 @@
 // "1" into "!" or "\" into "|".
 
 import keymap from '../../../packages/protocol/keymap.json' with { type: 'json' };
+import { fuzzy } from './letterMatch.ts';
+import { keyWent } from './spentKey.ts';
 
 export type Scope = 'app' | 'terminal' | 'field' | 'dialog' | 'ask';
 
@@ -733,7 +735,7 @@ for (const d of DIGITS) {
  */
 export const COMMANDS: Command[] = CATALOG.map((cmd) => ({ ...cmd, chords: defaultChords(cmd.id) }));
 
-const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
+export const BY_ID = new Map(COMMANDS.map((c) => [c.id, c]));
 
 let details: Partial<Record<CommandId, string>> | null = null;
 let loadingDetails: Promise<void> | null = null;
@@ -805,7 +807,7 @@ export function chordsEqual(a: Chord, b: Chord): boolean {
 }
 
 /** The first key of a chord alone. */
-const leadOf = (c: Chord): Chord => ({ key: c.key, meta: c.meta, ctrl: c.ctrl, alt: c.alt, shift: c.shift });
+export const leadOf = (c: Chord): Chord => ({ key: c.key, meta: c.meta, ctrl: c.ctrl, alt: c.alt, shift: c.shift });
 
 export type Overrides = Partial<Record<CommandId, Chord[] | null>>;
 
@@ -852,6 +854,17 @@ export function resolveChords(id: CommandId, overrides: Overrides = {}): Chord[]
   return BY_ID.get(id)?.chords ?? [];
 }
 
+/**
+ * Whether Option writes a character here that its key hasn't got otherwise: on a German Mac [ ] | { } are Option
+ * with a digit and @ is Option+L, on a French one { and [ are Option+5, and # is Option+3 on a British one. Only
+ * what's on every keyboard counts (ASCII): what a US or a Hebrew layout gives (™, ∫, ־) is seldom meant.
+ */
+export const optionWrites = (e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }) =>
+  e.altKey && !e.ctrlKey && !e.metaKey && /^[!-~]$/.test(e.key) && e.key !== placeChar(e.code) && isMac();
+
+/** The character a key has by its place, on a US keyboard. */
+const placeChar = (code: string) => (/^(Digit|Key).$/.test(code) ? code.slice(-1).toLowerCase() : CODE_CHAR[code]);
+
 export function matchShortcut(
   e: { key: string; code: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean },
   scope: Scope,
@@ -861,8 +874,11 @@ export function matchShortcut(
   if (scope === 'ask') return null;
   const chord = chordFromEvent(e);
   if (!chord || !chordUsable(chord)) return null;
+  const writes = (scope === 'field' || scope === 'terminal') && optionWrites(e);
   for (const cmd of COMMANDS) {
     if (!cmd.scopes.includes(scope)) continue;
+    // A key of your own choosing still does what you chose.
+    if (writes && !Object.hasOwn(overrides, cmd.id)) continue;
     if (scope === 'field' && cmd.field && !field[cmd.field]) continue;
     if (resolveChords(cmd.id, overrides).some((c) => chordsEqual(c, chord))) return cmd.id;
   }
@@ -879,23 +895,6 @@ export function startsSequence(chord: Chord, scope: Scope, overrides: Overrides 
 export function completeSequence(lead: Chord, next: Chord, scope: Scope, overrides: Overrides = {}): CommandId | null {
   const full = { ...leadOf(lead), then: next };
   return COMMANDS.find((cmd) => cmd.scopes.includes(scope as Exclude<Scope, 'ask'>) && resolveChords(cmd.id, overrides).some((c) => chordsEqual(c, full)))?.id ?? null;
-}
-
-const FIELD_WHEN: Record<FieldEdge, string> = {
-  start: 'only from the start of the text',
-  end: 'only from the end of the text',
-  empty: 'only in an empty box',
-};
-
-/** Short "when" clause for the shortcut table. Confirm dialogs always own the keyboard. */
-export function whenLabel(id: CommandId): string {
-  const scopes = BY_ID.get(id)?.scopes ?? [];
-  const has = (s: Exclude<Scope, 'ask'>) => scopes.includes(s);
-  const edge = BY_ID.get(id)?.field;
-  if (edge) return `Not in a dialog; while typing, ${FIELD_WHEN[edge]}`;
-  if (has('dialog') && has('field')) return 'Anywhere except a confirm';
-  if (has('field')) return 'Not in a dialog';
-  return 'Not while typing or in a dialog';
 }
 
 export function hintChord(id: CommandId, mac: boolean, overrides: Overrides = {}): Chord | null {
@@ -956,19 +955,6 @@ export function chordParts(c: Chord, mac = isMac()): string[] {
   return parts;
 }
 
-export function bindingError(id: CommandId, chord: Chord, overrides: Overrides, mac = false): string | null {
-  if (!chordUsable(chord)) return chord.then && chordUsable(leadOf(chord)) ? "The second key can't be Escape." : 'Use Ctrl, Alt, or Super together with another key.';
-  for (const cmd of COMMANDS) {
-    if (cmd.id === id) continue;
-    for (const c of resolveChords(cmd.id, overrides)) {
-      // Taken outright, or a key one of them would run before the other's second key came.
-      if (chordsEqual(c, chord)) return `${formatChord(chord, mac)} is already ${cmd.label}.`;
-      if (!!c.then !== !!chord.then && chordsEqual(leadOf(c), leadOf(chord))) return `${formatChord(leadOf(chord), mac)} already starts ${cmd.label} (${formatChord(c, mac)}).`;
-    }
-  }
-  return null;
-}
-
 export function isMac(): boolean {
   if (typeof navigator === 'undefined') return false;
   return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
@@ -995,7 +981,7 @@ export function subscribeShortcuts(fn: () => void): () => void {
   return () => listeners.delete(fn);
 }
 
-function writeOverrides(next: Overrides) {
+export function writeOverrides(next: Overrides) {
   const store = storage();
   if (!store) return;
   try {
@@ -1005,27 +991,6 @@ function writeOverrides(next: Overrides) {
     // Private mode and full disks keep the defaults.
   }
   listeners.forEach((fn) => fn());
-}
-
-/**
- * Bind `chords` on this device. `null` unbinds the command. Picking any default
- * chord clears the override, so both defaults (⌘K and Ctrl+Shift+K) come back.
- * Returns an error string and changes nothing when the chord is illegal or taken.
- */
-export function setOverride(id: CommandId, chords: Chord[] | null): string | null {
-  const chord = chords?.[0] ?? null;
-  const current = loadOverrides();
-  if (chord) {
-    const error = bindingError(id, chord, current, isMac());
-    if (error) return error;
-  }
-  const next: Overrides = { ...current };
-  const def = BY_ID.get(id)?.chords ?? [];
-  if (!chord) next[id] = null;
-  else if (def.some((c) => chordsEqual(c, chord))) delete next[id];
-  else next[id] = [chord];
-  writeOverrides(next);
-  return null;
 }
 
 export function resetOverride(id: CommandId) {
@@ -1080,24 +1045,6 @@ export function registerCommand(id: CommandId, fn: Handler): () => void {
 /** True when a mounted view is listening, so the action can run right now. */
 export function commandActive(id: CommandId): boolean {
   return (handlers.get(id)?.size ?? 0) > 0;
-}
-
-/** Subsequence score. Contiguous runs and word starts count more. Zero when a character is missing. */
-export function fuzzy(query: string, text: string): number {
-  if (!query) return 1;
-  const q = query.toLowerCase();
-  const t = text.toLowerCase();
-  let s = 0;
-  let ti = 0;
-  let run = 0;
-  for (const ch of q) {
-    const found = t.indexOf(ch, ti);
-    if (found < 0) return 0;
-    run = found === ti ? run + 1 : 1;
-    s += run + (found === 0 || /[\s/+·:_-]/.test(t[found - 1] ?? '') ? 3 : 0);
-    ti = found + 1;
-  }
-  return s;
 }
 
 /**
@@ -1164,6 +1111,14 @@ export function runCommandSoon(id: CommandId, ms = 1500): void {
   requestAnimationFrame(attempt);
 }
 
+/** Whether this key, where it was pressed, is one of ah's shortcuts or the first of a two-key one. */
+export function hasShortcut(e: KeyboardEvent): boolean {
+  const scope = shortcutContext(e.target);
+  const overrides = loadOverrides();
+  const chord = chordFromEvent(e);
+  return !!chord && (!!matchShortcut(e, scope, overrides, scope === 'field' ? fieldState(e.target) : {}) || startsSequence(chord, scope, overrides));
+}
+
 let capture: ((e: KeyboardEvent) => void) | null = null;
 
 /** While set, the shortcut listener hands the next key here instead of running a command. */
@@ -1202,7 +1157,7 @@ export function handleShortcutKey(e: KeyboardEvent) {
     e.preventDefault();
     e.stopPropagation();
     const id = e.key === 'Escape' ? null : completeSequence(first, next, scope, overrides);
-    if (id) runCommand(id);
+    if (id && runCommand(id)) keyWent(e.timeStamp);
     return;
   }
   const id = matchShortcut(e, scope, overrides, scope === 'field' ? fieldState(e.target) : {});
@@ -1211,6 +1166,7 @@ export function handleShortcutKey(e: KeyboardEvent) {
     if (!chord || !startsSequence(chord, scope, overrides)) return;
     setLead(chord);
   } else if (!runCommand(id)) return;
+  else keyWent(e.timeStamp);
   e.preventDefault();
   e.stopPropagation();
 }

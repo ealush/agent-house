@@ -5,9 +5,9 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Page } from 'playwright-core';
+import { devices, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
@@ -127,6 +127,8 @@ for (const d of SMALL) {
     assert.equal(sent.length, 2);
     assert.ok(sent[1].includes(d.words), sent[1]);
     assert.deepEqual(errors, [], 'nothing left uncaught');
+    // The page may be asking again: an answer still being read as it closes fails the whole file.
+    await page.unrouteAll({ behavior: 'wait' });
     await ctx.close();
   });
 }
@@ -195,5 +197,134 @@ test("a comment on a line that doesn't reach the agent stays in its box and says
   await box.waitFor({ state: 'detached' });
   await until(async () => host.agentInput().includes('Which harbour?'), 10_000, 'the comment at the agent');
   assert.deepEqual(errors, [], 'nothing left uncaught');
+  await ctx.close();
+});
+
+for (const [on, device] of [['desktop', WIDE], ['phone', devices['iPhone 15 Pro']]] as const) {
+  test(`${on}: a comment half-written on a layer's line is there when you come back, and on no other layer`, { skip, timeout: 90_000 }, async () => {
+    const { ctx, page, errors } = await host.open(device, stack());
+    page.setDefaultTimeout(15_000);
+    const phone = on === 'phone';
+    const layer = (n: number) => page.evaluate((to) => void (location.hash = to), `#review/${host.stackId}/${n}`);
+    const line = page.locator('.review-diff .dl.add').first();
+    const box = page.locator('.review-diff .comment-box');
+    await layer(2);
+    await line.click();
+    if (phone) await page.getByRole('button', { name: 'Comment / Send' }).click();
+    await box.locator('textarea').fill('Why read it twice?');
+    await box.getByRole('radio', { name: 'Nit' }).click();
+const picked = page.locator('.review-diff .dl[aria-pressed=true]');
+    const at = await picked.getAttribute('aria-label');
+
+    await page.goBack();
+    await box.waitFor({ state: 'detached' });
+    await page.goForward();
+    await box.waitFor();
+    assert.equal(await box.locator('textarea').inputValue(), 'Why read it twice?');
+    assert.equal(await box.getByRole('radio', { name: 'Nit' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await picked.getAttribute('aria-label'), at, 'on its line');
+    assert.equal(await box.locator('textarea').evaluate((el) => el === document.activeElement), false, 'it waits there: no keyboard comes up by itself');
+
+    // Nor does it go with the page.
+    await page.reload();
+    await box.waitFor();
+    assert.equal(await box.locator('textarea').inputValue(), 'Why read it twice?', 'after a reload');
+    assert.equal(await box.getByRole('radio', { name: 'Nit' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await picked.getAttribute('aria-label'), at);
+
+    // Another layer has none of it.
+    await layer(1);
+    await until(async () => page.url().endsWith('/1'), 5000, 'on #1');
+    await line.waitFor();
+    await box.waitFor({ state: 'detached' });
+    await line.click();
+    if (phone) await page.getByRole('button', { name: 'Comment / Send' }).click();
+    assert.equal(await box.locator('textarea').inputValue(), '');
+
+    // Queued, it's gone from its box for good.
+    await layer(2);
+    await box.waitFor();
+    await box.getByRole('button', { name: 'Queue comment' }).click();
+    await box.waitFor({ state: 'detached' });
+    await layer(1);
+    await until(async () => page.url().endsWith('/1'), 5000, 'on #1 again');
+    await line.waitFor();
+    await layer(2);
+    await line.waitFor();
+    assert.equal(await box.count(), 0);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+test("the session's changes: a comment stays with its line while the agent edits, and quotes it; left half-written it's there when you come back", { skip, timeout: 120_000 }, async () => {
+  const file = join(cwd, 'tides.ts');
+  const write = (...lines: string[]) => writeFileSync(file, lines.map((l) => `${l}\n`).join(''));
+  write('export const first = 0;');
+  execFileSync('git', ['-C', cwd, 'add', 'tides.ts']);
+  write('export const first = 0;', 'export const springTide = 9;', 'export const neapTide = 1;');
+  const { ctx, page, errors } = await host.open(WIDE, 'inbox');
+  page.setDefaultTimeout(15_000);
+  await page.addInitScript(() => localStorage.setItem('ah.panel', 'diff'));
+  let read = 0;
+  page.on('response', (r) => void (new URL(r.url()).pathname === `/api/sessions/${host.agentUid}/changes` && read++));
+  // The clock is the test's: the panel reads the changes every 10 s.
+  await page.clock.install();
+  await page.goto(`http://localhost:${host.ah.port}/#${host.agentUid}`);
+  await page.reload();
+  const sent: string[] = [];
+  page.on('request', (r) => void (new URL(r.url()).pathname === `/api/sessions/${host.agentUid}/send` && sent.push(r.postDataJSON().text)));
+  const line = (words: string) => page.locator('.dl', { hasText: words });
+  const box = page.locator('.comment-box');
+  const words = box.locator('textarea');
+  const over = () => box.evaluate((el) => el.previousElementSibling!.querySelector('.code')!.textContent);
+  const tick = async () => {
+    await page.clock.runFor(11_000);
+    await page.waitForTimeout(700);
+  };
+
+  // An agent adds a line above while you write.
+  await line('neapTide').click();
+  await words.fill('Which harbour is this?');
+  write('export const first = 0;', 'export const slack = 2;', 'export const springTide = 9;', 'export const neapTide = 1;');
+  await tick();
+  assert.equal(await over(), 'export const neapTide = 1;', 'still under the line you chose');
+  await box.getByRole('button', { name: 'Send to agent' }).click();
+  await box.waitFor({ state: 'detached' });
+  assert.deepEqual(sent, ['Comment on tides.ts:3:\n> export const neapTide = 1;\n\nWhich harbour is this?'], 'it quotes the line you saw');
+  await line('slack').waitFor();
+
+  // Left half-written, its line moved meanwhile: there, on it, and it doesn't take the focus.
+  const away = async (meanwhile: () => void) => {
+    await page.evaluate(() => void (location.hash = '#inbox'));
+    await box.waitFor({ state: 'detached' });
+    meanwhile();
+    await page.goBack();
+    await line('first').waitFor();
+  };
+  await line('springTide').click();
+  await words.fill('Metres or feet?');
+  await away(() => write('export const first = 0;', 'export const slack = 2;', 'export const ebb = 3;', 'export const springTide = 9;'));
+  await box.waitFor();
+  assert.equal(await over(), 'export const springTide = 9;');
+  assert.equal(await words.inputValue(), 'Metres or feet?');
+  assert.equal(await words.evaluate((el) => el === document.activeElement), false);
+
+  // Its line gone: no box anywhere, and the words are in the next one you open.
+  await away(() => write('export const first = 0;', 'export const slack = 2;'));
+  await page.waitForTimeout(500);
+  assert.equal(await box.count(), 0);
+  await line('slack').click();
+  assert.equal(await words.inputValue(), 'Metres or feet?');
+
+  // Closed, the changes are read again at once. Cancelled, the words are gone.
+  const before = read;
+  write('export const first = 0;', 'export const slack = 2;', 'export const flood = 4;');
+  await box.getByRole('button', { name: 'Cancel' }).click();
+  await line('flood').waitFor();
+  assert.ok(read > before);
+  await line('slack').click();
+  assert.equal(await words.inputValue(), '');
+  assert.deepEqual(errors, []);
   await ctx.close();
 });

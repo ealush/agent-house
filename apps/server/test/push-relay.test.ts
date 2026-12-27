@@ -33,8 +33,10 @@ before(async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
-after(() => {
+after(async () => {
   server.close();
+  // A test may end with its last registration, or a host's first keys, still being written.
+  await Promise.all(made.map((r) => r.settled()));
   rmSync(dir, { recursive: true, force: true });
 });
 let n = 0;
@@ -44,7 +46,13 @@ beforeEach(() => {
   n++;
 });
 
-const make = (at: string | null = url) => new PushRelay(at, { file: join(dir, `${n}.json`) });
+/** What writes files here. */
+const made: { settled(): Promise<void> }[] = [];
+const make = (at: string | null = url) => {
+  const r = new PushRelay(at, { file: join(dir, `${n}.json`) });
+  made.push(r);
+  return r;
+};
 const ticket = (c = 'A') => `t1.k1.${c.repeat(300)}`;
 const secret = randomBytes(32).toString('base64url');
 const phone = (o: object = {}) => ({ ticket: ticket(), secret, events: { waiting: true, done: true }, preview: 'full' as const, sessionId: 's1', label: 'my phone', ...o });
@@ -217,6 +225,7 @@ test('what isn’t a ticket or a secret is refused', () => {
 
 test('the transitions that alert the web app alert the phone, and take it down again', async () => {
   const push = new Push();
+  made.push(push);
   const r = make();
   r.register(phone());
   push.relay = r;

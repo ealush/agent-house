@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
+import { asOwner, startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 
 let ah: Ah;
 let base: string;
@@ -336,6 +336,6 @@ test('a page built before the checkout last moved is built again, and the host r
 });
 
 test('the update is audited', async () => {
-  const overview = await http(ah, 'GET', '/api/auth/overview', { token: ah.localToken() });
+  const overview = await http(ah, 'GET', '/api/auth/overview', { ...(await asOwner(ah)) });
   assert.ok(overview.json().audit.some((a: { event: string }) => a.event === 'system.update'));
 });

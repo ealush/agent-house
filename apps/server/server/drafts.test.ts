@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Drafts, draftParts } from './drafts.ts';
@@ -21,6 +21,25 @@ test('drafts are kept per session, cleared by blank text, and survive a restart'
     assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.deepEqual(Object.keys(JSON.parse(readFileSync(file, 'utf8'))), ['a1']);
     assert.equal(new Drafts(file).get('a1')?.text, 'finish the migration');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a draft goes along to the id its session goes on under, never over one already there', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const file = join(dir, 'drafts.json');
+    const d = new Drafts(file);
+    d.set('old', 'half written', 'Mac', 'c1');
+    await d.rekey('old', 'new');
+    assert.equal(d.get('old'), null);
+    assert.equal(new Drafts(file).get('new')?.text, 'half written', 'on disk');
+    d.set('older', 'from before', 'Mac', 'c1');
+    await d.rekey('older', 'new');
+    assert.equal(d.get('new')?.text, 'half written');
+    await d.rekey('nothing', 'new');
+    assert.equal(d.get('new')?.text, 'half written');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -69,4 +88,68 @@ test('lists see a draft as plain, clipped words (draftPreview), and nothing once
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('saved means on disk: every change made before it was asked, and no half-written file', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-drafts-'));
+  try {
+    const file = join(dir, 'drafts.json');
+    const d = new Drafts(file);
+    const said = [];
+    for (let i = 0; i < 20; i++) {
+      d.set('a1', `words ${i}`, 'browser', 'c1');
+      said.push(d.save().then((ok) => ({ ok, has: Number(JSON.parse(readFileSync(file, 'utf8')).a1.text.slice(6)) >= i })));
+    }
+    assert.ok((await Promise.all(said)).every((s) => s.ok && s.has));
+    assert.deepEqual(readdirSync(dir), ['drafts.json']);
+    // A disk that takes nothing: said so, and still in memory.
+    writeFileSync(join(dir, 'a-file'), '');
+    const nowhere = new Drafts(join(dir, 'a-file', 'drafts.json'));
+    nowhere.set('a1', 'kept here', 'browser', 'c1');
+    assert.equal(await nowhere.save(), false);
+    assert.equal(nowhere.get('a1')?.text, 'kept here');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a save says which draft it was written over: one its writer hasn’t seen isn’t lost to it', () => {
+  const d = new Drafts(join(tmpdir(), 'ah-no-such-folder', 'drafts.json'));
+  assert.equal(d.unseen('a1', null, 'mine', 'c1'), null, 'nothing there');
+  const first = d.set('a1', 'from the phone', 'iPhone', 'phone')!;
+  assert.equal(d.unseen('a1', null, 'mine', 'c1')?.text, 'from the phone', 'written over nothing, as far as it knew');
+  assert.equal(d.unseen('a1', first.at, 'mine', 'c1'), null, 'seen');
+  const second = d.set('a1', 'from the phone, more', 'iPhone', 'phone')!;
+  assert.ok(second.at > first.at, 'each has a time of its own, in the same millisecond too');
+  assert.equal(d.unseen('a1', first.at, 'mine', 'c1')?.at, second.at, 'changed since');
+  assert.equal(d.unseen('a1', first.at, '', 'c1')?.at, second.at, 'nor is it cleared unseen');
+  assert.equal(d.unseen('a1', first.at, 'from the phone, more', 'c1'), null, 'the same words');
+  assert.equal(d.unseen('a1', first.at, 'mine', 'phone'), null, 'its own earlier words');
+});
+
+test('words from before ah kept who wrote them count as yours; only those it knew no name for don’t', () => {
+  const d = new Drafts(join(tmpdir(), 'ah-no-such-folder', 'drafts.json'));
+  assert.equal(d.yours('a1'), false, 'nothing there');
+  d.set('a1', 'from before', 'iPhone', 'phone');
+  assert.equal(d.yours('a1'), true);
+  d.set('a1', 'Push it', 'iPhone', 'phone', undefined, { by: { kind: 'unknown' }, name: 'Sender unknown' });
+  assert.equal(d.yours('a1'), false);
+  d.set('a1', 'Look at it', 'iPhone', 'phone', undefined, { by: { kind: 'you' }, name: 'iPhone', signin: 's1' });
+  assert.equal(d.yours('a1'), true);
+});
+
+test('a relaunch: your draft goes along over one nobody’s, written under the new id meanwhile; never over another of yours', async () => {
+  const you = { by: { kind: 'you' }, name: 'iPhone', signin: 's1' } as const;
+  const nobody = { by: { kind: 'unknown' }, name: 'Sender unknown' } as const;
+  const after = async (old: typeof you | typeof nobody, fresh: typeof you | typeof nobody) => {
+    const d = new Drafts(join(tmpdir(), 'ah-no-such-folder', 'drafts.json'));
+    d.set('old', 'before it', 'iPhone', 'phone', undefined, old);
+    d.set('new', 'meanwhile', 'iPhone', 'other', undefined, fresh);
+    const was = d.get('new')!.at;
+    await d.rekey('old', 'new');
+    const now = d.get('new')!;
+    assert.ok(now.text === 'meanwhile' || now.at > was, 'read by a page that had the other');
+    return now.text;
+  };
+  assert.deepEqual([await after(you, nobody), await after(you, you), await after(nobody, you), await after(nobody, nobody)], ['before it', 'meanwhile', 'meanwhile', 'meanwhile']);
 });

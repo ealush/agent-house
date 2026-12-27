@@ -3,7 +3,9 @@ import { ConfirmButton } from './ConfirmButton.tsx';
 import { ApiError, type ContinuePlan, type HostApi } from './api.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
+import { sayNotStarted } from './ask.tsx';
 import { errorText } from './errors.ts';
+import { mayHaveStarted } from './newPlace.ts';
 import { look } from './agents.ts';
 import { Icon } from './icons.tsx';
 import { ModelPicker, Popover, usePreset, type Pick } from './ModelPicker.tsx';
@@ -79,13 +81,18 @@ export function ContinueDialog({ client, target, to, onClose, onUnsupported, onC
     try {
       const out = await client.continueIn(target.ref, { to, worktree, ...choice(), idempotencyKey: key.current });
       if (out.operation.state === 'failed') {
-        setError(out.operation.error || 'Continuing failed');
+        const why = out.operation.error || 'Continuing failed';
+        if (!dialog.current) return sayNotStarted(why);
+        setError(why);
         setBusy(false);
         return;
       }
+      // Closed while it was made: it's in the list, and nobody is taken to it.
+      if (!dialog.current) return;
       if (out.operation.childUid) onContinued(out.operation.childUid);
       else onClose();
     } catch (err) {
+      if (!dialog.current) return sayNotStarted(`${errorText(err)}${mayHaveStarted(err) ? ' It may have started: look for it in the list first.' : ''}`);
       setError(errorText(err));
       setBusy(false);
     }

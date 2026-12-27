@@ -51,6 +51,7 @@ import {
   worktreesOnDisk,
   type Refs,
 } from './git.ts';
+import { titleAsSender } from '../names.ts';
 
 export type LiveSessionFact = {
   uid: string;
@@ -514,7 +515,7 @@ export class CheckoutsService {
         throw new CheckoutError(
           409,
           'checkout_owned',
-          `This checkout is already owned by active session "${ownerTitle}" (${check.ownerUid}). Start in an isolated checkout or open the existing session.`,
+          `This checkout is already owned by active session "${titleAsSender(ownerTitle, check.ownerUid)}" (${check.ownerUid}). Start in an isolated checkout or open the existing session.`,
           { checkoutId: row.id, ownerUid: check.ownerUid, ownerTitle, path: row.path, branch: row.branch },
         );
       }

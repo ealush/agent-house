@@ -20,8 +20,9 @@ struct SceneSheet: View {
         case .move(let key): sessionSheet(key) { MoveSheet(scene: scene, session: $0) }
         case .branch(let key): sessionSheet(key) { BranchSheet(scene: scene, session: $0) }
         case .worktrees: if let hub = scene.hub { WorktreesView(model: WorktreesModel(api: hub.api), scene: scene) }
-        case .jobs: if let hub = scene.hub { JobsView(model: JobsModel(api: hub.api), scene: scene, hub: hub) }
+        case .jobs: if let hub = scene.hub { JobsView(model: hub.decisions, scene: scene, hub: hub) }
         case .usage: if let hub = scene.hub { UsageView(model: UsageModel(api: hub.api), scene: scene, hub: hub) }
+        case .unsent: UnsentWordsView(scene: scene)
         case .sessionUsage(let key): sessionSheet(key) { SessionUsageSheet(scene: scene, session: $0) }
         case .settings(let section): SettingsView(scene: scene, section: section.flatMap(SettingsSection.init(rawValue:)))
         // Asked as system alerts (`SceneRootController.terminateAlert`, `planAlert`); a sheet
@@ -921,14 +922,17 @@ struct LaunchOptionRows: View {
 struct SendToSheet: View {
     let scene: SceneModel
     let session: SessionModel
-    @State private var text = ""
+    @State private var model: SendToModel
     @State private var loading = true
     @State private var subscriptions: [Subscription] = []
     @State private var subscription: String?
-    @State private var target: String?
-    @State private var busy = false
-    @State private var error: String?
     @Environment(\.theme.inRow) private var theme
+
+    init(scene: SceneModel, session: SessionModel) {
+        self.scene = scene
+        self.session = session
+        _model = State(initialValue: SendToModel(hub: scene.hub))
+    }
 
     private var others: [SessionRow] { (scene.hub?.rows ?? []).filter { $0.key != session.key } }
     /// Never a shell by default: a reply's lines would run as commands.
@@ -940,13 +944,16 @@ struct SendToSheet: View {
     var body: some View {
         NavigationStack {
             AhForm {
-                if let error { Banner(text: error, tone: .error) }
+                if let error = model.error { Banner(text: error, tone: .error) }
                 AhSection {
-                    Picker("To", selection: $target) {
+                    Picker("To", selection: $model.target) {
+                        // Only while the one picked has ended: nothing is picked in its place.
+                        if model.target == .unchosen { Text("Choose…").tag(SendToModel.Target.unchosen) }
+                        if let away = model.away { Text(away.name).tag(SendToModel.Target.session(away.key)) }
                         ForEach(others, id: \.key) { row in
-                            Text("\(row.title)\(row.dto.agent == nil ? " (shell)" : "")\(scene.hub?.multiHost == true ? " · \(row.host)" : "")").tag(Optional(row.key))
+                            Text("\(row.title)\(row.dto.agent == nil ? " (shell)" : "")\(scene.hub?.multiHost == true ? " · \(row.host)" : "")").tag(SendToModel.Target.session(row.key))
                         }
-                        Text("A new session").tag(String?.none)
+                        Text("A new session").tag(SendToModel.Target.new)
                     }
                     if !subscriptions.isEmpty {
                         Picker("Summary by", selection: $subscription) {
@@ -962,7 +969,7 @@ struct SendToSheet: View {
                 }
                 Section {
                     if loading { ProgressView("Reading the session…") }
-                    TextEditor(text: $text).frame(minHeight: 220).font(.ah(.callout))
+                    TextEditor(text: $model.text).frame(minHeight: 220).font(.ah(.callout))
                 }
             }
             // An ellipsis is for the menu item that opens this, not the title of what it opened.
@@ -971,13 +978,14 @@ struct SendToSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { scene.sheet = nil }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(busy ? "Sending…" : "Send") { Task { await send() } }.keyboardShortcut(.return, modifiers: .command)
-                        .disabled(busy || loading || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(model.busy ? "Sending…" : "Send") { Task { await send() } }.keyboardShortcut(.return, modifiers: .command)
+                        .disabled(loading || !model.canSend)
                         .buttonStyle(.glassProminent)
                 }
             }
+            .onChange(of: model.pickedEnded) { model.look() }
             .task {
-                target = preferred?.key
+                if let preferred { model.target = .session(preferred.key) }
                 subscriptions = (try? await session.api.subscriptions()) ?? []
                 subscription = (subscriptions.first { $0.isDefault } ?? subscriptions.first)?.id
                 await draft()
@@ -987,27 +995,21 @@ struct SendToSheet: View {
 
     private func draft() async {
         loading = true
-        text = await session.handoff(summarize: subscription != nil, subscription: subscription) ?? text
+        model.text = await session.handoff(summarize: subscription != nil, subscription: subscription) ?? model.text
         loading = false
     }
 
     private func send() async {
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let hub = scene.hub else { return }
-        guard let target, let row = hub.row(target) else {
+        let body = model.body
+        switch await model.send() {
+        case .new:
             scene.sheet = nil
             scene.beginNewSession(SceneModel.NewSessionContext(cwd: session.row?.dto.projectPath, host: session.row.flatMap { $0.isLocal ? nil : $0.host }, prompt: body))
-            return
-        }
-        busy = true
-        do {
-            let result = try await hub.client(forKey: target).send(row.dto.uid, text: body)
-            scene.toast(result.outcome == .queued ? "Queued for “\(row.title)”" : "Sent to “\(row.title)”")
+        case .sent(let queued, let title):
+            scene.toast(queued ? "Queued for “\(title)”" : "Sent to “\(title)”")
             scene.sheet = nil
-        } catch {
-            self.error = APIError.wrap(error).message
+        case .stays: break
         }
-        busy = false
     }
 }
 
@@ -1133,6 +1135,45 @@ struct BranchSheet: View {
 }
 
 // MARK: Worktrees
+
+/// What a worktree has that isn't safe yet, and the sessions in it: in one line where they fit, or in more.
+struct WorktreeMarks: View {
+    let tree: WorktreeInfo
+    let open: (String) -> Void
+    @Environment(\.theme.inRow) private var theme
+
+    var body: some View {
+        // On the Mac they stand at the row's end, in one line.
+        if MacCheck.on {
+            HStack(spacing: 12) { marks }
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { marks }
+                FlowLayout { marks }
+            }
+        }
+    }
+
+    private var marks: some View {
+        Group {
+            if tree.dirty > 0 { StatusTag(text: "\(tree.dirty) uncommitted", color: theme.limited) }
+            if tree.ahead > 0 { StatusTag(text: "\(tree.ahead) unpushed", color: theme.limited) }
+            if tree.orphan { StatusTag(text: "orphaned", color: theme.faint) }
+            ForEach(tree.live, id: \.id) { live in
+                Button { open(live.id) } label: {
+                    if MacCheck.on {
+                        Text(live.name).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
+                    } else {
+                        Label(live.name, systemImage: "arrow.up.right.square").labelStyle(BesideLabel())
+                            .font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.run)
+                    }
+                }
+                .buttonStyle(.borderless)
+                .help("Open \(live.name)")
+            }
+        }
+    }
+}
 
 struct WorktreesView: View {
     @State var model: WorktreesModel
@@ -1285,24 +1326,7 @@ struct WorktreesView: View {
         if MacCheck.on { AhSectionHeader(title: title) } else { Text(title) }
     }
 
-    private func marks(_ tree: WorktreeInfo) -> some View {
-        HStack(spacing: MacCheck.on ? 12 : 6) {
-            if tree.dirty > 0 { StatusTag(text: "\(tree.dirty) uncommitted", color: theme.limited) }
-            if tree.ahead > 0 { StatusTag(text: "\(tree.ahead) unpushed", color: theme.limited) }
-            if tree.orphan { StatusTag(text: "orphaned", color: theme.faint) }
-            ForEach(tree.live, id: \.id) { live in
-                Button { open(live.id) } label: {
-                    if MacCheck.on {
-                        Text(live.name).font(.ah(.caption).weight(.medium)).foregroundStyle(theme.text2)
-                    } else {
-                        Label(live.name, systemImage: "arrow.up.right.square").font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.run)
-                    }
-                }
-                .buttonStyle(.borderless)
-                .help("Open \(live.name)")
-            }
-        }
-    }
+    private func marks(_ tree: WorktreeInfo) -> some View { WorktreeMarks(tree: tree) { open($0) } }
 
     private var cleanupBar: some View {
         HStack {

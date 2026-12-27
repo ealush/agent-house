@@ -112,8 +112,8 @@ for the cases. It also checks that the transcript is drawn, from the screenshot'
 a blank transcript still lists its rows to accessibility.
 
 `Tests/UI/EarlierMessagesUITests.swift` reads back on a host that answers late, fails or goes away
-(`scripts/demo/slow.mjs`, a road to the demo host). The probe watches each drag as it's drawn, and
-counts how often the words went against the finger.
+(`scripts/demo/slow.mjs`, a road to the demo host). The probe follows a piece of the
+text as it's drawn, under a finger and at rest, and counts how often it moved when it shouldn't have.
 
 ## References
 

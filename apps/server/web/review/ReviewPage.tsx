@@ -1,16 +1,18 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, ReviewAlert, State } from '../api.ts';
-import { parseReviewHash, reviewApi, reviewHash, STATUS_WORD, toneOf, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
+import { parseReviewHash, reviewApi, STATUS_WORD, atWork, layerTone, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
+import { reviewHash } from '../reviewCalls.ts';
 import { askConfirm, askText, canUndoDelete, showError } from '../ask.tsx';
-import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
 import { ListRow } from '../ListRow.tsx';
 import { SettingRow } from '../SettingRow.tsx';
 import { Popover } from '../ModelPicker.tsx';
-import { copyReviewLink, shareReviewLink } from '../reviewLinks.ts';
+import { shareReviewLink } from '../reviewLinks.ts';
+import { copyReviewLink } from '../reviewLinkCopy.ts';
 import { canShare } from '../share.ts';
 import { age, look } from '../agents.ts';
 import { AgentLogo } from '../logos.tsx';
+import { forgetQuestions, keepWriting, writingOf } from './questions.ts';
 import { Thread } from './Thread.tsx';
 import { LayerView, stored } from './Layer.tsx';
 import { DispatchDialog, PlanDialog } from './Dispatch.tsx';
@@ -26,6 +28,7 @@ import { FindingUndo } from './Findings.tsx';
 import './review.css';
 import { toast } from '../toast.tsx';
 import { errorText } from '../errors.ts';
+import { useStill } from '../still.ts';
 
 const api = reviewApi();
 const STATUS_WORDS: Record<string, string> = { busy: 'working', waiting: 'needs you', attention: 'done', idle: 'idle' };
@@ -195,9 +198,9 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
       return {
         tone: 'needs',
         title: `${name(al)} came back from ${who(al)}`,
-        body: v ? `The reviewer checked the push: ${v.summary || `${fixed} fixed${partly ? `, ${partly} not fully` : ''}.`}` : "It changed since your review. The diff shows what's new.",
+        body: v ? `The reviewer checked the push: ${v.summary || `${fixed} fixed${partly ? `, ${partly} not fully` : ''}.`}` : al.reviewed ? "It changed since your review. The diff shows what's new." : "You haven't reviewed this layer yet, so it opens whole.",
         pr: al.pr,
-        action: `Re-review ${name(al)}`,
+        action: `${al.reviewed ? 'Re-review' : 'Review'} ${name(al)}`,
       };
     }
     if (a.kind === 'nopush') return { tone: 'needs', title: `${who(al)} finished ${name(al)} without pushing`, body: 'Look at the session, or send the findings again.', pr: al.pr, action: `Open ${name(al)}` };
@@ -224,27 +227,38 @@ function upNext(stack: Stack, alerts: ReviewAlert[]): Next {
   const fixing = open.find((l) => l.status === 'fixing');
   if (fixing?.dispatch?.kind === 'merge') return { tone: 'busy', title: `${who(fixing)} is merging the stack${fixing.pr === open.at(-1)?.pr ? '' : ` up to ${name(fixing)}`}`, body: 'The layers turn merged as GitHub lands them. You get a push if it stops short.', pr: fixing.pr, action: null };
   if (fixing?.dispatch?.kind === 'github') return { tone: 'busy', title: `Changes requested on ${name(fixing)}`, body: 'Its author has them on GitHub. It comes back here for a re-review when they push.', pr: fixing.pr, action: null };
+  const d = fixing?.dispatch;
+  if (fixing && d && !atWork(d))
+    return d.asks
+      ? { tone: 'needs', title: `${who(fixing)} needs your answer`, body: d.phase === 'queued' ? `What you sent about ${name(fixing)} waits until then.` : `It's fixing ${name(fixing)}.`, pr: fixing.pr, action: `Open ${name(fixing)}` }
+      : { tone: 'busy', title: `${name(fixing)} is ${d.phase === 'queued' ? 'queued for' : 'sent to'} ${who(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
   if (fixing) return { tone: 'busy', title: `${who(fixing)} is fixing ${name(fixing)}`, body: 'You get a push and an Inbox card when it comes back.', pr: fixing.pr, action: null };
   if (first) return { tone: 'todo', title: `${name(first)}: ${STATUS_WORD[first.status].toLowerCase()}`, body: '', pr: first.pr, action: `Open ${name(first)}` };
   return { tone: 'done', title: 'Every layer is merged or closed', body: `${stack.layers.filter((l) => l.state === 'merged').length} merged into ${stack.trunk}.`, pr: null, action: null };
 }
 
 function UpNext({ next, onOpen, onMerge, onMergeAll }: { next: Next; onOpen: (pr: number) => void; onMerge: () => void; /** Merge the whole stack, beside what's next: on a wide page. */ onMergeAll?: () => void }) {
+  const box = useRef<HTMLElement>(null);
+  useStill(box);
   return (
-    <section className={`up-next ${next.tone}${next.bare ? ' bare' : ''}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
+    <section ref={box} className={`up-next ${next.tone}${next.bare ? ' bare' : ''}`} aria-label={next.tone === 'busy' ? 'Waiting' : next.tone === 'done' ? 'Done' : 'Up next'}>
       <div className="grow">
         <h2>{next.title}</h2>
         {next.body && <p>{next.body}</p>}
       </div>
-      {next.action && (next.pr !== null || next.merge) && (
-        <ConfirmButton className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
-          {next.action}
-        </ConfirmButton>
-      )}
-      {onMergeAll && (
-        <button type="button" className="btn ghost merge-all" onClick={onMergeAll}>
-          Merge the stack…
-        </button>
+      {((next.action && (next.pr !== null || next.merge)) || onMergeAll) && (
+        <div className="up-next-do">
+          {next.action && (next.pr !== null || next.merge) && (
+            <button className={`btn primary ${next.tone === 'todo' ? 'calm' : ''}`} onClick={() => (next.merge ? onMerge() : onOpen(next.pr!))}>
+              {next.action}
+            </button>
+          )}
+          {onMergeAll && (
+            <button type="button" className="btn ghost merge-all" onClick={onMergeAll}>
+              Merge the stack…
+            </button>
+          )}
+        </div>
       )}
     </section>
   );
@@ -282,7 +296,7 @@ function Layers({ stack, onOpen }: { stack: Stack; onOpen: (pr: number) => void 
     <section aria-label="Layers in merge order">
       <ul className="list-rows layer-rows" data-rove=".list-row-main">
         {stack.layers.map((l, i) => ({ l, i })).reverse().map(({ l, i }) => {
-          const tone = toneOf(l.status);
+          const tone = layerTone(l);
           const sent = l.dispatch && (l.dispatch.state === 'sent' || l.dispatch.state === 'working') ? l.dispatch.findings.length : 0;
           const fork = forkUnder(stack, i);
           const facts: ReactNode[] = [
@@ -317,12 +331,22 @@ function Layers({ stack, onOpen }: { stack: Stack; onOpen: (pr: number) => void 
   );
 }
 
+type Plan = { path: string | null; text: string | null };
+/** What each stack is for, as last read: its page has it at once when you come back, and reads it again. */
+const plans = new Map<string, Plan>();
+
 function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerge }: { stack: Stack; alerts: ReviewAlert[]; narrow: boolean; onStack: (s?: Stack) => void; onOpen: (pr: number | null) => void; onOpenSession: (uid: string) => void; onMerge: () => void }) {
-  const [plan, setPlan] = useState<{ path: string | null; text: string | null } | null>(null);
+  const [plan, setPlan] = useState<Plan | null>(() => plans.get(stack.id) ?? null);
   const [reading, setReading] = useState(false);
   const image = useCallback((src: string) => api.imageUrl(stack.id, src), [stack.id]);
   useEffect(() => {
-    api.plan(stack.id).then(setPlan, () => setPlan({ path: stack.planPath, text: null }));
+    api.plan(stack.id).then(
+      (read) => {
+        plans.set(stack.id, read);
+        setPlan(read);
+      },
+      () => setPlan((had) => (had?.path === stack.planPath ? had : { path: stack.planPath, text: null })),
+    );
   }, [stack.id, stack.planPath]);
   const choosePlan = async () => {
     await askText({ title: 'Plan file', body: "A markdown file with the stack's plan. Its owner table labels the layers (H0, F1…); the reviewer reads the rest.", label: 'Path', placeholder: '~/code/feature-plan.md', value: stack.planPath ?? '', confirm: 'Use it', failed: "Couldn't use that plan", save: async (path) => onStack(await api.update(stack.id, { planPath: path })) });
@@ -348,51 +372,57 @@ function Cockpit({ stack, alerts, narrow, onStack, onOpen, onOpenSession, onMerg
         <UpNext next={next} onOpen={(pr) => onOpen(pr)} onMerge={onMerge} onMergeAll={narrow ? undefined : mergeAll} />
         {narrow && <Layers stack={stack} onOpen={(pr) => onOpen(pr)} />}
       </StackAbout>
-      <details className="stack-details">
-        <summary>Stack details</summary>
-        <SessionRow kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
-        <SessionRow kind="owner" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
-        <SettingRow name="Plan" sub={stack.planPath ? <span title={stack.planPath}>{stack.planPath.split('/').pop()}</span> : plan?.text ? "The first pull request's description" : 'None. A plan names the layers and gives the reviewer your contracts'}>
-          {plan?.text && (
-            <button className="btn small" onClick={() => setReading(true)}>
-              Read
+      {/* After what the stack is for, which it stands under. */}
+      {plan && (
+        <details className="stack-details">
+          <summary>Stack details</summary>
+          <SessionRow kind="origin" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
+          <SessionRow kind="owner" stack={stack} onStack={(s) => onStack(s)} onOpenSession={onOpenSession} />
+          <SettingRow name="Plan" sub={stack.planPath ? <span title={stack.planPath}>{stack.planPath.split('/').pop()}</span> : plan?.text ? "The first pull request's description" : 'None. A plan names the layers and gives the reviewer your contracts'}>
+            {plan?.text && (
+              <button className="btn small" onClick={() => setReading(true)}>
+                Read
+              </button>
+            )}
+            <button className="btn small" onClick={choosePlan}>
+              {stack.planPath ? 'Change…' : 'Choose a file…'}
             </button>
+          </SettingRow>
+          <SettingRow name="Decisions" sub={stack.decisions.length ? undefined : 'None. The reviewer and the agent are held to what you pin here'}>
+            <button className="btn small" onClick={addDecision}>
+              Pin a decision…
+            </button>
+          </SettingRow>
+          {stack.decisions.length > 0 && (
+            <ul className="decisions">
+              {stack.decisions.map((d) => (
+                <li key={d.id}>
+                  <span className="grow">
+                    {d.text}
+                    {d.from && <small className="dim">{d.from}. Not a rule until you pin it yourself.</small>}
+                  </span>
+                  <button
+                    className="icon-btn small"
+                    aria-label="Unpin decision"
+                    data-tip="Unpin"
+                    onClick={async () => {
+                      if (!(await askConfirm({ title: 'Unpin this decision?', body: d.text, confirm: 'Unpin' }))) return;
+                      try {
+                        onStack(await api.removeDecision(stack.id, d.id));
+                        toast('Decision unpinned');
+                      } catch (e) {
+                        showError(e, "Couldn't unpin decision");
+                      }
+                    }}
+                  >
+                    <Icon name="close" size={14} />
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-          <button className="btn small" onClick={choosePlan}>
-            {stack.planPath ? 'Change…' : 'Choose a file…'}
-          </button>
-        </SettingRow>
-        <SettingRow name="Decisions" sub={stack.decisions.length ? undefined : 'None. The reviewer and the agent are held to what you pin here'}>
-          <button className="btn small" onClick={addDecision}>
-            Pin a decision…
-          </button>
-        </SettingRow>
-        {stack.decisions.length > 0 && (
-          <ul className="decisions">
-            {stack.decisions.map((d) => (
-              <li key={d.id}>
-                <span className="grow">{d.text}</span>
-                <button
-                  className="icon-btn small"
-                  aria-label="Unpin decision"
-                  data-tip="Unpin"
-                  onClick={async () => {
-                    if (!(await askConfirm({ title: 'Unpin this decision?', body: d.text, confirm: 'Unpin' }))) return;
-                    try {
-                      onStack(await api.removeDecision(stack.id, d.id));
-                      toast('Decision unpinned');
-                    } catch (e) {
-                      showError(e, "Couldn't unpin decision");
-                    }
-                  }}
-                >
-                  <Icon name="close" size={14} />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </details>
+        </details>
+      )}
     </div>
   );
 }
@@ -430,7 +460,8 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   const shown = compact ? floating : panel === 'open';
   const showPanel = (on: boolean) => (compact ? setFloating(on) : setPanel(on ? 'open' : 'closed'));
   // What you've brought to the reviewer and not asked about yet; it waits while you move between layers.
-  const [attached, setAttached] = useState<Attachment[]>([]);
+  const [attached, setAttached] = useState<Attachment[]>(() => writingOf(id).attached);
+  useEffect(() => keepWriting(id, { attached }), [id, attached]);
   const [focus, setFocus] = useState({ n: 0, text: '' });
   // A reviewer answer you're sending to the agent, from the layer you're on.
   const [handing, setHanding] = useState<string | null>(null);
@@ -638,6 +669,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
           if (!(await askConfirm({ title: `Remove "${stack.title}" from Review?`, body: 'Its findings, threads and pinned revisions are removed from Review. Nothing changes on GitHub.', confirm: 'Remove', danger: true }))) return;
           try {
             await api.remove(stack.id);
+            forgetQuestions(stack.id);
             toast('Removed from Review');
             go(null, null);
           } catch (e) {
@@ -875,7 +907,7 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
         </button>
       )}
       {reviewerButton}
-      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack">
+      <Popover label={<Icon name="more" size={18} />} className={`icon-btn ${narrow ? 'round' : ''}`} align="right" up={false} title="More for the stack" menu="More for the stack" sheet={narrow}>
         {(close) => (
           <div className="review-menu">
             <button role="menuitem" disabled={syncing} onClick={() => (close(), sync())}>
@@ -921,7 +953,11 @@ function StackScreen({ client, state, id, pr, pick, narrow, go, onOpenSession }:
   if (narrow)
     return layer ? (
       <div className="review-stack layer-mode page phone" data-title={`${layer.role || `#${layer.pr}`} · ${stack.title}`}>
-        <div className="review-grid">{layerView}</div>
+        {/* The layer's place among the desktop's three columns: a change of width keeps it, with all it has read and shown. */}
+        <div className="review-grid">
+          {null}
+          {layerView}
+        </div>
         {asking && (
           <ReviewerSheet onClose={() => setAsking(false)} opener={opener.current}>
             {reviewer}

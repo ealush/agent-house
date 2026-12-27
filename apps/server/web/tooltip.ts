@@ -20,6 +20,8 @@ let timer = 0;
 let hiddenAt = -Infinity;
 /** The control just pressed: you know what it is, so nothing about it until the pointer has left it. */
 let pressed: HTMLElement | null = null;
+/** The last thing done was a press, not a key: focus that moves now (into the sidebar a finger opened) is ah's doing. */
+let byPress = false;
 
 function box(): HTMLDivElement {
   if (tip?.isConnected) return tip;
@@ -127,7 +129,7 @@ export function installTooltips() {
     hideTooltip();
     const back = fromFloating;
     fromFloating = !!(e.target as Element | null)?.closest?.(FLOATING);
-    if (el && el === e.target && !(back && !fromFloating) && el.matches(':focus-visible')) show(el);
+    if (el && el === e.target && !(back && !fromFloating) && !byPress && el.matches(':focus-visible')) show(el);
   });
   document.addEventListener('focusout', () => hideTooltip());
   document.addEventListener(
@@ -136,9 +138,11 @@ export function installTooltips() {
       hideTooltip();
       hiddenAt = -Infinity;
       pressed = owner(e.target);
+      byPress = true;
     },
     true,
   );
+  document.addEventListener('keydown', () => void (byPress = false), true);
   document.addEventListener('keydown', (e) => e.key === 'Escape' && showing && hideTooltip(), true);
   window.addEventListener('scroll', () => showing && hideTooltip(), true);
 }

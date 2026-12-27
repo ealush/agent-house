@@ -15,6 +15,10 @@ import { Removed } from './removed.ts';
 
 export type LaunchChange = { model?: string; effort?: string };
 
+/** Where in its conversation to look for a message: Sought's own `mark`, `taken` and `beside`. */
+type Place = Pick<Sought, 'mark' | 'taken' | 'beside'>;
+const placed = ({ mark, taken, beside }: Place): Place => ({ mark, ...(taken?.length ? { taken } : {}), ...(beside ? { beside } : {}) });
+
 export type QueueItem = {
   id: string;
   text: string;
@@ -28,7 +32,7 @@ export type QueueItem = {
   /** Times ah typed it again because its conversation never showed it: kept with it, across restarts. */
   retyped?: number;
   /** Where its conversation was when it was first typed, for one typed again: what's written late still counts (never sent out). */
-  since?: { mark: ConversationMark; taken?: number[] };
+  since?: Place;
   /** Lists only (Core.queue): who a message ah typed for someone else is from (server/envelope.ts). */
   from?: MessageFrom;
 };
@@ -108,10 +112,12 @@ export type QueueRuntime = {
   still(windowId: string): Promise<boolean>;
   /** Empty the window's input box; whether it's empty now. */
   clearInput(windowId: string): Promise<boolean>;
-  /** Press Enter in the window (out of tmux's scrollback first). */
-  press(windowId: string): Promise<void>;
+  /** Press Enter in the window for `text` standing in its box (out of tmux's scrollback first). False: it asks something by now, and nothing was pressed. */
+  press(w: WindowView, text: string): Promise<boolean>;
   /** A request is up in the window, its agent's hook having said so or not. */
   asks?: (windowId: string) => Promise<boolean>;
+  /** Its agent is coming up, and nothing has been asked of it since it was started: what moves on its screen is that, not a turn. */
+  comingUp?: (w: WindowView) => Promise<boolean>;
   /** ah is stopping: nothing more is taken out of a queue to be typed. */
   stopping?: () => boolean;
   /** One of the session's messages moved (into the queue, on its way, into the conversation, not sent). */
@@ -123,7 +129,7 @@ export type QueueRuntime = {
  * `taken`: turns that were other messages of ah's. `half`: typing it failed after some of it was in,
  * so nobody knows whether it was sent: never typed again unasked (QueueManager.owe).
  */
-type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: number[]; half?: boolean };
+type Watched = Place & { item: QueueItem; at: number; half?: boolean };
 /**
  * A session's deliveries being watched. `after`: those typed in behind the first, into the turn it
  * started or one that ran already (QueueManager.typeBehind), oldest first. `seen`: the
@@ -132,7 +138,7 @@ type Watched = { item: QueueItem; mark: ConversationMark; at: number; taken?: nu
  */
 type Unconfirmed = Watched & { nudged?: boolean; after?: Watched[]; seen?: boolean; lookedAt?: number; inherited?: boolean };
 
-const asWatched = (d: Watched): Watched => ({ item: d.item, mark: d.mark, at: d.at, ...(d.taken?.length ? { taken: d.taken } : {}), ...(d.half ? { half: true } : {}) });
+const asWatched = (d: Watched): Watched => ({ item: d.item, at: d.at, ...placed(d), ...(d.half ? { half: true } : {}) });
 const isWatched = (d: Watched | undefined): d is Watched => typeof d?.item?.id === 'string' && typeof d.item.text === 'string' && !!d.mark;
 /** Those of a session's deliveries its conversation hasn't shown yet, oldest first. */
 const unseen = (d: Unconfirmed | undefined): Watched[] => (d ? [...(d.seen ? [] : [d]), ...(d.after ?? [])] : []);
@@ -169,6 +175,29 @@ export function boxHoldsOnly(box: string, texts: string[]): boolean {
     found++;
   }
   return !shown && found + (box.match(PLACEHOLDER)?.length ?? 0) > 0 && (box.match(PLACEHOLDER)?.length ?? 0) <= texts.length - found;
+}
+
+/**
+ * Whether `text`, left in a box by ah, stands among your own words there (`rows`: the box's). A short one ("ok")
+ * only as whole words at its start or end, or alone on a row: in another word ("look", "book") it's nobody's
+ * leftover. Pure.
+ */
+export function leftStands(rows: string[], text: string): boolean {
+  const [box, left] = [squash(rows.join('')), squash(text)];
+  if (!left) return false;
+  if (left.length >= 12) return box.includes(left);
+  const words = (t: string) => t.trim().replace(/\s+/g, ' ');
+  const [all, short] = [words(rows.join(' ')), words(text)];
+  const apart = (c: string | undefined) => !c || !/[\p{L}\p{N}]/u.test(c);
+  return (all.startsWith(short) && apart(all[short.length])) || (all.endsWith(short) && apart(all.at(-short.length - 1))) || rows.some((r) => squash(r) === left);
+}
+
+/** Frames and bars an agent draws around its box. */
+const FRAME = /[\u2500-\u259F]/g;
+/** Whether a screen shows the end of `text` (its last forty characters, or all of a shorter one), however it's wrapped and framed. Pure. */
+export function showsEnd(screen: string, text: string): boolean {
+  const end = [...squash(text.replace(FRAME, ''))].slice(-40).join('');
+  return !!end && squash(screen.replace(FRAME, '')).includes(end);
 }
 
 /** How often a follow-up left sitting in the input box is taken back and typed again. */
@@ -247,9 +276,9 @@ const TYPING_MS = 5000;
 const STEPS_WITHOUT = 3;
 
 /** A message shown as not sent: as it was typed, where its conversation was then, and the turns since that were others of ah's. */
-type NotSent = { item: QueueItem; mark: ConversationMark; taken?: number[] };
+type NotSent = Place & { item: QueueItem };
 
-const sought = ({ item, mark, taken }: { item: QueueItem; mark: ConversationMark; taken?: number[] }): Sought => ({ text: item.text, mark, times: 1 + (item.retyped ?? 0), taken });
+const sought = ({ item, ...place }: NotSent): Sought => ({ text: item.text, ...placed(place), times: 1 + (item.retyped ?? 0) });
 const UNSURE: Landing = { landed: 'unsure' };
 /** Times a delivery its conversation never showed is typed again before it's shown as not sent. */
 const UNSEEN_RETRIES = 1;
@@ -281,7 +310,7 @@ export class QueueManager {
   /** In hand: out of the queue and being typed in, or typed in and being settled (`recover`). */
   private typing = new Map<string, QueueItem>();
   /** Taken out by you, each with the ids it stood behind, for an Undo (`uid/id`). */
-  private removed = new Removed<{ item: QueueItem; before: string[] }>();
+  private removed = new Removed<{ item: QueueItem; before: string[]; by: string }>();
   /**
    * Per session: what the agent never took, and ah couldn't take back to type again. Kept in
    * the session's record too (`ah.unsent`), so ah restarting still shows it as not sent.
@@ -407,8 +436,8 @@ export class QueueManager {
     this.store(uid, [item, ...this.items(uid).filter((q) => q.id !== item.id)]);
   }
 
-  /** Drop one item or the whole queue; returns what was removed. */
-  clear(uid: string, itemId?: string): QueueItem[] {
+  /** Drop one item or the whole queue; returns what was removed. `by`: who asked (`callerTag`), for an Undo. */
+  clear(uid: string, itemId?: string, by = ''): QueueItem[] {
     const shown = this.notSentOf(uid);
     const kept = itemId ? shown.filter((u) => u.item.id !== itemId) : [];
     if (kept.length !== shown.length) this.setNotSent(uid, kept);
@@ -419,9 +448,14 @@ export class QueueManager {
     if (removed.length) devlog.event('queue', { action: 'removed', uid, items: removed.map((q) => q.id) });
     if (itemId && removed.length) {
       const at = before.findIndex((q) => q.id === itemId);
-      this.removed.keep(`${uid}/${itemId}`, { item: removed[0], before: before.slice(0, at).map((q) => q.id) });
+      this.removed.keep(`${uid}/${itemId}`, { item: removed[0], before: before.slice(0, at).map((q) => q.id), by });
     }
     return removed;
+  }
+
+  /** Who took this one out, while it can still be put back. */
+  removedBy(uid: string, itemId: string): string | null {
+    return this.removed.peek(`${uid}/${itemId}`)?.by ?? null;
   }
 
   /**
@@ -435,7 +469,7 @@ export class QueueManager {
     if (!kept) return null;
     this.removed.drop(key);
     const items = this.items(uid);
-    if (items.some((q) => q.id === itemId) || this.typing.get(uid)?.id === itemId || this.unconfirmed.get(uid)?.item.id === itemId || this.wasDelivered(uid, itemId)) return null;
+    if (items.some((q) => q.id === itemId) || this.inHand(uid, itemId) || this.wasDelivered(uid, itemId)) return null;
     items.splice(items.findLastIndex((q) => kept.before.includes(q.id)) + 1, 0, kept.item);
     this.store(uid, items);
     devlog.event('queue', { action: 'restored', uid, item: itemId, position: items.indexOf(kept.item) + 1 });
@@ -509,9 +543,22 @@ export class QueueManager {
     if (r) this.registry.setMeta(uid, 'ah.delivered', withDelivered((r.meta['ah.delivered'] as string[] | undefined) ?? [], id));
   }
 
+  /** Out of the list, and not yet seen in the conversation: being typed in, or watched for. */
+  inHand(uid: string, id: string): boolean {
+    const watched = this.unconfirmed.get(uid);
+    return this.typing.get(uid)?.id === id || [watched, ...(watched?.after ?? [])].some((u) => u?.item.id === id);
+  }
+
   wasDelivered(uid: string, id: string): boolean {
     this.unconfirmed.get(uid);
     return ((this.registry.get(uid)?.meta['ah.delivered'] as string[] | undefined) ?? []).includes(id);
+  }
+
+  /** Where a message its sender named is: not typed in yet, typed in, or neither (taken out of the queue). */
+  whereIs(uid: string, id: string): 'queued' | 'delivered' | null {
+    if (this.items(uid).some((q) => q.id === id) || this.notSentOf(uid).some((u) => u.item.id === id)) return 'queued';
+    if (this.wasDelivered(uid, id)) return 'delivered';
+    return this.typing.get(uid)?.id === id ? 'queued' : null;
   }
 
   /**
@@ -556,6 +603,7 @@ export class QueueManager {
     // Seen there once, it is there, however much its turn has written since.
     if (pending?.seen && found[0].landed !== 'yes') found[0] = { landed: 'yes' };
     const there = new Set(shown.filter((_, i) => found[typed.length + i].landed === 'yes').map((u) => u.item.id));
+    this.outOfBox(uid, all.flatMap((u, i) => (found[i].landed === 'yes' ? [u.item.text] : [])));
     const turns = all.flatMap((u, i): Found[] => (found[i].landed === 'yes' && found[i].turn !== undefined ? [{ id: u.item.id, text: u.item.text, turn: found[i].turn! }] : []));
     // From what's there now: one added, sent again or let go while this read stays as it is.
     const now = this.notSentOf(uid);
@@ -567,14 +615,36 @@ export class QueueManager {
   }
 
   /** It may be in the conversation, in a turn that says more, or one ah can't read: shown as not confirmed, to send again by hand. */
-  private doubt(uid: string, { item, mark, taken }: NotSent, why = 'a turn holds it with more around it, or the conversation could not be read'): void {
+  private doubt(uid: string, { item, ...place }: NotSent, why = 'a turn holds it with more around it, or the conversation could not be read'): void {
     console.warn(`queue: can't tell whether ${uid}'s follow-up is in its conversation; shown as not confirmed`);
     devlog.event('queue', { action: 'not-sent', uid, item: item.id, why });
-    this.showNotSent(uid, { item, mark, taken });
+    this.mayBeLeft(uid, item.text);
+    this.showNotSent(uid, { item, ...place });
   }
 
-  private showNotSent(uid: string, { item, mark, taken }: NotSent): void {
-    this.setNotSent(uid, [...this.notSentOf(uid).filter((u) => u.item.id !== item.id), { item, mark, ...(taken?.length ? { taken } : {}) }]);
+  /**
+   * Messages not known to have left the agent's box: shown as not confirmed or not sent, with words there or a
+   * box ah can't read. What's typed next would go in as one with them (Core.clearLeft). In the session's record:
+   * ah restarting empties no box.
+   */
+  leftIn(uid: string): string[] {
+    return (this.registry.get(uid)?.meta['ah.left'] as string[] | undefined) ?? [];
+  }
+
+  /** `texts` are out of the box: taken out, or in the conversation. All of them, unsaid. */
+  outOfBox(uid: string, texts?: string[]): void {
+    const was = this.leftIn(uid);
+    const left = texts ? was.filter((t) => !texts.includes(t)) : [];
+    if (left.length !== was.length) this.registry.setMeta(uid, 'ah.left', left.length ? left : undefined);
+  }
+
+  /** `text` was typed in, and its Enter isn't known to have taken. */
+  mayBeLeft(uid: string, text: string): void {
+    if (this.registry.get(uid)) this.registry.setMeta(uid, 'ah.left', [...this.leftIn(uid).filter((t) => t !== text), text].slice(-8));
+  }
+
+  private showNotSent(uid: string, { item, ...place }: NotSent): void {
+    this.setNotSent(uid, [...this.notSentOf(uid).filter((u) => u.item.id !== item.id), { item, ...placed(place) }]);
   }
 
   /**
@@ -584,19 +654,19 @@ export class QueueManager {
    * its own started another). Counted on the item itself: it goes with the session's queue,
    * and survives ah restarting.
    */
-  private owe(uid: string, { item: owed, mark, taken, half }: NotSent & { half?: boolean }): QueueItem | null {
+  private owe(uid: string, { item: owed, half, ...place }: NotSent & { half?: boolean }): QueueItem | null {
     if (half) {
-      this.doubt(uid, { item: owed, mark, taken }, 'typing it failed halfway, and its conversation never showed it');
+      this.doubt(uid, { item: owed, ...place }, 'typing it failed halfway, and its conversation never showed it');
       return null;
     }
     const again = owed.retyped ?? 0;
     if (again >= UNSEEN_RETRIES) {
       console.warn(`queue: ${uid}'s follow-up still isn't in its conversation after it was typed again; shown as not sent`);
       devlog.event('queue', { action: 'not-sent', uid, item: owed.id, why: 'never reached the conversation, typed again' });
-      this.showNotSent(uid, { item: owed, mark, taken });
+      this.showNotSent(uid, { item: owed, ...place });
       return null;
     }
-    const item: QueueItem = { ...owed, retyped: again + 1, since: { mark, ...(taken?.length ? { taken } : {}) } };
+    const item: QueueItem = { ...owed, retyped: again + 1, since: placed(place) };
     console.warn(`queue: ${uid}'s delivered follow-up never reached the conversation; it's queued again`);
     devlog.event('queue', { action: 'requeued', uid, item: item.id, why: 'never reached the conversation' });
     this.requeue(uid, item);
@@ -700,7 +770,8 @@ export class QueueManager {
           // Enter sends what's there and does nothing to an empty box.
           if (box === null && !pending.nudged) {
             if (!(await this.rt.still(w.id).catch(() => false))) return;
-            await this.rt.press(w.id);
+            // A request drawn since would take it for its yes: the next look, once it's answered.
+            if (!(await this.rt.press(w, pending.item.text))) return;
             pending.nudged = true;
             pending.at = Date.now();
             devlog.event('queue', { action: 'enter-again', uid: w.uid, item: pending.item.id });
@@ -714,6 +785,7 @@ export class QueueManager {
           // go in twice): said, not dropped. It shows as not sent, to send again or let go.
           console.warn(`queue: ${w.uid}'s message never reached its conversation (${box === null ? 'its box unreadable' : boxHolds(box, pending.item.text) ? `still in the box after ${tries} retries` : 'other text in the box'}); shown as not sent`);
           // There first, then no longer on its way: never in neither.
+          this.mayBeLeft(w.uid, pending.item.text);
           this.showNotSent(w.uid, pending);
           this.unconfirmed.delete(w.uid);
           this.stuck.delete(pending.item.id);
@@ -835,7 +907,8 @@ export class QueueManager {
       // Word for word: "[Pasted text #1]" could be a paste of yours.
       const left = box ? unseen(pending).find((u) => squash(box) === squash(u.item.text)) : undefined;
       if (!left) return;
-      await this.rt.press(w.id);
+      // Asks since: the next look.
+      if (!(await this.rt.press(w, left.item.text))) return void (pending.inherited = true);
       // Whole after all, and sent now.
       left.half = undefined;
       left.at = Date.now();
@@ -878,6 +951,22 @@ export class QueueManager {
     return this.unconfirmed.has(uid);
   }
 
+  /**
+   * A message was typed into the session and its conversation, which ah can read, doesn't show it: the
+   * agent hasn't begun on it. For as long as ah takes to see to it (confirmDeliveries: `graceMs`, and the
+   * pass after), not for one that stays unsure or that the agent holds. One that's queued isn't, nor one
+   * whose typing failed halfway.
+   */
+  onItsWay(uid: string): boolean {
+    const u = this.unconfirmed.get(uid);
+    return !!u && u.mark.file !== null && unseen(u).some((x) => !x.half) && Date.now() - lastTyped(u) < this.graceMs + SEEN_EVERY_MS;
+  }
+
+  /** Whether message `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. */
+  waits(uid: string, id: string): boolean {
+    return this.items(uid).some((q) => q.id === id) || this.typing.get(uid)?.id === id || unseen(this.unconfirmed.get(uid)).some((u) => u.item.id === id);
+  }
+
   /** The delivery to the session still waiting to be seen in its conversation, as it was sent. */
   watched(uid: string): QueueItem | null {
     return this.unconfirmed.get(uid)?.item ?? null;
@@ -893,6 +982,7 @@ export class QueueManager {
   forget(uid: string): void {
     this.unconfirmed.delete(uid);
     this.more.delete(uid);
+    this.outOfBox(uid);
     this.setNotSent(uid, []);
   }
 
@@ -920,7 +1010,7 @@ export class QueueManager {
         w.queueHeld = since === null ? null : { reason, since };
       };
       if (w.status === 'busy') {
-        hold('working');
+        hold((await this.rt.comingUp?.(w)) ? 'starting' : 'working');
         // Waited long enough for a turn that may run for hours: into the turn, for an agent that
         // takes it at its next step (Claude Code folds it in after its next tool call).
         if (this.dueMidTurn(w, t0)) await this.rt.withInput(w.uid, () => this.midTurn(w, hold));
@@ -948,8 +1038,10 @@ export class QueueManager {
         if (await this.rt.writing(w).catch(() => false)) return hold('working');
         // The one before it isn't confirmed yet: settle that first, in order.
         if (this.unconfirmed.has(w.uid)) return hold('confirming');
-        if (await this.typeFirst(w, false)) w.status = 'busy';
-        if (w.queued) hold('working');
+        const typed = await this.typeFirst(w, false);
+        if (typed) w.status = 'busy';
+        // Not typed: it isn't at its prompt yet, a screen is in front of it, or words from before stay in its box.
+        if (w.queued) hold(!typed && this.leftIn(w.uid).length ? 'box' : !typed && (await this.rt.comingUp?.(w)) ? 'starting' : 'working');
       });
     }
   }

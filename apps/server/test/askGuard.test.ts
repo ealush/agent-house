@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, landing, left, listen, mayAnswer, nameOf, pointed, pressed, PAUSE_MS } from '../web/askGuard.ts';
+import { answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, landing, left, listen, mayAnswer, nameOf, pointed, pressed, readable, refused, restsUntil, sawAll, PAUSE_MS, REST_MS, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -25,6 +25,80 @@ test('Enter and Space answer only where the keyboard already was; a digit names 
   assert.equal(mayAnswer(9000, 10_300), false, 'being typed elsewhere as the keyboard came to the card');
 });
 
+test('an Enter that goes on with what brought you to a message box sends nothing; written, clicked or paused, it does', () => {
+  const box = {} as Element;
+  assert.equal(cameWith(box), false, 'you put the keyboard there yourself');
+  pressed('Enter', 15_000);
+  bring(box, 15_050);
+  pressed('Enter', 15_110);
+  assert.equal(cameWith(box), true, 'pressed twice');
+  pressed('Enter', 15_200, true);
+  assert.equal(cameWith(box), true, 'held down');
+  edited(15_300);
+  pressed('Enter', 15_400);
+  assert.equal(cameWith(box), false, 'words written since are yours to send, however fast');
+  bring(box, 15_500);
+  pressed('Enter', 15_600);
+  assert.equal(cameWith(box), true);
+  pressed('Enter', 15_600 + PAUSE_MS + 1);
+  assert.equal(cameWith(box), false, 'after a pause');
+  bring(box, 17_000);
+  pointed(17_100);
+  pressed('Enter', 17_200);
+  assert.equal(cameWith(box), false, 'clicked in it');
+  pressed('Enter', 19_000);
+  caretMoved('ArrowDown', box, 19_020);
+  bring(box, 19_050);
+  pressed('Enter', 19_100);
+  assert.equal(cameWith(box), true, 'an arrow from before it came');
+  caretMoved('End', box, 19_200, true);
+  caretMoved('End', {}, 19_200);
+  caretMoved('Escape', box, 19_200);
+  pressed('Enter', 19_250);
+  assert.equal(cameWith(box), true, 'a held key, one elsewhere, one that moves no caret');
+  caretMoved('End', box, 19_300);
+  pressed('Enter', 19_400);
+  assert.equal(cameWith(box), false, 'the caret moved in it');
+});
+
+test('an Enter that goes on with the one that chose where you are is not for the terminal there', () => {
+  const enter = (at: number, repeating = false) => {
+    pressed('Enter', at, repeating);
+    return goesOnFromChoice();
+  };
+  /** Enter chooses in a dialog, which gives the keyboard up as it goes. */
+  const choose = () => {
+    const at = performance.now();
+    pressed('Enter', at);
+    chose();
+    left();
+    return at;
+  };
+  let at = choose();
+  assert.equal(enter(at + 110), true, 'pressed twice');
+  assert.equal(enter(at + 500), true, 'and again, with no pause between');
+  assert.equal(enter(at + 500 + PAUSE_MS + 1), false, 'after a pause');
+  at = choose();
+  for (let t = 0; t < 1500; t += 50) assert.equal(enter(at + 400 + t, true), true, 'held down');
+  for (const key of ['s', 'ArrowDown', 'Escape', 'Tab', 'Process', 'F1']) {
+    at = choose();
+    pressed(key, at + 60);
+    assert.equal(enter(at + 120), false, `${key} came between: this Enter is meant for it`);
+  }
+  at = choose();
+  pressed('Shift', at + 60);
+  assert.equal(enter(at + 120), true, 'Shift alone does nothing');
+  at = choose();
+  edited(at + 60);
+  assert.equal(enter(at + 120), false, 'words dictated or pasted');
+  at = choose();
+  pointed(at + 60);
+  assert.equal(enter(at + 120), false, 'clicked in it');
+  pressed('Enter', at + 5000);
+  left();
+  assert.equal(enter(at + 5060), false, 'a dialog that closed with nothing chosen');
+});
+
 test('words being typed are a burst too; arrows are not; a press of the pointer is always meant', () => {
   for (const [i, k] of [...'fix it 1'].entries()) pressed(k, 20_000 + i * 200);
   pressed('Enter', 21_600);
@@ -36,6 +110,69 @@ test('words being typed are a burst too; arrows are not; a press of the pointer 
   assert.equal(mayAnswer(30_150), true);
   assert.equal(mayAnswer(30_150, 30_210), true, 'pressing a choice brings the keyboard to its card, just after');
   assert.equal(mayAnswer(30_250), false, 'replaced under the finger');
+});
+
+test('a key answers only what has stood long enough to be read; a pointer has its own rule', () => {
+  for (const [key, from] of [['1', 5_000_000], ['Enter', 5_100_000], [' ', 5_200_000]] as const) {
+    pressed('ArrowDown', from);
+    pressed(key, from + 40);
+    assert.equal(readable(from), false, `${key}, 40 ms after it came`);
+    pressed(key, from + 300);
+    assert.equal(readable(from), false, `${key}, pressed again too early`);
+    pressed(key, from + 300 + PAUSE_MS + 1);
+    assert.equal(readable(from), true, `${key}, after a pause`);
+  }
+  pressed('1', 5_300_000 + SETTLE_MS);
+  assert.equal(readable(5_300_000), true, 'just long enough');
+  assert.equal(readable(-Infinity), true, 'nothing is asked');
+  pointed(5_400_000);
+  assert.equal(readable(5_399_990), true);
+});
+
+test('the same key pressed again and again counts by each press: the first after 0.4 s is taken', () => {
+  let from = 6_000_000;
+  for (const [key, chord] of [['2', ''], ['Enter', '^⌥'], ['Enter', ''], [' ', '']] as const) for (const every of [250, 450, 550]) {
+    from += 100_000;
+    const taken: number[] = [];
+    for (let t = 100; t < 5000; t += every) {
+      pressed(key, from + t, false, chord);
+      if (readable(from) && mayAnswer(from)) taken.push(t);
+    }
+    const first = [100, 100 + every, 100 + 2 * every].find((t) => t >= SETTLE_MS);
+    assert.equal(taken[0], first, `${chord}${key} every ${every} ms`);
+  }
+});
+
+test('anything else in the burst and it is words, however long they go on', () => {
+  // (Each from a clean start: a press of the pointer ends what was typed.)
+  const says = (from: number, words: string, every: number, start = 100) => (pointed(from - 10_000), [...words]).map((k, i) => (pressed(k, from + start + i * every), readable(from) && mayAnswer(from))).includes(true);
+  for (const every of [60, 120, 180, 240, 300, 500]) assert.equal(says(6_900_000 + every * 1000, 'Take 2 of them', every), false, `every ${every} ms`);
+  // The second 2 of "22 things" may come after the 0.4 s: as fast as one writes it, it's in doubt and refused.
+  for (const every of [60, 120, 180, TWICE_MS - 1]) for (const start of [100, 200, 300, 390]) assert.equal(says(7_500_000 + every * 1000 + start * 10, '22 things', every, start), false, `22 things, ${start} ms, every ${every} ms`);
+  const more: Array<[string, () => void]> = [
+    ['another chord of it', () => (pressed('Enter', 8_000_100), pressed('Enter', 8_000_500, false, '^⌥'))],
+    ['something typed or pasted between', () => (pressed('2', 8_000_100), edited(8_000_200), pressed('2', 8_000_500))],
+    ["a phone's keyboard, which names no letter", () => (pressed('Unidentified', 8_000_100), pressed('Unidentified', 8_000_500))],
+  ];
+  for (const [what, press] of more) {
+    pointed(7_990_000);
+    press();
+    assert.equal(readable(8_000_000), false, what);
+  }
+});
+
+test('begun on the last request, a key pressed again and again never answers the next; held down, it is no new press', () => {
+  pointed(8_990_000);
+  for (let t = 9_000_000; t < 9_003_000; t += 300) pressed('2', t);
+  assert.equal(readable(9_001_000) && mayAnswer(9_001_000), false);
+  pressed('2', 9_100_100);
+  for (let t = 9_100_600; t < 9_103_000; t += 30) {
+    pressed('2', t, true);
+    assert.equal(readable(9_100_000), false, 'its repeats');
+  }
+  pressed('2', 9_103_050);
+  assert.equal(readable(9_100_000), false, 'let go and pressed again at once');
+  pointed(9_200_000);
 });
 
 test('a repeating key never starts a burst, however late its first repeat comes', () => {
@@ -190,5 +327,46 @@ test('a sign-in is the same one while its words move, and another with another c
   assert.notEqual(from('Sign in with ChatGPT'), from('Sign in with GitHub'), 'another provider');
   assert.equal(nameOf({ ask: { kind: 'permission', text: 'Run it?' }, askId: 'z' }), 'z');
   assert.equal(nameOf({ ask: { kind: 'screen', text: 'Trust this folder?', gate: { kind: 'trust' } }, askId: 't' }), 't');
+  assert.notEqual(nameOf({ ask: { kind: 'command', text: 'Run it?', unseen: true }, askId: 'z' }), 'z', 'its yes comes back once all of it is in sight: not under a finger already on its way');
   assert.equal(nameOf(undefined), null);
+});
+
+test('after a refused answer, what the session asks instead rests, from when it is first seen; nothing else does', () => {
+  const asks = (key: string, askId: string | undefined) => ({ key, askId, ask: askId ? { kind: 'command', text: 'Run it?' } : undefined }) as any;
+  assert.equal(restsUntil(asks('a', 'one'), 1000), -Infinity, 'nothing was refused');
+  refused(asks('a', 'one'), 1000);
+  assert.equal(restsUntil(asks('a', 'one'), 1050), -Infinity, 'the one refused, still there: pressed again, it is refused again');
+  assert.equal(restsUntil(asks('a', undefined), 1060), -Infinity, 'a card that just goes');
+  assert.equal(restsUntil(asks('b', 'two'), 1070), -Infinity, 'another session');
+  assert.equal(restsUntil(asks('a', 'two'), 1100), 1100 + REST_MS);
+  assert.equal(restsUntil(asks('a', 'two'), 1900), 1100 + REST_MS, 'looked at again, it rests no longer for it');
+  assert.equal(restsUntil(asks('a', 'three'), 2000), 1100 + REST_MS, 'nor one after it');
+  // A press that began while it rested is not for it either, however long it goes on.
+  pointed(2000);
+  assert.equal(mayAnswer(restsUntil(asks('a', 'two'))), false);
+  pointed(1100 + REST_MS + 1);
+  assert.equal(mayAnswer(restsUntil(asks('a', 'two'))), true);
+  refused(asks('c', 'one'), 1000);
+  assert.equal(restsUntil(asks('c', 'two'), 12_000), -Infinity, 'one the agent came to much later took nothing’s place');
+});
+
+test('a refusal is forgotten once its session was seen asking nothing, but not before an impatient second press is over', () => {
+  const asks = (key: string, askId: string | undefined) => ({ key, askId, ask: askId ? { kind: 'command', text: 'Run it?' } : undefined }) as any;
+  sawAll([asks('e', undefined)]);
+  refused(asks('e', 'one'), 1000);
+  sawAll([asks('e', undefined)]);
+  assert.equal(restsUntil(asks('e', 'two'), 1300), 1000 + REST_MS, 'right after: two seconds from the refusal');
+  assert.equal(restsUntil(asks('e', 'two'), 2900), 1000 + REST_MS);
+  refused(asks('e', 'two'), 10_000);
+  sawAll([asks('e', undefined)]);
+  assert.equal(restsUntil(asks('e', 'three'), 13_000), -Infinity, 'a new one, not one in its place');
+  refused(asks('e', 'three'), 20_000);
+  sawAll([]);
+  assert.equal(restsUntil(asks('e', 'four'), 23_000), -Infinity, 'a session that has gone asks nothing');
+  // Its card never left the screen: what takes its place rests, however late the page hears of it.
+  refused(asks('e', 'four'), 30_000);
+  sawAll([asks('e', 'four'), asks('f', undefined)]);
+  assert.equal(restsUntil(asks('e', 'five'), 33_000), 33_000 + REST_MS);
+  sawAll([asks('e', 'five')]);
+  assert.equal(restsUntil(asks('e', 'five'), 33_500), 33_000 + REST_MS);
 });

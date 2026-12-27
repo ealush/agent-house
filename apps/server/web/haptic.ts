@@ -1,11 +1,11 @@
 // A tap you feel, where the app gives one, in the app's words (Haptics in Platform/KeyInput.swift):
 //
 //   tick       a light step (a slider's notch, a row's actions sliding out)
-//   tap        a control pressed: Send, a chip, a held row's menu choice
+//   tap        a control pressed: Send, Approve, a chip, a held row's menu choice
 //   rigid      a held row lifting into its menu
 //   threshold  a line crossed: a full swipe's point, Send Now, Deny
 //   selection  one of several picked: a choice in a question, a tab
-//   success    it worked: Approve
+//   success    it has worked: a session finished, a held microphone locked. Never a press the host may refuse
 //   warning    a session needs you
 //   failure    it didn't: a send refused
 //

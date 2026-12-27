@@ -1,6 +1,6 @@
 // Interrupted and stuck sessions over HTTP (docs/spec/13-conductor.md CND-5, CND-8):
 // what a tmux stop or a provider error cut off, restoring it, and recovery's controls.
-import { actorUid, HttpError, readJson, send } from '../http.ts';
+import { actorUid, callerTag, HttpError, readJson, send } from '../http.ts';
 import type { Config } from '../config.ts';
 import type { Core } from '../core.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
@@ -53,7 +53,7 @@ export function continuityRoutes({ audit, config, core, interruptions, recovery,
         audit(req, 'interruptions.dismiss', { uids: uids?.length ?? null, incident: incident ?? null, dismissed });
         return send(res, 200, { dismissed });
       }
-      const out = await interruptions.restoreAll({ uids, incident, note: body.note !== false });
+      const out = await interruptions.restoreAll({ uids, incident, note: body.note !== false, by: callerTag(req) });
       for (const s of there) {
         try {
           out.restored.push((await elsewhere!.ask(s.uid, 'restore', { note: body.note !== false })) as Restored);
@@ -67,7 +67,7 @@ export function continuityRoutes({ audit, config, core, interruptions, recovery,
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/restore$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'recovery');
       const body = await readJson(req);
-      const out = await interruptions.restore(m[1], { note: body.note !== false, by: 'you' });
+      const out = await interruptions.restore(m[1], { note: body.note !== false, by: callerTag(req) });
       audit(req, 'session.restore', { uid: m[1], window: out.windowId, noted: out.noted });
       return send(res, out.resumed ? 201 : 200, out);
     }),

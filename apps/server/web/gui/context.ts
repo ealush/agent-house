@@ -18,6 +18,8 @@ export type GuiActions = {
   /** Run in Terminal on code in a live agent's reply: a shell in the session's folder runs it
    *  (`web/runInShell.ts`). `place` says where: "ah · main". */
   snippetRun?: { place: string; run: (snippet: string, run?: boolean) => void; canType?: boolean };
+  /** To where a quote in one of your messages is from (useQuoteGo.ts); `byKey`: by its button, so the keyboard goes along. */
+  goToQuote?: (quote: HTMLElement, byKey: boolean) => void;
   /** Open the subagent a Delegate card's call spawned, by the call's id (server/subagents). */
   openSubagent?: (callId: string) => void;
   /** "@path" in a message: where to look for its file, and opening it (web/mentions.ts). */
@@ -29,9 +31,11 @@ export type GuiActions = {
   /** Session chips (`#<uid>`, `<uid>`, or session URL): resolves live session name and opens it. */
   sessions?: { lookup: Map<string, SessionChipInfo>; open: (uid: string) => void };
   /** A link to a pull request in a repository this host reviews: a chip that opens its review (web/pullLinks.ts).
+   *  `repos`: null until the host has said which those are.
    *  `home`: the session's own repository, where a bare "#<n>" names a pull request, as on GitHub.
-   *  `known`: the host says which "#<n>" are pull requests there (`reviewKnownPulls`), so only those are chips. */
-  pulls?: { repos: Set<string>; open: (pull: PullRef) => void; home?: string | null; known?: boolean };
+   *  `known`: the host says which "#<n>" are pull requests there (`reviewKnownPulls`), so only those are chips.
+   *  `stands`: it says how one stands now too (`reviewPullStates`): on its point and its chip (Points.tsx). */
+  pulls?: { repos: Set<string> | null; open: (pull: PullRef) => void; home?: string | null; known?: boolean; stands?: boolean };
   /** A link to a review on this page's host (`origin`): a chip with its stack's title that opens it (web/reviewLinks.ts). */
   reviews?: { origin: string; label: (ref: ReviewRef) => string; open: (ref: ReviewRef) => void };
 };

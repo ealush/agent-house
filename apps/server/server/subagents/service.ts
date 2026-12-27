@@ -34,7 +34,7 @@ export type Root = {
   /** Its live window, while it has one. */
   uid: string | null;
   live: Liveness;
-  /** Working now: new children are looked for sooner. */
+  /** Working now: new children are looked for sooner, and for a moment after (`JUST_WORKED_MS`). */
   busy?: boolean;
 };
 
@@ -46,10 +46,18 @@ export type SubagentDeps = {
 /** A child's own transcript, for the feed: which adapter reads it, and from which line. */
 export type ChildSource = { adapter: string; harness: Harness; file: string; from?: number };
 
+/**
+ * A turn can start a child as its last act. Looked for as rarely as in a session that's been idle
+ * for long, one was missing from its row for up to 15 seconds, at work all the while.
+ */
+const JUST_WORKED_MS = 10_000;
+
 export class SubagentService {
   private store = new SubagentStore();
   private summaries = new Map<string, SubagentSummary | null>();
   private running: Promise<void> | null = null;
+  /** When each live root was last seen working. */
+  private worked = new Map<string, number>();
 
   private deps: SubagentDeps;
 
@@ -77,16 +85,20 @@ export class SubagentService {
   refresh(roots: Root[]): Promise<void> {
     this.running ??= (async () => {
       const next = new Map<string, SubagentSummary | null>();
+      const worked = new Map<string, number>();
       for (const r of roots) {
         if (!r.uid) continue;
+        const at = r.busy ? Date.now() : this.worked.get(r.uid);
+        if (at !== undefined) worked.set(r.uid, at);
         try {
-          const tree = await this.tree(r, r.busy ? 3000 : 15_000);
+          const tree = await this.tree(r, at !== undefined && Date.now() - at < JUST_WORKED_MS ? 3000 : 15_000);
           next.set(r.uid, summarize(tree.nodes));
         } catch {
           next.set(r.uid, this.summaries.get(r.uid) ?? null);
         }
       }
       this.summaries = next;
+      this.worked = worked;
     })().finally(() => (this.running = null));
     return this.running;
   }

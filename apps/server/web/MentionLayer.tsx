@@ -1,9 +1,10 @@
-import { Fragment, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { Fragment, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.tsx';
 import type { Mention } from './mentions.ts';
 import type { Attachment } from './attachments.tsx';
 import { pullLabel, type PullRef } from './pullLinks.ts';
+import type { Spot } from './quotesInBox.ts';
 
 /** A chip in the box: a file the text names, an attachment where it was put, or a link to a
  *  pull request this host reviews or to a review here (its whole address, with no × of its own). */
@@ -14,6 +15,8 @@ export type Chip = Mention & { file?: Attachment; pull?: PullRef; review?: { sta
 // draws its text, with each mention bordered, opened by a tap and removed by the × in its @. The box's
 // own text turns transparent under it (styles.css `.has-mentions`), its caret and selection
 // still showing. Only the chips take a tap; everything else falls through to the box.
+//
+// A quote (quotesInBox.ts) is a card over the lines it takes in the text, as wide as the box.
 //
 // A chip drags to another place in the text: past a few pixels its copy follows the finger,
 // a caret shows where it goes (found in this layer's text, which is the box's letter for
@@ -41,7 +44,10 @@ function textAt(layer: HTMLElement, x: number, y: number): { offset: number; car
   range.setStart(layer, 0);
   range.setEnd(node, offset);
   // The layer's last character is the zero-width one that keeps an empty last line.
-  const length = range.toString().replace(/\u200b/g, '').length;
+  // A quote's card stands over its lines and says more than they do: only the lines count.
+  const own = range.cloneContents();
+  for (const card of own.querySelectorAll('.snippet')) card.remove();
+  const length = own.textContent!.replace(/\u200b/g, '').length;
   range.setStart(node, offset);
   const rect = range.getBoundingClientRect();
   return { offset: length, caret: rect };
@@ -50,7 +56,7 @@ function textAt(layer: HTMLElement, x: number, y: number): { offset: number; car
 // What lays out text, copied from the box so every line wraps where its own does.
 export const TEXT_LAYOUT = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'fontVariantLigatures', 'fontFeatureSettings', 'letterSpacing', 'wordSpacing', 'lineHeight', 'tabSize', 'textIndent', 'textTransform', 'wordBreak', 'overflowWrap', 'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'direction', 'unicodeBidi', 'textAlign'] as const;
 
-export function MentionLayer({ area, text, mentions, onOpen, onRemove, onMove }: { area: RefObject<HTMLTextAreaElement | null>; text: string; mentions: Chip[]; onOpen: (m: Chip) => void; onRemove: (m: Chip) => void; onMove: (m: Chip, to: number) => void }) {
+export function MentionLayer({ area, text, mentions, quotes = [], card, onOpen, onRemove, onMove }: { area: RefObject<HTMLTextAreaElement | null>; text: string; mentions: Chip[]; quotes?: Spot[]; /** The nth quote's card, over so many lines. */ card?: (n: number, lines: number) => ReactNode; onOpen: (m: Chip) => void; onRemove: (m: Chip) => void; onMove: (m: Chip, to: number) => void }) {
   const layer = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   // A drag ends in a click on the chip: that one doesn't open it.
@@ -128,8 +134,22 @@ export function MentionLayer({ area, text, mentions, onOpen, onRemove, onMove }:
   }, [area, text]);
 
   let at = 0;
-  const parts = mentions.map((m) => {
+  const parts = [...mentions, ...quotes].sort((a, b) => a.start - b.start).map((m) => {
     const before = text.slice(at, m.start);
+    if ('body' in m) {
+      // Its lines with the break after them: a block of its own, as high as they are in the box.
+      const lines = text.slice(m.start, m.end);
+      at = m.end + (text[m.end] === '\n' ? 1 : 0);
+      return (
+        <Fragment key={m.start}>
+          {before}
+          <span className="quote-lines">
+            {text.slice(m.start, at)}
+            {card?.(quotes.indexOf(m), lines.split('\n').length)}
+          </span>
+        </Fragment>
+      );
+    }
     at = m.end;
     return (
       <Fragment key={m.start}>

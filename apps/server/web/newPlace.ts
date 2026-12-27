@@ -80,24 +80,62 @@ export async function folderOn(machine: string, from: Place, folders: Record<str
   }
 }
 
+export type Press = { asked: string; id: string; body?: object };
+/** Whether what failed so may have started all the same: no body of ah's own (a proxy's 502, no answer at all), or it says so itself. */
+export const mayHaveStarted = (e: unknown): boolean => !(e instanceof ApiError && !!e.body && e.code !== 'launch_uncertain');
+
 /**
  * One press of Start, or of Fork: what it asks, under an id. Pressed again for the same thing after an answer
  * that may not be the last word (lost, or `launch_uncertain`), it keeps its id, and the host says
  * what became of it instead of starting another. Anything else is a new press.
  */
 export class Presses {
-  private open: { asked: string; id: string } | null = null;
+  private open: Press | null = null;
+  /** Those whose answer never came: chosen again, each is itself again. */
+  private lost = new Map<string, Press>();
+  /** The last press was one of those, asked again: what the host answers may be a session of some time ago. */
+  repeated = false;
   private make: () => string;
   constructor(make: () => string = () => crypto.randomUUID()) {
     this.make = make;
   }
   id(asked: unknown): string {
     const key = JSON.stringify(asked);
-    if (this.open?.asked !== key) this.open = { asked: key, id: this.make() };
+    if (this.open?.asked !== key) this.open = this.lost.get(key) ?? { asked: key, id: this.make() };
+    this.repeated = this.lost.delete(key);
     return this.open.id;
   }
-  failed(e: unknown) {
-    // No body of ah's own: something between answered (a proxy's 502), and it may have gone through.
-    if (e instanceof ApiError && e.body && e.code !== 'launch_uncertain') this.open = null;
+  /**
+   * What to send for these choices. Chosen again while nobody can say what became of the first, it's that one's
+   * body, word for word: what was read off the host since (its folder is there now) would make it another start.
+   */
+  press<T extends object>(chosen: unknown, asked: T): T & { requestId: string } {
+    const requestId = this.id(chosen);
+    const body = (this.open!.body ??= asked) as T;
+    return { ...body, requestId };
+  }
+  /** Those nobody may be able to tell of, the one on its way among them, for a page that opens after this one: `of`. */
+  unanswered(): Press[] {
+    return [...this.lost.values(), ...(this.open?.body && !this.lost.has(this.open.asked) ? [this.open] : [])];
+  }
+  static of(kept: Press[]): Presses {
+    const p = new Presses();
+    for (const k of kept) p.lost.set(k.asked, k);
+    return p;
+  }
+  /** What the last press started has ended: pressed again, it's a new one. */
+  over() {
+    this.open = null;
+  }
+  /** One pressed here may have gone through: nobody could say. */
+  get unsure(): boolean {
+    return this.lost.size > 0;
+  }
+  /** Whether this one may have gone through all the same. */
+  failed(e: unknown): boolean {
+    const maybe = mayHaveStarted(e);
+    if (!maybe) this.open = null;
+    else if (this.open) this.lost.set(this.open.asked, this.open);
+    return maybe;
   }
 }

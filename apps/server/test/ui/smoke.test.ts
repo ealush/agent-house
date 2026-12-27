@@ -17,8 +17,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type Page } from 'playwright-core';
+import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { menuEntries, openLevel } from './menus.ts';
+import { stood } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome', '/usr/bin/google-chrome-stable'].find(
@@ -35,8 +37,8 @@ let builtDist: string | null = null;
 // A stand-in agent: named `claude` so ah detects it, drawing Claude's permission
 // prompt, and reporting the key it gets.
 const FAKE_CLAUDE = `#!/bin/bash
-printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
-IFS= read -rsn1 key
+${ASKS}draw() { printf '\\033[2J\\033[H'; edge; printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'; }
+ask
 # Like the real one, the prompt goes away once it is answered.
 printf '\\033[2J\\033[Hanswered\\n'
 sleep 600
@@ -501,7 +503,12 @@ test('a prompt on an agent screen is answered from the inbox, without hooks', { 
   const { page, errors } = await open(ctx);
   const card = page.locator('.card-needs', { hasText: 'zz-agent' });
   await card.waitFor({ timeout: 30_000 });
-  await card.getByText('Yes', { exact: true }).tap();
+  // Once: a second tap would hide an answer that got lost. And not `tap()`: when that has to try again it scrolls the page and
+  // presses at once, on what has just moved, which gives no answer (web/still.ts).
+  const yes = card.locator('.ask-option', { hasText: 'Yes' });
+  await stood(yes);
+  const r = (await yes.boundingBox())!;
+  await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
   const deadline = Date.now() + 20_000;
   while (!/answered/.test(ah.tmux('capture-pane', '-p', '-t', 'it:zz-agent'))) {
     assert.ok(Date.now() < deadline, 'the agent never got the answer');
@@ -612,6 +619,8 @@ test('desktop: ↓ then a choice key answers a prompt from the inbox, and focus 
   const card = page.locator('.need-open:not([inert]) .card-needs', { hasText: 'zz-agent-keys' });
   await card.waitFor({ timeout: 30_000 });
   await card.locator('.card-title').focus();
+  // Nor a key: this one was here when the Inbox opened, and hasn't been for 0.4 s.
+  await stood(card.locator('.ask-option').first());
   // The keys drawn on the choices work from the card's title, where ↓ lands.
   await page.keyboard.press('1');
   assert.match(await focused(page), /button\.ask-option/, 'the answer keeps focus, not the page');
@@ -1337,7 +1346,7 @@ test('phone: a session has no tab strip; Files and the other panels open from ·
   await ctx.close();
 });
 
-test('desktop: a waiting session gives the keyboard to its question with nothing picked: Enter alone sends nothing', { skip, timeout: 90_000 }, async () => {
+test('desktop: a waiting session opened by a key gives the keyboard to its question with nothing picked: Enter alone sends nothing; by a click, to the message box', { skip, timeout: 90_000 }, async () => {
   ah.tmux('new-window', '-t', 'it', '-n', 'zz-agent-open', 'claude');
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
@@ -1348,18 +1357,26 @@ test('desktop: a waiting session gives the keyboard to its question with nothing
   const onAChoice = () => page.evaluate(() => !!document.activeElement?.closest('.ask-panel button, .ask-panel a, .ask-panel input'));
   const onThePanel = () => page.evaluate(() => !!document.activeElement?.classList.contains('ask-panel'));
   const screen = () => ah.tmux('capture-pane', '-p', '-t', 'it:zz-agent-open');
-  // Opened (the first time, while the conversation view still loads, and again once it has)
-  // and by Reply: the keyboard is on the question itself, never on a choice nor the composer.
+  // By a click (the first time, while the conversation view still loads, and again once it has) it's in the message
+  // box: you may be about to write. By Enter and by Reply it's on the question itself, never on a choice nor the composer.
+  const inTheBox = () => page.evaluate(() => !!document.activeElement?.matches('.composer textarea'));
   await row.click();
   await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1600);
-  assert.ok(await onThePanel(), `opened with the keyboard on ${await focused(page)}`);
+  assert.ok(await inTheBox(), `opened with the keyboard on ${await focused(page)}`);
   await page.keyboard.press('Control+Shift+1');
   await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
   await row.click();
   await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1600);
-  assert.ok(await onThePanel(), `opened again with the keyboard on ${await focused(page)}`);
+  assert.ok(await inTheBox(), `opened again with the keyboard on ${await focused(page)}`);
+  await page.keyboard.press('Control+Shift+1');
+  await page.locator('h1.page-title', { hasText: 'Inbox' }).waitFor();
+  await row.focus();
+  await page.keyboard.press('Enter');
+  await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(1600);
+  assert.ok(await onThePanel(), `opened by Enter with the keyboard on ${await focused(page)}`);
   assert.ok(!(await onAChoice()));
   await page.locator('.approval .ask-panel').evaluate((el) => (el as HTMLElement).blur());
   await page.keyboard.press('Control+Alt+r');
@@ -1486,6 +1503,31 @@ test('axe: no accessibility violations on the inbox, a session and its menu, Set
   assert.deepEqual(found, []);
 });
 
+test('desktop: the keys pressed right after the ones that open the switcher, the palette or New session go to it, the first time too', { skip, timeout: 60_000 }, async () => {
+  for (const [what, chord, chunk] of [['switcher', 'Control+Shift+K', 'Switcher'], ['palette', 'Control+Shift+P', 'CommandPalette'], ['New session', 'Control+Shift+Enter', 'NewDialog']] as const) {
+    // A page of its own each: only its first opening could lose any.
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const { page, errors } = await open(ctx);
+    await page.locator('.rows .row').first().waitFor();
+    // Fetched once the page is idle; from then on nothing is waited for.
+    await page.waitForFunction((name) => performance.getEntriesByType('resource').some((r) => r.name.includes(`/${name}-`) && r.name.endsWith('.js') && (r as PerformanceResourceTiming).responseEnd > 0), chunk);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => {
+      const missed: string[] = ((window as unknown as { missed: string[] }).missed = []);
+      addEventListener('keydown', (e) => /^[a-z]$/.test(e.key) && !(e.target as HTMLElement).closest('dialog, .ns-screen') && missed.push(e.key), true);
+    });
+    await page.keyboard.press(chord);
+    // As fast as hands already on the keys: 60 ms each.
+    await page.waitForTimeout(60);
+    await page.keyboard.type('users', { delay: 60 });
+    assert.deepEqual(await page.evaluate(() => (window as unknown as { missed: string[] }).missed), [], `${what}: none went to the page behind`);
+    // New session has the keyboard on its agents, where the arrows pick one; the others on their search.
+    if (what !== 'New session') assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement).value), 'users', what);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('desktop: Escape in the palette steps back one level: the search, then out of a category, then closed', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx);
@@ -1543,6 +1585,8 @@ test("desktop: Escape on a question's choice hands the keyboard back to the box"
   const panel = page.locator('.approval .ask-panel');
   await panel.locator('.ask-option').first().waitFor({ timeout: 30_000 });
   await page.waitForTimeout(1600);
+  // Opened by a click, the box has the keyboard; Reply takes it to the question.
+  await page.keyboard.press('Control+Alt+r');
   await page.keyboard.press('ArrowDown');
   assert.match(await focused(page), /button\.ask-option/);
   await page.keyboard.press('Escape');

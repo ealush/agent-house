@@ -14,6 +14,8 @@
 // the sidebar that slides over an iPad's page, useSideSwipe.ts): everywhere else, and at the
 // right edge always, the browser keeps its own Back and Forward swipe (NAV-10).
 
+import { aimedAt } from './pageChange.ts';
+
 /** How far in from either side the browser's own swipe is kept off (and a swipe back from it is ah's). */
 export const EDGE = 28;
 
@@ -95,7 +97,8 @@ export function installEdges() {
       stopGlide();
       if (e.touches.length !== 1) return void (touch = null);
       const t = e.touches[0];
-      const target = e.target as Element | null;
+      // While one page changes to the next the browser has it on their picture (pageChange.ts).
+      const target = e.target && aimedAt(e.target as Element);
       fromEdge = target && (t.clientX <= EDGE || t.clientX >= window.innerWidth - EDGE) ? { x: t.clientX, y: t.clientY } : null;
       if (!target || !fromEdge) return void (touch = null);
       down = true;

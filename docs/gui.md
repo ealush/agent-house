@@ -67,6 +67,11 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
   agent mark and name (a chip that opens it), events folded to a line, never as
   your bubble, your prompts' rail or your recent prompts. Only a tag carrying
   this host's HMAC counts; one typed by hand stays your message, as typed.
+- **Words nobody can be named for say so.** What comes with this host's own token and no session, or an
+  API token, is your terminal's or any program's: ah can't tell which. It's typed in with
+  `title="Sender unknown"` (`messageFrom` v3, `event: "unknown"`) and drawn on the left, never as your
+  bubble or among your recent prompts. Your own `ah send` reads that way too, and so does what you send
+  from a linked computer.
 - **What ah says itself is ah's.** The same tag with `by="ah"` (`messageFrom` v2, title "Agent
   House"), drawn on the left under ah's own mark, with no session to open:
   - `kind="answer"`: your answer to the session's question (`question`, `run`). A card reads "You
@@ -74,7 +79,8 @@ agent (in tmux) ──writes──▶ transcript (JSONL)
     you said. To the agent it's the one tag that is your word: its `means` says so, and so do the
     playbooks. A session can't make one: its own tags are defused before they're typed, and the feed
     believes only a signed one.
-  - `kind="event"` is ah's own word, folded to a line: a question that `expired` or that you `closed`,
+  - `kind="event"` is ah's own word, folded to a line: a question that `expired`, that you `closed` or that the session
+    took back (`withdrawn`: from the state's `jobs.over`, never typed in),
     a session `interrupted` and restarted or told to `continue`, a message it `scheduled` to itself or
     that you `decided` on, `mail` of yours waiting.
 

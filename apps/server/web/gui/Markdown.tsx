@@ -1,16 +1,22 @@
 import { memo, useMemo } from 'react';
 import type { Components } from 'react-markdown';
-import { MENTION_HREF, SESSION_HREF, remarkMentions, remarkSessionChips, resolveMention, useFileMentions } from '../mentions.ts';
+import { resolveMention, useFileMentions } from '../mentions.ts';
+import { MENTION_HREF, SESSION_HREF, remarkMentions, remarkSessionChips } from '../mentionLinks.ts';
 // The renderer itself, not the lazy wrapper: this view is a lazy chunk already, and a transcript
 // never shows its markdown unrendered.
 import { MarkdownView as SharedMarkdown } from '../MarkdownView.tsx';
 import { runsLanguage } from '../runInShell.ts';
 import { CodeBlock } from './CodeBlock.tsx';
+import { Point, PullChip } from './Points.tsx';
 import { useGui } from './context.ts';
+import { QuoteBlock } from './QuoteBlock.tsx';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
-import { findBarePulls, pullLabel, pullOf, remarkBarePulls, reviewable, useKnownPulls } from '../pullLinks.ts';
-import { Icon, LinkMarkIcon } from '../icons.tsx';
+import { pullOf, reviewable } from '../pullLinks.ts';
+import { remarkPoints } from '../points.ts';
+import { findBarePulls, remarkBarePulls, useKnownPulls } from '../barePulls.ts';
+import { Icon } from '../icons.tsx';
+import { LinkMarkIcon } from '../linkMarkIcon.tsx';
 import { linkMark } from '../linkMarks.ts';
 import { AgentLogo } from '../logos.tsx';
 import { reviewOf } from '../reviewLinks.ts';
@@ -29,7 +35,13 @@ const pre: Components['pre'] = ({ children, node, dir }) => {
   return fence.language === 'mermaid' ? <MermaidDiagram code={fence.text} fallback={block} /> : block;
 };
 
-export const Markdown = memo(function Markdown({ text, uploads, pictures, onPicture }: { text: string; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
+/** One for good: made anew while its source is looked for, the quote pressed would be gone. */
+const blockquote: Components['blockquote'] = ({ node: _, ...quote }) => <QuoteBlock {...quote} />;
+
+/** An item of a list of points has its mark; any other is as written. */
+const li: Components['li'] = ({ node: _, ...item }) => (item.className === 'point' ? <Point {...item} /> : <li {...item} />);
+
+export const Markdown = memo(function Markdown({ text, points, mine, uploads, pictures, onPicture }: { text: string; /** An agent's answer: its lists of points are drawn as such. */ points?: boolean; /** Your own words: a quote in them goes to where it's from. */ mine?: boolean; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
   const gui = useGui();
   const m = gui.mentions;
   // "@path" naming a file that's there: a chip that opens it, here as in the composer. And
@@ -53,10 +65,13 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
     if (sessionLookup && sessionLookup.size > 0) out.push(remarkSessionChips(sessionLookup));
     // "#286": the session's repository's pull request, as GitHub links it (after the sessions' own "#<uid>").
     if (home && (knownKey === null || knownKey !== '')) out.push(remarkBarePulls(home, knownKey === null ? null : new Set(knownKey.split(',').map(Number))));
+    // Last: a point is about the pull request its opening names, once that's a link.
+    if (points) out.push(remarkPoints);
     return out;
-  }, [key, sessionKey, home, knownKey]);
-  // Made once per context and message: a renderer made in render is a new element type each time,
-  // and React remounts every link and code block under it (and a code block's "copied" with them).
+  }, [key, sessionKey, home, knownKey, points]);
+  // Made once per message: a renderer made in render is a new element type each time, and React remounts
+  // every link and code block under it (a code block's "copied" with them, and a pull request's open card).
+  // So a link or a picture reads the context itself: that changes whenever any session's state does.
   const components = useMemo<Components>(
     () => ({
       // An agent's headings sit under the conversation's (its title is the page's h1, the
@@ -69,13 +84,14 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
       h6: ({ node: _, ...p }) => <h6 className="md-h4" {...p} />,
       // A picture on the host draws (a relative one from the session's folder), and opens in
       // the viewer; one on the web stays its name, as the shared renderer has it.
-      img: ({ src = '', alt }) => {
+      img: function Picture({ src = '', alt }) {
+        const gui = useGui();
         const local = typeof src === 'string' ? (linkedPath(src) ?? (/^([a-z][\w+.-]*:|\/\/|#)/i.test(src) || !src ? null : decodedHref(src.replace(/[?#].*$/, '')))) : null;
         const path = local && gui.resolvePath(local);
         if (!path || mediaKind(path) !== 'image') return <span className="md-img">{alt ? `[image: ${alt}]` : '[image]'}</span>;
         const url = gui.media ? gui.media.url(path) : gui.fileUrl(path);
         if (!url) return <span className="md-img">[image: {alt || path}]</span>;
-        const open = gui.media?.open ?? m?.open;
+        const open = gui.media?.open ?? gui.mentions?.open;
         return (
           <a className="md-picture-link" href={url} title={path} onClick={(e) => {
             if (!open || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
@@ -87,7 +103,11 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         );
       },
       pre,
-      a: ({ href = '', children }) => {
+      ...(mine ? { blockquote } : {}),
+      li,
+      a: function Link({ href = '', children }) {
+        const gui = useGui();
+        const m = gui.mentions;
         if (gui.sessions && href.startsWith(SESSION_HREF)) {
           const uid = decodeURIComponent(href.slice(SESSION_HREF.length));
           const info = gui.sessions.lookup.get(uid);
@@ -127,24 +147,9 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
             </a>
           );
         }
-        // A pull request in a repository this host reviews: its review, here. The link is still
-        // GitHub's, for a new tab with a modifier (and the review has it too).
+        // A pull request in a repository this host reviews: how it stands, and its review, here.
         const pull = pullOf(href);
-        if (gui.pulls && reviewable(gui.pulls.repos, pull)) {
-          const label = pullLabel(pull);
-          const open = gui.pulls.open;
-          const bare = [children].flat().join('') === href;
-          return (
-            <a dir="auto" className="mention-chip pull-chip" href={href} title={`Open ${label} in Review`} onClick={(e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-              e.preventDefault();
-              open(pull);
-            }}>
-              <Icon name="pull" size={13} />
-              <span>{bare ? label : children}</span>
-            </a>
-          );
-        }
+        if (gui.pulls && reviewable(gui.pulls.repos, pull)) return <PullChip pull={pull} href={href}>{children}</PullChip>;
         const named = href.startsWith(MENTION_HREF) ? decodeURIComponent(href.slice(MENTION_HREF.length)) : null;
         if (named?.startsWith(PICTURE) && onPicture) {
           const at = Number(named.slice(PICTURE.length));
@@ -209,15 +214,21 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         if (!to) return <>{children}</>;
         // Where it goes, before its words: GitHub, the web, a file.
         const mark = path ? 'file' : linkMark(href);
+        // A pull request before the host has said which repositories it reviews: a click asks it for this one.
+        const ask = pull && gui.pulls && !gui.pulls.repos ? gui.pulls.open : null;
         return (
-          <a dir="auto" href={to} target="_blank" rel="noreferrer noopener">
+          <a dir="auto" href={to} target="_blank" rel="noreferrer noopener" onClick={(e) => {
+            if (!ask || !pull || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            ask(pull);
+          }}>
             {mark && <LinkMarkIcon mark={mark} />}
             {children}
           </a>
         );
       },
     }),
-    [gui, onPicture],
+    [onPicture, mine],
   );
   return <SharedMarkdown text={text} plugins={plugins} components={components} />;
 });

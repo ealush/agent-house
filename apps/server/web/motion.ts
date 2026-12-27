@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { changing } from './pageChange.ts';
+import { changing, further } from './pageChange.ts';
 
 /**
  * Which way a navigation goes, so the new view arrives from there: down or up
@@ -23,15 +23,20 @@ let owed: (() => void) | null = null;
  * this first, or the one before would land last and leave the page where you no longer are.
  */
 export const landOwed = () => owed?.();
+/** The page shown is being left: the next one is still to come. */
+export const leaving = () => !!owed;
 export function transition(fn: () => void, heading?: Heading | null) {
   const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void>; skipTransition?: () => void } };
   landOwed();
-  if (running) return fn();
+  if (running) return further(), fn();
   if (!d.startViewTransition || document.hidden || calm()) {
     changing(landOwed, null);
     return fn();
   }
   running = true;
+  // The keyboard is out of the session you leave: an Enter there would still send its message, a digit answer it.
+  const on = document.activeElement;
+  if (onComputer() && on instanceof HTMLElement && on.closest('.session-body')) on.blur();
   const land = (owed = () => {
     if (owed !== land) return;
     owed = null;
@@ -51,7 +56,9 @@ export function transition(fn: () => void, heading?: Heading | null) {
     delete root.dataset.vtRun;
   };
   let t: ReturnType<NonNullable<typeof d.startViewTransition>> | undefined;
-  const ended = changing(landOwed, () => {
+  // Drawn at once: a press that lands it is handed on in the same breath, and what takes it (the
+  // tab bar) would still go by the page before.
+  const ended = changing(() => flushSync(landOwed), () => {
     t?.skipTransition?.();
     done();
   });

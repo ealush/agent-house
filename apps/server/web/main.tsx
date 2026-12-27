@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { AskHost } from './ask.tsx';
 import { Toasts } from './toast.tsx';
-import { authApi, type AuthStatus } from './auth.ts';
+import { authStatus, type AuthStatus } from './authStatus.ts';
 import { hubSpaces, openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
 import { installClientLog } from './clientLog.ts';
@@ -13,14 +13,14 @@ import { installEdges } from './edges.ts';
 import { installHardwareKeyboard } from './hardwareKeyboard.ts';
 import { installWindowControls } from './windowControls.ts';
 import { installPointer } from './pointer.ts';
+import { installPressAnswers } from './pressAnswers.ts';
 import { installSwitch } from './switch.ts';
 import { installCaretDirection } from './caretDir.ts';
-import { fetchingAhead, lazyRetry } from './hostReach.ts';
+import { fetchingAhead, lazyRetry, untilHere } from './hostReach.ts';
 import { loadNewBuild } from './newBuild.ts';
 // The lock screen, only for a device that isn't signed in: off the critical path every signed-in launch takes.
 const Lock = lazyRetry(() => import('./Lock.tsx').then((m) => ({ default: m.Lock })));
 import { installTabStops } from './rove.ts';
-import { installTooltips } from './tooltip.ts';
 import { KEYBOARD } from './motion.ts';
 
 // This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
@@ -32,14 +32,15 @@ installSlide();
 installEdges();
 installHardwareKeyboard();
 installWindowControls();
+// A mouse takes the keyboard to no answer it didn't give (pressAnswers.ts); before the next, which takes the ring away.
+installPressAnswers();
 // Hover is the trackpad's and the Pencil's, never a finger's tap left behind (pointer.ts).
 installPointer();
 installSwitch();
 // The caret stands at the end of a Hebrew or Arabic line that's written next (caretDir.ts).
 installCaretDirection();
-// A radio group or a row of tabs is one Tab stop (rove.ts); a control's title shows to the keyboard too (tooltip.ts).
+// A radio group or a row of tabs is one Tab stop (rove.ts).
 installTabStops();
-installTooltips();
 // What you write in any box, so the page never loads again over it (unsent.ts).
 watchBoxes();
 // ⌘↵ / Ctrl+↵ presses the main button, signed in or on the lock screen (confirm.ts).
@@ -64,6 +65,7 @@ import { loadMarkdown } from './Markdown.tsx';
 import { installWorker } from './notify.ts';
 import { Unreachable } from './Unreachable.tsx';
 import { isNetworkError } from './errors.ts';
+import { outOfConnections } from './otherTabs.ts';
 import { loadMenus } from './AhMenu.tsx';
 import { loadCommandViews } from './shortcuts.tsx';
 
@@ -96,23 +98,20 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
  */
 function Gate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  /** The host can't be reached (nor asked whether this device is signed in): ah's own screen. */
-  const [away, setAway] = useState(false);
+  /** The host can't be reached (nor asked whether this device is signed in), or not from this tab: ah's own screen. */
+  const [away, setAway] = useState<false | 'host' | 'crowded'>(false);
   const check = () =>
-    authApi
-      .status()
+    authStatus()
       .then((s) => {
         // Signed out, refused or revoked: nothing read while it was signed in is kept for the next.
         if (s.enabled && !s.authenticated) hubSpaces.list = null;
         setAway(false);
         setStatus(s);
       })
-      .catch((e) => {
+      .catch(async (e) => {
         // Out of reach, or too slow to say (Tailscale down): never taken for "no sign-in here".
-        if (isNetworkError(e) || (e as Error)?.name === 'TimeoutError') {
-          setAway(true);
-          return;
-        }
+        const late = (e as Error)?.name === 'TimeoutError';
+        if (isNetworkError(e) || late) return setAway(late && (await outOfConnections()) ? 'crowded' : 'host');
         // An older server without auth routes: nothing to gate.
         setStatus({ enabled: false, enrolled: true, authenticated: true, password: false });
       });
@@ -124,7 +123,7 @@ function Gate() {
     return () => window.removeEventListener('ah:unauthorized', check);
   }, []);
 
-  if (!status) return away ? <Unreachable onRetry={check} /> : null;
+  if (!status) return away ? <Unreachable crowded={away === 'crowded'} onRetry={check} /> : null;
   if (status.enabled && !status.authenticated)
     return (
       <Suspense fallback={null}>
@@ -145,8 +144,8 @@ whenIdle(() => void loadMarkdown().catch(() => {}));
 whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
 whenIdle(() => void loadMenus().catch(() => {}));
-// New session (App.tsx), so it opens at once.
-whenIdle(() => void import('./NewDialog.tsx').catch(() => {}));
+// A control's title shows to the keyboard too.
+whenIdle(() => untilHere(() => import('./tooltip.ts').then((m) => m.installTooltips())));
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.
 whenIdle(() => void loadCommandViews().catch(() => {}));
 // iOS Safari: the message box rides the keyboard (keyboardRide.ts).

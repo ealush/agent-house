@@ -18,13 +18,13 @@ struct AskSummaryView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 RequestMark()
                 Group {
-                    if let title = parts.title { AskWords.text(title.question, theme, style: .callout) } else { Text(parts.kind) }
+                    if let title = parts.title { AskWords.text(title.question, theme, style: .callout, links: true) } else { Text(parts.kind) }
                 }
                 .foregroundStyle(theme.text).fixedSize(horizontal: false, vertical: true)
             }
             .font(.ah(MacCheck.on ? .body : .callout).weight(.semibold))
             if let lead = parts.title?.lead {
-                Text(AskParts.keepingPaths(lead)).font(.ah(.callout)).foregroundStyle(theme.text)
+                AskWords.text(lead, theme, style: .callout, links: true).font(.ah(.callout)).foregroundStyle(theme.text)
                     .fixedSize(horizontal: false, vertical: true)
             }
             // A screen in front of the prompt is read whole: its words are the instructions.
@@ -46,7 +46,7 @@ struct AskSummaryView: View {
                 ReviewList(items: parts.review)
             }
             if parts.title == nil, let question = parts.question {
-                AskWords.text(question, theme, style: .callout).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                AskWords.text(question, theme, style: .callout, links: true).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
             }
             if let says = parts.says {
                 if says.contains("   ") {
@@ -135,6 +135,8 @@ struct AskTarget {
     private func give(_ what: String, _ choice: String, last: Bool = true, _ send: () async throws -> Void) async -> Bool {
         gate?.answered()
         let outcome = await hub.answer(row.key, choice, prompt: row.dto.askId, last: last, send: send)
+        // Felt here and nowhere else, so an answer is felt once: the press was only a press.
+        if let worked = outcome.worked { worked ? Haptics.success() : Haptics.failure() }
         if let said = outcome.said(what) { notify(said.text, said.failed) }
         return outcome == .taken
     }
@@ -156,6 +158,7 @@ struct AskTarget {
         } catch {
             notify("Couldn’t \(what): \(APIError.wrap(error).message)", true)
         }
+        Haptics.failure()
         return false
     }
 
@@ -393,7 +396,7 @@ struct AskPanelView: View {
             }
             if ask.gate?.back == true || onUseTerminal != nil {
                 HStack(spacing: 16) {
-                    if ask.gate?.back == true { GateBackButton(target: target).modifier(AskSecondaryAction()) }
+                    if ask.gate?.back == true { GateBackButton(target: target).modifier(AskSecondaryAction()).takesSteadyTaps() }
                     if let onUseTerminal { MoreWaysToAnswer(terminal: onUseTerminal) }
                 }
             }
@@ -702,7 +705,7 @@ struct ApproveDenyView: View {
                     .fontWeight(.semibold)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(AnswerStyle(look: .filled, ring: keys.focused && cursor.index == 0, centered: true))
+                .answer(look: .filled, ring: keys.focused && cursor.index == 0, centered: true)
                 .modifier(StepsBack(on: sent != nil && sent != "approve"))
                 Button(role: .destructive) {
                     answer(false)
@@ -713,10 +716,10 @@ struct ApproveDenyView: View {
                     }
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(AnswerStyle(ring: keys.focused && cursor.index == 1, centered: true))
+                .answer(ring: keys.focused && cursor.index == 1, centered: true)
                 .modifier(StepsBack(on: sent != nil && sent != "deny"))
             } else if let onReply {
-                Button("Reply", action: onReply).buttonStyle(AnswerStyle(look: .filled, centered: true))
+                Button("Reply", action: onReply).answer(look: .filled, centered: true)
             }
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)
@@ -742,10 +745,10 @@ struct ApproveDenyView: View {
 
     private func answer(_ approve: Bool) { Self.answer(approve, cursor: cursor, target: target) }
 
-    private static func answer(_ approve: Bool, cursor: RowCursor, target: AskTarget) {
+    static func answer(_ approve: Bool, cursor: RowCursor, target: AskTarget) {
         guard cursor.sent == nil else { return }
-        // Denying is an answer, not a failure: a firm tap, not the warning's double buzz.
-        if approve { Haptics.success() } else { Haptics.threshold() }
+        // Felt as pressed. Whether it worked is felt when the host has replied (`AskTarget.give`).
+        if approve { Haptics.tap() } else { Haptics.threshold() }
         cursor.sent = approve ? "approve" : "deny"
         Task {
             await target.answer(approve: approve)
@@ -842,7 +845,7 @@ struct ScreenChoiceRow: View {
 }
 
 /// A permission picker's rows as buttons; digits (or a row's own hotkey) pick, arrows move.
-private struct ScreenChoicesView: View {
+struct ScreenChoicesView: View {
     let target: AskTarget
     let options: [AskDTO.ScreenOption]
     let keys: AskKeyInput
@@ -876,7 +879,7 @@ private struct ScreenChoicesView: View {
                         sending: sent == option.key
                     )
                 }
-                .buttonStyle(AnswerStyle(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index))
+                .answer(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index)
                 .disabled(sent != nil)
                 .modifier(StepsBack(on: sent != nil && sent != option.key))
             }
@@ -905,7 +908,7 @@ private struct ScreenChoicesView: View {
         return true
     }
 
-    private static func pick(_ option: AskDTO.ScreenOption, cursor: RowCursor, target: AskTarget) {
+    static func pick(_ option: AskDTO.ScreenOption, cursor: RowCursor, target: AskTarget) {
         guard cursor.sent == nil else { return }
         cursor.sent = option.key
         Haptics.selection()
@@ -1006,7 +1009,11 @@ final class QuestionFormModel {
     }
 
     /// The Answer button. Only keys are held back (`AskKeyInput.press`): a tap is always meant.
-    func tapAnswer() { Task { await send() } }
+    func tapAnswer() {
+        guard form.complete, phase == .idle else { return }
+        Haptics.tap()
+        Task { await send() }
+    }
 
     func send() async {
         guard form.complete, phase == .idle else { return }
@@ -1064,13 +1071,12 @@ struct QuestionFormView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 if let header = question.header {
-                                    Text(header).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted)
+                                    AskWords.text(header, theme, style: .caption, breaksWords: true).font(.ah(.caption).weight(.regular)).foregroundStyle(theme.muted).onItsOwnSide(header)
                                 }
                                 // The whole question, however long: it's what you're answering.
-                                ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
+                                ((RequestMark.among(theme) + AskWords.text(question.question, theme, style: MacCheck.on ? .body : .callout, links: true, breaksWords: true)).font(.ah(MacCheck.on ? .body : .callout).weight(.semibold)) + Text(question.multiSelect ? "  Pick any." : "").font(.ah(.caption)).foregroundStyle(theme.muted))
                                     .fixedSize(horizontal: false, vertical: true)
-                                    // The mark is for the eyes alone.
-                                    .accessibilityLabel(AskWords.spoken(question.question) + (question.multiSelect ? "  Pick any." : ""))
+                                    .onItsOwnSide(question.question)
                             }
                             if question.hasPreviews {
                                 previewed(qi, question)
@@ -1082,6 +1088,8 @@ struct QuestionFormView: View {
                                     otherRow(qi)
                                 }
                                 .frame(maxWidth: AnswerLayout.column, alignment: .leading)
+                                // Under the question, whichever side it starts on.
+                                .frame(maxWidth: .infinity, alignment: Bidi.firstStrong(question.question) == .rightToLeft ? .trailing : .leading)
                             }
                         }
                         .padding(.leading, edge)
@@ -1096,7 +1104,7 @@ struct QuestionFormView: View {
                             } label: {
                                 Text(model.phase == .sending ? "Sending…" : "Answer").fontWeight(.semibold).lineLimit(1)
                             }
-                            .buttonStyle(AnswerStyle(look: model.form.complete ? .filled : .waiting, ring: keys.focused && model.cursor == .submit, centered: true))
+                            .answer(look: model.form.complete ? .filled : .waiting, ring: keys.focused && model.cursor == .submit, centered: true)
                             .disabled(!model.form.complete || model.phase == .sending)
                             // ⌘Return, from a typed answer too, is a key: held back as the card's
                             // others are (`AnswerGate`). It has no size: hidden from accessibility, a
@@ -1162,15 +1170,15 @@ struct QuestionFormView: View {
                         .modifier(AnswerMark())
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    AskWords.text(option.label, theme)
-                    if let d = option.description { AskWords.text(d, theme, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet)) }
+                    AskWords.text(option.label, theme, breaksWords: true).onItsOwnSide(option.label)
+                    if let d = option.description { AskWords.text(d, theme, style: .footnote, breaksWords: true).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet)).onItsOwnSide(d) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: option.description != nil), alignment: .leading)
                 digit(oi + 1)
             }
         }
-        .buttonStyle(AnswerStyle(look: on ? .picked : .plain, ring: keys.focused && model.cursor == .option(qi, oi)))
+        .answer(look: on ? .picked : .plain, ring: keys.focused && model.cursor == .option(qi, oi))
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
@@ -1211,8 +1219,8 @@ struct QuestionFormView: View {
     private func otherRow(_ qi: Int) -> some View {
         if model.otherOpen.contains(qi) {
             (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: AnswerLayout.apart)) : AnyLayout(HStackLayout(spacing: AnswerLayout.apart))) {
-                AnswerField(focus: { typing = qi }) {
-                    TextField("Type your answer", text: Binding(get: { model.form.drafts[qi].text }, set: { model.form.setOther(qi, text: $0.replacingOccurrences(of: "\n", with: " ")) }), prompt: Text("Type your answer").foregroundStyle(theme.answer(\.hint)))
+                AnswerField(hint: "Type your answer", empty: model.form.drafts[qi].text.isEmpty, focus: { typing = qi }) {
+                    TextField("Type your answer", text: Binding(get: { model.form.drafts[qi].text }, set: { model.form.setOther(qi, text: $0.replacingOccurrences(of: "\n", with: " ")) }), prompt: Text(verbatim: ""))
                         .focused($typing, equals: qi)
                         .submitLabel(model.form.complete ? .send : .next)
                         .onSubmit { if model.typed(qi) { keys.take() } }
@@ -1221,12 +1229,12 @@ struct QuestionFormView: View {
                 // A form with more to it has its own Answer under everything.
                 if model.form.instant, model.form.complete {
                     Button { model.tapAnswer() } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
-                        .buttonStyle(AnswerStyle(look: .filled, centered: true))
+                        .answer(look: .filled, centered: true)
                         .disabled(model.phase == .sending)
-                        .transition(.opacity)
+                        .transition(.moves(.opacity))
                 }
             }
-            .animation(.snappy(duration: 0.18), value: model.form.complete)
+            .animation(.moves(.snappy(duration: 0.18)), value: model.form.complete)
         } else {
             // One more choice, drawn as the others are: its own glyph where their circles are.
             Button { model.openOther(qi) } label: {
@@ -1236,7 +1244,7 @@ struct QuestionFormView: View {
                     digit(model.form.questions[qi].options.count + 1)
                 }
             }
-            .buttonStyle(AnswerStyle(ring: keys.focused && model.cursor == .other(qi)))
+            .answer(ring: keys.focused && model.cursor == .other(qi))
         }
     }
 }

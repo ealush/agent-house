@@ -36,19 +36,75 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 - **Sign-ins end** after 24 hours unused, and after 30 days in any case
   ([change it](docs/configuration.md#sign-in)). On https they are HttpOnly, `SameSite=Strict`, `__Host-`
   cookies.
-- **The `ah` command** uses a token only your user can read. Other hosts get tokens of their own, which
-  you can revoke.
+- **The `ah` command** uses a token only your user can read.
+- **An API token is a full shell on this machine.** Whoever holds one, on whatever computer they keep it,
+  can start sessions here, type into them and open a terminal. Make one only for a machine you trust as
+  much as this one, and revoke it in Settings → Security when you're done with it.
+
+**Some things only you decide.** These take a person signed in, in your browser or the app:
+
+- answering a question put to you, and a job's go-ahead;
+- a yes that says more than yes ("don't ask again", "allow this host in the future");
+- a dangerous command (removing a folder outside the session's own and the system's temporary ones is one, and so
+  is removing what can't be read: a variable, a command's answer but `mktemp -d`'s, what `xargs` hands on), and what lands on the trunk or lets it: a merge, an approval, a write to a branch
+  through GitHub's API, or a push. A push is ordinary only when each branch it names isn't the trunk, or it names none;
+- putting a session in a mode that lets it do more without asking than the one it has;
+- starting an agent with arguments of your own, which can carry a first message, a conversation or settings
+  (anyone else's say its model, its effort, or a mode that asks), adding an agent, and changing the environment
+  every session starts with;
+- leaving words in an agent's message box without sending them, and putting back a message you took out of its queue;
+- saying which session supervises another (a supervisor does among its own workers);
+- merging and marking a layer reviewed in Review, and what counts there as your decision: one a session adds
+  carries its name, and holds nobody;
+- writing in a session's side chat, and the models you connected for it;
+- changing what a job of yours does, or a Space's rules (a Space's own Chief changes its rules too);
+- seeing who is signed in, and making or ending a sign-in, a device, a passkey or an API token.
+
+A session is refused, and so are an agent's own page previewed in the app, an API token, and any call
+nobody can name: the `ah` command in your own terminal looks the same as an agent's shell that lost its
+identity. That terminal keeps two things, because they're how you get in when no device is signed in:
+`ah auth code` and `ah auth password`. A supervisor that names itself still approves its workers' plain
+prompts. Settings → Security says of each decision whether it was you, on which device, which session,
+the command line or an API token.
+
+**What nobody can be named for says so.** A message, a mail, a question, a notice, a job's words or a draft
+that came without a session, and from no one signed in, reads "Sender unknown", to you and to the agent
+it's for. It's never passed off as yours, nor as whoever it says it is, and isn't kept among your recent
+prompts. That includes `ah send` from your own terminal, and a job somebody else reworded: its words are from whoever
+last changed them. A session ah has no record of is nobody it can name either. A session can't be called
+"Agent House", "ah", "You", "Me", "User", "Owner" or "Sender unknown", nor by a session's id, nor anything that looks the same or puts more behind it ("You (iPhone)"). One called as another
+live session is told with its id. Who wrote in a session's message box is said
+over it, by what ah knows of the call, and what you've written there only you change or empty. Keys typed straight into a terminal carry no sender.
+
+A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:
+none of these lands anything. Queued messages may be moved, dropped or sent at once by a call nobody can name;
+the log says so, and the words stay whose they were. One taken out goes back only by you, or by the session
+that took it out.
+
+**In a House, update every machine, the main one first.** Each machine checks all this itself, but only its main
+one knows who asked. An older main one doesn't say when nobody can be named for a call, so a newer machine takes
+that call's words for yours. On an older second machine, what's typed at that machine itself still reads as yours.
+
+This raises the bar; it isn't a wall. A Space's rules and memory are files in its folder: whoever can write files
+as you can write them. A program running as you can type into a session's terminal, read
+ah's files, or make itself a sign-in with `ah auth code`. Anything it signs in shows in Settings → Security.
+Commands are told by how they're written: a merge inside a script, behind an alias, by git's own settings
+(`-c remote.origin.push=…`) or another tool, a branch `xargs` hands on, or a plain `git push` while on `main` isn't recognized, unless the same command went to `main` first. If tmux itself fails between a
+message and its Enter, the message stays in the box, unsent and unnamed, and would go in with your next one.
 
 Approve and Deny check that the session is still asking the same thing before they type anything.
 
 > [!WARNING]
-> `"auth": { "mode": "off" }` removes the second lock. Anyone who gets past the first has a shell. The
-> server warns you each time it starts.
+> `"auth": { "mode": "off" }` removes the second lock. Anyone who gets past the first has a shell, and
+> what only you decide is decided by whoever asks: ah can't tell you from an agent. The server warns you each time it starts.
 
 ## If you lose a device
 
-1. On a device that's signed in, open **Settings → Security** and remove the lost one. That closes its
-   terminals and streams at once.
+1. On a device that's signed in, open **Settings → Security** and remove the lost one: a browser's
+   passkey under **Passkeys**, the app under **Enrolled devices**. That ends every sign-in made with it
+   and closes their terminals and streams at once. A passkey your devices share (iCloud Keychain, a
+   password manager) signs all of them out. A browser that signed in with the master password has no
+   passkey: **Sign out** beside it, and change the password on the host.
 2. Remove it from your Tailscale network too.
 3. If you have no other device, run `ah auth code` on the host and sign in there. If you've lost every
    passkey, this is also how you get back in.
@@ -63,7 +119,8 @@ Approve and Deny check that the session is still asking the same thing before th
   them for tagged devices), so shared nodes, tagged servers and other users get 403.
 - **A lost or borrowed device.** Every device must sign in with a passkey (or the
   optional master password); sessions expire after 24h idle / 30 days, and can be
-  revoked from any signed-in device, which also closes their open terminals.
+  revoked from any signed-in device, which also closes what they have open: terminals and
+  streams, on this machine and on ones linked through it.
 - **A lost or stolen phone running the native app.** The iPhone/iPad app enrolls with the
   same host-issued one-time code, then holds a device key that never leaves the Secure
   Enclave and needs Face ID/Touch ID to sign. Each sign-in signs a fresh, single-use
@@ -105,10 +162,13 @@ Test paths are inside [`apps/server`](apps/server).
 | Invariant | Test |
 |---|---|
 | Listens on loopback only; no flag overrides it | `test/security/authz.test.ts` |
+| What only a person decides is decided by one signed in, on any device; not by a session, an API token or a call that names nobody. The log says which it was | `test/security/person.test.ts`, `test/security/doors.test.ts` |
 | Default deny: every route but the sign-in surface needs a session or token | `authz.test.ts` (route matrix) |
 | Writes need X-AH + ah's exact Origin (scheme, host and port: another port on the same name is another site) | `authz.test.ts`, `websocket.test.ts` |
 | Host allowlist; Serve requests need the owner's identity; loopback ignores the header | `authz.test.ts`, `websocket.test.ts` |
 | WebSockets: same checks; revoke closes them; oversized frames don't crash ah | `websocket.test.ts` |
+| The event streams' WebSocket (`/ws/live`, that one spelling): a terminal's checks; each subscription answered as its GET is, and only event streams; a sign-in that ends or runs out closes it; malformed frames and floods close it alone | `test/security/live.test.ts`, `server/admission.test.ts` |
+| Access that ends ends what it has open, at once: a machine's token taken back, a sign-in revoked (linked machines' streams too), a device removed, a machine removed from the House, a sign-in that runs out unused | `test/security/revoked.test.ts`, `revoked-machine.test.ts`, `expired.test.ts`, `native.test.ts` |
 | Native app: writes need X-AH; Origin may be absent only with a native bearer (or on the native sign-in routes) and no cookie; bearer and cookie secrets never substitute for each other | `test/security/native.test.ts` |
 | Native sign-in: code spent only after the key proves possession; signatures bound to purpose/Host/challenge/label; revoking a sign-in or removing a device cuts its streams and terminals | `test/security/native.test.ts` |
 | Native push: only a native sign-in registers an APNs token; signing out, revocation or removing the device drops it; tokens go only to Apple's origins | `test/security/apns.test.ts`, `server/apns.test.ts` |
@@ -128,6 +188,7 @@ Test paths are inside [`apps/server`](apps/server).
 | Voice: audio and its text go only to the speech and cleanup subscriptions chosen in Settings → Voice, each with its own key; audio is held in memory for the one request and never written; the activity log records that a dictation happened and its size, never the words; the cleanup model gets the transcript as tagged data with rules not to act on it | `server/voice.test.ts`, `test/voice.test.ts`, `authz.test.ts` |
 | Files: configured roots only, symlinks resolved, uploads 0600, downloads sandboxed; media (`/api/fs/media`) also from `files.media`, read-only, pictures, video and sound only by the real path's extension; a linked file also from the agents' artifact folders (`files.artifacts`), read-only, never listed or written | `files.test.ts`, `server/files.test.ts` |
 | Uploads stream to a hidden part file and take their name only when whole; size, upload-folder total and free disk space are capped (`uploads` in config); refused, cut or stalled uploads leave nothing behind; names can't leave the folder | `test/reliability.test.ts` |
+| Removing a passkey ends every sign-in made with it, this device's own too, and closes its streams and terminals, those on joined hosts too; a sign-in under way with it, and a passkey or an app its device had begun to add, are refused. One whose passkey was removed before ah did this ends as ah starts. A sign-in from before ah kept its passkey's id, that another passkey of the same name may have made, ends only when you say so | `test/security/passkeys.test.ts`, `server/auth.test.ts`, `test/hosts.test.ts` |
 | Setup codes spent only after a passkey verifies; throttling per mechanism/source | `server/auth.test.ts` |
 | Unreadable auth state stops startup instead of starting empty | `server/auth.test.ts` |
 | ah crashing or being killed never kills sessions | `test/tmux.test.ts` |
@@ -176,6 +237,18 @@ encrypted with a key the server derives from that device's sign-in (`cacheSecret
 `auth.json`, HMAC'd with the session); the key is fetched after sign-in and never
 stored. Signing out deletes the cache; a revoked or expired sign-in leaves only
 ciphertext nobody can read, and the next sign-in clears it.
+
+What you've written and the host doesn't have yet (drafts, a message on its way) is in the browser's
+`localStorage` (`ah.words.*`), as notes are, and **not encrypted**: it has to be there in the step
+that wrote it, and still be there if the sign-in runs out first. ah removes it as soon as the host has it.
+"Lock now" hands it to the host if it can, then removes it, asking first about what the host doesn't
+have; a sign-in revoked from elsewhere, or expired, leaves it on that device. Never sent, it goes when it's 30 days old
+and pages opened on 30 different days have found it so.
+
+**Removed means ah no longer has it, not that it's wiped from the disk.** A browser may keep what a page
+stored and deleted readable in its own files for a while (measured in Chromium), out of ah's reach:
+whoever can read this device's disk may find it there. Encrypt the disk of a device you may lose, or
+write in a private window, whose storage the browser drops when it closes.
 
 ## Hardening checklist
 

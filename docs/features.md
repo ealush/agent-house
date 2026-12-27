@@ -149,8 +149,9 @@ A Chief of Staff is an agent that runs a Space for you. Tell it what you want in
 Its workers show under it, and you can open and talk to any of them yourself. Workers can report to the Chief
 but can't control it.
 
-Start one from the Space's page with **Start Chief of Staff**, or with `ah space chief <space>`. It can be
-almost any agent you have.
+Start one from the Space's page with **Start Chief of Staff**. It can be almost any agent you have. Who
+supervises whom is yours to say, signed in, so `ah space chief <space>` works only from a Chief that's
+already there, or where sign-in is off.
 
 ![A Chief of Staff splits a task between three sessions on two computers, and passes on a message from one](images/chief.gif)
 

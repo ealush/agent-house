@@ -65,9 +65,13 @@ export const HELP = `usage: ah <command>
   history [--json]                            ended and saved conversations
   new <harness> [--on HOST] [--cwd DIR] [--name N] [--session S] [--continue] [--worktree|--no-worktree]
       [--mode M] [--model M] [--effort E] [--trust] [--prompt "TEXT"] [--args "EXTRA"] [--request-id ID] [--json]
+                                              start an agent. It reads --prompt as from "Sender unknown", or from the session that
+                                              ran this: only words you type in ah, signed in, are yours. --args other than a model,
+                                              an effort or a mode that asks: start it in ah
   attach <target>                             open a session in this terminal
   send <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
-                                              type in now, queue if busy, resume if dead (also: write)
+                                              type in now, queue if busy, resume if dead (also: write).
+                                              --no-enter is for a shell: only you, signed in, leave words in an agent's box
   write <target> <text…|-> [--no-enter] [--id ID] [--now|--urgent] [--wait [--timeout SECS]] [--json]
                                               write a message to a session (alias for send)
   read <target> [-n LINES] [--screen] [--last] [--feed [--before SEQ]] [--conversation] [--json]
@@ -108,8 +112,9 @@ export const HELP = `usage: ah <command>
                                               schedule agent work (no trigger: run it with \`job run\`)
   job edit <id> [--name N] [--every D | --cron E | --at T] [--skip-if-busy|--no-skip-if-busy] [--if-live|--no-if-live] [--json]
   job show|pause|resume|cancel|run <id> [--json]
-                                              one job and its runs; change what it does next
-  job decide <run> (yes|no | --choice "…" | --text "…") [--note "…"] [--json]
+                                              one job and its runs; change what it does next. A job you made in ah, signed in,
+                                              is edited, resumed and run there: here it can only be paused or cancelled
+  job decide <run> (yes|no | --choice "…" | --text "…") [--note "…"] [--json]   (only where sign-in is off: otherwise you answer in ah, signed in)
                                               answer a job waiting on your decision: go ahead or stop, one of its options, or words
   job resolve <run> resend|leave [--json]     a run that may or may not have arrived
   heartbeat <target> --every <dur> [--text "…"] [--name N] [--allow-busy] [--wake-ended] [--until delivered|finished] [--max-runs N] [--json]
@@ -159,8 +164,8 @@ export const HELP = `usage: ah <command>
   hooks install|uninstall|status              wire Claude Code / Codex status hooks
   auth code                                   one-time code to set up a new device (10 min)
   auth password [--remove]                    set the optional master password
-  auth token <name>                           token for another host to proxy this one
-  auth status                                 passkeys, signed-in devices, recent activity
+  auth token <name>                           Settings → Security, signed in: a token for another host (from here only where sign-in is off)
+  auth status                                 Settings → Security, signed in: passkeys, devices, activity (from here only where sign-in is off)
   trust [--json]                              folders you've trusted for agents on this machine
   trust forget <path> [--project|--space]     take that back: agents there ask you again
   peers trust <peer> <token>                  use a token issued by <peer> (on the hub)
@@ -181,13 +186,16 @@ export const HELP = `usage: ah <command>
   space new <name> [--project FOLDER]… [--prefs "…" | --file FILE] | space rename <name> <new name>
   space remove|restore|prefs|memory|projects|move|context|artifacts|chief … [--json]
                                               Spaces: sessions with shared AGENTS.md preferences and memory
+                                              You start a Chief (chief) and change its rules (prefs) and memory on the Space's page, signed in;
+                                              from here, a Chief does
   notes [--json] | note show|new|edit|handoff|export|delete … [--json]
                                               Scratchpad notes synced across devices and handed off to agents
   search <query> [--all] [--host H] [--space P] [--role R] [--in transcripts|chats] [--lineage REF] [-n N] [--json]
                                               full-text search across sessions and chats
   supervise <target> [--role chief|worker|reviewer|none] [--managed-by TARGET|none] [--mute|--unmute]
             [--escalate-after SECS] [--tag T] [--clear-tags] [--json]
-                                              configure session role, supervisor ownership, fail-open alert muting & tags
+                                              Who supervises whom: the Space's page or New session, signed in; from here, a
+                                              supervisor for its own workers. Muting, escalation and tags: from here too
   audit [--session TARGET] [--event PREFIX] [-n LIMIT] [--json]
                                               inspect the host's audit log (including cross-session actor attribution)
   mail send <target|siblings|*> <body…|-> [--subject "…"] [--kind message|directive|report|blocker|handoff] [--thread ID] [--wake] [--json]
@@ -205,6 +213,13 @@ let targetHost = process.env.AH_TARGET_HOST?.trim() || null;
 function apiPath(path) {
   return targetHost ? `/h/${encodeURIComponent(targetHost)}${path}` : path;
 }
+
+/** Whether this host asks people to sign in: then only one who has decides, never a command. */
+const signInOn = async () => (await call('GET', '/api/hello')).auth !== false;
+const howToAnswer = async (asked) => {
+  const signIn = await signInOn();
+  return `${signIn ? '' : 'answer with: '}${howToDecide({ ...asked, signIn })}`;
+};
 
 async function call(method, path, body, { throwOnError = false, lost = false } = {}) {
   let res;
@@ -282,6 +297,14 @@ async function houseOutcome(to) {
   }
   return hosts;
 }
+
+/** How a paused job goes on: whoever may stop one can't always start it again. */
+const resumedBy = async (job) => {
+  const by = job.createdBy ?? '';
+  if (/^(?:session|system):/.test(by)) return '. The session that made it can resume it, or you, in ah';
+  const yours = /^(?:device:|open$|before$)/.test(by) && (await signInOn());
+  return yours ? '. Only you can resume it: in ah, signed in' : `. To go on: ah job resume ${job.id}`;
+};
 
 function fail(msg) {
   console.error(`ah: ${msg}`);
@@ -1214,7 +1237,8 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (flag(args, '--json')) return console.log(JSON.stringify({ jobs, state }, null, 2));
       if (!jobs.length) return console.log('no jobs');
       table([['ID', 'NAME', 'STATE', 'NEXT', 'LAST RUN'], ...jobs.map((j) => [j.id, j.name, j.state, j.nextRunAt ? new Date(j.nextRunAt * 1000).toLocaleString() : '', j.lastRun ? `${j.lastRun.state}${j.lastRun.error ? `: ${j.lastRun.error}` : ''}` : ''])]);
-      for (const w of state.waiting) console.log(`\n● ${w.name} needs your decision (run ${w.runId}): ${w.title}\n  ${howToDecide(w)}`);
+      const signIn = state.waiting.length > 0 && (await signInOn());
+      for (const w of state.waiting) console.log(`\n● ${w.name} needs your decision (run ${w.runId}): ${w.title}\n  ${howToDecide({ ...w, signIn })}`);
       for (const u of state.uncertain) console.log(`\n? ${u.name}: may not have arrived (run ${u.runId}): ah job resolve ${u.runId} resend|leave`);
       return;
     }
@@ -1384,7 +1408,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (['pause', 'resume', 'cancel', 'run'].includes(sub)) {
         const out = await call('POST', `/api/jobs/${encodeURIComponent(args[0] ?? '')}/${sub}`);
         if (json) return console.log(JSON.stringify(out, null, 2));
-        return console.log(`${out.id} ${out.state}`);
+        return console.log(`${out.id} ${out.state}${sub === 'pause' ? await resumedBy(out) : ''}`);
       }
       if (sub === 'decide') {
         const note = opt(args, '--note', undefined);
@@ -1439,7 +1463,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const id = args[0] || fail(`usage: ah heartbeat ${sub} <job-id>`);
         const out = await call('POST', `/api/jobs/${encodeURIComponent(id)}/${verb}`);
         if (json) return console.log(JSON.stringify(out, null, 2));
-        return console.log(`${out.id} ${out.state}`);
+        return console.log(`${out.id} ${out.state}${verb === 'pause' ? await resumedBy(out) : ''}`);
       }
       const targetArg = args.shift();
       const every = opt(args, '--every', undefined);
@@ -1923,7 +1947,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const run = await call('POST', `/api/jobs/${encodeURIComponent(job.id)}/run`);
         if (!shouldWait) {
           if (json) return console.log(JSON.stringify({ forwarded: true, mode: 'decide', uid: live.uid, jobId: job.id, runId: run.id }, null, 2));
-          console.log(`forwarded as decision ${run.id} (job ${job.id}); answer in Inbox or: ah job decide ${run.id} yes|no`);
+          console.log(`forwarded as decision ${run.id} (job ${job.id}); ${await howToAnswer({ runId: run.id })}`);
           return;
         }
         const settled = await waitForDecision(run.id, { timeout });
@@ -1986,7 +2010,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         process.exit(decision === 'answered' ? 0 : 2);
       }
       if (json) return console.log(JSON.stringify(out, null, 2));
-      return console.log(`${out.id}  ${out.existed ? 'already asked, and still open' : 'asked'}${currentSessionUid() ? ': the answer comes to this session as a message; carry on with what does not depend on it' : `; answer with: ${howToDecide({ runId: out.id, options, freeText: true })}`}`);
+      return console.log(`${out.id}  ${out.existed ? 'already asked, and still open' : 'asked'}${currentSessionUid() ? ': the answer comes to this session as a message; carry on with what does not depend on it' : `; ${await howToAnswer({ runId: out.id, options, freeText: true })}`}`);
     }
     case 'notify': {
       const json = flag(args, '--json');
@@ -2029,7 +2053,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       const run = await call('POST', `/api/jobs/${encodeURIComponent(job.id)}/run`);
       if (!shouldWait) {
         if (json) return console.log(JSON.stringify({ jobId: job.id, runId: run.id, state: 'waiting' }, null, 2));
-        console.log(`${run.id}  waiting for decision (job ${job.id}); answer with: ${howToDecide({ runId: run.id, options, freeText })}`);
+        console.log(`${run.id}  waiting for decision (job ${job.id}); ${await howToAnswer({ runId: run.id, options, freeText })}`);
         return;
       }
       const settled = await waitForDecision(run.id, { timeout });
@@ -2300,7 +2324,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         return console.log('master password set');
       }
       if (sub === 'token') {
-        const name = args[0] || fail('usage: ah auth token <name-of-the-host-that-will-use-it>');
+        const name = args[0] || fail('usage: ah auth token <name-of-the-host-that-will-use-it>  (made in Settings → Security, signed in; from here only where sign-in is off)');
         const { token } = await call('POST', '/api/auth/tokens', { name });
         return console.log(`\n  ${token}\n\n  On ${name}, run:  node bin/ah.js peers trust ${hostnameGuess()} ${token}\n  Shown once; revoke it from Security in the app.\n`);
       }
@@ -2617,7 +2641,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
       if (sub === 'chief') {
         const requestId = requestIdOf(args);
         const asked = [...args];
-        const spaceName = args.shift() || fail('usage: ah space chief <space> [--agent A] [--name N] [--adopt] [--global] [--on HOST --cwd DIR] [--mode M] [--model M] [--prompt "…"] [--request-id ID] [--json]');
+        const spaceName = args.shift() || fail('usage: ah space chief <space>  (yours to start on the Space’s page, signed in; from here, only a Chief starts one)  [--agent A] [--name N] [--adopt] [--global] [--on HOST --cwd DIR] [--mode M] [--model M] [--prompt "…"] [--request-id ID] [--json]');
         const placed = await hostFor(opt(args, '--on', undefined));
         const cwdOn = opt(args, '--cwd', undefined);
         const agent = opt(args, '--agent', undefined);
@@ -3070,7 +3094,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         if (!messages.length) return console.log('inbox empty');
         table([
           ['ID', 'KIND', 'FROM', 'SUBJECT', 'BODY'],
-          ...messages.map((m) => [m.id, m.kind, m.fromUid ?? 'user', m.subject, m.body.split('\n')[0].slice(0, 70)]),
+          ...messages.map((m) => [m.id, m.kind, m.fromUid ?? (m.sender === 'you' ? 'user' : 'unknown'), m.subject, m.body.split('\n')[0].slice(0, 70)]),
         ]);
         return;
       }
@@ -3078,7 +3102,7 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const id = args[0] || fail('usage: ah mail show <id>');
         const m = await call('GET', `/api/fleet/mailbox/${encodeURIComponent(id)}`);
         if (json) return console.log(JSON.stringify(m, null, 2));
-        console.log(`${m.id}  [${m.kind}]  from=${m.fromUid ?? 'user'}  to=${m.toUid}${m.subject ? `  subject=${m.subject}` : ''}${m.ackedAt ? '  (acked)' : ''}`);
+        console.log(`${m.id}  [${m.kind}]  from=${m.fromUid ?? (m.sender === 'you' ? 'user' : `unknown (sent without a session${m.claimedFrom ? `; it says it's from ${m.claimedFrom}` : ''})`)}  to=${m.toUid}${m.subject ? `  subject=${m.subject}` : ''}${m.ackedAt ? '  (acked)' : ''}`);
         console.log(m.body);
         return;
       }

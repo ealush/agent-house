@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
-import { askConfirm, askText } from './ask.tsx';
+import { askConfirm, askConfirmAlso, askText } from './ask.tsx';
 import { authApi, explain, passkeysAvailable, type Overview } from './auth.ts';
 import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';
+import { clearFeedCache } from './gui/feedCache.ts';
+import { passkeyRemoval } from './passkeyRemoval.ts';
 import { copyText } from './selection.ts';
 import { SettingRow } from './SettingRow.tsx';
 import { eventText, inARow, whose } from './auditRuns.ts';
+import { useBriefly } from './useBriefly.ts';
 import type { TrustedView } from '../server/trusted.ts';
 
 const sec = (ms: number) => Math.floor(ms / 1000);
@@ -68,6 +71,26 @@ export function Security({ onLocked }: { onLocked: () => void }) {
     load();
   }
 
+  /** Asks first, saying which sign-ins end with it. This device's own can be one: then it's locked, as Lock now does. */
+  async function removePasskey(p: Overview['passkeys'][number]) {
+    // Asked anew: a device may have signed in with it since this page was opened.
+    const now = await authApi.overview().catch((e) => void setError(explain(e)));
+    if (!now) return;
+    setO(now);
+    const { title, body, also, here } = passkeyRemoval(now, p.id);
+    const ask = { title, body, confirm: 'Remove', danger: true };
+    const answer = also ? await askConfirmAlso({ ...ask, also }) : (await askConfirm(ask)) && { also: false };
+    if (!answer) return;
+    await act(async () => {
+      const { ended } = await authApi.removePasskey(p.id, answer.also);
+      if (here === 'yes' || (here === 'also' && answer.also)) {
+        await clearFeedCache();
+        return onLocked();
+      }
+      setNotice(`Removed ${p.label}.${ended ? ` ${ended === 1 ? '1 sign-in' : `${ended} sign-ins`} ended.` : ''}`);
+    });
+  }
+
   const pk = passkeysAvailable();
   const current = o?.sessions.find((s) => s.current);
   // Sign-in turned off in the host's config: passkeys, devices and locking mean nothing.
@@ -75,13 +98,13 @@ export function Security({ onLocked }: { onLocked: () => void }) {
   const [name, setName] = useState(deviceName);
   // The only address another device can use: ah answers on loopback and its ts.net name, nothing else.
   const address = o?.address ?? (location.hostname.endsWith('.ts.net') ? location.origin : null);
-  const [copied, setCopied] = useState<'yes' | 'no' | null>(null);
+  const [copied, setCopied] = useBriefly<string>(2000);
 
   return (
     <div className="security">
       {!signin && (
         <p className="warn">
-          Sign-in is off on this host (<code>"auth": {'{'} "mode": "off" {'}'}</code> in its config), so anyone who can reach ah gets a shell. Remove that line and restart ah to require passkeys again.
+          Sign-in is off on this host (<code>"auth": {'{'} "mode": "off" {'}'}</code> in its config), so anyone who can reach ah gets a shell. It also can’t tell you from an agent: a question put to you, a dangerous command or a merge is decided by whoever answers. Remove that line and restart ah to require passkeys again.
         </p>
       )}
 
@@ -110,8 +133,8 @@ export function Security({ onLocked }: { onLocked: () => void }) {
               className="btn"
               onClick={() =>
                 act(async () => {
-                  await authApi.signOut();
-                  onLocked();
+                  const sure = (words: number) => askConfirm({ title: 'Delete what you haven’t sent?', body: `${words === 1 ? 'A message or draft is' : `${words} messages and drafts are`} only on this device, not on the host. Once it’s locked, ah can’t bring ${words === 1 ? 'it' : 'them'} back.`, confirm: 'Delete and Lock', danger: true });
+                  if (await authApi.signOut(sure)) onLocked();
                 })
               }
             >
@@ -252,14 +275,9 @@ export function Security({ onLocked }: { onLocked: () => void }) {
             <button
               className="btn"
               aria-label="Copy the address"
-              onClick={() =>
-                void copyText(address).then((ok) => {
-                  setCopied(ok ? 'yes' : 'no');
-                  setTimeout(() => setCopied(null), 2000);
-                })
-              }
+              onClick={() => void copyText(address).then((ok) => setCopied(ok ? 'Copied' : "Couldn't copy"))}
             >
-              {copied === 'yes' ? 'Copied' : copied === 'no' ? "Couldn't copy" : 'Copy'}
+              {copied ?? 'Copy'}
             </button>
           </div>
         ) : (
@@ -291,16 +309,7 @@ export function Security({ onLocked }: { onLocked: () => void }) {
             </span>
             <button
               className="btn ghost small danger quiet-act"
-              onClick={() =>
-                void askConfirm({
-                  title: `Remove passkey "${p.label}"?`,
-                  body: 'It can no longer be used to sign in.',
-                  confirm: 'Remove',
-                  danger: true,
-                }).then((ok) => {
-                  if (ok) void act(() => authApi.removePasskey(p.id));
-                })
-              }
+              onClick={() => void removePasskey(p)}
             >
               Remove
             </button>

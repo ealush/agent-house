@@ -390,6 +390,52 @@ html {
   padding: 18px 16px 24px;
 }
 
+/* A card went from over one that stays where it is (stay.ts): the room it left says whose it was, where its title stood. */
+.need-gone {
+  display: none;
+}
+
+.need-open[data-stay-over] {
+  position: relative;
+}
+
+.need-open[data-stay-over] > .need-gone {
+  display: block;
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline: 0;
+  height: var(--stay-over);
+  padding-block: 16px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+/* A phone's card has its mark inside, before the title. */
+.narrow .need-open[data-stay-over] > .need-gone {
+  padding-inline: 44px 16px;
+}
+
+.need-gone > p {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  line-height: 1.85;
+  white-space: nowrap;
+}
+
+.need-gone bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Empty room that keeps an open request's answers in place (stay.ts), under everything: to scroll into. */
+[data-stay-last]::after {
+  content: '';
+  display: block;
+  flex: none;
+  height: var(--stay-under);
+}
+
 /* A wide screen keeps lists and settings to a readable measure in the middle: at 1920px
    a session's status sat 1300px from its name. Padding, not a max-width, so the page
    still scrolls from the window's edge. Review's diffs take the width they get. */
@@ -800,7 +846,12 @@ kbd {
   color: var(--faint);
 }
 
-.side-count.waiting {
+/* How many need you in this Space, and in one on the Inbox's menu. */
+.side-needs,
+.menu-needs {
+  flex: none;
+  font: 600 var(--type-13) var(--ui);
+  font-variant-numeric: tabular-nums;
   color: var(--accent);
 }
 
@@ -1718,6 +1769,11 @@ a.side-session {
   white-space: nowrap;
 }
 
+/* Cut at its sides only: over and under it is where a finger lands. */
+.session-title button.name {
+  overflow: clip visible;
+}
+
 :where(:root:not([data-touch])) .session-title button.name:hover {
   background: color-mix(in srgb, var(--text) 7%, transparent);
 }
@@ -2352,7 +2408,7 @@ a.side-session {
   background: var(--answer-hover);
 }
 
-:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled):active {
+:is(.ask-banner, .approval, .card-needs) :is(.actions, .card-foot) > .btn:not(.ghost, .primary, :disabled, [data-missed]):active {
   background: var(--answer-press);
 }
 
@@ -2394,6 +2450,40 @@ a.side-session {
   margin: 8px;
 }
 
+/* Under a terminal: the session asks you something itself (ask_user), answered in its chat. */
+.asks-line {
+  flex: none;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  min-height: 32px;
+  margin: 8px 12px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--corner-button);
+  background: none;
+  color: var(--text);
+  font-size: var(--type-13);
+}
+
+:root[data-touch] .asks-line {
+  min-height: 44px;
+}
+
+:where(:root:not([data-touch])) .asks-line:hover {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.asks-line > .icon:first-child {
+  color: var(--accent);
+}
+
+/* A Deny on its own begins where the words over it do, in the Inbox as in a conversation. */
+.card-needs > .actions {
+  justify-content: flex-start;
+}
 .ask-banner .actions {
   justify-content: flex-start;
 }
@@ -2662,8 +2752,54 @@ a.side-session {
   -webkit-user-select: none;
 }
 
+/* esc stops an agent and ^C ends a program: a finger's slip from the key beside them lands on neither. */
+.key.ends {
+  margin-inline: 2px;
+}
+
+.key.ends:first-child {
+  margin-inline-start: 0;
+}
+
+/* The room comes from esc, ctrl and tab, not from ^C: at rest it stands whole before the fade at the bar's end. */
+@media (max-width: 480px) {
+  .key:nth-child(-n + 3) {
+    padding-inline: 4px;
+  }
+}
+
+/* A phone of 375: every key still answers across 40. */
+@media (max-width: 380px) {
+  .keybar {
+    gap: 2px;
+  }
+
+  .key {
+    min-width: 38px;
+  }
+
+  .key:nth-child(-n + 3) {
+    padding-inline: 3px;
+  }
+
+  .key.ends {
+    min-width: 40px;
+    margin-inline: 4px;
+  }
+
+  .key.ends:first-child {
+    margin-inline-start: 0;
+  }
+
+  .key.ends + .key,
+  .key:has(+ .ends) {
+    min-width: 39px;
+  }
+}
+
 .key:active {
-  background: var(--line-2);
+  /* A step off its own face: a see-through colour let the terminal's ground through, black in the light theme. */
+  background: color-mix(in srgb, var(--text) 10%, var(--raised));
 }
 
 .key.mod.on {
@@ -2687,6 +2823,20 @@ a.side-session {
   background: transparent;
   font-weight: 500;
   white-space: nowrap;
+}
+
+/* A button whose word changes for a moment (Copy, Copied) is as wide as the longer one all along. */
+.btn[data-room] {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+}
+.btn[data-room]::before {
+  content: attr(data-room);
+  content: attr(data-room) / '';
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
 }
 
 :where(:root:not([data-touch])) .btn:hover {
@@ -4275,6 +4425,9 @@ a.btn {
   padding: 6px 10px;
   border-bottom: 1px solid var(--line);
 }
+.fs-room {
+  visibility: hidden;
+}
 
 .fs-foot {
   flex-wrap: wrap;
@@ -4420,12 +4573,13 @@ a.btn {
 .wt-body {
   padding: 16px;
 }
-/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. */
+/* Its rows scroll, not the dialog, so a row's menu may hang over its edge. One height, before its list has come and after. */
 @media (min-width: 761px) {
   .worktrees-dialog[open] {
     display: flex;
     flex-direction: column;
     overflow: visible;
+    height: min(680px, calc(var(--vh) - 24px));
   }
   .worktrees-dialog .wt-body {
     min-height: 0;
@@ -5601,7 +5755,7 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 .sidechat-bubble .md code {
-  font: 0.86em var(--mono);
+  font: max(var(--type-12), 0.86em) var(--mono);
   font-variant-ligatures: none;
   padding: 0.12em 0.36em;
   border-radius: var(--corner-mark);
@@ -6342,7 +6496,6 @@ label:has(> input[type='checkbox'][switch]) small {
   padding-top: 26px;
 }
 
-.queue-body,
 .queue-panel {
   display: flex;
   flex-direction: column;
@@ -6363,14 +6516,11 @@ label:has(> input[type='checkbox'][switch]) small {
   flex: none;
 }
 
-.queue-body > p,
-.queue-body > ol,
 .queue-panel > p,
 .queue-panel > ol {
   margin: 0;
 }
 
-.queue-body .queue-clear-all,
 .queue-panel .queue-clear-all {
   align-self: flex-start;
 }
@@ -6484,7 +6634,7 @@ ul.queue-items {
     padding: 6px;
   }
 
-  :root .composer:not([data-grown], .composer-like, :has(.composer-files, .composer-snippets, .composer-from)) {
+  :root .composer:not([data-grown], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft)) {
     border-radius: var(--radius-full);
   }
 }
@@ -6500,6 +6650,15 @@ ul.queue-items {
 /* Quieter than what you type, and read on the box itself in every palette (readingTones.ts). */
 .composer textarea::placeholder {
   color: var(--read-box-hint);
+}
+
+/* One line at every width: the empty box is one line high, its buttons beside its words. `pre`, not `nowrap`:
+   where spaces collapse, Safari could lose the first letter typed after the box was emptied. */
+.composer textarea:placeholder-shown,
+.composer textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
 }
 
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
@@ -6690,15 +6849,440 @@ ul.queue-items {
   margin: 0 8px calc(6px + var(--safe-pad));
 }
 
-/* Queued follow-ups, flat rows under a hairline, over the composer. */
+/* Queued follow-ups, a card of their own over the composer, as the app's: what waits is neither the
+   conversation nor what you're typing. Warmed with the accent: these are yours, waiting their turn. Its marks and
+   numbers stand over the box's plus, its words over the box's words, its last button over Send. */
 .queue-tray {
+  --queue-edge: 47px;
+  --queue-in: 0px;
+  --muted: var(--queue-muted);
+  --danger: var(--queue-danger);
+  container: queue / inline-size;
   flex: none;
   list-style: none;
-  margin: 8px 16px 0;
-  padding: 4px 0 8px;
-  max-height: min(40vh, 260px);
+  margin: 8px 16px;
+  padding: 0 0 4px;
+  max-height: min(44vh, 300px);
   overflow-y: auto;
-  border-top: 1px solid var(--line);
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
+  border-radius: var(--corner-composer);
+  background: var(--queue);
+}
+
+/* The phone's box has more room before its plus. */
+.mobile-composer-dock > .queue-tray {
+  --queue-edge: 49px;
+  --queue-in: 5px;
+}
+
+.session-main > .queue-tray {
+  width: var(--col);
+  margin: 8px auto;
+}
+
+.queue-tray + .composer,
+.session-main > .queue-tray + .composer {
+  margin-top: 0;
+}
+
+.narrow .queue-tray {
+  width: auto;
+  margin: 0 10px 8px;
+}
+
+.mobile-composer-dock > .queue-tray {
+  flex: 0 1 auto;
+  min-height: 40px;
+  width: min(var(--measure-prose), 100%);
+  margin: 0 0 8px;
+  max-height: min(38dvh, 320px);
+  scroll-padding-block: 56px 12px;
+}
+
+/* The tray's head: what's next and how many, folding the rows away, and Send now. It stays as the rows scroll. */
+.queue-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 7px 3px 0;
+  background: var(--queue);
+}
+
+.queue-tray.folded {
+  padding-bottom: 0;
+}
+
+.queue-tray.folded .queue-head {
+  padding-block: 3px;
+}
+
+.queue-fold {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-row);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.queue-mark,
+.queue-grip,
+.queue-grip-slot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  width: var(--queue-edge);
+  padding-inline-start: var(--queue-in);
+}
+
+.queue-mark {
+  color: var(--queue-ink);
+}
+
+.queue-said {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.queue-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--type-13);
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-title .icon,
+.queue-all .icon {
+  flex: none;
+  color: var(--muted);
+  transition: rotate var(--dur-1) var(--ease-fade);
+}
+
+.queue-tray.folded .queue-title .icon {
+  rotate: -90deg;
+}
+
+.queue-line {
+  font-size: var(--type-12);
+  color: var(--muted);
+}
+
+.queue-tray.folded .queue-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The accent's tint, not its fill: the box's Send is the one filled button. */
+.queue-now {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--queue-tint);
+  color: var(--queue-ink);
+  font: inherit;
+  font-size: var(--type-13);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.queue-now .icon {
+  fill: currentColor;
+}
+
+:where(:root:not([data-touch])) .queue-now:hover {
+  background: var(--queue-tint-over);
+}
+
+/* A phone's head says when they go on one line. */
+.narrow .queue-head {
+  gap: 4px;
+}
+
+.narrow .queue-now {
+  gap: 4px;
+  padding-inline: 10px;
+  font-size: var(--type-12);
+}
+
+.queue-row {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline-end: 7px;
+  color: var(--muted);
+}
+
+:where(:root:not([data-touch])) .queue-row:hover {
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+}
+
+/* Its place in the queue, and with two or more its handle: a pointer over the row, or the keyboard, shows the grip there. */
+.queue-number {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding-inline: 4px;
+  border-radius: var(--radius-full);
+  background: var(--queue-tint);
+  color: var(--queue-ink);
+  font-size: var(--type-11);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-row.pending .queue-number {
+  opacity: 0.6;
+}
+
+.queue-grip {
+  align-self: stretch;
+  padding-block: 0;
+  padding-inline-end: 0;
+  border: 0;
+  border-radius: var(--corner-icon);
+  background: none;
+  color: var(--text);
+  cursor: grab;
+  /* A drag on touch moves the row, never scrolls the tray. */
+  touch-action: none;
+}
+
+.queue-grip > * {
+  grid-area: 1 / 1;
+}
+
+/* Its ring inside the card, which would cut it. */
+.queue-grip:focus-visible {
+  outline-offset: -4px;
+}
+
+.queue-grip > .icon {
+  opacity: 0;
+}
+
+:where(:root:not([data-touch])) .queue-row:hover .queue-grip > .icon,
+.queue-grip:focus-visible > .icon,
+.queue-row.dragging .queue-grip > .icon {
+  opacity: 1;
+}
+
+:where(:root:not([data-touch])) .queue-row:hover .queue-grip > .queue-number,
+.queue-grip:focus-visible > .queue-number,
+.queue-row.dragging .queue-grip > .queue-number {
+  opacity: 0;
+}
+
+.queue-row.shifting {
+  transition: transform var(--dur-1) var(--ease-fade);
+}
+
+.queue-row.dragging {
+  position: relative;
+  z-index: 1;
+  background: color-mix(in srgb, var(--accent) 10%, var(--queue));
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 40%, transparent);
+}
+
+.queue-row.dragging .queue-grip {
+  cursor: grabbing;
+}
+
+/* Two lines of a message, clear of the next one's; a row of one line is no taller for it. */
+.queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.queue-row > .queue-text {
+  margin-block: 5px;
+}
+
+.queue-row.pending .queue-text {
+  opacity: 0.6;
+}
+
+.queue-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding-block: 4px;
+}
+
+.queue-body > .queue-text {
+  flex: none;
+}
+
+/* What another session or the host sent, in its place in the queue (server/queue.ts). */
+.queue-row.theirs .queue-text {
+  color: var(--muted);
+}
+
+.queue-from {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--type-12);
+  color: var(--muted);
+}
+
+.queue-from b {
+  font-weight: 600;
+  color: var(--queue-ink);
+}
+
+/* Typed in and never seen to arrive. */
+.queue-row.unsent .queue-grip-slot,
+.queue-unsent {
+  color: var(--danger);
+}
+
+.queue-unsent {
+  font-size: var(--type-12);
+}
+
+.queue-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-inline-start: 12px;
+}
+
+.queue-state {
+  flex: none;
+  font-size: var(--type-12);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A message on its way into the queue: what's said of it stands where its buttons will be. */
+.queue-room {
+  visibility: hidden;
+}
+
+.queue-acts.coming {
+  display: grid;
+  align-items: center;
+  justify-items: end;
+}
+
+.queue-acts.coming > * {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+
+/* The rest of them, or fewer again: its words where the rows' are. */
+.queue-all {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px 0 0;
+  border: 0;
+  border-radius: var(--corner-row);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--type-12);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.queue-all .icon {
+  box-sizing: content-box;
+  padding-inline: calc((var(--queue-edge) + var(--queue-in) - 1em) / 2) calc((var(--queue-edge) - var(--queue-in) - 1em) / 2);
+}
+
+.queue-all[aria-expanded='true'] .icon {
+  rotate: 180deg;
+}
+
+:where(:root:not([data-touch])) .queue-all:hover {
+  color: var(--text);
+}
+
+/* A finger's buttons, side by side: 44 each way. */
+:root[data-touch] .queue-row .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+:root[data-touch] .queue-acts {
+  gap: 0;
+  margin-inline-start: 4px;
+}
+
+/* It stops the agent's turn; the one beside it only opens the message. */
+:root[data-touch] .queue-row .queue-steer {
+  margin-inline-end: 8px;
+}
+
+:root[data-touch] .queue-row {
+  padding-inline-end: 6px;
+}
+
+/* A column narrower than a phone's, beside an iPad's open panel: the words have its width, and the buttons are under
+   them; one that fits beside those stays on their line. */
+@container queue (max-width: 340px) {
+  .queue-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .queue-row > :is(.queue-text, .queue-body) {
+    flex: 1 1 auto;
+    max-width: calc(100% - var(--queue-edge));
+  }
+}
+
+/* Its place while its messages are read (QueueRoom): the rows' room, nothing in them. */
+.queue-tray.waiting {
+  position: relative;
+}
+
+.queue-tray.waiting :is(.queue-number, .icon-btn, .queue-now) {
+  visibility: hidden;
+}
+
+.queue-unread {
+  position: absolute;
+  inset: auto 0 8px;
+  text-align: center;
+}
+
+.queue-tray.folded > .queue-unread {
+  position: static;
 }
 
 /* Over the message box, when nothing is at the session's folder any more: said quietly, on the page's own ground. */
@@ -6721,276 +7305,9 @@ ul.queue-items {
   background: var(--canvas, var(--bg));
 }
 
-/* Its place while its messages are read (QueueRoom): the rows' room, nothing in them. */
-.queue-tray.waiting {
-  position: relative;
-}
-
-.queue-tray.waiting :is(.queue-steer, .icon-btn, .queue-now) {
-  visibility: hidden;
-}
-
-.queue-unread {
-  position: absolute;
-  inset: auto 0 8px;
-  text-align: center;
-}
-
-.queue-tray.folded > .queue-unread {
-  position: static;
-}
-
-/* The tray's head (the app's): what's next and how many, folding the rows away, and Send Now. */
-.queue-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 2px 2px 4px;
-}
-
-.queue-fold {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: var(--corner-icon);
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-
-.queue-title {
-  flex: none;
-  font-size: var(--type-12);
-  font-weight: 600;
-  color: var(--text);
-}
-
-.queue-line {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--type-12);
-}
-
-.queue-now {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--corner-block);
-  background: none;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--type-13);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-:where(:root:not([data-touch])) .queue-now:hover {
-  background: color-mix(in srgb, var(--text) 7%, transparent);
-}
-
-.queue-tray.folded {
-  padding-bottom: 4px;
-}
-
-.queue-more {
-  display: flex;
-  justify-content: center;
-}
-
-.session-main > .queue-tray {
-  width: var(--col);
-  margin: 8px auto 0;
-}
-
-.queue-tray + .composer,
-.session-main > .queue-tray + .composer {
-  margin-top: 0;
-}
-
-.queue-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 4px 0 2px;
-  border-radius: var(--corner-row);
-  color: var(--muted);
-}
-
-:where(:root:not([data-touch])) .queue-row:hover {
-  background: var(--raised);
-}
-
-.queue-grip,
-.queue-grip-slot {
-  flex: none;
-  width: 22px;
-  height: 26px;
-}
-
-.queue-grip {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--corner-icon);
-  background: none;
-  color: var(--faint);
-  cursor: grab;
-  /* A drag on touch moves the row, never scrolls the tray. */
-  touch-action: none;
-}
-
-:where(:root:not([data-touch])) .queue-grip:hover,
-.queue-grip:focus-visible {
-  color: var(--text);
-  background: var(--line);
-}
-
-.queue-row.shifting {
-  transition: transform var(--dur-1) var(--ease-fade);
-}
-
-.queue-row.dragging {
-  position: relative;
-  z-index: 1;
-  background: var(--raised);
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 40%, transparent);
-}
-
-.queue-row.dragging .queue-grip {
-  cursor: grabbing;
-}
-
-.queue-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-}
-
-.queue-row.pending .queue-text {
-  opacity: 0.6;
-}
-
-.queue-row.unsent {
-  padding-block: 4px;
-}
-
-.queue-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-/* What another session or the host sent, in its place in the queue (server/queue.ts). */
-.queue-row.theirs {
-  padding-block: 4px;
-}
-
-.queue-row.theirs .queue-text {
-  color: var(--muted);
-}
-
-.queue-from {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--type-12);
-  color: var(--muted);
-}
-
-.queue-from b {
-  font-weight: 600;
-  color: var(--accent);
-}
-
-.queue-unsent {
-  font-size: var(--type-12);
-  color: var(--danger);
-}
-
-.queue-unsent svg {
-  vertical-align: -2px;
-}
-
-/* What to do with it: one thing, however a row wraps. */
-.queue-acts {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.queue-steer,
-.queue-state {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--type-13);
-  color: var(--muted);
-}
-
-.queue-steer {
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--corner-button);
-  background: none;
-  font: inherit;
-  font-size: var(--type-13);
-  cursor: pointer;
-}
-
-:where(:root:not([data-touch])) .queue-steer:hover {
-  color: var(--text);
-  background: var(--line);
-}
-
-.queue-state {
-  padding-right: 8px;
-}
-
-/* A phone's width: its words over the row, what to do about it under them, said in full. */
-.narrow .queue-row.unsent {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  padding-inline: 8px;
-}
-
-.narrow .queue-row.unsent .queue-grip-slot {
-  display: none;
-}
-
-.narrow .queue-row.unsent .queue-body {
-  flex: 1 0 100%;
-}
-
-.narrow .queue-tray {
-  width: auto;
-  margin: 0 10px -1px;
-  padding-bottom: 6px;
-}
-
-/* Chips over the words (SnippetChips.tsx, the app's SnippetChips): quotes as cards with an accent
-   bar and their first lines, newest showing when they outgrow 160 px; a reused prompt or a long paste
-   as a pill with its size and first words. Either opens to be changed; ✕ takes it out. */
+/* Chips over the words (SnippetChips.tsx, the app's SnippetChips): a reused prompt or a long paste
+   as a pill with its size and first words. A quote (QuoteCard.tsx) is a card in the words, with an
+   accent bar and its first lines. Either opens to be changed; ✕ takes it out. */
 .composer-snippets {
   flex: none;
   display: flex;
@@ -6999,22 +7316,9 @@ ul.queue-items {
   padding: 2px 0 6px;
 }
 
-/* Scrollers (no minimum height of their own): never squeezed by the box's column. */
-.snippet-quotes,
+/* A scroller (no minimum height of its own): never squeezed by the box's column. */
 .snippet-pills {
   flex: none;
-}
-
-.snippet-quotes {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 160px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.snippet-pills {
   display: flex;
   gap: 8px;
   overflow-x: auto;
@@ -7076,6 +7380,40 @@ ul.queue-items {
   white-space: pre-line;
   font-size: var(--type-13);
   line-height: 1.4;
+}
+
+/* A quote in the box: a block over the lines it takes there, the card as high as they are but for a
+   gap over and under it. Its own letters never show. */
+.quote-lines {
+  position: relative;
+  display: block;
+  color: transparent;
+}
+
+.quote-lines .snippet {
+  position: absolute;
+  inset: 2px 0;
+  overflow: hidden;
+  white-space: normal;
+  pointer-events: auto;
+}
+
+.quote-lines .snippet-open {
+  padding-block: 0;
+}
+
+.quote-lines .snippet-open::before {
+  margin-block: 5px;
+}
+
+.quote-lines .snippet-quoted {
+  text-align: start;
+  line-height: 1.3;
+}
+
+/* The next Backspace takes it out. */
+.quote-lines .snippet[data-marked] {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .snippet-glyph {
@@ -7508,11 +7846,29 @@ ul.queue-items {
 .file-preview-path {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
   color: var(--muted);
   font-size: var(--type-12);
+}
+
+/* The folder is cut before the file's name is. */
+.path-name {
+  display: flex;
+  min-width: 0;
+}
+
+.path-name > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
+}
+
+.path-folder {
+  flex: 0 1000000 auto;
+}
+
+.path-file {
+  flex: 0 1 auto;
 }
 
 /* No large title to scroll away first: the file's name is in the bar from the start. */
@@ -7749,6 +8105,11 @@ ul.queue-items {
   position: relative;
 }
 
+/* A panel beside the conversation (an iPad) starts under the header that floats over both. */
+.mobile-session-chrome.floating ~ .session-body > .side-panel {
+  padding-top: var(--mobile-header-height, 120px);
+}
+
 .mobile-session-chrome.floating .seg-tabs {
   background: color-mix(in srgb, var(--text) 5%, transparent);
   -webkit-backdrop-filter: none;
@@ -7788,6 +8149,13 @@ ul.queue-items {
   background: linear-gradient(to top, var(--canvas, var(--bg)) max(8px, var(--safe-bottom)), transparent);
   pointer-events: none;
 }
+/* With a queue over the box, two cards and the space between them: the conversation ends over the first,
+   and none of it runs on between the two or at their corners. */
+.mobile-composer-dock.floating:has(> .queue-tray)::before {
+  inset: 8px 0 0;
+  height: auto;
+  background: var(--canvas, var(--bg));
+}
 .mobile-composer-dock > * {
   pointer-events: auto;
 }
@@ -7798,15 +8166,6 @@ ul.queue-items {
   margin: 0;
   --muted: var(--glass-secondary);
   --faint: var(--glass-secondary);
-}
-
-.mobile-composer-dock > .queue-tray {
-  flex: 0 1 auto;
-  min-height: 40px;
-  width: min(calc(var(--measure-prose) - 24px), calc(100% - 24px));
-  max-height: min(25dvh, 180px);
-  -webkit-backdrop-filter: var(--glass-blur);
-  backdrop-filter: var(--glass-blur);
 }
 
 /* With the on-screen keyboard up, what it leaves; outweighs .composer.mobile's own cap. */
@@ -7852,6 +8211,8 @@ ul.queue-items {
 }
 
 .composer.mobile .composer-file-remove::before {
+  /* From the strip's own edge, which clips what's over it. */
+  inset-block-start: -7px;
   min-width: 44px;
   min-height: 44px;
 }
@@ -7943,8 +8304,11 @@ ul.queue-items {
     display: none;
   }
 
+  /* And off from the microphone, over the empty end of the box: one ends the agent's turn. */
   .composer.mobile[data-stop]:not([data-tall]) .send-btn.stop {
     order: -1;
+    position: relative;
+    inset-inline-end: 8px;
   }
 
   /* More than a line: the words over the buttons, as wide as the box. */
@@ -8376,6 +8740,11 @@ ul.queue-items {
   overflow-wrap: anywhere;
 }
 
+/* Why the choices are what they are, under them. */
+.picker-note {
+  margin: 4px 10px 6px;
+}
+
 /* The checkmark keeps one column at the row's end, as in an iOS list, instead
    of trailing each name wherever it ends ("Opus 5.5 ✓"). */
 .picker-name .check {
@@ -8447,6 +8816,82 @@ ul.queue-items {
   cursor: default;
 }
 
+/* ---------- a press that wasn't taken (still.ts) */
+
+/* It says so over a line that's already there, or in room that's free: nothing moves for it, and no answer is marked. */
+[data-not-sent]::after {
+  content: var(--not-sent);
+  content: var(--not-sent) / '';
+  color: var(--text);
+  font-size: var(--type-13);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+[data-not-sent='over'] {
+  position: relative;
+  /* Longer than the line it stands over. */
+  overflow: visible !important;
+  /* Every card has its own color for these, by a longer selector. */
+  color: transparent !important;
+}
+
+/* Not to be seen, but still there to press: a session's name, the other ways to answer. */
+[data-not-sent='over'] > :not(.glow),
+.card-head:has(> .card-from[data-not-sent]) > .card-age {
+  opacity: 0;
+}
+
+[data-not-sent='over']::after,
+[data-not-sent='under']::after,
+[data-not-sent='edge']::after {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: var(--not-sent-from);
+  max-width: var(--not-sent-room);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline-start: inherit;
+}
+
+/* One row, in its middle. */
+:is(.card-head, .card-from, .ask-more)[data-not-sent='over']::after {
+  inset-block-start: 50%;
+  translate: 0 -50%;
+}
+
+/* After the last button: it takes no room of its own. */
+[data-not-sent='beside']::after {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 0;
+  display: flex;
+  align-items: center;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+/* In the gap under it. */
+:is([data-not-sent='under'], [data-not-sent='edge']) {
+  position: relative;
+}
+
+[data-not-sent='under']::after {
+  inset-block-start: calc(100% + 4px);
+  line-height: calc(16rem / 14);
+}
+
+/* In the card's own edge, over its question. */
+
+[data-not-sent='edge']::after {
+  inset-block-start: 4px;
+  inset-inline-start: 16px;
+  padding: 0;
+  font-size: var(--type-12);
+  line-height: calc(16rem / 14);
+}
+
 /* ---------- branch picker (header pill dropdown) */
 
 .branch-picker {
@@ -8510,6 +8955,13 @@ ul.queue-items {
   cursor: pointer;
   font-size: var(--type-13);
   color: var(--muted);
+}
+
+/* Round a switch with no words of its own: what a finger presses beside it is the switch's (an iPhone's
+   own switch can't answer outside itself). */
+.switch-reach {
+  display: flex;
+  flex: none;
 }
 
 .agents-check {
@@ -8882,8 +9334,17 @@ ul.queue-items {
 
 /* ---------- answering a waiting agent (AskPanel) */
 
+/* (A press on an answer that only just slid under the finger, `data-missed` (still.ts), isn't drawn either:
+   each :active of an answer leaves it out.) */
 /* What a session asks, while it's new there: nothing in it takes a press yet, or looks pressed (standing.ts). */
 :is([data-new], [data-moved]) > * {
+  pointer-events: none;
+}
+
+/* Came in the place of a request whose answer the host just refused, or stands for something else than a moment ago:
+   its answers rest a moment (askGuard.ts). */
+[data-rests] {
+  opacity: 0.55;
   pointer-events: none;
 }
 
@@ -9048,7 +9509,7 @@ ul.queue-items {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-:is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, .ask-other) {
+:is(.ask-row, .ask-option):active:not([aria-disabled='true'], :disabled, [data-missed], .ask-other) {
   background: var(--answer-press);
   transform: scale(0.985);
 }
@@ -9073,6 +9534,11 @@ ul.queue-items {
 .ask-panel:is(:focus-visible, :has(:focus-visible)) :is(.ask-row, .ask-option) kbd,
 .widget-choices:has(:focus-visible) .ask-option kbd {
   opacity: 1;
+}
+
+/* After a mouse's press they answer nothing (pressAnswers.ts). */
+:is(.ask-panel[data-quiet], .need-open:has(.card-title[data-quiet])) :is(.ask-row, .ask-option) kbd {
+  opacity: 0;
 }
 
 .ask-row-text {
@@ -9108,7 +9574,7 @@ ul.queue-items {
   box-shadow: none;
 }
 
-.ask-option.lead:active:not([aria-disabled='true']) {
+.ask-option.lead:active:not([aria-disabled='true'], [data-missed]) {
   background: color-mix(in srgb, #000 16%, var(--accent-strong));
 }
 
@@ -9406,8 +9872,10 @@ ul.queue-items {
   overflow-wrap: anywhere;
   text-wrap: pretty;
 }
-.gate-text a {
+/* A link in what an agent wrote (Coded.tsx): its host is the part to read, so it's never cut away. */
+.said-link {
   color: var(--link);
+  overflow-wrap: anywhere;
 }
 .gate-code {
   display: flex;
@@ -10712,6 +11180,12 @@ li:first-child > .palette-section {
   view-transition-name: ah-tabround;
 }
 
+/* A session has no tab bar: the bar goes with the page it's on, under the one pushed over it. Named, its glass
+   stayed behind on its own and blurred the message box until the push was over. */
+:root[data-vt='push'] .narrow .main > .tabdock > :is(.tabbar, .tabdock-round) {
+  view-transition-name: none;
+}
+
 /* Search's tab on the Inbox: the title's word turns from Inbox to Search in place (App.tsx). */
 :root[data-vt-search] .narrow .main > .page .page-title {
   view-transition-name: ah-title;
@@ -11160,8 +11634,8 @@ li:first-child > .palette-section {
   transition: transform var(--dur-1) var(--ease), border-color var(--dur-1), background-color var(--dur-1), filter var(--dur-1);
 }
 
-.btn:active:not(:disabled),
-.icon-btn:active:not(:disabled) {
+.btn:active:not(:disabled, [data-missed]),
+.icon-btn:active:not(:disabled, [data-missed]) {
   transform: scale(0.97);
 }
 
@@ -11365,23 +11839,38 @@ select:not([multiple]) {
 
 /* Nudges (Nudges.tsx): a card for a session you aren't looking at that needs you or finished,
    as the app's NudgeStack: in the bottom corner with the toasts (corner.ts), below a phone's
-   header, in the top layer (a popover) so it shows over an open sheet. Up to three, newest last. */
+   header, in the top layer (a popover) so it shows over an open sheet. Folded, the front card and the
+   others' edges past it; fanned out (`data-fan`), one after the other: away from the window's edge. */
 .nudge-stack {
   position: fixed;
   top: calc(64px + var(--safe-top));
   right: 16px;
   left: auto;
   width: min(380px, calc(100vw - 32px));
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
   z-index: calc(var(--layer-notice) - 1);
+}
+
+.nudge-cards {
+  --way: 1;
+  --edge: 9px;
+  --open-edge: color-mix(in srgb, var(--muted) 95%, var(--surface));
+  position: relative;
+  /* The box is what's to be seen: toasts sit past it (corner.ts). */
+  height: calc(var(--card, 0px) + (var(--n) - 1) * var(--edge));
+}
+
+[data-corner] > .nudge-cards {
+  --way: -1;
+}
+
+[data-fan] > .nudge-cards {
+  height: calc(var(--n) * (var(--card, 0px) + 8px) - 8px + var(--line, 0px));
 }
 
 .nudge-stack[data-corner] {
   top: auto;
-  width: 320px;
+  /* 320 px, and as much more as the text is larger. */
+  width: min(calc(320rem / 14), calc(100vw - 32px));
 }
 
 .narrow .nudge-stack {
@@ -11401,17 +11890,31 @@ select:not([multiple]) {
   color: var(--text);
 }
 
+/* More than fits (a short window, the largest text): the list scrolls. */
+.nudge-stack[popover][data-scroll] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .nudge {
   --tint: var(--accent);
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: calc(9 - var(--i));
+  /* Past the front one by an edge, and as much smaller; `transform` is the finger's (Nudges.tsx). */
+  translate: 0 calc(var(--way) * var(--i) * var(--edge));
+  scale: calc(1 - 0.05 * var(--i));
+  transform-origin: 50% 100%;
+  transition:
+    translate var(--dur-snappy) var(--spring-snappy),
+    scale var(--dur-snappy) var(--spring-snappy);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px 8px 10px;
+  padding: 8px 10px;
   border-radius: var(--corner-card);
-  /* Near solid: read over whatever is under it. */
-  background: var(--glass-bar-fill);
-  -webkit-backdrop-filter: var(--material-blur);
-  backdrop-filter: var(--material-blur);
+  /* Solid: it lies over a list, and three of them over a whole request. */
+  background: var(--glass-sheen) var(--surface);
   box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--tint) 35%, transparent), var(--glass-elev-1);
   /* A finger swipes it away; the page under it doesn't scroll. */
   touch-action: none;
@@ -11420,8 +11923,125 @@ select:not([multiple]) {
   --muted: var(--glass-secondary);
 }
 
-.nudge.finished {
+[data-corner] .nudge {
+  inset: auto 0 0;
+  transform-origin: 50% 0;
+}
+
+[data-fan] .nudge {
+  translate: 0 calc(var(--way) * var(--i) * (var(--card, 0px) + 8px));
+  scale: 1;
+}
+
+[data-scroll] .nudge {
+  touch-action: pan-y;
+}
+
+/* Behind the front one, and as tall, there's only an edge to see: off its ground, lighter in the dark and darker
+   in the light, so that it's a stack at a glance. It comes over the card as it slides under, and goes as it slides out. */
+.nudge[inert] {
+  min-height: var(--card);
+}
+
+.nudge::after {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--text) calc(10% + 6% * var(--i)), var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 26%, transparent);
+  opacity: 0;
+  transition: opacity var(--dur-snappy) var(--spring-snappy);
+  content: '';
+  pointer-events: none;
+}
+
+.nudge[inert]::after {
+  opacity: 1;
+}
+
+/* Those past the third card, as a line past it: quiet, and as solid as they are. */
+.nudge-more {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  transition:
+    translate var(--dur-snappy) var(--spring-snappy),
+    opacity var(--dur-snappy) var(--spring-snappy);
+}
+
+[data-corner] .nudge-more {
+  inset: auto 0 0;
+}
+
+[data-fan] .nudge-more {
+  translate: 0 calc(var(--way) * var(--n) * (var(--card, 0px) + 8px));
+  opacity: 1;
+}
+
+.nudge-more > button {
+  width: 100%;
+  min-height: calc(32rem / 14);
+  border: 0;
+  border-radius: var(--corner-card);
+  background: var(--glass-sheen) var(--surface);
+  box-shadow: inset 0 0 0 0.75px color-mix(in srgb, var(--text) 14%, transparent), var(--glass-elev-1);
+  color: var(--muted);
+  font: 500 var(--type-12) var(--ui);
+}
+
+:where(:root:not([data-touch])) .nudge-more > button:hover {
+  color: var(--text);
+}
+
+:root[data-touch] .nudge-more > button {
+  min-height: 44px;
+}
+
+.nudge.finished,
+.nudge-kind .finished {
   --tint: var(--done);
+}
+
+.nudge-kind .needs {
+  --tint: var(--accent);
+}
+
+/* What's in the stack, a dot between. Too much for one line, each has its own: what would start a line with
+   the dot has it past the edge, clipped. */
+button.nudge-text .nudge-kind {
+  --dot: calc(11rem / 14);
+  flex-wrap: wrap;
+  gap: 0;
+  margin-inline-start: calc(-1 * var(--dot));
+}
+
+.nudge-kind > span {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-inline-start: var(--dot);
+  color: var(--tint);
+}
+
+.nudge-kind > span::before {
+  position: absolute;
+  inset-inline-start: 0;
+  width: var(--dot);
+  color: var(--muted);
+  content: '·';
+  text-align: center;
+}
+
+button.nudge-text {
+  overflow: clip;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 
 .nudge-text {
@@ -11447,12 +12067,13 @@ select:not([multiple]) {
   color: var(--tint);
   font-size: var(--type-12);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .nudge-open {
   flex: none;
   min-height: 30px;
-  padding: 4px 14px;
+  padding: 4px 12px;
   border: 0;
   border-radius: var(--radius-full);
   background: var(--accent-strong);
@@ -11463,9 +12084,30 @@ select:not([multiple]) {
   cursor: pointer;
 }
 
+/* A finished one can wait: only what needs you has the accent. */
+.nudge.finished .nudge-open {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--open-edge);
+  color: var(--text);
+}
+
+:where(:root:not([data-touch])) .nudge.finished .nudge-open:hover {
+  background: color-mix(in srgb, var(--text) 8%, var(--surface));
+}
+
+.nudge.finished .nudge-open:active {
+  background: color-mix(in srgb, var(--text) 12%, var(--surface));
+}
+
+@media (prefers-contrast: more) {
+  .nudge-cards {
+    --open-edge: color-mix(in srgb, var(--text) 85%, var(--surface));
+  }
+}
+
 .nudge-x {
   flex: none;
-  margin-right: -4px;
+  margin-inline: -4px;
   color: var(--glass-secondary);
 }
 
@@ -11972,6 +12614,12 @@ a:active {
     animation-range: 56px 88px;
   }
 
+  /* Where a request's card reaches out past the text, into a wider margin, the bar covers it there too; its name stays. */
+  .app:not(.narrow) .page[data-title]:is(.mission-inbox, .jobs-page:has(> .requests))::before {
+    margin-inline-start: -56px;
+    padding-inline-start: 40px;
+  }
+
   .narrow .page[data-title]::before {
     top: -18px;
     margin: -18px -16px -26px;
@@ -12112,14 +12760,14 @@ a:active {
 
 /* ---------- phone: modals are sheets (web/sheet.tsx) — they cover the screen, rise from
    the bottom, scroll inside, and go back down by the grabber, a drag, or the close button.
-   Confirmations (.ask) stay small and centered, as an iPhone's alerts do. */
+   Confirmations (.ask) and Creating review stay small and centered, as an iPhone's alerts do. */
 
 .sheet-bar {
   display: none;
 }
 
 @media (max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px)) {
-  .dialog:not(.ask) {
+  .dialog:not(.ask, .creating-review) {
     inset: 0;
     width: 100%;
     max-width: none;
@@ -12135,13 +12783,13 @@ a:active {
     padding-bottom: var(--safe-bottom);
   }
 
-  .dialog:not(.ask)[open],
+  .dialog:not(.ask, .creating-review)[open],
   .ns-screen {
     animation: sheet-rise var(--dur-rise) var(--ease-sheet);
   }
 
   /* Dragging the sheet down uncovers what it was over. */
-  .dialog:not(.ask)::backdrop {
+  .dialog:not(.ask, .creating-review)::backdrop {
     opacity: calc(1 - var(--drag, 0));
   }
 
@@ -12258,7 +12906,7 @@ a:active {
     resize: none;
   }
   /* The bar took it from here: still the dialog's heading to a screen reader. */
-  .dialog:not(.ask) [data-in-bar] {
+  .dialog:not(.ask, .creating-review) [data-in-bar] {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -12360,7 +13008,7 @@ a:active {
   }
 
   /* A form's top padding sits under the bar instead. */
-  .dialog:not(.ask) .sheet-bar + form {
+  .dialog:not(.ask, .creating-review) .sheet-bar + form {
     padding-top: 4px;
   }
 
@@ -12418,7 +13066,7 @@ a:active {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dialog:not(.ask)[open],
+  .dialog:not(.ask, .creating-review)[open],
   .ns-screen {
     animation: none;
   }
@@ -12471,8 +13119,7 @@ a:active {
     min-height: 44px;
   }
 
-  /* Small chips and segments keep their look; the target reaches past them to 44. */
-  .seg button,
+  /* Small chips keep their look; the target reaches past them to 44. */
   .sugg {
     position: relative;
   }
@@ -12483,7 +13130,6 @@ a:active {
     font-size: var(--type-13);
   }
 
-  .seg button::after,
   .sugg::after {
     content: '';
     position: absolute;
@@ -13239,6 +13885,15 @@ label:has(> input[type='checkbox'][switch]) {
   font-size: var(--type-13);
   font-variant-numeric: tabular-nums;
 }
+/* On an iPad as on a phone, two lines of a long name. */
+@media (pointer: coarse) {
+  .job-row .name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+  }
+}
 /* At the row's end (before the ···, where a finger has it always there); on a phone, a line of its own under the schedule. */
 .app:not(.narrow) .job-open {
   padding-inline-end: 180px;
@@ -13643,6 +14298,13 @@ label:has(> input[type='checkbox'][switch]) {
   display: flex;
   gap: 8px;
 }
+/* What counted instead of your answer, and yours: said apart from the words round them. */
+.decision-counted,
+.decision-yours {
+  color: var(--text);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
 .app:not(.narrow) .decision-text {
   max-width: 480px;
 }
@@ -13998,14 +14660,135 @@ label:has(> input[type='checkbox'][switch]) {
   gap: 8px;
   margin: 8px -12px 24px;
 }
-/* On touch Usage's and Notes' small buttons and a shortcut's keys answer across --hit, around them (.hit). */
-:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn:not(.note-mic), .keymap-bind, .keymap-actions .btn) {
+/* On touch, what's drawn smaller than a finger answers across --hit, around it, and nothing visible
+   moves (test/ui/thumb.test.ts counts it). Of no weight, so a control's own rules win. */
+:where(:root[data-touch]) :where(
+  .icon-btn:not(.round),
+  .btn,
+  .linkish:not(p *),
+  .pill,
+  .seg button,
+  .view-toggle button,
+  .view-tabs button,
+  .session-line .name,
+  .code-copy,
+  .code-run,
+  .notices-clear,
+  .quiet-toggle,
+  .ask-raw > summary,
+  .tool-head,
+  .tool-fold,
+  .reasoning-head,
+  .queue-fold,
+  .queue-now,
+  .queue-all,
+  .keymap-bind,
+  .diff-file,
+  .ctx-line,
+  .layer-picker,
+  .viewed-box,
+  .layer-sub a,
+  .layer-sub button,
+  .layer-verdict-bar a,
+  .layer-verdict-bar button,
+  :is(.give-key, .agents-missing, .screen-rules) > summary,
+  label:has(> input[type='checkbox'][switch])
+) {
   position: relative;
 }
-:root[data-touch] :is(.usage-page .btn.small, .usage-foot .btn, .note-editor .icon-btn, .keymap-bind, .keymap-actions .btn)::after {
+:where(:root[data-touch]) :where(
+  .icon-btn:not(.round),
+  .btn,
+  .linkish:not(p *),
+  .pill,
+  .seg button,
+  .view-toggle button,
+  .view-tabs button,
+  .session-line .name,
+  .code-copy,
+  .code-run,
+  .notices-clear,
+  .quiet-toggle,
+  .ask-raw > summary,
+  .tool-head,
+  .tool-fold,
+  .reasoning-head,
+  .queue-fold,
+  .queue-now,
+  .queue-all,
+  .keymap-bind,
+  .diff-file,
+  .ctx-line,
+  .layer-picker,
+  .viewed-box,
+  .layer-sub a,
+  .layer-sub button,
+  .layer-verdict-bar a,
+  .layer-verdict-bar button,
+  :is(.give-key, .agents-missing, .screen-rules) > summary,
+  label:has(> input[type='checkbox'][switch])
+)::after {
   content: '';
   position: absolute;
-  inset: min(0px, calc((100% - var(--hit)) / 2)) min(0px, calc((100% - 42px) / 2));
+  inset: min(0px, calc((100% - var(--hit)) / 2));
+}
+/* Where two stand back to back, each grows on its free side only. */
+:root[data-touch] :is(.tool:has(+ .tool) > .tool-head, .app:not(.narrow) .session-line .name)::after {
+  inset-block-end: 0;
+}
+:root[data-touch] :is(.tool + .tool > .tool-head, .session-meta .pill, .queue-all, .ctx-line)::after {
+  inset-block-start: 0;
+}
+:root[data-touch] :is(.session-meta .pill, .queue-all)::after {
+  inset-block-end: min(0px, calc(100% - var(--hit)));
+}
+/* A path's folders stand side by side, each in its own width and half the slash, and its bar scrolls:
+   it's as tall as a finger, in the room above and under it. */
+:root[data-touch] .crumbs {
+  padding-block: 14px;
+  margin-block: -14px;
+}
+:root[data-touch] .crumbs .linkish::after {
+  inset-inline: -3px;
+}
+/* The first, /, has no slash after it: the room is before it. */
+:root[data-touch] .crumbs > .linkish::after {
+  inset-inline: -8px 0;
+}
+:root[data-touch] .crumbs > .linkish + span .linkish::after {
+  inset-inline-start: 0;
+}
+/* A terminal's keys share the room between them. Beside esc and ^C it stays nobody's: one stops an
+   agent, the other ends a program. */
+:root[data-touch] .key {
+  position: relative;
+}
+:root[data-touch] .key::after {
+  content: '';
+  position: absolute;
+  inset: 0 -2px;
+}
+@media (max-width: 380px) {
+  :root[data-touch] .key::after {
+    inset-inline: -1px;
+  }
+}
+:root[data-touch] .key.ends::after {
+  inset-inline: 0;
+}
+:root[data-touch] .key:has(+ .ends)::after {
+  inset-inline-end: 0;
+}
+:root[data-touch] .key.ends + .key::after {
+  inset-inline-start: 0;
+}
+/* The rows under it reach up over its foot. */
+:root[data-touch] .quiet-toggle {
+  z-index: 2;
+}
+/* The last button of a row that clips: the room is at its start. */
+:root[data-touch] :is(.list-row-more, .job-acts > :last-child .icon-btn, .job-acts > .icon-btn:last-child)::after {
+  inset-inline-start: -12px;
 }
 /* One conversation's usage (web/SessionUsage.tsx). */
 .dialog.session-usage .sheet-body {
@@ -14059,9 +14842,12 @@ label:has(> input[type='checkbox'][switch]) {
 .subagents-pill.busy {
   color: var(--run);
 }
-.dialog.subagents {
+/* A size of its own on a desktop; on a phone it's a sheet as the others are. */
+.app:not(.narrow) .dialog.subagents {
   width: min(1080px, calc(100vw - 24px));
   height: min(760px, calc(var(--vh) - 24px));
+}
+.dialog.subagents {
   display: none;
   flex-direction: column;
   overflow: hidden;
@@ -15011,6 +15797,19 @@ select.space-select {
   margin-inline-end: -10px;
   font-weight: 400;
 }
+.task-state.check-failed {
+  color: var(--danger);
+}
+.task-state.check-failed svg {
+  flex-shrink: 0;
+}
+/* Its words in two lines: the task's own name keeps the width. */
+.narrow .task-state.check-failed {
+  height: auto;
+  max-width: 9.5em;
+  white-space: normal;
+  text-align: end;
+}
 .space-memory-body {
   display: grid;
   gap: 8px;
@@ -15754,6 +16553,9 @@ select.space-select {
     margin-top: -12px;
   }
 }
+:root[data-touch] .ns-place-menu .picker-name {
+  padding-block: 12px;
+}
 .ns-place-menu .picker-name > span:first-child {
   flex: none;
   max-width: 70%;
@@ -15771,11 +16573,12 @@ select.space-select {
 :root[data-touch] .ns-screen .ns-dock .composer-like textarea {
   line-height: calc(24rem / 14);
 }
-/* One line until you write more: an agent's long name is cut, not a second row. */
+/* One line until you write more: an agent's long name is cut, not a second row
+   (`pre`, as in a session's box). */
 .ns-screen .ns-dock .composer-like textarea:placeholder-shown {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 /* A shell's box has no + before the words: they keep clear of its round corner themselves. */
 .ns-screen .ns-dock .composer-row > .composer-input:first-child textarea {

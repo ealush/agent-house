@@ -3,6 +3,7 @@
 // device opts in per event. Requires HTTPS (pnpm serve) and, on iOS, the
 // home-screen app.
 import type { GateKind } from './agentgate.ts';
+import { titleAmong } from './names.ts';
 import webpush from 'web-push';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -11,6 +12,7 @@ import { hostName } from './host.ts';
 import { dirname, join } from 'node:path';
 import type { WindowView } from './sessions.ts';
 import { lastSaid, type Apns } from './apns.ts';
+import { asks, besides } from './askLine.ts';
 import type { PushRelay } from './pushRelay.ts';
 import { shouldMuteAlert } from './supervision.ts';
 import { Finishes } from './finishes.ts';
@@ -31,6 +33,12 @@ const SUBS_FILE = join(DIR, 'push.json');
 const COOLDOWN_S = 30;
 /** How long a push service keeps an alert for a device that's away (seconds); one older than that is history. */
 const TTL_S = 600;
+
+/** What each of these is called where its name says who it is. */
+const namesIn = (windows: WindowView[]) => {
+  const all = windows.map((w) => [w.uid, w.title || w.name] as const);
+  return (w: WindowView) => titleAmong(w.title || w.name, w.uid, all);
+};
 
 export class Push {
   /** Numbers each write's part file, unique across this process's hosts (save). */
@@ -112,6 +120,7 @@ export class Push {
   /** Called every tick: notify on transitions into needs-you / done, and on a queue stuck past `maxWait`. */
   /** `name`: an agent's display name ("Claude Code"), from its preset. */
   observe(windows: WindowView[], name: (agent: string) => string = (a) => a, maxWait = 0) {
+    const named = namesIn(windows);
     const now = Date.now() / 1000;
     const present = new Set<string>(windows.map((w) => w.uid));
     // When each waiting session's request came (for a muted one's escalation): the window's own
@@ -163,7 +172,9 @@ export class Push {
       }
       this.lastSent.set(w.uid, now);
       // The session's title, as every screen names it ("Fix Safari login flash"), not its tmux window ("claude").
-      const title = w.title || w.name;
+      const title = named(w);
+      const asked = asks(w);
+      const place = besides(w.project);
       if (event === 'waiting') this.alerted.add(w.uid);
       this.titles.set(w.uid, title);
       this.send(event, {
@@ -172,11 +183,11 @@ export class Push {
         // Needing you: what for ("Wants to run pnpm test"), so the lock screen is enough to decide.
         // Otherwise what it said last (its answer, when it's done), as a chat's notification
         // shows the message; the agent's name only where there's no transcript to read.
-        body: `${w.project} · ${(event === 'waiting' && askLine(w.ask)) || w.limit || lastSaid(w.reply, 240) || (w.agent ? name(w.agent) : 'Shell')}`,
+        body: `${event === 'waiting' ? place.name : w.project} · ${(event === 'waiting' && asked.line) || w.limit || lastSaid(w.reply, 240) || (w.agent ? name(w.agent) : 'Shell')}`,
         tag: w.uid,
         url: `/#${w.uid}`,
         badge: waiting,
-      }, w.answerable, w.askId);
+      }, w.answerable, w.askId, asked.whole && place.plain);
     }
     // A session that alerted and is gone (ended, killed) is resolved too.
     for (const uid of [...this.alerted]) {
@@ -196,7 +207,7 @@ export class Push {
     this.apns?.badge(Number(waiting));
     this.relay?.badge(Number(waiting));
     // Live Activities follow every tick, not only alerting transitions: what it's doing changes too.
-    this.apns?.follow(windows, askLine);
+    this.apns?.follow(windows);
   }
 
   private seenHere = new Map<string, { since: number | undefined; at: number; pass: number }>();
@@ -221,6 +232,7 @@ export class Push {
    * as long, when either is more likely stuck.
    */
   private stuckQueues(windows: WindowView[], now: number, maxWait: number) {
+    const named = namesIn(windows);
     for (const w of windows) {
       const held = w.queueHeld;
       if (!held || !maxWait || held.reason === 'prompt' || held.reason === 'gate') {
@@ -235,7 +247,7 @@ export class Push {
       const waited = Math.round((now - since) / 60);
       const count = w.queued === 1 ? 'A message has' : `${w.queued} messages have`;
       this.alert({
-        title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${w.title || w.name}`,
+        title: `${count} waited ${waited < 60 ? `${waited} min` : `${Math.round(waited / 60)} h`} for ${named(w)}`,
         body: `${w.project} · ${holdWords(held.reason)}`,
         tag: `${w.uid}:queue`,
         url: `/#${w.uid}`,
@@ -247,6 +259,7 @@ export class Push {
   /** A needs-you alert that isn't a session's status (stack review, forwarded prompt): goes where "needs you" goes. */
   alert(payload: { title: string; body: string; tag: string; url: string; answerable?: boolean; prompt?: string | null }) {
     const { answerable = false, prompt = null, ...rest } = payload;
+    // Its words are whoever sent it's own (a note, a title), beside what was asked: the app opens the session.
     this.send('waiting', rest, answerable, prompt);
   }
 
@@ -257,8 +270,12 @@ export class Push {
     void this.relay?.resolved(r);
   }
 
-  /** `answerable`: one-tap Approve/Deny is safe for this alert (native notification actions). */
-  private send(event: keyof PushEvents, payload: Record<string, string>, answerable = false, prompt: string | null = null) {
+  /**
+   * `answerable`: Approve/Deny can answer what this alert is about. `whole`: its words say all that
+   * a yes would run (askLine.ts); the app's Approve answers from the alert itself, so it needs both.
+   * A browser's only opens the session.
+   */
+  private send(event: keyof PushEvents, payload: Record<string, string>, answerable = false, prompt: string | null = null, whole = false) {
     if (this.apns || this.relay) {
       const alert = {
         title: payload.title,
@@ -267,7 +284,7 @@ export class Push {
         route: payload.url.replace(/^\/#/, ''),
         host: hostName(),
         badge: Number(payload.badge ?? this.lastWaiting()),
-        answerable,
+        answerable: answerable && whole,
         prompt,
       };
       void this.apns?.send(event, alert);
@@ -348,24 +365,4 @@ export class Push {
         return rm(part, { force: true }).catch(() => {});
       });
   }
-}
-
-/** A screen in front of the agent's prompt, in the words the apps use. */
-const GATE_LINE: Record<GateKind, string> = { trust: 'Asks to trust this folder', signin: 'Needs you to sign in', setup: 'Needs setting up' };
-
-/** One line for what a waiting session asks: the command, the question, or the tool. */
-export function askLine(ask: WindowView['ask']): string {
-  if (!ask) return '';
-  if (ask.gate) return GATE_LINE[ask.gate.kind];
-  const first = (t: string) => t.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
-  const short = (t: string) => (t.length > 120 ? t.slice(0, 119) + '…' : t);
-  if (ask.kind === 'command') {
-    // Screen-read asks carry the whole prompt; the command is its first line after the "Bash command" header.
-    const lines = ask.text.split('\n').map((l) => l.trim()).filter(Boolean);
-    const cmd = lines[0] === 'Bash command' ? lines[1] : lines[0];
-    return cmd ? short(`Wants to run ${cmd}`) : 'Wants to run a command';
-  }
-  if (ask.kind === 'choice' || ask.kind === 'question') return short(`Asks: ${first(ask.text)}`);
-  if (ask.kind === 'tool') return short(first(ask.text));
-  return 'Wants your answer';
 }

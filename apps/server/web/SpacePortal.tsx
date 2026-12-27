@@ -8,10 +8,14 @@ import { Icon, type IconName } from './icons.tsx';
 import { AgentLogo } from './logos.tsx';
 import { Markdown } from './Markdown.tsx';
 import { handoffText } from './NoteActions.tsx';
-import { focusWhenThere, holdKeyboard } from './keepKeyboard.ts';
+import { focusWhenThere } from './keepKeyboard.ts';
+import { holdKeyboard } from './holdKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
-import { age, frontAgents, look } from './agents.ts';
+import { age, look } from './agents.ts';
+import { frontAgents } from './frontAgents.ts';
+import { useKeepChosen } from './heldPick.ts';
 import {
+  ApiError,
   waitForWindow,
   type FleetTask,
   type FleetTaskStatus,
@@ -23,27 +27,25 @@ import {
   type State,
   type Win,
 } from './api.ts';
-import { askConfirm, canUndoDelete, offerUndo } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerUndo, sayNotStarted } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
+import { sendAgain } from './outbox.ts';
+import { leaveDraft } from './useDraftSync.ts';
+import { keepOther } from './words.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { AhMenu, type MenuAction, type MenuEntry } from './AhMenu.tsx';
-import {
-  buildSpaceChiefBrief,
-  chiefsInSpace,
-  expandSpacePath,
-  notesInSpace,
-  unmanagedInSpace,
-  workersOf,
-} from './spacePortal.ts';
+import { buildSpaceChiefBrief, checkWords, doneButFailed, expandSpacePath, notesInSpace, taskClosed, tasksInOrder, unmanagedInSpace } from './spacePortal.ts';
+import { chiefsInSpace, workersOf } from './spaceWins.ts';
 import { statusWord } from './status.ts';
 import { useNotes } from './useNotes.ts';
 import { catalogOf } from './presets.ts';
 import { MACHINE_GONE, PICK_MACHINE, cantStart, machinesOf } from './machines.ts';
 import { MachineSelect } from './MachineSelect.tsx';
-import { Presses, folderOn, lastPlace, onMachine, type LastPlace } from './newPlace.ts';
-import { EmptyState, Loading, StatusDot } from './states.tsx';
+import { Presses, folderOn, lastPlace, mayHaveStarted, onMachine, type LastPlace } from './newPlace.ts';
+import { StatusDot } from './states.tsx';
+import { EmptyState, Loading } from './loadingStates.tsx';
 import { ReadFailed } from './review/ReadFailed.tsx';
 
 // The file browser, as Session.tsx loads it: when it's shown, not with the page.
@@ -133,6 +135,8 @@ type Props = {
   narrow: boolean;
   onOpen: (w: Win) => void;
   onOpenKey: (key: string) => void;
+  /** Asked now, it says later whether you're still where you are (App.tsx). */
+  fromHere?: () => () => boolean;
   onNewSession: () => void;
   /** A session started from one of its notes (the note its first message). */
   onNoteSession: (o: { cwd?: string; host?: string; prompt: string; noteId: string }) => void;
@@ -222,6 +226,7 @@ export function SpacePortal({
   narrow,
   onOpen,
   onOpenKey,
+  fromHere,
   onNewSession,
   onNoteSession,
   onOpenNote,
@@ -232,6 +237,11 @@ export function SpacePortal({
 }: Props) {
   const effectiveHostState = hostState ?? state;
   const tabKey = `${host}\n${spaceName}`;
+  const shown = useRef<string | null>(tabKey);
+  useEffect(() => {
+    shown.current = tabKey;
+    return () => void (shown.current = null);
+  }, [tabKey]);
   const [tab, setTabState] = useState<PortalTab>(() => lastTab.get(tabKey) ?? 'overview');
   const setTab = (t: PortalTab) => {
     lastTab.set(tabKey, t);
@@ -240,7 +250,6 @@ export function SpacePortal({
   const [tasks, setTasks] = useState<FleetTask[]>([]);
   const [tasksLoaded, setTasksLoaded] = useState(false);
   const [taskError, setTaskError] = useState<string | null>(null);
-  const [selectedChiefUid, setSelectedChiefUid] = useState<string | null>(null);
 
   // Reset to Overview and clear stale Space task state when switching Spaces.
   useEffect(() => {
@@ -248,11 +257,17 @@ export function SpacePortal({
     setTasks([]);
     setTasksLoaded(false);
     setTaskError(null);
-    setSelectedChiefUid(null);
   }, [host, spaceName]);
 
   const { absPath, contextAbsPath, filesRoot, plain, spaced, chiefs, supportsFleet, supportsSupervision, chiefOwnsSpace, supportsSpaceContext } = spaceAbilities({ space, spaceName, host, home, windows, allWindows, hostState: effectiveHostState });
-  const activeChief = chiefs.find((c) => c.uid === selectedChiefUid) ?? chiefs[0] ?? null;
+  // The one files go to: the first there was, or the one you picked. Its session ended: no other takes its place.
+  const [chiefFor, setChiefFor] = useState<{ space: string; uid: string; title: string } | null>(null);
+  const spaceKey = `${host}/${spaceName}`;
+  const heldChief = chiefFor?.space === spaceKey ? chiefFor : null;
+  // Its last Chief gone while the host answers: the next one started is simply the one.
+  if (heldChief && !chiefs.length && allWindows.some((w) => w.host === host)) setChiefFor(null);
+  if (!heldChief && chiefs[0]) setChiefFor({ space: spaceKey, uid: chiefs[0].uid, title: chiefs[0].title || chiefs[0].name });
+  const activeChief = chiefs.find((c) => c.uid === heldChief?.uid) ?? null;
   // An older host's Chief takes only the sessions it's given.
   const unmanaged = chiefOwnsSpace ? [] : unmanagedInSpace(windows, spaceName, host, spaced);
   const fleetRevision = effectiveHostState.fleet?.revision ?? 0;
@@ -320,7 +335,7 @@ export function SpacePortal({
     }
   }
 
-  const openTaskCount = tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
+  const openTaskCount = tasks.filter((t) => !taskClosed(t)).length;
   const tabs: Array<{ id: PortalTab; label: string; count?: number }> = [
     { id: 'overview', label: 'Sessions', count: windows.length },
     ...(absPath ? [{ id: 'notes' as const, label: 'Notes', count: spaceNotes.length }] : []),
@@ -397,7 +412,11 @@ export function SpacePortal({
           client={client}
           chiefs={chiefs}
           chief={activeChief}
-          onSelectChief={setSelectedChiefUid}
+          chiefGone={heldChief && !activeChief ? heldChief.title : undefined}
+          onSelectChief={(uid) => {
+            const c = chiefs.find((x) => x.uid === uid);
+            if (c) setChiefFor({ space: spaceKey, uid, title: c.title || c.name });
+          }}
           onOpenChief={activeChief ? () => onOpen(activeChief) : undefined}
           media={(effectiveHostState.features?.media ?? 0) >= 1}
         />
@@ -443,9 +462,11 @@ export function SpacePortal({
           unmanaged={unmanaged}
           onClose={close}
           onStarted={async (id, uid) => {
+            const still = fromHere?.();
             close();
             await waitForWindow(() => refresh(host), { id, uid });
-            onOpenKey(host === state.hostname ? uid : `${host}/${uid}`);
+            // Another page or Space by now: you stay there, and the Chief is on this one.
+            if (shown.current === tabKey && still?.() !== false) onOpenKey(host === state.hostname ? uid : `${host}/${uid}`);
           }}
         />
       )}
@@ -601,6 +622,7 @@ function SpaceFilesPane({
   client,
   chiefs,
   chief,
+  chiefGone,
   onSelectChief,
   onOpenChief,
   media,
@@ -612,6 +634,8 @@ function SpaceFilesPane({
   client: HostApi;
   chiefs: Win[];
   chief: Win | null;
+  /** The Chief files went to, its session ended since: nothing goes until you choose. */
+  chiefGone?: string;
   onSelectChief: (uid: string) => void;
   onOpenChief?: () => void;
   /** The host streams media: video and sound play in the preview. */
@@ -676,13 +700,19 @@ function SpaceFilesPane({
           )}
         </div>
         <div className="space-files-target">
-          {chiefs.length > 1 && chief && (
+          {(chiefGone !== undefined ? chiefs.length > 0 : chiefs.length > 1 && chief) && (
             <select
               className="space-select"
               aria-label="The Chief files go to"
-              value={chief.uid}
+              value={chief?.uid ?? ''}
+              aria-invalid={chiefGone !== undefined || undefined}
               onChange={(e) => onSelectChief(e.target.value)}
             >
+              {chiefGone !== undefined && (
+                <option value="" disabled>
+                  {`${chiefGone} has ended: choose`}
+                </option>
+              )}
               {chiefs.map((c) => (
                 <option key={c.uid} value={c.uid}>
                   {c.title || c.name}
@@ -717,10 +747,11 @@ function SpaceFilesPane({
 function TaskState({ task, onStatus, onDelete }: { task: FleetTask; onStatus: (s: FleetTaskStatus) => void; onDelete: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const now = TASK_STATUSES.find((s) => s.id === task.status)?.label ?? task.status;
+  const failed = doneButFailed(task);
+  const now = failed ? 'Says done, check failed' : (TASK_STATUSES.find((s) => s.id === task.status)?.label ?? task.status);
   return (
     <>
-      <button ref={button} type="button" className="btn ghost small task-state" aria-haspopup="menu" aria-expanded={open} aria-label={`${task.title}: ${now}`} onClick={() => setOpen(!open)}>
+      <button ref={button} type="button" className={`btn ghost small task-state${failed ? ' check-failed' : ''}`} aria-haspopup="menu" aria-expanded={open} aria-label={`${task.title}: ${now}`} onClick={() => setOpen(!open)}>
         {now}
         <Icon name="chevron-down" size={14} />
       </button>
@@ -865,11 +896,10 @@ function SpaceTasksPane({
         <EmptyState icon="queue" title="No tasks yet" detail="What's to be done here. The Chief of Staff sees them, takes them on and ticks them off." />
       ) : (
         <ul className="space-task-list">
-          {tasks.map((t) => {
+          {tasksInOrder(tasks).map((t) => {
             const assignee = t.assignedUid ? sessions.find((w) => w.uid === t.assignedUid) : null;
-            const done = t.status === 'done' || t.status === 'cancelled';
             return (
-              <li key={t.id} className={`space-task-row${done ? ' is-done' : ''}`}>
+              <li key={t.id} className={`space-task-row${taskClosed(t) ? ' is-done' : ''}`}>
                 <span className="space-task-info">
                   <span className="name" dir="auto" title={t.id}>
                     {t.title}
@@ -893,7 +923,7 @@ function SpaceTasksPane({
                     ) : (
                       'Unassigned'
                     )}
-                    {t.lastVerify && ` · Verify ${t.lastVerify.ok ? '✓' : `✗ (${t.lastVerify.exitCode})`}`}
+                    {t.lastVerify && ` · ${checkWords(t.lastVerify)}`}
                     {t.result && ` · ${t.result}`}
                   </span>
                 </span>
@@ -1130,6 +1160,28 @@ function SpaceMemoryPane({
   );
 }
 
+const sentence = (e: unknown) => errorText(e).replace(/([^.!?…])$/, '$1.');
+
+/**
+ * A new Chief's brief, asked again under its id if the answer is lost. One that can't go waits in the Chief's
+ * own box, on the host too, as New session's first message does; said where you are, with the brief to copy.
+ */
+async function sendBrief(client: HostApi, uid: string, brief: string, named: boolean) {
+  const id = crypto.randomUUID();
+  try {
+    await client.send(uid, brief, true, named ? id : undefined).catch(async (e) => {
+      if (e instanceof ApiError || !named || !(await sendAgain(client, uid, brief, id))) throw e;
+    });
+  } catch (e) {
+    // The box takes it, open now or later: here and on the host, for another device or after a reload.
+    if (!leaveDraft(client, uid, brief) && window.dispatchEvent(new CustomEvent('ah:unsent', { cancelable: true, detail: { uid, text: brief } }))) keepOther({ kind: 'draft', base: client.base, uid, text: brief });
+    // Its answer lost each time, it may have it: sent from the box as well, it would have it twice.
+    const maybe = mayHaveStarted(e);
+    const next = maybe ? "If it isn't there already, send it from its message box." : 'The brief is in its message box, to send from there.';
+    sayNotStarted(`${sentence(e)} ${next}`, brief, `The Chief of Staff ${maybe ? 'may have started' : 'started'} without its brief`);
+  }
+}
+
 /** Modal to start a Chief of Staff inside a Space (defaults to Space-scoped, allows multiple). */
 function StartChiefDialog({
   spaceName,
@@ -1164,10 +1216,12 @@ function StartChiefDialog({
   const hub = machines.find((m) => m.kind === 'local');
   const [machine, setMachine] = useState('');
   const on = machines.find((m) => m.id === machine && m.kind !== 'local');
-  const presets = catalogOf(state, on).filter((p) => p.available && !p.hidden && p.command);
-  const front = frontAgents(presets, state.windows.map((w) => w.agent), {}, 3);
+  const listed = catalogOf(state, on).filter((p) => p.available && !p.hidden && p.command);
+  // Of the most used here, once the machine has said what it can start: not another one as sessions come and go.
   const [picked, setPresetId] = useState('');
-  const presetId = presets.some((p) => p.id === picked) ? picked : (front[0]?.id ?? presets[0]?.id ?? '');
+  const presets = useKeepChosen(listed, picked, machine);
+  const presetId = presets.some((p) => p.id === picked) ? picked : (frontAgents(presets, state.windows.map((w) => w.agent), {}, 3)[0]?.id ?? '');
+  if (presetId && presetId !== picked) setPresetId(presetId);
   const here = spacePath ?? state.home;
   // Its folder on another machine: the project's there, by the same rules as New session.
   const [there, setThere] = useState<{ machine: string; cwd: string; create: boolean } | null>(null);
@@ -1191,6 +1245,9 @@ function StartChiefDialog({
   const [adopt, setAdopt] = useState(unmanaged.length > 0);
   const [scoped, setScoped] = useState(true);
   const [instructions, setInstructions] = useState('');
+  /** As they stand, also while it's being started. */
+  const instructionsNow = useRef('');
+  instructionsNow.current = instructions;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1243,9 +1300,15 @@ function StartChiefDialog({
           customInstructions: instructions,
         });
       }
-      await client.send(created.uid, brief, true);
-      await onStarted(created.id, created.uid);
+      await sendBrief(client, created.uid, brief, (state.features?.sendId ?? 0) > 0);
+      // Closed since: it has started, and you've gone on.
+      if (dialog.current) await onStarted(created.id, created.uid);
     } catch (err) {
+      // Closed since: said where you are, with what was typed here only.
+      if (!dialog.current) {
+        const so = mayHaveStarted(err) ? ' It may have started: look for it in the list first.' : '';
+        return sayNotStarted(`${sentence(err)}${so}`, instructionsNow.current.trim(), "Couldn't start the Chief of Staff");
+      }
       setError(errorText(err));
       setBusy(false);
     }

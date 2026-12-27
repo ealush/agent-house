@@ -167,6 +167,11 @@ struct ComposerBox<Action: View>: View {
     var micRings = false
     /// A request is up over it, which needs the room more (`folded`).
     var givesWay = false
+    /// The / and @ suggestions are up over it, with less than two rows' room (`folded`).
+    var givesWayToList = false
+    /// Told where the words start, from the box's leading edge, and again when that changes: a line
+    /// over the box stands over them.
+    var wordsStart: ((CGFloat) -> Void)? = nil
     /// Send, or what's in its place (Queue, Run, Stop, Start): the role's, beside the microphone.
     @ViewBuilder var action: () -> Action
     @Environment(\.theme) private var theme
@@ -215,9 +220,15 @@ struct ComposerBox<Action: View>: View {
     /// Where the words have a line of their own, an empty box under a request is that line alone, so the answers
     /// have the room. + and the microphone are back with the keyboard, a tap away.
     private var folded: Bool {
-        givesWay && narrow && !typing && !dictating && !role.working && composer.isEmpty && composer.attachments.isEmpty && composer.snippets.isEmpty
+        // So is any box under suggestions with no room: + and Send are back once one is picked, or the / is gone.
+        if givesWayToList, narrow, !dictating { return true }
+        return givesWay && narrow && !typing && !dictating && !role.working && composer.isEmpty && composer.attachments.isEmpty && composer.snippets.isEmpty
     }
     private var ownLine: Bool { overRow || narrow && !listening && !folded }
+    /// What's in the words' way at the line's start: + in its corner, or nothing on a line of their own.
+    private var leadingRoom: CGFloat { narrow ? 4 : attachSize.width > 0 ? attachSize.width + 2 : 0 }
+    /// Where the words start: the box's margin, the text view's own (`ComposerTextField`) and its line's.
+    private var wordsEdge: CGFloat { 6 + 2 + leadingRoom + 5 }
     /// What the row under the words leaves of the height they may have, a line of them at the least.
     private var maxWords: CGFloat? { narrow ? maxTextHeight.map { max(line * 1.25 + 12, $0 - (least - 6)) } : maxTextHeight }
     /// Beside the words on their own line there's only the larger editor's button.
@@ -251,7 +262,7 @@ struct ComposerBox<Action: View>: View {
             // and a long message lost its first line.
             ComposerTextField(
                 composer: composer, role: role, scene: scene,
-                leadingRoom: narrow ? 4 : attachSize.width > 0 ? attachSize.width + 2 : 0,
+                leadingRoom: leadingRoom,
                 trailingRoom: narrow ? expandRoom : sendSize.width > 0 ? sendSize.width + 4 : 0,
                 cornerHeight: ownLine || folded ? 0 : sendSize.height, maxHeight: maxWords, keyboardAsk: keyboardAsk,
                 typing: { typing = $0 }
@@ -266,7 +277,7 @@ struct ComposerBox<Action: View>: View {
                 DictationPending(dictation: dictation)
                     .padding(.leading, attachSize.width + 8)
                     .padding(.trailing, 8)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
             // The row the words stand over: ✕, the waves and ✓, or + and Send (in the corners, below).
             if ownLine { Color.clear.frame(height: least - 12).accessibilityHidden(true) }
@@ -279,6 +290,7 @@ struct ComposerBox<Action: View>: View {
         // of its own, as tall as it's offered at most.
         .fixedSize(horizontal: false, vertical: maxTextHeight != nil)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { boxHeight = $0.height; width = $0.width }
+        .onChange(of: wordsEdge, initial: true) { _, edge in wordsStart?(edge) }
         // While dictation listens, the box says so: waves the width of its foot, between ✕ and
         // ✓, in the one place from the tap on, the words going in above them.
         .overlay(alignment: .bottom) {
@@ -290,7 +302,7 @@ struct ComposerBox<Action: View>: View {
                     .padding(.trailing, 6 + sendSize.width + 8)
                     .padding(.bottom, 6)
                     .allowsHitTesting(false)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
         }
         .animation(DictationBoxLayout.motion(dictating: listening), value: listening)
@@ -335,7 +347,7 @@ struct ComposerBox<Action: View>: View {
             // Send fading out under the box, the microphone sliding back up to it).
             .transaction(value: composer.justSent) { $0.animation = nil }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { sendSize = $0 }
-            .animation(.snappy(duration: 0.22), value: composer.isEmpty)
+            .animation(.moves(.snappy(duration: 0.22)), value: composer.isEmpty)
             .padding(.horizontal, 6)
             .padding(.bottom, cornerInset(for: sendSize.height))
             .modifier(FoldedAway(on: folded))
@@ -347,11 +359,11 @@ struct ComposerBox<Action: View>: View {
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(theme.accent, lineWidth: 2)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
         }
-        .animation(.snappy(duration: 0.15), value: dropTargeted)
-        .animation(.snappy(duration: 0.2), value: outgrown)
+        .animation(.fades(.snappy(duration: 0.15)), value: dropTargeted)
+        .animation(.moves(.snappy(duration: 0.2)), value: outgrown)
         .onDrop(of: [.image, .fileURL, .item], isTargeted: $dropTargeted) { providers in
             guard role.takesFiles, role.editable else { return false }
             return AttachDrop.attach(providers, to: composer)
@@ -421,7 +433,7 @@ struct ComposerBox<Action: View>: View {
                     .touchTarget()
             }
             .buttonStyle(.plain)
-            .transition(.opacity)
+            .transition(.moves(.opacity))
             .accessibilityLabel("Open the message in a larger editor")
         }
     }

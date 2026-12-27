@@ -145,6 +145,16 @@ struct Draft: Codable, Equatable, Sendable {
     /// The chips the box held over the words, which the text begins with (`draftParts`); none
     /// from an older host, or a box with no chips (the web's).
     var parts: [DraftPart]? = nil
+    /// Who wrote it, as the host knows it and never as they say; none from an older host, or where
+    /// sign-in is off.
+    var by: Writer? = nil
+
+    struct Writer: Codable, Equatable, Sendable {
+        /// `you` (signed in, on `device`) or `unknown`; a later host may say more.
+        let kind: String
+        /// It's this very sign-in's own.
+        var here: Bool? = nil
+    }
 }
 
 /// A chip in a saved draft: what kind (quote, reuse, paste), its text, and where it came from.
@@ -376,6 +386,26 @@ struct SearchResponse: Codable, Equatable, Sendable {
     let total: Int
     let tookMs: Double
     let notes: [Note]
+}
+
+extension SearchHit {
+    /// The conversation it was found in, whatever was found there.
+    var conversation: [String?] { [kind, host, ref, uid, harness, harnessId] }
+}
+
+extension SearchResponse {
+    /// How soon the same is asked again while the index is being brought up to date.
+    static let askAgainPace: Duration = .seconds(2)
+
+    /// This answer with what a later one to the same question adds: the rows shown stay where they are, and
+    /// what's new comes after them, so nothing moves under a finger or the keyboard.
+    func broughtUpToDate(by fresh: SearchResponse) -> SearchResponse {
+        guard fresh.enabled else { return fresh }
+        let news = Dictionary(fresh.results.map { ($0.conversation, $0) }, uniquingKeysWith: { first, _ in first })
+        let shown = Set(results.map(\.conversation))
+        let all = results.map { news[$0.conversation] ?? $0 } + fresh.results.filter { !shown.contains($0.conversation) }
+        return SearchResponse(enabled: true, building: fresh.building, results: all, total: max(fresh.total, all.count), tookMs: tookMs, notes: fresh.notes)
+    }
 }
 
 struct SearchStatus: Codable, Equatable, Sendable {
@@ -638,6 +668,8 @@ struct AuthOverview: Codable, Equatable, Sendable {
         let current: Bool
         let native: Bool?
         let deviceId: String?
+        /// The passkeys that can have made it: more than one when the host can't tell. Older hosts don't say.
+        let madeWith: [String]?
     }
     struct Device: Codable, Equatable, Sendable, Identifiable {
         let id: String

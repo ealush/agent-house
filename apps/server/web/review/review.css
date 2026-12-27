@@ -382,7 +382,7 @@
   min-height: 0;
 }
 
-/* Its keys are in the button's tooltip. */
+/* Only a dialog over the page has these: the page's own buttons answer no keys. */
 .review-stack .confirm-keys {
   display: none;
 }
@@ -739,6 +739,12 @@
   flex: 1;
   min-width: 0;
 }
+.up-next-do {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
 /* On a phone the button goes under the words once large text leaves them no width of their own. */
 .narrow .up-next {
   flex-wrap: wrap;
@@ -750,6 +756,14 @@
 .app:not(.narrow) .up-next .grow {
   flex: 0 1 auto;
 }
+/* A pull request's own title may be long: where it doesn't fit beside its button on a line, the button goes under it. */
+.app .up-next.todo {
+  flex-wrap: wrap;
+}
+.app .up-next.todo .grow {
+  flex-basis: auto;
+  max-width: 100%;
+}
 
 .up-next h2 {
   margin: 0;
@@ -757,7 +771,8 @@
   font-weight: 600;
 }
 
-.up-next.bare {
+.up-next.bare,
+.up-next.bare .up-next-do {
   gap: 12px;
 }
 
@@ -1256,8 +1271,16 @@
   flex: none;
 }
 
-.layer-sub > .branchline {
+/* Out of room, the branches go first; then who opened it ends in dots, never cut mid-word. */
+.layer-sub > .opened-by {
   flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.layer-sub > .branchline {
+  flex: 0 1000 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1315,10 +1338,6 @@
 }
 
 @container layerbox (max-width: 720px) {
-  .layer-head .confirm-keys {
-    display: none;
-  }
-
   .layer-sub .branchline {
     display: none;
   }
@@ -1779,6 +1798,8 @@
   font-weight: 400;
 }
 
+/* On a desktop too: it's the reason the main button is off, to be found at a glance. */
+.layer-tools .new-push,
 .layer.phone > .layer-verdict-bar .came-back {
   color: var(--accent);
 }
@@ -1790,11 +1811,18 @@
 /* Which changes, when it isn't the pull request's own. */
 .phone-scope {
   margin: 0 0 8px;
+  padding: 0 16px;
 }
 
 .layer.phone .diff-file,
 .layer.phone .viewed-box {
   min-height: 44px;
+}
+
+/* A finger's width of its own: grown past it, its reach would lie on the count beside it. */
+.layer.phone .viewed-box {
+  min-width: 44px;
+  justify-content: center;
 }
 
 /* Overview: the layer's size and branches, then its description or briefing, before its findings. */
@@ -2500,6 +2528,22 @@ button.findings-label {
   font-size: var(--type-14);
 }
 
+/* On a phone its lines are the sheet's (.menu.sheet), which has the edge. */
+.menu.sheet > .review-menu {
+  min-width: 0;
+  padding: 0;
+}
+
+.menu.sheet > .review-menu > a {
+  min-height: 48px;
+  padding: 12px 14px;
+  font-size: var(--type-16);
+}
+
+.menu.sheet > .review-menu :is(.section-label, .pad) {
+  padding-inline: 14px;
+}
+
 .review-menu hr {
   width: calc(100% - 4px);
   margin: 4px 2px;
@@ -2744,7 +2788,7 @@ button.findings-label {
 }
 
 .gh-md code {
-  font: 0.88em var(--mono);
+  font: max(var(--type-12), 0.88em) var(--mono);
   font-variant-ligatures: none;
   padding: 0.12em 0.36em;
   border-radius: var(--corner-mark);
@@ -3783,6 +3827,30 @@ button.findings-label {
 .ctx-meta b {
   color: var(--text);
 }
+/* On a narrow page who started the stack has a line of its own, a long name cut with dots: as high
+   whoever it is, so its place is right before it's read. */
+.stack-about {
+  container-type: inline-size;
+}
+@container (max-width: 640px) {
+  .ctx-meta .started {
+    /* All the line but the initial, the gap and the dot's room, and a few px so rounding never parts them. */
+    flex: 1 1 calc(100% - 22rem / 14 - 8px - 12px - 4px);
+    min-width: 0;
+    display: flex;
+    gap: 0.3em;
+    white-space: nowrap;
+  }
+  .ctx-meta .started b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+/* Who started the stack, still being read. */
+.ctx-meta .unread,
+.ctx-meta .unread + .then::before {
+  visibility: hidden;
+}
 
 .ctx-meta .spacer {
   flex: 1;
@@ -4032,24 +4100,6 @@ button.findings-label {
     flex: 1 0 100%;
     min-height: 36px;
   }
-}
-
-/* On touch what's drawn smaller than a finger answers across --hit, around it (.hit, styles.css);
-   a pull request's tabs are as tall as their bar. */
-:root[data-touch] :is(.layer-head, .review-head) .icon-btn:not(.round),
-:root[data-touch] :is(.layer-head, .layer-tools, .layer-verdict-bar, .cockpit) .btn,
-:root[data-touch] :is(.layer-sub, .layer-verdict-bar) :is(a, button),
-:root[data-touch] :is(.layer-picker, .viewed-box) {
-  position: relative;
-}
-
-:root[data-touch] :is(.layer-head, .review-head) .icon-btn:not(.round)::after,
-:root[data-touch] :is(.layer-head, .layer-tools, .layer-verdict-bar, .cockpit) .btn::after,
-:root[data-touch] :is(.layer-sub, .layer-verdict-bar) :is(a, button)::after,
-:root[data-touch] :is(.layer-picker, .viewed-box)::after {
-  content: '';
-  position: absolute;
-  inset: min(0px, calc((100% - var(--hit)) / 2)) min(0px, calc((100% - 42px) / 2));
 }
 
 /* Cut at its sides only: over and under the line is where a finger lands. */
@@ -4588,8 +4638,12 @@ button.findings-label {
   z-index: 1;
 }
 
+/* The row sticks, not the button in it. Still what its touch area is laid out by: static, that lay
+   over the whole row and took the taps meant for Viewed. */
 .review-diff .diff-file {
-  position: static;
+  position: relative;
+  top: auto;
+  z-index: auto;
 }
 
 .layer.phone .review-diff .diff-file-row {
@@ -5052,7 +5106,7 @@ button.findings-label {
 }
 
 /* Reading is routine: its button is plain. Pink is for what sends or merges. */
-.btn.primary.calm {
+.btn.primary.calm:not(:disabled) {
   border-color: transparent;
   background: color-mix(in srgb, var(--text) 14%, var(--surface));
   color: var(--text);

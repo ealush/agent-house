@@ -129,7 +129,7 @@ struct SessionScreen: View {
                 #else
                 .frame(width: scene.workspace.panelWidth)
                 #endif
-                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                .transition(.moves(.move(edge: .trailing)))
             }
         }
         // A panel slides in as it slides out (opened from the menu, it cut in), the
@@ -358,7 +358,7 @@ private struct PanelChrome: ViewModifier {
                     .help("Choose a Panel")
                     Spacer(minLength: 0)
                     ForEach(actions.indices, id: \.self) { actions[$0] }
-                    Button { withAnimation(.snappy(duration: 0.18)) { session.panel = nil } } label: { Image(systemName: "xmark").modifier(MacPaneGlyph()) }
+                    Button { withAnimation(.moves(.snappy(duration: 0.18))) { session.panel = nil } } label: { Image(systemName: "xmark").modifier(MacPaneGlyph()) }
                         .buttonStyle(.plain)
                         .foregroundStyle(theme.text2)
                         .accessibilityLabel("Close \(panel.title)")
@@ -380,7 +380,7 @@ private struct PanelChrome: ViewModifier {
                             Button(role: .close) { session.panel = nil }.keyboardShortcut(.cancelAction)
                         } else {
                             Button(role: .close) {
-                                withAnimation(.snappy(duration: 0.2)) { session.panel = nil }
+                                withAnimation(.moves(.snappy(duration: 0.2))) { session.panel = nil }
                             }
                             .accessibilityLabel("Close \(panel.title)")
                         }
@@ -515,7 +515,7 @@ private struct SessionHeader: View {
                     }
                 }
                 PermissionShield(session: session, scene: scene)
-                    .transition(.scale.combined(with: .opacity))
+                    .transition(.moves(.scale.combined(with: .opacity)))
                 PanelsMenu(session: session)
                 if !scene.narrow && !tight {
                     Menu {
@@ -580,7 +580,7 @@ private struct SessionHeader: View {
                 }
                 .onAppear { renameFocused = true }
         } else {
-            Text(session.title)
+            Text(session.shownTitle)
                 .font(compact ? .ah(.subheadline).weight(.semibold) : .ah(.headline))
                 .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                 .layoutPriority(1)
@@ -962,7 +962,7 @@ struct SessionAction: Identifiable {
                 }
             }()
             return [[
-                session.onItsWay != nil ? nil : SessionAction(title: "Resume", symbol: "play") { Task { if let key = await session.resume() { scene.open(key) } } },
+                session.onItsWay != nil || !session.hasEnded ? nil : SessionAction(title: "Resume", symbol: "play") { Task { if let key = await session.resume() { scene.open(key) } } },
                 endedReview,
                 session.isShell || !session.reach.actions ? nil : SessionAction(title: "Fork…", symbol: CommandCatalog.icon("fork")) { scene.sheet = .fork(session.key) },
                 session.isShell || !session.reach.actions ? nil : SessionAction(title: "Continue in Another Agent…", symbol: CommandCatalog.icon("continue-in")) { scene.sheet = .continueIn(key: session.key, preset: nil) },
@@ -1135,7 +1135,7 @@ private struct NoticeStack: View {
         VStack(spacing: 6) {
             ForEach(session.notices) { notice in
                 NoticeBanner(notice: notice) { session.dismiss(notice.id) }
-                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .top).combined(with: .opacity)))
             }
         }
         .padding(.top, 60)

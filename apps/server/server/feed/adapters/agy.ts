@@ -25,10 +25,10 @@
 // The database is opened read-only and never held between polls; agy writes
 // through a WAL, which a read-only reader still sees. A locked, missing or
 // half-written database yields null (no entries yet).
-import { stat } from 'node:fs/promises';
 import type { Entry, Part } from '../schema.ts';
 import { parseArgs, textParts, toolResult } from '../parts.ts';
 import { picked, type Picked } from '../picked.ts';
+import { fileMark } from '../storeVersion.ts';
 import type { AgyAsked } from '../../choices.ts';
 
 // ---------- a protobuf reader: just enough of the wire format to walk messages
@@ -256,9 +256,8 @@ export function agyEntries(rows: Row[], picks: Picked[] = []): Entry[] {
 const memo = new Map<string, { sig: string; entries: Entry[] }>();
 
 async function signature(file: string): Promise<string | null> {
-  const [db, wal] = await Promise.all([stat(file).catch(() => null), stat(`${file}-wal`).catch(() => null)]);
-  if (!db) return null;
-  return `${db.mtimeMs}:${db.size}:${wal?.mtimeMs ?? 0}:${wal?.size ?? 0}`;
+  const [db, wal] = await Promise.all([fileMark(file), fileMark(`${file}-wal`)]);
+  return db && `${db.mark}|${wal?.mark ?? ''}`;
 }
 
 /** Document loader registered in DOC_ADAPTERS. Null means no transcript (yet). */

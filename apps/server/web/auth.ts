@@ -1,13 +1,14 @@
 // The WebAuthn helper loads only when a passkey is created or used, not with every page.
 const webauthn = () => import('@simplewebauthn/browser');
 import { deviceName } from './api.ts';
+import { authCall as call } from './authStatus.ts';
 import { clearFeedCache } from './gui/feedCache.ts';
-
-export type AuthStatus = { enabled: boolean; enrolled: boolean; authenticated: boolean; password: boolean };
+import { settleDrafts } from './useDraftSync.ts';
+import { clearWords, keptCount } from './words.ts';
 
 export type Overview = {
   passkeys: Array<{ id: string; label: string; rpID: string; createdAt: number; lastUsedAt: number }>;
-  sessions: Array<{ id: string; label: string; via: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean }>;
+  sessions: Array<{ id: string; label: string; via: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean; /** The passkeys that can have made it: more than one when it can't be told. Older hosts don't say. */ madeWith?: string[] }>;
   tokens: Array<{ id: string; name: string; createdAt: number; lastUsedAt: number }>;
   /** The app's devices (iPhone, iPad, Mac): each a key enrolled with a setup code. Older hosts send none. */
   devices?: Array<{ id: string; label: string; createdAt: number; lastUsedAt: number; current: boolean }>;
@@ -20,18 +21,6 @@ export type Overview = {
   /** Where another device opens ah: the https name Tailscale Serve publishes it at, null when it doesn't. */
   address?: string | null;
 };
-
-async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(path, {
-    method,
-    signal,
-    headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(json.error ?? res.statusText);
-  return json as T;
-}
 
 /** "iPhone · Safari": how this device appears in the signed-in list. */
 export function deviceLabel(): string {
@@ -58,9 +47,6 @@ export function passkeysAvailable(): { ok: boolean; why?: string; here?: string 
 }
 
 export const authApi = {
-  /** Asked first on every launch: a host that doesn't answer in 8 s is taken as out of reach. */
-  status: () => call<AuthStatus>('GET', '/api/auth/status', undefined, AbortSignal.timeout(8000)),
-
   /** Creates a passkey for this device: with a host-issued setup code, or while signed in. */
   async addPasskey(code?: string, label = deviceLabel()) {
     const { challengeId, options } = await call<{ challengeId: string; options: never }>('POST', '/api/auth/register/options', { code });
@@ -96,15 +82,23 @@ export const authApi = {
   prepare: () => void webauthn().catch(() => {}),
 
   passwordSignIn: (password: string, label = deviceLabel()) => call('POST', '/api/auth/password/login', { password, label }),
-  async signOut() {
+  /** `sure`: asked where words here would be deleted, not on the host. False when it was called off. */
+  async signOut(sure: (words: number) => Promise<boolean>) {
+    // What you've written goes to the host while it still can, then off this device.
+    await settleDrafts(2000);
+    const left = keptCount();
+    if (left && !(await sure(left))) return false;
+    clearWords();
     await clearFeedCache();
-    return call('POST', '/api/auth/logout');
+    await call('POST', '/api/auth/logout');
+    return true;
   },
   overview: () => call<Overview>('GET', '/api/auth/overview'),
   newCode: () => call<{ code: string; ttlMinutes: number }>('POST', '/api/auth/code'),
   revoke: (id: string) => call('DELETE', `/api/auth/sessions/${encodeURIComponent(id)}`),
   signOutEverywhere: () => call('POST', '/api/auth/signout-all'),
-  removePasskey: (id: string) => call('DELETE', `/api/auth/passkeys/${encodeURIComponent(id)}`),
+  /** A passkey removed, and every sign-in made with it ended; `unsure`: those that may be another passkey's too. */
+  removePasskey: (id: string, unsure = false) => call<{ ended?: number }>('DELETE', `/api/auth/passkeys/${encodeURIComponent(id)}${unsure ? '?unsure=1' : ''}`),
   /** An app device's key deleted, and every sign-in it made ended. */
   removeDevice: (id: string) => call('DELETE', `/api/auth/devices/${encodeURIComponent(id)}`),
   removeToken: (id: string) => call('DELETE', `/api/auth/tokens/${encodeURIComponent(id)}`),

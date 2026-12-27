@@ -140,7 +140,8 @@ Setting a list replaces the default list.
 
 The other computer must also let this one in:
 
-1. On the other computer, run `ah auth token <this computer's name>`. It prints a token.
+1. On the other computer, open Settings → Security and make a token named after this computer. It's shown
+   once. A token is a full shell on the computer that makes it.
 2. On this computer, run `ah peers trust <peer> <token>`.
 
 ## Apple notifications
@@ -176,6 +177,11 @@ instead.
 ```
 
 Every field is described in the `Preset` type in [`config.ts`](../apps/server/server/config.ts).
+
+Approve is offered only where a request proves that all of it is in sight, and each agent shows that its own
+way. A preset with an `id` of its own that runs Claude Code, Codex or Antigravity gets Approve only if it says
+so: `"questions": "claude"`, `"codex"` or `"agy"`. Without it, and for any other agent, you can deny from
+anywhere and approve in the terminal.
 
 ## AI providers
 

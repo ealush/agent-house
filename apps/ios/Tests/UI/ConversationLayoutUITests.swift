@@ -12,10 +12,10 @@ import XCTest
 ///   lists its rows to accessibility;
 /// - what you're reading stays where it is.
 ///
-/// Skipped unless a demo host is given, with its local token for driving the session:
+/// Skipped unless a demo host is given, with its signed-in device's token for driving the session:
 ///
 ///     TEST_RUNNER_AH_LAYOUT=1 TEST_RUNNER_AH_DEMO_ORIGIN=http://127.0.0.1:47691 \
-///     TEST_RUNNER_AH_DEMO_CODE=<scripts/demo/code.mjs> TEST_RUNNER_AH_DEMO_TOKEN=<demo.json localToken> \
+///     TEST_RUNNER_AH_DEMO_CODE=<scripts/demo/code.mjs> TEST_RUNNER_AH_DEMO_TOKEN=<demo.json you> \
 ///     xcodebuild test … -only-testing:AgentHubNativeUITests/ConversationLayoutUITests
 ///
 /// TEST_RUNNER_AH_TOUR_OUT=<folder on the Mac> also keeps the screenshots taken along the way there.
@@ -31,7 +31,7 @@ final class ConversationLayoutUITests: XCTestCase {
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
               let token = environment["AH_DEMO_TOKEN"], environment["AH_DEMO_CODE"] != nil else {
-            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, local token).")
+            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, its device's token).")
         }
         continueAfterFailure = false
         host = DemoHost(origin: origin, token: token)
@@ -418,6 +418,7 @@ final class ConversationLayoutUITests: XCTestCase {
         // The simulator is left in light mode (XCTest takes no "unspecified" back).
         defer { XCUIDevice.shared.appearance = .light }
         open(Self.main)
+        guard isPhone else { return try terminalUnderAnIPadsHeader() }
         app.buttons["Session menu"].tap()
         let terminal = app.buttons["Agent Terminal"].exists ? app.buttons["Agent Terminal"] : app.menuItems["Agent Terminal"]
         XCTAssertTrue(terminal.waitForExistence(timeout: 5), "no Agent Terminal in the session menu")
@@ -436,6 +437,24 @@ final class ConversationLayoutUITests: XCTestCase {
         let messages = app.buttons["Messages"].exists ? app.buttons["Messages"] : app.menuItems["Messages"]
         if messages.waitForExistence(timeout: 5) { messages.tap() }
         settle()
+    }
+
+    /// An iPad's header is the screen's own: it switches there, and it stays the page's over a dark terminal.
+    private func terminalUnderAnIPadsHeader() throws {
+        let terminal = app.buttons["Agent Terminal"].firstMatch, messages = app.buttons["Messages"].firstMatch
+        XCTAssertTrue(terminal.waitForExistence(timeout: 5), "no Agent Terminal in the session's header")
+        let spot = terminal.frame
+        terminal.tap()
+        settle(2)
+        let shot = XCUIScreen.main.screenshot()
+        keep("terminal in light mode", shot)
+        // Over the title, clear of its words and of the controls.
+        let header = Self.brightness(in: shot.image, region: CGRect(x: spot.minX - 300, y: spot.minY - 8, width: 300, height: 4))
+        XCTAssertGreaterThan(header, 0.8, "the header is \(Int(header * 100))% bright: its dark title can't be read")
+        let below = Self.brightness(in: shot.image, region: CGRect(x: spot.minX - 300, y: window.midY, width: 300, height: 100))
+        XCTAssertLessThan(below, 0.45, "no terminal under the header: \(Int(below * 100))% bright")
+        messages.tap()
+        XCTAssertTrue(composer.waitForExistence(timeout: 5), "the messages didn't come back")
     }
 
     /// 16. A turn writing fifteen steps a second while typing: every keystroke lands, the bar holds, the
@@ -630,7 +649,8 @@ final class ConversationLayoutUITests: XCTestCase {
         chips.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch.tap()
         XCTAssertTrue(chips.waitForNonExistence(timeout: 5), "the quote didn't leave the box")
 
-        // From the screen's edge, across the same words: Back, not a quote.
+        // From the screen's edge, across the same words: Back, not a quote. An iPad has the list beside it.
+        guard isPhone else { return assertBesideItsList(Self.main, "the quoting swipe") }
         let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 3, dy: wordsY))
         // Slowly, most of the way across: a fast synthesized drag doesn't go back, even off the words.
         edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.75, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
@@ -692,9 +712,12 @@ final class ConversationLayoutUITests: XCTestCase {
         app.buttons["Close"].firstMatch.tap()
         XCTAssertTrue(question.waitForNonExistence(timeout: 5), "the reviewer's sheet stayed")
 
-        let layer = app.buttons["Review #101"].firstMatch
-        XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
-        layer.tap()
+        // An iPad has the first one open beside the stack.
+        if isPhone {
+            let layer = app.buttons["Review #101"].firstMatch
+            XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
+            layer.tap()
+        }
         // Somebody else's pull request: the foot has its review on GitHub, the page's menu its session.
         let more = app.buttons["More for #101"].firstMatch
         XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
@@ -727,6 +750,101 @@ final class ConversationLayoutUITests: XCTestCase {
             settle(1.5)
             XCTAssertTrue(tab.exists && tab.isHittable, "the tab bar didn't come back with the stack's page")
         }
+    }
+
+    /// 47. A swipe back from a pull request, let go halfway, leaves it whole and the tabs away; carried
+    /// through, it brings the stack's page and the tabs back.
+    func test47ASwipeBackLetGoHalfwayKeepsThePullRequest() throws {
+        guard isPhone else { throw XCTSkip("an iPad has the pull request beside its stack") }
+        app.open(URL(string: "agenthub://local/review")!)
+        let stack = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cache the users query'")).firstMatch
+        XCTAssertTrue(stack.waitForExistence(timeout: 15), "no demo stack in Review")
+        stack.tap()
+        let layer = app.buttons["Review #101"].firstMatch
+        XCTAssertTrue(layer.waitForExistence(timeout: 10), "no Review #101")
+        let tab = app.tabBars.buttons["Inbox"].firstMatch
+        XCTAssertTrue(tab.exists && tab.isHittable, "no tabs on the stack's page")
+        layer.tap()
+        let more = app.buttons["More for #101"].firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10), "no menu on the layer")
+        settle()
+        let foot = more.frame, window = app.windows.firstMatch.frame
+        let edge = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 3, dy: window.height * 0.5))
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.3, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
+        settle(1.5)
+        XCTAssertTrue(more.exists && more.isHittable, "let go halfway, the swipe went back")
+        XCTAssertEqual(more.frame.minX, foot.minX, accuracy: 1, "the page isn't back in its place")
+        XCTAssertEqual(more.frame.minY, foot.minY, accuracy: 1, "the page's foot moved")
+        XCTAssertFalse(tab.exists && tab.isHittable, "the tab bar is over the pull request's foot")
+        keep("swipe-let-go-halfway")
+        edge.press(forDuration: 0.05, thenDragTo: edge.withOffset(CGVector(dx: window.width * 0.75, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
+        XCTAssertTrue(more.waitForNonExistence(timeout: 5), "a swipe carried through didn't go back")
+        settle(1.5)
+        XCTAssertTrue(layer.exists && layer.isHittable, "Back didn't come to the stack's page")
+        XCTAssertTrue(tab.exists && tab.isHittable, "the tab bar didn't come back with the stack's page")
+    }
+
+    /// 48. Two that finish take one card's room; a tap on it fans them out, and the next tap anywhere else
+    /// only folds them: what's under it isn't pressed till they're folded.
+    func test48ATapBesideTheFannedNoticesOnlyFoldsThem() async throws {
+        guard isPhone else { throw XCTSkip("the tabs are the phone's") }
+        app.tabBars.buttons["Review"].firstMatch.tap()
+        let inbox = app.tabBars.buttons["Inbox"].firstMatch, review = app.tabBars.buttons["Review"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5) && review.isSelected, "not in Review")
+        let tab = spot(inbox)
+        try await fanTwoNotices()
+        keep("notices-fanned")
+        tab.tap()
+        settle()
+        XCTAssertEqual(crosses.count, 0, "a tap elsewhere didn't fold them")
+        XCTAssertTrue(review.isSelected, "the tap that folds them went through to the tab under it")
+        tab.tap()
+        settle()
+        XCTAssertTrue(inbox.isSelected, "folded, a tap doesn't reach the tab bar")
+    }
+
+    /// 49. The same tap on a request's Yes answers nothing while they're fanned; folded, that very tap does.
+    func test49ATapOnAnAnswerBesideTheFannedNoticesAnswersNothing() async throws {
+        guard isPhone else { throw XCTSkip("the notices lie over the phone's Inbox") }
+        let asking = "Rotate API keys"
+        if try await !host.isWaiting(asking) { try await host.send(asking, ["/rotate"]) }
+        let asked = try await host.waits(asking, true)
+        XCTAssertTrue(asked, "nothing is asked")
+        app.tabBars.buttons["Inbox"].firstMatch.tap()
+        let yes = app.buttons["Yes"].firstMatch
+        XCTAssertTrue(yes.waitForExistence(timeout: 10), "the request's Yes isn't in the Inbox")
+        try await fanTwoNotices()
+        keep("notices-fanned-over-a-request")
+        let answer = spot(yes)
+        XCTAssertGreaterThan(yes.frame.midY, crosses.element(boundBy: 1).frame.maxY + 20, "a card lies on the Yes itself")
+        answer.tap()
+        settle()
+        XCTAssertEqual(crosses.count, 0, "a tap on the Yes didn't fold them")
+        let answered = try await host.waits(asking, false, for: 4)
+        XCTAssertFalse(answered, "the tap that folds them answered the request under it")
+        answer.tap()
+        let then = try await host.waits(asking, false)
+        XCTAssertTrue(then, "folded, the same tap doesn't answer")
+        try await host.send(asking, ["/rotate"])
+    }
+
+    private var crosses: XCUIElementQuery { app.buttons.matching(NSPredicate(format: "label == 'Dismiss'")) }
+    private func spot(_ element: XCUIElement) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: element.frame.midX, dy: element.frame.midY))
+    }
+
+    /// Two sessions finish (told half a minute after both have stopped), and a tap fans their card out.
+    private func fanTwoNotices() async throws {
+        try await host.send(Self.main, ["Look at the index."])
+        try await host.send(Self.other, ["Look at the copy."])
+        let pile = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH ', 2 finished'")).firstMatch
+        XCTAssertTrue(pile.waitForExistence(timeout: 75), "two that finished aren't one card")
+        // Once it has come down from above the screen: on its way, a tap lands where it just was.
+        settle()
+        XCTAssertEqual(crosses.count, 0, "folded, each has a cross of its own")
+        pile.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.5)).tap()
+        settle()
+        XCTAssertEqual(crosses.count, 2, "a tap didn't fan them out")
     }
 
     /// 43. Every line of a pull request's menu does what it says, those that lie over the page's foot
@@ -843,7 +961,11 @@ final class ConversationLayoutUITests: XCTestCase {
         from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: window.width * 0.7, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0)
         settle(1)
         XCTAssertFalse(chip.exists, "a swipe on a tool's step quoted something: \(chip.exists ? chip.label : "")")
-        XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
+        if isPhone {
+            XCTAssertTrue(composer.waitForNonExistence(timeout: 5), "a swipe right on a tool's step didn't go back")
+        } else {
+            assertBesideItsList(Self.main, "a swipe right on a tool's step")
+        }
     }
 
     /// 41. A reply swiped to the left reacts to the block under the finger (VIEW-5), its badge in the
@@ -902,9 +1024,11 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(y > topEdge && y < dock.frame.minY, "the code block isn't on screen (\(y))")
         let origin = app.coordinate(withNormalizedOffset: .zero)
         let chip = app.descendants(matching: .any)["snippet-chip-quote"]
+        // Across the transcript, not the window: an iPad's list is beside it.
+        let across = transcript.frame
         func swipe(right: Bool) {
-            let start = origin.withOffset(CGVector(dx: window.width * (right ? 0.25 : 0.75), dy: y))
-            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: window.width * (right ? 0.5 : -0.5), dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.6)
+            let start = origin.withOffset(CGVector(dx: across.minX + across.width * (right ? 0.25 : 0.75), dy: y))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: across.width * (right ? 0.5 : -0.5), dy: 0)), withVelocity: .fast, thenHoldForDuration: 0.6)
             settle(1)
         }
         swipe(right: false)
@@ -985,7 +1109,8 @@ final class ConversationLayoutUITests: XCTestCase {
         let before = try XCTUnwrap(shownWords("The slow query"), "no paragraph before the code on screen")
         let after = try XCTUnwrap(shownWords("It reads every team"), "no paragraph after the code on screen")
         let quoted = try await quoteByDragging(
-            from: before.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)),
+            // Within "The slow", and past "It reads every": the same words at an iPad's width.
+            from: before.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 60, dy: before.frame.height / 2)),
             to: after.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)), "code")
         XCTAssertTrue(quoted.contains("query, as the log has it:"), "the paragraph before isn't in the quote: \(quoted)")
         XCTAssertTrue(quoted.contains("```sql\nSELECT users.id"), "the code isn't in the quote, in its fence: \(quoted)")
@@ -1019,7 +1144,9 @@ final class ConversationLayoutUITests: XCTestCase {
         keyboardDown()
         // The middle of "invalidation": nearer its start, the tap picked the word before it.
         let words = try XCTUnwrap(shownWords("Blocking: "), "no reply with paragraphs on screen to select")
-        words.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.04)).doubleTap()
+        // So far from the left whatever the width: an iPad's first line goes on past it.
+        let word = words.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 222, dy: 10))
+        word.doubleTap()
         let handle = app.descendants(matching: .any)["selection-end"]
         XCTAssertTrue(handle.waitForExistence(timeout: 5), "a double tap on a word showed no handles")
         let target = words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
@@ -1032,7 +1159,7 @@ final class ConversationLayoutUITests: XCTestCase {
         words.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         XCTAssertTrue(handle.waitForNonExistence(timeout: 5), "a tap away left the words selected")
         // Again, and quoted: the words reach into the second paragraph.
-        words.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.04)).doubleTap()
+        word.doubleTap()
         XCTAssertTrue(handle.waitForExistence(timeout: 5), "a second double tap showed no handles")
         handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.3)
         settle(1)
@@ -1055,10 +1182,10 @@ final class ConversationLayoutUITests: XCTestCase {
             app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "The schema says")).allElementsBoundByIndex
                 .last { $0.exists && $0.frame.minY > topEdge && $0.frame.minY < dock.frame.minY - 80 }
         }
+        // Dragged, never flicked: a flick goes on for about a screen, and took the quote from under the box to under the bar.
         var found = quote()
-        for _ in 0..<12 where found == nil {
-            transcript.swipeDown()
-            settle(0.6)
+        for _ in 0..<40 where found == nil {
+            dragDown()
             found = quote()
         }
         let words = try XCTUnwrap(found, "the quote never came on screen")
@@ -1077,6 +1204,15 @@ final class ConversationLayoutUITests: XCTestCase {
     private func shownWords(_ containing: String) -> XCUIElement? {
         app.textViews.matching(NSPredicate(format: "value CONTAINS %@", containing)).allElementsBoundByIndex
             .last { $0.isHittable && $0.frame.minY > topEdge && $0.frame.maxY < dock.frame.minY }
+    }
+
+    /// Takes the conversation a third of what's seen of it towards its beginning, and holds before letting go, so
+    /// that it stops there: whatever is looked for on the way comes to stand on screen once.
+    private func dragDown() {
+        let top = topEdge, seen = dock.frame.minY - top, words = transcript.frame
+        let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: words.midX, dy: top + seen * 0.3))
+        from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: seen / 3)), withVelocity: .default, thenHoldForDuration: 0.3)
+        settle(0.3)
     }
 
     private func keyboardDown() {
@@ -1308,6 +1444,7 @@ final class ConversationLayoutUITests: XCTestCase {
             settle(1)
             let gap = dock.frame.minY - list.frame.maxY
             XCTAssertTrue(gap >= 0 && gap <= 14, "the suggestions for \(sign) stand \(gap) pt over the box")
+            XCTAssertGreaterThanOrEqual(list.frame.minY, topEdge, "the suggestions for \(sign) lie over the session's name")
             keep("suggestions \(sign == "/" ? "commands" : "files")")
             clearDraft()
         }
@@ -1332,6 +1469,138 @@ final class ConversationLayoutUITests: XCTestCase {
         settle(1)
         openSettings()
         assertChipsOnTheBox("chips after the queue")
+    }
+
+    /// 46. On a phone with the keyboard up, the / suggestions keep between the bar and the box at every text size,
+    /// and the last of them can be reached.
+    func test46SuggestionsKeepToTheirRoom() throws {
+        for size in ["", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            if !size.isEmpty {
+                app.terminate()
+                app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+                app.launch()
+                try enroll()
+            }
+            open(Self.other)
+            focusComposer()
+            composer.typeText("/")
+            let list = app.descendants(matching: .any)["suggestions"]
+            XCTAssertTrue(list.waitForExistence(timeout: 10), "no suggestions")
+            settle(1)
+            keep(size.isEmpty ? "suggestions, normal text" : "suggestions, largest text")
+            XCTAssertGreaterThanOrEqual(list.frame.minY, topEdge, "the suggestions lie over the session's name \(size)")
+            let gap = dock.frame.minY - list.frame.maxY
+            XCTAssertTrue(gap >= 0 && gap <= 14, "the suggestions stand \(gap) pt over the box \(size)")
+            let last = list.buttons.matching(NSPredicate(format: "label CONTAINS '/permissions'")).firstMatch
+            for _ in 0..<12 where !(last.exists && last.isHittable && last.frame.midY < list.frame.maxY) { list.swipeUp(velocity: .slow) }
+            XCTAssertTrue(last.isHittable && last.frame.midY < list.frame.maxY, "the last suggestion can't be reached \(size)")
+            keep(size.isEmpty ? "the last one, normal text" : "the last one, largest text")
+            // The box is whole again once the / is gone.
+            composer.typeText(XCUIKeyboardKey.delete.rawValue)
+            XCTAssertTrue(app.buttons["Attach"].firstMatch.waitForExistence(timeout: 5), "+ isn't back \(size)")
+        }
+    }
+
+    /// 47. A session that finished before the newest three, behind the Inbox's "4 more", is found and opened as a
+    /// person would. The tests share a host, and leave more finished sessions the longer they run.
+    func test47ASessionBehindTheNewestFinishedOpens() async throws {
+        guard isPhone else { throw XCTSkip("A phone's: an iPad opens a session from its sidebar.") }
+        // Finished already on a new host; read by an earlier test, it finishes again, before the others do.
+        if try await !host.finished().contains(Self.other) { try await host.send(Self.other, ["Note this first"]) }
+        try await finishes([Self.other])
+        let titles = (1...5).map { "Finished \($0)" }
+        for title in titles {
+            let uid = try await host.start(title, beside: Self.other)
+            addTeardownBlock { [host] in try await host?.end(uid) }
+        }
+        for title in titles { try await host.send(title, ["Note this"]) }
+        try await finishes(titles)
+        let all = try await host.finished()
+        XCTAssertGreaterThanOrEqual(all.count, 7, "finished: \(all)")
+        let more = app.buttons["inbox-more-finished"].firstMatch
+        app.reach(more)
+        XCTAssertTrue(more.waitForExistence(timeout: 5), "nothing is folded away with \(all.count) finished")
+        XCTAssertFalse(app.descendants(matching: .any)["session:\(Self.other)"].firstMatch.exists, "\(Self.other) isn't folded away: this says nothing")
+        keep("the older finished sessions folded away")
+        open(Self.other)
+        XCTAssertTrue(app.staticTexts[Self.other].firstMatch.exists, "the session opened isn't \(Self.other)")
+    }
+
+    /// Waits until each has finished, and nobody has read it.
+    private func finishes(_ titles: [String], line: UInt = #line) async throws {
+        let end = Date(timeIntervalSinceNow: 45)
+        while Date() < end {
+            if try await Set(titles).isSubset(of: host.finished()) { return }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        let finished = try await host.finished()
+        XCTFail("not finished in 45 s: \(titles.filter { !finished.contains($0) })", line: line)
+    }
+
+    /// 47. A comment on a line of the changes, left half-written, is back on its line when you come back to it.
+    func test47AHalfWrittenCommentIsThereWhenYouComeBack() throws {
+        open(Self.other)
+        openChanges()
+        changedLine.tap()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 5), "no box for the comment")
+        settle(1)
+        commentField.typeText("Why three steps?")
+        closeChanges.tap()
+        XCTAssertTrue(commentField.waitForNonExistence(timeout: 5), "the changes didn't close")
+        openChanges()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 10), "the box isn't back on its line")
+        XCTAssertEqual(commentField.value as? String, "Why three steps?")
+        keep("a half-written comment, back")
+        // Cancelled, it's gone for good.
+        app.buttons["Cancel"].firstMatch.tap()
+        closeChanges.tap()
+        openChanges()
+        XCTAssertFalse(commentField.waitForExistence(timeout: 3), "a cancelled comment came back")
+    }
+
+    /// 48. The line you comment on stands above the box and the keyboard, also as the comment grows.
+    func test48TheCommentedLineStandsOverTheBox() throws {
+        open(Self.other)
+        openChanges()
+        changedLine.tap()
+        XCTAssertTrue(commentField.waitForExistence(timeout: 5), "no box for the comment")
+        settle(2)
+        keep("the commented line")
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box")
+        XCTAssertGreaterThan(changedLine.frame.minY, closeChanges.frame.maxY, "the line is behind the title")
+        commentField.typeText("Why three steps? Two were enough for the old one, and nobody asked for a third.\nAnd what does it say now?")
+        settle(2)
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box once it grew")
+        // As tall as the field gets.
+        commentField.typeText("\nIs the third one new?\nWho sees it?\nAnd can they skip it?")
+        settle(2)
+        keep("the commented line, the longest box")
+        XCTAssertLessThan(changedLine.frame.maxY, boxTop, "the line is behind the box at its tallest")
+        XCTAssertGreaterThan(changedLine.frame.minY, closeChanges.frame.maxY, "the line is behind the title, the box at its tallest")
+        app.buttons["Cancel"].firstMatch.tap()
+    }
+
+    /// Where the comment's box starts: a little over the line's place, its first words.
+    private var boxTop: CGFloat { app.staticTexts["README.md:10"].firstMatch.frame.minY - 10 }
+
+    private var changedLine: XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'line ' AND label CONTAINS 'New workspaces start'")).firstMatch }
+
+    /// "Close" on a phone's sheet, "Close Diff" beside an iPad's conversation.
+    private var closeChanges: XCUIElement { app.buttons.matching(NSPredicate(format: "label IN {'Close', 'Close Diff'}")).firstMatch }
+
+    private var commentField: XCUIElement { app.descendants(matching: .any)["diff-comment"].firstMatch }
+
+    private func openChanges() {
+        // Its panels are among the chips over the box.
+        openSettings()
+        let panels = app.buttons["Panels"].firstMatch
+        XCTAssertTrue(panels.waitForExistence(timeout: 5), "no panels over the box")
+        panels.tap()
+        let changes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Diff'")).firstMatch
+        XCTAssertTrue(changes.waitForExistence(timeout: 5), "no Diff among the panels")
+        changes.tap()
+        XCTAssertTrue(changedLine.waitForExistence(timeout: 15), "no line to comment on")
+        settle(1)
     }
 
     private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
@@ -1432,6 +1701,15 @@ final class ConversationLayoutUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         back.tap()
         settle()
+    }
+
+    /// An iPad has nowhere to go back to: the session is still there, and its row in the list to the left of it.
+    private func assertBesideItsList(_ title: String, _ what: String) {
+        XCTAssertTrue(composer.exists && transcript.exists, "\(what) left the session")
+        let row = app.descendants(matching: .any).matching(identifier: "session:\(title)").firstMatch
+        guard row.exists else { return XCTFail("after \(what) the list isn't beside the session") }
+        XCTAssertGreaterThan(row.frame.width, 100, "after \(what) the list has no width: \(row.frame)")
+        XCTAssertTrue(row.frame.minX >= window.minX && row.frame.maxX <= transcript.frame.minX + 1, "after \(what) the list isn't beside the session: \(row.frame), the transcript \(transcript.frame)")
     }
 
     private func focusComposer() {
@@ -1697,7 +1975,8 @@ final class ConversationLayoutUITests: XCTestCase {
     }
 }
 
-/// The demo host's API, with its local token: what another device would do to the session.
+/// The demo host's API, as the device signed in to it (`you` in demo.json): what another device of yours would do
+/// to the session. The host's own token would send as "Sender unknown", and answers nothing for you.
 /// The reactions a swipe left offers (the app's `Reaction.all`), by the label each button is named by.
 enum Reaction {
     static let labels = ["Agree", "Disagree", "Explain", "Do it", "Ship it"]
@@ -1717,7 +1996,6 @@ struct DemoHost {
         request.httpMethod = method
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("1", forHTTPHeaderField: "X-AH")
-        request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -1734,6 +2012,29 @@ struct DemoHost {
         }
         return uid
     }
+
+    /// The sessions that finished and nobody has read since.
+    func finished() async throws -> [String] {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        return (state?["windows"] as? [[String: Any]] ?? []).filter { $0["status"] as? String == "attention" }.compactMap { $0["title"] as? String }
+    }
+
+    /// A new session of Claude Code in a worktree of `other`'s project, listed by the host; its uid.
+    func start(_ title: String, beside other: String) async throws -> String {
+        let state = try await call("GET", "/api/state") as? [String: Any]
+        let cwd = (state?["windows"] as? [[String: Any]] ?? []).first { $0["title"] as? String == other }?["cwd"] as? String
+        let made = try await call("POST", "/api/windows", ["preset": "claude", "cwd": cwd ?? "", "session": "orbit", "label": title, "worktree": true]) as? [String: Any]
+        guard let uid = made?["uid"] as? String else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "\(title) wasn't started"])
+        }
+        for _ in 0..<40 {
+            if try await (try? self.uid(title)) == uid { break }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return uid
+    }
+
+    func end(_ uid: String) async throws { _ = try await call("POST", "/api/sessions/\(uid)/terminate", [:]) }
 
     /// Whether its agent waits on an answer.
     func isWaiting(_ title: String) async throws -> Bool {
@@ -1777,7 +2078,6 @@ struct DemoHost {
         parts.path = "/ws/\(id)"
         var request = URLRequest(url: parts.url ?? origin)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(origin.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/")), forHTTPHeaderField: "Origin")
         let viewer = URLSession.shared.webSocketTask(with: request)
         viewer.resume()
         try await viewer.send(.string("{\"t\":\"r\",\"c\":\(columns),\"r\":\(rows)}"))
@@ -1823,13 +2123,42 @@ struct DemoHost {
     }
 
     /// A job's question put to you now; its run.
-    func question(_ title: String, options: [String]) async throws -> String {
-        let action: [String: Any] = ["kind": "decide", "title": title, "options": options, "freeText": true]
+    func question(_ title: String, body: String? = nil, options: [String]) async throws -> String {
+        var action: [String: Any] = ["kind": "decide", "title": title, "options": options, "freeText": true]
+        // The host refuses an empty one.
+        if let body { action["body"] = body }
         let job = try await call("POST", "/api/jobs", ["name": "UI tests", "trigger": ["kind": "manual"], "action": action]) as? [String: Any]
         guard let id = job?["id"] as? String, let run = try await call("POST", "/api/jobs/\(id)/run", [:]) as? [String: Any], let asked = run["id"] as? String else {
             throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the question \(title) wasn't put"])
         }
         return asked
+    }
+
+    /// A question the demo's agent in this session puts to you itself (`/question`, with `ah ask`); its run.
+    func question(_ title: String, by session: String) async throws -> String {
+        let uid = try await uid(session)
+        try await send(session, ["/question \(title)"])
+        for _ in 0..<40 {
+            let state = try await call("GET", "/api/state") as? [String: Any]
+            let waiting = (state?["jobs"] as? [String: Any])?["waiting"] as? [[String: Any]] ?? []
+            if let asked = waiting.first(where: { $0["title"] as? String == title && ($0["from"] as? [String: Any])?["uid"] as? String == uid }), let run = asked["runId"] as? String { return run }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "\(session) didn't ask \(title)"])
+    }
+
+    /// A Space of its own for this session; one an earlier test removed comes back, its name being taken.
+    func space(_ name: String, for uid: String) async throws {
+        do { _ = try await call("POST", "/api/spaces", ["name": name]) } catch let error as NSError where error.code == 409 {
+            _ = try await call("POST", "/api/spaces/restore", ["name": name])
+        }
+        _ = try await call("PUT", "/api/sessions/\(uid)/space", ["space": name])
+    }
+
+    /// The Space gone, and its session where its project puts it.
+    func remove(space name: String, of uid: String) async throws {
+        _ = try? await call("PUT", "/api/sessions/\(uid)/space", ["space": NSNull()])
+        _ = try await call("POST", "/api/spaces/remove", ["name": name])
     }
 
     /// How a question was answered (`outcome`: its `decision`, and the `choice` or `answer`); nil until it is.
@@ -1842,6 +2171,22 @@ struct DemoHost {
     func dismiss(_ run: String) async throws {
         _ = try await call("POST", "/api/jobs/runs/\(run)/decide", ["approve": false])
     }
+
+    /// Answered with one of its options, as from another device.
+    func answer(_ run: String, _ choice: String) async throws {
+        _ = try await call("POST", "/api/jobs/runs/\(run)/decide", ["choice": choice])
+    }
+
+    /// What an agent wants you to know; its id.
+    func notice(_ text: String) async throws -> String {
+        let answer = try await call("POST", "/api/notices", ["text": text]) as? [String: Any]
+        guard let id = answer?["id"] as? String else {
+            throw NSError(domain: "DemoHost", code: 404, userInfo: [NSLocalizedDescriptionKey: "the notice wasn't put"])
+        }
+        return id
+    }
+
+    func dismiss(notice id: String) async throws { _ = try await call("POST", "/api/notices/dismiss", ["ids": [id]]) }
 
     func emptyQueue(_ uid: String) async throws { _ = try await call("DELETE", "/api/sessions/\(uid)/queue") }
 

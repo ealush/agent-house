@@ -49,7 +49,17 @@ One column, at most 720 px wide, on one left edge, in the order you decide:
 4. **The box**, the same as a session's: + for files, the microphone, Send. The
    message is optional and goes once the session starts. While it starts, the message stands where
    the conversation will have it, over "Starting Claude Code…", and the box stays put; if it
-   couldn't start, everything is as you left it.
+   couldn't start, everything is as you left it. Gone elsewhere while it starts, you stay there, and it's
+   in the list once it's up. The same goes for whatever else opens a session once the host has answered:
+   a resume, the palette, a search hit, the scratchpad, a split's new shell, a Space's Chief, a past
+   conversation picked in a blank session, a fork, *Continue in*, a relaunch. A session, a fork or
+   *Continue in* that couldn't start after its window was closed says so where you are, with the reason,
+   and with the message typed for it to copy when that's kept nowhere else. A Chief of Staff does
+   too; one that started without its brief says that, and has the brief in its message box, to send. When it
+   may have the brief already (the answer was lost, asked again too), it says to look there first.
+   What's written here and left is there the next time. Opened with words of its own meanwhile (Send to…,
+   a note, *Continue in* on an older host), New session sets it aside, and has it again once that one is
+   started or closed. Closed with changes, that one says *Message closed* for ten seconds, with Open.
 
 Defaults: the focused session's project (else the last one started from this
 device, else the most recently active session's), and the last agent and
@@ -59,6 +69,8 @@ most-used agent (or one running on the host) chosen and the keyboard on it. Star
 **A project is trusted once.** Your yes to an agent's trust question, checkbox on or off, makes the
 project known on that machine for every agent, and answers the sessions already waiting there with
 the checkbox on. A no doesn't. Plain Approve and Deny are never offered for a trust question.
+An agent that keeps no yes of its own asks at every start (Claude Code in your home folder): ah gives
+yours again each time the session is resumed, brought back or relaunched.
 
 - A project is its repository: its folders and its worktrees, by git's common directory. A clone is
   another project, whatever its remote, and so is a folder whose `.git` points at a repository that
@@ -149,6 +161,9 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
 - Persisted in the registry under the conversation; follows adoption and
   resume. At-most-once: an item is removed before it is typed; a paste that
   typed nothing is requeued.
+- What the host answers about it (queued, sent, moved, removed, put back) is on its
+  disk by then, so one that dies right after still has it. Sends that come
+  together share a write.
 - Delivered at the next idle, never into a waiting session (typed text would
   answer its prompt), except replies sent while waiting, which deliver at once.
 - For an agent whose hook doesn't say it asks (Codex), the screen is read once
@@ -162,7 +177,9 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that
   takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:
   a screen over that box) and since when its oldest was queued;
-  the tray's line says it, with how long once that's a minute. Held past
+  the tray's line says it, with how long once that's a minute. A first message sent while its
+  agent comes up waits for the agent (`starting`), never for a turn, though the screen moves
+  as the agent draws itself; the ways to start stay away while it waits. Held past
   `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
   never when a question or screen already alerted "needs you", and behind a
   running turn or a covered box only after six times as long.
@@ -201,7 +218,10 @@ chords (⌃⌥↵ / ⌃⌥⌫, digits), or push → open. The server re-reads th
 and types keys only if the same prompt is still there and untouched. What an answer
 approves is sent whole, from the prompt's rule or heading down; when neither is on the
 screen, however little is left of it, the host says that something may be missing
-(`ask.cut`), and an agent can't approve it for another: it goes to you. What a client names as
+(`ask.cut`), and an agent can't approve it for another: it goes to you. So does a request whose agent
+says that it left lines out, or whose hook told of a command that isn't all on the screen; anyone's yes but
+yours is judged by the hook's command as well as by the screen. Where an older Claude Code
+draws no rules round a command and only the hook's words say where it ends, `cut` is left out. What a client names as
 the command is what stands in that dialog: the hook's word for it (`detail`) is used only for the same
 command to the letter, for its line breaks, never in place of what the screen says. Where the beginning is missing, the
 card, a notification and a Live Activity say so instead of naming a command, and the card opens the terminal in one tap. Pickers
@@ -211,7 +231,8 @@ ah can't drive (`/model`) say **Answer in terminal**.
 
 Stop button, Esc in an empty composer, ⌃⌥X, the palette. Agents get Esc, shells
 Ctrl-C; resolves once a hooked turn visibly stops. A Send just made holds Stop
-for 700 ms, so a double tap on Send can't stop the turn it queued.
+for 700 ms, so a double tap on Send can't stop the turn it queued; Esc, or Enter in
+an empty composer, waits as long after any key that did something.
 
 ## SES-9 · Resume — shipped
 
@@ -296,6 +317,8 @@ child. From the session menu, sidebar row menu, History row menu, palette,
 
 A new session on another agent in the same project, primed with this
 conversation (its prose, newest last, within a budget; no model involved).
+For a host too old to carry it over itself, the page puts those words together and opens New session with
+them; gone elsewhere by then, you stay there, and a notice says it's ready and opens it.
 Session menu row of agent marks, phone action sheet with names, palette.
 
 ## SES-18 · Send to… — shipped
@@ -303,7 +326,10 @@ Session menu row of agent marks, phone action sheet with names, palette.
 Hand something from this session to another one (or a new one): the last
 reply, or a summary written by a chat subscription. Prefers an agent in the
 same project, then any agent, then New session; never preselects a shell.
-⌃⌥T, session menu, palette.
+On the web that choice is made once, as it opens, and is then yours: sessions
+that work, move or end never change it. If the one chosen ends, or its host
+can't be reached, the dialog says so and Send waits for another choice; a note
+handed to a session does the same. ⌃⌥T, session menu, palette.
 
 ## SES-19 · Terminate — shipped
 

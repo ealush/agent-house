@@ -49,6 +49,37 @@ final class HubStore {
             refreshSlots()
         }
     }
+    /// The questions and go-aheads that wait on you, answered from the Inbox or from a session's conversation:
+    /// one model for both, so what's written, on its way or answered in one is so in the other.
+    @ObservationIgnored private(set) lazy var decisions: JobsModel = {
+        let model = JobsModel(api: api)
+        model.putInBox = { [weak self] words, session in await self?.put(words, inBoxOf: session) ?? false }
+        return model
+    }()
+
+    /// The boxes open on this device, by session: each window has its own.
+    @ObservationIgnored private var boxes: [String: [Box]] = [:]
+    private struct Box { weak var composer: ComposerModel? }
+
+    func opened(_ composer: ComposerModel, of key: String) {
+        boxes[key] = (boxes[key] ?? []).filter { $0.composer != nil && $0.composer !== composer } + [Box(composer: composer)]
+    }
+
+    /// Words into a session's box, where nothing is, here or on the host. False: they went nowhere.
+    private func put(_ words: String, inBoxOf key: String) async -> Bool {
+        // One with a conversation: only there is the box always in sight.
+        guard let row = row(key), row.dto.feed != nil else { return false }
+        let open = (boxes[key] ?? []).compactMap(\.composer)
+        guard open.allSatisfy(\.isEmpty) else { return false }
+        if let box = open.last { return await box.takeIfEmpty(words) }
+        do {
+            guard try await api.draft(key)?.text.isEmpty ?? true else { return false }
+            _ = try await api.saveDraft(key, text: words)
+            return true
+        } catch {
+            return false
+        }
+    }
     @ObservationIgnored private var answerStamp = 0
     /// How long the host may go on showing a request it took the answer to.
     @ObservationIgnored var answerPatience: Duration = .seconds(10)
@@ -64,6 +95,8 @@ final class HubStore {
     let spaces = SpacesStore()
     /// Updating the hub's host from GitHub (`serverUpdate`): the Inbox's banner and Settings → System.
     let hostUpdate: HostUpdater
+    /// Comments on a session's changes you haven't sent, by session: until they're sent or cancelled.
+    @ObservationIgnored var comments: [String: UnsentComment] = [:]
     /// The host's notes changed (its cursor moved) or it's reachable again: time to sync.
     @ObservationIgnored var onNotes: (@MainActor () -> Void)?
     @ObservationIgnored private var notesSeen: (cursor: Int?, usable: Bool) = (nil, false)
@@ -92,6 +125,7 @@ final class HubStore {
         if historyChanged { derived.history = nil }
         derived.inboxMenu = nil
         followAnswers()
+        if let jobs { decisions.follow(jobs.waiting, over: jobs.over ?? []) }
         refreshSlots()
     }
 
@@ -103,6 +137,10 @@ final class HubStore {
     final class Slot {
         fileprivate(set) var row: SessionRow?
         fileprivate(set) var preset: PresetDTO?
+        /// What it asks you itself (`JobsStateDTO.asked`), a session of the hub's.
+        fileprivate(set) var asked: [JobsStateDTO.Waiting] = []
+        /// How those before ended; nil from a host that doesn't say (`askUser` 2).
+        fileprivate(set) var over: [JobsStateDTO.Over]?
     }
     @ObservationIgnored private var slots: [String: Slot] = [:]
 
@@ -111,6 +149,8 @@ final class HubStore {
         let slot = Slot()
         slot.row = row(key)
         slot.preset = slot.row.flatMap(preset)
+        slot.asked = jobs?.asked(by: key) ?? []
+        slot.over = questionsOver(of: key)
         slots[key] = slot
         return slot
     }
@@ -142,6 +182,10 @@ final class HubStore {
             if slot.row != row { slot.row = row }
             let preset = row.flatMap(preset)
             if slot.preset != preset { slot.preset = preset }
+            let asked = jobs?.asked(by: key) ?? []
+            if slot.asked != asked { slot.asked = asked }
+            let over = questionsOver(of: key)
+            if slot.over != over { slot.over = over }
         }
         var labels: [String: [String: String]] = [:]
         var agents: [String: [String: String]] = [:]
@@ -170,12 +214,14 @@ final class HubStore {
     @ObservationIgnored private var lastCached = Date.distantPast
     static let cacheInterval: TimeInterval = 10
 
-    @ObservationIgnored private var hubStream: StateStream?
+    @ObservationIgnored private let source: @MainActor (APIClient) -> any StateSource
+    @ObservationIgnored private var hubStream: (any StateSource)?
     @ObservationIgnored private var hubTask: Task<Void, Never>?
-    @ObservationIgnored private var peerStreams: [String: (stream: StateStream, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var peerStreams: [String: (stream: any StateSource, task: Task<Void, Never>)] = [:]
 
-    init(api: APIClient) {
+    init(api: APIClient, source: @escaping @MainActor (APIClient) -> any StateSource = { StateStream(api: $0) }) {
         self.api = api
+        self.source = source
         hostUpdate = HostUpdater(api: api)
     }
 
@@ -190,16 +236,30 @@ final class HubStore {
 
     func start() {
         guard hubStream == nil else { return }
-        let stream = StateStream(api: api)
+        let stream = source(api)
         hubStream = stream
         hubTask = Task { [weak self] in
-            let updates = await stream.updates()
-            await stream.start()
-            for await update in updates {
-                guard let self else { return }
+            await Self.follow(stream) { update in
+                guard let self else { return false }
                 self.apply(hub: update)
+                return true
             }
         }
+    }
+
+    /// Each update of `stream` to `take`, until the task is cancelled or `take` has had enough; the stream ends with it. An update
+    /// can have come before the cancel and be waiting for its turn: it's dropped. Taken, it put a machine's sessions back that had
+    /// just gone with the machine, and nothing took them away again.
+    private static func follow(_ stream: any StateSource, _ take: (StateUpdate) -> Bool) async {
+        let updates = await stream.updates()
+        // Cancelled before it began: started now, nobody would stop it.
+        guard !Task.isCancelled else { return }
+        await stream.start()
+        for await update in updates {
+            guard !Task.isCancelled, take(update) else { break }
+        }
+        // The stop that came with the cancel may have been there before the start.
+        await stream.stop()
     }
 
     func stop() {
@@ -298,17 +358,16 @@ final class HubStore {
             peers[name] = nil
         }
         for name in wanted where peerStreams[name] == nil {
-            let stream = StateStream(api: api.peer(name))
+            let stream = source(api.peer(name))
             let task = Task { [weak self] in
-                let updates = await stream.updates()
-                await stream.start()
-                for await update in updates {
-                    guard let self else { return }
+                await Self.follow(stream) { update in
+                    guard let self else { return false }
                     // A peer's sign-in is the hub's own token: only the hub's 401 signs out.
                     if self.peers[name] != update {
                         self.peers[name] = update
                         self.spaces.observe(host: name, state: update.state, client: self.api.peer(name))
                     }
+                    return true
                 }
             }
             peerStreams[name] = (stream, task)
@@ -340,7 +399,10 @@ final class HubStore {
     var showingCached: Bool { hub.state == nil && cachedState != nil }
     /// Nothing known yet: the host hasn't answered and there's no list from last time. A page
     /// says it's still asking, rather than that there are no sessions.
-    var awaitingState: Bool { shownState == nil && hub.phase == .connecting }
+    var awaitingState: Bool { shownState == nil && !hub.phase.isLost }
+    /// Nothing known, and the host can't be asked: what's missing is the connection. A page says
+    /// that, and never that there are no sessions.
+    var unreached: Bool { shownState == nil && hub.phase.isLost }
 
     // MARK: Reading
 
@@ -415,12 +477,52 @@ final class HubStore {
     var reviewAlerts: [ReviewStateDTO.Alert] { shownState?.review?.alerts ?? [] }
     /// Scheduled work on this host (`features.jobs`): nil from a host without it.
     var jobs: JobsStateDTO? { shownState?.supports("jobs") == true ? shownState?.jobs ?? JobsStateDTO() : nil }
-    /// Runs waiting for your decision: the Inbox's decision cards.
-    var jobDecisions: [JobsStateDTO.Waiting] { jobs?.waiting ?? [] }
+    /// Runs waiting for your decision: the Inbox's decision cards. One that's over stays among them while it
+    /// has an answer of yours that didn't count.
+    var jobDecisions: [JobsStateDTO.Waiting] {
+        guard let waiting = jobs?.waiting else { return [] }
+        return decisions.cards(waiting)
+    }
+    /// Those that can still be answered.
+    var openDecisions: [JobsStateDTO.Waiting] {
+        let late = decisions.late
+        return jobDecisions.filter { late[$0.runId] == nil }
+    }
+
+    private func questionsOver(of uid: String) -> [JobsStateDTO.Over]? {
+        guard shownState?.supports("askUser", version: 2) == true else { return nil }
+        return jobs?.over.filter { $0.uid == uid }
+    }
 
     /// Everything the Inbox lists under Needs you, on every host: what its tab, the sidebar and
     /// that heading count, so they always agree.
-    var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + jobDecisions.count + interruptedIncidents.count }
+    var needsYou: Int { rows.filter { $0.dto.status == .waiting }.count + reviewAlerts.count + openDecisions.count + interruptedIncidents.count }
+    /// All of that, with the Space each belongs to: what a Space's Inbox shows, and its count.
+    var needs: SpaceNeeds {
+        SpaceNeeds(asks: rows.filter { $0.dto.status == .waiting }, decisions: jobDecisions, over: Set(decisions.late.keys), interrupted: interruptedIncidents, reviews: reviewAlerts, notices: notices,
+                   sessions: allRows, history: history, host: hostname ?? "", placing: placesSpaces(host: nil),
+                   branches: review?.branches ?? [], repos: reviewAlerts.contains { $0.project == nil && $0.space == nil } ? repoPlaces : [:])
+    }
+    /// The Space sessions of each reviewed repository are in, once the host has said where its checkouts are.
+    private var repoPlaces: [String: InboxProject] {
+        _ = reviewableRepos()
+        guard let hostname else { return [:] }
+        let placing = placesSpaces(host: nil), list = spaces.list(host: hostname)?.spaces, home = state(host: nil)?.home
+        var places: [String: InboxProject] = [:]
+        for repo in reviewRepoList {
+            guard let place = SpaceNeeds.place(project: repo.root, host: hostname, placing: placing, spaces: list, home: home) else { continue }
+            // Of two checkouts, the one in a Space.
+            if places[repo.repo.lowercased()].map(\.isOutside) ?? true { places[repo.repo.lowercased()] = place }
+        }
+        return places
+    }
+    /// How many need you in one of the session list's blocks: a Space's, or with several hosts a host's (the
+    /// hub's has what's the hub's own).
+    func needsYou(in section: SessionOrdering.Section, _ needs: SpaceNeeds) -> Int {
+        guard let lead = section.rows.first else { return 0 }
+        guard multiHost else { return SpaceNeeds.place(lead).flatMap { needs.counts[$0] } ?? 0 }
+        return needs.asks.filter { $0.host == lead.host }.count + (lead.isLocal ? needs.placed : 0)
+    }
     /// What agents want you to know (`features.notices`): nil from a host without it, or with none.
     var notices: NoticesStateDTO? {
         guard shownState?.supports("notices") == true, let notices = shownState?.notices, !notices.open.isEmpty else { return nil }
@@ -649,6 +751,14 @@ final class HubStore {
         return index[key]
     }
 
+    /// The key of a session named only by its uid (or, ended, its history ref), wherever it runs. `near`: the
+    /// host of whoever names it, whose own sessions come first and where one not heard of yet is.
+    func sessionKey(uid: String, near host: String? = nil) -> String {
+        let there = host.flatMap { $0.isEmpty || $0 == hostname ? nil : "\($0)/\(uid)" } ?? uid
+        if row(there) != nil { return there }
+        return rows.first { $0.uid == uid }?.key ?? history.first { $0.id == there }?.id ?? history.first { $0.dto.ref == uid }?.id ?? there
+    }
+
     /// The API for a host: the hub's for itself, `/h/<peer>` for a peer.
     func client(host: String?) -> APIClient {
         guard let host, host != hostname else { return api }
@@ -700,6 +810,13 @@ final class HubStore {
         return peers[host]?.state
     }
 
+    /// Its own host lists what runs there, and not this one. No row alone doesn't say so: a machine that's away, or back and not
+    /// heard from yet, takes its rows with it, and last time's list never decides what still exists.
+    func hasEnded(_ key: String) -> Bool {
+        guard let key = SessionKey(key), let state = state(host: key.host) else { return false }
+        return !state.windows.contains { $0.uid == key.uid }
+    }
+
     /// Whether a restored key still means something, for restoration (`RestorationReconciler`).
     func presence(of key: String) -> RestorationReconciler.Presence {
         if row(key) != nil { return .live }
@@ -723,7 +840,7 @@ final class HubStore {
     /// Narrowed to one project, the sections and their summary are that project's; the badge
     /// stays everyone's (it asks `inbox(narrow:)`).
     func inbox(narrow: Bool, project: InboxProject? = nil) -> InboxSections {
-        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, reviews: reviewAlerts, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
+        InboxSections(rows: project.map { p in rows.filter { p.holds($0) } } ?? rows, among: rows, reviews: project == nil ? reviewAlerts : needs.narrowed(to: project).reviews, hostsOnline: hosts.filter(\.online).count, hostsTotal: hosts.count, narrow: narrow)
     }
 
     func hide(_ key: String, _ on: Bool) {
@@ -778,6 +895,14 @@ extension HubStore {
                 return .refused(refused)
             }
         }
+    }
+
+    /// What a session asks right now, for an Approve pressed where the app isn't open: the row it has,
+    /// if that shows this very request, else asked of its host. Nil: the host has no such session.
+    func asked(_ key: String, prompt: String?) async throws -> SessionDTO? {
+        if let prompt, let dto = row(key)?.dto, dto.askId == prompt { return dto }
+        let uid = SessionKey(key)?.uid ?? key
+        return try await client(forKey: key).state().windows.first { $0.uid == uid }
     }
 
     /// The answer on its way to the request `row` shows.

@@ -22,13 +22,14 @@ test('a new session keeps its uid when tmux is slow to answer for its window', {
     const windows = async () => (await http(ah, 'GET', '/api/state')).json().windows;
     const made: string[] = [];
     // The first makes its tmux session too; the second is one more window in it.
-    for (let i = 0; i < 2; i++) {
-      const r = await http(ah, 'POST', '/api/windows', { body: { preset: 'shell', cwd: `${ah.dir}/files` } });
+    for (const label of ['Orbit', '-fix: "it" #1']) {
+      const r = await http(ah, 'POST', '/api/windows', { body: { preset: 'shell', cwd: `${ah.dir}/files`, label } });
       assert.equal(r.status, 201, r.body);
       const { id, uid } = r.json();
       made.push(uid);
       assert.equal(ah.tmux('show-options', '-wv', '-t', id, '@ah-uid').trim(), uid, 'its window is still its own');
-      assert.equal((await windows()).find((w: any) => w.id === id)?.uid, uid, 'and the state says so');
+      const w = (await windows()).find((x: any) => x.id === id);
+      assert.deepEqual([w?.uid, w?.title], [uid, label], 'and the state says so, by the name it was given');
     }
     const history = (await http(ah, 'GET', '/api/state')).json().history;
     assert.deepEqual(history, [], 'no other session was made of it, and ended');

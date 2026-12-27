@@ -1,21 +1,24 @@
 import { workingSince } from './activity.ts';
-import { mayAnswerFromAfar, useAskShown } from './askGuard.ts';
+import { copies, onlyHeld, pastes, steered, typedGoesTo, writes } from './pageChange.ts';
+import { mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
+import { broughtByKey } from './pointer.ts';
+import { pressingWords, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { lazyRetry } from './hostReach.ts';
+import { lazyRetry, loadRetry } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showNotice, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, showNotice, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
 import { deviceName, type HistoryItem, type HostApi, type SendResult, type Win } from './api.ts';
 import { age, look } from './agents.ts';
 import { statusWord } from './status.ts';
+import { workersOf } from './spaceWins.ts';
 import { HOST_FILES, REVIEW_THERE, SESSION_THERE, machineName } from './machines.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { AgentLogo } from './logos.tsx';
-import { continuePrompt } from './handoff.ts';
 import type { Recovery } from './api.ts';
 import { HostFeaturesContext, HostPresetsContext } from './ModelPicker.tsx';
 import { recentFor, ResumeContext } from './recent.ts';
@@ -26,7 +29,7 @@ import { useFileDrop } from './useFileDrop.ts';
 import { BranchPicker, BranchSheet, ChangesPanel, usePull } from './Branch.tsx';
 import { PullAnchor } from './PullAnchor.tsx';
 import { ReviewContext, useReviewFor } from './reviewContext.ts';
-import { reviewApi } from './reviewApi.ts';
+import { reviewCalls } from './reviewCalls.ts';
 // Side chat and past chats (with the markdown renderer) load when the Chat panel first opens.
 const SideChat = lazyRetry(() => import('./SideChat.tsx').then((m) => ({ default: m.SideChat })));
 const ChatHistory = lazyRetry(() => import('./ChatHistory.tsx').then((m) => ({ default: m.ChatHistory })));
@@ -59,8 +62,11 @@ import { ShortcutHint, shortcutTitle, useCommand, usePaletteProvider, useShortcu
 import { Popover } from './ModelPicker.tsx';
 import { commandLabel as L } from './shortcuts.ts';
 import { runCommand } from './shortcuts.ts';
+import { leadTo } from './asks.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
+import { useBriefly } from './useBriefly.ts';
 import { Glide } from './Glide.tsx';
+import { leaving } from './motion.ts';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
 import { Sheet, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
@@ -111,8 +117,11 @@ type Props = {
   panePath?: string;
   /** Fires when a pane drag starts or ends, so the workspace can show edge docks. */
   onPaneDrag?: (active: boolean) => void;
-  /** Send to… → New session, and Continue in…: the start dialog with this first message (and agent). */
-  onStartSession?: (prompt: string, preset?: string) => void;
+  /**
+   * Send to… → New session, and Continue in… on an older host: New session with this first message (and agent). One
+   * still to be put together opens it only for who is still here by then.
+   */
+  onStartSession?: (prompt: string | Promise<string>, preset?: string) => Promise<void>;
 };
 
 
@@ -321,10 +330,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   // spaces 3: the Space it's in, never its project (shown beside it); an older host's sessions are in their project's.
   const spaced = (features?.spaces ?? 0) >= 3;
   const spaceName = w.space || (spaced ? null : w.project);
-  const pull = usePull(client, w.uid, w.branch);
+  const pull = usePull(client, w);
   // Where the session works, on a phone's second line: the machine when it's another, the Space (or project), its branch.
   const place = [w.runsOn?.name, spaceName ?? w.project, w.runsOn || !multiHost ? null : w.host].filter(Boolean).join(' · ');
-  const chiefWorkers = w.supervision?.role === 'chief' ? windows.filter((x) => x.host === w.host && x.supervision?.managedBy === w.uid) : [];
+  const chiefWorkers = w.supervision?.role === 'chief' ? workersOf(windows, w.uid, w.host) : [];
   const chiefManager = w.supervision?.managedBy ? windows.find((x) => x.host === w.host && x.uid === w.supervision!.managedBy) ?? null : null;
   const jumpToSpace = () => {
     if (!spaceName) return;
@@ -346,9 +355,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const resumer = useContext(ResumeContext);
   const recent = resumer && onOpenKey && w.agent && !w.launch ? recentFor(resumer.history, w) : [];
   const resumeRecent = async (h: HistoryItem) => {
+    const take = resumer!.insteadOf(w);
     const key = await resumer!.resume(h);
-    if (!key) return;
-    onOpenKey!(key);
+    if (!key || !take(key)) return;
     // Nothing was said in it in the meantime: it would only be left behind, empty.
     if (live.current.status === 'idle' && !w.queued) resumer!.discard(w);
   };
@@ -434,6 +443,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   /** Reply: a waiting session's answer controls first, else the input. */
   const reply = () => {
     setTab('main');
+    wakes();
     if (w.status === 'waiting' && surface.current?.focusAsk?.()) return;
     focusInput();
   };
@@ -450,17 +460,42 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
    * frame until it lands, because surfaces are lazy (the GUI may not be loaded yet, the
    * ref empty) and, during a view transition, the session you left still holds focus.
    * Never from a dialog or a field outside the workspace, which someone chose.
+   * `typed`: only once a letter is typed, for a touch screen, where the box in focus brings its keyboard up.
    */
-  function claimKeyboard(ms = 1500): () => void {
+  function claimKeyboard(ms = 1500, typed = false): () => void {
+    let wanted = !typed;
     const until = performance.now() + ms;
+    const toAsk = broughtByKey();
     let raf = 0;
     // Once you act (a key, a click, a tap) and focus goes somewhere outside the session, it's
     // yours: the claim stands down, so a menu opened by a chord or the next row in the sidebar
     // isn't pulled back. Typing in the session keeps it watching for a remounting composer.
-    let acted = false;
+    let acted = steered();
     // Tab goes somewhere on purpose, past the page's last control too, where focus is on nothing.
     let tabbed = false;
+    // A key held (Shift, or a screen reader's Ctrl and Option) is nothing done yet, and a capital may follow. But where
+    // focus was then: gone from there to something outside, it was put there, by a screen reader or a click's own.
+    let held: Element | null = null;
+    const landed = (a = document.activeElement) => !!a && !!body.current?.contains(a) && a.getClientRects().length > 0;
+    /** In a dialog, or a field outside the workspace, which someone chose. */
+    const chosen = (a = document.activeElement) => !!a && a !== document.body && a.isConnected && !!(a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
+    // Letters typed before it has landed are for the session: they bring the keyboard along, to its
+    // message rather than to a question, which no letter meant for a message may answer.
+    const untake = typedGoesTo((paste, key) => {
+      // Come by a key to a session that asks, a digit is meant for an answer: too early for that, it's for nobody. In the
+      // message it would keep the keyboard from the question, and the next digit with it.
+      if (!paste && toAsk && live.current.view === 'gui' && live.current.status === 'waiting' && /^\d$/.test(key)) return;
+      // Pasted into a terminal it could run: only what's typed goes there.
+      if (paste && live.current.view !== 'gui') return;
+      if (acted || landed() || chosen() || document.querySelector('[data-focus-owner]')) return;
+      if (live.current.view === 'gui') composer.current?.write();
+      else focusSurface();
+      acted = landed();
+      wanted ||= acted;
+    });
     const act = (e: Event) => {
+      if (e instanceof KeyboardEvent && onlyHeld(e)) return void (held ??= document.activeElement);
+      if (e instanceof KeyboardEvent && (writes(e) || pastes(e) || copies(e)) && !landed()) return;
       acted = true;
       tabbed = e instanceof KeyboardEvent && e.key === 'Tab';
     };
@@ -468,25 +503,29 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     window.addEventListener('pointerdown', act, true);
     const release = () => {
       cancelAnimationFrame(raf);
+      untake();
       window.removeEventListener('keydown', act, true);
       window.removeEventListener('pointerdown', act, true);
     };
     // Watched until the deadline, not just until it lands: a surface still loading can
     // replace the element that took focus (the composer remounts once the feed is in).
     const claim = () => {
+      // Not from under a press, which gives it back itself. Nor while it's being left, or something chosen in a dialog is
+      // still to come: it would take back the keyboard that was just let go of. With its time up it stands down there: a
+      // crowded machine's first frame since the dialog opened may come only then.
+      if (pressingWords() || leaving() || document.querySelector('dialog[data-leaving]')) return performance.now() < until ? void (raf = requestAnimationFrame(claim)) : release();
       // A screen over the session (New session) owns the keyboard: stop, or keys
       // typed into it would land in this session's hidden terminal.
       if (document.querySelector('[data-focus-owner]')) return release();
       const a = document.activeElement as HTMLElement | null;
-      const mine = body.current;
-      const landed = !!mine && !!a && mine.contains(a) && a.getClientRects().length > 0;
-      if (!landed) {
+      if (!wanted) {
+        if (acted) return release();
+      } else if (!landed(a)) {
         if (tabbed) return release();
-        if (acted && a && a !== document.body && a.isConnected) return release();
-        const elsewhere = a && a !== document.body && a.isConnected && (a.closest('dialog[open]') || (a.matches('input, textarea, select, [contenteditable="true"]') && !a.closest('.session-body, .pane')));
-        if (elsewhere) return release();
-        focusSurface();
-      } else if (!acted && live.current.view === 'gui' && live.current.status === 'waiting' && !a!.closest('.ask-panel')) {
+        if ((acted || (held && a !== held)) && a && a !== document.body && a.isConnected) return release();
+        if (chosen(a)) return release();
+        focusSurface(toAsk);
+      } else if (toAsk && !acted && live.current.view === 'gui' && live.current.status === 'waiting' && !a!.closest('.ask-panel')) {
         // Landed in the composer while the question was still on its way (the feed loads
         // after it): the question takes the keyboard once it's there, as Reply would.
         surface.current?.focusAsk?.();
@@ -494,18 +533,22 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       if (performance.now() < until) raf = requestAnimationFrame(claim);
       else release();
     };
-    raf = requestAnimationFrame(claim);
+    // At once when nothing has the keyboard: a page change holds back the next frame, and a letter typed until then is lost.
+    // Not with a request there, which a digit would answer that much sooner.
+    if (document.activeElement === document.body && live.current.status !== 'waiting') claim();
+    else raf = requestAnimationFrame(claim);
     return release;
   }
 
-  /** The session's input, now: true when the keyboard is in it. */
-  function focusSurface(): boolean {
+  /** The session's input, now: true when the keyboard is in it. A waiting session's question only by a key (`toAsk`):
+   *  who came with a pointer may be about to write, and a digit there would answer. */
+  function focusSurface(toAsk = broughtByKey()): boolean {
     // In the GUI the composer is on the page before the (lazy) feed surface has loaded:
-    // focus it directly, so keys typed right after the switch aren't lost. A waiting
-    // session's answer controls come first, as Reply does.
+    // focus it directly, so keys typed right after the switch aren't lost. By a key, a
+    // waiting session's answer controls come first, as Reply does.
     if (live.current.view === 'gui') {
       // Given to the question, it stays there: the surface's own focus is the composer.
-      if (!(live.current.status === 'waiting' && surface.current?.focusAsk?.())) composer.current?.focus();
+      if (!(toAsk && live.current.status === 'waiting' && surface.current?.focusAsk?.())) composer.current?.focus();
     } else surface.current?.focus();
     const a = document.activeElement;
     return !!a && !!body.current?.contains(a);
@@ -518,7 +561,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     const el = body.current;
     if (!el || touch) return;
     const take = (e: Event) => {
-      if (focusSurface()) e.preventDefault();
+      if (focusSurface(true)) e.preventDefault();
     };
     el.addEventListener('ah:take-keyboard', take);
     return () => el.removeEventListener('ah:take-keyboard', take);
@@ -529,6 +572,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     setViewPref(next);
     setTab('main');
     if (focusAfter && !touch) claimKeyboard();
+  };
+
+  const toQuestions = () => {
+    if (!viewsFor(w).includes('gui')) return void runCommand('go-inbox');
+    leadTo(w.key);
+    switchView('gui');
   };
 
   /** Open a side panel tab, expanding the panel when it was collapsed. */
@@ -656,8 +705,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const touchNow = useRef(touch);
   touchNow.current = touch;
   useEffect(() => {
-    if (!active || touchNow.current) return;
-    return claimKeyboard();
+    if (!active) return;
+    return claimKeyboard(1500, touchNow.current);
   }, [active, w.key]);
   useCommand('toggle-view', () => switchView(view === 'gui' ? 'terminal' : 'gui', true), active && views.length > 1);
   useCommand(
@@ -681,8 +730,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   }, active);
   // The chord pressed twice doesn't answer the prompt that came in between.
   const shown = useAskShown(w);
-  useCommand('approve', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => { if (mayAnswerFromAfar(shown)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
+  const came = useAskCame(w);
+  useCommand('approve', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'deny'); }, active && (w.answerable || !!w.denies) && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 
@@ -765,10 +815,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     agent: w.agent,
     onNotice: onToast,
     onSent,
-    onRelaunched: (uid) => {
-      refresh();
-      onOpenKey?.(keyOnThisHost(uid));
-    },
+    onRelaunched: refresh,
   });
   useLaunchPalette(launch, active && view !== 'gui' && !!w.agent);
   const terminalPicker = (setting: 'model' | 'effort') =>
@@ -798,9 +845,19 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   async function continueHere(preset: string) {
     if (!onStartSession) return;
     onToast('Reading the conversation…');
+    // Loading that part and reading are one wait: it opens only for who is still here after both.
+    let missing = false;
+    const words = loadRetry(() => import('./handoff.ts'), (m) => !!m?.continuePrompt).then(
+      (part) => part.continuePrompt(client, w),
+      (e) => {
+        missing = true;
+        throw e;
+      },
+    );
     try {
-      onStartSession(await continuePrompt(client, w), preset);
+      await onStartSession(words, preset);
     } catch (e) {
+      if (missing) return showMissing(`Couldn’t continue in ${otherAgents.find((p) => p.id === preset)?.name ?? 'another agent'}`);
       showError(e, "Couldn't read the conversation");
     }
   }
@@ -838,10 +895,9 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               icon: 'edit' as const,
               detail: 'Take it out of the queue and into the composer',
               run: () => void (async () => {
-                const before = placeOf(items, item.id);
-                if (!(await takeQueued(client, w.uid, item.id))) return refresh();
+                // Its box on the page first: it takes the words, and their place in the queue.
                 if (view !== 'gui') switchView('gui');
-                requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('ah:compose', { detail: { uid: w.uid, text: item.text, before } })));
+                if (!(await takeQueued(client, w.uid, item, placeOf(items, item.id), w.runsOn?.id))) return refresh();
                 onToast('Back in the composer');
                 refresh();
               })().catch((e) => showError(e, "Couldn't change the queue")),
@@ -955,7 +1011,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     if (review.layer) return review.open(review.layer.stackId, review.layer.pr);
     setOpeningReview(true);
     try {
-      const out = await reviewApi().openForSession(w.uid);
+      const out = await reviewCalls().openForSession(w.uid);
       if (out.created) window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Started review for this session' }));
       review.open(out.stack.id, out.pr);
     } catch (e) {
@@ -975,7 +1031,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const inReview = !review
     ? null
     : review.fixing
-      ? { at: review.fixing, tone: 'run', says: review.fixing.merge ? 'Merging' : review.fixing.count ? `Fixing ${review.fixing.count}` : null, title: 'Findings from Review this session is working on' }
+      ? { at: review.fixing, tone: 'run', says: review.fixing.merge ? 'Merging' : review.fixing.count ? (review.fixing.phase === 'queued' || review.fixing.phase === 'delivered' ? `${review.fixing.count} ${review.fixing.phase === 'queued' ? 'queued' : 'sent'}` : `Fixing ${review.fixing.count}`) : null, title: 'Findings from Review, sent to this session' }
       : review.link
         ? {
             at: review.link,
@@ -1212,7 +1268,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           )}
         </div>
         {narrow ? (
-          there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />
+          there && <SubagentsPill w={w} short onOpen={() => setSubagents({})} />
         ) : (
           // One quiet line under the title: where it works, and nothing else.
           <div className="session-meta">
@@ -1293,6 +1349,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
               onAnswer={onAnswer}
               onReply={focusInput}
               onUseTerminal={() => switchView('terminal', true)}
+              onQuestions={toQuestions}
               refresh={refresh}
               recent={recent}
               onResume={recent.length ? (h) => void resumeRecent(h) : undefined}
@@ -1313,10 +1370,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             <ComposerBar queueSlot={queueSlot} ref={composer} compact={narrow || touchScreen} client={client} target={w.uid} agent={w.agent} w={w} onSent={onSent} onChange={refresh} focusKey={focus} active={active}
               sessions={hostWindows}
               onSettingsOpen={() => switchView('terminal', true)}
-              onRelaunched={(uid) => {
-                refresh();
-                if (onOpenKey) onOpenKey(keyOnThisHost(uid));
-              }} />
+              onRelaunched={refresh} />
             </MobileOverlay>
           )}
           {fileDrop.over && <div className="drop-hint">Drop to attach to your message</div>}
@@ -1424,7 +1478,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           multiHost={multiHost}
           onClose={() => setSending(false)}
           onSent={onSent}
-          onNewSession={(prompt) => onStartSession?.(prompt)}
+          onNewSession={(prompt) => void onStartSession?.(prompt)}
         />
       )}
       {there && subagents && <SubagentsDialog w={w} client={client} open={subagents.open} onClose={() => setSubagents(null)} />}
@@ -1460,7 +1514,7 @@ function CaptureDialog({ text, onClose }: { text: string; onClose: () => void })
   const ref = useRef<HTMLDialogElement>(null);
   const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
   const pre = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useBriefly<true>(2000);
   useEffect(() => {
     ref.current?.showModal();
     pre.current?.scrollTo(0, pre.current.scrollHeight);
@@ -1472,6 +1526,7 @@ function CaptureDialog({ text, onClose }: { text: string; onClose: () => void })
         <h2>Scrollback</h2>
         <button
           className="btn small"
+          data-room="Copy all"
           onClick={() =>
             navigator.clipboard
               ?.writeText(text.trimEnd())
@@ -1528,8 +1583,7 @@ function ChiefSubsessions({ w, hostWindows, onOpenKey, onMention }: { w: Win; ho
   const [all, setAll] = useState(false);
   const subSessions =
     w.supervision?.role === 'chief'
-      ? hostWindows
-          .filter((x) => x.supervision?.managedBy === w.uid)
+      ? workersOf(hostWindows, w.uid, w.host)
           .map((x, i) => ({ x, i }))
           .sort((a, b) => (WORKER_RANK[a.x.status] ?? 3) - (WORKER_RANK[b.x.status] ?? 3) || a.i - b.i)
           .map(({ x }) => x)

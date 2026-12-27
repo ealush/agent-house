@@ -1,11 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { age } from './agents.ts';
 import type { HostApi, NoticesState } from './api.ts';
+import { Coded } from './Coded.tsx';
 import { errorText } from './errors.ts';
 import { Icon } from './icons.tsx';
+import { SENDER_UNKNOWN } from './senderUnknown.ts';
+import { useStill } from './still.ts';
 
 /** What agents want you to know (server/notices): there until you dismiss it, on every device. */
 export function Notices({ notices, client, first, onOpen }: { notices: NoticesState; client: HostApi; first: boolean; /** To the session a notice is from, when it's there to open. */ onOpen: (uid: string) => (() => void) | undefined }) {
+  const box = useRef<HTMLElement>(null);
+  useStill(box);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { count } = notices;
@@ -23,7 +28,7 @@ export function Notices({ notices, client, first, onOpen }: { notices: NoticesSt
     }
   };
   return (
-    <section aria-label="Notices">
+    <section ref={box} aria-label="Notices">
       <h2 className={`section-label ${first ? 'first' : ''}`} data-flip="h:notices">
         Notices <span className="count">{count}</span>
         {open.length > 1 && (
@@ -36,20 +41,20 @@ export function Notices({ notices, client, first, onOpen }: { notices: NoticesSt
       <ul className="notices">
         {open.map((n) => {
           const go = n.from && onOpen(n.from.uid);
-          const who = n.from?.title || (n.from ? 'An agent' : '');
+          const who = n.from?.title || (n.from ? 'An agent' : n.unknown ? SENDER_UNKNOWN : '');
           return (
             <li key={n.id} className={`notice ${n.level}`} data-flip={`notice:${n.id}`}>
               <Icon name={n.level === 'attention' ? 'flag' : 'bell'} size={14} />
               <div className="notice-body">
-                <p dir="auto">{n.text}</p>
+                <p dir="auto"><Coded text={n.text} links /></p>
                 <span className="notice-from">
                   {n.level === 'attention' && <b>Needs attention · </b>}
-                  {who && (go ? <button className="linkish" onClick={go}><bdi>{who}</bdi></button> : <bdi>{who}</bdi>)}
+                  {who && (go ? <button className="linkish" data-harmless onClick={go}><bdi>{who}</bdi></button> : <bdi>{who}</bdi>)}
                   {who && ' · '}
                   {age(n.at)}
                 </span>
               </div>
-              <button className="icon-btn" aria-label={`Dismiss: ${n.text.slice(0, 60)}`} title="Dismiss" disabled={busy} onClick={() => void dismiss([n.id])}>
+              <button className="icon-btn" data-harmless aria-label={`Dismiss: ${n.text.slice(0, 60)}`} title="Dismiss" disabled={busy} onClick={() => void dismiss([n.id])}>
                 <Icon name="close" size={14} />
               </button>
             </li>

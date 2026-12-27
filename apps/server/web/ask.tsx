@@ -1,9 +1,13 @@
+import type { editQueued } from './editQueued.ts';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmButton } from './ConfirmButton.tsx';
 import type { HostApi } from './api.ts';
 import { errorText } from './errors.ts';
 import { useAhDialog } from './dialog.tsx';
+import { copyText } from './selection.ts';
 import { toast, toastsShown } from './toast.tsx';
+import { unsent } from './unsent.ts';
+import { settleDrafts } from './useDraftSync.ts';
 
 // In-app stand-in for alert, confirm, and prompt. One dialog at a time,
 // drawn with the same chrome as the other dialogs.
@@ -18,12 +22,14 @@ type Task = {
   confirmLabel: string;
   cancelLabel: string;
   danger: boolean;
+  /** A choice beside the question, off until ticked. */
+  also?: string;
   label?: string;
   placeholder?: string;
   initial?: string;
   save?: (text: string) => Promise<unknown>;
   failed?: string;
-  resolve: (value: string | boolean | null) => void;
+  resolve: (value: string | boolean | null, also: boolean) => void;
 };
 
 let nextId = 1;
@@ -65,6 +71,27 @@ export function showError(error: unknown, title = "Couldn't do that"): Promise<v
   return Promise.resolve();
 }
 
+/**
+ * A session that didn't start, said where you are once the window it was asked in has gone. With the message
+ * it was to have, when that's nowhere else: there until it's taken or closed.
+ */
+export function sayNotStarted(why: string, words = '', title = "Couldn't start the session", copied = true) {
+  if (!words) return void showError(why, title);
+  const copy = () => void copyText(words).then((ok) => (ok ? toast('Copied its message') : sayNotStarted(why, words, title, false)));
+  toast({ text: title, detail: copied ? why : `Couldn't copy it. ${why}`, tone: 'error', stays: true, action: { label: 'Copy its message', run: copy } });
+}
+
+/** Something needs a part of the page that's gone, and loading the page again just now didn't bring it (newBuild.ts). */
+export function showMissing(title: string) {
+  toast({ text: title, detail: 'A part of this page is missing. Reload the page and try again.', tone: 'error', action: { label: 'Reload', run: () => void reloadAsked() } });
+}
+
+/** Reload, pressed: the message box is kept first, and what only this page has isn't lost without a word. */
+async function reloadAsked() {
+  const kept = await settleDrafts();
+  if ((kept && !unsent()) || (await askConfirm({ title: 'Reload anyway?', body: "What you've written may not be saved yet.", confirm: 'Reload anyway', cancel: 'Keep writing' }))) location.reload();
+}
+
 /** Returns the toast id so an explicit retry can dismiss its own error. */
 export function errorToast(error: unknown, title: string): number {
   const reason = errorText(error);
@@ -93,11 +120,11 @@ export function offerUndo(text: string, restore: () => Promise<unknown>): number
 
 const leftQueue = () => toast({ text: 'It had already left the queue, so the agent may have it' });
 
-/** Takes a queued message out to edit it. False, and said, when it had left the queue: back in your box, it would go twice. */
-export async function takeQueued(client: HostApi, uid: string, id: string): Promise<boolean> {
-  const { removed } = await client.clearQueue(uid, id);
-  if (removed === 0) leftQueue();
-  return removed !== 0;
+/** Takes a queued message out to edit it, into its box. False, and said, when it had left the queue. */
+export async function takeQueued(...edit: Parameters<typeof editQueued>): Promise<boolean> {
+  const out = await (await import('./editQueued.ts')).editQueued(...edit);
+  if (!out) leftQueue();
+  return out;
 }
 
 /**
@@ -125,6 +152,13 @@ export function askConfirm(opts: { title: string; body?: string; confirm?: strin
       danger: !!opts.danger,
       resolve: (value) => resolve(value === true),
     });
+  });
+}
+
+/** The same question with a choice beside it (a checkbox, off): null if cancelled, else whether it was ticked. */
+export function askConfirmAlso(opts: { title: string; body?: string; confirm: string; danger?: boolean; also: string }) {
+  return new Promise<{ also: boolean } | null>((resolve) => {
+    push({ kind: 'confirm', title: opts.title, body: opts.body, confirmLabel: opts.confirm, cancelLabel: 'Cancel', danger: !!opts.danger, also: opts.also, resolve: (value, also) => resolve(value === true ? { also } : null) });
   });
 }
 
@@ -174,6 +208,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   const titleId = useId();
   const bodyId = useId();
   const [value, setValue] = useState(task.initial ?? '');
+  const [also, setAlso] = useState(false);
   const [saving, setSaving] = useState(false);
   const [unsaved, setUnsaved] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -193,7 +228,7 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
   function finish(result: string | boolean | null) {
     if (settled.current) return;
     settled.current = true;
-    task.resolve(result);
+    task.resolve(result, also);
     if (ref.current?.open) ref.current.close();
     onDone();
   }
@@ -237,6 +272,12 @@ function AskDialog({ task, onDone }: { task: Task; onDone: () => void }) {
           <p id={bodyId} className="ask-body">
             {task.body}
           </p>
+        )}
+        {task.also && (
+          <label className="check">
+            <input type="checkbox" checked={also} onChange={(e) => setAlso(e.target.checked)} />
+            <span>{task.also}</span>
+          </label>
         )}
         {task.kind === 'prompt' && (
           <label className="field">

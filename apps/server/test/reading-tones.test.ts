@@ -87,6 +87,23 @@ test("a request's card is neutral and seen on whatever it stands on, its band an
   }
 });
 
+test("Open on a finished session's card is plainly a button in any theme: its edge is seen and its word reads, at rest, pointed at and pressed", () => {
+  const styles = read('../web/styles.css');
+  const part = (from: string, what: RegExp) => Number(what.exec(styles.slice(styles.indexOf(`\n${from} {`)))![1]) / 100;
+  const edge = part('.nudge-cards', /--open-edge: color-mix\(in srgb, var\(--muted\) (\d+)%, var\(--surface\)\);/);
+  const under = [0, part(':where(:root:not([data-touch])) .nudge.finished .nudge-open:hover', /var\(--text\) (\d+)%/), part('.nudge.finished .nudge-open:active', /var\(--text\) (\d+)%/)];
+  for (const { id, vars } of themes) {
+    const [card, ink, grey] = [vars['--surface'], vars['--text'], readingTones(vars)['--muted'] ?? vars['--muted']];
+    const line = mix(card, grey, edge);
+    const grounds = under.map((t) => mix(card, ink, t));
+    for (const [i, on] of grounds.entries()) {
+      assert.ok(contrast(line, on) >= 3, `${id}: its edge is ${contrast(line, on).toFixed(2)}:1, ground ${i}`);
+      assert.ok(contrast(ink, on) >= 4.5, `${id}: its word is ${contrast(ink, on).toFixed(2)}:1, ground ${i}`);
+    }
+    assert.ok(contrast(grounds[2], card) > contrast(grounds[1], card) && contrast(grounds[1], card) > 1.1, `${id}: pointed at ${contrast(grounds[1], card).toFixed(2)}, pressed ${contrast(grounds[2], card).toFixed(2)}`);
+  }
+});
+
 test("a link's words read at 4.5:1 on whatever they stand on, in any theme, and are the accent where that does", () => {
   const moved: string[] = [], ids = themes.map((t) => t.id);
   for (const { id, vars } of themes) {
@@ -239,4 +256,13 @@ test("words on a tint of a green or a red are in that colour's tone for it", () 
   }
   assert.deepEqual(plain, []);
   assert.ok(tinted >= 10, `${tinted} found`);
+});
+
+test("the queue's card is off its ground in every theme, and what's written on it reads: its words, greys, reds, and the accent on its own tint", () => {
+  for (const { id, vars } of themes) {
+    const t = readingTones(vars);
+    assert.ok(contrast(t['--queue'], t['--reading']) >= 1.06, `${id}: the card`);
+    for (const [words, ground] of [[vars['--text'], '--queue'], [t['--queue-muted'], '--queue'], [t['--queue-danger'], '--queue'], [t['--queue-ink'], '--queue'], [t['--queue-ink'], '--queue-tint'], [t['--queue-ink'], '--queue-tint-over']])
+      assert.ok(contrast(words, t[ground]) >= 4.5, `${id}: ${words} on ${ground}, ${contrast(words, t[ground])}`);
+  }
 });

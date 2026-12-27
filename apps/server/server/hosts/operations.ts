@@ -52,6 +52,7 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'rename', method: 'PUT', path: /^name$/, action: 'rename', audit: 'session.rename', at: () => 'name' },
   { name: 'terminate', method: 'POST', path: /^terminate$/, action: 'terminate', audit: 'session.kill' },
   { name: 'queue', method: 'GET', path: /^queue$/, action: null, audit: null },
+  { name: 'sent', method: 'GET', path: /^sent\/([\w-]{1,40})$/, action: null, audit: null, at: ([id]) => `sent/${id}`, needs: { feature: 'sendId', version: 2, what: 'asking after a message' } },
   { name: 'queue.clear', method: 'DELETE', path: /^queue(?:\/([\w-]{1,40}))?$/, action: 'queue', audit: 'queue.remove', at: ([id]) => (id ? `queue/${id}` : 'queue') },
   { name: 'queue.move', method: 'POST', path: /^queue\/([\w-]{1,40})\/move$/, action: 'queue', audit: 'queue.move', at: ([id]) => `queue/${id}/move` },
   { name: 'queue.restore', method: 'POST', path: /^queue\/([\w-]{1,40})\/restore$/, action: 'queue', audit: 'queue.restore', at: ([id]) => `queue/${id}/restore`, needs: { feature: 'undoDelete', version: 2, what: 'putting a queued message back' } },
@@ -185,7 +186,7 @@ const UID = /^[\w-]{1,40}$/;
 export type OpArgs = { uid: string; parts: string[]; query: string; body: string | null } & Decided;
 
 /** What the hub decided about who asks (supervision.ts): the runner doesn't know its sessions. */
-export type Decided = { actor: string | null; mode: 'control' | 'upward_communicate'; /** A person signed in to the hub asks (`byPerson`, http.ts). An older hub doesn't say: then it isn't known. */ person?: true; /** On which device of theirs, by its name (`personDevice`). */ device?: string };
+export type Decided = { actor: string | null; mode: 'control' | 'upward_communicate'; /** A person signed in to the hub asks (`byPerson`, http.ts). An older hub doesn't say: then it isn't known. */ person?: true; /** Nobody signs in to the hub: it can't say who asks, and whoever does decides (`Asker`, http.ts). */ open?: true; /** On which device of theirs, by its name (`personDevice`). */ device?: string };
 
 /** Words in a header, which takes no letters outside its own few; and back, null when it isn't that. */
 export const headerText = (s: string): string => encodeURIComponent(s.replace(/[\ud800-\udfff]/g, ''));
@@ -201,7 +202,7 @@ export function fromHeader(v: unknown): string | null {
 export function decidedBy(v: Record<string, unknown>): Decided | null {
   if (!(v.actor === null || (typeof v.actor === 'string' && UID.test(v.actor)))) return null;
   if (v.mode !== 'control' && v.mode !== 'upward_communicate') return null;
-  return { actor: v.actor as string | null, mode: v.mode, ...(v.person === true && v.actor === null ? { person: true, ...(typeof v.device === 'string' && v.device ? { device: v.device.slice(0, 60) } : {}) } : {}) };
+  return { actor: v.actor as string | null, mode: v.mode, ...(v.person === true && v.actor === null ? { person: true, ...(typeof v.device === 'string' && v.device ? { device: v.device.slice(0, 60) } : {}) } : v.open === true && v.actor === null ? { open: true } : {}) };
 }
 
 /** An operation's arguments as they arrive, checked; null when they aren't that. */

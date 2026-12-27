@@ -80,6 +80,8 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     private var overlay: UIHostingController<Themed<OverlayLayer>>?
     private var shownModal: Modal?
     private weak var modalController: UIViewController?
+    /// The modal on its way out, until UIKit says it's gone: nothing is presented before.
+    private weak var closingModal: UIViewController?
     private var whichKeyTask: Task<Void, Never>?
     private var advertised: Handoff?
     /// The theme last put on the window, and the window it went on.
@@ -259,7 +261,7 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             syncOverlayWindow()
         }
         // The pill of a message being read aloud stays up across screens: placed again as they change.
-        if !scene.toasts.isEmpty || MessageReader.shared.reading != nil { placeToasts() }
+        if !scene.toasts.isEmpty || !scene.nudges.isEmpty || MessageReader.shared.reading != nil { placeToasts() }
         syncOverlayVisibility()
         if case .main = next { scene.reconcileIfReady() }
         advertise(scene.handoff)
@@ -359,34 +361,42 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         let quick = Self.atOnce(shownModal)
         shownModal = wanted
         if wanted != nil { scene.modalWillPresent() }
-        let present = { [weak self] in
-            guard let self else { return }
-            guard let wanted, self.shownModal == wanted else {
-                if self.shownModal == nil {
-                    self.scene.modalDidDismiss()
-                    // Read again once it's gone: a toast a palette command raised came while it
-                    // was still going, took the sheet to be up, and sat on the composer.
-                    self.placeToasts()
-                }
-                return
-            }
-            let controller = self.makeModal(wanted)
-            // An alert reports from its buttons (it can't be swiped away), and its presentation
-            // controller is its own.
-            if !(controller is UIAlertController) { controller.presentationController?.delegate = self }
-            (controller as? any ModalReporting)?.dismissed = { [weak self, weak controller] in
-                guard let self, let controller else { return }
-                self.modalGone(controller)
-            }
-            self.modalController = controller
-            self.topPresenter().present(controller, animated: !Self.atOnce(wanted))
-        }
+        // One is still going: what's wanted once it's gone comes up then. Closed before it had arrived,
+        // it got the next one put on top of it, and neither went away any more.
+        if closingModal != nil { return }
         if let current = modalController, current.presentingViewController != nil {
             modalController = nil
-            current.dismiss(animated: !quick) { present() }
+            closingModal = current
+            current.dismiss(animated: !quick) { [weak self] in
+                self?.closingModal = nil
+                self?.presentShownModal()
+            }
         } else {
-            present()
+            presentShownModal()
         }
+    }
+
+    /// Nothing is in the way any more: up with what's wanted now, or the window is told that all are gone.
+    private func presentShownModal() {
+        guard let wanted = shownModal else {
+            scene.modalDidDismiss()
+            // Read again once it's gone: a toast a palette command raised came while it
+            // was still going, took the sheet to be up, and sat on the composer.
+            placeToasts()
+            return
+        }
+        // Once only.
+        if modalController?.presentingViewController != nil { return }
+        let controller = makeModal(wanted)
+        // An alert reports from its buttons (it can't be swiped away), and its presentation
+        // controller is its own.
+        if !(controller is UIAlertController) { controller.presentationController?.delegate = self }
+        (controller as? any ModalReporting)?.dismissed = { [weak self, weak controller] in
+            guard let self, let controller else { return }
+            self.modalGone(controller)
+        }
+        modalController = controller
+        topPresenter().present(controller, animated: !Self.atOnce(wanted))
     }
 
     private func makeModal(_ modal: Modal) -> UIViewController {
@@ -406,7 +416,7 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
             case .confirmTerminate, .confirmPlan:
                 controller.modalPresentationStyle = .formSheet
                 controller.sheetPresentationController?.detents = [.medium()]
-            case .modelPicker, .effortPicker, .sessionMenu, .fork, .forks, .branch, .lineage, .sessionUsage:
+            case .modelPicker, .effortPicker, .sessionMenu, .fork, .forks, .branch, .lineage, .sessionUsage, .unsent:
                 controller.modalPresentationStyle = .formSheet
                 controller.sheetPresentationController?.detents = [.medium(), .large()]
                 controller.sheetPresentationController?.prefersGrabberVisible = true
@@ -722,6 +732,22 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         if !rest.isEmpty { super.pressesBegan(rest, with: event) }
     }
 
+    /// Escape folds the notices that are fanned out, and does nothing else: from its going down to its
+    /// coming up nobody hears of it, or it would deny a request or stop an agent as well. Only `spent` does: its
+    /// second press stops none either.
+    func foldsNudges(_ event: UIPressesEvent, spent: SpentKey = .shared) -> Bool {
+        guard let press = event.allPresses.first(where: { $0.key?.keyCode == .keyboardEscape }), event.allPresses.count == 1 else { return false }
+        if press.phase == .began {
+            escapeFolds = scene.pile.isFanned && press.key?.modifierFlags.intersection([.command, .control, .alternate, .shift]).isEmpty == true
+            if escapeFolds {
+                scene.foldNudges()
+                spent.acted()
+            }
+        }
+        return escapeFolds
+    }
+    private var escapeFolds = false
+
     /// Every hardware key event in the window, seen before any responder (the terminal and
     /// text fields keep the presses they handle, releases included).
     ///
@@ -731,13 +757,17 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
     /// would only get in the way).
     func sawKeys(_ event: UIPressesEvent) {
         let presses = event.allPresses.filter { $0.key != nil }
-        // When each went down, for the ones that would answer an agent (`AnswerGate`).
+        // When each went down, for the ones that would answer an agent (`AnswerGate`) or stop it (`SpentKey`).
         for press in presses {
             let code = press.key!.keyCode.rawValue
             guard !KeyPress.modifierUsages.contains(code) else { continue }
             switch press.phase {
-            case .began: KeysDown.shared.down(code)
-            case .ended, .cancelled: KeysDown.shared.up(code)
+            case .began:
+                KeysDown.shared.down(code)
+                if KeyPress(press.key!).acts(in: scene.keyScope) { SpentKey.shared.down(code) }
+            case .ended, .cancelled:
+                KeysDown.shared.up(code)
+                SpentKey.shared.up(code)
             default: break
             }
         }
@@ -978,6 +1008,10 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         super.viewWillLayoutSubviews()
         syncDetailBar()
         followFold()
+        #if targetEnvironment(macCatalyst)
+        let page = view.bounds.width - (displayMode == .secondaryOnly ? 0 : primaryColumnWidth)
+        if page > 0, scene.pageWidth != page { scene.pageWidth = page }
+        #endif
     }
 
     /// Folded like a book (iPhone Duo), the sidebar is the left page and the detail the right:
@@ -1054,7 +1088,9 @@ final class MainSplitController: UISplitViewController, UISplitViewControllerDel
         // A pull request's foot has its decision: the tabs make way, as they do for a session. It's
         // pushed in SwiftUI's stack, which can't put away a bar that is UIKit's.
         let covered = id == "review" && scene.reviewPath.last?.pr != nil
-        if tabBar.isTabBarHidden != covered { tabBar.setTabBarHidden(covered, animated: !UIAccessibility.isReduceMotionEnabled) }
+        // Away at once: animated, it took the first layout of the page being pushed along, which flew
+        // in from above the screen. It fades back in when the page has gone.
+        if tabBar.isTabBarHidden != covered { tabBar.setTabBarHidden(covered, animated: !covered && !UIAccessibility.isReduceMotionEnabled) }
         let nav = nav(for: id, route: route)
         // UIKit holds a push back until a running transition (a sheet going away, another
         // push) ends, and the stack doesn't list it till then: pushing on every update meanwhile
@@ -1270,7 +1306,7 @@ final class ReviewOverController: UIHostingController<Themed<ReviewOverPage>> {
         self.sessionKey = sessionKey
         self.route = route
         self.scene = root.scene
-        let model = ReviewModel(api: hub.api)
+        let model = ReviewModel(hub: hub)
         super.init(rootView: Themed(app: root.scene.app, theme: root.theme) { ReviewOverPage(scene: root.scene, model: model, route: route) })
         navigationItem.largeTitleDisplayMode = .never
         navigationItem.backButtonDisplayMode = .minimal
@@ -1357,7 +1393,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
     /// way to the other view.
     private func updateBar() {
         // Set only when they change: the bar lays itself out again for each one.
-        if navigationItem.title != session.title { navigationItem.title = session.title }
+        if navigationItem.title != session.shownTitle { navigationItem.title = session.shownTitle }
         let subtitle = attributedSubtitle
         if navigationItem.attributedSubtitle != subtitle { navigationItem.attributedSubtitle = subtitle }
         let current = theme.theme(scene.app.preferences.appearance)
@@ -1403,7 +1439,7 @@ final class SessionHostController: UIHostingController<Themed<SessionPage>> {
         }
         guard let row = session.row else {
             if let onItsWay = session.onItsWay { return AttributedString(onItsWay) }
-            return AttributedString(session.isLive ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
+            return AttributedString(!session.hasEnded ? "" : ["Ended", session.history?.dto.host?.name].compactMap { $0 }.joined(separator: " · "))
         }
         // What it asks is on its card, and the button at the foot says so when that's out of sight.
         let onCard = row.word == .needsYou && session.surface == .gui && session.hasGUI && AskRow.shows(session)

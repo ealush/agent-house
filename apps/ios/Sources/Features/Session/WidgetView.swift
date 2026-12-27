@@ -72,7 +72,7 @@ struct WidgetView: View {
             }
         case .choices(let prompt, let options):
             VStack(alignment: .leading, spacing: 10) {
-                if !prompt.isEmpty { AskWords.text(prompt, theme, on: .surface, style: .headline).font(.ah(.headline)).foregroundStyle(theme.text) }
+                if !prompt.isEmpty { AskWords.text(prompt, theme, on: .surface, style: .headline, links: true, breaksWords: true).font(.ah(.headline)).foregroundStyle(theme.text) }
                 // Each is an answer sent at once: a button, as a permission's are.
                 VStack(alignment: .leading, spacing: AnswerLayout.apart) {
                     ForEach(Array(options.enumerated()), id: \.offset) { i, option in
@@ -83,13 +83,13 @@ struct WidgetView: View {
                             reply(option.reply)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                AskWords.text(option.label, theme, on: .surface)
-                                if let d = option.description { AskWords.text(d, theme, on: .surface, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet, on: .surface)) }
+                                AskWords.text(option.label, theme, on: .surface, breaksWords: true)
+                                if let d = option.description { AskWords.text(d, theme, on: .surface, style: .footnote, breaksWords: true).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet, on: .surface)) }
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: option.description != nil), alignment: .leading)
                         }
-                        .buttonStyle(AnswerStyle())
+                        .answer()
                     }
                 }
                 .frame(maxWidth: AnswerLayout.column, alignment: .leading)
@@ -209,7 +209,7 @@ struct WidgetView: View {
         return VStack(alignment: .leading, spacing: 8) {
             if !title.isEmpty { Text(title).font(.ah(.headline)) }
             let lengths = (0..<width).map { c in ([columns] + rows).map { $0.indices.contains(c) ? TableFit.length($0[c]) : 0 } }
-            FittedTable(columns: width, rows: rows.count, least: TableFit.width(columns: lengths, spacing: 20) + 4, named: columns.contains { !$0.isEmpty }) {
+            FittedTable(columns: width, rows: rows.count, least: TableFit.width(columns: lengths, spacing: 20) + 4) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     let top = columns.isEmpty ? 0 : 1
                     TableLayout(room: tableWidth > 0 ? tableWidth - 4 : 480, alignments: numeric.map { $0 ? .trailing : .leading }, gap: 20, lead: 7, ruled: true) {
@@ -242,7 +242,7 @@ struct WidgetView: View {
                 let cells = row.map { rows[$0] } ?? columns
                 Text(c < cells.count ? cells[c] : "")
                     .font(row == nil || c == 1 ? .ah(.footnote) : .ah(.callout))
-                    .foregroundStyle(row == nil || c == 1 ? theme.muted : theme.text)
+                    .foregroundStyle(row == nil ? theme.muted : theme.text)
             } said: { row, c in
                 let cells = row.map { rows[$0] } ?? columns
                 return c < cells.count ? cells[c] : ""
@@ -288,7 +288,7 @@ private struct SettledChoices: View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 rowWillResize?()
-                withAnimation(.snappy) { open.toggle() }
+                withAnimation(.moves(.snappy)) { open.toggle() }
             } label: {
                 HStack(spacing: 6) {
                     Text(line).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
@@ -317,7 +317,7 @@ private struct SettledChoices: View {
                     }
                 }
                 .padding(.bottom, 8)
-                .transition(.opacity)
+                .transition(.moves(.opacity))
             }
         }
         .font(.ah(.caption))

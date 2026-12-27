@@ -1,11 +1,15 @@
 // Who a message ah typed for another session or the host is from (server/envelope.ts), in
 // words: shared by the conversation's cards (gui/) and the queue tray, which loads without them.
 import type { MessageFrom } from '../server/feed/schema.ts';
+import { SENDER_UNKNOWN } from './senderUnknown.ts';
+
+export const isUnknown = (from: MessageFrom): boolean => from.kind === 'message' && from.event === 'unknown';
 
 /** Who a message from another session is, as a line says it: "Mail from Chips padding · Tests". */
 export function fromLine(from: MessageFrom): string {
   const who = from.title || from.session;
   if (from.kind === 'answer') return `User, answering “${from.question ?? ''}”`;
+  if (isUnknown(from)) return SENDER_UNKNOWN;
   if (from.by) return `${who}: ${ahLabel(from)}`;
   if (from.kind === 'event') return `${who} ${eventLabel(from.event)}`;
   if (from.kind === 'mail') return `Mail from ${who}${from.subject ? ` · ${from.subject}` : ''}`;
@@ -25,7 +29,9 @@ export function ahLabel(from: MessageFrom): string {
   switch (from.event) {
     case 'expired': return 'Question expired';
     case 'closed': return 'You closed a question';
+    case 'withdrawn': return 'Question withdrawn';
     case 'decided': return 'You decided';
+    case 'answered': return 'Answered';
     case 'interrupted': return 'Interrupted, then restarted';
     case 'continue': return 'Told to carry on';
     case 'scheduled': return 'Scheduled';
@@ -36,6 +42,7 @@ export function ahLabel(from: MessageFrom): string {
 
 /** What it is, after the session's name: "finished its turn", "mail · Tests", "message". */
 export function fromWhat(from: MessageFrom): string {
+  if (isUnknown(from)) return '';
   if (from.kind === 'event') return eventLabel(from.event);
   if (from.kind === 'mail') return `mail${from.subject ? ` · ${from.subject}` : ''}`;
   return 'message';

@@ -65,7 +65,7 @@ ground, pink cursor) use the same values.
   place with the numbers, from the tab bar up to the key hints); a scrim is one under its panel.
   Parts of one component order themselves with plain numbers under 10.
 - **Targets**: no control under 28 px for a pointer or 32 for a finger (smoke test on
-  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44. `--control` (32 / 44) is a control's height,
+  desktop, iPad, iPhone); 44 pt for a finger: a control drawn smaller answers across 44, or as far as its neighbour, the room between them shared. `--control` (32 / 44) is a control's height,
   `--row` (36 / 60) a list row's: by the pointer, not the window's width.
 - **Case**: sentence case. No ALL CAPS and no underlined headings.
 
@@ -158,6 +158,11 @@ phone's tabs, Back) ends it there and goes where it was aimed, and you're on wha
 second of a double tap reaches nothing on the next page, with the change shown or not; on a control that's
 still there under it, it's pressed again.
 
+In the app, Reduce Motion takes the spring, the slide and the animated scroll
+away: what changes is there at once, and what comes or goes may fade. Every such
+move in SwiftUI says `.moves(…)` or asks for the setting itself (a static check). A button in the
+message box's corner, or a row others close up behind, says `.comes(…)`: it fades in, and is gone at once.
+
 ## DS-6 · Components (as built)
 
 The parts every page is made of, one component each:
@@ -180,12 +185,14 @@ The parts every page is made of, one component each:
   text box then has its caret, and is ringed only when Tab brought the keyboard. In an open
   menu and a list you type into, the lit row is where the keyboard is.
 - **List row** (`ListRow`): one line and actions on hover or focus for a pointer; two
-  lines and a ··· for a finger. Selected is a neutral tint.
+  lines and a ··· for a finger. A note's title and a job's name have two lines there. Selected is a neutral tint.
 - **Tooltip** (`tooltip.ts`): above its control; beside it in a column (the sidebar,
   Settings' sections), so it never covers a neighbour. Not for the control you just
   pressed, until the pointer leaves it.
 - **The same words never stack** (in the app): a toast said again while it's up stays, and its time starts over; one
   with an undo is its own.
+- **A word on the button** (web, `useBriefly.ts`): "Copied" stands in Copy's place for a second or two. Pressed
+  again, its time starts over, and the button is as wide as its longer word all along.
 - **Toast** (`toast.tsx`) and **nudge** (`Nudges.tsx`): in a window with a sidebar, 320 px
   wide in the bottom corner, above the composer, its queue or any page action there (`corner.ts`); on
   a phone, under the header. A toast goes under a session's bar, or the bar a page's title settles
@@ -194,6 +201,30 @@ The parts every page is made of, one component each:
   A word goes after 4 s, an Undo after 6, a failure after 10; a nudge that a session needs you
   stays until it doesn't. None for the session on screen, nor, on iPhone and iPad, for a request
   while the Inbox's top is in front, which has it under Needs you.
+- **Nudges are one stack** (web and app): two or three take one card's room. In front stands what needs you before
+  what's finished, then the newest; a finished one never pushes out one that needs you. More than three are
+  three cards still, and all are counted (*5 finished*). Under its name is what's there in words, each with its glyph
+  (*1 needs you · 2 finished*), and past it the others' edges, 9 px each and off their ground. The cards are solid:
+  nothing under them shows through. *Open* has the accent on what needs you and is outlined on what's finished (its
+  edge 3:1, its word 4.5:1, in every palette); in a stack the front card decides.
+  - **A worker's finish isn't told** while its supervisor is there: it's the supervisor's to hear. No card, not counted,
+    nothing said, as your devices aren't alerted either (its alerts are muted, as a supervised worker's are from the
+    start). Its dot, its row and the Inbox are as ever, and that it needs you is told as any session's. With the
+    supervisor gone, or its alerts unmuted, it's told again.
+  - **It fans out** at a tap, with the mouse on it and, on the web, with the keyboard in it. The front card stays where
+    it is and the others slide out below it, or above it in a window's bottom corner, each with its own Open and ×.
+    Where there's no room the list scrolls. One that comes meanwhile joins at the end and moves none.
+    Those past the third are a quiet line after the last card, *2 more in the Inbox*: a press opens the Inbox, and the
+    stack goes. When a card is put away, the next of them takes the end.
+  - **It folds** as the mouse or the keyboard leaves, on Escape and on a tap elsewhere. That key and that tap do nothing
+    else: no agent is stopped, and a request's Yes under the finger isn't pressed.
+  - **Folded, × and a swipe put away the whole stack**, every one it counts; everything is in the Inbox still. What came
+    less than 0.4 s before the press stays: it isn't what was put away.
+  - Finished ones go together, 4 s after the last one came (6 on iPhone and iPad), and not while it's fanned out, under a
+    mouse or a finger, or with the keyboard in it.
+  - For 0.4 s after a card takes another's place a press on its Open does nothing: it was meant for the one before.
+- **Undo is only for what's gone, or can't be made again with one press.** Putting a nudge away or pinning a session
+  has none, and says nothing either: you see it.
 - **Undo after a delete** (the web, `offerUndo` in `ask.tsx`): a finding, a Space's task or a queued message goes at
   once, with no question, and a toast offers Undo for six seconds. The host has deleted it by then, so a
   page closed or a connection lost leaves it deleted; Undo asks the host for the same one back, by its
@@ -231,7 +262,8 @@ How the web draws some of them:
 - **Sheets**: on a phone a sheet's title is in its bar, beside its close button, and nowhere
   else. A dialog that gives `SheetBar` no title has its own heading shown there.
 - **Menus**: drawn on the page, or inside the dialog their button is in (a modal dialog leaves
-  nothing outside it to press).
+  nothing outside it to press). The press that closes a menu, with a mouse, a finger or a pen,
+  does nothing else: not what it lands on, nor the focus. A finger that goes on to scroll scrolls.
 - **Forms**: a dialog's form stacks its fields. A field with its button beside it, inside a
   dialog, is an `.inline-form` and stays a row.
 
@@ -279,6 +311,8 @@ written, in what people and agents write; the chrome keeps its own direction.
 - **Code is left to right**, its Hebrew or Arabic strings and comments read in
   place. A fence without a language (or `text`) that starts in a right-to-left
   script is prose, and reads right to left. Copy and Run stay at its right.
+- **A question an agent asks** starts on its own words' side, and so does each of
+  its answers; their marks and keys stay on the app's.
 - **The composer writes line by line**: each line of the box (and of every
   text field) in its own direction and alignment as it's typed, the chips' layer
   with it; a quote card of right-to-left words has its bar and words on the right.
@@ -308,8 +342,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   a session in the palette.
 - **The sidebar's rows are one line**, the name and the mark; what was last said is in the Inbox.
   Under a Space's name, rows don't say the Space again. Messages queued read "2 queued".
-- **Section headings** are 13 pt, semibold, quiet and in sentence case, with a faint count. Over the
-  Inbox's cards they're 15 pt in the text's own color (DS-12).
+- **Section headings** on a page are 13 pt, semibold, quiet and in sentence case, with a faint count.
+  Over the Inbox's cards they're 15 pt in the text's own color (DS-12). In a form or a sheet's list on
+  iPhone and iPad they're the system's own, in the theme's grey.
 - **The line by the Inbox's title** says only what the sections under it don't: "Nothing needs
   you.", and hosts that are offline.
 
@@ -320,6 +355,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   the next takes its place, unless, on iPhone and iPad, the same session asks again within three seconds and you've
   opened nothing else: then it has its place back. The others are rows: who asks, what in one line, and
   since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
+- **What's over the open one stands still** (the app, `StandingOrder`): while its card is in sight, a request that comes
+  goes under it, whatever the list's order, and one that ends over it leaves its room: its row stays, faded, and
+  can't be tapped. So do the lines over the list (offline, an older host): one that comes stands under the
+  requests, one that goes leaves its height. The heading's count is right all along. The list's own order is
+  back once you answer, open another, scroll the card off or leave the Inbox; on a Mac it's held as long
+  as the Inbox is on screen, wherever the pointer is, and the one that's open stays that one until it ends.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
   Mac, as tall as what it says. The keyboard's place is a ring on the answer it's at (2 pt
   in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
@@ -351,10 +392,17 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   block with 14 pt corners. 8 apart, as wide as a phone's card, else a column of 480 at most. Pressed,
   it sinks towards the card, its words as readable as before (4.5:1); picked, before you submit, its mark is filled and its edge stronger. "Or in your
   own words" has the same height, corner and edge, and Answer beside it once there's something to send.
+  Its hint is whole at every text size, on more lines where it needs them.
 - **A way out isn't an answer**: *Dismiss* and *More ways to answer* are words without a ground,
   smaller, quieter and further off.
 - **`Backticks` are code**: in a question's title, its text and its answers, waiting or answered, never drawn as ticks. What stands between
   two fences is a block on lines of its own, without the fences and their language.
+- **An address opens**: in a question's title and text, a go-ahead's words, a notice and an agent's own question,
+  `http` and `https` alone. It's shown as itself, never under other words: the host whole and first
+  (after any `user@`; another alphabet's as `xn--…`), then the path, 40 signs together, and "…" for the
+  rest, a query and a `#` part included. A sentence's closing `. , ; : ! ? … ) ]` and quotes aren't its own; a bracket
+  that opens inside it is. A tap on it opens the page and does nothing else. It breaks over lines and
+  isn't cut there, nor by "Show All". Not in a command, code, an answer or a row, whose own tap does something else.
 - **Heights**: 48 pt under a finger; under a pointer 36, or 48 with a description. Their keys show at
   the end only with a keyboard.
 - **One way to the rest**: talking it over and the terminal are under *More ways to answer*, a small
@@ -420,8 +468,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
 - **A Chief and its workers are one card**: the Chief, right under it a 44 pt line ("7 workers · 1
   working"), and opened, the workers, 60 pt each, moved in to the Chief's words with a smaller mark. Those
-  at work come first, then those with news, then the ones at rest; who needs you is on top of the Inbox.
-  Closed, the line has the green dot while a worker has news. A worker's second line leaves out the
+  at work come first, then those with news, then the ones at rest. The line counts and opens to all of
+  them, as the Space's page and the Chief's own bar count them; one with a row of its own (it needs you, is
+  held up or pinned, or works while its Chief rests) keeps it. One whose machine can't be reached is counted,
+  not as working. Closed, the line has the green dot while a
+  worker with no row of its own has news. A worker's second line leaves out the
   Space and project its Chief's row says.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.
@@ -471,7 +522,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   said, a quote in them too; your answer is yours, so it's in the full ink.
 - **Tables take their card's width**, the long column getting the room. Where their columns can't be
   read (a phone), each row is a block: its first two cells on one line, the others under them at full
-  width. A column's name stands only before a bare number; VoiceOver reads every one. Only a table
+  width. Each but the row's heading stands after its column's name, which is quieter than it; a screen reader
+  says the same. Only a table
   of pictures, and code, scroll sideways. What an answer approves doesn't: a request's command wraps, inside a
   long word if it must, eight lines of it in sight; past that it fades out at the foot over **Show all**.
 - **What an agent draws stands on the page**: a table, a verdict or a chart has no box. A verdict says

@@ -239,7 +239,7 @@ function sends() {
   return { sent, queues, deps, set: (o: typeof next) => (next = o) };
 }
 
-const handoff = (o: Partial<Parameters<Handoffs['hand']>[0]> = {}) => ({ id: randomUUID(), noteId: randomUUID(), revision: 3, target: 'abc123', text: '# Spec\n\nBuild it.', ...o });
+const handoff = (o: Partial<Parameters<Handoffs['hand']>[0]> = {}) => ({ id: randomUUID(), noteId: randomUUID(), revision: 3, target: 'abc123', text: '# Spec\n\nBuild it.', by: 'owner' as const, ...o });
 
 test('hand-off: delivered to an idle session, queued behind a busy one, resumed for an ended one; each once', async () => {
   const { db } = await bed();

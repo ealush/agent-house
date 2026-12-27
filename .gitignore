@@ -2,4 +2,4 @@ node_modules
 dist
 *.log
 # Prisma 7's client, generated at install (apps/server/prisma/schema.prisma).
-apps/server/generated/
+apps/server/generated

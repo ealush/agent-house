@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { contrast } from '../web/statusColors.ts';
 import { omarchyVars, type OmarchyPalette } from '../web/theme.ts';
 import { codeSpans, cutText, uncoded } from '../web/codeSpans.ts';
+import { linkSpans, shortLink } from '../web/links.ts';
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const styles = read('../web/styles.css');
@@ -89,6 +90,54 @@ test('a long text is cut before a span of code, not inside it', () => {
   assert.equal(cutText('`pnpm test` now', 5), '`pnpm…`');
   assert.equal(cutText('```sh\npnpm test\npnpm build\n```\nnow', 10), '```sh\npnpm…\n```\n');
   assert.equal(cutText('`pnpm test` now', 10), '`pnpm test`…');
+});
+
+test('a link in an agent’s words: only http and https, without the end of its sentence', () => {
+  const found = (text: string) => linkSpans(text).map(({ from, to }) => text.slice(from, to));
+  const page = 'https://orbit.example/notes/12';
+  for (const end of ['.', ',', ';', ':', '!', '?', ')', ']', '"', "'", '”', '’', '…', ').', '.)', '?”', '**', ' now']) assert.deepEqual(found(`Read ${page}${end}`), [page], end);
+  assert.deepEqual(found(`(${page}) and [this](${page}) or “${page}”, תראה את ${page}`), [page, page, page, page]);
+  // A bracket opened inside is the address's own.
+  assert.deepEqual(found('(see https://orbit.example/wiki/Ledger_(book))'), ['https://orbit.example/wiki/Ledger_(book)']);
+  assert.deepEqual(found('http://[::1]:3000/a[1].'), ['http://[::1]:3000/a[1]']);
+  assert.deepEqual(found(`[${page}](${page})`), [page, page]);
+  assert.deepEqual(found('HTTPS://Orbit.example/A'), ['HTTPS://Orbit.example/A']);
+  for (const none of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/hosts', 'ftp://orbit.example', 'mailto:a@orbit.example', 'orbit.example/a', 'https://', 'https://.', 'https://)', 'xhttps://orbit.example']) assert.deepEqual(found(`Open ${none} now`), [], none);
+});
+
+test('a link says where it goes: its real host, whole and first, then the start of its path', () => {
+  assert.equal(shortLink('https://orbit.example/'), 'orbit.example');
+  assert.equal(shortLink('https://orbit.example:8443/notes/12'), 'orbit.example:8443/notes/12');
+  assert.equal(shortLink('https://orbit.example/artifact/HnSJQWAXegQAzbAYmA0123456789'), 'orbit.example/artifact/HnSJQWAXegQAzbAYm…');
+  assert.equal(shortLink('https://orbit.example/sign-in?token=abc'), 'orbit.example/sign-in…');
+  assert.equal(shortLink('https://orbit.example/a#b'), 'orbit.example/a…');
+  // Whatever stands before the @ isn't where it goes, nor is a host cut to look like another.
+  assert.equal(shortLink('https://orbit.example@elsewhere.example/a'), 'elsewhere.example/a');
+  assert.equal(shortLink('https://orbit.example\\@elsewhere.example'), 'orbit.example/@elsewhere.example');
+  const long = `orbit.example.${'a'.repeat(30)}.elsewhere.example`;
+  assert.equal(shortLink(`https://${long}/a`), `${long}…`);
+  assert.match(shortLink('https://оrbit.example/a'), /^xn--/, 'a letter that only looks like another');
+});
+
+test('a long text is cut before a link, not inside it', () => {
+  assert.equal(cutText('See https://orbit.example/a now', 10), 'See …');
+  assert.equal(cutText('Run `a`, https://orbit.example/a now', 14), 'Run `a`, …');
+  // Nothing stands before it: whole, and what's cut after it isn't part of it.
+  const cut = cutText('https://orbit.example/a now and then', 10);
+  assert.equal(cut, 'https://orbit.example/a…');
+  assert.deepEqual(linkSpans(cut), [{ from: 0, to: 23 }]);
+  assert.equal(cutText('https://orbit.example/a', 10), 'https://orbit.example/a');
+  assert.equal(cutText('See https://orbit.example/a now', 27), 'See https://orbit.example/a…');
+  assert.equal(cutText('See `https://orbit.example/a` now', 10), 'See …');
+});
+
+test('a long text full of links, or of what only starts as one, is read in no time', () => {
+  for (const text of ['https://'.repeat(30_000), 'https://)'.repeat(30_000), 'https://a.b '.repeat(20_000), `https://${'('.repeat(250_000)}`, `https://a${'.'.repeat(250_000)}`]) {
+    const began = performance.now();
+    linkSpans(text);
+    cutText(text, 600);
+    assert.ok(performance.now() - began < 1000, `${text.slice(0, 20)}…: ${Math.round(performance.now() - began)} ms`);
+  }
 });
 
 test('a long text full of ticks is read in no time', () => {

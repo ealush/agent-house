@@ -5,7 +5,9 @@ import { watchStream } from './streamWatch.ts';
 import type { SubagentSummary, SubagentTree } from '../server/subagents/model.ts';
 import type { CheckoutsOverview, CheckoutsState, CheckoutView, GcRunResult } from '../server/checkouts/model.ts';
 import { clientLog, messageDetail } from './clientLog.ts';
-import { reachText } from './errors.ts';
+import { CROWDED, reachText } from './errors.ts';
+import { hostAnswered, openStream, type HostStream } from './live.ts';
+import { otherTabs, outOfConnections } from './otherTabs.ts';
 import type { NoteDTO, NoteProject, NotesPage, NotesState } from './notes.ts';
 import type { TrustedView } from '../server/trusted.ts';
 import type { Dictated, VoiceChange, VoiceSettings, VoiceStyle } from './voice.ts';
@@ -111,6 +113,8 @@ export type Win = {
   /** The host's fingerprint of the prompt on screen; an older host sends none. */
   askId?: string | null;
   answerable: boolean;
+  /** Not `answerable`: Approve can't be given from here, and Deny can. */
+  denies?: true;
   viewers: number;
   devices: string[];
   activity: number;
@@ -151,6 +155,8 @@ export type Win = {
   turnSince?: number | null;
   /** Epoch seconds when what it asks you came, while it's `waiting`; absent otherwise, and from an older host. */
   waitingSince?: number;
+  /** When it last asked you something, or that was answered or went: later each time (`features.lastAsk`). */
+  lastAskAt?: number;
   /** Its checkout in source control (server/scm.ts); absent from older hosts, null outside a repository or with `sourceControl: false`. */
   scm?: Scm | null;
 };
@@ -274,6 +280,10 @@ export type Ask = {
   text: string;
   /** Whether the beginning of `text` may be missing, having scrolled off the agent's screen. Absent from older hosts, which cut at eight lines without a word. */
   cut?: boolean;
+  /** Its beginning is off the screen and nothing told it whole: a yes is given in its terminal. */
+  unseen?: true;
+  /** One line that says all a yes would run, where the host can prove it: for alerts with Approve. */
+  whole?: string;
   /** `choice`: the agent's multiple-choice questions, when its hook reported them. */
   questions?: Question[];
   /** Rows of a numbered picker on screen; `key` is what gets typed, `description` the line under it. */
@@ -477,12 +487,12 @@ export type JobTrigger =
   | { kind: 'manual' };
 export type JobRun = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Record<string, unknown>; outcome: { reply?: string; body?: string; decision?: string; skippedBecause?: string }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
 export type Job = { id: string; name: string; state: string; action: JobAction; trigger: JobTrigger; policy: Record<string, unknown>; nextRunAt: number | null; runCount: number; createdBy?: string; createdAt: number; updatedAt: number; lastRun: JobRun | null };
-export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; /** A question (`features.jobs` 3): the labels to choose from, whether it takes your own words, and when it stops waiting. */ options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null } }>; uncertain: Array<{ id: string; name: string; runId: string }> };
+export type JobsState = { next: Array<{ id: string; name: string; at: number }>; running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>; waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; /** A question (`features.jobs` 3): the labels to choose from, whether it takes your own words, and when it stops waiting. */ options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null }; unknown?: true }>; uncertain: Array<{ id: string; name: string; runId: string }>; /** A session's questions of the last day that are over (`features.askUser` 2): who says it and what, as a feed entry has them. */ over?: Array<{ runId: string; uid: string; at: number; from: MessageFrom; text: string }> };
 
 /** Your answer to a decision: go ahead or not, one of its options, or your own words. */
 export type DecisionAnswer = { approve: boolean } | { choice: string } | { text: string };
 /** What agents want you to know (server/notices, `features.notices`): the newest, and how many there are. */
-export type NoticesState = { count: number; open: Array<{ id: string; level: 'info' | 'attention'; text: string; at: number; from?: { uid: string; title: string; agent: string | null } }> };
+export type NoticesState = { count: number; open: Array<{ id: string; level: 'info' | 'attention'; text: string; at: number; from?: { uid: string; title: string; agent: string | null }; unknown?: true }> };
 
 /** Usage (server/usage): one grouped row; tokens are local telemetry, cost an estimate. */
 export type UsageRow = {
@@ -547,7 +557,7 @@ export type State = {
   notices?: NoticesState | null;
 };
 
-export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number };
+export type ReviewAlert = { kind: 'rereview' | 'nopush' | 'ready' | 'restack'; stackId: string; stackTitle: string; pr: number; role: string; title: string; at: number; /** Its repository, as a session of that project says it: the project's name, and the Space it's in (`spaces` 3; absent: none). */ project?: string; space?: string; /** rereview: you have reviewed nothing of the layer yet. */ firstReview?: boolean };
 export type SessionReviewLink = {
   uid: string;
   key: string;
@@ -563,7 +573,7 @@ export type SessionReviewLink = {
 };
 export type ReviewState = {
   alerts: ReviewAlert[];
-  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean }[];
+  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean; /** Where the message is, and whether the agent waits for your answer. */ phase?: 'queued' | 'delivered' | 'working'; asks?: true }[];
   branches: { repo: string; branch: string; stackId: string; pr: number; role: string; stackTitle: string }[];
   sessions?: SessionReviewLink[];
 };
@@ -613,7 +623,7 @@ export type QueueItem = { id: string; text: string; enter: boolean; at: number; 
 
 /** A session's browser preview (server/preview.ts): its dev server's port, and ah's proxy port for it. */
 export type Preview = { uid: string; target: number; port: number; published: boolean };
-export type Draft = { text: string; at: number; device: string; client: string; parts?: DraftPart[] };
+export type Draft = { text: string; at: number; device: string; client: string; parts?: DraftPart[]; /** Who wrote it, as the host knows (server/drafts.ts). */ by?: { kind: 'you'; here?: true } | { kind: 'unknown' } };
 
 /** This page load. A draft saved under it is our own, not one from another device. */
 export const CLIENT_ID = Math.random().toString(36).slice(2, 12);
@@ -664,11 +674,16 @@ export class ApiError extends Error {
   }
 }
 
-/** An answer to a request that has gone: nothing was typed, and the new one shows by itself. */
-export const askMovedOn = (e: unknown): boolean => e instanceof ApiError && (e.code === 'prompt_changed' || e.code === 'not_waiting');
+/** An answer to a request that has gone: nothing was typed. What's shown is old, however live its stream looks (movedOn.ts). */
+export const askMovedOn = (e: unknown): e is ApiError => e instanceof ApiError && (e.code === 'prompt_changed' || e.code === 'not_waiting');
 
 /** The most a browser carries past its page's end, with room for what else is on its way (64 KiB in all). */
 const OUTLIVES_MAX = 48 * 1024;
+
+/** This page's clock against the host's own, as its last answer had it: how far off at least, and at most (it says whole seconds, and an answer takes a while). */
+let off: { least: number; most: number } | null = null;
+/** When something of this page's happened by the host's clock, at the earliest and the latest; null until the host has said its time. */
+export const byHost = (at: number) => off && { from: at + off.least, to: at + off.most };
 
 /**
  * `outlives`: it goes through though the page ends meanwhile (a reload, a closed tab), which drops
@@ -676,6 +691,7 @@ const OUTLIVES_MAX = 48 * 1024;
  */
 export async function request<T>(method: string, path: string, body?: unknown, { outlives = false, signal }: { outlives?: boolean; signal?: AbortSignal } = {}): Promise<T> {
   const sent = body === undefined ? undefined : JSON.stringify(body);
+  const asked = Date.now();
   const res = await fetch(path, {
     method,
     headers: method === 'GET' ? {} : { 'content-type': 'application/json', 'x-ah': '1' },
@@ -683,6 +699,11 @@ export async function request<T>(method: string, path: string, body?: unknown, {
     signal,
     ...(outlives && sent && new Blob([sent]).size <= OUTLIVES_MAX ? { keepalive: true } : {}),
   });
+  // A peer's answers are another clock's (hostApi).
+  const said = path.startsWith('/api/') ? Date.parse(res.headers.get('date') ?? '') : NaN;
+  if (said) off = { least: said - Date.now(), most: said + 1000 - asked };
+  // Its own answer: a 5xx may be a proxy's, for a host that's down.
+  if (res.status < 500 && path.startsWith('/api/')) hostAnswered();
   const text = await res.text();
   if (res.status === 401) onUnauthorized();
   if (!res.ok) throw refusal(res, text);
@@ -892,8 +913,8 @@ export function hostApi(base: string, machine = '') {
     files: (uid: string, q: string) => r<string[]>('GET', `/api/sessions/${enc(uid)}/files?q=${enc(q)}`),
     answerQuestions: (uid: string, answers: QuestionAnswer[], prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/questions`, { answers, ...(prompt ? { prompt } : {}) }),
     /** The dialog's "Chat about this": declines its questions and hands the conversation back. `question`: the one seen. */
-    chatAboutQuestions: (uid: string, question: string) => r('POST', `/api/sessions/${enc(uid)}/questions`, { chat: true, question }),
-    answerQuestion: (uid: string, question: string, answer: QuestionAnswer) => r('POST', `/api/sessions/${enc(uid)}/questions`, { current: { question, answer } }),
+    chatAboutQuestions: (uid: string, question: string, prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/questions`, { chat: true, question, ...(prompt ? { prompt } : {}) }),
+    answerQuestion: (uid: string, question: string, answer: QuestionAnswer, prompt?: string | null) => r('POST', `/api/sessions/${enc(uid)}/questions`, { current: { question, answer }, ...(prompt ? { prompt } : {}) }),
     queue: (uid: string) => r<QueueItem[]>('GET', `/api/sessions/${enc(uid)}/queue`),
     /** The queue after what the agent never took (`unsent`); positions in it aren't the queue's. */
     queueAndUnsent: (uid: string) => r<QueueItem[]>('GET', `/api/sessions/${enc(uid)}/queue?unsent=1`),
@@ -912,6 +933,8 @@ export function hostApi(base: string, machine = '') {
     subagents: (ref: string) => r<SubagentTree & { self: string | null }>('GET', `/api/sessions/${enc(ref)}/subagents`),
     interrupt: (uid: string) => r('POST', `/api/sessions/${enc(uid)}/interrupt`, {}),
     /** `removed`: how many still waited, from a host with `undoDelete` 2; 0 when it had left the queue. */
+    /** What became of a message, by the id it was sent under (`features.sendId` 2). */
+    sent: (uid: string, id: string) => r<{ state: 'queued' | 'delivering' | 'delivered' | null }>('GET', `/api/sessions/${enc(uid)}/sent/${enc(id)}`),
     clearQueue: (uid: string, itemId?: string) => r<{ removed?: number }>('DELETE', `/api/sessions/${enc(uid)}/queue${itemId ? `/${enc(itemId)}` : ''}`),
     /** Back in the queue where it stood, by the id it had (`features.undoDelete` 2). */
     restoreQueued: (uid: string, itemId: string) => r<QueueItem>('POST', `/api/sessions/${enc(uid)}/queue/${enc(itemId)}/restore`),
@@ -925,8 +948,11 @@ export function hostApi(base: string, machine = '') {
     focus: (key: string) => r('POST', '/api/focus', { key, device: deviceName(), client: CLIENT_ID }),
     /** Unsent composer text kept on the host, so it follows you between devices. */
     draft: (uid: string) => r<{ draft: Draft | null }>('GET', `/api/sessions/${enc(uid)}/draft`).then((d) => d.draft),
-    /** `parts`: the box's chips (draftParts), for a host that keeps them. */
-    saveDraft: (uid: string, text: string, parts?: DraftPart[]) => r<{ draft: Draft | null }>('PUT', `/api/sessions/${enc(uid)}/draft`, { text, device: deviceName(), client: CLIENT_ID, ...(parts?.length ? { parts } : {}) }),
+    /**
+     * `parts`: the box's chips (draftParts), for a host that keeps them. `over`: the `at` of the draft it's written
+     * over, null for none: another there by then is 409 draft_newer (draftOver). An older host looks at neither.
+     */
+    saveDraft: (uid: string, text: string, parts?: DraftPart[], over?: number | null) => r<{ draft: Draft | null }>('PUT', `/api/sessions/${enc(uid)}/draft`, { text, device: deviceName(), client: CLIENT_ID, ...(parts?.length ? { parts } : {}), over }),
     snapshots: (uid: string) => r<SnapshotList>('GET', `/api/sessions/${enc(uid)}/snapshots`),
     restoreSnapshot: (uid: string, turn: number, interrupt = false) =>
       r<{ safety: SnapshotInfo; restored: SnapshotInfo; notified: boolean }>('POST', `/api/sessions/${enc(uid)}/snapshots/${turn}/restore`, { interrupt }),
@@ -1209,7 +1235,7 @@ export function shareState(prev: State | null, next: State): State {
  * after it, so the first state arrives a round trip sooner. subscribe() takes it over with what
  * it already received; signed out, it fails (401) and is dropped; unclaimed, it closes.
  */
-let early: { es: EventSource; events: MessageEvent[]; keep: (e: Event) => void } | null = null;
+let early: { es: HostStream; events: MessageEvent[]; keep: (e: Event) => void } | null = null;
 /** This device's stream worked last time (it is signed in, or the host asks no sign-in). */
 const STREAM_OK = 'ah.streamOk';
 /**
@@ -1232,7 +1258,7 @@ export function openStateEarly() {
   } catch {
     return;
   }
-  const es = new EventSource('/api/events?delta=1');
+  const es = openStream('/api/events?delta=1');
   const events: MessageEvent[] = [];
   const keep = (e: Event) => events.push(e as MessageEvent);
   es.addEventListener('state', keep);
@@ -1247,18 +1273,36 @@ export function openStateEarly() {
   hubSpaces.asked = api.spaces().then((list) => void (hubSpaces.list ??= list), () => {});
   setTimeout(() => {
     if (early?.es !== es) return;
+    // Nobody came for it: this device isn't signed in. Not tried early next time.
+    if (es.readyState !== EventSource.OPEN) streamOk(false);
     es.close();
     early = null;
   }, 15_000);
 }
 
+/** A stream not even begun after this long is asked about (web/otherTabs.ts): a host answers in far less. */
+const STUCK_MS = 8000;
+
 /** Live state over SSE; falls back to polling if the stream can't be held open. */
 export function subscribe(onState: (s: State) => void, onError: (msg: string | null) => void, client: HostApi = api): () => void {
-  let es: EventSource | null = null;
+  let es: HostStream | null = null;
   let poll: number | undefined;
   let retry: number | undefined;
   let closed = false;
   let unwatch = () => {};
+  const own = client.base === api.base;
+  let stuck: number | undefined;
+  /** Waiting for a connection, not for the host: another tab hears from it. */
+  const askStuck = (of: HostStream) => {
+    clearTimeout(stuck);
+    if (!own) return;
+    stuck = window.setTimeout(async () => {
+      const waiting = () => !closed && es === of && of.readyState === EventSource.CONNECTING;
+      if (!waiting()) return;
+      if ((await outOfConnections()) && waiting()) onError(CROWDED);
+      askStuck(of);
+    }, STUCK_MS);
+  };
   /** The stream is delivering: its drops and returns go in the device's log once each. */
   let up = false;
   /** It was up, then dropped: the next connect is a return. */
@@ -1292,7 +1336,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     const adopt = client.base === api.base && early && early.es.readyState !== EventSource.CLOSED ? early : null;
     if (adopt) early = null;
     // ?delta=1: a patch carries the windows that changed, not all of them (an older host sends all).
-    es = adopt?.es ?? new EventSource(`${client.base}/api/events?delta=1`);
+    es = adopt?.es ?? openStream(`${client.base}/api/events?delta=1`);
     // The whole state on connect, then patches of the fields that changed.
     last = null;
     const onFull = (e: Event) => {
@@ -1325,10 +1369,13 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     es.addEventListener('state', onFull);
     es.addEventListener('patch', onPatch);
     const live = es;
+    if (own) for (const name of ['state', 'patch', 'ping']) es.addEventListener(name, () => otherTabs.heard());
+    askStuck(live);
     unwatch = watchStream(live, ['state', 'patch'], () => {
       if (es !== live) return;
       clientLog.event('stream', { host: client.base || 'local', phase: 'silent' });
       live.close();
+      if (own) otherTabs.lost();
       dropped ||= up;
       up = false;
       open();
@@ -1336,9 +1383,12 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
     if (adopt) {
       es.removeEventListener('state', adopt.keep);
       es.removeEventListener('patch', adopt.keep);
+      if (adopt.events.length) otherTabs.heard();
       for (const e of adopt.events) (e.type === 'state' ? onFull : onPatch)(e);
     }
     es.onerror = () => {
+      if (own) otherTabs.lost();
+      askStuck(live);
       if (up) clientLog.event('stream', { host: client.base || 'local', phase: 'dropped', closed: es?.readyState === EventSource.CLOSED, online: navigator.onLine });
       dropped ||= up;
       up = false;
@@ -1358,6 +1408,7 @@ export function subscribe(onState: (s: State) => void, onError: (msg: string | n
   return () => {
     closed = true;
     unwatch();
+    clearTimeout(stuck);
     es?.close();
     clearInterval(poll);
     clearTimeout(retry);

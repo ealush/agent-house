@@ -122,15 +122,15 @@ async function scanLines(file: string, maxLines: number, maxBytes: number, visit
   }
 }
 
-async function readTail(file: string, bytes: number): Promise<string[]> {
+async function readTail(file: string, bytes: number): Promise<{ lines: string[]; ino: number; size: number }> {
   const fh = await open(file, 'r');
   try {
-    const { size } = await fh.stat();
+    const { size, ino } = await fh.stat();
     const start = Math.max(0, size - bytes);
     const buf = Buffer.alloc(size - start);
     await fh.read(buf, 0, buf.length, start);
     const lines = buf.toString('utf8').split('\n');
-    return start > 0 ? lines.slice(1) : lines; // first line is probably partial
+    return { lines: start > 0 ? lines.slice(1) : lines, ino, size }; // first line is probably partial
   } finally {
     await fh.close();
   }
@@ -186,6 +186,13 @@ function prefixUserText(line: string): string | null {
   }
 }
 
+/**
+ * The title and model last found in each conversation. Both are looked for at its end, and one picture
+ * or long tool result is enough to push them out of there: they still hold, as long as it's the same
+ * file and has only grown.
+ */
+const lastNamed = new Map<string, { ino: number; size: number; title: string | null; model?: string }>();
+
 export async function parseClaude(file: string, mtime: number): Promise<Transcript | null> {
   const harnessId = file.split('/').pop()!.replace(/\.jsonl$/, '');
   let cwd = '';
@@ -220,7 +227,7 @@ export async function parseClaude(file: string, mtime: number): Promise<Transcri
 
   let title: string | null = null;
   let model: string | undefined;
-  const tail = await readTail(file, 256 * 1024);
+  const { lines: tail, ino, size } = await readTail(file, 256 * 1024);
   for (let i = tail.length - 1; i >= 0 && (!title || !model); i--) {
     const line = tail[i];
     if (!title && (line.includes('"custom-title"') || line.includes('"ai-title"'))) {
@@ -231,6 +238,12 @@ export async function parseClaude(file: string, mtime: number): Promise<Transcri
       if (typeof m === 'string' && !m.startsWith('<')) model = m;
     }
   }
+  const before = lastNamed.get(file);
+  if (before && before.ino === ino && before.size <= size) {
+    title ??= before.title;
+    model ??= before.model;
+  }
+  lastNamed.set(file, { ino, size, title, model });
   return { harness: 'claude', harnessId, cwd, title: title ?? prompt, model, updatedAt: mtime, file };
 }
 

@@ -52,7 +52,8 @@ enum SwitcherSearch {
         return (value ?? "").lowercased().contains(wanted)
     }
 
-    /// Live sessions matching the filters, best text match first, then sidebar order.
+    /// Live sessions matching the filters: with the words in the name first, then elsewhere, then by their
+    /// letters alone; the best match of each first, then sidebar order.
     static func live(_ rows: [SessionRow], order: [String], _ query: Query) -> [SessionRow] {
         let rank = Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         return rows
@@ -61,10 +62,9 @@ enum SwitcherSearch {
                 return (has(d.agent ?? d.command, query.host) || has(row.host, query.host) || (d.host != nil && has(d.host?.name, query.host))) && has(d.status.rawValue, query.status)
                     && has(d.project, query.project) && has(d.model, query.model)
             }
-            .compactMap { row -> (SessionRow, Double)? in
+            .compactMap { row -> (SessionRow, CommandMatcher.Rating)? in
                 let d = row.dto
-                let score = CommandMatcher.fuzzy(query.text, "\(d.title) \(d.name) \(d.project) \(d.agent ?? d.command) \(d.session) \(d.branch ?? "")")
-                return score > 0 ? (row, score) : nil
+                return CommandMatcher.Rating(query.text, name: d.title, all: "\(d.title) \(d.name) \(d.project) \(d.agent ?? d.command) \(d.session) \(d.branch ?? "")").map { (row, $0) }
             }
             .sorted { a, b in a.1 != b.1 ? a.1 > b.1 : (rank[a.0.key] ?? 0) < (rank[b.0.key] ?? 0) }
             .map(\.0)
@@ -78,9 +78,8 @@ enum SwitcherSearch {
             .filter { row in
                 (has(row.dto.harness, query.host) || has(row.host, query.host) || (row.dto.host != nil && has(row.dto.host?.name, query.host))) && has(row.dto.project, query.project) && has(row.dto.model, query.model)
             }
-            .compactMap { row -> (HistoryRow, Double)? in
-                let score = CommandMatcher.fuzzy(query.text, "\(row.dto.title) \(row.dto.project) \(row.dto.harness)")
-                return score > 0 ? (row, score) : nil
+            .compactMap { row -> (HistoryRow, CommandMatcher.Rating)? in
+                CommandMatcher.Rating(query.text, name: row.dto.title, all: "\(row.dto.title) \(row.dto.project) \(row.dto.harness)").map { (row, $0) }
             }
             .sorted { a, b in a.1 != b.1 ? a.1 > b.1 : a.0.dto.at > b.0.dto.at }
             .map(\.0)
@@ -142,6 +141,10 @@ final class SwitcherContent {
     private(set) var hits: [SearchHit] = []
     /// "Search is off…", "Indexing…", or nil.
     private(set) var note: String?
+    /// The host's index is still being brought up to date: what's shown may miss something.
+    private(set) var building = false
+    /// What the shown answer was asked with; nil while another is on its way.
+    @ObservationIgnored private var answered: SearchQuery?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let search: @Sendable (SearchQuery) async throws -> SearchResponse
 
@@ -151,9 +154,11 @@ final class SwitcherContent {
 
     func update(_ raw: String, debounce: Duration = .milliseconds(250)) {
         task?.cancel()
+        answered = nil
         guard let query = SwitcherSearch.contentQuery(SwitcherSearch.parse(raw)) else {
             hits = []
             note = nil
+            building = false
             return
         }
         let search = search
@@ -166,10 +171,33 @@ final class SwitcherContent {
             // up and says so, instead of emptying the list as if nothing matched.
             guard let response else {
                 self.note = self.hits.isEmpty ? "Couldn’t search conversations just now." : "Couldn’t search just now; these are from before."
+                self.building = false
                 return
             }
-            self.hits = Array(response.results.prefix(8))
-            self.note = !response.enabled ? "Content search is off (Settings → Search)." : response.building && response.results.isEmpty ? "Indexing conversations…" : nil
+            self.answered = query
+            self.show(response)
+        }
+    }
+
+    private func show(_ response: SearchResponse) {
+        let found = Array(response.results.prefix(8))
+        if hits != found { hits = found }
+        let said = !response.enabled ? "Content search is off (Settings → Search)." : response.building && found.isEmpty ? "Indexing conversations…" : nil
+        if note != said { note = said }
+        if building != response.building { building = response.building }
+    }
+
+    /// The same question again, quietly, until the index is up to date (`SearchModel.askAgain`). It runs as long
+    /// as the switcher is up.
+    func askAgain(every pace: Duration = SearchResponse.askAgainPace) async {
+        while building {
+            guard (try? await Task.sleep(for: pace)) != nil else { return }
+            guard let query = answered else { continue }
+            let fresh = try? await search(query)
+            guard !Task.isCancelled else { return }
+            guard let fresh, answered == query else { continue }
+            let shown = SearchResponse(enabled: true, building: true, results: hits, total: hits.count, tookMs: 0, notes: [])
+            show(shown.broughtUpToDate(by: fresh))
         }
     }
 

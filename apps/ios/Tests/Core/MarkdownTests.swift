@@ -145,10 +145,13 @@ import Testing
 }
 
 @Test func aLongLineOfStrayMarkersReadsQuickly() {
-    // A pasted log: thousands of stars, underscores and angle brackets that close nothing.
-    let log = String(repeating: "x * y < z _ w ", count: 3000)
-    let took = ContinuousClock().measure { _ = Markdown.parse(log) }
-    #expect(took < .seconds(1), "took \(took)")
+    // A pasted log: stars, underscores and angle brackets that close nothing, between spaces and before a word.
+    for line in ["x * y < z _ w ", "x *y <z _w "] {
+        let small = String(repeating: line, count: 100), large = String(repeating: line, count: 6400)
+        let grew = growth(64, small: { _ = Markdown.parse(small) }, large: { _ = Markdown.parse(large) })
+        print("growth, \(line): \((grew * 100).rounded() / 100)")
+        #expect(grew < onePass, "\(line): \(grew)")
+    }
     #expect(Markdown.parse("a *b* and <https://x.dev> and *c")[0] == .paragraph([.text("a "), .emphasis([.text("b")]), .text(" and "), .link(text: [.text("https://x.dev")], url: "https://x.dev"), .text(" and *c")]))
 }
 

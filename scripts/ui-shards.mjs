@@ -4,14 +4,16 @@
 // (apps/server/test/ui/durations.json; a file not measured yet counts as a minute).
 //
 //   node scripts/ui-shards.mjs <shard> <count>   the shard's files (1-based), relative to apps/server
-//   node scripts/ui-shards.mjs --check <count>   every file once, the shards and their estimates
-//   node scripts/ui-shards.mjs --measure <log>   seconds per file from a server-ui job's log
+//   node scripts/ui-shards.mjs --check <count>   every file once, and no shard longer than it should be
+//   node scripts/ui-shards.mjs --measure <log>...  seconds per file from server-ui jobs' logs, the longest of each
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 
 const UI = fileURLToPath(new URL('../apps/server/test/ui/', import.meta.url));
 const UNMEASURED = 60;
+/** The most a shard should take: two thirds of the job's 30 minutes. A runner may be slow, and files grow until they're measured again. */
+export const MOST = 20 * 60;
 
 export const uiFiles = () => readdirSync(UI).filter((f) => f.endsWith('.test.ts')).sort();
 export const durations = () => JSON.parse(readFileSync(join(UI, 'durations.json'), 'utf8'));
@@ -29,29 +31,17 @@ export function shards(files, seconds, count) {
   return out;
 }
 
-/** Seconds per file from a server-ui log: each result line's time since the one before, by the file whose test it names. */
-export function measure(log, files) {
-  const src = Object.fromEntries(files.map((f) => [f, readFileSync(join(UI, f), 'utf8')]));
+/** The longest each file took, from what scripts/ui-times.mjs wrote in server-ui jobs' logs. */
+export function measure(logs) {
   const per = {};
-  let prev = null;
-  let last = null;
-  for (const line of log.split('\n')) {
-    const at = Date.parse(line.slice(0, 28));
-    if (line.includes('node --test')) prev = at;
-    const m = /\s(?:✔|✖|﹣) (.*?)(?: \([\d.]+ms\))?(?: # SKIP.*)?$/.exec(line.replace(/\x1b\[[0-9;]*m/g, ''));
-    if (!m || prev === null || Number.isNaN(at)) continue;
-    const file = files.find((f) => src[f].includes(m[1])) ?? files.find((f) => src[f].includes(m[1].slice(0, 40))) ?? last;
-    if (file) per[file] = (per[file] ?? 0) + (at - prev) / 1000;
-    prev = at;
-    last = file;
-  }
-  return Object.fromEntries(Object.entries(per).map(([f, s]) => [f, Math.round(s)]));
+  for (const log of logs) for (const [, seconds, file] of log.matchAll(/\btook (\d+) s  (\S+\.test\.ts)/g)) per[file] = Math.max(per[file] ?? 0, Number(seconds));
+  return Object.fromEntries(Object.entries(per).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const [a, b] = process.argv.slice(2);
+  const [a, b, ...more] = process.argv.slice(2);
   if (a === '--measure') {
-    console.log(JSON.stringify(measure(readFileSync(b, 'utf8'), uiFiles()), null, 2));
+    console.log(JSON.stringify(measure([b, ...more].map((f) => readFileSync(f, 'utf8'))), null, 2));
   } else if (a === '--check') {
     const files = uiFiles();
     const split = shards(files, durations(), Number(b));
@@ -62,11 +52,16 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       process.exit(1);
     }
     console.log(`every one of the ${files.length} files in exactly one shard`);
+    const long = split.flatMap((s, i) => (s.seconds > MOST ? [i + 1] : []));
+    if (long.length) {
+      console.error(`more than ${MOST / 60} of the job's 30 minutes: shard ${long.join(', ')}. Add a shard to server-ui's matrix (.github/workflows/ci.yml).`);
+      process.exit(1);
+    }
   } else {
     const shard = Number(a);
     const count = Number(b);
     if (!(shard >= 1 && shard <= count)) {
-      console.error('usage: ui-shards.mjs <shard> <count> | --check <count> | --measure <log>');
+      console.error('usage: ui-shards.mjs <shard> <count> | --check <count> | --measure <log>...');
       process.exit(2);
     }
     console.log(shards(uiFiles(), durations(), count)[shard - 1].files.map((f) => `test/ui/${f}`).join(' '));

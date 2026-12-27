@@ -40,13 +40,23 @@ export function tickWait(prev: WaitClock | null, asks: Request | null, now: numb
   return { since: goes?.since ?? Math.min(asks.at || now, now), key: known.key, ...(known.drawn ? { drawn: true } : {}), ...(known.cut ? { cut: true } : {}) };
 }
 
+/** When it last asked, or what it asked was answered or went: after any time before, so it differs each time. */
+function lastAsk(was: unknown, saved: unknown, prev: WaitClock | null, next: WaitClock | null, now: number): number | undefined {
+  const goesOn = prev && next ? prev.since === next.since && same(prev, next) : !saved && !next;
+  const last = typeof was === 'number' ? was : undefined;
+  return goesOn ? last : Math.max(now, (last ?? 0) + 1);
+}
+
 type Meta = { get(id: string): { meta: Record<string, unknown> } | null | undefined; setMeta(id: string, key: string, value: unknown): void };
 
 /** Since when it has waited, in epoch seconds, or null when it asks nothing. `born`: when its window was made; a time from before it is an earlier run's. */
 export function waitedSince(registry: Meta, uid: string, asks: Request | null, born = 0, now = Math.floor(Date.now() / 1000)): number | null {
-  const saved = registry.get(uid)?.meta['ah.waiting'] as WaitClock | undefined;
+  const meta = registry.get(uid)?.meta;
+  const saved = meta?.['ah.waiting'] as WaitClock | undefined;
   const prev = typeof saved?.since === 'number' && typeof saved.key === 'string' && saved.since >= Math.floor(born) ? saved : null;
   const next = tickWait(prev, asks, now);
+  const last = lastAsk(meta?.['ah.lastAsk'], saved, prev, next, now);
+  if (last !== meta?.['ah.lastAsk']) registry.setMeta(uid, 'ah.lastAsk', last);
   if (JSON.stringify(saved) !== JSON.stringify(next ?? undefined)) registry.setMeta(uid, 'ah.waiting', next ?? undefined);
   return asks ? next!.since : null;
 }

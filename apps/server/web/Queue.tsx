@@ -4,7 +4,7 @@ import { shortcutTitle } from './shortcuts.tsx';
 import { errorText } from './errors.ts';
 import { offerResume, removeQueued } from './ask.tsx';
 import { every } from './poll.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 /** This conversation's queue, as a side panel: review, send now, or cancel follow-ups. */
 export function QueuePanel({ client, uid, undoes, canResume, onChange }: {

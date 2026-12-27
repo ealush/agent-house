@@ -1,5 +1,5 @@
 // Turn snapshots (F39): the working tree as it was before each turn, and restoring one.
-import { actorUid, readJson, send } from '../http.ts';
+import { actorUid, readJson, saysWho, send } from '../http.ts';
 import type { Core } from '../core.ts';
 import { route, type Audit, type Route } from './router.ts';
 
@@ -17,7 +17,7 @@ export function snapshotsRoutes({ audit, core }: SnapshotsRouteDeps): Route[] {
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/snapshots\/(\d{1,9})\/restore$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'snapshot');
       const body = await readJson(req);
-      const out = await core.restoreSnapshot(m[1], Number(m[2]), { interrupt: body.interrupt === true });
+      const out = await core.restoreSnapshot(m[1], Number(m[2]), { interrupt: body.interrupt === true, by: saysWho(req) });
       audit(req, 'snapshot.restore', { uid: m[1], turn: Number(m[2]), safetyId: out.safety.id, safetyTurn: out.safety.turn });
       return send(res, 200, out);
     }),

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
 import { AGY_COMMAND_NARROW, AGY_RSYNC_NARROW } from '../test/agy.ts';
-import { chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
+import { leftOut, chatSteps, checkAnswers, claudeQuestionSteps, cursorKeys, dialogSteps, saysMore, onlyYours, parsePicker, parseQuestionDialog, parseScreenOptions, pickerAtStart, promptAbove, readQuestions, type Question } from './choices.ts';
 
 // Screens captured from Claude Code 2.1.288 and Codex.
 const CLAUDE_PERMISSION = `
@@ -456,7 +457,7 @@ test('a prompt without a list is read the same way', () => {
   assert.match(promptAbove(['─'.repeat(30), ' Bash command', ...LONG, ' Do you want to proceed?']).context, /step-1 /);
   assert.equal(promptAbove([...LONG, ' Do you want to proceed?']).cut, true);
   // On its own it says what it asks, but not whether something above it scrolled off: the careful answer.
-  assert.deepEqual(promptAbove(['Overwrite notes.txt? (y/n)']), { context: 'Overwrite notes.txt? (y/n)', cut: true });
+  assert.deepEqual(promptAbove(['Overwrite notes.txt? (y/n)']), { context: 'Overwrite notes.txt? (y/n)', cut: true, still: 'Overwrite notes.txt? (y/n)' });
 });
 
 // Codex's question is its heading, over the command: scrolled off a small screen, nothing left says a word of it.
@@ -476,13 +477,13 @@ test('a prompt without a list is read from its question, whatever is drawn under
   const asked = 'Overwrite notes.txt? (y/n)';
   assert.match(promptAbove([`  ${asked}`, '╰──────────────╯']).context, /^Overwrite notes\.txt\? \(y\/n\)$/);
   assert.match(promptAbove([`  ${asked}`, '─'.repeat(16), '  ? for shortcuts']).context, /Overwrite notes\.txt\? \(y\/n\)/);
-  assert.deepEqual(promptAbove(['╭──────────────╮', '│ Run rm -rf x? (y/n) │', '╰──────────────╯']), { context: 'Run rm -rf x? (y/n)', cut: false });
+  assert.deepEqual(promptAbove(['╭──────────────╮', '│ Run rm -rf x? (y/n) │', '╰──────────────╯']), { context: 'Run rm -rf x? (y/n)', cut: false, still: 'Run rm -rf x? (y/n)' });
   assert.match(promptAbove(['Allow deleting build/? [y/N]', '╭──────────────╮', '│ >            │', '╰──────────────╯']).context, /^Allow deleting build\/\? \[y\/N\]/);
   // What's under the question may be what it asks about: never less than the last lines.
   assert.match(promptAbove(['─'.repeat(16), 'Continue? (y/n)', '─'.repeat(16), 'This removes /srv/data']).context, /Continue\? \(y\/n\)\nThis removes \/srv\/data/);
   // No question to start from: the last lines, and it says so.
-  assert.deepEqual(promptAbove(['one', 'two', '─'.repeat(16), 'three', 'four', 'five']), { context: 'one\ntwo\nthree\nfour\nfive', cut: true });
-  assert.deepEqual(promptAbove(['─'.repeat(16)]), { context: '', cut: true });
+  assert.deepEqual(promptAbove(['one', 'two', '─'.repeat(16), 'three', 'four', 'five']), { context: 'one\ntwo\nthree\nfour\nfive', cut: true, still: 'one\ntwo\nthree\nfour\nfive' });
+  assert.deepEqual(promptAbove(['─'.repeat(16)]), { context: '', cut: true, still: '' });
 });
 
 // An agent draws its heading at the prompt's left; the same words further in are the command's own.
@@ -504,4 +505,88 @@ test('a heading inside the command is not the beginning of the prompt', () => {
     ['in a box', ...[' Bash command', '   ls'].map(boxed)],
   ])
     assert.equal(parsePicker([...above, ...(what === 'in a box' ? yes.map(boxed) : yes)])!.cut, false, `${what}, whole`);
+});
+
+test('a yes that lasts is told from a yes to this one, on every permission screen kept here', () => {
+  const lasts = saysMore;
+  for (const label of [
+    "Yes, and don't ask again for mkdir commands in /home/me/code/billing",
+    'Yes, and don’t ask again this session',
+    'Yes, and switch to auto mode · auto mode handles these prompts for you',
+    'Yes, allow all edits during this session (shift+tab)',
+    'Yes, and auto-accept edits',
+    'Yes, and bypass permissions',
+    'Always allow',
+    'Allow for this session',
+    "Yes, and don't ask again for commands that start with `git add`",
+    'Yes, and approve `ls` for the rest of the running session',
+    'Add to allowlist',
+    'Full Access',
+    'Yes, and remember this folder for future sessions',
+    // Codex's own, and wordings no list of ours had: a yes is plain only when it says nothing else.
+    'Yes, and allow this host in the future',
+    'Yes to all',
+    'Allow everything',
+    'Allow permanently',
+    'Yes, and don’t prompt me again',
+    'Yes, whitelist it',
+    'Yes, no more questions',
+    'Yes, allow reading from garden/ from this project',
+    'Trust parent folder (code)',
+    'Yes, switch',
+    'Trust folder (and everything under it)',
+    'Grant permanent access',
+    'Whitelist this host',
+    'Add host to allow rules',
+    'Turn off prompts',
+    'Yep, everything',
+    'Let it run freely',
+  ]) assert.equal(lasts(label), true, label);
+  for (const label of ['Yes', 'Yes, proceed', 'Allow once', 'Approve', 'No', "No, and don't ask again", 'Yes, manually approve edits', 'Allow this command', 'Trust and continue', 'Yes, proceed (y)', 'Yes, just this once', 'Yes, run command', 'Run (once)', 'Yes, I trust this folder', 'Yes, add it', 'Yes.', 'Skip until next version', 'Permit', 'Sure', 'Confirm', 'Go ahead', 'Tell Claude what to do differently', 'Add feedback', 'Edit command', 'Let me type it']) assert.equal(lasts(label), false, label);
+  // In brackets, only the folder of the session it's asked in, on a trust question.
+  assert.deepEqual([lasts('Trust folder (garden)', 'garden'), lasts('Trust folder (garden)', 'orbit'), lasts('Trust folder (garden)')], [false, true, true]);
+  for (const label of ['Allow command (always)', 'Trust folder (permanently)', 'Yes, allow this tool (forever)', 'Allow tool (session)']) assert.equal(lasts(label, 'garden'), true, label);
+  const menu = (...labels: string[]) => labels.map((label, i) => ({ key: `${i}`, label }));
+  assert.equal(onlyYours(menu('Small', 'Large'), 'Large', false), false, 'a menu asks for no leave');
+  assert.equal(onlyYours(menu('Until I quit', 'Deny'), 'Until I quit', false), true, 'a no beside it: a request');
+  assert.equal(onlyYours(menu('Until I quit', 'For one hour'), 'Until I quit', true), true, 'said to be one');
+  assert.equal(onlyYours(menu('Ask me', 'Always allow'), 'Always allow', false), true);
+  // Neither a plain yes nor a no ah knows.
+  for (const label of ['Accept edits', 'Yes, accept edits', 'Allow edits', 'Authorize permanently', 'Unlock for good', 'Permanently', 'Until I quit', 'Use auto', 'Turn on auto-accept', 'Set to allow', 'Save this rule', 'Whenever it asks',
+    'Ja, immer', 'Oui, toujours', 'Yes…', 'Yes, and al…', 'Allow…', 'No, ask me never again', 'No limits', 'Not now, but allow later', 'Got it, allow everything', 'I trust this folder and all below', 'Yes, once and for all',
+    'Allow once per session', 'Yes this time and next', 'Yes, continue anyway', '']) assert.equal(lasts(label), true, label);
+  for (const label of ['Yes, make this edit', 'Yes, create the file', 'Yes, go ahead', 'No, and tell Claude what to do differently (esc)', 'No, keep planning', 'No, exit', 'Skip', 'Cancel', 'Deny', "Don't allow", 'Not now']) assert.equal(lasts(label), false, label);
+  const dir = new URL('./fixtures/permission/', import.meta.url);
+  let seen = 0;
+  for (const f of readdirSync(dir)) {
+    const p = parsePicker(readFileSync(new URL(f, dir), 'utf8').split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40));
+    for (const o of p?.options ?? []) {
+      // Codex's grants hold for the turn or the session. Its "No, continue without permissions" and a tool's Allow and Cancel are in words
+      // of their own, which the rule doesn't take for plain: yours too.
+      assert.equal(lasts(o.label), /ask again|switch to|always allow|^Yes, grant |^No, continue without permissions|^Allow +Run the tool|^Cancel +Cancel this tool call/.test(o.label), `${f}: ${o.label}`);
+      seen++;
+    }
+  }
+  assert.ok(seen > 10, `${seen} rows read`);
+});
+
+test('on a menu with no yes and no no, a row that lasts, lets everything or merges is yours', () => {
+  const rows = ['Always', 'Permanently', 'Never prompt', 'Unrestricted', 'Merge pull request', 'Merge', 'Small', 'With GitHub', 'Workspace write'];
+  const options = rows.map((label, i) => ({ key: String(i + 1), label })) as Parameters<typeof onlyYours>[0];
+  assert.deepEqual(rows.filter((r) => !onlyYours(options, r, false)), ['Small', 'With GitHub', 'Workspace write']);
+});
+
+test("an agent's own words that it left something out, each as it stands in the agents' programs, make a request cut", () => {
+  const signs = ['⋯ (12 lines hidden)', '… 12 more lines (↓ to scroll)', '↑ 12 more lines', '... (12 more lines)', '... (truncated)', '⋯ truncated', '... first 9 lines hidden', // Antigravity, Gemini
+    '[… 29 lines] ^a view all', '[… 14 lines] ctrl + a view all', '… +12 lines (ctrl + t to view transcript)', '12 earlier lines hidden', '… 120 bytes omitted …', '… 300 chars truncated…', '[... 12 lines omitted ...]', // Codex
+    '... [12 more lines truncated]', '... 12 lines not shown ...', '(12 more lines)', '[... 12 bytes omitted ...]', '+12 more lines', '  12 more lines', '1 more line', // Grok
+    '… +12 lines (ctrl+o to expand)', '... 12 lines omitted ...', '(12 lines hidden)', '… 12 lines hidden …', '[12 lines truncated]', '... (12 more characters)', '⎿ … +12 lines', // Claude Code
+    '↓ 3 more', '     ↓ 4 more', '↑ 2 more', '+2 more options', // Claude Code, over and under a question's options
+    '+12 lines', '(12 lines)', '… 12 more', '… rest hidden', '... the rest is not shown',
+    '… 16 command rows omitted']; // Muse
+  assert.deepEqual(signs.filter((l) => !leftOut(`Bash command\n │ ${l}\nls`)), []);
+  // A command's own words, which name a number of lines but don't say that some are missing.
+  const commands = ['go test ./...', 'cat log | head -20', 'grep "[truncated]" log | wc -l'.replace('[truncated]', 'truncated'), 'git log --oneline -12', 'sed -n 1,12p file', 'head -n 12 lines.txt', 'split -l 100 rows.csv', "awk 'NR > 12' rows", 'echo "12 lines"', 'dd bs=1024 count=12 # 12288 bytes',
+    'less +12 file', 'find . -size +12c', 'echo "wait..."', '# keep the 12 rows we need', 'printf "%d rows\\n" 12', 'git diff --stat | tail -3', 'ls --hide=12 rows', 'echo "(12 lines)" > x', 'git diff | grep "+12 lines"', 'tail +3 more.txt', 'echo … rest', '(12 lines) || true'];
+  assert.deepEqual(commands.filter((l) => leftOut(` ${l}`)), []);
 });

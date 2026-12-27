@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Locator } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const until = async (is: () => Promise<boolean>, what: string) => {
   for (let i = 0; i < 100; i++, await new Promise((r) => setTimeout(r, 20))) if (await is()) return;
@@ -114,6 +115,7 @@ for (const [width, scheme] of [[224, 'dark'], [264, 'light'], [264, 'dark'], [42
       ...one, uid: `bbe9003${i}`, id: `@3${i}`, key: undefined, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9003${i}`,
       status: 'idle', limit: null, queued: 0, draft: null, supervision: null, pinned: false, ask: null, busySince: null, turnSince: null, activity: now - i, ...more,
     }));
+    await overHttp(page);
     await page.addInitScript(({ state, scheme }) => {
       localStorage.setItem('ah.theme', scheme);
       class Events extends EventTarget {

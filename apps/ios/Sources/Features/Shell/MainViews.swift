@@ -197,7 +197,7 @@ struct MoreMenu: View {
             // What the host runs on its own: shown when it has them (an older host has neither).
             if scene.isAvailable("go-jobs") {
                 // What waits on you, and what runs now, as the web sidebar's badge says it.
-                let waiting = scene.hub?.jobs?.waiting.count ?? 0
+                let waiting = scene.hub?.openDecisions.count ?? 0
                 let running = scene.hub?.jobs?.running.count ?? 0
                 Button(waiting > 0 ? "Jobs (\(waiting) waiting)…" : running > 0 ? "Jobs (\(running) running)…" : "Jobs…", systemImage: "calendar.badge.clock") { scene.perform("go-jobs") }
             }
@@ -424,7 +424,7 @@ private struct ScratchpadView: View {
         .padding(.horizontal, 40)
         .padding(.vertical, 60)
         .shadow(radius: 30)
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.moves(.move(edge: .top).combined(with: .opacity)))
     }
 }
 
@@ -496,7 +496,7 @@ struct WorkspaceView: View {
                         .opacity(hidden ? 0 : 1)
                         .allowsHitTesting(!hidden)
                         .accessibilityHidden(hidden)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.97).combined(with: .opacity))
+                        .transition(.moves(.scale(scale: 0.97).combined(with: .opacity)))
                 }
                 if !single {
                     // A divider on the fold stays there while the device is folded.
@@ -618,7 +618,7 @@ private struct DropZoneHighlight: View {
                 .offset(x: rect.minX + 4, y: rect.minY + 4)
         }
         .allowsHitTesting(false)
-        .animation(.snappy(duration: 0.12), value: zone)
+        .animation(.moves(.snappy(duration: 0.12)), value: zone)
     }
 }
 
@@ -820,9 +820,9 @@ private struct ChooserContent: View {
         let all = scene.sidebarOrder.filter { !visible.contains($0.key) }
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return Array(all.prefix(8)) }
-        return all.map { row in (row, max(CommandMatcher.fuzzy(q, row.title) * 2, CommandMatcher.fuzzy(q, row.dto.project), CommandMatcher.fuzzy(q, row.dto.branch ?? ""))) }
-            .filter { $0.1 > 0 }
-            .sorted { $0.1 > $1.1 }
+        return all.map { row in (row, CommandMatcher.closeness(q, name: row.title, all: "\(row.title) \(row.dto.project) \(row.dto.branch ?? "")"), max(CommandMatcher.fuzzy(q, row.title) * 2, CommandMatcher.fuzzy(q, row.dto.project), CommandMatcher.fuzzy(q, row.dto.branch ?? ""))) }
+            .filter { $0.2 > 0 }
+            .sorted { ($0.1, $0.2) > ($1.1, $1.2) }
             .prefix(8)
             .map(\.0)
     }
@@ -1024,9 +1024,9 @@ struct OverlayLayer: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, lift)
                     .offset(x: shift)
-                    .animation(.snappy(duration: 0.25), value: lift)
+                    .animation(.moves(.snappy(duration: 0.25)), value: lift)
             }
-            NudgeStack(scene: scene, targets: targets).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: scene.narrow ? .top : .topTrailing)
+            NudgeStack(scene: scene, targets: targets)
         }
     }
 }

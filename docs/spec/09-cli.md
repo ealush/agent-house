@@ -15,9 +15,10 @@ Link makes it (`https://…/#<uid>`; another host's is refused: run it there).
 for structured scripting and orchestration.
 
 A session's link in a message sent to an agent (it can't open the link, which
-is behind a sign-in) gets a line after the message: `[ah: <link> is the ah
-session "<title>". Print its conversation with: ah conversation <uid>]`, with
-the full path to `bin/ah.js` when `ah` isn't on PATH. Transcripts are read back
+is behind a sign-in) gets a line after the message: `[ah: <link> is a
+session here. Print its conversation with: ah conversation <uid>]`, with the full
+path to `bin/ah.js` when `ah` isn't on PATH. It doesn't say the session's name: an
+agent names itself, and the line goes in under your words. Transcripts are read back
 without that line, so lists, bubbles and delivery see the message as typed.
 
 | Command | Does | Web equivalent |
@@ -39,7 +40,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `history [--json]` | ended and saved conversations | History |
 | `new <agent> [--cwd] [--name] [--session] [--continue] [--worktree\|--no-worktree] [--mode] [--model] [--effort] [--trust] [--prompt] [--role R] [--managed-by TARGET] [--mute-alerts] [--escalate-after DUR] [--tag T] [--on HOST] [--request-id ID] [--args] [--json]` | start a session (accepts harness mode ids or canonical levels `plan\|ask\|edits\|auto\|bypass` and optional supervision metadata) | New session |
 | `attach <target>` | open a session in this terminal | — |
-| `send <target> <text\|-> [--no-enter] [--id ID] [--now\|--urgent] [--wait [--timeout]] [--json]` (also `write`) | type now, queue if busy (or interrupt & send with `--now`), resume if ended; `--id` deduplicates retries | composer, Send now |
+| `send <target> <text\|-> [--no-enter] [--id ID] [--now\|--urgent] [--wait [--timeout]] [--json]` (also `write`) | type now (`--no-enter`: a shell takes it from anyone, an agent only from you, signed in), queue if busy (or interrupt & send with `--now`), resume if ended; `--id` deduplicates retries | composer, Send now |
 | `read <target> [-n LINES] [--screen] [--last] [--feed [--before SEQ]] [--conversation] [--json]` | the screen and scrollback, visible screen only, last reply, structured transcript feed, or portable conversation | Scrollback, GUI feed |
 | `conversation <target\|link> [-n MESSAGES] [--json]` | what was said and what ran, oldest first, as text or JSON (the last 50; `-n 0` all); live or ended | the conversation |
 | `watch [target…] [--events status,ask,reply,started,ended] [--once] [--timeout] [--json]` | stream live fleet events over SSE (`/api/events?delta=1`) | live state stream |
@@ -60,7 +61,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `recovery [target] [--retry\|--pause\|--resume\|--cancel] [--auto on\|off]` | limits, provider errors, crashes, and what ah does about them (CND-5) | the ↻ pill, session menu |
 | `restore [target \| --all \| --incident ID] [--no-note] [--dismiss]` | sessions cut off by a tmux stop, a host restart or a closed window: list, restore (mid-turn first, told where they stopped), dismiss (CND-8) | the Interrupted card, History → Restore |
 | `job add --name N (--launch … \| --send … \| --decide --title …) [trigger] [policy] [--json]` | schedule agent work, interval heartbeats (`--every`), fleet session watches (`--when-waiting\|--when-idle\|--when-ended\|--when-stalled TARGET\|* [--after DUR] [--repeat]`), overlap watches (`--when-overlap [REPO]`), or user decisions (CND-4) | Jobs → New job |
-| `job edit <id> …`, `job show\|pause\|resume\|cancel\|run <id> [--json]`, `job decide <run> yes\|no\|--choice "…"\|--text "…"`, `job resolve <run> resend\|leave` | inspect, edit, control and answer jobs and runs | Jobs, Inbox |
+| `job edit <id> …`, `job show\|pause\|resume\|cancel\|run <id> [--json]`, `job decide <run> yes\|no\|--choice "…"\|--text "…"`, `job resolve <run> resend\|leave` | inspect, edit, control and answer jobs and runs. `decide` works only where sign-in is off: otherwise a person signed in answers, in the browser or the app (CND-4) | Jobs, Inbox |
 | `heartbeat <target> --every <dur> [--text "…"] [--allow-busy] [--wake-ended] [--json]`, `heartbeat list\|stop\|pause\|resume` | periodic heartbeat wakes on a session (skips if busy or ended by default) | Jobs |
 | `wake <target> (--in \| --at \| --every \| --cron \| --when-idle \| --when-waiting \| --when-ended \| --when-stalled TARGET\|* [--after DUR] \| --when-overlap [REPO]) [--repeat] [--text "…"] [--json]` | schedule a wake message to a session on time, fleet events, stalls or checkout overlaps | Jobs |
 | `supervise <target> [--role chief\|worker\|reviewer\|none] [--managed-by TARGET\|none] [--mute\|--unmute] [--escalate-after DUR] [--tag T] [--clear-tags] [--json]` | set supervision role, owner, fail-open alert muting and tags on a session | — |
@@ -77,7 +78,7 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `notes [--space SPACE] [--json]`, `note show\|new [--space SPACE]\|edit\|handoff\|export\|delete …` | inspect, edit, export and hand off scratchpad notes (global or scoped to a Space) | Space Portal → Notes, Notes |
 | `search <query> [--all] [--host H] [--space P] [--role R] [--in transcripts\|chats] [--lineage REF] [-n N] [--json]` | full-text search across transcripts and chats (local or all peers) | Search |
 | `answer <target> (<yes\|no\|N\|KEY> \| --pick I[,I] \| --answers JSON \| --text "…" \| --chat \| --gate-text "…" \| --gate-back \| --gate-callback URL) [--prompt ASK_ID] [--json]` | answer any prompt: approve/deny, picker (digit, hotkey or cursor), question dialog, gate, or free text | the ask's options / dialog / gate |
-| `forward <target> [--title "…"] [--note "…"] [--decide [--then-send TARGET TEXT]] [--wait [--timeout]] [--json]` | forward a session's live prompt to the user's devices (push + lock-screen actions, or Inbox decision card with `--decide`) | Push alert, Inbox |
+| `forward <target> [--title "…"] [--note "…"] [--decide [--then-send TARGET TEXT]] [--wait [--timeout]] [--json]` | forward a session's live prompt to the user's devices: what it asks first and whole, then the note, at most 140 characters, with whose it is (push + lock-screen actions, or Inbox decision card with `--decide`) | Push alert, Inbox |
 | `ask "…" [--option "…" …] [--context "…"] [--expires 2h] [--json]`, `ask --cancel <id>` | ask the user something from any session; the answer comes back to it as a message (outside a session: `--wait [--timeout]`) | Inbox → Needs you |
 | `notify "…" [--attention] [--json]` | tell the user something that needs no answer, until they dismiss it (`--attention`: on their devices too) | Inbox |
 | `decide --title "…" [--body "…"] [--option "…" …] [--free-text] [--expires 2h] [--then-send … \| --then-launch …] [--wait [--timeout]] [--json]` | ask the user for a decision in Inbox + push, optionally waiting for their answer | Inbox → Needs you |
@@ -93,8 +94,8 @@ without that line, so lists, bubbles and delivery see the message as typed.
 | `hooks install\|uninstall\|status` | wire agent status hooks | Settings → System → Agent hooks |
 | `auth code` | one-time setup code | Security → Add a device |
 | `auth password [--remove]` | master password | — (host only, by design) |
-| `auth token <name>` | token for another host | — |
-| `auth status` | passkeys, devices, activity | Security |
+| `auth token <name>` | says where to make one: only a person signed in does | Security → API tokens |
+| `auth status` | says where to look: only a person signed in sees who is | Security |
 | `trust [--json]`, `trust forget <path> [--project\|--space]` | the folders you've trusted for agents on this machine; take one back (there's no way to add one here) | Security → Trusted folders |
 | `peers trust <peer> <token>` | use a peer's token | — |
 

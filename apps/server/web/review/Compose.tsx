@@ -5,7 +5,8 @@
 // whole chain is one click, and ah warns when a PR would come before its base.
 // A stack on GitHub is its own group: reviewing it follows GitHub's stack.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { parsePullLink, reviewApi, reviewHash, titleRole, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
+import { parsePullLink, reviewApi, titleRole, type Candidate, type CandidateTree, type Candidates, type Stack } from '../reviewApi.ts';
+import { reviewHash } from '../reviewCalls.ts';
 import { showError } from '../ask.tsx';
 import { ConfirmButton } from '../ConfirmButton.tsx';
 import { Icon } from '../icons.tsx';
@@ -356,7 +357,7 @@ export function Compose({ stack, narrow, onBack, onDone }: { stack: Stack | null
   );
 
   return (
-    <div className={`page review-pick ${narrow ? 'phone' : ''}`} data-title={stack ? `Add to ${stack.title}` : 'New stack'}>
+    <div className={`page review-pick ${narrow ? 'phone' : ''}`} data-title={stack ? `Add to ${stack.title}` : 'New stack'} data-confirm>
       <header className="review-head">
         <button className={`icon-btn ${narrow ? 'round' : ''}`} onClick={onBack} aria-label="Back" data-back>
           <Icon name="back" size={narrow ? 20 : 18} />

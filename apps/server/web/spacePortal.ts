@@ -1,8 +1,10 @@
 // Pure helpers for the Space Portal (space-scoped notes, files/artifacts, tasks, and
 // Chief of Staff orchestration). Zero React/DOM dependencies so unit tests run directly.
-import type { SpaceView, Win } from './api.ts';
+import { age } from './agents.ts';
+import type { FleetTask, SpaceView, Win } from './api.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
 import type { Note } from './notes.ts';
+import { spaceOfWin } from './spaceWins.ts';
 
 /** Strips trailing slashes (keeping root `/` intact). */
 function trimSlash(p: string): string {
@@ -35,28 +37,11 @@ export function notesInSpace(notes: Note[], host: string, spacePath: string | nu
 }
 
 /**
- * The Space a session is in: on a `spaces` 3 host (`spaced`) its `space` (none: ''), else its
- * Space or, before Spaces were made only by hand, its project.
+ * The Chief a session started in the Space is, of its Chiefs (`chiefsInSpace`): the earliest opened,
+ * as the host decides it (server/supervision.ts spaceOwners, `features.spaceChief`).
  */
-export const spaceOfWin = (w: Pick<Win, 'space' | 'project'>, spaced = false): string => (spaced ? (w.space ?? '') : w.space || w.project);
-
-/**
- * Live Chief of Staff sessions for a Space:
- * - If a Chief has `supervision.space` set, it belongs ONLY to that Space.
- * - Otherwise (fleet-wide/unscoped Chief), it matches when the Space it's in (`spaceOfWin`) is `spaceName`.
- * Never enforces a limit of one: multiple chiefs per Space are returned in opening order.
- */
-export function chiefsInSpace(windows: Win[], spaceName: string, host: string, spaced = false): Win[] {
-  return windows.filter((w) => {
-    if (w.host !== host || w.supervision?.role !== 'chief') return false;
-    if (w.supervision.space) return w.supervision.space === spaceName;
-    return spaceOfWin(w, spaced) === spaceName;
-  });
-}
-
-/** Live sessions directly supervised by `chiefUid` on the same host. */
-export function workersOf(windows: Win[], chiefUid: string, host: string): Win[] {
-  return windows.filter((w) => w.host === host && w.supervision?.managedBy === chiefUid);
+export function spaceOwner(chiefs: Win[]): Win | null {
+  return chiefs.reduce<Win | null>((first, c) => (!first || c.createdAt < first.createdAt || (c.createdAt === first.createdAt && c.uid < first.uid) ? c : first), null);
 }
 
 /** Live sessions inside a Space that are not chiefs and have no supervisor yet. */
@@ -110,4 +95,25 @@ export function buildSpaceChiefBrief(o: {
   }
   lines.push('', 'Start by checking `ah whoami`, listing sessions and tasks in this Space, and summarizing what is currently active or waiting.');
   return lines.join('\n');
+}
+
+/** A task said to be done whose last check failed, or doesn't say it passed: not settled, whatever its state says. */
+export const doneButFailed = (t: Pick<FleetTask, 'status' | 'lastVerify'>): boolean => t.status === 'done' && !!t.lastVerify && t.lastVerify.ok !== true;
+
+/** A task with nothing left to do about it. */
+export const taskClosed = (t: Pick<FleetTask, 'status' | 'lastVerify'>): boolean => t.status === 'cancelled' || (t.status === 'done' && !doneButFailed(t));
+
+/** The tasks as the ledger lists them, those said to be done whose check failed on top. */
+export const tasksInOrder = <T extends Pick<FleetTask, 'status' | 'lastVerify'>>(tasks: T[]): T[] => [...tasks.filter(doneButFailed), ...tasks.filter((t) => !doneButFailed(t))];
+
+/**
+ * What the last check of a task came to, and when. A session runs it and says how it went (`ah verify
+ * --task`); ah only keeps that, so it's said as reported.
+ */
+export function checkWords(v: NonNullable<FleetTask['lastVerify']>, now = Date.now()): string {
+  // A session may have written the record itself, and left something out.
+  const a = typeof v.at === 'number' ? age(v.at, now) : '';
+  const when = a === 'now' ? 'just now' : /^\d+[mh]$/.test(a) ? `${a} ago` : a.includes(':') ? `at ${a}` : a;
+  const exit = typeof v.exitCode === 'number' ? ` (exit\u00a0${v.exitCode})` : '';
+  return `Check ${v.ok === true ? 'passed' : `failed${exit}`}, reported${when ? ` ${when}` : ''}`;
 }

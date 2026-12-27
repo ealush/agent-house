@@ -192,7 +192,8 @@ checkout; any branch with work stays.
 - **Checkouts & storage view (web & native):** Groups checkouts by repository,
   showing owner agent and status, branch, ahead/dirty counts, overlapping files,
   compatibility check status, pin toggle, a new session in the repository, and what they take on
-  disk with a Cleanup trigger. On the web it's the *Worktrees* dialog: a row is one worktree and
+  disk with a Cleanup trigger. On the web it's the *Worktrees* dialog, one height before
+  its list has come and after: a row is one worktree and
   opens its session, its actions come with the pointer, a right click or the ···, a cleaned-up one
   is folded away, and the next list is asked for only once the last one has arrived.
 - **CLI:** `ah new` supports `--no-worktree` (alongside `--worktree`); `ah checkouts`

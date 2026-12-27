@@ -12,9 +12,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type CDPSession, type Page } from 'playwright-core';
 import palettes from '../../../../packages/design/palettes.json' with { type: 'json' };
+import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { openLevel } from './menus.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { stood } from './stood.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p): p is string => !!p && existsSync(p));
@@ -23,8 +25,8 @@ const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 // A stand-in agent: named `claude` so ah detects it, drawing Claude's permission prompt.
 const FAKE_CLAUDE = `#!/bin/bash
 sleep "\${FAKE_DELAY:-0}"
-printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
-IFS= read -rsn1 key
+${ASKS}draw() { printf '\\033[2J\\033[H'; edge; printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'; }
+ask
 printf '\\033[2J\\033[Hanswered\\n'
 sleep 600
 `;
@@ -269,7 +271,11 @@ test("phone: each haptic is the app's kind: a held row lifts (rigid), a full swi
   await still(page);
   const before = await felt(page);
   assert.ok([0, 1].includes(before.length - 3) && before.slice(3).every((p) => JSON.stringify(p) === '[12,60,12]'), `only a nudge's warning before the pick: ${JSON.stringify(before.slice(3))}`);
-  await card.getByRole('button', { name: /Yes/ }).tap();
+  const yes = card.getByRole('button', { name: /Yes/ });
+  // Brought into sight first: the browser's helper scrolls and presses in the same moment, which no finger does.
+  await yes.scrollIntoViewIfNeeded();
+  await stood(yes);
+  await yes.tap();
   assert.deepEqual((await felt(page)).slice(before.length), [6], 'a choice picked is a selection');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -606,6 +612,30 @@ test("desktop: a session's mark says its status in words, and it's working that 
   await ctx.close();
 });
 
+test('desktop: Worktrees opens at its height, and its list comes into it', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const { page, errors } = await open(ctx, '#inbox');
+  let come = () => {};
+  const held = new Promise<void>((done) => { come = done; });
+  await page.route('**/api/checkouts**', async (route) => { await held; await route.continue(); });
+  await page.locator('.side-foot').getByRole('button', { name: 'Worktrees' }).click();
+  const dialog = page.locator('.worktrees-dialog[open]');
+  await dialog.waitFor();
+  const height = () => dialog.evaluate(async (e) => {
+    await Promise.allSettled(e.getAnimations().map((a) => a.finished));
+    return (e as HTMLElement).offsetHeight;
+  });
+  const before = await height();
+  const came = page.waitForResponse((r) => r.url().includes('/api/checkouts'));
+  come();
+  await (await came).finished();
+  await dialog.locator('.wt-body section, .wt-body .empty-state').first().waitFor();
+  assert.equal(await height(), before);
+  assert.ok(before > 600, `${before} high`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: something loading shows nothing for a beat, then its shape, not a word', { skip, timeout: 60_000 }, async () => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const { page, errors } = await open(ctx, `#${await uidOf('alpha')}`);
@@ -780,6 +810,25 @@ test('desktop: the tab says where you are, a page has one h1, a row of tabs is o
   await page.keyboard.press('Escape');
   await tip.waitFor({ state: 'hidden' });
   assert.equal(await more.getAttribute('title'), 'More', 'its title back');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('iPad: the sidebar opened with a finger shows no tooltip, with a key it does', { skip, timeout: 60_000 }, async () => {
+  const ctx = await browser.newContext({ ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } });
+  const { page, errors } = await open(ctx);
+  const tip = page.locator('.tooltip[role="tooltip"]');
+  const inside = () => page.waitForFunction(() => !!document.activeElement?.closest('.sidebar'));
+  await page.getByRole('button', { name: 'Show sidebar' }).tap();
+  await inside();
+  assert.equal(await tip.isVisible(), false, 'a finger');
+  await page.keyboard.press('Escape');
+  const show = page.getByRole('button', { name: 'Show sidebar' });
+  await show.waitFor();
+  await show.focus();
+  await page.keyboard.press('Enter');
+  await inside();
+  await tip.waitFor({ timeout: 5000 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

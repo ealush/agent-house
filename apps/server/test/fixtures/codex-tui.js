@@ -6,7 +6,7 @@
 // Its notify program is ah's real hook. What you send says what the turn does:
 //   slow N        works N seconds
 //   escalate      asks to run a command outside its sandbox; approved, it writes $CODEX_HOME/approved
-//   delegate N M  starts a subagent that works N seconds, and goes on itself for M
+//   delegate N M K  starts a subagent that works N seconds, after K of its own, and goes on itself for M
 //   lost …        swallowed: gone from the box, no turn, the first time it's sent
 //   anything      answers at once
 // With $CODEX_HOME/update-available there as it starts, it opens on its "Update available!" screen
@@ -81,7 +81,7 @@ async function turn(text) {
   working = Date.now();
   draw();
   const tick = setInterval(draw, 1000);
-  const [, what, a, b] = text.match(/^(slow|escalate|delegate)\b(?: (\d+))?(?: (\d+))?/) ?? [];
+  const [, what, a, b, c] = text.match(/^(slow|escalate|delegate)\b(?: (\d+))?(?: (\d+))?(?: (\d+))?/) ?? [];
   if (what === 'slow') await sleep(Number(a) * 1000);
   if (what === 'escalate') {
     await sleep(800);
@@ -105,6 +105,7 @@ async function turn(text) {
     await sleep(1000);
   }
   if (what === 'delegate') {
+    await sleep(Number(c ?? 0) * 1000);
     const kid = thread(root.id);
     kid.line('event_msg', { type: 'task_started', turn_id: 'k' });
     kid.line('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Map the routes' }] });

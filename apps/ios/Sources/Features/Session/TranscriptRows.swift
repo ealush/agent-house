@@ -186,7 +186,7 @@ struct BlockRow: View {
             }
             .contextMenu {
                 Button("Copy", systemImage: "doc.on.doc") { scene.copy(text, say: "the message") }
-                if !from.isAh {
+                if !from.isAh, !from.isUnknown {
                     Button("Open \(from.title ?? "Session")", systemImage: "arrow.up.right.square") {
                         scene.open(session.sessionKey(for: from.session))
                     }
@@ -362,7 +362,7 @@ struct UploadBar: View {
                 .contentTransition(.numericText())
             RadialTransferRing(fraction: fraction)
         }
-        .animation(.spring(duration: 0.35, bounce: 0), value: fraction)
+        .animation(.moves(.spring(duration: 0.35, bounce: 0)), value: fraction)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(fraction >= 0.995 ? "Finishing upload" : "Uploading \(count == 1 ? "attachment" : "\(count) attachments")")
         .accessibilityValue("\(percent) percent")
@@ -433,18 +433,25 @@ struct FromCard: View {
         // The head stays where it is; under it, the words or their one line.
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                AgentMark(agent: from.agent, size: 18)
-                Button {
-                    scene.open(session.sessionKey(for: from.session))
-                } label: {
-                    Text((from.role == "chief" ? "♛ " : "#") + name)
+                FromMark(from: from, size: 18)
+                if from.isUnknown {
+                    Text(MessageFrom.senderUnknown)
                         .font(.ah(.subheadline).weight(.semibold))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.text2)
                         .lineLimit(1)
+                } else {
+                    Button {
+                        scene.open(session.sessionKey(for: from.session))
+                    } label: {
+                        Text((from.role == "chief" ? "♛ " : "#") + name)
+                            .font(.ah(.subheadline).weight(.semibold))
+                            .foregroundStyle(theme.accent)
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(name)
+                    .accessibilityHint("Opens that session")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(name)
-                .accessibilityHint("Opens that session")
                 Text(from.what)
                     .font(.ah(.footnote))
                     .foregroundStyle(theme.muted)
@@ -454,7 +461,7 @@ struct FromCard: View {
                     .font(.ah(.caption))
                     .foregroundStyle(theme.muted)
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
-                    .animation(.snappy, value: isOpen)
+                    .animation(.moves(.snappy), value: isOpen)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
@@ -591,7 +598,7 @@ struct AhSays: View {
             // As tall as the first line.
             AhGlyph(size: Self.mark).hidden()
             Text(from.ahLabel).font(.ah(.subheadline)).lineLimit(1).hidden()
-            mark.rotationEffect(.degrees(open ? 180 : 0)).animation(.snappy, value: open)
+            mark.rotationEffect(.degrees(open ? 180 : 0)).animation(.moves(.snappy), value: open)
         }
         .padding(.vertical, answer ? 0 : 8)
         // A line alone is centred in its row, as its words are.
@@ -675,13 +682,19 @@ struct AhGlyph: View {
     }
 }
 
-/// Whose a message is, before its line: ah's own mark, or its agent's.
+/// Whose a message is, before its line: ah's own mark, or its agent's; a terminal's for nobody known.
 struct FromMark: View {
     let from: MessageFrom?
     let size: CGFloat
 
     var body: some View {
-        if from?.isAh == true { AhGlyph(size: size) } else { AgentMark(agent: from?.agent, size: size) }
+        if from?.isAh == true {
+            AhGlyph(size: size)
+        } else if from?.isUnknown == true {
+            Image(systemName: "terminal").font(.system(size: size * 0.75)).frame(width: size, height: size).accessibilityHidden(true)
+        } else {
+            AgentMark(agent: from?.agent, size: size)
+        }
     }
 }
 
@@ -769,7 +782,7 @@ private struct PartView: View {
                         // As a step's fold does: the list moves with the row as it grows,
                         // instead of the rows under it jumping to the new height at once.
                         rowWillResize?()
-                        withAnimation(.snappy) { showReasoning.toggle() }
+                        withAnimation(.moves(.snappy)) { showReasoning.toggle() }
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "brain").foregroundStyle(theme.faint)
@@ -794,7 +807,7 @@ private struct PartView: View {
                         MarkdownView(text, compact: true).foregroundStyle(theme.muted)
                             .padding(.leading, 12)
                             .overlay(alignment: .leading) { Rectangle().fill(theme.faint.opacity(0.3)).frame(width: 2) }
-                            .transition(.opacity)
+                            .transition(.moves(.opacity))
                     }
                 }
             }
@@ -857,7 +870,7 @@ private struct ToolGroupView: View {
         let open = unfolded.contains(id)
         return Button {
             rowWillResize?()
-            withAnimation(.snappy) { _ = open ? unfolded.remove(id) : unfolded.insert(id).memberAfterInsert }
+            withAnimation(.moves(.snappy)) { _ = open ? unfolded.remove(id) : unfolded.insert(id).memberAfterInsert }
         } label: {
             HStack(spacing: 8) {
                 Group {
@@ -1278,6 +1291,8 @@ struct WorkingRow: View {
                 .font(.ah(.footnote).weight(.medium))
                 .foregroundStyle(theme.text2)
                 .lineLimit(1)
+                // Its own word is whole; what a step says gives way to the keys.
+                .layoutPriority(detail?.isEmpty == false ? 0 : 1)
             WorkingTime(since: since.flatMap { $0 > 0 ? $0 : nil } ?? appeared.timeIntervalSince1970)
             Spacer(minLength: 8)
             if let steps {
@@ -1287,21 +1302,30 @@ struct WorkingRow: View {
                     .foregroundStyle(theme.faint)
             }
             if hardwareKeyboard {
-                HStack(spacing: 4) {
-                    Keycaps(parts: ["esc"])
-                    Text("stop").font(.ah(.caption2)).foregroundStyle(theme.faint)
-                    if queued > 0 {
-                        Keycaps(parts: ["↵"]).padding(.leading, 6)
-                        Text("steer next").font(.ah(.caption2)).foregroundStyle(theme.faint)
-                    }
+                // In a narrow pane "steer next" went over two lines: without room for both, Esc alone.
+                ViewThatFits(in: .horizontal) {
+                    if queued > 0 { keys(steers: true) }
+                    keys(steers: false)
                 }
             }
         }
         // A quiet line in the agent's column, not a card: the pulse and the clock say enough.
         .padding(.vertical, 6)
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
+        .transition(.moves(.opacity.combined(with: .move(edge: .bottom))))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The agent is working. \(detail ?? "")")
+    }
+
+    private func keys(steers: Bool) -> some View {
+        HStack(spacing: 4) {
+            Keycaps(parts: ["esc"])
+            Text("stop").font(.ah(.caption2)).foregroundStyle(theme.faint)
+            if steers {
+                Keycaps(parts: ["↵"]).padding(.leading, 6)
+                Text("steer next").font(.ah(.caption2)).foregroundStyle(theme.faint)
+            }
+        }
+        .fixedSize()
     }
 
     static func elapsed(_ seconds: TimeInterval) -> String {

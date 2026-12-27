@@ -41,6 +41,41 @@ struct PanelList: ViewModifier {
 
 // MARK: Diff
 
+/// The branch and what changed on it. A count is never broken over two lines; at the largest text the
+/// two stand under the branch.
+struct DiffHead: View {
+    let branch: String
+    let add: Int
+    let del: Int
+    @Environment(\.theme.inRow) private var theme
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout())
+        layout {
+            #if targetEnvironment(macCatalyst)
+            Text(branch).foregroundStyle(theme.text2).lineLimit(1).truncationMode(.middle)
+            #else
+            if stacked {
+                // The list colors only its own label's icon.
+                Label { Text(branch) } icon: { Image(systemName: "arrow.triangle.branch").foregroundStyle(.tint) }.labelStyle(BesideLabel())
+            } else {
+                Label(branch, systemImage: "arrow.triangle.branch")
+            }
+            #endif
+            if !stacked { Spacer() }
+            FlowLayout(spacing: 8) {
+                Text("+\(add)").foregroundStyle(theme.done).lineLimit(1)
+                Text("−\(del)").foregroundStyle(theme.danger).lineLimit(1)
+            }
+            // Beside a long branch, it's the branch that gives way.
+            .fixedSize(horizontal: !stacked, vertical: false)
+        }
+        .font(.ah(.callout).monospacedDigit())
+    }
+}
+
 private struct DiffPanel: View {
     @State var model: DiffModel
     let session: SessionModel
@@ -50,6 +85,10 @@ private struct DiffPanel: View {
     /// Where the line being commented on sits, so it stays lit while you write.
     @State private var commentingAt: (file: Int, line: Int)?
     @State private var comment = ""
+    /// The comment's box, in the window.
+    @State private var box: CGRect?
+    /// The comment you left was looked for, once the changes were here.
+    @State private var looked = false
     @State private var cursor = DiffCursor(files: [])
     @FocusState private var listFocused: Bool
     @FocusState private var commentFocused: Bool
@@ -67,17 +106,7 @@ private struct DiffPanel: View {
                         .listRowSeparator(.hidden)
                 } else if let changes = model.changes {
                     Section {
-                        HStack {
-                            #if targetEnvironment(macCatalyst)
-                            Text(changes.branch).foregroundStyle(theme.text2).lineLimit(1).truncationMode(.middle)
-                            #else
-                            Label(changes.branch, systemImage: "arrow.triangle.branch")
-                            #endif
-                            Spacer()
-                            Text("+\(model.totals.add)").foregroundStyle(theme.done)
-                            Text("−\(model.totals.del)").foregroundStyle(theme.danger)
-                        }
-                        .font(.ah(.callout).monospacedDigit())
+                        DiffHead(branch: changes.branch, add: model.totals.add, del: model.totals.del)
                         if changes.truncated { Text("The diff is long; showing the start.").font(.ah(.caption)).foregroundStyle(theme.limited) }
                         if commentable {
                             Text(scene.hardwareKeyboard ? "↑↓ walk the lines; Return comments for the agent." : "Tap a line to comment for the agent.").font(.ah(.caption)).foregroundStyle(theme.muted)
@@ -87,6 +116,7 @@ private struct DiffPanel: View {
                         AhSection {
                             DiffLinesView(lines: file.lines, maxLines: Self.maxLines, onLineAt: { index, line in open(file.path, line, at: (fileIndex, index)) },
                                           selected: commentingAt?.file == fileIndex ? [commentingAt!.line] : [],
+                                          inSightOver: box,
                                           cursor: cursor.current?.file == fileIndex ? cursor.current?.line : nil, idPrefix: "f\(fileIndex)")
                                 .listRowInsets(EdgeInsets())
                                 .id("file\(fileIndex)")
@@ -134,32 +164,28 @@ private struct DiffPanel: View {
                 default:
                     return .ignored
                 }
-                if let at = cursor.current { withAnimation(.snappy(duration: 0.12)) { reveal(at.file, at.line, proxy) } }
+                if let at = cursor.current { withAnimation(.moves(.snappy(duration: 0.12))) { reveal(at.file, at.line, proxy) } }
                 return .handled
-            }
-            // The line being commented on stays in sight above the box and the keyboard.
-            .onChange(of: commentingAt.map { "\($0.file):\($0.line)" }) {
-                guard let at = commentingAt else { return }
-                Task {
-                    // Once the box and the keyboard have taken their room.
-                    try? await Task.sleep(for: .milliseconds(350))
-                    withAnimation(.snappy(duration: 0.3)) { reveal(at.file, at.line, proxy) }
-                }
             }
         }
         .safeAreaInset(edge: .bottom) {
             if let target = commenting {
                 commentBox(target)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    // The line being commented on stays in sight above it, as it comes and as it grows.
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { box = $0 }
+                    .onDisappear { box = nil }
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             }
         }
-        .animation(.snappy(duration: 0.28), value: commentingAt?.line)
-        .animation(.snappy(duration: 0.28), value: commenting == nil)
+        .animation(.moves(.snappy(duration: 0.28)), value: commentingAt?.line)
+        .animation(.moves(.snappy(duration: 0.28)), value: commenting == nil)
         .task {
             await model.load()
             model.watch()
         }
         .onChange(of: model.files) { _, files in cursor.update(files: files.map(\.lines), maxLines: Self.maxLines) }
+        .onChange(of: model.changes != nil, initial: true) { _, here in if here { backToComment() } }
+        .onChange(of: comment) { keep() }
         .onDisappear { model.stop() }
         .refreshable { await model.load() }
     }
@@ -178,13 +204,41 @@ private struct DiffPanel: View {
         Haptics.selection()
         commenting = (file, line)
         commentingAt = place
-        comment = ""
+        model.commenting = true
+        // Words you left go with you: from a line that's gone, or the one the box was on.
+        comment = left?.text ?? ""
+        keep()
         commentFocused = true
     }
 
+    /// The comment on these changes you haven't sent: gone from the panel, you find it as you left it.
+    private var left: UnsentComment? {
+        get { session.hub.comments[session.key] }
+        nonmutating set { session.hub.comments[session.key] = newValue }
+    }
+
+    private func keep() {
+        guard let target = commenting, let at = commentingAt else { return }
+        let blank = comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        left = blank ? nil : UnsentComment(text: comment, file: target.file, index: at.line, line: target.line)
+    }
+
+    /// Back on its line, without the keyboard. That line gone, its words are in the next box you open.
+    private func backToComment() {
+        guard !looked else { return }
+        looked = true
+        guard commentable, commenting == nil, let left, let at = left.place(in: model.files) else { return }
+        commenting = (left.file, model.files[at.file].lines[at.line])
+        commentingAt = at
+        model.commenting = true
+        comment = left.text
+    }
+
     private func cancel() {
+        left = nil
         commenting = nil
         commentingAt = nil
+        model.commenting = false
         comment = ""
         listFocused = true
     }
@@ -201,9 +255,12 @@ private struct DiffPanel: View {
                 // Back on its line with what you wrote, and why it didn't go: it was gone,
                 // and the panel had a diff to show, so the error never did.
                 scene.toast(model.error ?? "Couldn’t send the comment", error: true)
+                // Also with the panel closed meanwhile.
+                if left == nil, let place { left = UnsentComment(text: text, file: target.file, index: place.line, line: target.line) }
                 if commenting == nil {
                     commenting = target
                     commentingAt = place
+                    model.commenting = true
                     comment = text
                     commentFocused = true
                 }
@@ -221,6 +278,7 @@ private struct DiffPanel: View {
                 .lineLimit(2...6)
                 .textFieldStyle(.roundedBorder)
                 .focused($commentFocused)
+                .accessibilityIdentifier("diff-comment")
                 .onKeyPress(.return, phases: .down) { press in
                     guard press.modifiers.contains(.command) || press.modifiers.contains(.control) else { return .ignored }
                     send()
@@ -565,7 +623,7 @@ private struct FileTextSheet: View {
     let insert: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
-    @State private var copied = false
+    @State private var copied = Copied()
 
     var body: some View {
         NavigationStack {
@@ -590,16 +648,12 @@ private struct FileTextSheet: View {
                     // Says it worked: a check for a moment, and a tap under the finger.
                     Button {
                         UIPasteboard.general.string = file.text
-                        Haptics.success()
-                        copied = true
-                        Task {
-                            try? await Task.sleep(for: .seconds(1.5))
-                            copied = false
-                        }
+                        Haptics.tap()
+                        copied.say()
                     } label: {
-                        Image(systemName: copied ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
+                        Image(systemName: copied.isShown ? "checkmark" : "doc.on.doc").contentTransition(.symbolEffect(.replace))
                     }
-                    .accessibilityLabel(copied ? "Copied" : "Copy")
+                    .accessibilityLabel(copied.isShown ? "Copied" : "Copy")
                     .tint(.primary)
                     Button {
                         insert()
@@ -1018,8 +1072,8 @@ private struct SnapshotsPanel: View {
                 }
             }
             .padding(16)
-            .animation(.snappy(duration: 0.25), value: model.list)
-            .animation(.snappy(duration: 0.25), value: undo)
+            .animation(.moves(.snappy(duration: 0.25)), value: model.list)
+            .animation(.moves(.snappy(duration: 0.25)), value: undo)
         }
         .background(theme.background)
         .onChange(of: model.list, initial: true) { _, _ in answerRequest(proxy) }
@@ -1048,7 +1102,7 @@ private struct SnapshotsPanel: View {
             scene.toast(list.available ? "No snapshot was taken before that message." : "Snapshots need a git repository.")
             return
         }
-        withAnimation(.snappy) { proxy.scrollTo(snap.id, anchor: .center) }
+        withAnimation(.moves(.snappy)) { proxy.scrollTo(snap.id, anchor: .center) }
         highlight = snap.id
         confirming = snap
         Task {
@@ -1117,7 +1171,7 @@ private struct SnapshotsPanel: View {
         }
         .padding(12)
         .background(theme.done.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .transition(.move(edge: .top).combined(with: .opacity))
+        .transition(.moves(.move(edge: .top).combined(with: .opacity)))
     }
 
     private func empty(_ title: String, _ icon: String, _ text: String) -> some View {
@@ -1145,7 +1199,7 @@ private struct SnapshotsPanel: View {
                 )
                 .id(snap.id)
                 .background(theme.accent.opacity(highlight == snap.id ? 0.14 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous).inset(by: -6))
-                .transition(.move(edge: .top).combined(with: .opacity))
+                .transition(.moves(.move(edge: .top).combined(with: .opacity)))
             }
         }
     }
@@ -1455,7 +1509,7 @@ private struct PreviewPanel: View {
                         }
                         .buttonStyle(.ahPress)
                         .disabled(!ready)
-                        .animation(.snappy(duration: 0.2), value: ready)
+                        .animation(.fades(.snappy(duration: 0.2)), value: ready)
                     }
                 }
                 if let error = model.error { Banner(text: error, tone: .error) }

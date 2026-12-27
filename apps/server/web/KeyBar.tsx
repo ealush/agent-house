@@ -1,4 +1,4 @@
-import { applyModifiers } from './keyboard.ts';
+import { applyModifiers } from './terminalKeys.ts';
 
 // On-screen keys that touch keyboards lack. Ctrl, Alt and Shift are sticky: tap once
 // and they apply to the next key, whether it comes from this bar or the keyboard.
@@ -72,7 +72,7 @@ export function KeyBar({ ctrl, alt, shift, pasting, setCtrl, setAlt, setShift, s
         }
         const [label, seq, title] = k;
         return (
-          <button key={label} className="key" title={title} onPointerDown={keep} onClick={() => press(seq)}>
+          <button key={label} className={`key ${label === 'esc' || label === '^C' ? 'ends' : ''}`} title={title} onPointerDown={keep} onClick={() => press(seq)}>
             {label}
           </button>
         );

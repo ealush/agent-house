@@ -24,7 +24,8 @@ header doesn't repeat them.
 ### VIEW-2 · Phone header — shipped
 
 56 px. Back (a flat circle, 44) · the title, then how it stands (or, with nothing to say, what its review
-waits for), over one line with its project and branch alone · one flat capsule: the view you aren't in
+waits for), over one line with its project and branch alone · while it has subagents, their mark and how many
+work (all of them once none does), which opens them · one flat capsule: the view you aren't in
 (chat or terminal), and ···. Below it, the session's **tabs** pick what you look at:
 Session, Diff, Files, Chat, Queue, Snapshots, Preview (and Stack while the
 branch is in review), as icons with the open one named, so they all fit.
@@ -105,9 +106,8 @@ older pages on demand). Same live session; switching views restarts nothing.
   message offers (copy, more, restore, its time) shows in the gap under it on a
   pointer's rest or the keyboard's focus, so nothing moves; a finger has it, and the
   time, in the message's menu. A turn ends with when it did; how long it took is in the message's menu.
-- **Tables** wrap; one still too wide scrolls inside itself. On a phone, one whose
-  columns don't fit side by side is stacked: each row a block, each cell with its
-  column's name (`TableBox.tsx`), so no column is ever cut off. Where the names stand over their
+- **Tables** wrap; one still too wide scrolls inside itself, and on a phone it's stacked (below,
+  `TableBox.tsx`), so no column is ever cut off. Where the names stand over their
   cells, a row's first cell is its heading, and its column is named once.
 - **Steps** are quiet lines with no box. Opened, one keeps its line, with how long it took at its end, and what it
   did stands under it on one ground: no boxes in it, and Copy and Run are plain marks.
@@ -118,9 +118,26 @@ older pages on demand). Same live session; switching views restarts nothing.
   those folders aren't browsed. Raw HTML never renders. A picture on the host
   (`![…](shot.png)`, relative to the session's folder, or a path) draws in the
   message and opens in the viewer; one on the web stays its name.
+- **Points**: a list in an agent's answer whose every item opens in bold, or with a pull request's
+  name (two items or more; no boxes to tick). Where the bullet was stands a mark; a numbered list keeps its
+  numbers. What follows an item's opening stands beside it when it fits on that line, else under it. The words
+  are the agent's, all of them, in their order: a mark is a picture with a label, so quoting an item, finding it
+  and selecting its words are as in any list. An item about one pull request shows how it stands now: checks
+  passed, running or failed, merged, closed, a draft, that no pull request has its number, or, when there's no
+  word from GitHub, what was last known and when. Each mark has a shape of its own, without its color.
+  Asked for a whole reply at a time, again each minute while it's on screen, and in seconds when there was no word
+  (`GET /api/review/pulls/states`, feature `reviewPullStates`); three minutes without news, and what's shown says
+  how old it is. **A pull request's name**, there or in a sentence, opens a small card: its title, how it stands,
+  and **Review** (or its page on GitHub, when it's no pull request). It stays by the name as the chat moves, and
+  closes once the name is out of sight; Tab goes into it from the name, and on. Nothing here changes a pull
+  request. An older host can't say how one stands: a plain dot, and the name opens the review at once. Both
+  clients follow one list of cases for each:
+  [`points-cases.json`](../../packages/protocol/points-cases.json) and
+  [`pull-stands.json`](../../packages/protocol/pull-stands.json).
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
-  full width under them. A column's name is said only before a cell that says nothing without it (a number, a
-  tick); a screen reader has every one.
+  full width under them. The first cell is the row's heading. Every other one stands after its column's name: beside
+  it where both fit on a line, else under it. An empty cell isn't there, nor its name, and a column without a name has
+  only its values. A screen reader says each name once.
 - **Quoting a reply** in the app: a brief tap on a message shows its actions,
   where **Quote in Reply** quotes all of it. A swipe right on an agent's reply
   quotes only the block under the finger (a paragraph, a list's item, a code
@@ -145,11 +162,32 @@ older pages on demand). Same live session; switching views restarts nothing.
   letting go reacts), and letting go puts the reactions over it; one tapped
   sends, a tap anywhere else puts them away. On a desktop, the pointer resting
   on a block shows two small buttons at its end: **Quote** (into the box, as a
-  swipe right does) and **React** (the reactions, over the block); on a line of
-  code they stand beside its Copy and Send to terminal, never over them. In the app a
+  swipe right does) and **React** (the reactions, right over that button, which stays
+  and puts them away again); on a line of
+  code they stand beside its Copy and Send to terminal, never over them. As the
+  conversation moves on, they stay where they are under a pointer that's on them, and else
+  go along with the words it rests on, or come for the ones it's on once the feed is still;
+  open reactions stay too, until your own scroll. In the app a
   message's menu and selected words' menu have **React** too, for all of it
   (or the words), as do VoiceOver's actions. Your own bubble and a tool's step
   have no reactions. Not in a session that has ended.
+- **A quote goes to where it's from**: a tap (a click) on a quoted block in one
+  of your messages scrolls to the paragraph, list item, code block or table it
+  quotes, a table's rows to the first of them: a little under the top edge, lit
+  as a search result is. Reduced motion: no glide. **Jump to latest** brings you
+  back. It's found by its words, not its Markdown, in the messages before
+  yours, so quotes sent long ago work too: a whole block, else the block the
+  quoted words begin in, the nearest message first. Under 12 characters the
+  words must be a whole block, or stand in one place only. What you quoted
+  yourself is never the source; your own words are. While it isn't in what's
+  loaded, earlier messages are read ("Looking in earlier messages…"): a second
+  tap or a scroll gives up. Nowhere: "Not found in this conversation", and
+  nothing moves. Selecting words, a hold's menu, swipes and links in the quote
+  stay as they are. For the keyboard and a screen reader each quote has a button,
+  "Go to the quoted text". Both clients follow one list of cases,
+  [`quote-cases.json`](../../packages/protocol/quote-cases.json). In the browser
+  a tap on the quote is this, not the message's menu, which the rest of the
+  bubble and its ··· open.
 - **Files open in their best form**: a link to a file on the host opens in
   the viewer over the conversation (⌘-click: a tab of its own). A Markdown
   document reads rendered, its own Markdown look at a page's width, with
@@ -264,9 +302,26 @@ with the GUI's own diff.
 
 **A key answers only what you could have read** (`askGuard.ts`): held down, or pressed again within
 0.6 s, it still belongs to what was on screen before, so the question that takes an answered one's
-place, or appears as you type, isn't answered by it. A message in the box that would now be taken as
+place, or appears as you type, isn't answered by it. On the web a key (a digit, Enter, Space, the shortcuts for
+Approve and Deny) answers a request only once that has been on the page for 0.4 s, however you came to it: Alt+Down and
+a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
+The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
+them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
+A message in the box that would now be taken as
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.
+
+**A mouse never brings the keyboard to an answer it didn't give** (web, `pressAnswers.ts`): a press that slid
+off, by another button or on the card's words leaves it where you were writing. If the keyboard was on an answer, any
+press takes it off, as it takes the ring away: no key presses what you can't see it on. (A tick you clicked in a form
+does take the next Space, as any box in a browser: you see it change, and nothing is sent.) After that, or a click that
+answered, Space, Enter and digits give nothing on the card until an arrow or Tab goes to a choice, or **Reply** to the
+question, also for what's asked next, however the keyboard had come there. The same goes for what else a press does on a card:
+"Show all", the menu of other ways to answer once it's closed again, and the last pick of a form of several questions,
+after which Ctrl+Enter, Tab or the button sends it, and Enter alone doesn't. After an answer by a key the next
+request takes keys as before.
+A waiting session opened by a pointer, a link or a notification has the keyboard in its message box; one opened by a
+key, or reached by **Reply**, has it on the question. The Terminal view has no message box: there it's the terminal's.
 
 **A tap answers only what has stood there** (`standing.ts`): what a session asks takes no press of a finger
 or a mouse for its first 400 ms, in the conversation and under the terminal as in the Inbox, so the second
@@ -276,6 +331,28 @@ reader's press isn't held back by this. Until then nothing in it shrinks or ligh
 no press looks taken that wasn't. A sign-in stays the same request while the words around its link, code or
 choices move. The decisions on the Jobs page hold the same when one moves up. On the web a request stands
 at the end, over the box, however short the conversation: it's often drawn before that has come, which then moves nothing.
+
+**A press is for what stood under it**, on the web, wherever there is something to answer: the Inbox, a conversation,
+under the terminal, a decision, interrupted sessions, every notice at once, Review's next step, trusting a folder. (What only
+opens, unfolds or puts away one thing takes every press.) As a finger
+or the mouse comes down, the answer there must be the one that has been at that point for 400 ms; if something else
+slid it there (a card above that goes, a machine out of reach, the queue, a command drawn longer), the press is
+nobody's: nothing is sent, and it neither looks nor feels pressed. When the finger came down is what counts, also on
+a page too busy to hear of it at once. And the press stays that answer's, by session, request and answer: lifted over
+another one, or come down on plain words, it gives nothing, however long the other has stood by then. The same goes for
+an answer that was covered: when a toast, a card, a menu or a sheet over it goes, by itself, by a key or by your own
+press, it takes no press there until that's out of
+sight, and for 400 ms more; under a modal, which dims the whole page, no answer does. An answer that moved but is still under the finger
+takes the press, so answers that keep moving never lock, and what the agent goes on writing holds nothing back. Who moved
+it isn't asked: an answer you scrolled to takes its press once it has been under that point for 400 ms, like any other. Keys and a screen reader press no point, and work as always.
+
+**An open request stands still**, on the web, in the Inbox and in a conversation. While it's on the screen, nothing
+that comes, goes or grows round it moves its answers: a machine's line, the bar about an older server, a card above
+that ends, its own command or title drawn longer, what the agent goes on writing. What comes over it goes up, and what
+goes leaves its room empty until the request is over, or until you've scrolled that room off the top. Room a whole card
+left says whose it was, in one quiet line where its title stood: "Orbit · no longer needs you". The queue over the message box keeps the height it had, or
+doesn't show until you've answered, unless you queue something yourself. Your own scroll, keys and presses, and the
+keyboard or a turned phone, move it as ever.
 
 It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
@@ -348,24 +425,60 @@ conversation's "Working" line say so.
   lone one), which opens it among the message's pictures. Any
   chip drags to another place in the text (a press past a few points, a caret
   where it lands); a drag doesn't open it.
-- **Quotes** (app): a quoted reply sits over the words as a quotation, its
-  first lines beside a bar, never as `> ` lines in the text: a tap edits it, its
-  × takes all of it out. The message carries it as `> ` lines ahead of the
-  words. The same block quoted twice is one quote. A reused prompt or a long
-  paste is a chip in a row under the quotes.
+- **Quotes** stand in the message where you write, as many as you like, each a
+  card with a bar and its first lines, never as `> ` lines: drag to reply, write
+  your reply under the quote, drag the next paragraph, write under that one. A
+  quote goes in on a line of its own under the line the caret is in (over it with
+  the caret at its very start; under a block of code, never into it), and the
+  caret stands on an empty line under it with the keyboard up. In a box you
+  aren't writing in, that's where you last were, else the end. What's sent is
+  what you see, in that order: `> ` lines, a blank line, your words, a blank
+  line, the next quote. The same block quoted twice in a row is one quote;
+  further down it may stand again.
+  - A tap on a quote edits it, its × takes it out. Backspace right under it (or
+    Delete right over it) marks it, a second takes it out; your words on either
+    side are joined with a line break. Undo brings it back in its place.
+  - The caret, a selection, copy, cut, undo, dictation and input methods go on
+    through the whole message: the caret never stands in a quote, a selection
+    takes it whole, and it's copied as `> ` lines, whole.
+  - A draft keeps no more than its text: a run of `> ` lines with a blank line or
+    the text's end on either side is a quote when it's opened (on another device,
+    from the queue, back from "Not sent"), unless it's in a block of code, or the
+    draft wouldn't be sent as the same text again. Both clients are held to one
+    list of cases, `packages/protocol/quotes-in-place-cases.json`.
+  - A quote is in the text the moment you let go: what you type next is under it. On
+    a page just opened, which can't draw cards yet, it's its `> ` lines until it can.
+  - A reused prompt or a long paste is a chip in a row over the message, and goes
+    first in it.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
-  the top queued message; Esc in an empty composer stops the turn.
-- **Queue tray** above the box while anything is queued (SES-6).
+  the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
+  did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
+- **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the
+  conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
+  words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
+  for the next one. Each row has its place's number, which with two or more is the handle it's dragged by, two
+  lines of its words, and Send now, Edit and Remove beside them (under them in a column
+  narrower than a phone's).
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
   that the agent can't read or change files in it. You can still write to it.
-- **Draft** kept on the host (CON-4); "from iPhone" when it came from another
+- **Draft** kept on the host (CON-4), and whose it is as the host knows it: "Sender unknown" when it can't say, and no session writes one; "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.
+- What you type right behind going to another session is in that session's message, from the first letter, and
+  never in the one you left (web). Arrows, Enter and shortcuts pressed meanwhile stay with the list. A digit right
+  behind a key that goes to a session with a question is for nobody, and the question has the keyboard for the next one.
+- With words in the box already, what you type goes on where you were in them, or at their end if you
+  weren't in that box on this page (web).
 
 ### VIEW-8 · Ended session — shipped
 
 An ended session stays in place: its conversation (GUI) or last screen, and
 **Resume** (⌘↵). Typing a message resumes it (SES-5).
+
+It has ended when its host says so. Until a page has heard anything of its session (it's just been
+started, or a link named one this device hasn't been told of) the app says nothing of how it stands: no
+name, no *Ended*, no *Resume*, and the box doesn't say a message resumes it. Everywhere that names a
+session names it by its uid, and opens it where it runs: a review's **Made in** and **Fixes** too.
 
 ## Side panels
 
@@ -385,7 +498,9 @@ nothing in it says so in one line at the top.
 
 Uncommitted changes of the session's checkout, per file with real line
 numbers. **Click a line** to send the agent a comment anchored to that file,
-line and code. Footer: branch · files · +/−. Shells too (not agent-only).
+line and code. The changes stand still while you write it, so it quotes the line you saw;
+left half-written, it's there when you come back, on its line if that still says the same,
+else in the box of the next line you open. Footer: branch · files · +/−. Shells too (not agent-only).
 
 ### VIEW-10 · Files — shipped
 

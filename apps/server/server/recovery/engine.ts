@@ -182,7 +182,7 @@ export class RecoveryEngine {
 
   /** A session found gone: if it was working and you didn't end it, it crashed (or the host restarted). */
   sessionEnded(r: SessionRecord, lastStatus: string) {
-    if (!r.harnessId || r.harness === 'shell' || r.meta['ah.endedBy'] === 'you') return;
+    if (!r.harnessId || r.harness === 'shell' || r.meta['ah.endedBy']) return;
     if (lastStatus !== 'busy' && lastStatus !== 'waiting') return;
     const key = conversationKey(r.harness, r.harnessId, r.id);
     void this.note(r.id, key, { reason: 'process_exit', retryable: true, text: "The agent's process ended while it was working (a crash, or the host restarted)." }, 'lifecycle', -1).catch((err) => console.error('recovery:', err));
@@ -215,7 +215,7 @@ export class RecoveryEngine {
       const before = this.seen.get(w.uid);
       this.seen.set(w.uid, { agent: w.agent, status: w.status });
       const rec = this.deps.record(w.uid);
-      if (before?.agent && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && rec.meta['ah.endedBy'] !== 'you') {
+      if (before?.agent && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && !rec.meta['ah.endedBy']) {
         const key = conversationKey(rec.harness, rec.harnessId, w.uid);
         await this.readToCrash(w.uid, key);
         await this.note(w.uid, key, { reason: 'process_exit', retryable: true, text: "The agent's process ended while it was working; its window is still there." }, 'lifecycle', -1);

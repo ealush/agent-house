@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { pr, world } from '../reviewWorld.ts';
+import { markReviewed } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -179,6 +180,77 @@ test('a merge that stops partway stays on screen until it is put away: what is m
   await ctx.close();
 });
 
+for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['desktop', { viewport: { width: 1280, height: 860 } }]] as const)
+  test(`${name}: while it merges, the dialog shows what you confirmed, not the stack as the merge changes it`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, errors } = await open(options);
+    const api = `/api/review/stacks/${stackId}`;
+    // The stack's own page, which reads the stack again at each change of it.
+    await page.goto(`http://localhost:${ah.port}/#review/${stackId}`);
+    await page.getByRole('button', { name: 'Merge the stack…' }).click();
+    const dialog = page.locator('dialog.review-merge-stack');
+    const optIn = dialog.getByRole('checkbox', { name: /^Mark .* reviewed at the versions? shown/ });
+    await optIn.check();
+    await dialog.getByRole('radio', { name: 'Just #2' }).click();
+    // A merge begins by marking its layers reviewed, then waits for GitHub: here until it's let go. Nothing lands.
+    let letGo!: () => void;
+    let letRead = () => {};
+    const held = new Promise<void>((done) => (letGo = done));
+    await page.route(`**${api}/merge`, async (r) => {
+      await held;
+      await r.fulfill({ json: { merged: [], restack: [], waiting: null, stopped: { pr: 2, why: 'GitHub says a check is required.' }, next: 2 } });
+    });
+    const shown = () => dialog.evaluate((el) => [el.querySelector('.stack-land')!.textContent, el.querySelector('.mark-opt')?.textContent, el.querySelector('.merge-note')?.textContent ?? null, (el as HTMLElement).offsetHeight]);
+    await page.waitForTimeout(500);
+    const confirmed = await shown();
+    await dialog.getByRole('button', { name: /^Mark reviewed & merge #2/ }).click();
+    await dialog.getByRole('button', { name: 'Merging…' }).waitFor();
+    // The page has the marked stack once it asked for it and got it.
+    const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(api) && r.ok());
+    assert.equal(await markReviewed(ah, stackId, 2), 200);
+    await (await reread).finished();
+    await page.waitForTimeout(500);
+    try {
+      assert.deepEqual(await shown(), confirmed);
+      assert.equal(await optIn.isChecked(), true);
+      if (shots) await page.screenshot({ path: join(shots, `${name}-dialog-merging.png`) });
+      // Refused: now it's the stack as it is, which can be asked for again. That stack is slow to come: until
+      // it's here the merge isn't answered, and then what stopped it and its list are there at once.
+      let asked!: () => void;
+      const reading = new Promise<void>((done) => (asked = done));
+      const slow = new Promise<void>((done) => (letRead = done));
+      await page.route(`**${api}`, async (r) => {
+        asked();
+        await slow;
+        await r.continue();
+      });
+      await dialog.evaluate((el) => {
+        const seen: { button: string; row: string }[] = ((window as unknown as { seen: unknown }).seen = []);
+        new MutationObserver(() => {
+          if (!el.querySelector('[role=alert]')) return;
+          seen.push({ button: el.querySelector('[type=submit]')!.textContent!, row: [...el.querySelectorAll('.land-row')].find((r) => r.textContent!.includes('#2'))!.textContent! });
+        }).observe(el, { subtree: true, childList: true, characterData: true });
+      });
+      letGo();
+      await reading;
+      await page.waitForTimeout(300);
+      assert.deepEqual([await dialog.getByRole('alert').count(), await dialog.getByRole('button', { name: 'Merging…' }).count()], [0, 1], 'not said before its list is here');
+      letRead();
+      await dialog.getByRole('alert').filter({ hasText: 'Nothing merged: it stopped at #2' }).waitFor();
+      const seen = await page.evaluate(() => (window as unknown as { seen: { button: string; row: string }[] }).seen);
+      assert.ok(seen.length > 0);
+      for (const at of seen) {
+        assert.match(at.button, /^Merge #2/);
+        assert.match(at.row, /Ready/);
+      }
+    } finally {
+      letGo();
+      letRead();
+      await http(ah, 'POST', `${api}/layers/2/approve`, { body: { approved: false } });
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 test('a push while the merge dialog is open: nothing is marked or merged, and the tick is for the heads it named', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await card.hover();
@@ -221,7 +293,7 @@ test('another client puts a pull request into the stack while the merge dialog i
   const api = `/api/review/stacks/${stackId}`;
   assert.equal((await http(ah, 'POST', `${api}/sync`, { body: {} })).status, 200);
   assert.equal((await http(ah, 'PATCH', api, { body: { order: [1, 2, 5, 3] } })).status, 200);
-  assert.equal((await http(ah, 'POST', `${api}/layers/5/approve`, { body: {} })).status, 200);
+  assert.equal(await markReviewed(ah, stackId, 5), 200);
   const sent = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith(`${api}/merge`));
   await dialog.getByRole('button', { name: /^Mark reviewed & merge all 2/ }).click();
   assert.deepEqual((await sent).postDataJSON().plan.map((x: { pr: number; head: string }) => [x.pr, x.head.length]), [[2, 40], [3, 40]], 'it sends what it listed');
@@ -247,7 +319,44 @@ test('another client puts a pull request into the stack while the merge dialog i
   writeFileSync(w.stateFile, JSON.stringify(after));
 });
 
-test('a push while you write a verdict for GitHub: it is refused, not given to the new commit', { skip, timeout: 120_000 }, async () => {
+test('the tick names what it marks, also once the next layer is reviewed and the one above it is not', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, card, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  const api = `/api/review/stacks/${stackId}`;
+  await card.hover();
+  await card.getByRole('button', { name: /^Merge / }).click();
+  const dialog = page.locator('dialog.review-merge-stack');
+  const words = () => dialog.locator('.mark-opt').innerText();
+  const press = (name: RegExp) => dialog.getByRole('button', { name }).click();
+  await dialog.getByRole('checkbox').check();
+  await dialog.getByRole('radio', { name: 'Just #2' }).click();
+  assert.equal(await words(), 'Mark #2 reviewed at the version shown, and merge it');
+  // The merge marks #2, then GitHub refuses it: #2 is reviewed, #3 isn't, and "Just #2" was the choice.
+  await page.route(`**${api}/merge`, async (r) => {
+    assert.equal(await markReviewed(ah, stackId, 2), 200);
+    await r.fulfill({ json: { merged: [], restack: [], waiting: null, stopped: { pr: 2, why: 'GitHub says a check is required.' }, next: 2 } });
+  });
+  await press(/^Mark reviewed & merge #2/);
+  await dialog.getByRole('alert').waitFor();
+  try {
+    await dialog.getByRole('button', { name: 'Merge #2', exact: true }).waitFor();
+    assert.equal(await words(), 'Mark #3 reviewed at the version shown, and merge it');
+    // Ticked, #3 is in it.
+    await dialog.getByRole('checkbox').check();
+    assert.equal(await dialog.getByRole('radio', { name: 'All 2' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await words(), 'Mark #3 reviewed at the version shown, and merge it');
+    await dialog.getByRole('button', { name: 'Mark reviewed & merge all 2' }).waitFor();
+    // Just #2 again: there's nothing to mark, so nothing to tick.
+    await dialog.getByRole('radio', { name: 'Just #2' }).click();
+    await dialog.getByRole('button', { name: 'Merge #2', exact: true }).waitFor();
+    assert.equal(await dialog.getByRole('checkbox').count(), 0);
+  } finally {
+    await http(ah, 'POST', `${api}/layers/2/approve`, { body: { approved: false } });
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a push while you write a verdict for GitHub: refused if the page has not heard of it, off with the reason once it has, never given to the new commit', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
   await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);
   await page.getByRole('button', { name: 'Review on GitHub', exact: true }).click();
@@ -260,15 +369,47 @@ test('a push while you write a verdict for GitHub: it is refused, not given to t
   const now = JSON.parse(readFileSync(w.stateFile, 'utf8'));
   now.prs.find((p: { number: number }) => p.number === 3).headRefOid = pushed;
   writeFileSync(w.stateFile, JSON.stringify(now));
-  // The page under the dialog reads the new commit.
-  const read = page.waitForResponse(async (r) => r.request().method() === 'GET' && r.url().endsWith(`/stacks/${stackId}`) && (await r.text()).includes(pushed), { timeout: 40_000 });
+  // The page hasn't heard of the push: until the verdict is sent it goes on being told of the old commit.
+  const old = (await http(ah, 'GET', `/api/review/stacks/${stackId}`)).json();
+  let deaf = true;
+  await page.route(`**/api/review/stacks/${stackId}`, (route) => (deaf && route.request().method() === 'GET' ? route.fulfill({ json: old }) : route.fallback()));
+  await page.route(`**/api/review/stacks/${stackId}/layers/3/github-review`, (route) => ((deaf = false), route.fallback()));
   assert.equal((await http(ah, 'POST', `/api/review/stacks/${stackId}/sync`, { body: {} })).status, 200);
-  await read;
-  await page.waitForTimeout(300);
+  await dialog.locator('textarea').fill('What I read is right.');
   assert.match(await dialog.innerText(), new RegExp(`at ${opened}`), 'still about the commit it was opened on');
   await dialog.getByRole('button', { name: /^Approve/ }).click();
   await dialog.getByRole('alert').filter({ hasText: `#3 moved on (${pushed.slice(0, 7)})` }).waitFor({ timeout: 20_000 });
+  // From then on it's off and says why, on the same commit, with your words kept.
+  const why = 'A new push came after the code you see. Show it first.';
+  await dialog.locator('.verdict.off', { hasText: why }).first().waitFor({ timeout: 20_000 });
+  assert.equal(await dialog.getByRole('button', { name: /^Approve/ }).isDisabled(), true);
+  assert.equal(await dialog.getByRole('button', { name: /^Approve/ }).getAttribute('title'), why);
+  assert.match(await dialog.innerText(), new RegExp(`at ${opened}`), 'still about the commit it was opened on');
+  assert.equal(await dialog.locator('textarea').inputValue(), 'What I read is right.');
   assert.equal((JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('a press slid off a verdict gives none: the words you go on typing are the message’s', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await open({ viewport: { width: 1280, height: 860 } });
+  await page.evaluate((h) => void (location.hash = h), `review/${stackId}/3`);
+  await page.getByRole('button', { name: 'Review on GitHub', exact: true }).click();
+  const dialog = page.locator('dialog').filter({ hasText: 'Straight to its author' });
+  await dialog.getByRole('radio', { name: /^Approve/ }).check();
+  const words = dialog.getByRole('textbox', { name: 'What to say on GitHub' });
+  await words.click();
+  await page.keyboard.type('Good');
+  const r = (await dialog.getByRole('button', { name: /^Approve/ }).boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width / 2, r.y - 120, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(700);
+  await page.keyboard.type(' to go');
+  await page.waitForTimeout(700);
+  assert.equal((JSON.parse(readFileSync(w.stateFile, 'utf8')).reviews ?? []).length, 0, 'GitHub is told nothing');
+  assert.equal(await words.inputValue(), 'Good to go');
   assert.deepEqual(errors, []);
   await ctx.close();
 });

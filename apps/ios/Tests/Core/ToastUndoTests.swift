@@ -24,7 +24,7 @@ private func makeTestScene(_ id: String) throws -> SceneModel {
     let scene = try makeTestScene("undo-test")
     var runs = 0
 
-    scene.toast("Pinned “Test”", undo: { runs += 1 })
+    scene.toast("Deleted “Test”", undo: { runs += 1 })
     let firstID = scene.toasts.last?.id
     #expect(firstID != nil)
     #expect(scene.toasts.last?.undoTitle == "Undo")
@@ -37,21 +37,9 @@ private func makeTestScene(_ id: String) throws -> SceneModel {
     #expect(scene.toasts.isEmpty)
 
     // Expiry / swipe dismissal discards the undo closure cleanly.
-    scene.toast("Dismissed Alert", undo: { runs += 1 })
+    scene.toast("Deleted Note", undo: { runs += 1 })
     let secondID = scene.toasts.last!.id
     scene.dismissToast(secondID)
     #expect(scene.runToastUndo(secondID) == false)
     #expect(runs == 1)
-}
-
-@MainActor
-@Test func restoreNudgeIgnoresDuplicates() throws {
-    let scene = try makeTestScene("nudge-test")
-    let nudge = SceneModel.Nudge(id: 1, key: "abc123", title: "Worker", agent: "claude", kind: .needsYou)
-
-    scene.restoreNudge(nudge)
-    #expect(scene.nudges.count == 1)
-    // Restoring a nudge for the same session key does not duplicate it.
-    scene.restoreNudge(nudge)
-    #expect(scene.nudges.count == 1)
 }

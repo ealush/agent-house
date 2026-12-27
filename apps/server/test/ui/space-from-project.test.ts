@@ -93,6 +93,18 @@ test('a project with sessions is under Projects, and becomes a Space with them i
   assert.equal(await page.getByRole('radiogroup', { name: 'Agent' }).count(), 0, 'not a session’s');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
+  // Over New session one Escape closes it, and leaves the page under it as it was; the next one closes that.
+  const here = await page.evaluate(() => location.hash);
+  await page.evaluate(() => { location.hash = '#new'; });
+  await page.getByRole('radiogroup', { name: 'Agent' }).waitFor();
+  await page.locator('.sidebar').getByRole('button', { name: 'New Space' }).click();
+  await dialog.getByRole('heading', { name: 'New Space' }).waitFor();
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached', timeout: 5000 });
+  assert.equal(await page.getByRole('radiogroup', { name: 'Agent' }).count(), 1, 'New session is still there');
+  await page.keyboard.press('Escape');
+  await page.getByRole('radiogroup', { name: 'Agent' }).waitFor({ state: 'detached' });
+  await page.evaluate((h) => { location.hash = h; }, here);
 
   // From the project itself: named after it, attached, and what will happen said.
   await page.locator('.side-block', { hasText: 'atlas' }).locator('.side-label').hover();

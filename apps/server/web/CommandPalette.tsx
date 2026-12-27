@@ -1,33 +1,12 @@
 // The command palette and the shortcut table: what opens with ⌘⇧P and ⌘/ (and Settings →
 // Shortcuts), loaded when one opens, not with the page (App and Settings import it on demand).
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { chose } from './askGuard.ts';
 import { DETAILS } from './commandDetails.ts';
 import { Icon, type IconName } from './icons.tsx';
 import { loadRecent, noteRecent, recentKey, recentRows, resolveTree, searchTree, type PaletteNode } from './palette.ts';
-import {
-  COMMANDS,
-  bindingError,
-  chordFromEvent,
-  commandActive,
-  commandDetail,
-  formatChord,
-  hintChord,
-  isMac,
-  isOverridden,
-  modLabel,
-  haveCommandDetails,
-  loadOverrides,
-  matchShortcut,
-  resetAllOverrides,
-  resetOverride,
-  setOverride,
-  setShortcutCapture,
-  whenLabel,
-  returnKey,
-  type Chord,
-  type CommandId,
-  type Overrides,
-} from './shortcuts.ts';
+import { COMMANDS, chordFromEvent, commandActive, commandDetail, formatChord, hintChord, isMac, isOverridden, modLabel, haveCommandDetails, loadOverrides, matchShortcut, resetAllOverrides, resetOverride, setShortcutCapture, returnKey, type Chord, type CommandId, type Overrides } from './shortcuts.ts';
+import { bindingError, setOverride, whenLabel } from './shortcutEditing.ts';
 // What the palette offers of Settings comes with it (App.tsx registers it).
 export { settingsNodes } from './settingsNodes.ts';
 import { Keycaps, useShortcutRevision } from './shortcuts.tsx';
@@ -35,7 +14,9 @@ import { PHONE, SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { useCombobox } from './combobox.ts';
 import { AgentLogo } from './logos.tsx';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
+// Go to lists the notes (App's provider): they come with the palette, if they aren't here yet.
+import './useNotes.ts';
 
 /** One icon per catalog action. The type fails the build when a command has none. */
 const BASE_ICONS = {
@@ -389,7 +370,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
   const ref = useRef<HTMLDialogElement>(null);
   // The command chosen, run when the sheet is gone; nothing, when it was just closed.
   const chosen = useRef<PaletteNode | null>(null);
-  const { dismiss, props: dialogProps } = useAhDialog(ref, () => (chosen.current ? onRun(chosen.current) : onClose()), true);
+  const { dismiss, choose: leave, props: dialogProps } = useAhDialog(ref, () => (chosen.current ? onRun(chosen.current) : onClose()), true);
   const input = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const [root, setRoot] = useState<PaletteNode | null>(null);
@@ -487,7 +468,7 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
       if (key) noteRecent(key);
       chosen.current = row.node;
     }
-    dismiss();
+    leave();
   };
   const caretAt = (pos: 'start' | 'end') => {
     const el = input.current;
@@ -525,10 +506,9 @@ export function CommandPalette({ onClose, onRun }: { onClose: () => void; onRun:
           up();
         } else if (e.key === 'Backspace' && !query && stack.length > 1) {
           up();
-        } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-          choose(selected, true);
         } else if (e.key === 'Enter') {
-          choose(selected);
+          chose();
+          choose(selected, e.metaKey || e.ctrlKey);
         } else if (e.key === 'Escape' && query) {
           // Escape steps back one level: the search, then out of a category, then the palette closes.
           setQuery('');

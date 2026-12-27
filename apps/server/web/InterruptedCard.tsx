@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { HistoryItem, HostApi, InterruptCause, Interrupted, InterruptionsState } from './api.ts';
 import { AgentLogo } from './logos.tsx';
+import { REST_MS, RESTS } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 import { look } from './agents.ts';
@@ -22,14 +23,28 @@ export function interruptedLine(i: Pick<Interrupted, 'cause' | 'at'>, plural = f
 /** What it was doing when it was cut off. */
 export const wasWord = (i: Pick<Interrupted, 'midTurn' | 'lastStatus'>) => (!i.midTurn ? 'had finished' : i.lastStatus === 'waiting' ? 'was asking' : 'was working');
 
+/** When a Space's own card was last on the page. */
+let ownLast = -Infinity;
+
 /**
  * Sessions cut off together (server/interruptions): which, what each was doing, and one
  * step to bring them all back. Mid-turn ones go first and are told where they stopped.
  */
-export function InterruptedCard({ incident, sessions, client, onOpen }: { incident: InterruptionsState['incidents'][number]; sessions: HistoryItem[]; client: HostApi; onOpen: (h: HistoryItem) => void }) {
+export function InterruptedCard({ incident, sessions, only, client, onOpen }: { incident: InterruptionsState['incidents'][number]; sessions: HistoryItem[]; /** A Space's page: what's done here is done to these sessions, not to the others cut off with them. */ only?: boolean; client: HostApi; onOpen: (h: HistoryItem) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const n = incident.count;
+  // Its Space went from the page (renamed, or removed elsewhere) and the same buttons are for all of them now: not under a finger that meant these.
+  const [rests, setRests] = useState(false);
+  useLayoutEffect(() => {
+    if (only) return () => void (ownLast = performance.now());
+    const left = ownLast + REST_MS - performance.now();
+    if (left <= 0) return;
+    setRests(true);
+    const t = setTimeout(() => setRests(false), left);
+    return () => clearTimeout(t);
+  }, [only]);
+  const target = only ? { uids: sessions.map((h) => h.ref) } : { incident: incident.id };
   const act = async (key: string, run: () => Promise<{ failed?: Array<{ error: string }> } | unknown>) => {
     setBusy(key);
     setError(null);
@@ -87,10 +102,10 @@ export function InterruptedCard({ incident, sessions, client, onOpen }: { incide
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="card-foot">
-        <button className="btn primary" disabled={!!busy} onClick={() => void act('all', () => client.restoreInterrupted({ incident: incident.id }))}>
+        <button className="btn primary" disabled={!!busy} {...(rests && RESTS)} onClick={() => !rests && void act('all', () => client.restoreInterrupted(target))}>
           {busy === 'all' ? 'Restoring…' : n === 1 ? 'Restore' : 'Restore all'}
         </button>
-        <button className="btn ghost" disabled={!!busy} onClick={() => void act('dismiss', () => client.dismissInterrupted({ incident: incident.id }))}>
+        <button className="btn ghost" disabled={!!busy} {...(rests && RESTS)} onClick={() => !rests && void act('dismiss', () => client.dismissInterrupted(target))}>
           Dismiss
         </button>
         {n === 1 && sessions[0]?.interrupted && (

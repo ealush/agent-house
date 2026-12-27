@@ -494,6 +494,115 @@ func aPageGoingInAboveAConversationAsTallAsTheScreenMovesNothing(_ finger: Trans
     controller.hold(nil)
 }
 
+/// What the UI tests go by (`Watched`) sees words that move, and only those.
+@MainActor
+@Test func theWatcherSeesTheWordsMove() async throws {
+    func turn(_ from: Int) -> FeedBlock {
+        .agent(key: "m\(from)", seq: from, at: 0, items: (from...20).map {
+            .part(key: "m20.\($0)", part: .text("Step \($0), long enough to take a line or two on any screen it is read on, whatever its text size."))
+        })
+    }
+    let rest = (21...26).map { said($0, paragraphs: 3) }
+    let reader = try Reader([turn(18)] + rest)
+    let controller = try await reader.open(), list = try reader.view(controller)
+    controller.hold(.dragging)
+    while list.contentOffset.y > -list.contentInset.top {
+        list.contentOffset.y = max(-list.contentInset.top, list.contentOffset.y - 60)
+        list.layoutIfNeeded()
+    }
+    // A page that carries on the turn at the top, under a finger at rest: the row grows, its words stay.
+    controller.hold(.resting)
+    controller.seeWords()
+    let row = try #require(list.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.height
+    controller.update(TranscriptContent(blocks: [turn(8)] + rest))
+    for _ in 0..<10 {
+        list.layoutIfNeeded()
+        controller.seeWords()
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    let grown = try #require(list.layoutAttributesForItem(at: IndexPath(item: 0, section: 0))).frame.height
+    #expect(grown > row + 100, "the page added nothing to the turn")
+    #expect(controller.pull?.back == 0 && controller.pull?.lost == 0 && controller.pull?.frames == 10, "\(controller.pull.map { "\($0)" } ?? "nothing seen")")
+
+    // At rest, a line that comes in under the words pushes them up, in a row whose end stays: what a turn's time did.
+    controller.hold(nil)
+    controller.seeWords()
+    controller.seeWords()
+    let still = try #require(controller.rest)
+    #expect(still.back == 0 && still.frames == 1)
+    list.contentOffset.y += 22
+    controller.seeWords()
+    let moved = try #require(controller.rest)
+    #expect(moved.back == 1 && abs(moved.most - 22) < 0.5, "\(moved)")
+}
+
+/// A page that's in and not laid out yet is on no frame: one look at it is skipped, and counted as that. Words that
+/// aren't there at the next look are lost, whether the page is laid out by then or still isn't.
+@MainActor
+@Test(arguments: [nil, false, true]) func theWatcherSkipsOneLookAtAPageNotLaidOut(_ goneLaidOut: Bool?) async throws {
+    let rest = (21...26).map { said($0, paragraphs: 2) }
+    let reader = try Reader(rest)
+    let controller = try await reader.open(), list = try reader.view(controller)
+    list.contentOffset.y = -list.contentInset.top
+    list.layoutIfNeeded()
+    controller.seeWords()
+    controller.seeWords()
+    func saw(_ frames: Int, skipped: Int, lost: Int, _ when: String) {
+        let seen = controller.rest
+        #expect(seen?.frames == frames && seen?.skipped == skipped && seen?.lost == lost && seen?.back == 0, "\(when): \(seen.map { "\($0)" } ?? "nothing seen")")
+    }
+    saw(1, skipped: 0, lost: 0, "at rest")
+    controller.update(TranscriptContent(blocks: (7...20).map { said($0, paragraphs: 3) } + rest))
+    try #require(list.layer.needsLayout(), "the page was laid out at once: this says nothing")
+    controller.seeWords()
+    saw(1, skipped: 1, lost: 0, "a page in, not laid out")
+    switch goneLaidOut {
+    case nil:
+        list.layoutIfNeeded()
+        controller.seeWords()
+        saw(2, skipped: 1, lost: 0, "laid out")
+        // Later gone from a list that is laid out, a layout due again or not.
+        for cell in list.visibleCells { cell.isHidden = true }
+        controller.seeWords()
+        saw(2, skipped: 1, lost: 1, "gone")
+        list.setNeedsLayout()
+        controller.seeWords()
+        saw(2, skipped: 1, lost: 2, "gone, a layout due")
+    case false?:
+        controller.seeWords()
+        saw(1, skipped: 1, lost: 1, "still not laid out")
+        controller.seeWords()
+        saw(1, skipped: 1, lost: 2, "and again")
+    case true?:
+        list.layoutIfNeeded()
+        for cell in list.visibleCells { cell.isHidden = true }
+        controller.seeWords()
+        saw(1, skipped: 1, lost: 1, "laid out without them")
+    }
+}
+
+/// What the watcher can't tell: an empty frame on the screen, and a page in right after it, before the look. That one
+/// look passes for a skipped one, and the next doesn't. So the UI tests allow only a few (`EarlierMessagesUITests`).
+@MainActor
+@Test func anEmptyFrameJustBeforeAPagePassesForOneSkippedLook() async throws {
+    let rest = (21...26).map { said($0, paragraphs: 2) }
+    let reader = try Reader(rest)
+    let controller = try await reader.open(), list = try reader.view(controller)
+    list.contentOffset.y = -list.contentInset.top
+    list.layoutIfNeeded()
+    controller.seeWords()
+    controller.seeWords()
+    try #require(controller.rest?.frames == 1 && controller.rest?.lost == 0)
+    // Laid out and drawn without the words.
+    for cell in list.visibleCells { cell.isHidden = true }
+    controller.update(TranscriptContent(blocks: (7...20).map { said($0, paragraphs: 3) } + rest))
+    try #require(list.layer.needsLayout(), "the page was laid out at once: this says nothing")
+    controller.seeWords()
+    #expect(controller.rest?.skipped == 1 && controller.rest?.lost == 0, "\(controller.rest.map { "\($0)" } ?? "nothing seen")")
+    controller.seeWords()
+    #expect(controller.rest?.skipped == 1 && controller.rest?.lost == 1, "\(controller.rest.map { "\($0)" } ?? "nothing seen")")
+}
+
 /// The button over the oldest message is as tall in every state, and at the usual text size a line, as ever.
 @MainActor
 @Test(arguments: [DynamicTypeSize.large, .xxxLarge, .accessibility5]) func theButtonForEarlierMessagesKeepsItsHeight(_ size: DynamicTypeSize) {

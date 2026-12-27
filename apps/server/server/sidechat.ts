@@ -1,6 +1,7 @@
 // Side chat: BYOK chat about a session's change, kept out of the agent's own
 // context. Keys live on the host beside ah's other secrets; every device
 // shares them, and chat history follows the session across devices.
+import { titleLine } from './names.ts';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -153,7 +154,7 @@ function systemPrompt(tools: boolean): string {
 
 function contextBlock(ctx: ChatContext, tools: boolean): string {
   const head = [
-    `Session: ${ctx.title} (${ctx.session})`,
+    `Session: ${titleLine(ctx.title)} (${ctx.session})`,
     ctx.branch ? `Branch: ${ctx.branch}` : null,
     ctx.pr ? `Pull request: #${ctx.pr}` : null,
   ].filter(Boolean).join('\n');

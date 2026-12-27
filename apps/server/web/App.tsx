@@ -2,8 +2,11 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
 import { lazyPage, lazyRetry } from './hostReach.ts';
+// In the page's first load: what it says is that nothing more can be fetched.
+import { Reach } from './Reach.tsx';
 import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
+import { JobsContext } from './asks.ts';
 import { catalogOf } from './presets.ts';
 import { ResumeContext } from './recent.ts';
 import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type Preset, type State, type Win } from './api.ts';
@@ -11,6 +14,7 @@ import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
+import { goesOnUnder, isRelaunching, useRelaunches } from './relaunch.ts';
 import { useSpaces } from './spaces.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
@@ -48,9 +52,11 @@ import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
 import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
-import { EndedSession } from './Ended.tsx';
+import { EndedSession } from './endedPage.ts';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
-import { Workspace, focusPaneNow } from './Workspace.tsx';
+import { focusPaneNow, keepWriting } from './paneFocus.ts';
+import { useLaterPanes } from './laterPanes.ts';
+import { PaneFrames } from './paneFrames.tsx';
 import { balanced, closeLeaf, isPick, pickKey, leaves, moveLeaf, swapLeaf, nudgeDivider, neighborPane, nodeAt, normalizeSplit, paneLeaves, parseLayout, replaceLeaf, splitLeaf, toggleSplit, type LayoutNode, type PaneDir, type Path } from './layout.ts';
 import { lastCwd } from './lastCwd.ts';
 import { onItsWayOut } from './letGo.ts';
@@ -58,9 +64,11 @@ import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Branch.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
+import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
-import { showError } from './ask.tsx';
+import { showError, showMissing } from './ask.tsx';
+import { nameOf, refused, sawAll } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -80,23 +88,26 @@ import { statusWord, needsYou } from './status.ts';
 import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
-import { errorText } from './errors.ts';
+import { cutOff, errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
-import { reviewHash } from './reviewApi.ts';
-import { CreatingReview } from './CreatingReview.tsx';
+import { reviewHash } from './reviewCalls.ts';
 import { ReviewContext } from './reviewContext.ts';
-import { notesBook } from './useNotes.ts';
-import { noteTitle } from './notes.ts';
+import { notesHere, withNotes, withNotesLater } from './notesLater.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
+import { bringBack } from './useDraftSync.ts';
+import { onFull } from './words.ts';
+import { useGoneAnswers } from './goneAnswers.ts';
 import { AgentLogo } from './logos.tsx';
 import { Pressable } from './Pressable.tsx';
-import { isSessionKey, readHash, type LinkPlace } from './place.ts';
+import { handPlace, isSessionKey, readHash } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
+const Workspace = lazyPage(() => import('./Workspace.tsx').then((m) => ({ default: m.Workspace })));
 const Settings = lazyPage(() => import('./Settings.tsx').then((m) => ({ default: m.Settings })));
-// New session: fetched once the page is idle (main.tsx), or when it opens; not in the page's first load.
-const NewDialog = lazyRetry(() => import('./NewDialog.tsx').then((m) => ({ default: m.NewDialog })));
+// New session and the switcher (⌘K): fetched once the page is idle, not in its first load, and drawn as
+// soon as they're asked for, so the words typed right after their keys land in them.
+const NewDialog = lazyPage(() => import('./NewDialog.tsx').then((m) => ({ default: m.NewDialog })));
 const NewSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.NewSpaceDialog })));
 const ReviewPage = lazyPage(() => import('./review/ReviewPage.tsx'));
 const JobsView = lazyPage(() => import('./JobsView.tsx').then((m) => ({ default: m.JobsView })));
@@ -106,15 +117,18 @@ const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ def
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
 // Not needed at first paint: they load right after, off the critical path.
+const CreatingReview = lazyRetry(() => import('./CreatingReview.tsx').then((m) => ({ default: m.CreatingReview })));
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
-const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
 const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
-// The switcher (⌘K): asked for once the page is idle, so its first open doesn't wait.
-const loadSwitcher = () => import('./Switcher.tsx');
-const Switcher = lazyRetry(() => loadSwitcher().then((m) => ({ default: m.Switcher })));
-whenIdle(() => void loadSwitcher().catch(() => {}));
+const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
+whenIdle(Switcher.fetch);
+whenIdle(NewDialog.fetch);
+// A session can end under your hands: what you'd written goes on in its page.
+whenIdle(EndedSession.fetch);
+// Split panes: once idle too, so the first split draws at once.
+whenIdle(Workspace.fetch);
 // The pages too, so the first visit to one isn't a blank page; not where data is being saved.
 if (!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData)
   whenIdle(() => {
@@ -228,7 +242,7 @@ function fromHash(): { page: Page; selected: string | null } {
   // Notes keep the open note after the page: #notes/<id> (web/NotesView.tsx).
   if (h.startsWith('notes/')) h = 'notes';
   // A notification about sessions a crash cut off (server/interruptions): their card is on the Inbox.
-  if (h === 'interrupted' || h === 'sessions') return { page: 'inbox', selected: null };
+  if (h === 'interrupted' || h === 'sessions' || h === 'all') return { page: 'inbox', selected: null };
   if (searchLink() || newLink()) return { page: 'inbox', selected: null };
   if ((PAGES as readonly string[]).includes(h)) return { page: h as Page, selected: null };
   if (isSessionKey(h)) return { page: 'inbox', selected: h };
@@ -242,11 +256,7 @@ function fromHash(): { page: Page; selected: string | null } {
 function handLinkPlace() {
   const { path, place } = readHash(location.hash);
   if (!isSessionKey(path) || !Object.keys(place).length) return;
-  const detail: LinkPlace = { key: path, ...place, at: Date.now() };
-  try {
-    sessionStorage.setItem('ah.linkPlace', JSON.stringify(detail));
-  } catch {}
-  window.dispatchEvent(new CustomEvent('ah:link-place', { detail }));
+  handPlace(path, place);
 }
 
 /** What a message held behind a screen in front of the agent's prompt waits for. */
@@ -256,6 +266,8 @@ const HELD: Record<NonNullable<SendResult['held']>, string> = {
   setup: 'Your message goes in once the setup screen is answered',
   picker: 'Your message goes in once its question is answered',
 };
+
+const ASKS_ELSE = 'It’s asking something else now.';
 
 export function App({ onLock }: { onLock: () => void }) {
   const [{ page, selected }, setRoute] = useState(fromHash);
@@ -301,6 +313,24 @@ export function App({ onLock }: { onLock: () => void }) {
     if (searchLink() && !touch && !narrow) setFocusSearch((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // What a closed page had written and not handed over is back where it was; a message it couldn't send, said
+  // where its session isn't open.
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && void bringBack();
+    const said = (e: Event) => {
+      const { uid } = (e as CustomEvent<{ uid: string }>).detail;
+      toast({ text: "A message wasn't sent", tone: 'error', action: { label: 'Open', run: () => void (location.hash = `#${uid}`) } });
+    };
+    void bringBack();
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('ah:not-sent', said);
+    const off = onFull(() => toast({ text: "This browser can't keep what you write", detail: 'Until the host has it, it is only on this page: a reload loses it.', tone: 'error' }));
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('ah:not-sent', said);
+      off();
+    };
+  }, []);
   // The page's live regions are there, empty, before anything is said into them (announce.ts).
   useEffect(prepareAnnouncements, []);
   // Too narrow to keep the sidebar beside the page, too wide for the phone's layout: an iPad in
@@ -329,6 +359,8 @@ export function App({ onLock }: { onLock: () => void }) {
     try {
       const parsed = parseLayout(JSON.parse(readLayout() ?? 'null'));
       const split = normalizeSplit(parsed);
+      // Panes are up as the page opens: their code is asked for now, not once the page is idle.
+      if (split) Workspace.fetch();
       if (parsed && !split) resumeSolo.current = paneLeaves(parsed)[0]?.sessionKey ?? null;
       return split;
     } catch {
@@ -336,6 +368,21 @@ export function App({ onLock }: { onLock: () => void }) {
     }
   });
   const [focusPath, setFocusPath] = useState<Path | null>(null);
+  // Only a page that opens with a split can have one before the panes' code is here: their frames show meanwhile. Any
+  // other split is asked for through `later` (laterPanes.ts). Missing for good, the split gives way to one of its sessions.
+  const [, panesCame] = useState(false);
+  const withoutPanes = useRef(() => {});
+  withoutPanes.current = () => {
+    if (!layout) return;
+    const keys = paneLeaves(layout).map((p) => p.sessionKey);
+    setLayoutState(null);
+    setFocusPath(null);
+    go({ selected: keys.find((key) => state?.windows.some((w) => w.key === key)) ?? null }, { history: 'replace', still: true });
+    showMissing('Couldn’t open the split');
+  };
+  useEffect(() => {
+    if (layout && !Workspace.here()) Workspace.wait().then(() => panesCame(true), () => withoutPanes.current());
+  }, []);
   // The single session a split was just made from, so its pane grows out of the full view.
   const splitOrigin = useRef<string | null>(null);
   /** The session open last, which a note opened as a pane goes beside. */
@@ -373,24 +420,28 @@ export function App({ onLock }: { onLock: () => void }) {
     lastState.current = s;
     attention.current?.observe(s);
   });
+  const jobsHere = useMemo(() => (state ? { host: state.hostname, jobs: state.jobs ?? undefined } : null), [state?.hostname, state?.jobs]);
   // Notes (web/notes.ts) live on this page's host; the stream's cursor says when to pull.
   const notesOn = (state?.features?.notes ?? 0) > 0;
   /** A session started from a note: the note says so, here at once and on the host when it keeps notes' sessions (SCR-8). */
   function noteStarted(noteId: string, host: string, uid: string) {
-    const book = notesBook();
-    const note = book.get(noteId);
-    if (!note || !state) return;
-    const title = hostState(host)?.windows.find((w) => w.uid === uid)?.title ?? noteTitle(note);
-    book.recordSession(noteId, { uid, host, title, via: 'start', at: Math.floor(Date.now() / 1000) });
-    if (note.revision > 0 && (state.features?.notes ?? 0) >= 2) {
-      void clientFor(state.hostname)
-        .noteSession(noteId, host === state.hostname ? { uid } : { uid, host, title })
-        .then((dto) => book.merge(dto))
-        .catch(() => {});
-    }
+    if (!state) return;
+    withNotes(({ notesBook, noteTitle }) => {
+      const book = notesBook();
+      const note = book.get(noteId);
+      if (!note) return;
+      const title = hostState(host)?.windows.find((w) => w.uid === uid)?.title ?? noteTitle(note);
+      book.recordSession(noteId, { uid, host, title, via: 'start', at: Math.floor(Date.now() / 1000) });
+      if (note.revision > 0 && (state.features?.notes ?? 0) >= 2) {
+        void clientFor(state.hostname)
+          .noteSession(noteId, host === state.hostname ? { uid } : { uid, host, title })
+          .then((dto) => book.merge(dto))
+          .catch(() => {});
+      }
+    });
   }
   useEffect(() => {
-    if (notesOn) notesBook().heard(state?.notes);
+    if (notesOn) withNotesLater((m) => m.notesBook().heard(lastState.current?.notes));
   }, [notesOn, state?.notes?.cursor]);
   const savedGroups = useSavedGroups((state?.hosts.length ?? 0) > 1);
   // The sidebar's order (Sort sessions): the next and previous session walk it as it's drawn.
@@ -412,6 +463,7 @@ export function App({ onLock }: { onLock: () => void }) {
         },
       );
   };
+  useGoneAnswers(state, clientFor);
   const endedFor = (key: string | null) => (key && state?.history.find((h) => h.kind === 'ended' && keyFor(h.host, h.ref) === key)) || null;
 
   function toggleSide() {
@@ -456,6 +508,39 @@ export function App({ onLock }: { onLock: () => void }) {
    * already moved the URL.
    */
   const going = useRef({ page, selected });
+  const creatingNow = useRef(creating);
+  creatingNow.current = creating;
+  const layoutNow = useRef(layout);
+  layoutNow.current = layout;
+  const paneNow = useRef(focusPath);
+  paneNow.current = focusPath;
+  /**
+   * For what takes a while to come: asked here, it says later whether you're still there, with nothing opened
+   * over it since. In a split that's the same pane of the same panes, unless what comes knows its own (`anyPane`).
+   */
+  function fromHere(anyPane = false) {
+    const at = going.current;
+    const over = creatingNow.current;
+    const [split, pane] = [layoutNow.current, paneNow.current?.join('/')];
+    const samePane = () => layoutNow.current === split && paneNow.current?.join('/') === pane;
+    return () => sameRoute(going.current, at) && creatingNow.current === over && (anyPane || samePane());
+  }
+  /** New session over whatever is there: one open by then is set aside with what's in it (NewDialog.tsx). */
+  const openAnew = (next: typeof creating) => {
+    flushSync(() => setCreating(null));
+    setCreating(next);
+  };
+  /**
+   * New session with a first message from `w`. When that has to be put together first, it opens for whoever is still
+   * there; gone elsewhere, a notice says it's ready, and opens it.
+   */
+  async function startWith(w: Win, prompt: string | Promise<string>, preset?: string) {
+    const still = fromHere();
+    const about = { cwd: w.projectPath, host: w.host, prompt: await prompt, preset };
+    if (still()) return setCreating(about);
+    const run = () => openAnew(about);
+    toast({ text: `Ready to continue${preset ? ` in ${look(preset).name}` : ''}`, detail: w.title, ms: 10_000, action: { label: 'Open', run } });
+  }
   /** New session gives way to where you go. What was typed and chosen in it is there when it opens again (NewDialog.tsx). */
   const leaveNew = (open: typeof creating) => setCreating((now) => (now === open ? null : now));
   function go(next: { page?: Page; selected?: string | null }, how: { still?: boolean; history?: 'push' | 'replace' | 'none'; path?: string; /** Whether it leaves New session, which stands over the page: going somewhere does (even to the page under it), setting the address right doesn't. */ leaves?: boolean } = {}) {
@@ -585,6 +670,8 @@ export function App({ onLock }: { onLock: () => void }) {
     }
     if (o.focus) focusWhenThere('.note-text', 350);
   };
+  const openNoteRef = useRef(openNote);
+  openNoteRef.current = openNote;
 
   const focusPane = (dir: PaneDir) => {
     if (!layout) return;
@@ -657,7 +744,19 @@ export function App({ onLock }: { onLock: () => void }) {
   useCommand('go-jobs', () => showPage('jobs'));
   useCommand('go-usage', () => showPage('usage'));
   useCommand('go-notes', () => showPage('notes'), notesOn);
-  useCommand('new-note', () => openNote(notesBook().create().id, { focus: true }), notesOn);
+  useCommand(
+    'new-note',
+    () => {
+      // Asked for before the notes are here: their page at once, and the note in it as they come, if that's still where you are.
+      const asked = !notesHere();
+      if (asked) showPage('notes');
+      withNotes(
+        (m) => (!asked || readHash(location.hash).path === 'notes') && openNoteRef.current(m.notesBook().create().id, { focus: true }),
+        () => showMissing('Couldn’t open a new note'),
+      );
+    },
+    notesOn,
+  );
   useCommand('go-settings', () => showPage('settings'));
   // Search is the Inbox's field: the command shows the Inbox and puts the keyboard there.
   useCommand('go-search', () => {
@@ -706,6 +805,9 @@ export function App({ onLock }: { onLock: () => void }) {
     setSpacesState(next);
     saveSpaces(next);
   };
+  const later = useLaterPanes(Workspace, !!layout, `${page} ${selected} ${spaces.current}`);
+  /** As they are when a message's Open is pressed, not when it came up. */
+  const lateRef = useRef({ switchWorkspace: (_: number) => {}, openNoteAsPane });
   const nowSlot = (): Slot => ({ layout, selected: layout ? null : selected });
   const showSlot = (slot: Slot, how: { still?: boolean } = {}) => {
     setZoom(false);
@@ -713,16 +815,21 @@ export function App({ onLock }: { onLock: () => void }) {
     if (!slot.layout) go({ page: 'inbox', selected: slot.selected }, how);
   };
   const switchWorkspace = (n: number) => {
-    if (n === spaces.current) return;
+    if (n === spaces.current) return later.drop();
     const r = switchTo(spaces, n, nowSlot());
-    transition(() => {
-      setSpaces(r.spaces);
-      showSlot(r.show, { still: true });
-    }, n > spaces.current ? 'next' : 'prev');
-    // The sidebar's workspace row and the slide already say where you are; only a
-    // collapsed sidebar leaves the number unsaid.
-    if (!sideOpen || narrow) flash(`Workspace ${n}`);
+    const show = () => {
+      transition(() => {
+        setSpaces(r.spaces);
+        showSlot(r.show, { still: true });
+      }, n > spaces.current ? 'next' : 'prev');
+      // The sidebar's workspace row and the slide already say where you are; only a
+      // collapsed sidebar leaves the number unsaid.
+      if (!sideOpen || narrow) flash(`Workspace ${n}`);
+    };
+    if (!r.show.layout) return show();
+    later.ask({ what: `workspace ${n}`, says: `Opening workspace ${n}…`, ready: { says: `Workspace ${n} is ready`, go: () => lateRef.current.switchWorkspace(n) }, run: show });
   };
+  lateRef.current = { switchWorkspace, openNoteAsPane };
   const sendToWorkspace = (n: number) => {
     const key = layout ? focusKey : selected;
     if (!key || n === spaces.current) return;
@@ -767,7 +874,8 @@ export function App({ onLock }: { onLock: () => void }) {
     setSwitching(true);
   }, !!selected || !!layout);
   useCommand('scratchpad', () => void toggleScratch());
-  useEffect(() => {
+  // Before it's painted: chosen in the palette, a timer turns it on, and the first key an effect missed would reach what's behind.
+  useLayoutEffect(() => {
     if (!submap) return;
     const DIRS: Record<string, PaneDir> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down', h: 'left', l: 'right', k: 'up', j: 'down' };
     const key = (e: KeyboardEvent) => {
@@ -840,8 +948,7 @@ export function App({ onLock }: { onLock: () => void }) {
       setLayout(splitLeaf(layout, at, dir === 'right' ? 'horizontal' : 'vertical', key));
       setFocusPath([...at, 'second']);
     } else if (selected && selected !== key) {
-      splitFrom(selected, dir, key);
-      setFocusPath(['second']);
+      splitFrom(selected, dir, key, false, true);
     } else open(key);
   }
 
@@ -860,11 +967,14 @@ export function App({ onLock }: { onLock: () => void }) {
     } catch {}
     if (!key || !state.windows.some((w) => w.key === key)) {
       const host = state.hostname;
+      const still = fromHere();
       try {
         const out = await clientFor(host).create({ preset: 'shell', cwd: '~', session: state.defaultSession, label: 'scratch', resume: false });
         await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
         key = keyFor(host, out.uid);
         localStorage.setItem('ah.scratch', key);
+        // Gone elsewhere: it's there for the next press.
+        if (!still()) return;
       } catch (e) {
         return showError(e, "Couldn't start the scratchpad shell");
       }
@@ -900,14 +1010,16 @@ export function App({ onLock }: { onLock: () => void }) {
           label: `New ${p.name}`,
           agent: p.id === 'shell' ? null : p.id,
           detail: 'Starts at once with its defaults',
-          run: () =>
+          run: () => {
+            const still = fromHere();
             void clientFor(host)
               .create({ preset: p.id, cwd: path, session: state.defaultSession, label: '', resume: false })
               .then(async (out) => {
                 await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
-                open(keyFor(host, out.uid));
+                if (still()) open(keyFor(host, out.uid));
               })
-              .catch((e) => showError(e, `Couldn't start ${p.name}`)),
+              .catch((e) => showError(e, `Couldn't start ${p.name}`));
+          },
         })),
         { key: 'custom', label: 'New session with options…', icon: 'plus' as const, run: () => setCreating({ cwd: path, host }) },
       ],
@@ -929,10 +1041,11 @@ export function App({ onLock }: { onLock: () => void }) {
   // Palette → Go to: every note, the latest written first.
   usePaletteProvider(
     'notes',
-    () =>
-      notesBook()
-        .list()
-        .map((n) => ({ key: `note:${n.id}`, label: noteTitle(n), icon: 'note' as const, detail: n.project ? `Note · ${n.project.path.split('/').pop()}` : 'Note', terms: ['note'] as const, run: () => openNote(n.id) })),
+    () => {
+      const notes = notesHere();
+      if (!notes) return [];
+      return notes.notesBook().list().map((n) => ({ key: `note:${n.id}`, label: notes.noteTitle(n), icon: 'note' as const, detail: n.project ? `Note · ${n.project.path.split('/').pop()}` : 'Note', terms: ['note'] as const, run: () => openNote(n.id) }));
+    },
     notesOn,
   );
 
@@ -995,7 +1108,9 @@ export function App({ onLock }: { onLock: () => void }) {
    * first one in the sidebar; with no session at all, beside a pane that asks what goes there.
    */
   function openNoteAsPane(id: string) {
-    const note = `note:${id}`;
+    later.ask({ what: `note ${id}`, says: 'Opening the split…', ready: { says: 'The note’s split is ready', go: () => lateRef.current.openNoteAsPane(id) }, run: () => noteBeside(`note:${id}`) });
+  }
+  function noteBeside(note: string) {
     const live = (k: string | null) => !!k && !!state?.windows.some((w) => w.key === k);
     const base = live(lastSession.current) ? lastSession.current : (sidebarOrder(state?.windows ?? [], (state?.hosts.length ?? 0) > 1, savedGroups, sessionSort, sessionOrder)[0]?.key ?? null);
     if (!base) {
@@ -1004,16 +1119,25 @@ export function App({ onLock }: { onLock: () => void }) {
       return go({ page: 'inbox', selected: null });
     }
     go({ page: 'inbox', selected: base });
-    splitFrom(base, 'right', note);
-    setFocusPath(['second']);
+    splitFrom(base, 'right', note, false, true);
   }
 
-  /** Enter split view from the single session. Without a session to show, the new half asks what goes there. `before`: on its left, or above. */
-  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string, before = false) {
-    const other = otherKey ?? pickKey();
-    setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', other, before ? 'before' : 'after'));
-    splitOrigin.current = key;
-    setFocusPath(otherKey ? [before ? 'second' : 'first'] : [before ? 'first' : 'second']);
+  /**
+   * Enter split view from the single session. Without a session to show, the new half asks what goes there. `before`: on
+   * its left, or above. The keyboard goes to the half that asks, or to the other one with `toOther`; where you've gone on
+   * writing since you asked, it stays.
+   */
+  function splitFrom(key: string, dir: 'right' | 'below', otherKey?: string, before = false, toOther = !otherKey) {
+    const split = (writing: boolean) => {
+      setLayout(splitLeaf({ type: 'session', sessionKey: key }, key, dir === 'right' ? 'horizontal' : 'vertical', otherKey ?? pickKey(), before ? 'before' : 'after'));
+      splitOrigin.current = key;
+      setFocusPath([before === (toOther && !writing) ? 'first' : 'second']);
+    };
+    later.ask({
+      what: `split ${key} ${dir} ${otherKey} ${before}`,
+      says: 'Opening the split…',
+      run: (writing) => (writing ? keepWriting(() => flushSync(() => split(true))) : split(false)),
+    });
   }
 
   /** The session nearest a chooser pane (its split sibling first): where a new shell or session starts. */
@@ -1028,19 +1152,52 @@ export function App({ onLock }: { onLock: () => void }) {
     return current ?? null;
   }
 
-  function fillPane(path: Path, key: string) {
-    if (!layout) return open(key);
-    setLayout(replaceLeaf(layout, path, key));
-    setFocusPath(path);
+  /**
+   * For what takes a while to come into a chooser pane: asked now, it goes there later as the panes are by then.
+   * The chooser closed or used for something else, or the split left: it's in the list, and nothing moves.
+   */
+  function fillLater(path: Path) {
+    const still = fromHere(true);
+    const asked = layout && nodeAt(layout, path);
+    const pick = asked?.type === 'session' ? asked.sessionKey : null;
+    return (key: string): boolean => {
+      const now = layoutNow.current;
+      if (!still() || !now || !pick) return false;
+      const same = paneLeaves(now).filter((p) => p.sessionKey === pick);
+      const at = same.find((p) => p.path.join('/') === path.join('/')) ?? (same.length === 1 ? same[0] : null);
+      if (at) setLayout(replaceLeaf(now, at.path, key));
+      return !!at;
+    };
+  }
+
+  /** The session you were on had gone, and the page took you off it: where to. */
+  const sentOff = useRef<{ from: string; to: typeof going.current } | null>(null);
+  /**
+   * What comes later in a session's place, in its own pane of a split: asked now, it opens it then, and says
+   * whether it did. Gone elsewhere since, you stay there.
+   */
+  function insteadOf(w: Win): (key: string) => boolean {
+    const pane = layout && paneLeaves(layout).find((p) => p.sessionKey === w.key);
+    if (pane) return fillLater(pane.path);
+    const still = fromHere();
+    const over = creatingNow.current;
+    return (key) => {
+      // Gone from the list before the other had come, it left you on the Inbox: that wasn't you.
+      const off = sentOff.current;
+      const here = still() || (off?.from === w.key && off.to === going.current && creatingNow.current === over);
+      if (here) open(key);
+      return here;
+    };
   }
 
   async function newShellInto(path: Path) {
     const near = nearPane(path);
+    const fill = fillLater(path);
     const host = near?.host ?? state?.hostname ?? '';
     try {
       const out = await clientFor(host).create({ preset: 'shell', cwd: near?.projectPath ?? '~', session: near?.session ?? state?.defaultSession ?? '', label: '', resume: false, ...(near?.runsOn ? { placement: { hostId: near.runsOn.id } } : {}) });
       await waitForWindow(() => refresh(host), { id: out.id, uid: out.uid });
-      fillPane(path, keyFor(host, out.uid));
+      fill(keyFor(host, out.uid));
     } catch (e) {
       showError(e, "Couldn't open a shell");
     }
@@ -1062,6 +1219,13 @@ export function App({ onLock }: { onLock: () => void }) {
       goRef.current(route, { history: 'none', still, leaves: e?.type !== 'hashchange' });
       handLinkPlace();
       startFromLink();
+      allFromLink();
+    };
+    /** An alert that leads to the Inbox shows all of it: what it's about may belong to another Space than the one chosen. The address goes back, or a second alert would change nothing. */
+    const allFromLink = () => {
+      if (!['all', 'interrupted'].includes(readHash(location.hash).path)) return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      setInboxProject('');
     };
     /** #new: New session, and the address back to the Inbox's (Back doesn't open it again). */
     const startFromLink = () => {
@@ -1071,6 +1235,7 @@ export function App({ onLock }: { onLock: () => void }) {
     };
     handLinkPlace();
     startFromLink();
+    allFromLink();
     // The installed app already open takes a launch (a shortcut, a share) in this window
     // (launch_handler focus-existing): its address, as if it had been opened.
     (window as Window & { launchQueue?: { setConsumer: (f: (p: { targetURL?: string }) => void) => void } }).launchQueue?.setConsumer(({ targetURL }) => {
@@ -1101,7 +1266,7 @@ export function App({ onLock }: { onLock: () => void }) {
   openRef.current = open;
   useEffect(() => {
     void import('./attention.ts').then((m) => {
-      m.attend({ open: (key) => openRef.current(key), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, toast, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
+      m.attend({ open: (key) => openRef.current(key), inbox: () => (setInboxProject(''), goRef.current({ page: 'inbox', selected: null })), pushOn: () => pushActive.current, kit: { say, notify: notifyFromPage, haptic, AgentLogo, Pressable, gesture: { Drag, project, settle } } });
       attention.current = m;
       m.showing(onScreenRef.current);
       if (lastState.current) m.observe(lastState.current);
@@ -1213,28 +1378,88 @@ export function App({ onLock }: { onLock: () => void }) {
   useReading(narrow && !!state && !!(creating || layout || current || ended));
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
-  const missing = useRef(0);
+  const missing = useRef<{ key: string; state: State } | null>(null);
+  const relaunches = useRelaunches();
   useEffect(() => {
+    // One relaunched from here goes on under its new id, in its place: alone, or in whichever pane it's in.
+    if (state && layout) {
+      const next = paneLeaves(layout).reduce((l, p) => {
+        const to = goesOnUnder(p.sessionKey, state.windows);
+        return to ? replaceLeaf(l, p.path, to) : l;
+      }, layout);
+      if (next !== layout) setLayout(next);
+    } else if (state && selected) {
+      const to = goesOnUnder(selected, state.windows);
+      if (to) {
+        missing.current = null;
+        // Somebody already on their way elsewhere goes there.
+        if (going.current.selected === selected) go({ selected: to }, { still: true, history: 'replace' });
+        return;
+      }
+    }
     // One on its way to another machine is on neither list for a moment: it's back as it lands.
     const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
-    if (!state || !selected || current || ended || layout || onItsWay || isLegacyKey(selected)) {
-      missing.current = 0;
+    if (!state || !selected || current || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected)) {
+      missing.current = null;
       return;
     }
-    if (++missing.current > 1) open(null);
-  }, [state, selected, current, ended]);
+    if (missing.current?.key !== selected) missing.current = { key: selected, state };
+    else if (missing.current.state !== state) {
+      open(null);
+      sentOff.current = { from: selected, to: going.current };
+    }
+  }, [state, selected, current, ended, layout, relaunches]);
 
 
   async function answer(w: Win, a: 'approve' | 'deny') {
     try {
-      await clientFor(w.host).answer(w.uid, a, w.askId);
+      await tellMovedOn(w, clientFor(w.host).answer(w.uid, a, w.askId));
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
       if (!askMovedOn(e)) void showError(e, "Couldn't answer");
+      return false;
+    } finally {
+      refresh(w.host);
     }
-    refresh(w.host);
+    return true;
   }
+
+  /**
+   * The host refused an answer because its request has gone, so what this page shows is old: it asks
+   * at once, and what's there now takes the old card's place, says so in a line (the app's words) and
+   * rests a moment (askGuard.ts). A card that just goes needs neither. The line as well if the old one is
+   * still there a moment later (the host's list is its last look), or no answer to that either (2 s, twice).
+   */
+  const movedOn = async ({ w, code, answered }: MovedOn) => {
+    const words = answered ? ASKS_ELSE : `${ASKS_ELSE} Your answer wasn’t sent.`;
+    for (const wait of [0, 1000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      const s = await Promise.race([refresh(w.host), new Promise<null>((r) => setTimeout(r, 2000, null))]);
+      const now = s?.windows.find((x) => x.uid === w.uid);
+      if (s && now?.status !== 'waiting') return;
+      if (s && nameOf(now) !== nameOf(w)) return void toast(words);
+    }
+    toast(code === 'not_waiting' ? 'It’s no longer waiting on that.' : words);
+  };
+  // Here and not in its card, which has gone when there's nothing to answer.
+  const latestWindows = useRef(state?.windows ?? []);
+  useLayoutEffect(() => {
+    latestWindows.current = state?.windows ?? [];
+    sawAll(latestWindows.current);
+  }, [state?.windows]);
+  const latestMovedOn = useRef(movedOn);
+  latestMovedOn.current = movedOn;
+  useEffect(() => {
+    const heard = (e: Event) => {
+      const { detail } = e as CustomEvent<MovedOn>;
+      refused(detail.w);
+      sawAll(latestWindows.current);
+      void latestMovedOn.current(detail);
+    };
+    window.addEventListener('ah:moved-on', heard);
+    return () => window.removeEventListener('ah:moved-on', heard);
+  }, []);
 
   /** The key the session came back under; null when it failed (already reported). */
   async function resumeKey(host: string, ref: string) {
@@ -1254,9 +1479,16 @@ export function App({ onLock }: { onLock: () => void }) {
   }
 
   async function resume(host: string, ref: string, opts: { navigate?: boolean } = {}) {
+    const still = fromHere();
+    // It takes a moment, and what's typed meanwhile isn't for the session you leave.
+    if (opts.navigate !== false) flushSync(() => setSwitching(false));
+    const on = document.activeElement;
+    const was = opts.navigate !== false && on instanceof HTMLElement && on.closest('.session-body') ? on : null;
+    was?.blur();
     const key = await resumeKey(host, ref);
+    if (!key && document.activeElement === document.body) was?.focus({ preventScroll: true });
     // A pane resuming its own session keeps its key; it turns live where it is.
-    if (key && opts.navigate !== false) open(key);
+    if (key && opts.navigate !== false && still()) open(key);
   }
 
   /**
@@ -1301,9 +1533,12 @@ export function App({ onLock }: { onLock: () => void }) {
       flash('Session not found.');
       return;
     }
+    const still = fromHere();
     try {
       const out = await clientFor(host).resume(ref);
       await refresh(host);
+      if (out.resumed) flash('Resuming…');
+      if (!still()) return;
       if (seq != null) {
         try {
           sessionStorage.setItem('ah.seqJump', JSON.stringify({ host, uid: out.uid, seq }));
@@ -1311,7 +1546,6 @@ export function App({ onLock }: { onLock: () => void }) {
         } catch {}
       }
       open(keyFor(host, out.uid));
-      if (out.resumed) flash('Resuming…');
     } catch (e) {
       showError(e, "Couldn't open that session");
     }
@@ -1510,6 +1744,7 @@ export function App({ onLock }: { onLock: () => void }) {
             if (reply) setReplyKey((n) => n + 1);
           }}
           onOpenKey={open}
+          fromHere={() => fromHere()}
           onAnswer={answer}
           clientFor={clientFor}
           onNew={(where) => setCreating(where ?? {})}
@@ -1660,7 +1895,8 @@ export function App({ onLock }: { onLock: () => void }) {
     <PresetsContext.Provider value={presetFor}>
     <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
-    <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), discard: terminate } : null}>
+    <JobsContext.Provider value={jobsHere}>
+    <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), insteadOf, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <HandoffContext.Provider value={handoff}>
     <SessionActionsContext.Provider value={sessionActions}>
@@ -1704,7 +1940,9 @@ export function App({ onLock }: { onLock: () => void }) {
             </button>
           </div>
         )}
-        {layout && state ? (
+        {layout && state && !Workspace.here() ? (
+          <PaneFrames layout={layout} fold={fold} narrow={narrow} onExit={exitSplit} />
+        ) : layout && state ? (
           <Workspace
             layout={layout}
             fold={fold}
@@ -1727,7 +1965,7 @@ export function App({ onLock }: { onLock: () => void }) {
             endedFor={endedFor}
             feedFor={(host, harness) => presetFor(host, harness)?.feed ?? null}
             onResume={(h) => resume(h.host, h.ref, { navigate: false })}
-            onStartSession={(w, prompt, preset) => setCreating({ cwd: w.projectPath, host: w.host, prompt, preset })}
+            onStartSession={startWith}
             refresh={refresh}
             onExit={exitSplit}
             zoom={zoom}
@@ -1745,9 +1983,11 @@ export function App({ onLock }: { onLock: () => void }) {
                 spaces={madeSpaces.lists}
                 onClose={onCancel}
                 onSent={sent}
-                onCreated={async (host, id, uid) => {
+                onCreated={async (host, id, uid, here) => {
+                  if (!here) return;
+                  const fill = fillLater(path);
                   await waitForWindow(() => refresh(host), { id, uid });
-                  fillPane(path, keyFor(host, uid));
+                  fill(keyFor(host, uid));
                 }}
               />
               </Suspense>
@@ -1773,27 +2013,29 @@ export function App({ onLock }: { onLock: () => void }) {
               terminate(current);
             }}
             refresh={() => refresh(current.host)}
-            onStartSession={(prompt, preset) => setCreating({ cwd: current.projectPath, host: current.host, prompt, preset })}
+            onStartSession={(prompt, preset) => startWith(current, prompt, preset)}
             // A phone has no room for panes beside each other: no split actions on its menu.
             onSplit={narrow ? undefined : (dir) => splitFrom(current.key, dir)}
             onOpenKey={open}
             onSplitWith={narrow ? undefined : (key) => splitFrom(current.key, 'right', key)}
           />
         ) : ended && state ? (
-          <EndedSession
-            key={selected}
-            item={ended}
-            client={clientFor(ended.host)}
-            feed={presetFor(ended.host, ended.harness)?.feed ?? null}
-            narrow={narrow}
-            onResume={() => resume(ended.host, ended.ref)}
-            onClose={() => open(null)}
-          />
+          <Suspense fallback={null}>
+            <EndedSession
+              key={selected}
+              item={ended}
+              client={clientFor(ended.host)}
+              feed={presetFor(ended.host, ended.harness)?.feed ?? null}
+              narrow={narrow}
+              onResume={() => resume(ended.host, ended.ref)}
+              onClose={() => open(null)}
+            />
+          </Suspense>
         ) : state ? (
           pages
         ) : (
           <div className="page">
-            <p className="hint">{error ? `Can't reach the server: ${error}` : 'Connecting…'}</p>
+            <p className="hint">{error ? cutOff(error, 'the server') : 'Connecting…'}</p>
           </div>
         )}
       {/* Never a modal: the form takes the space a session would (phone and desktop alike). */}
@@ -1807,9 +2049,9 @@ export function App({ onLock }: { onLock: () => void }) {
               setShared(null);
               setCreating({ prompt: text });
             }}
-            onNote={(text) => {
+            onNote={(id) => {
               setShared(null);
-              openNote(notesBook().create({ markdown: text }).id, { focus: true });
+              openNote(id, { focus: true });
             }}
           />
         </Suspense>
@@ -1845,15 +2087,19 @@ export function App({ onLock }: { onLock: () => void }) {
           spaceContext={creating.spaceContext}
           spaces={madeSpaces.lists}
           onClose={() => setCreating(null)}
+          onAgain={() => openAnew(creating)}
           onSent={sent}
-          onCreated={async (host, id, uid) => {
+          onCreated={async (host, id, uid, here) => {
             const noteId = creating.noteId;
-            setCreating(null);
+            // Gone elsewhere since Start, you stay there, and a New session opened since stays open.
+            const stayed = here && sameRoute(going.current, { page, selected });
+            if (stayed) setCreating(null);
+            const at = going.current;
             // The new window can miss the next tick; opening immediately
             // selects a key nothing matches and the missing-selection
             // fallback bounces to the inbox. Wait until state lists it.
             await waitForWindow(() => refresh(host), { id, uid });
-            open(keyFor(host, uid));
+            if (stayed && going.current === at && (!creatingNow.current || creatingNow.current === creating)) open(keyFor(host, uid));
             if (noteId) noteStarted(noteId, host, uid);
           }}
         />
@@ -1968,9 +2214,10 @@ export function App({ onLock }: { onLock: () => void }) {
           key={again}
           onClose={() => setPalette(false)}
           onRun={(node) => {
-            setPalette(false);
-            // After the dialog releases focus, so Reply and the other focus actions land.
-            requestAnimationFrame(() => requestAnimationFrame(() => (node.command ? runCommand(node.command) : node.run?.())));
+            // Drawn at once, then done: the dialog has let go of focus, so Reply and the other focus actions land, and the
+            // keyboard is never back where you were first. What it opens has the letter that hurried it (sheet.tsx).
+            flushSync(() => setPalette(false));
+            flushSync(() => void (node.command ? runCommand(node.command) : node.run?.()));
           }}
         />
       )}
@@ -2048,17 +2295,20 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
 
-      <CreatingReview />
+      <Suspense fallback={null}>
+        <CreatingReview />
+      </Suspense>
       <Suspense fallback={null}>
         <UpdateOffer />
-        <Reach error={error} host={state?.hostname ?? null} />
         <Nudges />
       </Suspense>
+      <Reach error={error} host={state?.hostname ?? null} />
     </div>
     </SessionActionsContext.Provider>
     </HandoffContext.Provider>
     </ReviewContext.Provider>
     </ResumeContext.Provider>
+    </JobsContext.Provider>
     </HostFeaturesContext.Provider>
     </HostPresetsContext.Provider>
     </PresetsContext.Provider>

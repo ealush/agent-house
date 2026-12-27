@@ -10,7 +10,7 @@ export function ConfirmButton({ children, ...props }: ButtonHTMLAttributes<HTMLB
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => (ref.current ? registerConfirm(ref.current) : undefined), []);
   return (
-    <button ref={ref} {...props}>
+    <button ref={ref} data-confirms {...props}>
       {children}
       <ConfirmKeys />
     </button>

@@ -447,19 +447,30 @@ function HistoryBody({ ctx, stack, onNavigate }: { ctx: LayerContext | null; sta
 
 const lines = (l: Layer) => (l.current ? l.current.additions + l.current.deletions : 0);
 
+/** Who started each stack, once read: it never changes, so its page has it at once when you come back. */
+const starters = new Map<string, { pr: number; who: string; at: string }>();
+
 /**
  * The top of a stack: what it's for (the plan, or its first PR's description), who started it and
  * when, and how big it is.
  */
 export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge, children }: { api: ReviewApi; stack: Stack; plan: string | null; image: ImageUrl; onPlan: () => void; narrow: boolean; /** Merge the stack, beside how far it is. */ onMerge?: () => void; /** What to do next, under how far it is and over what it's for. */ children?: ReactNode }) {
   const root = stack.layers[0];
-  const [started, setStarted] = useState<{ pr: number; who: string; at: string } | null>(null);
+  const [started, setStarted] = useState(() => starters.get(stack.id) ?? null);
+  // Nobody can say who: its line gives its place up.
+  const [unknown, setUnknown] = useState(false);
   useEffect(() => {
     if (!root || started?.pr === root.pr) return;
     let live = true;
     api.context(stack.id, root.pr).then(
-      (c) => live && c.github?.createdAt && known(c.github.author.login) && setStarted({ pr: root.pr, who: c.github.author.login, at: c.github.createdAt }),
-      () => {},
+      (c) => {
+        const by = c.github?.createdAt && known(c.github.author.login) ? { pr: root.pr, who: c.github.author.login, at: c.github.createdAt } : null;
+        if (by) starters.set(stack.id, by);
+        if (!live) return;
+        if (by) setStarted(by);
+        else setUnknown(true);
+      },
+      () => live && setUnknown(true),
     );
     return () => {
       live = false;
@@ -474,17 +485,29 @@ export function StackAbout({ api, stack, plan, image, onPlan, narrow, onMerge, c
   return (
     <section className="stack-about" aria-label="About this stack">
       <p className="ctx-meta">
+        {/* Its place is kept while it's read, so nothing under it moves when it comes. */}
+        {!started && !unknown && (
+          <>
+            <span className="avatar unread" aria-hidden />
+            <span className="started unread" aria-hidden>
+              <b>someone</b> <span>started it {dayOf(new Date().toISOString())} (yesterday)</span>
+            </span>
+          </>
+        )}
         {started && (
           <>
             <span className="avatar" aria-hidden>
               {commenter(started.who).slice(0, 1).toUpperCase()}
             </span>
-            <span>
-              <b>{commenter(started.who)}</b> started it <Time iso={started.at} text={dayOf(started.at)} /> <span className="faint">({span(started.at)})</span>
+            <span className="started">
+              <b title={commenter(started.who)}>{commenter(started.who)}</b>{' '}
+              <span>
+                started it <Time iso={started.at} text={dayOf(started.at)} /> <span className="faint">({span(started.at)})</span>
+              </span>
             </span>
           </>
         )}
-        <span className={started ? 'then' : undefined}>
+        <span className={started || !unknown ? 'then' : undefined}>
           {files} files <span className="add-n">+{add.toLocaleString()}</span> <span className="del-n">−{del.toLocaleString()}</span>
         </span>
         <span className="then">

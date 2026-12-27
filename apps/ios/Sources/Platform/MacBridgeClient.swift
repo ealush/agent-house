@@ -155,7 +155,7 @@ final class MacBridgeClient {
 
     private func bringFrontWindowAndRun(_ body: @escaping @MainActor () -> Void) {
         if let front = SceneDelegate.front, let session = front.window?.windowScene?.session {
-            UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { _ in }
+            UIApplication.shared.requestSceneSessionActivation(session, userActivity: nil, options: nil) { @Sendable _ in }
         }
         body()
     }

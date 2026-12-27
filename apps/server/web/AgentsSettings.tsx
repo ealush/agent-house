@@ -4,7 +4,7 @@ import { askConfirm, showError } from './ask.tsx';
 import { age, look } from './agents.ts';
 import { errorText } from './errors.ts';
 import { AgentLogo } from './logos.tsx';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 const ANOTHER = '';
 
@@ -90,14 +90,16 @@ export function AgentsPanel() {
                   </span>
                   {a.custom && <Remove a={a} busy={!!busy} onRemove={() => act(a.id, () => api.removeHarness(a.id), "Couldn't remove it")} />}
                   {a.version && <span className="sub">{a.version}</span>}
-                  <input
-                    type="checkbox"
-                    switch=""
-                    aria-label={`New session offers ${a.name}`}
-                    checked={!a.hidden}
-                    disabled={busy === 'check' || busy === 'add'}
-                    onChange={(e) => void show(a.id, e.target.checked)}
-                  />
+                  <label className="switch-reach">
+                    <input
+                      type="checkbox"
+                      switch=""
+                      aria-label={`New session offers ${a.name}`}
+                      checked={!a.hidden}
+                      disabled={busy === 'check' || busy === 'add'}
+                      onChange={(e) => void show(a.id, e.target.checked)}
+                    />
+                  </label>
                 </li>
               ))}
             </ul>

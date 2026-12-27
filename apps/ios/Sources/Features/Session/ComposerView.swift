@@ -57,12 +57,18 @@ struct ComposerView: View {
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
     /// How tall the box is, as laid out: the queue takes what's left of the room.
     @State private var boxHeight: CGFloat = 0
+    /// Where the words in the box start, from its leading edge.
+    @State private var wordsEdge: CGFloat = 0
     /// Where the glass field sits in global window coordinates, for the experimental send-flight arc.
     @State private var fieldGlobalFrame: CGRect = .zero
     /// Whether the active finger-drag on the settings tray has crossed its commit threshold.
     @State private var trayDragArmed = false
     /// Shakes the blocked Send/Queue control when tapped while an upload is still in flight.
     @State private var blockedSendShake = 0
+    /// The suggestions had less than two rows' room as they came up. Settled then, with the box whole: asked again
+    /// once it's a line of words, there'd be room.
+    @State private var listNeedsRoom = false
+    @ScaledMetric(relativeTo: .callout) private var suggestionRow: CGFloat = 40
 
     private var hasTray: Bool {
         #if targetEnvironment(macCatalyst)
@@ -98,6 +104,21 @@ struct ComposerView: View {
     }
     private var showsTray: Bool { trayOpen && hasTray && composer.suggestions.isEmpty }
 
+    /// Words over the box, one line for all there are of a kind: the oldest, and how many more.
+    private static func unsent(_ words: UnsentWords, of count: Int) -> String {
+        let up = words.files.filter { $0.path == nil }
+        let shown = up.isEmpty ? Uploads.summary(words.text) : Uploads.summary(images: words.files.count { $0.image }, files: words.files.count { !$0.image }, words: words.words)
+        return count > 1 ? "\(shown) · \(count - 1) more" : shown
+    }
+
+    private static var thisDevice: String {
+        #if targetEnvironment(macCatalyst)
+        "this Mac"
+        #else
+        UIDevice.current.userInterfaceIdiom == .pad ? "this iPad" : "this iPhone"
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 8) {
             // Only one owner draws the queue. Opening its panel gives the transcript the room back.
@@ -118,26 +139,55 @@ struct ComposerView: View {
                               },
                               showInPanel: SceneSnapshot.Panel.queue.applies(to: session) ? { session.panel = .queue } : nil)
             }
-            if let failed = composer.failedMessage {
-                HStack(spacing: 8) {
-                    StateLabel(state: .failed, compact: true)
-                    let restored = composer.draftText == failed && !composer.isUploading
-                    Text(restored ? "Message restored" : Uploads.summary(failed))
-                        .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
-                    Spacer(minLength: 0)
-                    Button("Retry") {
-                        if restored { send() }
-                        else if composer.submit(working: session.working, aside: (snippets: [], words: failed)) { Haptics.tap() }
-                    }.touchTarget()
-                    Button("Dismiss failed send", systemImage: "xmark") { composer.dismissFailure() }
-                        .labelStyle(.iconOnly).touchTarget()
+            if !composer.failures.isEmpty || !composer.aside.isEmpty {
+                VStack(spacing: 8) {
+                    if let failed = composer.failures.first {
+                        HStack(spacing: 8) {
+                            let inBox = composer.isInBox(failed)
+                            Text("\(Text(failed.asked ? "May have been sent" : "Not sent").foregroundStyle(theme.danger))\(inBox ? (failed.asked ? ": check the conversation first" : "") : ": " + Self.unsent(failed, of: composer.failures.count))")
+                                .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
+                            Spacer(minLength: 0)
+                            // Nobody can say it isn't there already: the button says it's again.
+                            Button(failed.asked ? "Send Again" : "Send") {
+                                if inBox { send() } else {
+                                    composer.retry(failed, working: session.working)
+                                    Haptics.tap()
+                                }
+                            }
+                            .accessibilityLabel(failed.asked ? "Send the message again" : "Send the unsent message")
+                            .accessibilityHint(failed.asked ? "It may be in the conversation already" : "").touchTarget()
+                            // In the box it's there to be changed already.
+                            if !inBox { Button("Edit") { composer.edit(failed) }.accessibilityHint("Puts it in the box, and what’s there here").touchTarget() }
+                            Button("Delete unsent message", systemImage: "xmark") {
+                                // Still in the box, nothing's gone but the line.
+                                if inBox { composer.letGo(failed) } else { delete(failed, "Unsent message deleted") }
+                            }
+                                .labelStyle(.iconOnly).touchTarget()
+                        }
+                    }
+                    if let other = composer.aside.first {
+                        HStack(spacing: 8) {
+                            Text("From \(other.device ?? Self.thisDevice), \(other.written): \(Self.unsent(other, of: composer.aside.count))")
+                                .font(.ah(.footnote)).foregroundStyle(theme.text2).lineLimit(2)
+                            Spacer(minLength: 0)
+                            Button("Use") { composer.swap(other) }
+                                .accessibilityHint("Puts these words in the box, and what’s there here").touchTarget()
+                            Button("Delete these words", systemImage: "xmark") { delete(other, "Words deleted") }
+                                .labelStyle(.iconOnly).touchTarget()
+                        }
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                // The queue's glass: the conversation scrolls under these, and read through them.
+                .ahGlass(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
-            if let from = composer.drafts.from {
-                Label("Continued from \(from)", systemImage: "arrow.turn.down.right")
+            if let from = composer.drafts.line {
+                Label(from, systemImage: "arrow.turn.down.right")
                     .font(.ah(.caption2)).foregroundStyle(theme.muted)
-                    // Over the text it's about, which starts past the + in the box's corner.
-                    .padding(.leading, SessionScreen.gutter + (control - 12) + 14)
+                    // Over the words it's about, wherever the box has them: past the +, or at its
+                    // edge at the largest text, where the line needs the whole width.
+                    .padding(.leading, wordsEdge)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             // One slim glass field the width of the bar, + in its leading corner and Send in
@@ -180,6 +230,11 @@ struct ComposerView: View {
         }
     }
 
+    private func delete(_ words: UnsentWords, _ said: String) {
+        composer.delete(words)
+        scene.toast(said, undo: { [composer] in composer.takeBack(words) })
+    }
+
     private func deliverEvents() {
         for event in composer.takeEvents() {
             switch event {
@@ -209,17 +264,7 @@ struct ComposerView: View {
     /// past open and a selection detent when crossing the commit point. Visual-only; dock height stays fixed.
     private func trayDragged(_ dy: CGFloat) {
         guard hasTray, composer.suggestions.isEmpty else { return }
-        let span: CGFloat = 100
-        let base: CGFloat = trayOpen ? 0 : span
-        let raw = base + dy
-        let clamped: CGFloat
-        if raw < 0 {
-            let excess = -raw
-            clamped = -(excess / (1 + excess / 72))
-        } else {
-            clamped = min(span + 24, raw)
-        }
-        room.trayDragOffset = clamped
+        room.trayDragOffset = TrayDrag.offset(dy, open: trayOpen, folded: room.trayFolded)
         let armed = trayOpen ? dy > 24 : dy < -24
         if armed != trayDragArmed {
             trayDragArmed = armed
@@ -282,7 +327,9 @@ struct ComposerView: View {
                     willDictate: {
                         if trayOpen { withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { trayOpen = false } }
                     },
-                    givesWay: session.ask != nil && session.row?.dto.status == .waiting) {
+                    givesWay: session.ask != nil && session.row?.dto.status == .waiting,
+                    givesWayToList: listNeedsRoom,
+                    wordsStart: { wordsEdge = $0 }) {
             ZStack { sendButton }
                 // The box's corner's rule (`ComposerBox`), here too, under these easings: as
                 // dictation moves on, or a message goes, the box changes height in one step,
@@ -293,6 +340,7 @@ struct ComposerView: View {
                 .animation(nil, value: session.isShell || (session.working && composer.canSend))
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+        .onChange(of: composer.suggestions.isEmpty) { _, none in listNeedsRoom = !none && room.overDock - 16 < 2 * (suggestionRow + 1) + 12 }
         .accessibilityAction(named: trayOpen ? "Hide session settings" : "Show session settings") {
             withAnimation(ComposerFloat.motion(opening: !trayOpen, reduceMotion: reduceMotion)) { trayOpen.toggle() }
         }
@@ -360,7 +408,7 @@ struct ComposerView: View {
         } else if session.dictation.isWriting {
             // What was said is being written down: Send, a ring turning around it, goes once it's in.
             WaitingSend(size: control - 12, dictation: session.dictation, send: send)
-                .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+                .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
         } else if composer.showsStop(working: session.working) {
             Button {
                 Task { await composer.stop() }
@@ -374,7 +422,7 @@ struct ComposerView: View {
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
             .accessibilityLabel("Stop the turn")
         } else if (session.isShell && !composer.isEmpty) || (session.working && composer.canSend) {
             // While it works a message waits its turn: the button says so, and holding it (or
@@ -406,7 +454,7 @@ struct ComposerView: View {
             }
             .accessibilityLabel(queues ? "Queue" : "Run")
             .accessibilityHint(queues ? "Sends when this turn ends. Hold to send now." : "")
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
         } else if !composer.isEmpty {
             // Folded away while there's nothing to send: it comes up with the first letter.
             Button {
@@ -419,12 +467,12 @@ struct ComposerView: View {
                     .frame(width: control - 12, height: control - 12)
                     .background(theme.accentStrong, in: Circle())
                     .opacity(composer.canSend ? 1 : 0.45)
-                    .animation(.snappy(duration: 0.2), value: composer.canSend)
+                    .animation(.fades(.snappy(duration: 0.2)), value: composer.canSend)
                     .ahShake(trigger: blockedSendShake, cornerRadius: (control - 12) / 2)
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
             .accessibilityLabel("Send")
             .accessibilityHint(composer.isUploading ? "Goes once the attachment is up" : "")
         }
@@ -519,7 +567,7 @@ struct DictationMic: View {
                 DictationLockPill(progress: lockProgress, locked: holdMode == .locked)
                     .fixedSize()
                     .offset(y: -64)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.moves(.scale(scale: 0.85).combined(with: .opacity)))
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -527,7 +575,7 @@ struct DictationMic: View {
                 DictationCancelPill(progress: cancelProgress)
                     .fixedSize()
                     .offset(x: -54, y: -58)
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .trailing).combined(with: .opacity)))
             }
         }
         .highPriorityGesture(holdAndTapGesture)
@@ -702,7 +750,6 @@ struct ComposerFloat: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var control: CGFloat = ComposerSize.control
-    @State private var trayHeight: CGFloat = 60
 
     /// The session has settings to show: a live agent's model, effort and permissions.
     static func hasTray(_ session: SessionModel) -> Bool { !session.isShell && session.isLive && session.launch.preset != nil }
@@ -711,22 +758,24 @@ struct ComposerFloat: View {
         let open = composer.trayOpen
         let liveOffset: CGFloat = {
             if let drag = room.trayDragOffset, !reduceMotion { return drag }
-            return open || reduceMotion ? 0 : trayHeight + 40
+            return open || reduceMotion ? 0 : room.trayFolded
         }()
         VStack(alignment: .leading, spacing: 0) {
             if !composer.suggestions.isEmpty {
-                SuggestionList(items: composer.suggestions, index: composer.suggestionIndex) { composer.accept($0) }
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                // Up to the bars at most, with the gap it has to the box: it covered the session's name on an
+                // iPad on its side, the keyboard up.
+                SuggestionList(items: composer.suggestions, index: composer.suggestionIndex, pick: { composer.accept($0) }, room: room.overDock - 16)
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             } else if DictationCard.shows(session.dictation) {
                 DictationCard(dictation: session.dictation, composer: composer)
-                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
             } else if Self.hasTray(session) {
                 // Out from behind the box and back under it: a slide alone, no fade. Slid, not
                 // removed: a view on its way out is laid out no more, so chips folding while the
                 // keyboard went down stood still in the air and were cut off, rather than follow
                 // the box down. Folded, it waits below the mask's edge, out of reach.
                 tray
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { trayHeight = $0 }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.trayFolded = TrayDrag.folded(height: $0) }
                     .offset(y: liveOffset)
                     .opacity(reduceMotion && !open ? 0 : 1)
                     .allowsHitTesting(open || room.trayDragOffset != nil)
@@ -776,8 +825,7 @@ struct ComposerFloat: View {
         }
         .gesture(ComposerSwipe(
             onChanged: { dy in
-                let clamped = dy < 0 ? -(abs(dy) / (1 + abs(dy) / 72)) : min(trayHeight + 40, dy)
-                room.trayDragOffset = clamped
+                room.trayDragOffset = TrayDrag.offset(dy, open: true, folded: room.trayFolded)
             },
             onEnded: { dy, vy, cancelled in
                 if cancelled {
@@ -1290,6 +1338,8 @@ struct SuggestionList: View {
     let pick: (CompletionTrigger.Item) -> Void
     /// The most rows it shows before it scrolls.
     var rows = 7
+    /// The height there is for it; never less than a row.
+    var room: CGFloat = .infinity
     @Environment(\.theme) private var theme
     // A finger's worth on a phone (34 was a pointer's), still seven rows before it scrolls;
     // taller with the text in it.
@@ -1330,7 +1380,7 @@ struct SuggestionList: View {
                 .padding(6)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(height: min(CGFloat(shown.count) * (rowHeight + 1) + 12, CGFloat(rows) * (rowHeight + 1) + 12))
+            .frame(height: min(CGFloat(min(shown.count, rows)) * (rowHeight + 1) + 12, max(room, rowHeight + 12)))
             .onChange(of: index) { _, i in proxy.scrollTo(i) }
         }
         // The composer's glass and its corners, so the list reads as the box opening upward.
@@ -1434,7 +1484,7 @@ struct ComposerTextField: UIViewRepresentable {
             // On a Mac the question stands right above the box: no word about when this is sent.
             if MacCheck.on, let ask = session.ask, ask.holdsMessages, session.isLive { return "Message \(session.launch.preset?.name ?? "the agent")" }
             let settings = ComposerFloat.hasTray(session) ? [session.launch.modelLabel, session.launch.effort.map(LaunchState.effortName)].compactMap { $0 } : []
-            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: !session.isLive, onItsWay: session.onItsWay, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
+            return composer.placeholder(working: session.working, queued: session.row?.dto.queued ?? 0, touchOnly: bare || !scene.hardwareKeyboard, agent: session.launch.preset?.name, waiting: session.waiting, trusting: session.ask?.holdsMessages ?? false, ended: session.hasEnded, onItsWay: session.onItsWay, settings: bare ? [] : settings, commandSends: scene.app.preferences.sendKey == .commandReturn)
         case .newSession(let draft, _):
             if role.isShell { return "First command" }
             let agent = draft.preset?.name ?? "the agent"
@@ -1510,15 +1560,12 @@ struct ComposerTextField: UIViewRepresentable {
         }
         let editable = role.editable
         if view.isEditable != editable { view.isEditable = editable }
-        if !editable, view.isFirstResponder { view.resignFirstResponder() }
+        if !editable, view.isFirstResponder { DispatchQueue.main.async { if !view.isEditable { view.resignFirstResponder() } } }
         if let keyboardAsk {
             if keyboardAsk != context.coordinator.handledAsk {
                 context.coordinator.handledAsk = keyboardAsk
-                // Now, and again once it's in its window: a view not yet in one can't take it.
-                if editable {
-                    view.becomeFirstResponder()
-                    DispatchQueue.main.async { if role.editable { view.becomeFirstResponder() } }
-                }
+                // Once it's in its window, and never inside the update: taken from another box there, the app can freeze.
+                if editable { DispatchQueue.main.async { if role.editable { view.becomeFirstResponder() } } }
             }
         } else if let request = scene.focusRequest, request.nonce != context.coordinator.handledFocus {
             context.coordinator.handledFocus = request.nonce
@@ -1541,6 +1588,8 @@ struct ComposerTextField: UIViewRepresentable {
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate, UITextPasteDelegate, ComposerTextViewOwner {
+        /// Keeps the second press of a key that did something from stopping the agent.
+        var spent = SpentKey.shared
         var parent: ComposerTextField
         var handledFocus = 0
         var handledAsk = 0
@@ -1583,6 +1632,7 @@ struct ComposerTextField: UIViewRepresentable {
             scene.fieldState = fieldState(textView)
             scene.didFocus(parent.role.focusTarget)
             parent.typing(true)
+            parent.composer.hasCaret = true
             // A session's box focused is part of where the window was: it's back focused.
             if let session = parent.role.session {
                 scene.composerFocused = session.key
@@ -1595,6 +1645,7 @@ struct ComposerTextField: UIViewRepresentable {
             if let session = parent.role.session, scene.composerFocused == session.key { scene.composerFocused = nil }
             scene.didBlur(parent.role.focusTarget)
             parent.typing(false)
+            parent.composer.hasCaret = false
         }
 
         /// The software keyboard's Return: a new line, unless it's taking a suggestion (or, with
@@ -1606,7 +1657,10 @@ struct ComposerTextField: UIViewRepresentable {
                 return false
             }
             guard scene.hardwareKeyboard else { return true }
+            // No press told the window of this one.
+            spent.down(UIKeyboardHIDUsage.keyboardReturnOrEnter.rawValue)
             send()
+            spent.up(UIKeyboardHIDUsage.keyboardReturnOrEnter.rawValue)
             return false
         }
 
@@ -1632,7 +1686,7 @@ struct ComposerTextField: UIViewRepresentable {
             }
             // An empty box steers the next queued message, like its Steer button.
             if let session = parent.role.session, composer.isEmpty {
-                _ = session.queue.steerFirst()
+                if spent.mayStop() { _ = session.queue.steerFirst() }
                 return
             }
             parent.role.send(composer)
@@ -1646,9 +1700,15 @@ struct ComposerTextField: UIViewRepresentable {
             // Return approves, Esc denies, a digit picks its choice. With words in it, Return sends.
             if let session, let row = session.row, row.dto.status == .waiting, composer.suggestions.isEmpty,
                let answer = PlainAnswer(key: press.key ?? "", modifiers: mods, ask: row.dto.ask, answerable: row.dto.answerable, boxEmpty: composer.isEmpty) {
+                // Nor is one typed where only the pointer brought the caret: a digit is a character there.
+                guard scene.boxAnswers(session) else {
+                    if case .choose = answer { return false }
+                    return true
+                }
                 // A key from before the prompt was up isn't an answer to it, nor anything else.
                 guard session.keyAnswers() else { return true }
                 Haptics.selection()
+                spent.acted()
                 let prompt = row.dto.askId
                 Task {
                     switch answer {
@@ -1693,7 +1753,7 @@ struct ComposerTextField: UIViewRepresentable {
                     return true
                 }
                 if composer.isEmpty && session?.working == true && !composer.isShell {
-                    Task { await composer.stop() }
+                    if spent.mayStop() { Task { await composer.stop() } }
                     return true
                 }
                 return false
@@ -2199,6 +2259,13 @@ class ComposerTextView: UITextView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func layoutSubviews() {
+        // Every line laid out, not only those in sight: UIKit takes the others for 20 points high where
+        // they're drawn 26, held a long message for shorter than it is, and wouldn't scroll to the line
+        // being typed. Up to a hundred lines, about 4 ms a key; past that, and in a note, it's as UIKit has it.
+        if sizesAsBox, textStorage.length <= 10_000, let manager = textLayoutManager,
+           textStorage.string.utf8.count(where: { $0 == 10 }) < 100 {
+            manager.ensureLayout(for: manager.documentRange)
+        }
         super.layoutSubviews()
         if sizesAsBox {
             // The box grows a line after the text does, and the caret's scroll from the line before
@@ -2438,7 +2505,7 @@ struct QueueTrayView: View {
     private var onlyTheirs: Bool { queue.onlyTheirs && queue.pendingRows.isEmpty && queue.unsent.isEmpty }
     /// What the line counts: what's queued, else what never went in.
     private var lineCount: Int { onlyUnsent ? queue.unsent.count : queue.items.count + queue.pendingRows.count }
-    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : "From other sessions" }
+    private var lineTitle: String { onlyUnsent ? QueueUnconfirmed.title : !onlyTheirs ? "Up next" : queue.items.allSatisfy { $0.from?.isAh == true } ? "From Agent House" : queue.items.allSatisfy { $0.from?.isUnknown == true } ? MessageFrom.senderUnknown : "From other sessions" }
 
     /// What's next stays in view; the rest fold into a row that says how many. Five long
     /// messages took half the screen over the conversation they were waiting on.
@@ -2606,7 +2673,7 @@ struct QueueTrayView: View {
                 // Another session's keeps its place in the queue, and its own look.
                 if item.from != nil { theirRow(index: index, item: item) } else { row(index: index, item: item) }
             }
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .scale(scale: 0.9).combined(with: .opacity)))
+                .transition(.comes(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .scale(scale: 0.9).combined(with: .opacity))))
         }
     }
 
@@ -2997,7 +3064,7 @@ struct AttachmentTiles: View {
                     .overlay(alignment: .topTrailing) {
                         Button {
                             Haptics.tap()
-                            withAnimation(.snappy(duration: 0.2)) { composer.removeAttachment(file.id) }
+                            withAnimation(.moves(.snappy(duration: 0.2))) { composer.removeAttachment(file.id) }
                             onRemoved?(file)
                         } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -3016,14 +3083,14 @@ struct AttachmentTiles: View {
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel(file.path == nil ? "Uploading \(file.name)" : file.name)
                     .accessibilityHint(file.path == nil || hostFiles?.open == nil ? "" : "Opens it")
-                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                    .transition(.comes(.scale(scale: 0.8).combined(with: .opacity)))
                 }
             }
             // Inset alike from the box's top and side, so a tile's corner sits concentric in
             // the box's (its 22 less this 10).
             .padding(.top, 2)
         }
-        .animation(.snappy(duration: 0.25), value: composer.attachments.map(\.id))
+        .animation(.moves(.snappy(duration: 0.25)), value: composer.attachments.map(\.id))
     }
 
     /// An upload with no picture of its own here that can be drawn from the host's copy: a
@@ -3059,7 +3126,7 @@ struct SnippetChips: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(quotes) { quote in
                             card(quote)
-                                .transition(reduceMotion ? .opacity : .scale(scale: 0.95, anchor: .bottom).combined(with: .opacity))
+                                .transition(.comes(.scale(scale: 0.95, anchor: .bottom).combined(with: .opacity)))
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { quotesHeight = $0 }
@@ -3205,7 +3272,7 @@ struct SnippetChips: View {
                     .padding(.vertical, 6)
                     .background(theme.tile, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.line, lineWidth: 0.75))
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.85).combined(with: .opacity))
+                    .transition(.comes(.scale(scale: 0.85).combined(with: .opacity)))
                 }
             }
             .padding(.horizontal, 2)
@@ -3430,7 +3497,10 @@ struct UploadRing: View {
         let fraction = upload.flatMap { outbox.uploads[$0] } ?? 0
         ZStack {
             Color.black.opacity(0.3)
-            if fraction < 0.01 {
+            if upload == nil {
+                // Nothing's going up: its host is away, and it goes with the message.
+                Image(systemName: "clock").font(.system(size: size * 0.6, weight: .medium)).foregroundStyle(.white)
+            } else if fraction < 0.01 {
                 ProgressView().tint(.white)
             } else {
                 Circle().stroke(.white.opacity(0.3), lineWidth: 3).frame(width: size, height: size)
@@ -3439,7 +3509,7 @@ struct UploadRing: View {
                     .stroke(.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .frame(width: size, height: size)
-                    .animation(.spring(duration: 0.35, bounce: 0), value: fraction)
+                    .animation(.moves(.spring(duration: 0.35, bounce: 0)), value: fraction)
             }
         }
         .accessibilityHidden(true)

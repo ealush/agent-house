@@ -22,10 +22,10 @@ struct ChiefComposer: View {
             if !composer.suggestions.isEmpty {
                 // Three rows: more, and the box went under the keyboard below them.
                 SuggestionList(items: composer.suggestions, index: composer.suggestionIndex, pick: { composer.accept($0) }, rows: 3)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             } else if DictationCard.shows(session.dictation) {
                 DictationCard(dictation: session.dictation, composer: composer)
-                    .transition(.opacity)
+                    .transition(.moves(.opacity))
             }
             ComposerBox(composer: composer, role: .session(session), scene: scene, maxTextHeight: 160, recall: true) {
                 // As in its session's box: Send takes its place in one step as dictation moves
@@ -48,7 +48,7 @@ struct ChiefComposer: View {
             WaitingSend(size: control - 12, dictation: session.dictation) { [composer, session] in
                 composer.submit(working: session.working)
             }
-            .transition(.opacity)
+            .transition(.comes(.opacity))
         } else if !composer.isEmpty {
             let queues = session.working
             Button {
@@ -63,7 +63,7 @@ struct ChiefComposer: View {
                     .touchTarget()
             }
             .buttonStyle(.ahPress)
-            .transition(reduceMotion ? .opacity : .scale(scale: 0.6).combined(with: .opacity))
+            .transition(.comes(.scale(scale: 0.6).combined(with: .opacity)))
             .accessibilityLabel(queues ? "Queue for \(title)" : "Send to \(title)")
             .accessibilityHint(composer.isUploading ? "Goes once the attachment is up" : "")
         }

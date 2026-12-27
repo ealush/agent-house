@@ -91,8 +91,10 @@ struct MessageFrom: Codable, Equatable, Sendable {
     let by: String?
     /// The question it's about (an answer, one that expired or that you closed), on one line.
     let question: String?
+    /// That question's run (`JobRunDTO.id`).
+    let run: String?
 
-    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil) {
+    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil) {
         self.kind = kind
         self.session = session
         self.title = title
@@ -104,11 +106,17 @@ struct MessageFrom: Codable, Equatable, Sendable {
         self.mail = mail
         self.by = by
         self.question = question
+        self.run = run
     }
 
     var isEvent: Bool { kind == "event" }
     /// ah's own words, or yours passed on by it: under ah's mark, with no session to open.
     var isAh: Bool { by == "ah" }
+    /// It came without a session and from no one signed in (`messageFrom` 3): nobody ah can name, so
+    /// there's none to open. An older app reads "Sender unknown" from its title.
+    var isUnknown: Bool { kind == "message" && event == "unknown" }
+    /// The same words everywhere, on every client.
+    static let senderUnknown = "Sender unknown"
     /// What you answered, which is your word whoever typed it.
     var isAnswer: Bool { isAh && kind == "answer" }
 
@@ -119,6 +127,10 @@ struct MessageFrom: Codable, Equatable, Sendable {
         return switch event {
         case "expired": "Question expired"
         case "closed": "You closed a question"
+        // Only the app says this one: the host tells nobody (`QuestionOver`).
+        case "withdrawn": "Question withdrawn"
+        // Decided where sign-in is off: by whom isn't known.
+        case "answered": "Answered"
         case "decided": "You decided"
         case "interrupted": "Interrupted, then restarted"
         case "continue": "Told to carry on"
@@ -131,6 +143,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
     /// Who and what, over its words in the queue: "Chips padding finished its turn", "You answered
     /// Which version?".
     var heading: String {
+        if isUnknown { return Self.senderUnknown }
         guard isAh else { return "\(title ?? session) \(what)" }
         return isAnswer ? [ahLabel, asked].compactMap(\.self).joined(separator: " ") : ahLabel
     }
@@ -140,6 +153,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
 
     /// What it is, after the session's name: "finished its turn", "mail · Tests", "message".
     var what: String {
+        if isUnknown { return "" }
         switch kind {
         case "event":
             switch event {
@@ -164,6 +178,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
 
     /// As one line names it: "Chips padding finished its turn", "Mail from Chips padding · Tests".
     var line: String {
+        if isUnknown { return Self.senderUnknown }
         let who = title ?? session
         if isAnswer { return asked.map { "User, answering “\($0)”" } ?? "User, answering a question" }
         if isAh { return "\(who): \(ahLabel)" }

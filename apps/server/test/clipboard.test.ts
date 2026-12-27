@@ -43,13 +43,13 @@ test('withName keeps real names and types fallbacks', () => {
 });
 
 test('Paste button reads text with a text-only browser', async () => {
-  const { readClipboard } = await import('../web/clipboard.ts');
+  const { readClipboard } = await import('../web/clipboardRead.ts');
   const clipboard = { readText: async () => 'first\nsecond' } as unknown as Clipboard;
   assert.deepEqual(await readClipboard(clipboard), { text: 'first\nsecond', files: [] });
 });
 
 test('Paste button uploads rich clipboard screenshots once, preserving their type', async () => {
-  const { readClipboard } = await import('../web/clipboard.ts');
+  const { readClipboard } = await import('../web/clipboardRead.ts');
   const clipboard = { read: async () => [{
     types: ['image/png', 'text/html'],
     getType: async (type: string) => new Blob(['image'], { type }),
@@ -62,7 +62,7 @@ test('Paste button uploads rich clipboard screenshots once, preserving their typ
 });
 
 test('Paste button falls back to text reads and reports unavailable or denied access', async () => {
-  const { readClipboard } = await import('../web/clipboard.ts');
+  const { readClipboard } = await import('../web/clipboardRead.ts');
   const clipboard = { read: async () => { throw new Error('Denied'); }, readText: async () => 'text' } as Clipboard;
   assert.deepEqual(await readClipboard(clipboard), { text: 'text', files: [] });
   await assert.rejects(readClipboard(undefined), /unavailable/i);

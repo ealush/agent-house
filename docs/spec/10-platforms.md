@@ -109,6 +109,8 @@ trackpad).
   `<input type="checkbox" switch>` through its label, which ticks Safari's
   switch haptic (iOS 18+), and only inside a user gesture: a tick timed from
   a held finger may not come. The flip's click reaches no other listener.
+  An answer is felt as pressed (a tap); that it worked is felt only in the
+  app, once the host has taken it.
 - Agents open in the **GUI** unless you chose the terminal for that session.
 - 44 pt minimum targets; 16 px fields (no zoom); safe areas and the keyboard
   offset respected; edge fades on scrolling strips.
@@ -144,6 +146,10 @@ sent, saved or gone and the host is there; after two seconds it says "ah was
 updated · What you've written may not be saved yet", with Reload anyway.
 Dictating goes on without its waves if they can't load.
 
+**Opening by keys.** The switcher, the palette and New session have the
+keyboard from the next key on, the first time after the page loads too: they're
+fetched once it's idle, and drawn as soon as they're asked for.
+
 **Leaving a dialog.** On a computer it lets go of the page as it starts to go,
 whichever way it was closed (Escape, a click beside it, Cancel): focus is back
 where it was, a click reaches what's behind it, and its motion goes on without
@@ -165,6 +171,18 @@ with a key the host hands out per sign-in), so that screen shows none of it. An
 open page that loses the host keeps what it shows, says "Can't reach <host>" (or
 "This device is offline") until it's back, and a part of the page asked for
 meanwhile loads once the host answers, without a reload.
+Nothing waits on the worker alone: a page and its files take the first good
+answer, the host's or the worker's, and `/api` never asks it. So ah opens in a new
+tab right after one of its tabs crashed, while the browser still waits for the
+worker that went with it (Chrome and others with static routes; elsewhere as before).
+
+A browser keeps six connections to a plain-http address, all its tabs and panes
+together, and each open conversation and linked machine holds one. With all taken a
+request waits as it would for a host that's gone, so ah never says the host is away on
+that ground: the tabs count together what they hold and hear (`web/otherTabs.ts`, tab to
+tab, no connection needed). A tab that can't open says "No connection left for this tab"
+and opens once another closes; an open page says nothing can be sent, and what to close:
+a pane when its own panes hold them all, else a pane or another tab.
 
 **Installing.** The manifest names the app (`id`), gives Android and Chrome a
 maskable icon and a 192 px one, and the icon's menu New session, Search, Inbox
@@ -182,7 +200,22 @@ the notification itself is deliberately absent on the web: the app asks for the
 device to be unlocked before it approves (iOS's authentication-required action),
 and a browser's notification can't ask that. Alerts close once done with: needing
 you once the session moved on, finished once you open it. Android shows a
-one-colour badge. A subscription the push service replaces is handed to the host
+one-colour badge. The app's **Approve** (an alert, a Live Activity) answers without
+opening anything, so the host offers it only for a short
+list of what is proven: a command Claude Code draws on one row, alone between its two rules
+with the question right under them and the highlight on a plain yes; the hook's own words for it the
+same to the letter, with nothing cut off but plain space at the end (an older hook doesn't say, so has none);
+plain ASCII, one space at a time; 60 characters at most with "Wants to run" (chosen short,
+not yet measured on a phone); a project name before it that is as plain, cut at 40. Another agent's
+command names that agent in the line, or has no Approve; nor has one under a heading ah doesn't
+know to the letter. Never for
+an edit or another tool, a warning under the command, a private alert, or one forwarded with
+`ah forward`, whose words are the sender's. Anything else opens the session with a tap: "Wants
+to run git status … and more". The screen's reader says so once, in `ask.whole`
+(`server/permission.ts`), and `packages/protocol/approve.json` holds the cases the host and the
+app are both tested on. A Live Activity is told so by `whole` and the request's id, and the app
+draws Approve there only with all of the line in sight; an app that knows no `whole` cuts it at
+two lines, so it is offered none. A subscription the push service replaces is handed to the host
 with the old one's settings; one the host forgot is made again from the choice
 this device made.
 
@@ -225,7 +258,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   (Messages or Terminal) and a word (Start a Review, Cancel) have a shape.
   - A page says its name. A session says its agent, title and state, with its
     project and branch in one quiet line; idle says nothing. A note says where
-    it's kept, and how it syncs only when that's news.
+    it's kept, and how it syncs only when that's news. It has all the room the
+    buttons leave, and is cut in the middle past that; no button gives way to it.
   - Inbox: what it shows and how it's grouped. Review: Start a Review. Session:
     Messages or Terminal, a red shield while its permissions are dangerous,
     Review, the side panel, and ··· for the rest (its Space, its Chief of Staff,
@@ -233,7 +267,8 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   - Search is the sidebar's field; it's in the bar only while the sidebar is hidden, and
     not on the Search page, which then has the field itself.
   - In a split each pane has a header of its own, one 40 pt line: the agent's mark,
-    the title and its state, project and branch while there's room, then the other
+    the title and its state, project and branch while there's room (as in the bar, each
+    cut on its own when it's short), then the other
     view, the side panel, ··· and close. Too narrow, the view and the panels go in
     ···. The bar has no title. Panes meet at a hairline, with no gutters or rounded
     frames, and the one the keys go to has a line along its top in the text's color.
@@ -261,14 +296,13 @@ The native app built for the Mac (Mac Catalyst), not an iPad app in a window.
   chevron) and says how long it took in its details. A finding, a table and a verdict are
   headings, words and a small button on the page's ground; a verdict's tone is a dot before
   its title. A turn has one quiet time under it, with how long it took in the tooltip.
-- **Answers.** The filled "Yes" is a 36 pt button as wide as its word. The others are rows,
-  36 pt or 48 with a description, 8 apart, in a column at most 480 pt wide with their keys
-  at its end. The terminal and talking it over are under "More ways to answer". The ring is
+- **Answers.** They're equally wide, the filled "Yes" too: 36 pt, or 48 with a description,
+  8 apart, in a column at most 480 pt wide with their keys at its end. The terminal and talking it over are under "More ways to answer". The ring is
   on the answer the keys are on.
 - **Needs you is said once.** While the request is on screen the session's header leaves it
   out; scrolled away, the round button at the foot says "Question" and goes there. In the
   sidebar the title comes first: without room for both, the label is a 16 pt pink circle
-  with a question mark.
+  with a question mark, and "3 queued" is the queue's mark and a 3.
 - **A permission** says what it wants in the text's color: the round "?" before it says it's yours to
   answer, and the only other pink is the answer's. Its command is one flat band across the card, and in the
   Inbox its answers start where the command's words do.

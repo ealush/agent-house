@@ -3,8 +3,10 @@
 // alerts are muted: then once its supervisor has had its time with it (server/heldAlerts.ts).
 import { randomUUID } from 'node:crypto';
 import type { Notice as Row, PrismaClient } from '../../generated/prisma/client.ts';
+import { SENDER_UNKNOWN } from '../envelope.ts';
 import { DomainError } from '../errors.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
+import { asSession, clipped } from '../names.ts';
 
 export type NoticeLevel = 'info' | 'attention';
 export const NOTICE_LEVELS: readonly NoticeLevel[] = ['info', 'attention'];
@@ -32,6 +34,8 @@ export type NoticeView = {
   /** Epoch seconds. */
   at: number;
   from?: { uid: string; title: string; agent: string | null };
+  /** It came without a session: who told you isn't known. */
+  unknown?: true;
 };
 /** The state's: newest first. */
 export type NoticesState = { count: number; open: NoticeView[] };
@@ -82,12 +86,12 @@ export class NoticesStore {
       level: r.level === 'attention' ? 'attention' : 'info',
       text: r.text,
       at: r.createdAt,
-      ...(r.fromUid ? { from: { uid: r.fromUid, title: now?.title || r.fromTitle, agent: now?.agent ?? r.fromAgent } } : {}),
+      ...(r.fromUid ? { from: { uid: r.fromUid, title: now?.title || r.fromTitle, agent: now?.agent ?? r.fromAgent } } : { unknown: true as const }),
     };
   }
 
   private alertOf(n: NoticeView): Alert {
-    return { title: n.from?.title || 'Agent House', body: n.text.slice(0, 180), tag: n.id, url: '/' };
+    return { title: n.from ? (n.from.title ? asSession(n.from.title, n.from.uid) : 'An agent') : SENDER_UNKNOWN, body: clipped(n.text, 180), tag: n.id, url: '/' };
   }
 
   add(o: { text: unknown; level?: unknown; fromUid: string | null }): Promise<{ notice: NoticeView; existed: boolean }> {

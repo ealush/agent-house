@@ -103,7 +103,7 @@ struct ReviewIntegrationTests {
             let stack = try await review.sync(summary.id)
             return stack.layers.allSatisfy { $0.current != nil } && stack.layers.count == 3 ? stack : nil
         }
-        let model = ReviewModel(api: device.api)
+        let model = ReviewModel(api: device.api, hostTakesShown: { true })
         await model.open(ReviewRoute(stack: summary.id, pr: 101))
         #expect(model.layer?.pr == 101)
         let head101 = try #require(model.layer?.current?.headSha)
@@ -115,7 +115,8 @@ struct ReviewIntegrationTests {
         #expect(model.confidence?.review == .current)
 
         // #102 is pushed to while its page is open, and the host syncs the push: an approval for
-        // the head the page still shows is refused and marks nothing; the page then moves on.
+        // the head the page still shows is refused and marks nothing. The page stays on the code it
+        // showed, says there's a push, and goes to it when asked.
         await model.select(102)
         let shown102 = try #require(model.layer?.current?.headSha)
         let pushed = try Self.push(102, branch: "cache/invalidate", file: "src/routes/teams.ts", line: "// a push during review")
@@ -124,15 +125,18 @@ struct ReviewIntegrationTests {
             return synced.layers.first { $0.pr == 102 }?.current?.headSha == pushed ? synced : nil
         }
         do {
-            _ = try await review.approve(summary.id, pr: 102, approved: true, head: shown102)
+            _ = try await review.approve(summary.id, pr: 102, approved: true, shown: ShownCommit(head: shown102, base: nil))
             Issue.record("an approval for the head before the push went through")
         } catch let error as APIError {
-            guard case .conflict(let message) = error else { Issue.record("expected 409, got \(error)"); return }
+            guard case .layerMovedOn(let message) = error else { Issue.record("expected layer_moved_on, got \(error)"); return }
             #expect(message.contains("moved on"))
         }
         await model.refresh()
-        let now102 = try #require(model.stack?.layers.first { $0.pr == 102 }?.current?.headSha)
-        #expect(now102 == pushed, "the page shows the new head")
+        #expect(model.shown?.head == shown102 && model.diff?.to == shown102, "still the code that was on screen")
+        #expect(model.pushed?.current?.headSha == pushed && !model.canDecide, "the push is known, and nothing can be decided before it's shown")
+        await model.showPush()
+        let now102 = try #require(model.shown?.head)
+        #expect(now102 == pushed && model.diff?.to == pushed && model.canDecide, "the page shows the new head")
         #expect(model.stack?.layers.first { $0.pr == 102 }?.approved == false, "the stale approval marked nothing")
 
         // A finding raised on the new head, at a line.
@@ -146,7 +150,7 @@ struct ReviewIntegrationTests {
 
         // The stack's dialog lists #101 and #102, both reviewed. While it's open someone puts a new
         // #104 between them, reviewed too: the merge is refused whole, and the dialog shows the new list.
-        _ = try await review.approve(summary.id, pr: 102, head: now102)
+        _ = try await review.approve(summary.id, pr: 102, shown: ShownCommit(head: now102, base: nil))
         await model.refresh()
         let dialog = MergeDialog(.stack, stack: try #require(model.stack))
         #expect(dialog.lands.map(\.pr) == [101, 102])
@@ -159,7 +163,7 @@ struct ReviewIntegrationTests {
             return synced.layers.first { $0.pr == 104 }?.current?.headSha == head104 ? synced : nil
         }
         _ = try await review.update(summary.id, StackPatch(order: [101, 104, 102, 103]))
-        _ = try await review.approve(summary.id, pr: 104, head: head104)
+        _ = try await review.approve(summary.id, pr: 104, shown: ShownCommit(head: head104, base: nil))
         await dialog.merge(with: model, hostHoldsPlan: true)
         #expect(dialog.changed == "#104 would land too.", "got \(dialog.changed ?? dialog.failure ?? "neither")")
         #expect(dialog.stack.layers.map(\.pr) == [101, 104, 102, 103] && dialog.result == nil)
@@ -194,6 +198,32 @@ struct ReviewIntegrationTests {
         let refusedMerge = await model.merge(summary.id, plan: [MergeLanding(pr: 102, head: now102)], hostHoldsPlan: true)
         guard case .refused = refusedMerge else { Issue.record("an unreviewed layer should be refused, got \(refusedMerge)"); return }
         #expect(try Self.ghState(102)?["state"] as? String == "OPEN")
+    }
+
+    /// The review's owner as the host names it: a uid, and beside it its conversation's key, which is no
+    /// session's. An agent with no conversation of its own has the same for both, and hid the difference.
+    @Test func theAgentAReviewNamesIsTheOneThatRuns() async throws {
+        let services = AppServices(
+            database: try AppDatabase(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+            vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(), transport: LinuxTestTransport(),
+            device: DeviceDescriptor(name: "iPad", client: DeviceDescriptor.newClientID()), allowLoopback: true)
+        let app = AppModel(services: services)
+        let account = try await app.enroll(address: LiveHost.origin.absoluteString, code: try await LiveHost.setupCode(), label: "Owner IT")
+        defer { account.deactivate() }
+        let agent = try await poll("an agent with a conversation", timeout: 30) { account.hub.rows.first { $0.title == "Payments review" && $0.dto.harnessId != nil } }
+        let review = ReviewAPI(api: account.api)
+        let stack = try await poll("the orbit-api stack", timeout: 60) { try await review.stacks().first { $0.repo == "orbit/orbit-api" } }
+        _ = try await review.dispatch(stack.id, pr: 103, findings: [], text: "Name the limit", targetUid: agent.uid, newSessionPreset: nil)
+        let owner = try await poll("its owner", timeout: 20) { try await review.stack(stack.id).owner }
+        try #require(owner.uid == agent.uid && owner.key != owner.uid, "the stand-in has a conversation of its own: \(owner.key)")
+
+        let scene = SceneModel(sceneID: "owner", app: app)
+        scene.restore()
+        scene.sheet = nil
+        scene.open(owner)
+        #expect(scene.route == .session(agent.key))
+        let page = try #require(scene.session(agent.key))
+        #expect(page.isLive && !page.hasEnded && page.shownTitle == "Payments review")
     }
 }
 

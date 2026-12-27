@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
+import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -35,7 +36,7 @@ before(async () => {
   // A stand-in agent, named `claude` so ah detects it: a moment in, it asks for permission.
   const bin = join(scratch, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'claude'), "#!/bin/bash\nsleep 4\nprintf ' Bash command\\n\\n   rm -rf build\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'\nsleep 600\n");
+  writeFileSync(join(bin, 'claude'), `#!/bin/bash\nsleep 4\n${ASKS}draw() { printf '\\033[2J\\033[H'; edge; printf ' Bash command\\n\\n   rm -rf build\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'; }\nwhile true; do ask; done\n`);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
@@ -163,9 +164,8 @@ test('phone: a toast on the Inbox is never put over a nudge, nor over a waiting 
     await card.waitFor({ timeout: 30_000 });
     const over = await say('Nudged');
     assert.ok(over.y + over.height <= (await card.boundingBox())!.y, 'above the nudge');
-    for (const c of await page.locator('.nudge').all()) await c.getByRole('button', { name: 'Dismiss' }).tap();
+    await page.locator('.nudge').first().getByRole('button', { name: /^Dismiss/ }).tap();
     await page.locator('.nudge-stack').waitFor({ state: 'detached' });
-    await page.locator('.toast-stack').waitFor({ state: 'detached', timeout: 10_000 }); // Its own words, with Undo.
     const first = await say('Top');
     assert.ok(first.y + first.height <= (await requests.boundingBox())!.y, 'above the request');
     // Scrolled so the request is right under the bar the title settles into: the toast stays off it.
@@ -176,6 +176,42 @@ test('phone: a toast on the Inbox is never put over a nudge, nor over a waiting 
     });
     assert.ok(moved < 90, `scrolled: the request is at ${moved}`);
     assert.equal(Math.round((await say('Scrolled')).y), 14, 'at the very top, as before');
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('phone: a toast in a session is below its nudges, off their buttons, unless the session’s own request is there', { skip, timeout: 90_000 }, async () => {
+  const idle = await uidOf('zz-idle');
+  const { ctx, page, errors } = await open(`#${idle}`, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  try {
+    const { name } = await asking();
+    const card = nudge(page, name);
+    await card.waitFor({ timeout: 30_000 });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Copied the link' })));
+    const toast = page.locator('.toast', { hasText: 'Copied the link' });
+    await toast.waitFor();
+    await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    await shot(page, 'nudge-toast-phone.png');
+    const [cards, said] = [(await page.locator('.nudge-stack').boundingBox())!, (await toast.boundingBox())!];
+    assert.ok(cards.y < 100, `the nudges stay under the header: ${cards.y}`);
+    assert.ok(said.y >= cards.y + cards.height, `the toast is below them: ${said.y}, they end at ${cards.y + cards.height}`);
+    await toast.waitFor({ state: 'detached', timeout: 10_000 });
+    // A session that asks itself, its request up against the nudges (a keyboard up): its answers stay free.
+    const mine = await asking();
+    await page.evaluate((uid) => { location.hash = `#${uid}?view=gui`; }, mine.uid);
+    const request = page.locator('.approval');
+    await request.waitFor({ timeout: 30_000 });
+    await card.waitFor();
+    const end = cards.y + cards.height;
+    await request.evaluate((el, y) => { (el as HTMLElement).style.cssText += `;position:fixed;left:16px;right:16px;top:${y}px`; }, end + 20);
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ah:toast', { detail: 'Copied the link' })));
+    await toast.waitFor();
+    await toast.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    const [free, there] = [(await request.boundingBox())!, (await toast.boundingBox())!];
+    assert.ok(Math.abs(free.y - end - 20) < 2, `the request is there: ${free.y}`);
+    assert.ok(there.y + there.height <= free.y, `the toast is off the request: ${there.y + there.height}, it starts at ${free.y}`);
+    assert.deepEqual(errors, []);
   } finally {
     await ctx.close();
   }
@@ -218,19 +254,58 @@ test('a page in the background notifies instead, and back in front shows no nudg
   }
 });
 
-test('× puts a nudge away with Undo, and a nudge goes once its session does', { skip, timeout: 90_000 }, async () => {
+test('× puts a nudge away and says nothing, and a nudge goes once its session does', { skip, timeout: 90_000 }, async () => {
   const { ctx, page } = await open('', devices['iPhone 15 Pro']);
   try {
+    const first = nudge(page, (await asking()).name);
+    await first.waitFor({ timeout: 30_000 });
+    await shot(page, 'nudge-phone.png');
+    await first.getByRole('button', { name: /^Dismiss/ }).tap();
+    await first.waitFor({ state: 'detached' });
+    await page.waitForTimeout(400);
+    assert.equal(await page.locator('.toast').count(), 0, 'no toast: you see it go');
     const { name } = await asking();
     const card = nudge(page, name);
     await card.waitFor({ timeout: 30_000 });
-    await shot(page, 'nudge-phone.png');
-    await card.getByRole('button', { name: 'Dismiss' }).tap();
-    await card.waitFor({ state: 'detached' });
-    await page.locator('.toast', { hasText: `Dismissed ${name}` }).getByRole('button', { name: 'Undo' }).tap();
-    await card.waitFor();
     ah.tmux('kill-window', '-t', `it:${name}`);
     await card.waitFor({ state: 'detached', timeout: 15_000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+test('phone: with the nudges fanned out, a tap on a Yes under them only folds them; the next one answers', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page } = await open('', { viewport: { width: 393, height: 852 }, isMobile: true, hasTouch: true });
+  try {
+    const answers: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && /\/api\/sessions\/[^/]+\/(answer|choose|keys?|send)$/.test(r.url())) answers.push(r.url()); });
+    const two = [await asking(), await asking()];
+    for (const { name } of two) await nudge(page, name).waitFor({ timeout: 30_000 });
+    // The first request stands open, the other is a line. Drawn, and stood long enough to take a press by its own rule (askGuard.ts).
+    const yes = page.locator('.requests').getByRole('button', { name: /Yes|Approve/ });
+    await yes.first().waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    await page.locator('.nudge').first().locator('.nudge-title').tap();
+    await page.locator('.nudge-stack[data-fan]').waitFor();
+    await page.waitForTimeout(700);
+    // One the cards leave free: a finger there reaches it.
+    const at = await yes.evaluateAll((all) => {
+      for (const el of all) {
+        const r = el.getBoundingClientRect();
+        const [x, y] = [r.x + r.width / 2, r.y + r.height / 2];
+        if (el.contains(document.elementFromPoint(x, y))) return { x, y };
+      }
+      return null;
+    });
+    assert.ok(at, 'a Yes the cards leave free');
+    const hash = await page.evaluate(() => location.hash);
+    await page.touchscreen.tap(at.x, at.y);
+    await page.locator('.nudge-stack:not([data-fan])').waitFor({ timeout: 3000 });
+    await page.waitForTimeout(700);
+    assert.deepEqual(answers, [], 'it only folded them');
+    assert.equal(await page.evaluate(() => location.hash), hash, 'and opened nothing');
+    await page.touchscreen.tap(at.x, at.y);
+    await until(() => answers.length === 1, 5000, 'the next one answers');
   } finally {
     await ctx.close();
   }

@@ -107,6 +107,28 @@ private struct TabTitleWord: ViewModifier {
     }
 }
 
+/// Words beside their icon at the largest text too: there, in a list, the system's own runs them round the
+/// icon, and cuts the first line off where the label isn't as wide as the row. Else it's the system's own.
+struct BesideLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View { Beside(label: configuration) }
+
+    private struct Beside: View {
+        let label: LabelStyleConfiguration
+        @Environment(\.dynamicTypeSize) private var typeSize
+
+        var body: some View {
+            if typeSize.isAccessibilitySize {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    label.icon
+                    label.title.multilineTextAlignment(.leading)
+                }
+            } else {
+                Label(label)
+            }
+        }
+    }
+}
+
 /// A list section's heading: small, semibold and quiet, with a count.
 struct AhSectionHeader: View {
     let title: String
@@ -135,6 +157,28 @@ extension View {
         buttonStyle(MacFilledStyle())
         #else
         modifier(AhFilledTint())
+        #endif
+    }
+}
+
+extension View {
+    /// An action beside words, small, that isn't the one you're waited for: its edge makes the button, as an
+    /// answer's does. One size with `ahFilled`.
+    func ahOutlined(on place: AnswerTones.Place) -> some View { modifier(AhOutlined(place: place)) }
+}
+
+private struct AhOutlined: ViewModifier {
+    let place: AnswerTones.Place
+    @Environment(\.theme) private var theme
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let edge = theme.answer(contrast == .increased ? \.strong : \.edge, on: place)
+        #if targetEnvironment(macCatalyst)
+        content.buttonStyle(MacQuietStyle()).overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(edge, lineWidth: 1).allowsHitTesting(false))
+        #else
+        content.buttonStyle(.borderedProminent).tint(theme.answer(\.ground, on: place)).foregroundStyle(theme.text)
+            .overlay(Capsule().strokeBorder(edge, lineWidth: 1).allowsHitTesting(false))
         #endif
     }
 }
@@ -231,7 +275,7 @@ struct AhPressStyle: ButtonStyle {
         let pressed = configuration.label
             .scaleEffect(configuration.isPressed ? 0.88 : 1)
             .opacity(configuration.isPressed ? 0.85 : 1)
-            .animation(.spring(response: 0.25, dampingFraction: 0.6), value: configuration.isPressed)
+            .animation(.moves(.spring(response: 0.25, dampingFraction: 0.6)), value: configuration.isPressed)
         if hover {
             // A pointer finds it, as it does the system buttons around it (Send, Stop, Queue);
             // on the Mac its wash is round as the control is (a circle is a capsule as wide as
@@ -361,7 +405,7 @@ struct AhSearchField: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear")
                     .help("Clear")
-                    .transition(.opacity.combined(with: .scale(scale: 0.6)))
+                    .transition(.moves(.opacity.combined(with: .scale(scale: 0.6))))
                 }
             }
             .font(.ah(.body))
@@ -375,11 +419,11 @@ struct AhSearchField: View {
                     .font(.ah(.body))
                     .buttonStyle(.borderless)
                     .tint(MacCheck.on ? theme.text2 : theme.accent)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                    .transition(.moves(.move(edge: .trailing).combined(with: .opacity)))
             }
         }
-        .animation(.snappy(duration: 0.18), value: text.isEmpty)
-        .animation(.snappy(duration: 0.25), value: onCancel == nil)
+        .animation(.moves(.snappy(duration: 0.18)), value: text.isEmpty)
+        .animation(.moves(.snappy(duration: 0.25)), value: onCancel == nil)
     }
 }
 
@@ -833,8 +877,11 @@ struct RequestMark: View {
     }
 
     static let symbol = "questionmark.circle.fill"
-    /// The same, running in with a question's words.
-    @MainActor static func among(_ theme: Theme) -> Text { Text(Image(systemName: symbol)).foregroundStyle(theme.request(\.mark)) + Text("  ") }
+    /// The same, running in with a question's words, for the eyes alone. Its own label says so: one on the whole
+    /// text would hide the links in it. A space, as long as the mark is: with none, a link's words are read a letter off.
+    @MainActor static func among(_ theme: Theme) -> Text {
+        Text(Image(systemName: symbol)).foregroundStyle(theme.request(\.mark)).accessibilityLabel(Text(verbatim: " ")) + Text("  ")
+    }
 }
 
 /// The room over and under a decision's card in its list.

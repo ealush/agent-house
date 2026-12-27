@@ -2,7 +2,8 @@
 // letter, code left to right, inline code and links isolated runs that don't decide a sentence's.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fenceDirection, firstStrong, hasRtl, rehypeDirection } from '../web/bidi.ts';
+import { firstStrong, hasRtl } from '../web/bidi.ts';
+import { fenceDirection, rehypeDirection } from '../web/bidiRuns.ts';
 
 test('the first strong letter decides: Hebrew, Arabic, Persian right to left; Latin, Cyrillic, CJK left to right', () => {
   assert.equal(firstStrong('שלום עולם'), 'rtl');

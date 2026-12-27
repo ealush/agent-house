@@ -13,6 +13,7 @@ import { http, signIn, until } from '../helpers.ts';
 import { withHost } from '../fake-agents.ts';
 import { startHouse, type House } from '../hosts-bed.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -173,6 +174,7 @@ test('only an agent that asks has the checkbox: not a shell, nor one whose machi
   };
   await page.route('**/api/state', async (r) => r.fulfill({ json: await said() }));
   // One whole state, then the stream ends: the page asks again by itself.
+  await overHttp(page);
   await page.route('**/api/events*', async (r) => r.fulfill({ contentType: 'text/event-stream', body: `retry: 500\nevent: state\ndata: ${JSON.stringify(await said())}\n\n` }));
   await openNew(page);
   await on(page, 'desk');

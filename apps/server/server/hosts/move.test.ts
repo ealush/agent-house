@@ -221,7 +221,7 @@ function making() {
   let n = 0;
   const written: string[] = [];
   const told: number[] = [];
-  const o = { taken: false };
+  const o: { taken: boolean; resuming?: () => void } = { taken: false };
   const end = (host: string) => ({
     name: host,
     atRest: async () => {},
@@ -238,7 +238,7 @@ function making() {
     self: () => 'hub', end, record: () => rec, queued: () => 0, told: [], folder: async () => null, freshId: () => 'm', written: async () => {}, leaving: () => [rec],
     window: async () => (rec.lifecycle === 'live' ? { uid: 's', status: 'idle', queued: 0 } : undefined),
     stop: async () => void (rec.lifecycle = 'ended'),
-    resume: async () => (at('resume'), (rec.lifecycle = 'live'), { id: '@1' }),
+    resume: async () => (o.resuming?.(), at('resume'), (rec.lifecycle = 'live'), { id: '@1' }),
     taken: () => o.taken,
     place: async (_u: string, hostId: string, cwd: string, _m: unknown, meta: Record<string, unknown>) => void Object.assign(rec, { hostId, cwd, meta }),
     setMeta: (_u: string, k: string, v: unknown) => void (v === undefined ? delete rec.meta[k] : (rec.meta[k] = v)),
@@ -308,6 +308,20 @@ test('one that was stopped for a move that was cut off is started again where it
   const y = making();
   await y.go();
   assert.equal(y.rec.meta['ah.halted'], undefined, 'it moved: nothing is left to start');
+});
+
+// It stayed stopped until its machine went away and came back once more.
+test('its machine is back while the move that lost it still winds up: started again once that lets go', async () => {
+  const w = making();
+  w.down.add('receive').add('resume');
+  w.o.resuming = () => {
+    w.o.resuming = undefined;
+    // That it's back is heard before the last answer it didn't give.
+    void w.moves.settle('hub').then(() => w.down.clear());
+  };
+  await assert.rejects(w.go(), { message: /couldn't be started again yet/ });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([w.rec.lifecycle, w.rec.meta['ah.halted'], w.moves.moving('s')], ['live', undefined, false]);
 });
 
 test('stopped for a move more than an hour ago, it isn’t started unasked: its person is told, once', async () => {

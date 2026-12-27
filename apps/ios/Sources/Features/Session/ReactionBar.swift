@@ -69,7 +69,7 @@ final class ReactionOverlay: UIView {
             button.configurationUpdateHandler = { button in
                 let pressed = button.isHighlighted
                 UIView.animate(springDuration: 0.25, bounce: 0.4) {
-                    button.transform = pressed ? CGAffineTransform(scaleX: 1.3, y: 1.3) : .identity
+                    button.transform = pressed && !ReducedMotion.isOn ? CGAffineTransform(scaleX: 1.3, y: 1.3) : .identity
                 }
             }
             glass.contentView.addSubview(button)

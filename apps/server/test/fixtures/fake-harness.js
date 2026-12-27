@@ -293,6 +293,15 @@ async function wake(times) {
   }
 }
 
+/** After "BOXED", what's typed shows in a box as Claude Code draws it, for ah to read; after "FRAMED", in one of another make. */
+let boxed = '';
+const drawBox = () => {
+  if (boxed === 'FRAMED') {
+    const rows = buf.split('\n').flatMap((l) => l.match(/.{1,40}/g) ?? ['']);
+    process.stdout.write(`\x1b[2J\x1b[H╭${'─'.repeat(44)}╮\r\n${rows.map((r) => `│ ${r.padEnd(42)} │`).join('\r\n')}\r\n╰${'─'.repeat(44)}╯\r\n`);
+  } else if (boxed) process.stdout.write(`\x1b[2J\x1b[H${'─'.repeat(60)}\r\n❯ ${buf.replace(/\n/g, '\r\n  ')}\r\n${'─'.repeat(60)}\r\n`);
+};
+
 process.stdin.on('data', (chunk) => {
   let s = chunk.toString();
   while (s.length) {
@@ -306,6 +315,13 @@ process.stdin.on('data', (chunk) => {
         s = s.slice(end + 6);
         pasting = false;
       }
+      continue;
+    }
+    // Ctrl+U takes its box a line at a time, and does nothing to an empty one.
+    const kill = s.indexOf('\x15');
+    if (kill >= 0 && !/[\r\n]|\x1b\[200~/.test(s.slice(0, kill))) {
+      buf = (buf + s.slice(0, kill)).split('\n').slice(0, -1).join('\n');
+      s = s.slice(kill + 1);
       continue;
     }
     const start = s.indexOf('\x1b[200~');
@@ -329,8 +345,10 @@ process.stdin.on('data', (chunk) => {
     }
     const text = buf.replace(/\r/g, '\n');
     buf = '';
+    if (/^(BOXED|FRAMED)$/.test(text.trim())) boxed = text.trim();
     submit(text);
   }
+  drawBox();
 });
 
 process.on('SIGTERM', () => process.exit(0));

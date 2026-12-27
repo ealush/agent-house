@@ -22,6 +22,12 @@ struct MacInbox: View {
     @State private var allFinished = false
     /// The rows' order while the pointer moves over them (`HeldOrder`).
     @State private var heldOrder: [String]?
+    /// The requests' order, and with it which one is open, held while the page is on screen: you read one
+    /// with the pointer somewhere else, then go and click.
+    @State private var standing = StandingOrder()
+    @State private var here = false
+    /// Each request as it was when it came: one that has ended over an open one is still drawn.
+    @State private var seen: [String: Seen] = [:]
     @State private var lastMove = Date.distantPast
     @State private var release: Task<Void, Never>?
 
@@ -34,8 +40,12 @@ struct MacInbox: View {
         let inbox = InboxAttention(sections)
         let quietShown = quietOpen ?? !scene.workspace.sidebarVisible
         let groups = groups(inbox)
-        let requests = requests(sections)
-        let folded = requests.filter { !isOpen($0, in: requests) }.map(\.id)
+        // Narrowed, only what belongs to that Space, of every kind: the sidebar counts the rest.
+        let all = hub.needs, waits = all.narrowed(to: project)
+        let elsewhere = project != nil && waits.count == 0 ? SpaceNeeds.elsewhere(all.count) : nil
+        let requests = requests(sections, waits)
+        let drawn = drawn(requests), cards = cards(requests), live = Set(requests.map(\.id))
+        let folded = drawn.filter { live.contains($0.id) && !isOpen($0, among: cards) }.map(\.id)
         let order = groups.flatMap { shown($0).map(\.key) }
         ScrollViewReader { proxy in
             List {
@@ -47,8 +57,12 @@ struct MacInbox: View {
                 if let space = project.flatMap({ $0.isOutside ? nil : $0 }) {
                     SpaceChiefStrip(scene: scene, hub: hub, project: space, portal: portal)
                 }
-                needsYou(sections, requests)
-                if let notices = hub.notices, let jobs {
+                needsYou(sections, drawn, live: live, cards: cards)
+                // With the sidebar hidden, nothing else says so.
+                if let project, let elsewhere {
+                    NeedsElsewhere(words: "Nothing needs you in \(project.title). \(elsewhere).") { scene.inboxProject = nil }.modifier(Plain())
+                }
+                if let notices = waits.notices, let jobs {
                     NoticesSection(notices: notices, model: jobs) { uid in
                         hub.rows.first { $0.dto.uid == uid }.map { row in { scene.open(row.key) } }
                     }
@@ -56,10 +70,12 @@ struct MacInbox: View {
                 ForEach(groups, id: \.title) { group in list(group, sections: sections) }
                 if hub.awaitingState {
                     ForEach(0..<3, id: \.self) { index in SessionRowPlaceholder(title: [0.62, 0.45, 0.7][index]).modifier(Plain()) }
+                } else if hub.unreached {
+                    NotConnected(scene: scene).modifier(Plain())
                 } else if hub.rows.isEmpty {
                     empty
                 } else {
-                    if inbox.isEmpty, sections.waiting.isEmpty, sections.reviews.isEmpty, hub.jobDecisions.isEmpty, hub.interruptedIncidents.isEmpty {
+                    if inbox.isEmpty, waits.count == 0, elsewhere == nil {
                         Text(project == nil ? "Nothing needs you." : "Nothing needs you in \(project?.title ?? "").")
                             .font(.ah(.callout)).foregroundStyle(theme.muted)
                             .padding(.top, MacSpace.l)
@@ -78,6 +94,23 @@ struct MacInbox: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .onContinuousHover { phase in
                 if case .active = phase { hold(order) } else { letGo() }
+            }
+            .onAppear { here = true }
+            .onDisappear { here = false }
+            .onChange(of: here) { settle(requests) }
+            .onChange(of: project) { settle(requests) }
+            .onChange(of: hub.showingCached) { settle(requests) }
+            .onChange(of: opened) { settle(requests) }
+            .onChange(of: requests.map(\.id), initial: true) { settle(requests) }
+            // From a terminal's line: at that question, open. Answered meanwhile, it's the Inbox as it is.
+            .task(id: scene.inboxGoesTo) {
+                guard let run = scene.inboxGoesTo else { return }
+                scene.inboxGoesTo = nil
+                let id = "job:\(run)"
+                guard hub.jobDecisions.contains(where: { $0.runId == run }) else { return }
+                opened.insert(id)
+                await Task.yield()
+                proxy.scrollTo(id)
             }
             .focusable()
             .focusEffectDisabled()
@@ -117,8 +150,10 @@ struct MacInbox: View {
         .ahPage(project?.title ?? "Inbox")
         .toolbar(.hidden, for: .navigationBar)
         .scrollEdgeEffectHidden(true, for: .top)
+        .onChange(of: requests.map(\.id), initial: true) { openAsked(requests) }
+        .onChange(of: scene.askedAbout) { openAsked(requests) }
         .onAppear {
-            if jobs == nil { jobs = JobsModel(api: hub.api) }
+            if jobs == nil { jobs = hub.decisions }
             if interruptions == nil { interruptions = InterruptionsModel(api: hub.api) { [weak hub] in hub?.refresh() } }
         }
         .onChange(of: project) { portal.reset() }
@@ -140,34 +175,73 @@ struct MacInbox: View {
         }
     }
 
-    private func requests(_ inbox: InboxSections) -> [Request] {
-        (interruptions == nil ? [] : hub.interruptedIncidents.map(Request.interrupted))
+    /// The question an alert was about, once it's here.
+    private func openAsked(_ requests: [Request]) {
+        guard let job = scene.askedAbout, let request = requests.first(where: { if case .job(let decision) = $0 { decision.id == job } else { false } }), case .job(let decision) = request else { return }
+        scene.inboxGoesTo = decision.runId
+        scene.askedAbout = nil
+    }
+
+    private func requests(_ inbox: InboxSections, _ waits: SpaceNeeds) -> [Request] {
+        (interruptions == nil ? [] : waits.interrupted.map(Request.interrupted))
             + inbox.waiting.map(Request.ask)
-            + (jobs == nil ? [] : hub.jobDecisions.map(Request.job))
+            + (jobs == nil ? [] : waits.decisions.map(Request.job))
     }
 
     /// The first is open, and any you opened: only those are on the plum, so one answer at a time asks
     /// for the eye. What you opened stays open (folding it would move the page under the pointer).
     /// What was interrupted is a line with its two answers on it, so it never takes that place.
-    private func isOpen(_ request: Request, in all: [Request]) -> Bool {
-        opened.contains(request.id) || request.id == all.first { if case .interrupted = $0 { false } else { true } }?.id
+    private func cards(_ requests: [Request]) -> Set<String> {
+        let opens = requests.filter { if case .interrupted = $0 { false } else { true } }
+        return standing.on(scene.shownInboxProject).cards(requests.map(\.id), opens: Set(opens.map(\.id)), chosen: opened)
     }
 
-    private func isCard(_ request: Request, in all: [Request]) -> Bool {
-        if case .interrupted = request { false } else { isOpen(request, in: all) }
+    /// Not a card that only says your answer came second.
+    private func asks(_ request: Request) -> Bool {
+        if case .job(let decision) = request { hub.decisions.late[decision.runId] == nil } else { true }
     }
 
-    @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request]) -> some View {
-        if !requests.isEmpty || !inbox.reviews.isEmpty {
+    private func isOpen(_ request: Request, among cards: Set<String>) -> Bool { cards.contains(request.id) || opened.contains(request.id) }
+
+    /// As drawn: one that has ended over an open card is still among them.
+    private func drawn(_ requests: [Request]) -> [Request] {
+        let ids = requests.map(\.id), byID = Self.byID(requests)
+        return standing.on(scene.shownInboxProject).next(ids, open: cards(requests), held: here && !hub.showingCached).shown(ids).compactMap { byID[$0] ?? seen[$0]?.request }
+    }
+
+    private func settle(_ requests: [Request]) {
+        let ids = requests.map(\.id), cards = cards(requests)
+        standing = standing.on(scene.shownInboxProject).next(ids, open: cards, held: here && !hub.showingCached)
+        let kept = Set(standing.shown(ids))
+        seen = seen.filter { kept.contains($0.key) }
+        for request in requests { seen[request.id] = Seen(request: request, card: cards.contains(request.id)) }
+    }
+
+    private struct Seen {
+        let request: Request
+        let card: Bool
+    }
+
+    private static func byID(_ requests: [Request]) -> [String: Request] {
+        Dictionary(requests.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// `live` are the ones that still ask; the others only keep their room over an open card.
+    @ViewBuilder private func needsYou(_ inbox: InboxSections, _ requests: [Request], live: Set<String>, cards: Set<String>) -> some View {
+        if !live.isEmpty || !inbox.reviews.isEmpty {
             Section {
-                heading("Needs you", requests.count + inbox.reviews.count)
+                heading("Needs you", requests.filter { live.contains($0.id) && asks($0) }.count + inbox.reviews.count)
                 ForEach(requests) { request in
                     // Lines are told apart by a hairline; a card's own ground does it.
                     let after = requests.firstIndex { $0.id == request.id }.flatMap { $0 > 0 ? requests[$0 - 1] : nil }
-                    let ruled = after.map { !isCard($0, in: requests) } ?? false
-                    if isCard(request, in: requests) { card(request).modifier(MacCard(above: after != nil)) } else {
-                        line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
+                    let ruled = after.map { !isCard($0, cards, ended: !live.contains($0.id)) } ?? false
+                    let ended = !live.contains(request.id)
+                    SwiftUI.Group {
+                        if isCard(request, cards, ended: ended) { card(request).modifier(MacCard(above: after != nil)) } else {
+                            line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
+                        }
                     }
+                    .opacity(ended ? 0.4 : 1).disabled(ended).accessibilityHidden(ended)
                 }
                 ForEach(inbox.reviews, id: \.self) { alert in
                     MacRequestLine(title: alert.said, detail: "\(alert.stackTitle) · #\(String(alert.pr)) \(alert.title)", symbol: "checkmark.rectangle.stack") {
@@ -177,6 +251,11 @@ struct MacInbox: View {
                 }
             }
         }
+    }
+
+    /// An ended one keeps the shape it had, and with it its height.
+    private func isCard(_ request: Request, _ cards: Set<String>, ended: Bool) -> Bool {
+        cards.contains(request.id) || (ended && seen[request.id]?.card == true)
     }
 
     @ViewBuilder private func card(_ request: Request) -> some View {
@@ -231,7 +310,7 @@ struct MacInbox: View {
         Section {
             heading(group.title, group.rows.count)
             ForEach(shown(group)) { row in
-                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.workers[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
+                MacInboxRow(row: row, multiHost: hub.multiHost, shownSpace: scene.app.preferences.inboxGrouping == .project ? group.title : scene.shownInboxProject?.name, workers: sections.teams[row.key] ?? [], lit: keyRow == row.key, from: scene.from(row)) { scene.openClicked(row.key) }
                     .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
                     .sessionSwipes(row: row, scene: scene, hub: hub)
                     .modifier(Plain())
@@ -307,15 +386,7 @@ struct MacInbox: View {
 
     /// A row, not the list's own header: those stick over what scrolls under them, off the measure.
     private func heading(_ title: String, _ count: Int?) -> some View {
-        HStack(spacing: 6) {
-            Text(title).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
-            if let count { Text("\(count)").font(.ah(.caption)).foregroundStyle(theme.muted).monospacedDigit() }
-        }
-        .padding(.leading, MacInboxRow.edge)
-        .padding(.bottom, MacSpace.s)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-        .modifier(Plain())
+        MacInboxHeading(title: title, count: count)
     }
 
     // MARK: Behavior
@@ -355,6 +426,25 @@ struct MacInbox: View {
     }
 }
 
+/// A section's heading in the Mac's Inbox, over its rows' words.
+struct MacInboxHeading: View {
+    let title: String
+    let count: Int?
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).font(.ah(.caption).weight(.semibold)).foregroundStyle(theme.text2)
+            if let count { Text("\(count)").font(.ah(.caption)).foregroundStyle(theme.muted).monospacedDigit() }
+        }
+        .padding(.leading, MacInboxRow.edge)
+        .padding(.bottom, MacSpace.s)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .modifier(MacSearchPlace())
+    }
+}
+
 /// What needs you, on the Mac: its card at the page's measure, one under another.
 private struct MacCard: ViewModifier {
     /// Something is above it, so it keeps clear of that too.
@@ -389,8 +479,11 @@ private struct MacRequestLine: View {
                 if session { AgentMark(agent: agent, size: 16, bare: true).frame(width: 22) } else {
                     Image(systemName: symbol).font(.system(size: 14, weight: .medium)).foregroundStyle(theme.text2).frame(width: 22)
                 }
-                AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text).layoutPriority(1)
-                if let detail { AskWords.text(detail, theme, style: .callout, oneLine: true).font(.ah(.callout)).foregroundStyle(theme.muted) }
+                MacNamed(spacing: 10) {
+                    AskWords.text(title, theme, oneLine: true).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
+                } detail: {
+                    if let detail { AskWords.text(detail, theme, style: .callout, oneLine: true).font(.ah(.callout)).foregroundStyle(theme.muted) }
+                }
                 Spacer(minLength: MacSpace.m)
                 if let at { Elapsed(seconds: at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
             }
@@ -437,10 +530,12 @@ private struct MacRecoveryRow: View {
                 .accessibilityHint("Shows when and why")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 HStack(spacing: MacSpace.s) {
-                    Button("Dismiss") { Task { await model.dismiss(incident.id) } }.ahQuiet()
-                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident.id) } }.buttonStyle(MacRaisedStyle())
+                    Button("Dismiss") { Task { await model.dismiss(incident) } }.ahQuiet().takesSteadyTaps()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident) } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
                 }
                 .lineLimit(1).fixedSize()
+                // "These two" can become "all of them" where the pointer is: the Space went, or you left it.
+                .settles(as: incident.id)
                 .disabled(restoring || incident.sessions.contains { model.busy.contains($0.dto.ref) })
             }
             if open || !incident.failures.isEmpty || model.errors[incident.id] != nil {
@@ -481,8 +576,9 @@ struct MacInboxRow: View {
             HStack(spacing: 10) {
                 AgentMark(agent: row.dto.agent, size: 16, bare: true).frame(width: 22)
                 VStack(alignment: .leading, spacing: MacSpace.line) {
-                    HStack(spacing: 6) {
-                        Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text).layoutPriority(1)
+                    MacNamed(spacing: 6) {
+                        Text(row.title).font(.ah(.body).weight(row.dto.status.unseen ? .semibold : .regular)).foregroundStyle(theme.text)
+                    } detail: {
                         Text(([words.machine].compactMap { $0 } + words.place).joined(separator: " · ")).font(.ah(.caption)).foregroundStyle(theme.muted)
                     }
                     if let said { Text(said).font(.ah(.callout)).foregroundStyle(theme.muted) }
@@ -516,7 +612,7 @@ struct MacInboxRow: View {
 
     /// The last thing said in it, and how a Chief of Staff's workers are doing.
     private var said: String? {
-        let team = workers.isEmpty ? nil : "\(workers.count) worker\(workers.count == 1 ? "" : "s"), \(workers.filter { $0.word == .working }.count) working"
+        let team = workers.isEmpty ? nil : "\(workers.count) worker\(workers.count == 1 ? "" : "s"), \(workers.atWork) working"
         let line = [team, SessionSnippet.line(row.dto)].compactMap { $0 }.joined(separator: " · ")
         return line.isEmpty ? nil : line
     }
@@ -551,6 +647,22 @@ struct MacSearchPlace: ViewModifier {
     }
 }
 
+/// A name on one line, and what tells it from the others (its project, what was asked) in the room it leaves: only
+/// while a few words of that fit. Beside a long name it was one cut letter.
+struct MacNamed<Name: View, Detail: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let name: Name
+    @ViewBuilder let detail: Detail
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: spacing) { name.fixedSize(); detail.frame(idealWidth: 64, alignment: .leading) }
+            // Still there for VoiceOver.
+            HStack(alignment: .firstTextBaseline, spacing: 0) { name; detail.frame(width: 0).clipped() }
+        }
+    }
+}
+
 /// A past conversation or a note on one line, on the same edges as the sessions over it.
 struct MacSearchRow<Mark: View>: View {
     let title: String
@@ -568,8 +680,7 @@ struct MacSearchRow<Mark: View>: View {
             HStack(spacing: 10) {
                 mark.frame(width: 22)
                 if pinned { Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(theme.muted).accessibilityLabel("Pinned") }
-                Text(title).font(.ah(.body)).foregroundStyle(theme.text).layoutPriority(1)
-                Text(detail).font(.ah(.caption)).foregroundStyle(theme.muted)
+                MacNamed(spacing: 10) { Text(title).font(.ah(.body)).foregroundStyle(theme.text) } detail: { Text(detail).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 Spacer(minLength: MacSpace.m)
                 if let at { Elapsed(seconds: at, short: true).font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted).fixedSize() }
             }

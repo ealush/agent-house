@@ -25,8 +25,8 @@ export const FEATURES: Record<string, number> = {
   migration: 1,
   /** /api/jobs: scheduled, recurring, dependent and event-triggered agent work with decisions (server/jobs). 2: `every` interval heartbeats, `session` `waiting`/`repeat`/`*` triggers, `skipIfBusy`/`ifLive` policies, non-transcript harness settlement. 3: a decision with `options`, `freeText` and `expiresSeconds`, answered by `{ choice }` or `{ text }`, quoted as `{{answer}}`. */
   jobs: 3,
-  /** POST /api/jobs/ask: a session of any role asks you something, told the answer as a message; POST /api/jobs/runs/:run/withdraw takes it back. State's `jobs.waiting[].from` and `askedAt`. */
-  askUser: 1,
+  /** POST /api/jobs/ask: a session of any role asks you something, told the answer as a message; POST /api/jobs/runs/:run/withdraw takes it back. State's `jobs.waiting[].from` and `askedAt`. 2: state's `jobs.over`: the questions of the last day that are over, each with `from` and `text` as a feed entry has them (`from.event: 'withdrawn'` for one taken back). */
+  askUser: 2,
   /** What agents want you to know: state's `notices` ({ count, open }), POST /api/notices (from any session), POST /api/notices/dismiss { ids } (server/notices). */
   notices: 1,
   /** Recovery from rate limits, provider errors and crashes: windows' `recovery`, /api/sessions/:uid/recovery (server/recovery). */
@@ -35,8 +35,10 @@ export const FEATURES: Record<string, number> = {
   reviewPulls: 1,
   /** POST /api/review/pulls/open { repo: 'owner/name', pr, from? }: a pull request's review from a link to it on GitHub, the stack it's in or a new one from its chain (`{ stack, pr, created }`); 404 for a repository this host doesn't work in. */
   reviewLinks: 1,
-  /** GET /api/review/pulls/known?repo=owner/name&n=1,2,…(≤50): which of those numbers are pull requests in that repository, any state (`{ repo, pulls }`), so a session's "#286" is a chip only when it names one; 404 for a repository this host doesn't work in. */
+  /** GET /api/review/pulls/known?repo=owner/name&n=1,2,…(≤50): which of those numbers are pull requests in that repository, any state (`{ repo, pulls, none }`; `none`: which aren't, and one in neither is one GitHub gave no word on; a host that sends no `none` doesn't say), so a session's "#286" is a chip only when it names one; 404 for a repository this host doesn't work in. */
   reviewKnownPulls: 1,
+  /** GET /api/review/pulls/states?repo=owner/name&n=1,2,…(≤50): how those pull requests stand now (`{ repo, pulls: [{ number, title, url, state: open|draft|merged|closed, checks: pass|fail|pending|unknown|null, at, current }], none: [numbers] }`). `checks`: null when it has none, `unknown` when GitHub won't say. `at`: epoch seconds when it stood so; `current: false`: GitHub couldn't say how it stands by now. `none`: those that are no pull requests there; one in neither list: GitHub has given no word on it (yet). */
+  reviewPullStates: 1,
   /** POST /api/review/stacks/:id/ready: every draft in the stack out of draft at once. */
   reviewReady: 1,
   /** POST …/layers/:pr/dispatch takes `postToGitHub` (what was sent goes on the PR as a review; the answer's `github` says how it went) and `attachments` (paths of uploads, for the agent only). */
@@ -49,6 +51,12 @@ export const FEATURES: Record<string, number> = {
   reviewVerdict: 1,
   /** POST /api/review/stacks/:id/merge and …/layers/:pr/merge take `plan` `[{ pr, head }]`: what was confirmed, each pull request that lands in order at the head it was shown at. What would land now is exactly that, or it's refused before anything is marked or merged (409 `stack_changed`). */
   reviewMergePlan: 1,
+  /** Review is told the commit you were shown: `head` (and `base`, what it was compared with) on POST …/layers/:pr/approve, /accept and /dispatch. Marking or accepting another than the current one is 409 `layer_moved_on` with the current `head`; approving without one is 409 `commit_not_named`; accepting without one settles the findings and marks nothing reviewed. GET …/layers/:pr/diff takes `head`/`base` too (the diff as it was at that commit), and `mode=push&from=<revision id>`: what was pushed after it. A comment is of the commit it was written on: POST …/findings and a dispatch's `comment` keep `head`/`base` (one never here is 404 `revision_not_found`), a finding answers with its `head`, and GET …/dispatch drafts its words with them. */
+  reviewShownCommit: 1,
+  /** GET /api/review/stacks/:id/layers/:pr/diff says every file it changes, by git's own list: `files` `[{ path, from?, additions, deletions, binary, shown }]`. One not `shown` didn't fit in `text` (400 KB, whole files) and comes on its own with `&path=` (up to 8 MB; still not `shown`: longer than that). Absent for a `range`. */
+  reviewDiffFiles: 1,
+  /** A layer's `dispatch` (and `review.fixing[]` in the state) says where its message is: `phase` queued | delivered | working, by the message itself, and `asks` while the agent waits for your answer. `state` "unsent": you took it out of the queue. */
+  reviewMessagePhase: 1,
   /** /api/usage: tokens per session, model, provider and day, rate-limit windows, estimates, export (server/usage). */
   usage: 1,
   /** PUT/DELETE /api/push/apns/activity: Live Activity updates over APNs; phases incl. starting/failed, `until`, `rotated` tokens. */
@@ -98,6 +106,10 @@ export const FEATURES: Record<string, number> = {
   notes: 2,
   /** A session's draft (GET/PUT /api/sessions/:uid/draft) keeps the chips its box held over the words: optional `parts`, `[{ kind: 'quote' | 'reuse' | 'paste', body, source? }]`, which the text begins with. Saved without them, it has none. */
   draftParts: 1,
+  /** PUT …/draft takes `over`: the `at` of the draft it was written over, or null for none. Another one there by then is 409 draft_newer, with that `draft`, and nothing is written. */
+  draftOver: 1,
+  /** Windows' `lastAskAt`: when the session last asked you something or was answered, later each time: whether that happened since a message was sent, also for a page that was cut off. */
+  lastAsk: 1,
   /** Windows' `draft`: a session's unsent composer text, plain and clipped (`{ text, at }`, null when its box is empty), for lists to show as "Draft: …". */
   draftPreview: 1,
   /** GET /api/fs/complete?dir=&q=: the @ completion's files under a folder inside files.roots, for a box with no session (a note's Space). */
@@ -108,8 +120,8 @@ export const FEATURES: Record<string, number> = {
   queueHeld: 1,
   /** Windows' `cwdGone`: true while nothing is at the session's `cwd` any more (its folder was deleted). */
   cwdGone: 1,
-  /** POST /api/sessions/:ref/send takes an optional `id` ([\w-]{1,40}): asking again with it answers, never types twice. */
-  sendId: 1,
+  /** POST /api/sessions/:ref/send takes an optional `id` ([\w-]{1,40}): asking again with it answers, never types twice. 2: GET /api/sessions/:uid/sent/:id says what became of it, sending nothing. */
+  sendId: 2,
   /** Subagents as sessions (server/subagents, docs/spec/16-subagents.md): windows' `subagents` counts, GET /api/sessions/:ref/subagents, child refs' feeds. */
   subagents: 1,
   /** /api/spaces: where sessions belong; Spaces with shared preferences, memory, knowledge promotion & explicit session membership (server/spaces, docs/spec/17-spaces.md). 2: Space-owned context for all Space kinds, PUT /api/sessions/:uid/space, knowledge promote, Chief brief. 3: Spaces are only the ones made (a repository or folder is a project, attached to one with PUT /api/spaces/:name/projects); `space` on sessions and History is the Space each is in (absent: none). 4: the list also has the `projects` sessions run in and, asked by a session, where it is (`you`); PUT /api/spaces/:name/name renames one; a name may be in any script. */
@@ -146,14 +158,18 @@ export const FEATURES: Record<string, number> = {
   moveAccepted: 1,
   /** POST /api/sessions/:uid/move with `bring: { secrets: [] }` and `prepare: true`: its unfinished work goes with it, into a checkout the other machine makes. The plan's `work` is what it is (`n` files, `bytes`, `largest`, `secrets`, `committed`, `branches`; `goes` and `stays`, that in plain words, and `tick`, whether who asks may tick a secret), null when it stays, and a `work_stays` warning says why. A plan that doesn't bring it has `goes` and `stays` of its own. A warning that those or the list of secrets say already is `told`. The answer's `brought` is how many files went, and how many of them look like a secret. A machine it's turned off on (`AH_MOVE_WORK=0`) doesn't announce it. `secrets`: the files that look like one which a person signed in ticked; anybody else's are refused (`owner_only`). GET /api/kept, GET and DELETE /api/kept/:host/:id: the copies kept for 30 days where they left (server/migrate/kept.ts). */
   moveWork: 1,
-  /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. */
-  messageFrom: 2,
+  /** What ah types into a session for another session or for the host (an event about a worker, a session's message, a mail's wake-up) says whom it's from: feed entries' and queue items' `from` (`{ kind: event|message|mail, session, title?, agent?, role?, space?, event?, subject?, mail? }`), their text its words alone (server/envelope.ts). 2: what ah says itself too: `by: 'ah'`, `kind: 'answer'` (your answer to the session's question: text your words, `question`, `run`) and events `expired`, `closed`, `interrupted`, `continue`, `scheduled`, `decided`, `mail`. 3: words sent without a session and by no one signed in: `kind: 'message'`, `event: 'unknown'`, titled "Sender unknown", `session` the one it's in; such a question, decision or notice has `unknown: true`, such a mail `sender: 'unknown'`, and a draft's `by` says who wrote it. */
+  messageFrom: 3,
   /** An agent's folder-trust question is asked once per project: launch `trust` says yes only in a project you've trusted on that machine, and a yes by a person signed in makes it one (server/knownProjects.ts). Without it, `trust` says yes in any folder. */
   trustOnce: 1,
   /** GET /api/trust: the projects and Spaces whose folder you've trusted on this machine, since when and from which device; DELETE /api/trust `{ path, kind? }` takes one back. A conversation says each yes ah gave from it, as an `info` notice (server/trusted.ts). */
   trustList: 1,
   /** Windows' `reply.userAt`: when the person last said something in the session's conversation (ms; `reply.at` when they have the last word), for lists ordered by the latest message of yours. */
   replyUserAt: 1,
+  /** WebSocket /ws/live: a page's event streams (/api/events, a session's /feed/stream, and a linked machine's as `/h/<host>/…`), all over one connection (server/live.ts, frames in server/mux/frames.ts). The same streams stay at their own addresses. */
+  live: 1,
+  /** DELETE /api/auth/passkeys/:id ends every sign-in made with it (`ended`: how many); GET /api/auth/overview's sessions say which passkeys can have made each (`madeWith`), and `?unsure=1` ends those with more than one too. */
+  passkeySignIns: 1,
 };
 
 /**

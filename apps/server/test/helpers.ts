@@ -3,7 +3,7 @@
 // the developer's real sessions, and every test sees exactly what a client would.
 import { atTeardown } from './scratch.ts';
 import { after } from 'node:test';
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, execFileSync, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -25,6 +25,8 @@ export type Ah = {
   /** `tmux: false`: no private tmux server started for it first (one may be running already, its socket gone). */
   restart: (o?: { tmux?: boolean }) => Promise<Ah>;
   stop: (signal?: NodeJS.Signals) => Promise<void>;
+  /** A sign-in's cookie: set, a request that says nothing of who asks is that person's, and a session's comes with this host's token. */
+  you?: string;
   /** The daemon restart() started in the same dir; cleanup stops it before removing the dir. */
   next?: Ah;
 };
@@ -256,11 +258,12 @@ export type Res = { status: number; headers: Record<string, string | string[] | 
 
 /** Raw HTTP so tests can forge any header (fetch won't let you set Host). */
 export function http(
-  ah: { port: number },
+  ah: { port: number; you?: string; localToken?: () => string },
   method: string,
   path: string,
   opts: { headers?: Record<string, string>; body?: unknown; raw?: Buffer | string; cookie?: string; token?: string; host?: string; origin?: string | null; csrf?: boolean } = {},
 ): Promise<Res> {
+  if (ah.you && !opts.cookie && !opts.token) opts = opts.headers?.['x-ah-session'] ? { ...opts, token: ah.localToken!() } : { ...opts, cookie: ah.you };
   const origin = opts.origin === undefined ? `http://localhost:${ah.port}` : opts.origin;
   const headers: Record<string, string> = {
     host: opts.host ?? `localhost:${ah.port}`,
@@ -295,6 +298,15 @@ export async function signIn(ah: Ah, label = 'test device'): Promise<string> {
   return String(Array.isArray(set) ? set[0] : set).split(';')[0];
 }
 
+const owners = new WeakMap<object, Promise<Call>>();
+/** The owner, signed in on a device of their own: who sees, makes and ends sign-ins and tokens. The host's own token doesn't. */
+export const asOwner = (ah: Ah): Promise<Call> => {
+  const known = owners.get(ah) ?? (async () => ((await http(ah, 'GET', '/api/hello')).json().auth ? { cookie: await signIn(ah, 'owner’s own') } : { token: ah.localToken() }))();
+  owners.set(ah, known);
+  return known;
+};
+type Call = NonNullable<Parameters<typeof http>[3]>;
+
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -325,4 +337,14 @@ export async function until<T>(fn: () => Promise<T> | T, ms = 8000, what = 'cond
     await sleep(100);
   } while (Date.now() < end);
   throw new Error(`timed out waiting for ${what} (last: ${JSON.stringify(last!)})`);
+}
+
+/** Claude Code's hook names the command it asks permission for, as it draws the request in window `id`. `agent`: the subagent whose it is. */
+export function tellsOf(ah: Ah, id: string, command: string, agent?: string): void {
+  const [socket, pid, pane] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id}').trim().split(' ');
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url)), 'claude'], {
+    input: JSON.stringify({ session_id: 'c1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command }, ...(agent ? { agent_id: agent, agent_type: 'general-purpose' } : {}) }),
+    env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8',
+  });
+  if (r.status !== 0 || r.stdout || r.stderr) throw new Error(`the hook says something, or failed: ${r.status} ${r.stdout}${r.stderr}`);
 }

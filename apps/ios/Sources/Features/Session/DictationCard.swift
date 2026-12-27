@@ -122,7 +122,7 @@ struct WaitingSend: View {
                 .touchTarget()
         }
         .buttonStyle(.ahPress)
-        .animation(.snappy(duration: 0.18), value: armed)
+        .animation(.fades(.snappy(duration: 0.18)), value: armed)
         .accessibilityLabel("Send")
         .accessibilityValue(armed ? "Sends once what you said is written down" : "Writing down what you said")
         .accessibilityHint(armed ? "Keeps it in the box instead" : "Sends it once it’s written down")
@@ -205,7 +205,7 @@ struct DictationBoxLayout: Layout {
 extension DictationBoxLayout {
     /// Into dictation, the box eases to its row; out of it, it's back as it was in one step:
     /// eased, the row faded out below the box as the box shrank away from it.
-    static func motion(dictating: Bool) -> Animation? { dictating ? .snappy(duration: 0.22) : nil }
+    @MainActor static func motion(dictating: Bool) -> Animation? { dictating ? .moves(.snappy(duration: 0.22)) : nil }
 }
 
 extension View {

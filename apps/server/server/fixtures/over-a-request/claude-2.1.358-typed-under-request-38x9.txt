@@ -1,0 +1,9 @@
+──────────────────────────────────────
+ Bash command
+ Runs it
+ ↓ 6 more lines
+  Send or clear your message to answe…
+
+──────────────────────────────────────
+❯ and then
+──────────────────────────────────────

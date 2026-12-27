@@ -3,7 +3,8 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useLayoutEffect, useR
 import type { HostApi, QueueItem } from './api.ts';
 import { offerResume, removeQueued, showError, takeQueued } from './ask.tsx';
 import { Icon } from './icons.tsx';
-import { pendingQueue, misplaced, removeOutgoing, uploadWords, useOutbox } from './outbox.ts';
+import { removeOutgoing, useOutbox } from './outbox.ts';
+import { pendingQueue, misplaced, uploadWords } from './outboxQueue.ts';
 import { shortcutTitle } from './shortcuts.tsx';
 import { uploadSummary } from './uploads.ts';
 import { every } from './poll.ts';
@@ -11,16 +12,18 @@ import { dropAt, placeOf } from './requeue.ts';
 import { ahLabel, fromPeek, fromWhat } from './messageFrom.ts';
 import { heldLine } from './queueHeld.ts';
 import { calm, DUR, EASE } from './motion.ts';
-import { keepQueueFolded, keepRowHeights, QUEUE_SHOWN, queueFolded, QueueRoom, queueTrimmed, roomStood, UnsentNote } from './QueueRoom.tsx';
+import { yours } from './stay.ts';
+import { keepQueueFolded, QUEUE_SHOWN, queueFolded, QueueRoom, QueueTitle, queueTrimmed, roomStood, UnsentNote } from './QueueRoom.tsx';
+import { keepRowHeights } from './queueHeights.ts';
 
 /**
  * Follow-ups waiting for a working agent, stacked on top of the composer (the way
  * Codex shows its queue). Above them, what was typed in and never seen in the conversation
- * (`unsent`), folded or not, since it waits on you: Send again, edit, or let it go. Steer stops the turn and sends one now; edit takes it
+ * (`unsent`), folded or not, since it waits on you: Send again, edit, or let it go. Send now stops the turn and sends one at once; edit takes it
  * back into the box, and queued again it goes back where it was. What you just queued shows here at once, before the server
  * has answered. Enter in an empty composer steers the top row (steerFirst).
- * With two or more queued, each row has a grip: drag it (mouse or touch), or
- * focus it and press ↑/↓, to change what goes next.
+ * Each row has its place's number. With two or more queued that's its handle too: drag it
+ * (mouse or touch), or focus it and press ↑/↓, to change what goes next.
  */
 export type QueueTrayHandle = {
   /** Steer the first queued message. False when there is none to steer yet. */
@@ -32,7 +35,8 @@ export type QueueTrayHandle = {
 /** `canResume`: the host starts an exited agent again on Resume (its `resumeInPlace`). */
 /** `undoes`: the host puts a removed message back (its `undoDelete` 2). */
 /** `heldReason`, `heldSince`: why the queue isn't going in now, and since when (its window's `queueHeld`). */
-type Props = { slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; onEdit: (text: string, before?: string) => void; onChange: () => void };
+/** `asks`: a request is open over it, whose answers its coming, growing or going would move. */
+type Props = { asks?: boolean; slot?: HTMLElement | null; client: HostApi; uid: string; queued: number; notSent: number; heldReason?: string; heldSince?: number; canResume?: boolean; undoes: boolean; /** The machine it runs on. */ on?: string; onChange: () => void };
 
 /** Messages that come sooner than this are part of the page's opening: nothing moves for them. */
 const OPENING_MS = 300;
@@ -41,7 +45,7 @@ const OPENING_MS = 300;
 const left = new Map<string, QueueItem[]>();
 
 /** Drawn again when its own props change, not with each key typed in the box under it. */
-export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, onEdit, onChange }, ref) {
+export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueTray({ asks, slot, client, uid, queued: waitingThere, notSent, heldReason, heldSince, canResume, undoes, on, onChange }, ref) {
   const queued = waitingThere + notSent;
   // Only while it's still as many: another count is another queue.
   const [listed, setItems] = useState<QueueItem[]>(() => {
@@ -149,7 +153,8 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     setItems(next);
     void act(() => client.moveQueued(uid, id, to), 'reorder the queue');
   };
-  const canMove = items.filter((q) => !q.from).length > 1;
+  const own = items.filter((q) => !q.from).length;
+  const canMove = own > 1;
   // While dragging, rows keep their place in the page (moving the node would drop
   // the pointer capture); the dragged one follows the pointer, the ones it passes
   // slide over by its height.
@@ -188,6 +193,16 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
     const over = parseFloat(getComputedStyle(el).marginTop);
     el.animate([{ marginTop: `${over + by}px` }, { marginTop: `${over}px` }], { duration: DUR.move, easing: EASE });
   });
+  // While a request is open it keeps the height it had when that came, and none stays none, until you do
+  // something here yourself: what's queued or gone meanwhile shows in that room, or once you've answered.
+  const height = useRef<number | null>(null);
+  if (!asks || slot || pendingRows.length || (height.current !== null && yours())) height.current = null;
+  useLayoutEffect(() => {
+    if (asks && !slot && height.current === null && !pendingRows.length) height.current = (place.current ?? room.current)?.offsetHeight ?? 0;
+  });
+  const keeps = height.current;
+  if (keeps === 0) return null;
+  if (keeps !== null && !listed.length) return <div className="queue-tray" style={{ height: keeps, visibility: 'hidden' }} aria-hidden />;
   if (!listed.length && !pendingRows.length) {
     const retry = readFailed && <button type="button" className="btn" onClick={() => void load()}>Couldn’t load the queue. Retry</button>;
     if (slot) return createPortal(<div className="queue-placeholder" role="status">{!queued ? 'Nothing queued.' : retry || 'Loading queue…'}</div>, slot);
@@ -201,53 +216,52 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
   const title = count ? `Up next · ${count}` : '';
   const line = folded ? (next ? (next.from ? fromPeek(next.from, next.text) : uploadSummary(next.text)) : '') : sending.current.size ? 'Sending…' : heldLine(heldReason && heldSince !== undefined ? { reason: heldReason, since: heldSince } : null);
   const tray = (
-    <ul ref={place} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
+    <ul ref={place} style={keeps === null ? undefined : { height: keeps }} className={`queue-tray ${folded ? 'folded' : ''}`} aria-label="Queued messages">
       {title && (
         // The tray's head, not one of its messages: its buttons are what a screen reader meets.
         <li className="queue-head" role="none">
           <button type="button" className="queue-fold" aria-expanded={!folded} disabled={!!slot} onClick={() => fold(!folded)}>
-            <span className="queue-title"><bdi>{title}</bdi></span>
-            {line && <span className="queue-line">{line}</span>}
-            {!slot && <Icon name={folded ? 'chevron-up' : 'chevron-down'} size={13} />}
+            <QueueTitle title={title} line={line} folded={folded} folds={!slot} />
           </button>
-          {next && (
+          {next ? (
             <button type="button" className="queue-now" title={shortcutTitle('Stop the current turn and send the next one now', 'send-now')} onClick={() => void steer(next)}>
-              <Icon name="send" size={12} /> Send now
+              <Icon name="bolt" size={12} /> Send now
             </button>
+          ) : !items.length && pendingRows.length > 0 && (
+            <span className="queue-now queue-room" aria-hidden="true"><Icon name="bolt" size={12} /> Send now</span>
           )}
         </li>
       )}
       {unsent.map((q) => (
         <li key={q.id} className="queue-row unsent">
-          <span className="queue-grip-slot" />
+          <span className="queue-grip-slot"><Icon name="alert" size={18} /></span>
           <span className="queue-body">
             <span className="queue-text" dir="auto" title={q.text}>{uploadSummary(q.text)}</span>
             <UnsentNote />
           </span>
-          {sending.current.has(q.id) ? (
-            <span className="queue-state">Sending…</span>
-          ) : (
-            <button type="button" className="queue-steer" title="Sends it again, unless its own turn is in the conversation by now" aria-label="Send again" onClick={() => steer(q)}>
-              <Icon name="send" size={14} /> <span className="queue-steer-label">Send again</span>
+          <span className="queue-acts">
+            {sending.current.has(q.id) ? (
+              <span className="queue-state">Sending…</span>
+            ) : (
+              <button type="button" className="icon-btn small queue-steer" title="Send again, unless its own turn is in the conversation by now" aria-label="Send again" onClick={() => steer(q)}>
+                <Icon name="send" size={15} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="icon-btn small"
+              title="Edit: take it back into the box"
+              aria-label="Edit"
+              onClick={() =>
+                act(() => takeQueued(client, uid, { ...q, unsent: true }, items[0]?.id, on), 'edit it')
+              }
+            >
+              <Icon name="edit" size={15} />
             </button>
-          )}
-          <button
-            type="button"
-            className="icon-btn small"
-            title="Edit: take it back into the box"
-            aria-label="Edit"
-            onClick={() =>
-              act(async () => {
-                await client.clearQueue(uid, q.id);
-                onEdit(q.text, items[0]?.id);
-              }, 'edit it')
-            }
-          >
-            <Icon name="edit" size={15} />
-          </button>
-          <button type="button" className="icon-btn small" title="Let it go" aria-label="Let it go" onClick={() => act(() => client.clearQueue(uid, q.id), 'let it go')}>
-            <Icon name="trash" size={15} />
-          </button>
+            <button type="button" className="icon-btn small" title="Let it go" aria-label="Let it go" onClick={() => act(() => client.clearQueue(uid, q.id), 'let it go')}>
+              <Icon name="close" size={15} />
+            </button>
+          </span>
         </li>
       ))}
       {!folded && <>
@@ -255,7 +269,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
         // Another session's, or the host's: who it's from and its line. Steer or remove it; it
         // isn't yours to edit or move, though yours move past it.
         <li key={q.id} className={`queue-row theirs ${drag ? 'shifting' : ''}`} style={drag ? { transform: `translateY(${offset(i)}px)` } : undefined}>
-          <span className="queue-grip-slot" />
+          <span className="queue-grip-slot"><span className="queue-number">{i + 1}</span></span>
           <span className="queue-body">
             <span className="queue-from">
               {q.from.by ? <><b>{ahLabel(q.from)}</b> {q.from.kind === 'answer' && q.from.question}</> : <><b>{q.from.title || q.from.session}</b> {fromWhat(q.from)}</>}
@@ -266,12 +280,12 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
             {sending.current.has(q.id) ? (
               <span className="queue-state">Sending…</span>
             ) : (
-              <button type="button" className="queue-steer" title="Stop the current turn and send this now" onClick={() => steer(q)}>
-                <Icon name="reply" size={14} /> Steer
+              <button type="button" className="icon-btn small queue-steer" title="Stop the current turn and send this now" aria-label="Send this now" onClick={() => steer(q)}>
+                <Icon name="bolt" size={15} />
               </button>
             )}
             <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => remove(q)}>
-              <Icon name="trash" size={15} />
+              <Icon name="close" size={15} />
             </button>
           </span>
         </li>
@@ -284,7 +298,7 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
           {canMove ? (
             <button
               type="button"
-              className="queue-grip"
+              className="queue-grip hit"
               title="Drag to reorder (or ↑/↓)"
               aria-label={`Move “${q.text.slice(0, 40)}”, position ${i + 1} of ${items.length}`}
               onPointerDown={(e) => {
@@ -316,18 +330,19 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
                 requestAnimationFrame(() => list?.querySelectorAll<HTMLElement>('.queue-grip')[to]?.focus());
               }}
             >
+              <span className="queue-number">{i + 1}</span>
               <Icon name="grip" size={15} />
             </button>
           ) : (
-            <span className="queue-grip-slot" />
+            <span className="queue-grip-slot"><span className="queue-number">{i + 1}</span></span>
           )}
           <span className="queue-text" dir="auto" title={q.text}>{uploadSummary(q.text)}</span>
           <span className="queue-acts">
             {sending.current.has(q.id) ? (
               <span className="queue-state">Sending…</span>
             ) : (
-              <button type="button" className="queue-steer" title={shortcutTitle('Stop the current turn and send this now', 'send-now')} onClick={() => steer(q)}>
-                <Icon name="reply" size={14} /> Steer
+              <button type="button" className="icon-btn small queue-steer" title={i ? 'Stop the current turn and send this now' : shortcutTitle('Stop the current turn and send this now', 'send-now')} aria-label="Send this now" onClick={() => steer(q)}>
+                <Icon name="bolt" size={15} />
               </button>
             )}
             <button
@@ -336,41 +351,46 @@ export const QueueTray = memo(forwardRef<QueueTrayHandle, Props>(function QueueT
               title="Edit: take it out of the queue and back into the box"
               aria-label="Edit"
               onClick={() =>
-                act(async () => {
-                  const before = placeOf(items, q.id);
-                  if (await takeQueued(client, uid, q.id)) onEdit(q.text, before);
-                }, 'edit it')
+                act(() => takeQueued(client, uid, q, placeOf(items, q.id), on), 'edit it')
               }
             >
               <Icon name="edit" size={15} />
             </button>
             <button type="button" className="icon-btn small" title="Remove from the queue" aria-label="Remove" onClick={() => remove(q)}>
-              <Icon name="trash" size={15} />
+              <Icon name="close" size={15} />
             </button>
           </span>
         </li>
       ))}
       {trimmed ? (
         <li className="queue-more" role="none">
-          <button type="button" className="btn ghost small" onClick={() => setAll(true)}>
-            {items.length - QUEUE_SHOWN} more
+          <button type="button" className="queue-all" aria-expanded={false} onClick={() => setAll(true)}>
+            <Icon name="chevron-down" size={12} /> {items.length - QUEUE_SHOWN} more
           </button>
         </li>
       ) : (
         !slot && all &&
         items.length > 3 && (
           <li className="queue-more" role="none">
-            <button type="button" className="btn ghost small" onClick={() => setAll(false)}>
-              Show less
+            <button type="button" className="queue-all" aria-expanded onClick={() => setAll(false)}>
+              <Icon name="chevron-down" size={12} /> Show less
             </button>
           </li>
         )
       )}
-      {pendingRows.map((o) => (
+      {pendingRows.map((o, i) => (
         <li key={o.id} className="queue-row pending">
-          <span className="queue-grip-slot" />
+          <span className="queue-grip-slot"><span className="queue-number">{items.length + i + 1}</span></span>
           <span className="queue-text" dir="auto" title={o.text}>{uploadSummary(o.text)}</span>
-          <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
+          {/* In the room its buttons will take: the tray grows once, not again as the host answers. */}
+          <span className="queue-acts coming">
+            <span className="queue-state">{o.upload !== undefined ? uploadWords(o).replace(/^Uploading (the attachment|\d+ attachments) · /, 'Uploading ') : 'Queuing…'}</span>
+            <span className="queue-acts queue-room" aria-hidden="true">
+              <span className="icon-btn small" />
+              <span className="icon-btn small" />
+              <span className="icon-btn small" />
+            </span>
+          </span>
         </li>
       ))}
       </>}

@@ -49,7 +49,14 @@ next only once none above it is unread, so a stack is reviewed through before an
 line and its button, never a tinted card, with *Merge the stack…* beside it (on a phone it's by how
 far the stack is); and what the stack is for. What holds a layer (failing or
 running checks, findings, a draft) is on its row in the rail, and nowhere else on the page. On a
-phone, which has no rail beside it, the rail is in the page, under Up next. The rest
+phone, which has no rail beside it, the rail is in the page, under Up next. On an iPad the list
+stands beside the layer where the page has 700 points or more for the two. With less (upright, with the
+sidebar open) they come one at a time: the code has the whole page, and *‹ Stack · 1 of 3 reviewed* over it, or a
+swipe from its left edge (the first 44 points: over the lines' numbers; not from a table that can still scroll
+back, nor a finger picking words), brings the list, which has the whole page then, the layer you came from marked. The bar
+says the layer's title beside its number then, as there's no list to say it. A layer
+pressed there brings its code; Esc goes back to the code you left, at the line you left. Where a layer's
+title doesn't fit on a line beside its button, the button is under it. The rest
 folds into **Stack details**: **Made in** (the session that built the stack), **Fixes go to**,
 **Plan** (a plan file, else the first PR's description) and **Decisions** (pinned statements the
 reviewer and agent are held to). While layers are drafts on GitHub, the stack's ··· offers *Ready
@@ -96,7 +103,9 @@ are a Back away. Overview has what the layer changes (files, +/−, its branches
 Briefing, then its findings and Architecture. *Queue* that can't save says why in its own sheet, not
 on the page under it.
 What the diff compares, its files and *Wrap long lines* are in the bar's ··· there: code scrolls
-sideways in its file, its numbers staying put, until you ask for it wrapped.
+sideways in its file, its numbers staying put, until you ask for it wrapped. As the page changes width (the sidebar opens, a
+device turns, a window is made half as wide), the first whole line of code in sight stays the first, wherever the
+lines now wrap.
 
 *Reject* (a layer's ···) asks what you want for it: *Request changes* (it
 stays; you write what should change in the send dialog, REV-8), *Take it out
@@ -119,6 +128,11 @@ reviewer* beside *Add finding*, taking the lines as the diff shows them and
 what you wrote; each file's header has *Discuss* for the file's whole change. By
 touch, a tap picks a line and a second tap stretches the range to it; a bar
 above the tab bar says which lines and offers *Ask reviewer* and *Add finding*.
+On the web a comment you leave half-written, to look at something else, is on its line when you come back
+to the layer, until it's sent, queued or asked.
+So is a question half written to the reviewer, in its box, with what's attached to it and whether it's about the
+whole stack: the panel folded, another page, or the phone's layout in place of the desktop's. One you've asked is
+too, till its answer comes; one that couldn't be asked, till you ask it again or clear the conversation.
 One conversation per stack, which follows you between layers: each question
 records the layer it was asked on (or the whole stack) and what you attached
 to it (findings, lines of a diff, a file), and the reviewer gets those spelled
@@ -179,6 +193,10 @@ is still with the agent, the layers above are restacked on what that leaves, not
 heads about to move) (words of your own are put inside that
 frame, so the agent never has to guess which layer they meant).
 
+What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
+when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
+sends or its reviewer reads until you pin it yourself.
+
 What you send can go on the PR too (*Also post on GitHub*, under the message,
 on until you turn it off, then remembered): one review at the head you reviewed, each finding on its line and the
 rest, with your own words, in the review's body (all of it there when GitHub
@@ -193,11 +211,75 @@ A push after a send brings the layer back with the reviewer's verdict per
 finding (fixed, partly, not) and anything it changed that wasn't asked for;
 *Accept fixes* settles them. Some fixes need no push (a PR's description, a
 reply): when the agent finishes without one, the layer says so until you settle what it
-carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no Inbox card.
+carried (*Fixed*, *Won't fix*), and then it's over: no band, no *Up next*, no Inbox card. However short the turn: it's over when the
+agent's own hook says one ended after that message went in. The end of the turn before it is not that:
+while the message waits its turn, and for 30 s after it went in unless a later end is said, nothing is settled. An agent with no such hook that was never
+seen working is waited for half an hour.
 
 ## REV-10 · Merge & next, and GitHub's own stacks — shipped
 
-A layer merges only at its reviewed head, through GitHub. In a stack on GitHub
+A layer merges only at its reviewed head, through GitHub.
+
+What you say of a layer is about the commit you were shown. The page stays on the one you opened,
+its code and its button both; when something is pushed it says so (*New push: +1 −1 · Show*), and *Show*
+goes to it, starting on what the push changed. *Mark reviewed*, *Accept fixes* and an approval posted to
+GitHub name that commit, and the host refuses them for any other. A client that names none can't approve;
+its *Accept fixes* settles the findings and leaves the layer to be marked reviewed. Words sent to the
+agent mark nothing: sent after a push you hadn't read, the layer is to be reviewed again. Words of
+anyone else's (a session's, a caller ah can't name's) leave what you reviewed as it was, and are no review where you
+have none. A fix for a layer you never reviewed still comes back with the reviewer's verdict, compared
+with what the words were sent at; the layer opens whole, says *you haven't reviewed this layer yet*, and
+*Accept fixes* settles its findings without marking it. On a clean rebase, the same change, the page
+goes along by itself.
+
+While a newer push waits, *Mark reviewed*, *Accept fixes*, merging and a verdict on GitHub are off, in
+place, and say why: *A new push came after the code you see. Show it first.* The host's refusal is for a
+push the page hasn't heard of.
+
+A comment on a line belongs to the commit it was written on, and keeps it. Posted to GitHub it goes on
+its line only where that line can be told at the pushed head: the file is the same there, or the change
+is and the line is followed to its place. Otherwise it's in the review's text, with the file, the line and
+the commit. The words to the agent name the commit of lines that aren't the newest's.
+A diff names every file it changes, by git's own list and with its true size. One answer carries 400 KB
+of them, whole files only; the others say *Not loaded · Show its 9,000 changed lines* and load when
+asked. Until all of them have, the page's button is *Load 2 more files*, not *Mark reviewed*, and
+nothing else there approves the layer. A file past 8 MB is read on GitHub, from a link in its place.
+
+What a layer says of findings sent to an agent follows the message. *Queued* until it's typed in,
+whatever the agent does meanwhile; *delivered*; *working on it* in the turn that began with it; and over
+when that turn ends. A turn that was running before it neither ends the fix nor counts its push as one.
+An agent that waits for your answer says that first (*Claude Code needs your answer first · 2 findings
+wait*). Taken out of the
+queue, the findings are open again.
+
+In the app it's the diff's own word that says which commit is on screen: the counts, the state, the ticks on
+files and the merge asked for are that commit's until you ask for the newer one. The line (*New push: +1 −1 ·
+Show*) floats over the decision on an iPhone and an iPad, and is in the tabs' bar on a Mac; nothing moves when
+it comes, and a tap already on its way goes to what's under it. The page asks the host again every 15
+seconds, as the web's does. Its answers are taken in the order they were asked for, so one from before a push
+that arrives late doesn't hide it; and a page opened again decides nothing until the host has answered.
+Opened again, the page starts on the newest commit (on *Since review*, where you've reviewed an older one or
+asked for its fixes); the same commit is where you left it: its tab, scope and folds, and as far down. A window that changes its
+layout (an iPad's made half as wide, a large phone turned) hasn't been opened again: it stays on the layer in
+front and the commit you were shown, and a push waits for *Show* as before. A
+comment left unfinished stays on its lines of the commit it was begun on, and other lines start an empty one: a
+line over the buttons goes back to it and names that commit once it isn't the one on screen, or says how many
+there are; sent, it's still about that commit. On its way it isn't unfinished; only a failure puts it back.
+*Show* keeps the old code until the new is here, and no decision can be made
+before a layer's diff is on screen. With a host from before `reviewShownCommit` the app reads the stack
+again before it marks or accepts, and doesn't if the layer moved on; there a clean rebase is a push like any
+other, another scope of an older commit can't be had, and a comment on one says which commit it was about in
+its own words.
+
+*Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
+tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean
+rebase or restack keeps it: the reviewed change, carried to the new base by git's own merge, must
+give exactly what was pushed. What can't be compared (the reviewed commits are gone, git too old to merge
+without a checkout, before 2.38) is reviewed again, never taken for the same. A briefing goes with
+the change it was written about, by the same rule. Reviews from before this rule are
+compared again from their stored commits.
+
+In a stack on GitHub
 the merge goes through GitHub's stack merge (with the layers under it, all or
 none), a gate checks those layers too, the base gate reads *Lands in
 <trunk>*, and *Needs a restack* means the branch no longer sits on the one
@@ -226,12 +308,15 @@ squash, rebase: the stack keeps it). It stops at the first layer you haven't
 marked reviewed at its current head, in both clients, and lands what's below
 it. On the web, marking them as it merges is an explicit choice in the same
 dialog (*Mark these reviewed and merge them*), which lists each layer and the
-head it would mark; only then does the button read *Mark reviewed & merge*. The
+head it would mark; only then does the button read *Mark reviewed & merge*.
+Where the next layer is reviewed already, the choice is for those above it, and
+takes them in. The
 merge sends the list as it was shown (`plan`: each pull request that lands, in
 order, at its head). If another has joined it, one has left, the order is
 different or a head has moved on, nothing is marked or merged: the dialog says
 what changed, shows the stack as it is now with what's new in it named, takes
-the tick off and asks again. It holds to that list between its steps too: what
+the tick off and asks again. While it merges, the dialog keeps showing what you
+confirmed. It holds to that list between its steps too: what
 GitHub would land with a layer is read again just before each step, and one
 that wasn't confirmed stops the merge there, with what landed so far. Merging
 one layer sends its list the same way: itself and the layers GitHub lands under

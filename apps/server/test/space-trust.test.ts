@@ -7,14 +7,14 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { WebSocket } from 'ws';
-import { cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
+import { asOwner, cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
 import { bedDir, fakePresets } from './fake-agents.ts';
 import { identityOf } from './hosts-bed.ts';
 import { DEFAULT_PRESETS } from '../server/config.ts';
 
 const claude = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
 const FIXTURE = fileURLToPath(new URL('./fixtures/added-folder.js', import.meta.url));
-const adder = { id: 'adder', name: 'Adder', command: `${process.execPath} ${FIXTURE}`, resume: `${process.execPath} ${FIXTURE} --continue`, match: '^node$', trust: claude.trust, spaceContext: { addDirArgs: claude.spaceContext!.addDirArgs } };
+const adder = { id: 'adder', name: 'Adder', command: `${process.execPath} ${FIXTURE}`, resume: `${process.execPath} ${FIXTURE} --continue`, match: '^node$', questions: 'claude', trust: claude.trust, spaceContext: { addDirArgs: claude.spaceContext!.addDirArgs } };
 
 const bed = bedDir();
 const files = join(bed.dir, 'files');
@@ -95,7 +95,7 @@ test("a Space's folder is asked about once: your yes holds for its later session
     leftToYou(await start('Shop', { trust: undefined }), 'the checkbox off'),
   ]);
   // The project it was said in isn't known by it: that question is another.
-  const db = new DatabaseSync(join(bed.dir, 'state', 'ah', 'ah.db'), { readOnly: true });
+  const db = new DatabaseSync(join(bed.dir, 'state', 'ah', 'ah.db'), { readOnly: true, timeout: 5000 });
   try {
     assert.deepEqual(db.prepare('SELECT folder FROM "TrustedSpace"').all().map((r) => r.folder), [realpathSync(join(bed.dir, 'spaces', 'Shop'))]);
     assert.deepEqual(db.prepare('SELECT project FROM "TrustedProject"').all(), []);
@@ -129,7 +129,7 @@ const send = (s: Session, o: object) => http('POST', `/api/sessions/${s.uid}/sen
 
 // (No Chief here: its wake-ups are jobs too, and with many workers waiting they'd hold up this one.)
 test("a yes that doesn't say it's yours makes nothing known: the CLI's, an API token's, a job's, keys put in with tmux, plain Approve", async () => {
-  const token = (await request(ah, 'POST', '/api/auth/tokens', { token: ah.localToken(), body: { name: 'script' } })).json().token as string;
+  const token = (await request(ah, 'POST', '/api/auth/tokens', { ...(await asOwner(ah)), body: { name: 'script' } })).json().token as string;
   assert.ok(token);
   await makesNothingKnown({
     cli: (s) => choose(s, 'Yes, add it', { token: ah.localToken() }),
@@ -152,18 +152,22 @@ test("a yes that doesn't say it's yours makes nothing known: the CLI's, an API t
 
 test("another session's yes makes nothing known: on the request, as a message, in the terminal, by plain Approve", async () => {
   const { chief, as } = await chiefUp();
+  let ws!: WebSocket;
   await makesNothingKnown({
     session: (s) => choose(s, 'Yes, add it', { headers: as }),
     words: (s) => send(s, { headers: as }),
     terminal: async (s) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${s.id}?cols=100&rows=30&device=test`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, authorization: `Bearer ${ah.localToken()}`, ...as } });
+      // As wide as the stand-in's screen was captured. A window opened while a terminal is gets its size, and in a wider
+      // one the question's top edge doesn't reach across: ah can't tell that all of it is in sight, and offers no yes.
+      ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/${s.id}?cols=80&rows=24&device=test`, { headers: { host: `localhost:${ah.port}`, origin: `http://localhost:${ah.port}`, authorization: `Bearer ${ah.localToken()}`, ...as } });
       await new Promise((ok, no) => ws.once('message', ok).once('error', no));
       ws.send(JSON.stringify({ t: 'i', d: '\x1b[B' }));
       ws.send(JSON.stringify({ t: 'i', d: '\r' }));
       await added(s, 'by its terminal');
-      ws.close();
     },
   }, { supervision: { role: 'worker', managedBy: chief.uid } }, as);
+  // Open until here, so that a next session always starts beside it, not once in a while.
+  ws.close();
   await space('Refused');
   const one = await start('Refused', { supervision: { role: 'worker', managedBy: chief.uid } }, as);
   await asking(one);
@@ -236,6 +240,19 @@ test('it holds through a rename and a restart; a Space deleted, or whose folder 
   first.next = ah = await host();
   await added(await start('Renamed'), 'after a restart');
   await leftToYou(await start('Gone'), 'still not');
+});
+
+test("a key lost while Claude Code starts is pressed again, and an Enter never lands on No", async () => {
+  await space('Early');
+  await yes(await start('Early'));
+  // Of ah's arrow and Enter: the arrow lost, both, and more than one try's.
+  await Promise.all([1, 2, 3].map(async (n) => {
+    const cwd = project(`loses-${n}`);
+    writeFileSync(join(cwd, '.loses'), String(n));
+    const s = await start('Early', { cwd });
+    await until(() => /ADDED|WITHOUT/.test(screen(s)), 20_000, `${n} lost: answered`);
+    assert.match(screen(s), /ADDED/, `${n} lost`);
+  }));
 });
 
 test('a session resumed asks again, and ah answers there too when the checkbox was on', async () => {

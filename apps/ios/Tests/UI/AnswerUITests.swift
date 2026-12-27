@@ -22,11 +22,17 @@ final class AnswerUITests: XCTestCase {
     private static let session = "Rotate API keys"
     /// The run of a job's question this test put.
     private var asked: String?
+    /// The other sessions this test had ask.
+    private var others: Set<String> = []
+    /// The notice this test put.
+    private var told: String?
+    /// The Spaces this test made, and the session in each.
+    private var made: [(space: String, uid: String)] = []
 
     override func setUp() async throws {
         guard environment["AH_LAYOUT"] == "1", let origin = environment["AH_DEMO_ORIGIN"].flatMap(URL.init(string:)),
               let token = environment["AH_DEMO_TOKEN"], environment["AH_DEMO_CODE"] != nil else {
-            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, local token).")
+            throw XCTSkip("Set TEST_RUNNER_AH_LAYOUT=1 and a demo host (origin, setup code, its device's token).")
         }
         host = DemoHost(origin: origin, token: token)
         try await host.reset(Self.session)
@@ -37,8 +43,10 @@ final class AnswerUITests: XCTestCase {
 
     override func tearDown() async throws {
         // No request is left over for the next test, or for another suite's Inbox.
-        if let host { try? await host.reset(Self.session) }
+        if let host { for session in others.union([Self.session]) { try? await host.reset(session) } }
         if let host, let asked, try await host.decision(asked) == nil { try? await host.dismiss(asked) }
+        if let host, let told { try? await host.dismiss(notice: told) }
+        if let host { for one in made { try? await host.remove(space: one.space, of: one.uid) } }
     }
 
     func testYesInTheSession() async throws {
@@ -64,6 +72,75 @@ final class AnswerUITests: XCTestCase {
         if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
         try tap(answer("Yes"))
         try await answered("Yes, tapped on the Inbox's card", .once)
+    }
+
+    /// Two Spaces, one question: it's in its own Space's Inbox and in the whole one, not in the other's, and the
+    /// menu says where it waits.
+    func testAQuestionShowsInItsOwnSpaceAndTheWholeInboxOnly() async throws {
+        for (space, session) in [("Orchard", "Welcome flow"), ("Garden", "Users latency")] {
+            let uid = try await host.uid(session)
+            made.append((space, uid))
+            try await host.space(space, for: uid)
+        }
+        asked = try await host.question("Which apples first?", by: "Welcome flow")
+        try launch(touch: true)
+        // Its card or its row, which begin with it: a session's row can say it too, as its last words.
+        let question = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Which apples first?'")).firstMatch
+        guard question.waitForExistence(timeout: 15) else { throw Failure("the whole Inbox doesn't show it") }
+        attach("spaces-1-all")
+        try show("Garden", picture: "spaces-2-menu", needing: ["Orchard"])
+        try await Task.sleep(for: .seconds(2))
+        attach("spaces-3-garden")
+        if question.exists { throw Failure("Garden shows Orchard's question") }
+        // Where nothing needs you, a line says how many do elsewhere, and leads to all of them.
+        try tap(app.buttons["inbox-needs-elsewhere"].firstMatch)
+        guard question.waitForExistence(timeout: 5) else { throw Failure("the line doesn't lead to all Spaces") }
+        try show("Orchard")
+        guard question.waitForExistence(timeout: 5) else { throw Failure("its own Space doesn't show it") }
+        attach("spaces-4-orchard")
+        // The demo's scheduled job asks one too: no session's, so no Space's.
+        if app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Deploy orbit-web to staging?'")).firstMatch.exists { throw Failure("Orchard shows a scheduled job's question") }
+        try show("All ")
+        guard question.waitForExistence(timeout: 5) else { throw Failure("the whole Inbox doesn't show it again") }
+    }
+
+    /// What you typed for a question is there again after a look into another Space.
+    func testWordsTypedForAQuestionStayWhileYouLookIntoAnotherSpace() async throws {
+        let uid = try await host.uid("Users latency")
+        made.append(("Garden", uid))
+        try await host.space("Garden", for: uid)
+        asked = try await host.question(Self.question, options: ["Postgres", "SQLite"])
+        try launch(touch: true)
+        if !app.buttons["SQLite"].waitForExistence(timeout: 10) { try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Self.question)).firstMatch) }
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Your answer to \(Self.question)")).firstMatch
+        try await Task.sleep(for: .seconds(1))
+        try tap(field)
+        field.typeText("Neither yet")
+        // The menu is under the keyboard's reach: its Return puts nothing in, a swipe puts it away.
+        app.swipeDown()
+        try show("Garden")
+        guard field.waitForNonExistence(timeout: 5) else { throw Failure("Garden shows a question that isn't its own") }
+        try show("All ")
+        if !field.waitForExistence(timeout: 5) { try tap(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", Self.question)).firstMatch) }
+        guard field.waitForExistence(timeout: 5) else { throw Failure("the question isn't back") }
+        guard field.value as? String == "Neither yet" else { throw Failure("the words are gone: \(String(describing: field.value))") }
+    }
+
+    /// Narrows the Inbox, by its title's menu. `needing`: the Spaces beside which it says one needs you.
+    private func show(_ space: String, picture: String? = nil, needing: [String] = []) throws {
+        let title = app.descendants(matching: .any)["inbox-project"].firstMatch
+        guard title.waitForExistence(timeout: 10) else { throw Failure("no title") }
+        // On its word: its row is as wide as the page.
+        title.staticTexts.firstMatch.tap()
+        // The menu's, not a block's in an iPad's sidebar, which has the same name.
+        let entries = app.buttons.matching(NSPredicate(format: "NOT identifier BEGINSWITH 'group:'"))
+        let entry = entries.matching(NSPredicate(format: "label BEGINSWITH %@", space)).firstMatch
+        guard entry.waitForExistence(timeout: 8) else { throw Failure("\(space) isn't in the menu") }
+        if let picture { attach(picture) }
+        for one in needing {
+            guard entries.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS '1 needs you'", one)).firstMatch.exists else { throw Failure("the menu doesn't say one needs you in \(one): \(entries.matching(NSPredicate(format: "label BEGINSWITH %@", one)).firstMatch.debugDescription.prefix(300))") }
+        }
+        entry.tap()
     }
 
     /// A question by itself is the card's title, said once, with what leads up to it under it.
@@ -149,8 +226,11 @@ final class AnswerUITests: XCTestCase {
             guard answer(last).waitForExistence(timeout: 15) else { throw Failure("\(asked): no card over the terminal") }
             attach("\(asked.dropFirst())-2-terminal")
             let copy = app.buttons["Copy code"].firstMatch, yes = answer("Yes"), no = answer(last)
-            guard copy.isHittable, yes.isHittable, no.isHittable else { throw Failure("\(asked): out of sight over the terminal, the command \(copy.frame), yes \(yes.frame), no \(no.frame)") }
-            guard copy.frame.midY < yes.frame.minY, no.frame.maxY < app.frame.maxY else { throw Failure("\(asked): the command \(copy.frame) isn't over the answers, \(yes.frame) \(no.frame)") }
+            // Of one whose beginning isn't on the screen there's only the no.
+            let first = asked == "/rotate cut" ? no : yes
+            guard asked != "/rotate cut" || !yes.exists else { throw Failure("\(asked): a yes to what isn't all in sight") }
+            guard copy.isHittable, first.isHittable, no.isHittable else { throw Failure("\(asked): out of sight over the terminal, the command \(copy.frame), first \(first.frame), no \(no.frame)") }
+            guard copy.frame.midY < first.frame.minY, no.frame.maxY < app.frame.maxY else { throw Failure("\(asked): the command \(copy.frame) isn't over the answers, \(first.frame) \(no.frame)") }
             guard !app.buttons["Open Terminal"].exists else { throw Failure("\(asked): a way to the terminal, over the terminal") }
             no.tap()
             try await answered("\(asked): No, at the largest text over the terminal", .declined)
@@ -254,14 +334,118 @@ final class AnswerUITests: XCTestCase {
         try await decided("Dismiss tapped", ["decision": "declined"])
     }
 
+    // What a session asks you itself, at the foot of its own conversation.
+
+    func testYourOwnWordsForAQuestionInItsConversation() async throws {
+        let field = try await askInItsConversation()
+        attach("asked-1-question")
+        try tap(field)
+        field.typeText("The yellow ones")
+        try tap(app.buttons["Answer"].firstMatch)
+        try await decided("words typed in the conversation", ["decision": "answered", "answer": "The yellow ones"])
+        guard field.waitForNonExistence(timeout: 5) else { throw Failure("the card is still there") }
+        guard app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'You answered'")).firstMatch.waitForExistence(timeout: 15) else { throw Failure("the conversation doesn't say you answered") }
+        try await Task.sleep(for: .seconds(1))
+        attach("asked-2-answered")
+        try boxIsLeftAlone()
+    }
+
+    /// Answered on another device while you write: your words stay on the card, and nothing else takes them or the keyboard.
+    func testWordsBegunForAQuestionAnsweredElsewhereStayOnItsCard() async throws {
+        let field = try await askInItsConversation()
+        try tap(field)
+        field.typeText("The yellow ones, if")
+        if let asked { try await host.answer(asked, "The green ones") }
+        for words in ["You answered it first, somewhere else:", "The green ones", "You had begun:", "The yellow ones, if"] {
+            guard app.staticTexts[words].firstMatch.waitForExistence(timeout: 10) else { throw Failure("the card doesn't say \(words)") }
+        }
+        try await Task.sleep(for: .seconds(1))
+        attach("asked-3-too-late")
+        try boxIsLeftAlone()
+        try tap(app.buttons["Close"].firstMatch)
+        guard app.staticTexts["You had begun:"].waitForNonExistence(timeout: 5) else { throw Failure("Close leaves the card there") }
+    }
+
+    /// The field on the card of a question the session has just asked, in its conversation.
+    private func askInItsConversation() async throws -> XCUIElement {
+        let question = "Which tomatoes first?"
+        try launch(touch: true)
+        asked = try await host.question(question, by: Self.session)
+        // By its link: its row may fold into "2 more" as another session finishes.
+        guard let link = URL(string: "agenthub://local/\(try await host.uid(Self.session))?view=gui") else { throw Failure("no link to \(Self.session)") }
+        app.open(link)
+        let field = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Your answer to \(question)")).firstMatch
+        guard field.waitForExistence(timeout: 15) else { throw Failure("its conversation doesn't show the question") }
+        // A card that has just come up takes no answer for a moment (`AnswerGate`).
+        try await Task.sleep(for: .seconds(2))
+        return field
+    }
+
+    private func boxIsLeftAlone() throws {
+        let box = app.textViews["composer"]
+        guard box.value(forKey: "hasKeyboardFocus") as? Bool != true else { throw Failure("the box took the keyboard") }
+        guard (box.value as? String)?.contains("yellow") != true else { throw Failure("the box took the words") }
+    }
+
+    // An address in what's asked opens its page, and that's all a tap on it does.
+
+    func testALinkInAJobsQuestionOpensAndAnswersNothing() async throws {
+        try await askFromAJob("Publish https://orbit.example/draft now?", body: "What changed is in https://orbit.example/changes, for both sizes.")
+        attach("links-1-question")
+        for link in ["orbit.example/draft", "orbit.example/changes"] {
+            try opens(link)
+            guard app.buttons["SQLite"].isHittable, !app.keyboards.firstMatch.exists else { throw Failure("\(link): the card isn't as it was") }
+            guard let asked, try await host.decision(asked) == nil else { throw Failure("\(link): the question was answered") }
+        }
+        try tap(app.buttons["SQLite"].firstMatch)
+        try await decided("SQLite tapped after the links", ["decision": "answered", "choice": "SQLite", "answer": "SQLite"])
+    }
+
+    func testALinkInANoticeOpensAndLeavesItThere() async throws {
+        try launch(touch: true)
+        let id = try await host.notice("The nightly report is at https://orbit.example/report.")
+        told = id
+        let link = app.links["orbit.example/report"].firstMatch
+        for _ in 0..<6 where !(link.waitForExistence(timeout: 3) && link.isHittable) { app.swipeUp() }
+        attach("links-2-notice")
+        try opens("orbit.example/report")
+        guard link.isHittable else { throw Failure("the notice went") }
+    }
+
+    func testALinkInAnAgentsQuestionOpensAndAnswersNothing() async throws {
+        try launch(touch: true)
+        try await ask("/ask link")
+        try open()
+        guard answer("Postgres").waitForExistence(timeout: 10) else { throw Failure("no question") }
+        attach("links-3-session")
+        // Read out as it's written: the mark before it is for the eyes alone.
+        let read = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'where should sessions be stored?'")).firstMatch
+        guard read.exists, read.label.trimmingCharacters(in: .whitespaces).hasPrefix("After ") else { throw Failure("read out as \(read.exists ? read.label : "nothing")") }
+        try opens("orbit.example/notes")
+        guard answer("Postgres").exists, !app.keyboards.firstMatch.exists else { throw Failure("the question isn't as it was") }
+        guard try await host.isWaiting(Self.session) else { throw Failure("the question was answered") }
+    }
+
+    /// Taps a link, sees the browser come up, and comes back.
+    private func opens(_ shown: String) throws {
+        let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+        safari.terminate()
+        try tap(app.links[shown].firstMatch)
+        guard safari.wait(for: .runningForeground, timeout: 20) else { throw Failure("\(shown) opened nothing") }
+        app.activate()
+        guard app.wait(for: .runningForeground, timeout: 10) else { throw Failure("not back from \(shown)") }
+    }
+
     private static let question = "Which database should the job queue use?"
 
-    private func askFromAJob() async throws {
+    private func askFromAJob(_ question: String = question, body: String? = nil) async throws {
         try launch(touch: true)
-        asked = try await host.question(Self.question, options: ["Postgres", "SQLite"])
+        asked = try await host.question(question, body: body, options: ["Postgres", "SQLite"])
         // Under another request it's a row, and a tap opens its card.
         if !app.buttons["SQLite"].waitForExistence(timeout: 10) {
-            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", Self.question)).firstMatch)
+            // An address in the row has marks in it that keep it on one line: by the words before it.
+            let words = question.components(separatedBy: "http")[0]
+            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch)
         }
         // A card that has just come up takes no answer for a moment (`AnswerGate`).
         try await Task.sleep(for: .seconds(2))
@@ -372,6 +556,150 @@ final class AnswerUITests: XCTestCase {
         try await answered("3 in the empty box", .declined)
     }
 
+    // MARK: Under the finger
+
+    /// Stands before `lower` in the Inbox, whatever was asked first: the host's own order, its oldest first. Both
+    /// are there on every demo host.
+    private static let upper = "Welcome flow"
+    private static let lower = "Users latency"
+
+    /// A request that sorts before the open one goes in under it: a finger on its way to No meets No.
+    func testARequestThatComesLeavesTheOpenOneWhereItIs() async throws {
+        try await askIn(Self.lower)
+        try launch(touch: true)
+        // Under the demo's own question, open since the launch, it's a row, and a tap opens its card.
+        if !answer("No, and tell").waitForExistence(timeout: 10) {
+            attach("comes-1-a-row")
+            try tap(card(Self.lower))
+        }
+        let point = try middle(of: answer("No, and tell"))
+        try await askIn(Self.upper)
+        try inTheInbox(Self.upper)
+        try press(point)
+        try await answered("a press where No stood, one asking since", .declined, in: Self.lower)
+        try await host.reset(Self.upper)
+    }
+
+    /// One over the open request that ends leaves its room: a finger on its way to Yes meets Yes.
+    func testARequestThatEndsLeavesTheOpenOneWhereItIs() async throws {
+        try await askIn(Self.upper)
+        try await askIn(Self.lower)
+        try launch(touch: true)
+        guard card(Self.lower).waitForExistence(timeout: 15) else { throw Failure("\(Self.lower) isn't in the Inbox") }
+        card(Self.lower).tap()
+        try await Task.sleep(for: .seconds(1))
+        guard app.navigationBars["Inbox"].exists else { throw Failure("the Inbox isn't in front") }
+        let point = try middle(of: answer("Yes"))
+        try await host.reset(Self.upper)
+        guard try await host.waits(Self.upper, false) else { throw Failure("\(Self.upper) still waits") }
+        // The app has heard too, however busy the machine: its card has gone, or stays as one that asks nothing any more.
+        for _ in 0..<80 where card(Self.upper).exists && card(Self.upper).isEnabled { try await Task.sleep(for: .milliseconds(250)) }
+        if card(Self.upper).exists, card(Self.upper).isEnabled { throw Failure("\(Self.upper) still asks in the Inbox") }
+        try await Task.sleep(for: .seconds(1.5))
+        try press(point)
+        try await answered("a press where Yes stood, the one over it gone", .once, in: Self.lower)
+    }
+
+    /// The same for a job's question, which stands under every session that asks.
+    func testARequestThatComesLeavesAJobsQuestionWhereItIs() async throws {
+        let run = try await host.question("Deploy now?", options: ["Deploy", "Deploy and tag", "Wait"])
+        asked = run
+        try launch(touch: true)
+        // Under the demo's own question it's a row, and a tap opens its card.
+        if !app.buttons["Wait"].waitForExistence(timeout: 10) {
+            try tap(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Deploy now?'")).firstMatch)
+            try await Task.sleep(for: .seconds(1))
+        }
+        let point = try middle(of: app.buttons["Wait"].firstMatch)
+        try await askIn(Self.upper)
+        try inTheInbox(Self.upper)
+        try press(point)
+        for _ in 0..<40 {
+            if let got = try await host.decision(run) {
+                guard got.values.contains("Wait") else { throw Failure("a press where Wait stood answered \(got)") }
+                try await host.reset(Self.upper)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        throw Failure("a press where Wait stood answered nothing")
+    }
+
+    /// In a session the card hangs on the message box, and what's queued stands in the box: the answers move,
+    /// and one that has just come under the finger takes no tap.
+    func testAnAnswerThatHasJustMovedTakesNoTap() async throws {
+        app.launchArguments += ["-AHAnswerMoment", "6"]
+        try launch(touch: true)
+        try await ask("/rotate")
+        try open()
+        let yes = answer("Yes"), always = answer("Yes, and don"), id = try await host.uid(Self.session)
+        let stood = try middle(of: yes)
+        // Where one message in the queue puts "don't ask again".
+        try await host.send(Self.session, ["Later: check the audit log"])
+        try await moved(yes, from: stood)
+        let point = try middle(of: always)
+        try await host.emptyQueue(id)
+        try await moved(always, from: point)
+        try await Task.sleep(for: .seconds(8))
+        try await host.send(Self.session, ["Later: check the audit log"])
+        try await moved(yes, from: stood)
+        guard always.frame.contains(point) else { throw Failure("don't ask again is at \(always.frame), not at \(point)") }
+        try press(point)
+        try await Task.sleep(for: .seconds(1))
+        guard try await host.isWaiting(Self.session) else { throw Failure("it answered, with an answer that had just come there") }
+        try await host.emptyQueue(id)
+        // Where it has stood, it's an answer like any other.
+        try await Task.sleep(for: .seconds(9))
+        try press(try middle(of: yes))
+        try await answered("Yes, once it stood", .once)
+    }
+
+    private func askIn(_ session: String) async throws {
+        // The one left waiting by a test that failed says nothing of this one.
+        try await host.reset(session)
+        guard try await host.waits(session, false) else { throw Failure("\(session) still waits before the test") }
+        others.insert(session)
+        try await host.send(session, ["/rotate"])
+        guard try await host.waits(session, true) else { throw Failure("\(session) asked nothing") }
+    }
+
+    /// A session's request in the Inbox, its card's title or its row. Not the sidebar's row beside it on an
+    /// iPad, which opens the session and stays when the request ends.
+    private func card(_ session: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND NOT identifier BEGINSWITH 'session:'", session)).firstMatch
+    }
+
+    private func inTheInbox(_ session: String) throws {
+        guard card(session).waitForExistence(timeout: 15) else { throw Failure("\(session) isn't in the Inbox") }
+        // Wherever it goes in, it's there by now.
+        usleep(1_500_000)
+    }
+
+    /// Where a finger would go for it, once it has stood a moment.
+    private func middle(of element: XCUIElement) throws -> CGPoint {
+        guard element.waitForExistence(timeout: 15) else { throw Failure("not on screen: \(element)") }
+        var frame = element.frame
+        for _ in 0..<10 {
+            usleep(500_000)
+            if element.frame == frame { break }
+            frame = element.frame
+        }
+        return CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    private func moved(_ element: XCUIElement, from point: CGPoint) async throws {
+        for _ in 0..<50 {
+            if !element.frame.contains(point) { return }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        throw Failure("nothing moved: \(element) at \(element.frame)")
+    }
+
+    /// The point, not the answer: a finger doesn't follow what moves.
+    private func press(_ point: CGPoint) throws {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: point.x, dy: point.y)).tap()
+    }
+
     // MARK: Helpers
 
     private func askWithKeyboard() async throws {
@@ -410,11 +738,11 @@ final class AnswerUITests: XCTestCase {
         }
     }
 
-    private func answered(_ what: String, _ expected: Got) async throws {
-        guard try await host.waits(Self.session, false) else { throw Failure("\(what): the agent still waits") }
+    private func answered(_ what: String, _ expected: Got, in session: String = AnswerUITests.session) async throws {
+        guard try await host.waits(session, false) else { throw Failure("\(what): the agent still waits") }
         var screen = ""
         for _ in 0..<20 {
-            screen = try await host.screen(Self.session)
+            screen = try await host.screen(session)
             if let got = Got(screen) {
                 guard got == expected else { throw Failure("\(what): the agent got \(got), not \(expected)") }
                 return

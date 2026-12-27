@@ -24,8 +24,9 @@ struct MacStackRow: View {
             Button(action: open) {
                 HStack(spacing: MacSpace.m) {
                     VStack(alignment: .leading, spacing: MacSpace.line) {
-                        HStack(spacing: 6) {
-                            Text(stack.title).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text).layoutPriority(1)
+                        MacNamed(spacing: 6) {
+                            Text(stack.title).font(.ah(.body).weight(.rests)).foregroundStyle(theme.text)
+                        } detail: {
                             Text("\(stack.repo) → \(stack.trunk)").font(.ah(.caption)).foregroundStyle(theme.muted)
                         }
                         HStack(spacing: MacSpace.s) {
@@ -116,7 +117,7 @@ struct MacStackRail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Button { scene.reviewAbout = true } label: {
-                    Text("Stack · \(StackWords.progress(stack))").font(.ah(.caption).weight(.semibold)).monospacedDigit()
+                    Text("Stack · \(stack.progress)").font(.ah(.caption).weight(.semibold)).monospacedDigit()
                         .foregroundStyle(scene.reviewAbout ? theme.text : theme.text2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, MacSpace.s).frame(height: 28)
@@ -126,7 +127,7 @@ struct MacStackRail: View {
                 }
                 .buttonStyle(.plain)
                 .help("\(stack.title)\nWhat it’s for, its sessions, decisions and plan")
-                .accessibilityLabel("\(stack.title), \(StackWords.progress(stack))")
+                .accessibilityLabel("\(stack.title), \(stack.progress)")
                 .accessibilityHint("Shows the stack’s details")
                 .padding(.bottom, MacSpace.xs)
                 ForEach(Array(layers.enumerated()), id: \.element.pr) { index, layer in
@@ -180,18 +181,11 @@ struct MacStackRail: View {
 }
 
 enum StackWords {
-    /// "1 of 3 reviewed", or that it's all read.
-    static func progress(_ stack: ReviewStack) -> String {
-        let live = stack.layers.filter { $0.status != .closed && $0.status != .skipped }
-        let read = live.filter { $0.status == .approved || $0.status == .merged }.count
-        return live.isEmpty ? "No open layers" : read == live.count ? "All \(read) reviewed" : "\(read) of \(live.count) reviewed"
-    }
-
     /// What's out of the ordinary about a layer, and only that: nothing said, it's yours to read.
     static func exceptions(_ layer: Layer) -> [(words: String, tone: Tone)] {
         var out: [(String, Tone)] = []
         switch layer.status {
-        case .rereview: out.append(("Changed since your review", .needs))
+        case .rereview: out.append((layer.cameBack, .needs))
         case .changes: out.append(("Changes to send", .needs))
         case .fixing: out.append(("Being fixed", .busy))
         case .merged: out.append(("Merged", .quiet))
@@ -321,7 +315,7 @@ struct MacRailMenu: View {
             }
         } label: {
             HStack(spacing: MacSpace.xs) {
-                Text(StackWords.progress(stack)).font(.ah(.callout).weight(.rests)).monospacedDigit()
+                Text(stack.progress).font(.ah(.callout).weight(.rests)).monospacedDigit()
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
             }
             .foregroundStyle(theme.text2)
@@ -331,7 +325,7 @@ struct MacRailMenu: View {
         }
         .menuOrder(.fixed).menuStyle(.button).buttonStyle(.plain).fixedSize()
         .help("The stack’s layers")
-        .accessibilityLabel("Layers, \(StackWords.progress(stack))")
+        .accessibilityLabel("Layers, \(stack.progress)")
     }
 }
 
@@ -387,7 +381,10 @@ struct MacStackDetails: View {
                 part("Decisions") {
                     ForEach(stack.decisions) { decision in
                         HStack(alignment: .firstTextBaseline, spacing: MacSpace.s) {
-                            Text(decision.text).font(.ah(.body)).fixedSize(horizontal: false, vertical: true)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(decision.text).font(.ah(.body)).fixedSize(horizontal: false, vertical: true)
+                                if let origin = decision.origin { Text(origin).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                            }
                             Spacer(minLength: MacSpace.s)
                             Button { Task { await model.removeDecision(decision.id) } } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .medium)).foregroundStyle(theme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
                                 .buttonStyle(.plain).help("Unpin").accessibilityLabel("Unpin \(decision.text)")
@@ -434,7 +431,7 @@ struct MacStackDetails: View {
     }
 
     private func session(_ words: String, _ owner: StackOwner) -> some View {
-        MacSessionLink(words: words, owner: owner) { scene.open(owner.key) }
+        MacSessionLink(words: words, owner: owner) { scene.open(owner) }
     }
 
     private func part<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {

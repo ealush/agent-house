@@ -8,26 +8,42 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type Page } from 'playwright-core';
+import { chromium, devices, type Browser, type Locator, type Page, type Route } from 'playwright-core';
+import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { PAUSE_MS } from '../../web/askGuard.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { ASKS, olderHost } from './asks.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
 const skip = CHROME ? false : 'no Chromium or Chrome (set AH_CHROMIUM)';
 
 // The next prompt is on screen the moment one is answered, in its place. With $2, the first waits for
-// that file; with $3, it has no rows to pick, so ah shows a plain Approve and Deny.
+// that file; with $3 "cut", its beginning is off the screen; with "plain", it has no rows to pick. With $4, it asks once, or, for a path there,
+// goes on to its next question when that file comes. As "asker" it's on an older host (olderHost), which shows a plain Approve and Deny. (It has no Chat: there it's "claude", told of by one.)
 const AGENT = `#!/bin/bash
-log=$1; n=1; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ -n "$3" ] && rows='\\n'
+${ASKS}log=$1; n=1; how=$3; rows='\\n ❯ 1. Yes\\n   2. No\\n'; [ "$3" = plain ] && rows='\\n'; [ "$3" = cut ] && rows="$rows ↑ 7 more lines\\n"
 [ -n "$2" ] && { printf 'READY\\n'; until [ -e "$2" ]; do sleep 0.05; done; }
+draw() {
+  printf '\\033[2J\\033[H'; if [ "$how" = cut ]; then cols=$(wide); else edge; fi
+  printf ' Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
+}
 while true; do
-  printf '\\033[2J\\033[H Bash command\\n\\n   rm -rf build-%s\\n   Remove a build folder\\n\\n Do you want to proceed?'"$rows" $n
-  IFS= read -rsn1 key
+  ask
   printf '%s:%s\\n' $n "$key" >> "$log"
+  [ "$4" = once ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; exec sleep 600; }
+  [ -n "$4" ] && { printf '\\033[2J\\033[HThe build folder is gone.\\n'; until [ -e "$4" ]; do sleep 0.05; done; rm -f "$4"; }
   n=$((n+1))
 done
+`;
+
+/** Codex, whose terminal is too short for its command: it says how many lines it leaves out. */
+const CODEX = `#!/bin/bash
+printf '\\033[2J\\033[H\\n  Would you like to run the following command?\\n\\n  $ ./rotate.sh --step 1\\n  [… 9 lines] ^a view all\\n    ./rotate.sh --step 11\\n\\n› 1. Yes, proceed (y)\\n  2. No, and tell Codex what to do differently (esc)\\n\\n  Press enter to confirm or esc to cancel'
+read -rsn1 key
+sleep 600
 `;
 
 let ah: Ah;
@@ -47,11 +63,15 @@ before(async () => {
   mkdirSync(bin);
   writeFileSync(join(bin, 'claude'), AGENT);
   chmodSync(join(bin, 'claude'), 0o755);
+  for (const [name, does] of [['asker', AGENT], ['bare', AGENT], ['codex', CODEX]] as const) {
+    writeFileSync(join(bin, name), does);
+    chmodSync(join(bin, name), 0o755);
+  }
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;
   process.env.PATH = `${bin}:${process.env.PATH}`;
   try {
-    ah = await startAh({ auth: { mode: 'off' } });
+    ah = await startAh({ auth: { mode: 'off' }, presets: [...DEFAULT_PRESETS, { id: 'asker', name: 'Asker', command: 'asker', waitingPatterns: ['Do you want to proceed'], questions: 'claude', approveKeys: ['Enter'], denyKeys: ['n'] }, { id: 'bare', name: 'Bare', command: 'bare', waitingPatterns: ['Do you want to proceed'], approveKeys: ['Enter'], denyKeys: ['n'] }] });
   } finally {
     process.env.PATH = saved.path;
     if (saved.dist === undefined) delete process.env.AH_DIST;
@@ -64,16 +84,35 @@ before(async () => {
 after(async () => {
   await browser?.close();
   if (ah) await cleanup(ah);
-  if (scratch) rmSync(scratch, { recursive: true, force: true });
+  // An agent whose terminal just went can still be writing its last line here (cleanup, in helpers.ts).
+  if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
+/** In the page: once it's `dead`, its streams stay open and nothing they say arrives. */
+function deaf() {
+  window.EventSource = class extends EventSource {
+    constructor(url: string | URL, o?: EventSourceInit) {
+      super(url, o);
+      for (const name of ['state', 'patch', 'ping', 'snapshot', 'append']) this.addEventListener(name, (e) => (window as { dead?: boolean }).dead && e.stopImmediatePropagation());
+    }
+  };
+}
+
+/** Ends what other tests left waiting: the Inbox opens one request at a time, the rest are lines. */
+function alone() {
+  for (const w of ah.tmux('list-windows', '-t', 'it', '-F', '#{window_id} #{window_name}').split('\n')) if (w.includes(' zz-') && !w.endsWith(' zz-idle')) ah.tmux('kill-window', '-t', w.split(' ')[0]!);
+}
+
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, once = false, then = '', agent = plain ? 'asker' : 'claude', older = agent === 'asker' } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
-  ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '${gate}' ${plain ? 'plain' : ''}`);
+  ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' '${agent === 'asker' ? '' : plain ? 'plain' : cut ? 'cut' : ''}' '${once ? 'once' : then}'`);
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  if (older) await olderHost(page);
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
+  await overHttp(page);
+  await page.addInitScript(deaf);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
   await page.locator('.side-session', { hasText: name }).first().click({ timeout: 30_000 });
   return { page, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
@@ -98,7 +137,7 @@ async function mash(page: Page, press: () => Promise<void>, focus: () => Promise
     if (is) there++;
     if (Date.now() - from > 25_000) {
       if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, 'ask-keys-gone.png') });
-      assert.fail('the next prompt never came up');
+      assert.fail(`the next prompt never came up: ${await page.locator('.ask-banner, .card-needs').allInnerTexts()} | ${await page.locator('.toast').allInnerTexts()}`);
     }
     await page.waitForTimeout(Math.max(0, every - (Date.now() - began)));
   }
@@ -119,6 +158,10 @@ for (const [how, key, held] of [
     const { page, answers } = await asking(name);
     await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
     const panel = page.locator('.approval .ask-panel');
+    // Opened by its address, the message box has the keyboard; Reply takes it to the question.
+    await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA', null, { timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    await page.keyboard.press('Control+Alt+r');
     await page.waitForFunction(() => document.activeElement?.classList.contains('ask-panel'), null, { timeout: 10_000 });
     // Read, then answered.
     await page.waitForTimeout(700);
@@ -148,18 +191,15 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
     const name = `zz-plain-${view}`;
     // The Inbox opens one request at a time. Were others waiting, the next one of theirs would open in the
     // gap between two prompts, and this one come back as a line without an Approve to press.
-    if (view === 'gui') for (const w of ah.tmux('list-windows', '-t', 'it', '-F', '#{window_id} #{window_name}').split('\n')) if (w.includes(' zz-') && !w.endsWith(' zz-idle')) ah.tmux('kill-window', '-t', w.split(' ')[0]!);
+    if (view === 'gui') alone();
     const { page, answers } = await asking(name, { view, plain: true });
     if (view === 'gui') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = view === 'gui' ? page.locator('.card-needs', { hasText: name }) : page.locator('.ask-banner');
     const approve = card.getByRole('button', { name: 'Approve', exact: true });
-    // Read off its screen: over the terminal, the panel doesn't say again what's right above it.
     const asks = (n: number) => until(async () => ah.tmux('capture-pane', '-p', '-t', `it:${name}`).includes(`build-${n}`), 20_000, `prompt ${n}`);
     await asks(1);
     await approve.waitFor({ timeout: 30_000 });
     await page.waitForTimeout(700);
-    // Over the terminal a card doesn't say which prompt it's for: its button is a new one each time.
-    await approve.evaluate((el: HTMLElement) => void (el.dataset.first = 'yes'));
     // As its card goes, the Inbox hands the keyboard to the next row, and an Enter on its way would leave the page.
     if (view === 'gui') await page.evaluate(() => addEventListener('click', (e) => (e.target as Element).closest('.session-entry-link') && (e.preventDefault(), e.stopPropagation()), true));
     await approve.focus();
@@ -168,7 +208,7 @@ for (const [where, view] of [['the Inbox', 'gui'], ['the Terminal view', 'termin
     const focus = () => approve.evaluateAll((all) => (all.length ? (all[0] as HTMLElement).focus() : (document.activeElement as HTMLElement | null)?.blur(), all.length > 0));
     // The next prompt is up once the page shows it. The agent's screen has it sooner, on a busy machine by
     // seconds, and until then every press is on the first one's card, which the host refuses.
-    const next = () => (view === 'gui' ? card.filter({ hasText: 'build-2' }).isVisible() : approve.evaluateAll((all) => all.some((el) => !(el as HTMLElement).dataset.first)));
+    const next = () => card.filter({ hasText: 'build-2' }).isVisible();
     const paced = await mash(page, () => page.keyboard.press('Enter'), focus, next, 150);
     await page.waitForTimeout(700);
     assert.equal(answers().length, 1, `only the first: ${answers().join(' ')} (${paced})`);
@@ -224,6 +264,34 @@ for (const [what, key, plain] of [['Enter', 'Enter'], ['Space', ' '], ['1', '1']
     await page.context().close();
   });
 
+// You leave a question for another session: a digit meant for the message there is no answer to it, nor lost.
+for (const [how, keys] of [['the command palette', 'Control+Shift+P'], ['Search or jump', 'Control+Shift+K']])
+  for (const wait of [0, 60, 130])
+    test(`1 pressed ${wait} ms after ${how} went to another session: no answer to the question left`, { skip, timeout: 60_000 }, async () => {
+      const name = `zz-left-${how.length}-${wait}`;
+      const other = `zz-quiet-${how.length}-${wait}`;
+      // It asks nothing: what it waits for never comes.
+      ah.tmux('new-window', '-t', 'it', '-n', other, `claude ${join(scratch, `${other}.log`)} '${join(scratch, 'never')}'`);
+      const { page, answers } = await asking(name);
+      const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+      await yes.waitFor({ timeout: 30_000 });
+      await yes.focus();
+      await page.waitForTimeout(PAUSE_MS + 100);
+      await page.keyboard.press(keys);
+      const dialog = page.locator('dialog.switcher[open]');
+      await dialog.locator('input').fill(other);
+      await dialog.locator('[aria-selected="true"]', { hasText: other }).waitFor();
+      await page.waitForTimeout(PAUSE_MS + 100);
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(wait);
+      await page.keyboard.press('1');
+      await page.locator('.side-session[aria-current]', { hasText: other }).waitFor({ timeout: 5000 });
+      await page.waitForTimeout(PAUSE_MS + 600);
+      assert.deepEqual(answers(), [], 'not answered');
+      assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '1', 'in the message there');
+      await page.context().close();
+    });
+
 // Closed with the mouse, it gives the keyboard back as soon. And a shortcut, or "1" sent from the message
 // box, needs no keyboard on the question at all: behind a dialog still going, the question wasn't on top.
 for (const [how, plain] of [['1 and Enter on the question after a click beside the dialog', false], ['Enter on Approve after a click beside the dialog', true], ['1 sent from the message box after Escape', false]] as const)
@@ -233,8 +301,8 @@ for (const [how, plain] of [['1 and Enter on the question after a click beside t
     const yes = plain ? page.locator('.ask-banner').getByRole('button', { name: 'Approve' }) : on(page, 1).locator('.ask-option', { hasText: 'Yes' });
     await yes.waitFor({ timeout: 30_000 });
     const box = page.getByRole('textbox', { name: 'Message', exact: true });
-    // The question takes the keyboard as it comes: only then is it ours to put.
-    if (!plain) await page.waitForFunction(() => document.activeElement?.classList.contains('ask-panel'), null, { timeout: 10_000 });
+    // The message box takes the keyboard as the session opens: only then is it ours to put.
+    if (!plain) await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA', null, { timeout: 10_000 });
     if (words) await box.click();
     else await yes.focus();
     await page.waitForTimeout(PAUSE_MS + 100);
@@ -255,7 +323,31 @@ for (const [how, plain] of [['1 and Enter on the question after a click beside t
     await page.context().close();
   });
 
-test('an answer names the request it was drawn for; refused because that one has gone, it says nothing', { skip, timeout: 60_000 }, async () => {
+test('a yes refused because another request is up: the page asks what is so, and shows that one, though its stream is dead', { skip, timeout: 90_000 }, async () => {
+  const { page, answers } = await asking('zz-dead');
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
+  // Nothing more is heard, and nothing says so: a network that went away under an open connection.
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  // Answered from another device meanwhile.
+  const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-dead');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+  await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((x: any) => x.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
+  await page.waitForTimeout(1500);
+  assert.equal(await on(page, 1).count(), 1, 'the page has not heard');
+  const refused = page.waitForResponse((r) => r.url().endsWith('/choose'));
+  await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click();
+  assert.equal((await refused).status(), 409);
+  await on(page, 2).waitFor({ timeout: 4000 });
+  assert.equal(await on(page, 1).count(), 0);
+  await page.waitForTimeout(1500);
+  assert.deepEqual(await page.locator('.toast').allInnerTexts().then((t) => t.map((x) => x.trim())), ['It’s asking something else now. Your answer wasn’t sent.'], 'one line');
+  assert.deepEqual(answers(), ['1:1'], 'and the yes went to neither');
+  await page.context().close();
+  ah.tmux('kill-window', '-t', 'it:zz-dead');
+});
+
+test('an answer names the request it was drawn for; refused while that one is still there, it says so in a line', { skip, timeout: 60_000 }, async () => {
   const { page, answers } = await asking('zz-named');
   const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
   await yes.waitFor({ timeout: 30_000 });
@@ -270,12 +362,283 @@ test('an answer names the request it was drawn for; refused because that one has
   });
   await yes.click();
   await until(async () => sent.length > 0, 5000, 'the answer sent');
-  await page.waitForTimeout(500);
+  await page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' }).waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('.toast').count(), 1, 'once');
   assert.deepEqual(sent, [{ key: '1', prompt: askId }]);
-  assert.equal(await page.locator('.toast').count(), 0, 'no error');
   await page.unroute('**/choose');
   await yes.click();
   await until(async () => answers().length > 0, 10_000, 'and it can be answered still');
+  await page.context().close();
+});
+
+// Impatient: pressed again on the same spot, where the new request came a moment after the first press.
+for (const [how, where, plain] of [
+  ['mouse', 'chat', false],
+  ['digit', 'chat', false],
+  ['Enter', 'chat', false],
+  ['Enter', 'chat', true],
+  ['tap', 'inbox', false],
+  ['tap', 'inbox', true],
+  ['digit', 'inbox', false],
+  ['mouse', 'terminal', false],
+  ['mouse', 'terminal', true],
+  ['digit', 'terminal', false],
+  // Only a No here, where the request isn't all in sight: it rests as the others do.
+  ['tap', 'inbox', 'no'],
+  ['mouse', 'chat', 'no'],
+  ['mouse', 'terminal', 'no'],
+] as const) {
+  const no = plain === 'no';
+  test(`a ${no ? 'no' : 'yes'} refused, then ${how} again (${where}${no ? ', Deny alone' : plain ? ', Approve and Deny' : ''}): the request that took its place takes none for two seconds, looks so, and then does`, { skip, timeout: 90_000 }, async () => {
+    const name = `zz-again-${how}-${where}${no ? '-no' : plain ? '-plain' : ''}`;
+    const log = join(scratch, `${name}.log`);
+    let page: Page;
+    let answers = () => readFileSync(log, 'utf8').split('\n').filter(Boolean);
+    if (where === 'inbox') {
+      writeFileSync(log, '');
+      ah.tmux('new-window', '-t', 'it', '-n', name, `${plain && !no ? 'asker' : 'claude'} ${log} '' '${no ? 'cut' : ''}'`);
+      page = await (await browser.newContext(how === 'tap' ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+      if (plain && !no) await olderHost(page);
+      await overHttp(page);
+      await page.addInitScript(deaf);
+      await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+    } else ({ page, answers } = await asking(name, { plain: plain === true && where !== 'chat', older: plain === true, cut: no, view: where === 'terminal' ? 'terminal' : 'gui' }));
+    const card = page.locator({ inbox: '.need-open', chat: '.approval', terminal: '.ask-banner' }[where], where === 'inbox' ? { has: page.locator('.card-title', { hasText: new RegExp(`${name}$`) }) } : {});
+    if (where === 'inbox') {
+      const line = page.locator('.need-line', { has: page.locator('.need-title', { hasText: new RegExp(`${name}$`) }) });
+      await card.or(line).first().waitFor({ timeout: 30_000 });
+      if (await line.count()) await line.click();
+    }
+    const yes = plain ? card.getByRole('button', { name: no ? 'Deny' : 'Approve', exact: true }) : card.locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD + PAUSE_MS);
+    const spot = async () => {
+      const b = (await yes.boundingBox())!;
+      return [Math.round(b.x + b.width / 2), Math.round(b.y + b.height / 2)] as const;
+    };
+    const [x, y] = await spot();
+    const press = async () => {
+      if (how === 'mouse') return page.mouse.click(x, y);
+      if (how === 'tap') return page.touchscreen.tap(x, y);
+      if (how === 'digit') return page.keyboard.press('1');
+      // The keyboard is on the panel, on none of its answers: an arrow takes it to the first.
+      if (!(await yes.evaluate((el) => el === document.activeElement))) await page.keyboard.press(plain ? 'ArrowLeft' : 'ArrowDown');
+      return page.keyboard.press('Enter');
+    };
+    if (how === 'digit' || how === 'Enter') await (where === 'inbox' ? card.locator('.card-title') : card.locator('.ask-panel')).focus();
+    await page.waitForTimeout(PAUSE_MS + 200);
+    let sent = 0;
+    page.on('request', (r) => r.method() === 'POST' && /\/(choose|answer)$/.test(r.url()) && sent++);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
+    const elsewhere = plain ? ['answer', { answer: no ? 'deny' : 'approve', prompt: askId }] as const : ['choose', { key: '1', prompt: askId }] as const;
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/${elsewhere[0]}`, { body: elsewhere[1] })).status, 200);
+    await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((q: any) => q.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
+    // Timed in the page: a busy machine tells the test late.
+    await page.evaluate(() => {
+      const w = Object.assign(window, { rested: [] as number[] });
+      const look = () => {
+        const on = !!document.querySelector('[data-rests]');
+        if (on !== (w.rested.length === 1)) w.rested.push(Date.now());
+        if (w.rested.length < 2) requestAnimationFrame(look);
+      };
+      look();
+    });
+    const rested = () => page.evaluate(() => (window as unknown as { rested: number[] }).rested);
+    await press();
+    await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 4000 });
+    const came = (await rested())[0] ?? Date.now();
+    const said = await page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' }).waitFor({ timeout: 300 }).then(() => true, () => false);
+    const looks = await yes.evaluate((el) => [el.getAttribute('aria-disabled'), getComputedStyle(el).opacity]);
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-rests.png`) });
+    const at = await spot();
+    let again = 0;
+    // A key right after another belongs to what that one was for (askGuard.ts): each of these comes after a pause.
+    for (const ms of how === 'digit' || how === 'Enter' ? [900, 1700] : [400, 700, 1000, 1500]) {
+      await page.waitForTimeout(Math.max(0, came + ms - Date.now()));
+      // A machine that has fallen behind presses too late to say anything.
+      if (Date.now() - came > 1850) break;
+      await press();
+      again++;
+    }
+    assert.ok(again, 'pressed again in time');
+    await page.waitForFunction(() => !document.querySelector('[data-rests]'), null, { timeout: 5000 });
+    assert.deepEqual([sent, answers().length], [1, 1], `${again} more presses: none sent`);
+    const [from, to] = await rested();
+    assert.ok(to - from >= 1900 && to - from < 2600, `it rested ${to - from} ms`);
+    assert.ok(said, 'one line says so at once');
+    assert.deepEqual(looks, ['true', '0.55'], 'it looks so');
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-rested.png`) });
+    assert.deepEqual(await spot(), at, 'nothing moved');
+    // (A button's look fades back.)
+    await until(async () => (await yes.evaluate((el) => getComputedStyle(el).opacity)) === '1', 600, 'and looks it no more');
+    await page.waitForTimeout(Math.max(PAUSE_MS + 100, came + 2500 - Date.now()));
+    await press();
+    await until(async () => answers().length === 2, 5000, 'and then it answers');
+    assert.equal(sent, 2);
+    await page.context().close();
+    // Asking still, it would stand in every Inbox after this one.
+    ah.tmux('kill-window', '-t', `it:${name}`);
+    // Gone from the host's list too: going later, its card would leave under the next test's finger.
+    await until(async () => !(await http(ah, 'GET', '/api/state')).json().windows.some((w: any) => w.name === name), 10_000, 'its session has gone');
+  });
+}
+
+for (const [after, view, rests] of [[200, 'gui', true], [3000, 'gui', false], [3000, 'terminal', false]] as const) {
+  test(`a yes refused because its request had gone, and a new one ${after} ms after its card went (${view === 'gui' ? 'chat' : 'terminal'}): ${rests ? 'a second press meant for the old one answers nothing' : 'it answers at once'}`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-gone-${after}-${view}`;
+    const next = join(scratch, `${name}.next`);
+    const { page, answers } = await asking(name, { view, then: next });
+    const card = page.locator(view === 'gui' ? '.approval' : '.ask-banner');
+    const yes = card.locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD + PAUSE_MS);
+    let sent = 0;
+    page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/choose') && sent++);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    const asked = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === name);
+    const { uid, askId } = await asked();
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+    await until(async () => !(await asked()).ask, 10_000, 'nothing asked');
+    // In the page's own time: when the refusal came, the new card, and whether it ever rested.
+    await page.evaluate((sel) => {
+      const w = Object.assign(window, { seen: { refused: 0, shown: 0, rested: false } });
+      const fetched = window.fetch;
+      window.fetch = async (...a) => { const r = await fetched(...a); if (r.status === 409) w.seen.refused = performance.now(); return r; };
+      const look = () => {
+        if (!w.seen.shown && document.querySelector(sel)?.textContent?.includes('build-2')) w.seen.shown = performance.now();
+        w.seen.rested ||= !!document.querySelector('[data-rests]');
+        requestAnimationFrame(look);
+      };
+      look();
+    }, view === 'gui' ? '.approval' : '.ask-banner');
+    const seen = () => page.evaluate(() => ({ ...(window as any).seen, now: performance.now() }) as { refused: number; shown: number; rested: boolean; now: number });
+    await yes.click();
+    await card.waitFor({ state: 'detached', timeout: 4000 });
+    await page.evaluate(() => Object.assign(window, { dead: false }));
+    await page.waitForTimeout(after);
+    writeFileSync(next, '');
+    await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 10_000 });
+    const b = (await yes.boundingBox())!;
+    const press = () => page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    const { refused, shown } = await seen();
+    assert.ok(refused, 'it was refused');
+    if (rests) {
+      assert.ok(shown - refused < 1500, `it came in time: ${Math.round(shown - refused)} ms`);
+      await press();
+      const { now } = await seen();
+      assert.ok(now - refused < 1950, `pressed in time: ${Math.round(now - refused)} ms`);
+      await page.waitForTimeout(400);
+      assert.deepEqual([sent, answers().length], [1, 1], 'nothing sent');
+      assert.equal((await seen()).rested, true, 'and it looked so');
+      // Two seconds from the refusal, not from when it came.
+      await page.waitForTimeout(Math.max(0, refused + 2100 - (await seen()).now));
+      assert.equal(await page.locator('[data-rests]').count(), 0);
+    } else {
+      assert.ok(shown - refused > 2000, `well after: ${Math.round(shown - refused)} ms`);
+      await page.waitForTimeout(700);
+    }
+    await press();
+    await until(async () => answers().length === 2, 3000, 'it answers');
+    if (!rests) assert.equal((await seen()).rested, false, 'and never rested');
+    await page.context().close();
+    ah.tmux('kill-window', '-t', `it:${name}`);
+  });
+}
+
+test('a yes refused, then away to another session and straight back: a digit pressed as you land answers nothing yet', { skip, timeout: 90_000 }, async () => {
+  ah.tmux('new-window', '-t', 'it', '-n', 'zz-elsewhere', 'sleep 600');
+  const { page, answers } = await asking('zz-landing');
+  const side = (name: string) => page.locator('.side-session', { hasText: name }).first();
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD + PAUSE_MS);
+  let sent = 0;
+  page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/choose') && sent++);
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  const { uid, askId } = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.name === 'zz-landing');
+  assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: askId } })).status, 200);
+  await until(async () => { const w = (await http(ah, 'GET', '/api/state')).json().windows.find((q: any) => q.uid === uid); return w.askId && w.askId !== askId; }, 10_000, 'the next request');
+  await on(page, 1).locator('.ask-option', { hasText: 'Yes' }).click();
+  await on(page, 2).waitFor({ timeout: 4000 });
+  const came = Date.now();
+  await side('zz-elsewhere').click();
+  await on(page, 2).waitFor({ state: 'detached', timeout: 2000 });
+  await side('zz-landing').click();
+  await on(page, 2).waitFor({ timeout: 2000 });
+  await page.locator('.approval .ask-panel').focus();
+  await page.waitForTimeout(Math.max(0, PAUSE_MS + 100 - (Date.now() - came)));
+  assert.ok(Date.now() - came < 1850, `back in time: ${Date.now() - came} ms`);
+  await page.keyboard.press('1');
+  await page.waitForTimeout(500);
+  assert.deepEqual([sent, answers().length], [1, 1], 'nothing sent');
+  await page.waitForTimeout(Math.max(PAUSE_MS + 100, came + 2500 - Date.now()));
+  await page.keyboard.press('1');
+  await until(async () => answers().length === 2, 5000, 'and then it answers');
+  await page.context().close();
+  for (const name of ['zz-landing', 'zz-elsewhere']) ah.tmux('kill-window', '-t', `it:${name}`);
+});
+
+for (const [how, unheard] of [
+  ['turns the question away', (route) => route.abort()],
+  ['takes the question and never answers', () => {}],
+] as Array<[string, (route: Route) => unknown]>) {
+  test(`a yes refused, and the host ${how} when asked what is so: one line, and it isn't asked again and again`, { skip, timeout: 60_000 }, async () => {
+    const { page, answers } = await asking(`zz-${how.split(' ')[0]}`);
+    const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+    await yes.waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(STOOD);
+    await page.evaluate(() => Object.assign(window, { dead: true }));
+    let looks = 0;
+    await page.route('**/api/state', (route) => {
+      looks++;
+      return unheard(route);
+    });
+    await page.route('**/choose', (route) => route.fulfill({ status: 409, json: { error: 'it is asking something else now', code: 'prompt_changed' } }));
+    await yes.click();
+    const line = page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' });
+    await line.waitFor({ timeout: 8000 });
+    assert.equal(await page.locator('.toast').count(), 1, 'one line');
+    await line.waitFor({ state: 'detached', timeout: 10_000 });
+    await page.waitForTimeout(3000);
+    assert.equal(await page.locator('.toast').count(), 0, 'and not again');
+    assert.equal(looks, 2, 'asked twice, and no more');
+    assert.deepEqual(answers(), []);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.context().close();
+    ah.tmux('kill-window', '-t', `it:zz-${how.split(' ')[0]}`);
+  });
+}
+
+test("a yes to a request that ended in the terminal: its card goes; while the host's list still has it, one line says it's over", { skip, timeout: 60_000 }, async () => {
+  const { page, answers } = await asking('zz-ended', { once: true });
+  const yes = on(page, 1).locator('.ask-option', { hasText: 'Yes' });
+  await yes.waitFor({ timeout: 30_000 });
+  await page.waitForTimeout(STOOD);
+  await page.evaluate(() => Object.assign(window, { dead: true }));
+  const old = (await http(ah, 'GET', '/api/state')).json();
+  const { uid, id } = old.windows.find((w: any) => w.name === 'zz-ended');
+  ah.tmux('send-keys', '-t', id, '2');
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid).status !== 'waiting', 10_000, 'the request over');
+  // The host's list a look behind, as it was while the request stood.
+  await page.route('**/api/state', (route) => route.fulfill({ json: old }));
+  const pressed = async () => {
+    const answer = page.waitForResponse((r) => r.url().endsWith('/choose'));
+    await yes.click();
+    const said = await answer;
+    assert.deepEqual([said.status(), (await said.json()).code], [409, 'not_waiting']);
+  };
+  await pressed();
+  const line = page.locator('.toast', { hasText: 'It’s no longer waiting on that.' });
+  await line.waitFor({ timeout: 5000 });
+  assert.equal(await page.locator('.toast').count(), 1, 'one line');
+  await line.waitFor({ state: 'detached', timeout: 10_000 });
+  // The list as it is now: the card goes, and nothing more is said.
+  await page.unroute('**/api/state');
+  await pressed();
+  await on(page, 1).waitFor({ state: 'detached', timeout: 4000 });
+  await page.waitForTimeout(1500);
+  assert.equal(await page.locator('.toast').count(), 0);
+  assert.deepEqual(answers(), ['1:2'], 'only the answer given in the terminal');
   await page.context().close();
 });
 
@@ -450,10 +813,9 @@ for (const [how, mode, questions] of [
         });
         await card.locator('.ask-submit').click();
         await until(async () => sent.length > 0, 5000, 'the answers sent');
-        await page.waitForTimeout(500);
         assert.ok(askId);
         assert.equal(sent[0].prompt, askId);
-        assert.equal(await page.locator('.toast').count(), 0, 'no error');
+        await page.locator('.toast', { hasText: 'Your answer wasn’t sent.' }).waitFor({ timeout: 5000 });
       }
       assert.equal(await card.locator('.ask-row.on', { hasText: 'Olives' }).count(), 1);
       // A click from outside the card brings the keyboard to it and answers at once.
@@ -468,7 +830,11 @@ for (const [how, mode, questions] of [
         const panel = page.locator('.gui .ask-panel');
         const more = panel.getByRole('button', { name: 'More ways to answer' });
         await more.waitFor({ timeout: 20_000 });
+        // Opened by its address, the message box has the keyboard; Reply takes it to the question.
+        await page.waitForFunction(() => document.activeElement?.tagName === 'TEXTAREA', null, { timeout: 10_000 });
         await page.waitForTimeout(700);
+        await page.keyboard.press('Control+Alt+r');
+        await page.waitForFunction(() => document.activeElement?.classList.contains('ask-panel'), null, { timeout: 10_000 });
         await more.click();
         const menu = page.getByRole('menu', { name: 'More ways to answer' });
         await menu.getByRole('menuitem', { name: 'Answer in terminal' }).waitFor();
@@ -477,11 +843,25 @@ for (const [how, mode, questions] of [
         await page.keyboard.press('Escape');
         await menu.waitFor({ state: 'detached' });
         await until(() => more.evaluate((e) => e === document.activeElement), 5000, 'the keyboard back on the button');
+        // The same with a keyboard at a phone's width, where the menu is a sheet.
+        await page.setViewportSize({ width: 393, height: 852 });
+        await more.click();
+        const sheet = page.locator('.action-sheet');
+        await sheet.getByRole('menuitem', { name: 'Answer in terminal' }).waitFor();
+        await page.keyboard.press('1');
+        assert.equal(await panel.locator('.ask-row.on').count(), 0);
+        await page.keyboard.press('Escape');
+        await sheet.waitFor({ state: 'detached', timeout: 5000 });
+        await until(() => more.evaluate((e) => e === document.activeElement), 5000, 'the keyboard back on the button, from the sheet');
+        await panel.locator('.ask-row').first().waitFor();
+        await page.setViewportSize({ width: 1440, height: 900 });
         await more.click();
         const declined = page.waitForResponse((r) => r.url().endsWith('/questions'));
         await menu.getByRole('menuitem', { name: 'Chat about this' }).click();
         const answer = await declined;
-        assert.deepEqual(answer.request().postDataJSON(), { chat: true, question: 'Pick toppings' });
+        const { askId } = await window();
+        assert.ok(askId);
+        assert.deepEqual(answer.request().postDataJSON(), { chat: true, question: 'Pick toppings', prompt: askId });
         assert.equal(answer.status(), 200, await answer.text());
         const typed = () => readFileSync(join(dir, 'keys.log'), 'utf8');
         await until(() => typed().trimEnd().endsWith(`KEY:${JSON.stringify('\x1b')}`), 5000, 'the dialog closed without an answer');
@@ -525,3 +905,80 @@ test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboa
   assert.deepEqual(answers(), ['1:', '2:'], 'each prompt answered once');
   await page.context().close();
 });
+
+for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui', 'unseen'], ['the Terminal view', 'terminal', 'unseen'], ['the Inbox', 'gui', 'cutoff'], ['Chat', 'gui', 'cutoff'], ['the Terminal view', 'terminal', 'cutoff']] as const)
+  test(`a request ${how === 'cutoff' ? 'cut off the screen' : "whose answers aren't in sight, and whose yes is Enter,"} has no Approve in ${where}: it says where, and Deny denies`, { skip, timeout: 60_000 }, async () => {
+    const name = `zz-${how}-${where.split(' ').at(-1)!.toLowerCase()}`;
+    if (where === 'the Inbox') alone();
+    const { page, answers } = await asking(name, { view, plain: how === 'unseen', cut: how === 'cutoff', agent: 'claude' });
+    if (where === 'the Inbox') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
+    const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
+    await card.getByText(how === 'cutoff' ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here.").waitFor({ timeout: 30_000 });
+    assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
+    const left = async (l: Locator) => (await l.boundingBox())!.x;
+    assert.ok(Math.abs(await left(card.getByRole('button', { name: 'Deny', exact: true })) - await left(card.locator('.ask-asked').last())) < 2, 'Deny begins where the words over it do');
+    if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
+      await page.setViewportSize(viewport);
+      await page.waitForTimeout(700);
+      await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${how === 'cutoff' ? 'cut-' : ''}${name.slice(10)}-${size}.png`) });
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    const terminal = card.getByRole('button', { name: 'Open terminal', exact: true });
+    assert.equal(await terminal.count(), where === 'the Terminal view' ? 0 : 1, 'a way there, unless you are there');
+    assert.equal(await card.getByText('Part of this may be missing').count(), 0, 'one sentence says it');
+    await page.waitForTimeout(700);
+    await card.getByRole('button', { name: 'Deny', exact: true }).click();
+    await until(async () => answers().length > 0, 10_000, 'the no');
+    assert.deepEqual(answers(), ['1:\x1b']);
+    await page.context().close();
+  });
+
+for (const [where, how, phone] of [['the Inbox', 'unseen', false], ['the Inbox', 'cutoff', false], ['Chat', 'unseen', false], ['the Inbox', 'cutoff', true], ['Chat', 'cutoff', true]] as const)
+  test(`where Approve is withheld, Open terminal goes to it: ${where}, ${how === 'cutoff' ? 'cut off' : 'no answers in sight'}, ${phone ? 'phone' : 'computer'}`, { skip, timeout: 60_000 }, async () => {
+    alone();
+    const name = `zz-to-${how}-${where.split(' ').at(-1)!.toLowerCase()}-${phone ? 'p' : 'd'}`;
+    const log = join(scratch, `${name}.log`);
+    writeFileSync(log, '');
+    ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' ${how === 'cutoff' ? 'cut' : 'plain'}`);
+    const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+    await page.addInitScript(() => localStorage.getItem('ah.view') ?? localStorage.setItem('ah.view', 'gui'));
+    await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+    let card = page.locator('.card-needs', { hasText: name });
+    await card.waitFor({ timeout: 30_000 });
+    if (where === 'Chat') {
+      await card.locator('.card-title').click();
+      card = page.locator('.gui .approval');
+    }
+    const [deny, go] = [card.getByRole('button', { name: 'Deny', exact: true }), card.getByRole('button', { name: 'Open terminal', exact: true })];
+    await go.waitFor();
+    // In one look: Chat still settles as it opens.
+    const [a, b] = await deny.evaluate((el) => [el, el.nextElementSibling!].map((x) => { const { x: left, y, height } = x.getBoundingClientRect(); return { x: left, y, height }; }));
+    assert.ok(a.x < b.x && Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1, `Deny first, beside it, as tall: ${JSON.stringify([a, b])}`);
+    if (phone) assert.ok(a.height >= 44, `${a.height} px for a finger`);
+    if (how === 'cutoff') await card.getByText(`${phone ? 'Scroll up in its terminal' : 'Open its terminal wider'} to see the whole request, then approve it there: only part of it is in sight here.`).waitFor();
+    await go.click();
+    await page.locator('.xterm-rows, .xterm-screen').first().waitFor({ timeout: 15_000 });
+    await page.locator('.ask-banner').waitFor();
+    if (!phone) await page.waitForFunction(() => !!document.activeElement?.closest('.xterm'), undefined, { timeout: 5000 });
+    assert.equal(readFileSync(log, 'utf8'), '', 'nothing answered on the way');
+    await page.context().close();
+  });
+
+// Nobody has seen these scroll to their beginning under a finger, nor is a wider window known to be enough: no page promises either.
+for (const [agent, why] of [['codex', 'only part of it is in sight here'], ['bare', 'part of it may be missing here']] as const)
+  test(`${agent}: a phone sends you to a computer, a computer to its terminal`, { skip, timeout: 60_000 }, async () => {
+    alone();
+    const name = `zz-where-${agent}`;
+    ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${join(scratch, `${name}.log`)}`);
+    for (const phone of [false, true]) {
+      const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
+      await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
+      const card = page.locator('.card-needs', { hasText: name });
+      await card.getByText(phone ? `See the whole request and approve it on a computer: ${why}.` : `See the whole request in its terminal, then approve it there: ${why}.`, { exact: true }).waitFor({ timeout: 30_000 });
+      assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|Y)/ }).count(), 0, 'no yes');
+      assert.equal(await card.getByRole('button', { name: 'Deny', exact: true }).count(), 1);
+      assert.equal(await card.getByRole('button', { name: 'Open terminal', exact: true }).count(), phone ? 0 : 1);
+      if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `where-${agent}-${phone ? 'phone' : 'desk'}.png`) });
+      await page.context().close();
+    }
+  });

@@ -35,6 +35,9 @@ export function statusClass(w: Pick<Win, 'status' | 'limit' | 'runsOn'>): string
   return w.limit && w.status !== 'busy' && w.status !== 'waiting' ? 'limit' : w.status;
 }
 
+/** "2 need you", as every count of them is read out. */
+export const needWords = (n: number): string => `${n} need${n === 1 ? 's' : ''} you`;
+
 /** Everything in the Inbox that waits on you: questions, reviews, job decisions, and a crash's sessions to bring back. */
 export function needsYou(state: Pick<State, 'windows' | 'review' | 'jobs' | 'interruptions'> | null): number {
   if (!state) return 0;

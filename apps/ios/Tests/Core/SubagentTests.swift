@@ -90,14 +90,14 @@ private func node(_ id: String, parent: String? = nil, _ state: SubagentNodeDTO.
 }
 
 @Test func aLargeTreeStaysCheapToLayOut() {
-    // 2 000 subagents, eight levels deep in places.
-    var nodes: [SubagentNodeDTO] = []
-    for i in 0..<2000 { nodes.append(node("n\(i)", parent: i == 0 ? nil : "n\(i < 8 ? i - 1 : i % 8)", i % 3 == 0 ? .running : .completed)) }
-    let clock = ContinuousClock()
-    let took = clock.measure { _ = SubagentTree.rows(nodes) }
-    #expect(SubagentTree.rows(nodes).count == 2000)
-    #expect(took < .milliseconds(500))
-    #expect(SubagentTree.summary(of: nil, in: nodes).total == 2000)
+    // Eight levels deep in places: 250 subagents, and 8 000.
+    func tree(_ count: Int) -> [SubagentNodeDTO] { (0..<count).map { i in node("n\(i)", parent: i == 0 ? nil : "n\(i < 8 ? i - 1 : i % 8)", i % 3 == 0 ? .running : .completed) } }
+    let small = tree(250), large = tree(8000)
+    let grew = growth(32, small: { _ = SubagentTree.rows(small) }, large: { _ = SubagentTree.rows(large) })
+    print("growth, a large tree: \((grew * 100).rounded() / 100)")
+    #expect(grew < onePass)
+    #expect(SubagentTree.rows(large).count == 8000)
+    #expect(SubagentTree.summary(of: nil, in: large).total == 8000)
 }
 
 @Test func theChipSaysWhatsWorkingThenWhatsDone() {

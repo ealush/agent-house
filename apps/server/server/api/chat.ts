@@ -3,7 +3,7 @@
 // and one-shot summaries. Every provider call is sidechat.ts's.
 import { expandHome } from '../config.ts';
 import { pullRequest } from '../git.ts';
-import { HttpError, readJson, send, str } from '../http.ts';
+import { assertOwner, HttpError, readJson, send, str } from '../http.ts';
 import { changeContext } from '../sidechat.ts';
 import type { Core } from '../core.ts';
 import type { Elsewhere } from '../hosts/elsewhere.ts';
@@ -29,6 +29,7 @@ export function chatRoutes({ audit, core, sidechat, elsewhere }: ChatRouteDeps):
   return [
     route('GET', /^\/api\/subscriptions$/, async ({ res }) => send(res, 200, await sidechat.list())),
     route('POST', /^\/api\/subscriptions$/, async ({ req, res }) => {
+      assertOwner(req, 'change the models you connected');
       const body = await readJson(req);
       const out = await sidechat.put({
         ...(body.id === undefined ? {} : { id: str(body.id, 'id', 40) }),
@@ -43,6 +44,7 @@ export function chatRoutes({ audit, core, sidechat, elsewhere }: ChatRouteDeps):
     }),
     // The models an endpoint offers, so the form can offer them: a typed key, or a saved one at its own URL.
     route('POST', /^\/api\/subscriptions\/models$/, async ({ req, res }) => {
+      assertOwner(req, 'change the models you connected');
       const body = await readJson(req);
       const models = await sidechat.models({
         baseUrl: str(body.baseUrl ?? '', 'baseUrl', 200),
@@ -52,11 +54,13 @@ export function chatRoutes({ audit, core, sidechat, elsewhere }: ChatRouteDeps):
       return send(res, 200, { models });
     }),
     route('DELETE', /^\/api\/subscriptions\/([\w-]{1,40})$/, async ({ req, res, m }) => {
+      assertOwner(req, 'change the models you connected');
       await sidechat.remove(m[1]);
       audit(req, 'subscription.remove', { id: m[1] });
       return send(res, 200, { ok: true });
     }),
     route('POST', /^\/api\/subscriptions\/default$/, async ({ req, res }) => {
+      assertOwner(req, 'change the models you connected');
       const id = str((await readJson(req)).id, 'id', 40);
       await sidechat.setDefault(id);
       audit(req, 'subscription.default', { id });
@@ -80,11 +84,13 @@ export function chatRoutes({ audit, core, sidechat, elsewhere }: ChatRouteDeps):
     }),
     // The subscription this side chat answers with, picked before (or between) turns.
     route('PUT', /^\/api\/windows\/(@\d+)\/chat\/subscription$/, async ({ req, res, m }) => {
+      assertOwner(req, 'change the models you connected');
       const key = await chatKeyFor(m![1]);
       await sidechat.pick(key, str((await readJson(req)).id, 'id', 40));
       return send(res, 200, { ok: true });
     }),
     route('POST', /^\/api\/windows\/(@\d+)\/chat$/, async ({ req, res, m }) => {
+      assertOwner(req, 'write in your side chat');
       const w = (await core.published()).windows.find((w) => w.id === m![1]);
       if (!w) throw new HttpError(404, 'window not found');
       const key = sidechat.chatKey(w.agent, w.harnessId, w.uid);
@@ -106,7 +112,8 @@ export function chatRoutes({ audit, core, sidechat, elsewhere }: ChatRouteDeps):
       );
       return send(res, 200, msg);
     }),
-    route('DELETE', /^\/api\/windows\/(@\d+)\/chat$/, async ({ res, m }) => {
+    route('DELETE', /^\/api\/windows\/(@\d+)\/chat$/, async ({ req, res, m }) => {
+      assertOwner(req, 'clear your side chat');
       const key = await chatKeyFor(m![1]);
       await sidechat.clear(key);
       return send(res, 200, { ok: true });

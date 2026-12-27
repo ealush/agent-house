@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import type { FileDiff } from '../patch.ts';
 import { Icon } from '../icons.tsx';
+import { useWordsVersion } from '../useKeptWords.ts';
+import { dropWords, keepWords, wordsOf } from '../words.ts';
 import type { Finding } from '../reviewApi.ts';
 import { pickedLines, type AskedLines } from './askLines.ts';
 
@@ -59,6 +61,33 @@ export function SeveritySeg({ value, onChange }: { value: Severity; onChange: (s
   );
 }
 
+type Picked = { file: string; i: number; j?: number; writing?: boolean };
+/**
+ * A comment you were writing on a layer's lines, by layer: gone back to look at something, you find it
+ * as you left it, also after the page was closed or loaded again (words.ts). Until it's sent, queued or asked.
+ */
+type KeptComment = { sev: Severity; open: (Picked & { text: string[] }) | null };
+const kept = {
+  get(id: string): ({ draft: string } & KeptComment) | undefined {
+    const w = wordsOf('comment', '', id);
+    return w && { draft: w.text, ...(w.data as KeptComment) };
+  },
+  set: (id: string, { draft, ...data }: { draft: string } & KeptComment) => void keepWords({ kind: 'comment', base: '', uid: id, text: draft, data }),
+  delete: (id: string) => dropWords('comment', '', id),
+};
+/** The words of the lines picked: what says they're still the same ones. */
+const wordsAt = (files: FileDiff[], at: Picked) => {
+  const lines = files.find((f) => f.path === at.file)?.lines ?? [];
+  return [at.i, at.j ?? at.i].map((i) => (lines[i] ? `${lines[i].kind} ${lines[i].text}` : ''));
+};
+/** Where that comment was, if those lines are still there. */
+function keptAt(id: string, files: FileDiff[]): Picked | null {
+  const was = kept.get(id)?.open;
+  if (!was) return null;
+  const { text, ...at } = was;
+  return wordsAt(files, at).every((t, n) => t === text[n]) ? at : null;
+}
+
 /**
  * A layer's patch with its findings drawn on the lines they're about. Click a
  * line (or Enter on it) to file a finding there, or to ask the reviewer about
@@ -66,6 +95,7 @@ export function SeveritySeg({ value, onChange }: { value: Severity; onChange: (s
  * write is the finding's title. Large files start folded.
  */
 export function ReviewDiff({
+  id,
   files,
   findings,
   onFile,
@@ -78,7 +108,11 @@ export function ReviewDiff({
   onJumpMissed,
   viewed,
   onViewed,
+  onLoad,
+  gitHub,
 }: {
+  /** The layer it's of: what a comment left half-written is kept by. */
+  id: string;
   /** The patch, read into files (parsePatch). */
   files: FileDiff[];
   findings: Finding[];
@@ -98,11 +132,39 @@ export function ReviewDiff({
   /** Files you've marked viewed: they start folded. */
   viewed?: Set<string>;
   onViewed?: (path: string, on: boolean) => void;
+  /** Read a file whose lines didn't come with the rest. */
+  onLoad?: (path: string) => void;
+  /** The pull request's files on GitHub, for one too long for this page. */
+  gitHub?: { href: string; onOpen: (path: string) => void };
 }) {
   // The line you clicked, and the other end of a Shift+click range.
-  const [open, setOpen] = useState<{ file: string; i: number; j?: number; writing?: boolean } | null>(null);
-  const [draft, setDraft] = useState('');
-  const [sev, setSev] = useState<Severity>('should');
+  const [found] = useState(() => keptAt(id, files));
+  const [open, setOpen] = useState<Picked | null>(found);
+  const [draft, setDraft] = useState(() => kept.get(id)?.draft ?? '');
+  const [sev, setSev] = useState<Severity>(() => kept.get(id)?.sev ?? 'should');
+  /** Written in here: emptied since, it's let go. */
+  const touched = useRef(!!draft);
+  // Left by a page that closed, found after this was drawn.
+  const version = useWordsVersion();
+  useEffect(() => {
+    const was = kept.get(id);
+    if (!was || draft.trim() || open) return;
+    setDraft(was.draft);
+    setSev(was.sev);
+    setOpen(keptAt(id, files));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [version, id, files]);
+  useEffect(() => {
+    if (draft.trim()) kept.set(id, { draft, sev, open: open && { ...open, text: wordsAt(files, open) } });
+    else if (touched.current) kept.delete(id);
+    touched.current = !!draft.trim();
+  }, [id, files, open, draft, sev]);
+  /** It's gone where it was going (said here too: the page may have been left meanwhile). */
+  const written = () => {
+    kept.delete(id);
+    setOpen(null);
+    setDraft('');
+  };
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
   const [unfolded, setUnfolded] = useState<Set<string>>(() => new Set());
   const [folded, setFolded] = useState<Set<string>>(() => new Set());
@@ -125,6 +187,8 @@ export function ReviewDiff({
     const file = files.find((f) => f.path === jump.path);
     // A line by its number on its side: the new side, or the old one for a removed line.
     const at = (l: FileDiff['lines'][number]) => l.n === jump.line && (jump.removed ? l.kind === 'del' : l.kind === 'add' || l.kind === 'ctx');
+    // Its lines aren't here yet: they're asked for, and this looks again once they are.
+    if (file && jump.line !== null && (file.missing === 'unread' || file.missing === 'busy')) return file.missing === 'unread' ? onLoad?.(jump.path) : undefined;
     if (!file || (jump.line !== null && !file.lines.some(at))) return onJumpMissed?.();
     // A file's header shows it as it is (folded or not); a line needs its file open.
     if (jump.line !== null) {
@@ -154,16 +218,15 @@ export function ReviewDiff({
   }, [landing, unfolded, folded, whole]);
 
   // Hoisted (function declarations below): read by the file blocks when they're called.
-  const ctl = useRef<Ctl>({ submit, ask, onAskFile, onViewed });
-  ctl.current = { submit, ask, onAskFile, onViewed };
+  const ctl = useRef<Ctl>({ submit, ask, onAskFile, onViewed, onLoad, gitHub });
+  ctl.current = { submit, ask, onAskFile, onViewed, onLoad, gitHub };
 
   if (!files.length) return <p className="panel-msg">No changes.</p>;
 
   function ask(lines: FileDiff['lines'], path: string) {
     if (!open || !onAsk) return;
     onAsk(pickedLines(lines, path, open.i, open.j), draft.trim());
-    setOpen(null);
-    setDraft('');
+    written();
   }
 
   async function submit(path: string, lineStart: number, lineEnd: number, sendNow = false) {
@@ -173,8 +236,7 @@ export function ReviewDiff({
     setBusy(sendNow ? 'send' : 'save');
     try {
       await fn({ path, lineStart, lineEnd, title, body, severity: sev });
-      setOpen(null);
-      setDraft('');
+      written();
     } finally {
       setBusy(null);
     }
@@ -194,6 +256,7 @@ export function ReviewDiff({
             isUnfolded={unfolded.has(f.path)}
             full={whole.has(f.path)}
             open={mine ? open : null}
+            asLeft={mine && open === found}
             draft={mine ? draft : ''}
             sev={mine ? sev : 'should'}
             busy={mine ? busy : null}
@@ -254,7 +317,6 @@ export function ReviewDiff({
 /** Lines of a file shown before "Show all": the app's 300. */
 const FIRST_LINES = 300;
 
-type Picked = { file: string; i: number; j?: number; writing?: boolean };
 type Set_<T> = React.Dispatch<React.SetStateAction<T>>;
 /** What a file's block calls back into the diff for, read when it's called (the block itself redraws only when its own props change). */
 type Ctl = {
@@ -262,6 +324,8 @@ type Ctl = {
   ask: (lines: FileDiff['lines'], path: string) => void;
   onAskFile?: (path: string) => void;
   onViewed?: (path: string, on: boolean) => void;
+  onLoad?: (path: string) => void;
+  gitHub?: { href: string; onOpen: (path: string) => void };
 };
 
 /**
@@ -277,6 +341,7 @@ const FileBlock = memo(function FileBlock({
   isUnfolded,
   full,
   open,
+  asLeft,
   draft,
   sev,
   busy,
@@ -303,6 +368,8 @@ const FileBlock = memo(function FileBlock({
   isUnfolded: boolean;
   full: boolean;
   open: Picked | null;
+  /** The comment is as you left it, before you went elsewhere: it doesn't take the focus. */
+  asLeft: boolean;
   draft: string;
   sev: Severity;
   busy: 'save' | 'send' | null;
@@ -358,14 +425,17 @@ const FileBlock = memo(function FileBlock({
               </>
             )}
           </span>
+          {f.was && <span className="file-tag" title={`It was ${f.was}`}>renamed</span>}
+          {f.binary && <span className="file-tag">binary</span>}
           {generated && <span className="file-tag">generated</span>}
           <span className="add-n">+{f.add}</span>
           <span className="del-n">−{f.del}</span>
         </button>
         {onViewed && (
-          <label className="viewed-box" title="Mark it viewed: it folds, and counts toward what you've read of this revision">
+          <label className="viewed-box" title={f.missing ? 'Load it first' : "Mark it viewed: it folds, and counts toward what you've read of this revision"}>
             <input
               type="checkbox"
+              disabled={!!f.missing}
               checked={seen}
               aria-label={`Viewed ${f.path}`}
               onChange={(e) => {
@@ -388,7 +458,19 @@ const FileBlock = memo(function FileBlock({
           </button>
         )}
       </div>
-      {shut ? (
+      {f.missing === 'long' || f.missing === 'elsewhere' ? (
+        <a className="diff-fold" href={ctl.current.gitHub?.href} target="_blank" rel="noreferrer" onClick={() => ctl.current.gitHub?.onOpen(f.path)}>
+          Too long to show here · {f.missing === 'long' ? 'Read it on GitHub' : 'Opened on GitHub'}
+        </a>
+      ) : f.missing ? (
+        <button type="button" className="diff-fold" disabled={f.missing === 'busy'} onClick={() => {
+            // Asked for by itself, it comes open, however long.
+            setUnfolded((s) => new Set([...s, f.path]));
+            ctl.current.onLoad?.(f.path);
+          }}>
+          {f.missing === 'busy' ? 'Loading…' : `Not loaded · Show its ${(f.add + f.del).toLocaleString()} changed line${f.add + f.del === 1 ? '' : 's'}`}
+        </button>
+      ) : shut ? (
         <button type="button" className="diff-fold" onClick={toggle}>
           {`${seen ? 'Viewed · ' : generated ? 'Generated · ' : ''}Show ${f.lines.length} line${f.lines.length === 1 ? '' : 's'}`}
         </button>
@@ -470,7 +552,7 @@ const FileBlock = memo(function FileBlock({
                   >
                     {open.j !== undefined && <p className="hint range-hint">{(() => { const p = pickedLines(f.lines, f.path, open.i, open.j); return `${p.removed ? 'Removed lines' : 'Lines'} ${p.start}–${p.end}`; })()}</p>}
                     <textarea
-                      autoFocus
+                      autoFocus={!asLeft}
                       value={draft}
                       disabled={busy !== null}
                       onChange={(e) => setDraft(e.target.value)}

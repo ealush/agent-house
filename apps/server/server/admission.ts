@@ -102,6 +102,8 @@ export type UpgradeAdmission =
   | { kind: 'reject'; status: '400 Bad Request' | '401 Unauthorized' | '403 Forbidden' | '404 Not Found' }
   /** `host`: a peer to proxy to, or null for this host. */
   | { kind: 'terminal'; host: string | null; windowId: string }
+  /** A page's or the app's event streams, all over this one (server/live.ts). */
+  | { kind: 'live' }
   /** A joined host's own connection (server/hosts). */
   | { kind: 'runner'; stream: string | null };
 
@@ -110,7 +112,10 @@ const RUNNER = /^\/ws\/host(?:\/stream\/([\w-]{8,40}))?$/;
 
 const TERMINAL = /^(?:\/h\/([\w.-]{1,64}))?\/ws\/(@\d+)$/;
 
-/** A WebSocket that passed the gate: a terminal here, one on a peer, or refused. */
+/** Where event streams come over one connection: this path exactly, on this host. A peer's come over it too, each asked for as `/h/<host>/…` is. */
+const LIVE = '/ws/live';
+
+/** A WebSocket that passed the gate: a terminal here, one on a peer, the event streams, or refused. */
 export function admitUpgrade(f: UpgradeFacts): UpgradeAdmission {
   // A joined host isn't a page: an Origin or a cookie means a browser, whatever it carries.
   // Being signed in doesn't help, nor does being a host anywhere else.
@@ -124,6 +129,7 @@ export function admitUpgrade(f: UpgradeFacts): UpgradeAdmission {
   const native = !f.origin && !f.cookie && f.native;
   if (!f.sameOrigin && !native) return { kind: 'reject', status: '403 Forbidden' };
   if (f.path === null) return { kind: 'reject', status: '400 Bad Request' };
+  if (f.path === LIVE) return f.signedIn ? { kind: 'live' } : { kind: 'reject', status: '401 Unauthorized' };
   const m = f.path.match(TERMINAL);
   if (!m) return { kind: 'reject', status: '404 Not Found' };
   if (!f.signedIn) return { kind: 'reject', status: '401 Unauthorized' };

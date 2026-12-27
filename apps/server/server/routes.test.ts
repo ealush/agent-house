@@ -72,7 +72,6 @@ const NOT_AUDITED: Record<string, string> = {
   'POST ^\\/api\\/sessions\\/([\\w-]{1,40})\\/pin$': 'your list’s layout',
   'POST ^\\/api\\/sessions\\/([\\w-]{1,40})\\/order$': 'your list’s layout',
   'POST ^\\/api\\/focus$': 'which session a device shows, several times a minute',
-  'PUT ^\\/api\\/sessions\\/([\\w-]{1,40})\\/draft$': 'an unsent draft, as you type',
   'POST ^\\/api\\/usage\\/refresh$': 're-reads transcripts; changes nothing',
   'POST ^\\/api\\/subscriptions\\/models$': 'a read (lists a provider’s models)',
   'POST ^\\/api\\/voice\\/models$': 'a read (lists a provider’s models)',

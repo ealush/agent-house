@@ -163,6 +163,24 @@ test('phone: the list, a note, and back to the list', { skip, timeout: 60_000 },
   await ctx.close();
 });
 
+test("a finger's list: a long title has two lines, a short one its one, on a phone and an iPad", { skip, timeout: 90_000 }, async () => {
+  const long = 'Fix the invoice renderer timing out for customers with more than a thousand lines, and what they said about it on the call';
+  for (const title of [long, 'Tea']) assert.equal((await http(ah, 'PUT', `/api/notes/${randomUUID()}`, { body: { baseRevision: 0, writeId: randomUUID(), title, markdown: 'Words', project: null } })).status, 201);
+  for (const [name, options] of [['phone', devices['iPhone 15']], ['iPad', { ...devices['iPad Pro 11'], viewport: { width: 820, height: 1180 } }]] as const) {
+    const ctx = await browser.newContext({ ...options, defaultBrowserType: undefined } as Parameters<Browser['newContext']>[0]);
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#notes`, { waitUntil: 'networkidle' });
+    const row = (title: string) => page.locator('.notes-list .note-row', { hasText: title }).first();
+    await row(long).waitFor();
+    const lines = (title: string) => row(title).locator('.list-row-title').evaluate((el) => Math.round(el.clientHeight / parseFloat(getComputedStyle(el).lineHeight)));
+    assert.equal(await lines(long), 2, `${name}, the long one`);
+    assert.equal(await lines('Tea'), 1, `${name}, the short one`);
+    const [box, words] = [(await row(long).boundingBox())!, (await row(long).locator('.list-row-title').boundingBox())!];
+    assert.ok(words.y >= box.y + 6 && words.y + words.height <= box.y + box.height - 6, `${name}: its row holds both`);
+    await ctx.close();
+  }
+});
+
 test('desktop: a note filed under a project, sent to its agent, put in a box, saved as a file, and a session started from it', { skip, timeout: 150_000 }, async () => {
   const agent = await launch(ah, 'claude', ah.project, 'Implement');
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });

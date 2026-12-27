@@ -133,6 +133,26 @@ test('relaunch creates the new window before stopping the old one, and keeps the
   await launched.beforeCommand();
 });
 
+test('its draft moves whatever else of a relaunch goes wrong, and neither id stays the other’s', async () => {
+  const c = core([idle()]);
+  c.registry.starting('u1', { harness: 'codex', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' } });
+  const moved: string[] = [];
+  c.onRekey = async (from: string, to: string) => void moved.push(`${from} ${to}`);
+  c.launch = async (o: any) => {
+    o.chose('u2');
+    assert.equal(c.draftId('u2'), 'u1', 'while it is on, both are one');
+    return { uid: 'u2', windowId: '@2' };
+  };
+  c.tick = async () => ({ windows: [] });
+  c.snapshots.rekey = async () => {
+    throw new Error('disk full');
+  };
+  c.checkoutPort = { transferOwner: () => { throw new Error('no'); } };
+  assert.deepEqual(await c.relaunch('u1', { effort: 'high' }), { uid: 'u2', id: '@2' }, 'it runs: that is the answer');
+  assert.deepEqual(moved, ['u1 u2']);
+  assert.equal(c.draftId('u2'), 'u2');
+});
+
 test('relaunch takes a permission mode, one setting at a time, from the preset only', async () => {
   assert.equal(await statusOf(core([idle()]).relaunch('u1', { mode: 'auto', model: 'x' })), 400);
   assert.equal(await statusOf(core([idle()]).relaunch('u1', { mode: 'nope' })), 400);
@@ -157,6 +177,20 @@ test('relaunch back to the default mode leaves the old one behind (agy: YOLO →
   assert.equal(launched.meta['ah.launch.trust'], true, 'not a launch choice');
 });
 
+test("a relaunch asks its folder's question anew: ah's yes in this session holds for it, a fork's mark alone doesn't", async () => {
+  const given = [{ at: 1, kind: 'project', folder: '/tmp', known: '/tmp' }];
+  const after = async (trusted: unknown) => {
+    const c = core([idle({ agent: 'gemini' })]);
+    c.registry.starting('u1', { harness: 'gemini', harnessId: 'rid1', cwd: '/tmp', title: 's', tmux: { session: 'nope', windowId: '@1' }, meta: { 'ah.launch.trust': 'used', 'ah.trusted': trusted } });
+    let launched: any = null;
+    c.launch = async (o: any) => ((launched = o), { uid: 'u2', windowId: '@2' });
+    c.tick = async () => ({ windows: [] });
+    await c.relaunch('u1', { mode: 'default' });
+    return launched.meta['ah.launch.trust'];
+  };
+  assert.deepEqual([await after(given), await after(undefined), await after([{ ...given[0], kind: 'space' }])], [true, 'used', 'used']);
+});
+
 test("a fork keeps its parent's choice for the Space's folder, and leaves its own project's question as it was", () => {
   const forked = (trust: unknown) => {
     const c = core([idle({ agent: 'claude' })]);
@@ -175,11 +209,11 @@ test('relaunch with interrupt takes a working, waiting or queued session, but no
     return c;
   };
   for (const over of [{ status: 'busy' }, { status: 'waiting' }, { queued: 2 }]) {
-    assert.equal(await statusOf(launching(idle({ agent: 'gemini', ...over })).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true })), 'ok', JSON.stringify(over));
+    assert.equal(await statusOf(launching(idle({ agent: 'gemini', ...over })).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true })), 'ok', JSON.stringify(over));
   }
   const gated: any = idle({ agent: 'gemini', status: 'waiting' });
   gated.ask = { kind: 'signin', gate: { kind: 'signin' } };
-  const err: any = await launching(gated).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true }).catch((e: any) => e);
+  const err: any = await launching(gated).relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true }).catch((e: any) => e);
   assert.equal(err?.status, 409);
   assert.equal(err?.code, 'gate_first');
 });
@@ -201,7 +235,7 @@ test('relaunch with interrupt stops the turn in the old window, then asks the ag
     return { uid: 'u2', windowId: '@2' };
   };
   c.tick = async () => ({ windows: [] });
-  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true });
+  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true });
   assert.deepEqual(order, ['stop u1', 'run agy --conversation rid1 --dangerously-skip-permissions']);
   const queue = c.queues.items('u2');
   assert.match(queue[0].text, /restarted you in YOLO mode, which stopped the step you were on/);
@@ -217,13 +251,15 @@ test('relaunch with interrupt on an idle session asks nothing of the agent', asy
     return { uid: 'u2', windowId: '@2' };
   };
   c.tick = async () => ({ windows: [] });
-  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true });
+  await c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true, owner: true });
   assert.deepEqual(c.queues.items('u2'), []);
 });
 
 test('a mode only a launch flag reaches (agy: YOLO) is a relaunch at once, even with a prompt on screen', async () => {
   const c = core([idle({ agent: 'gemini', status: 'waiting' })]);
-  assert.deepEqual(await c.switchMode('u1', 'yolo'), { switched: false });
+  assert.equal(await statusOf(c.switchMode('u1', 'yolo')), 403, 'nobody named: refused before anything is pressed');
+  assert.equal(await statusOf(c.relaunch('u1', { mode: 'yolo' }, null, { interrupt: true })), 403);
+  assert.deepEqual(await c.switchMode('u1', 'yolo', null, true), { switched: false });
   // A mode in the cycle still has the prompt answered first.
   assert.equal(await statusOf(c.switchMode('u1', 'plan')), 409);
 });

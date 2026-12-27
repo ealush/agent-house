@@ -23,6 +23,8 @@ export type TaskView = {
   status: TaskStatus;
   priority: number;
   ownerUid: string | null;
+  /** Whose it was said to be, by a caller ah couldn't name (server/fleet/api.ts): never taken for its owner. */
+  claimedOwner?: string;
   assignedUid: string | null;
   space: string | null;
   checkoutId: string | null;
@@ -46,6 +48,9 @@ function parseList(raw: string): string[] {
   }
 }
 
+/** In a check's record as it's stored: it passed. Without it, it didn't, or doesn't say. (In its output the quotes are escaped.) */
+const PASSED = '"ok":true';
+
 function parseVerify(raw: string | null): VerifyRecord | null {
   if (!raw) return null;
   try {
@@ -64,6 +69,7 @@ function view(r: TaskRow): TaskView {
     status: (TASK_STATUSES as readonly string[]).includes(r.status) ? (r.status as TaskStatus) : 'todo',
     priority: r.priority,
     ownerUid: r.ownerUid,
+    ...(r.claimedOwner ? { claimedOwner: r.claimedOwner } : {}),
     assignedUid: r.assignedUid,
     space: r.space,
     checkoutId: r.checkoutId,
@@ -116,6 +122,7 @@ export class TaskStore {
     status?: string;
     priority?: number;
     ownerUid?: string | null;
+    claimedOwner?: string | null;
     assignedUid?: string | null;
     space?: string | null;
     checkoutId?: string | null;
@@ -145,6 +152,7 @@ export class TaskStore {
         status,
         priority,
         ownerUid,
+        claimedOwner: checkUid(input.claimedOwner, 'ownerUid'),
         assignedUid,
         space,
         checkoutId,
@@ -166,8 +174,15 @@ export class TaskStore {
     if (filter.ownerUid) where.ownerUid = filter.ownerUid;
     if (filter.space) where.space = filter.space;
     // By id within a second: one deleted and put back stands where it stood.
-    const rows = await this.db.fleetTask.findMany({ where, orderBy: [{ priority: 'asc' }, { updatedAt: 'desc' }, { id: 'asc' }], take: limit });
-    return rows.map(view);
+    const orderBy = [{ priority: 'asc' as const }, { updatedAt: 'desc' as const }, { id: 'asc' as const }];
+    // Those said to be done whose last check failed come first, whatever their priority: they still need
+    // somebody, and among many tasks they'd be past the limit, with nothing to say so.
+    const failed =
+      !filter.status || filter.status === 'done'
+        ? await this.db.fleetTask.findMany({ where: { ...where, status: 'done', lastVerifyJson: { not: null }, NOT: { lastVerifyJson: { contains: PASSED } } }, orderBy, take: limit })
+        : [];
+    const rest = await this.db.fleetTask.findMany({ where: { ...where, id: { notIn: failed.map((r) => r.id) } }, orderBy, take: limit - failed.length });
+    return [...failed, ...rest].map(view);
   }
 
   async get(id: string): Promise<TaskView> {

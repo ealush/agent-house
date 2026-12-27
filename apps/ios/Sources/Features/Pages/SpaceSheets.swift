@@ -296,7 +296,7 @@ struct SpaceSettingsSheet: View {
     private func memoryRow(_ file: SpaceMemoryFileDTO, _ model: SpaceSettingsModel) -> some View {
         let open = opened == file.name
         Button {
-            withAnimation(.snappy) { opened = open ? nil : file.name }
+            withAnimation(.moves(.snappy)) { opened = open ? nil : file.name }
         } label: {
             HStack(alignment: .firstTextBaseline) {
                 Text(file.name).font(.ahMono(.callout)).foregroundStyle(theme.text)

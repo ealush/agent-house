@@ -2,7 +2,7 @@
 // too long to type, a Markdown file of it. Small, for the Space portal's Send to Chief as well as
 // the note's own sheets (NoteSheets.tsx).
 import type { HostApi, RunsOn } from './api.ts';
-import { moveUploads } from './attachments.tsx';
+import { moveUploads } from './moveUploads.ts';
 import { clientOf, noFilesFor } from './machines.ts';
 import { noteTitle, type Note } from './notes.ts';
 import { splitUploads } from './uploads.ts';
