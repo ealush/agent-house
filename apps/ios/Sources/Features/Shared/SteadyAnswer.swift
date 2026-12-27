@@ -51,6 +51,7 @@ final class SteadyGroundView: UIView {
         super.didMoveToWindow()
         standing = AnswerStanding(moment: Self.moment)
         offsets = [:]
+        // Back in the same place it has to be seen there again, or nobody knows it stands there till a finger comes.
         laidOut = []
         AnswerWatch.shared.watch(self, window != nil)
     }
@@ -68,6 +69,14 @@ final class SteadyGroundView: UIView {
 
     /// Asked at rest, so without a layer's `presentation()`: that wakes the run loop each time, and nothing slept.
     fileprivate var isLaidOutAnew: Bool { window.map { whereLaidOut(in: $0) != laidOut } ?? false }
+
+    /// Drawn somewhere else than where it's laid out, it or what lies over it: an animation that waits, or runs slowly,
+    /// still has it there, and will take it on without waking anyone.
+    fileprivate var isOnItsWay: Bool {
+        guard let window else { return false }
+        let drawn = [onScreen(in: window)] + AnswerWatch.shared.covers(of: self, in: window) { $0.onScreen(in: $1) }
+        return zip(drawn, whereLaidOut(in: window)).contains { abs($0.minX - $1.minX) > 0.5 || abs($0.minY - $1.minY) > 0.5 || abs($0.maxX - $1.maxX) > 0.5 || abs($0.maxY - $1.maxY) > 0.5 }
+    }
 
     private func whereLaidOut(in window: UIWindow) -> [CGRect] {
         [convert(bounds, to: window)] + AnswerWatch.shared.covers(of: self, in: window) { $0.convert($0.bounds, to: $1) }
@@ -230,11 +239,13 @@ final class AnswerWatch: NSObject {
         lastLook = now
         var news = false
         for answer in answers.allObjects where answer.look(at: now) { news = true }
-        // Longer than the list's own moves: where it comes to rest is seen when it does, not when it's pressed.
-        if news { follow(at: now) } else if now - lastNews >= 0.6 {
-            frames?.invalidate()
-            frames = nil
-        }
+        // Longer than the list's own moves: where it comes to rest is seen when it does, not when it's pressed. One that
+        // still stands away from its place hasn't come to rest; but an animation that never ends keeps nobody awake.
+        if news { return follow(at: now) }
+        let still = now - lastNews
+        guard still >= 0.6, still >= AnswerStanding.patience || !answers.allObjects.contains(where: \.isOnItsWay) else { return }
+        frames?.invalidate()
+        frames = nil
     }
 
     /// Something was seen to move: look frame by frame until it has come to rest.

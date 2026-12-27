@@ -149,7 +149,8 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   the finger**: while an open request is in sight, nothing goes in or out over it (DS-11), and an answer
   takes a finger or a click only where it has already covered that point for 400 ms, as it comes down, and
   was the thing on top there: a toast, an undo, a menu or a sheet that has just gone leaves it no tap. When it
-  came down is what counts, also in an app too busy to hear of it at once. The
+  came down is what counts, also in an app too busy to hear of it at once. And one that has stood takes the first
+  tap: a tap refused there is as wrong as one taken by what has just come. The
   finger's own scroll doesn't count, nor does movement that leaves it on the same answer; one refused
   shows nothing and sends nothing. Keys and VoiceOver press as ever. The same in a session, where a
   queue that grows or empties moves the card. A card: agent mark, title (the
