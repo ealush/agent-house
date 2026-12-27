@@ -1346,24 +1346,27 @@ export function App({ onLock }: { onLock: () => void }) {
     [continues?.key, continues?.device, continues?.at],
   );
 
-  const current = state?.windows.find((w) => w.key === selected) ?? null;
-  const ended = current ? null : endedFor(selected);
+  const listed = state?.windows.find((w) => w.key === selected) ?? null;
+  const ended = listed ? null : endedFor(selected);
   const relaunches = useRelaunches();
   // One on its way to another machine is on neither list for a moment: it's back as it lands.
   const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
   // On no list, and nothing says why.
-  const lost = !!state && !!selected && !(current || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected));
+  const lost = !!state && !!selected && !(listed || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected));
   // An address may name a session this page hasn't heard of: started a moment ago, or on a list older than it.
   // Its place is kept while its host is asked. One that was here and went is gone (below), but not for the lists
-  // from before it that may still come once asking has found it.
+  // from before it that may still come once asking has found it: it stays on the page as it was found.
   const heard = useRef(new Set<string>()).current;
   const older = useRef(0);
-  if (selected && (current || ended) && Date.now() > older.current) heard.add(selected);
+  const found = useRef<Win | null>(null);
+  if (selected && (listed || ended) && Date.now() > older.current) heard.add(selected);
+  if (listed) found.current = listed;
   // The address moves as you go, the page a moment later (motion.ts): what gives this one up must not undo that.
   const here = () => fromHash().selected === selected;
   const [unanswered, setUnanswered] = useState<string | null>(null);
   const [uid, on] = (selected ?? '').split('/').reverse();
   const opening = lost && !heard.has(selected) && unanswered !== selected && (!on || state.hosts.some((h) => h.name === on && h.online));
+  const current = listed ?? (opening && found.current?.key === selected ? found.current : null);
   useEffect(() => setUnanswered(null), [selected]);
   useEffect(() => {
     if (!opening) return;
