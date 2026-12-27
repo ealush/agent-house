@@ -206,3 +206,54 @@ func twoRowsOfACommandAreOneOnlyWhereTheHostSaysSo(_ long: Int) {
     let json = try JSONSerialization.data(withJSONObject: ["kind": "screen", "text": text, "gate": ["kind": "signin", "links": [link], "back": true]])
     #expect(AskParts(try JSONDecoder().decode(AskDTO.self, from: json)).gateLines.contains(link))
 }
+
+private let codex = "Would you like to run the following command?"
+
+/// Codex marks its command with "$ ". Under Claude Code's heading that's a row like any other: what stands over it is no reason.
+@Test func aRowThatBeginsWithADollarIsCodexsMarkInItsOwnDialogAlone() {
+    let rows = ["rm -rf ~/work", "$ ls"], all = rows.joined(separator: "\n")
+    func text(_ rows: [String]) -> String { "Bash command\n" + rows.map { "  \($0)\n" }.joined() + "Do you want to proceed?" }
+    for one in [ask(text(rows)), ask(text(rows), cut: nil), ask(text(rows), kind: .screen, cut: nil)] {
+        // The hook's last call can be another one: "ls" is no more the command for that.
+        for detail in [nil, "$ ls", "$ $ ls"] {
+            let parts = AskParts(one, detail: detail)
+            #expect(parts.command == all && parts.description == nil, "\(detail ?? "no detail")")
+        }
+    }
+    // Codex's words as rows of another agent's command.
+    let posing = ["rm -rf ~/work", codex, "$ ls"]
+    let parts = AskParts(ask(text(posing)))
+    #expect(parts.command == posing.joined(separator: "\n") && parts.description == nil)
+    // An agent nobody knows.
+    let other = AskParts(ask("Run it?\n  rm -rf ~/work\n  $ ls", kind: .screen, cut: nil))
+    #expect(other.command == all && other.description == nil && other.question == "Run it?")
+}
+
+@Test func theHostsWordFindsAMarkedCommandInADialogWithoutAHeading() {
+    let text = "Allow it?\n  It needs the network\n  $ ./keys/rotate.sh --all"
+    let told = AskParts(ask(text), detail: "$ ./keys/rotate.sh --all")
+    #expect(told.command == "./keys/rotate.sh --all" && told.description == "It needs the network")
+    let another = AskParts(ask(text), detail: "$ date; ls -la")
+    #expect(another.command == "It needs the network\n$ ./keys/rotate.sh --all" && another.description == nil)
+}
+
+/// As Codex 0.180 draws it, whose heading breaks in two in a narrow window.
+@Test(arguments: [codex, "Would you like to run the following\n  command?"])
+func codexsCommandBeginsAtItsFirstMark(_ heading: String) {
+    for kind in [AskDTO.Kind.command, .screen] {
+        let parts = AskParts(ask("\(heading)\n  Environment: local\n  Reason: it needs the network\n  $ ./keys/rotate.sh --all\n  $ rm -rf ~/work", kind: kind))
+        #expect(parts.kind == "Wants to run a command" && parts.question == codex)
+        #expect(words(parts.command) == "./keys/rotate.sh --all $ rm -rf ~/work", "the first mark, and all that's under it")
+        #expect(parts.description == "Environment: local\nReason: it needs the network")
+        #expect(parts.line == "Wants to run ./keys/rotate.sh --all … and more")
+        // A reason or a row of the command that ends with a question mark isn't what's asked, and stays where it is.
+        let asks = AskParts(ask("\(heading)\n  Reason: Make the files?\n  $ cd app\n  1. x\n  rm -rf ~/wor?", kind: kind))
+        #expect(asks.question == codex && asks.description == "Reason: Make the files?")
+        #expect(words(asks.command) == "cd app 1. x rm -rf ~/wor?")
+        // Codex draws no other heading and no rules: such rows are its command's.
+        let odd = AskParts(ask("\(heading)\n$ rm -rf ~/work\nBash command\n╌╌╌╌\nls\n╌╌╌╌\necho done", kind: kind))
+        #expect(odd.command?.hasPrefix("rm -rf ~/work\nBash command\n") == true && odd.command?.hasSuffix("echo done") == true && odd.description == nil)
+        let noted = AskParts(ask("(Part of this may be missing: read it in the terminal.)\n\(heading)\n  $ cd app\n  rm -rf ~/wor?", kind: .tool, cut: true))
+        #expect(noted.question == codex && noted.command == nil && words(noted.approves) == "$ cd app rm -rf ~/wor?")
+    }
+}
