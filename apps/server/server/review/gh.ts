@@ -189,7 +189,8 @@ function toPr(v: Record<string, unknown>): GhPr | null {
   const s = (k: string) => (typeof v[k] === 'string' ? (v[k] as string) : '');
   const state = s('state').toUpperCase();
   const login = (k: string) => String((v[k] as { login?: unknown } | null | undefined)?.login ?? '');
-  const fork = v.isCrossRepository === true;
+  // One GitHub doesn't say is from here counts as a stranger's.
+  const fork = v.isCrossRepository !== false;
   return {
     number: v.number,
     title: s('title'),

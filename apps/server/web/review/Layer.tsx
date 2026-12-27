@@ -208,6 +208,15 @@ function Banner({ stack, layer, findings, api, since, onChanged, onOpenSession, 
       </div>
     );
   }
+  if (d?.state === 'settled' && fromFork(layer) && findings.some((f) => f.state === 'sent' && f.dispatchId === d.id))
+    return (
+      <div className="layer-band">
+        <span className="grow">{who} finished. It comes from a fork, so nothing was pushed: what it would change is in its session.</span>
+        <button className="btn small" onClick={() => onOpenSession(d.targetUid)}>
+          Open session
+        </button>
+      </div>
+    );
   if (d?.state === 'no-push')
     return (
       <div className="layer-band needs">

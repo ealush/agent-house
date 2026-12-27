@@ -158,7 +158,7 @@ export function stackMap(env: ReviewEnv, findings: FindingLite[]): string {
     if (!l) return '';
     const open = findings.filter((f) => f.ownerPr === n && (f.state === 'open' || f.state === 'sent')).length;
     const size = l.stat ? `${l.stat.files} files +${l.stat.additions} −${l.stat.deletions}` : 'not synced';
-    const checks = l.checks.fail ? `checks failing (${l.checks.failing.join(', ')})` : l.checks.pending ? 'checks pending' : 'checks green';
+    const checks = l.checks.fail ? `checks failing (${fromFork(l) ? l.checks.fail : l.checks.failing.join(', ')})` : l.checks.pending ? 'checks pending' : 'checks green';
     return `${i + 1}. ${label(l)} "${l.title}" [${l.state}${l.draft ? ', draft' : ''}] on ${l.baseRef} · ${size} · ${checks}${open ? ` · ${open} open findings` : ''}`;
   });
   return [`Stack "${env.title}" in ${env.repo}, trunk ${env.trunk}, merge order:`, ...lines.filter(Boolean)].join('\n');

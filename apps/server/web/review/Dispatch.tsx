@@ -193,7 +193,7 @@ export function DispatchDialog({
           {kind === 'merge'
             ? `Drafted from the merge order, the heads you reviewed and how each layer lands. Edit it as you like. When the agent finishes, ah checks that ${label} merged.`
             : fromFork(layer)
-              ? 'Drafted from your findings and decisions. It comes from a fork, so the agent pushes nothing: it says what it changed and where.'
+              ? 'Drafted from your findings and decisions. It comes from a fork, so the agent looks at its code without checking it out, and pushes nothing: it says what it would change.'
               : 'Drafted from your findings, decisions and the layers above. Edit it as you like. When the agent finishes and pushes, the layer comes back for a re-review.'}
         </p>
         <label className="field">
@@ -214,7 +214,7 @@ export function DispatchDialog({
               <optgroup label="Start a new session">
                 {agents.map((p) => (
                   <option key={p.id} value={`new:${p.id}`}>
-                    New {look(p.id).name} session, in a worktree at {layer.headRef}
+                    New {look(p.id).name} session, in a worktree at {fromFork(layer) ? layer.baseRef : layer.headRef}
                   </option>
                 ))}
               </optgroup>
@@ -222,7 +222,7 @@ export function DispatchDialog({
           </select>
         </label>
         {fresh ? (
-          <p className="hint">It starts in a new worktree at this layer's head and gets this message first. {label}'s fixes go to it from then on.</p>
+          <p className="hint">It starts in a new worktree {fromFork(layer) ? "in your own code, not the fork's," : "at this layer's head"} and gets this message first. {label}'s fixes go to it from then on.</p>
         ) : (
           !bound && target && <p className="hint">Sending binds this stack to that conversation; later findings go there too, even after it resumes.</p>
         )}

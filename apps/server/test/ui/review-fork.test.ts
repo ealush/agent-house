@@ -19,7 +19,7 @@ after(async () => {
   if (host) await host.stop();
 });
 
-test("a fork's pull request: you choose the session, the agent is told to push nothing, and only its author can rebase it", { skip, timeout: 120_000 }, async () => {
+test("a fork's pull request: you choose the session, the agent is told to push nothing, which is how it ends, and only its author can rebase it", { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 900 } }, `review/${host.stackId}/1`);
   await page.getByText('Conflicts with main. It comes from a fork: only its author can rebase it.').waitFor({ timeout: 20_000 });
   assert.equal(await page.getByRole('button', { name: 'Ask the agent to rebase' }).count(), 0);
@@ -33,11 +33,29 @@ test("a fork's pull request: you choose the session, the agent is told to push n
   const send = dialog.getByRole('button', { name: 'Send', exact: true });
   assert.equal(await send.isDisabled(), true, 'nor sent to');
   assert.match(await dialog.getByRole('textbox', { name: 'Message' }).inputValue(), /Push nothing, neither to the fork nor here/);
+  // A session started for it stands in your own code, and it says so.
+  const fresh = session.locator('option', { hasText: /^New / }).first();
+  assert.match((await fresh.textContent()) ?? '', /, in a worktree at main$/);
+  await session.selectOption((await fresh.getAttribute('value'))!);
+  await dialog.getByText("It starts in a new worktree in your own code, not the fork's, and gets this message first.").waitFor();
   await session.selectOption((await session.locator('option', { hasText: 'Fixer' }).first().getAttribute('value'))!);
   await send.click();
   await dialog.waitFor({ state: 'detached', timeout: 20_000 });
   await until(async () => /Push nothing/.test(host.agentInput()), 20_000, 'the agent got it');
   assert.doesNotMatch(host.agentInput(), /commit and push|git push/);
+  // Its agent is done: nothing pushed is how it should end, so no alarm and no "Send again".
+  await page.route(new RegExp(`/api/review/stacks/${host.stackId}(\\?.*)?$`), async (r) => {
+    const res = await r.fetch();
+    const stack = await res.json();
+    const layer = stack.layers.find((l: { pr: number }) => l.pr === 1);
+    Object.assign(layer, { status: 'changes', dispatch: { ...layer.dispatch, state: 'settled', phase: undefined, doneAt: layer.dispatch.sentAt + 60 } });
+    await r.fulfill({ response: res, json: stack });
+  });
+  await page.reload();
+  const band = page.locator('.layer-band', { hasText: 'finished' });
+  await band.waitFor({ timeout: 20_000 });
+  assert.match((await band.innerText()).replace(/\s+/g, ' '), /^\S.* finished\. It comes from a fork, so nothing was pushed: what it would change is in its session\. Open session$/);
+  assert.equal(await band.evaluate((e) => e.classList.contains('needs')), false);
   assert.deepEqual(errors, []);
   await ctx.close();
 });

@@ -196,8 +196,11 @@ frame, so the agent never has to guess which layer they meant).
 Without a session that made it, the findings go to the one session on its branches; for your own pull
 requests also to the only agent in the repository. A teammate's waits for you to choose. A pull request
 from a fork stays alone: nothing joins it by its branch's name (shown as GitHub does,
-`contributor:main`), no session is guessed for it, and an agent you send it to is told to push nothing. Its
-title and branch aren't in that message, and its words are the reviewer's to judge, not to follow.
+`contributor:main`), no session is guessed for it, and an agent you send it to is told to push nothing: finishing
+without a push is its right end, not an alert. Its code stays out of the agent's checkout, since an agent
+takes instructions and hooks from the files in its folder: a new session starts at the pull request's base,
+and is told how to look at the fork's commit from there. Its title, branch and the names of its checks aren't
+in what's sent, and its words are the reviewer's to judge, not to follow.
 
 What's sent says who sent it, as any message does, and goes only where they may write. A decision is yours
 when you, signed in, pinned it. One a session adds carries its name, isn't a rule, and is in nothing Review
