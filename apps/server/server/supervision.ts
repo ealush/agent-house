@@ -2,7 +2,7 @@
 // and external approval-guardrail policies for cross-session orchestration.
 // Zero I/O: tested directly with plain values.
 import { leftOut } from './choices.ts';
-import { deedOf } from './deeds.ts';
+import { codexCommands, deedOf } from './deeds.ts';
 import { digestOf, PART_NOTE, type Told } from './permission.ts';
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
@@ -298,12 +298,16 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
   }
   const text = ask.text ?? '';
   if (ask.cut) return { rule: 'not_seen_whole', reason: "the beginning of what it asks about has scrolled off its screen, so it can't be checked: forward this prompt to the user instead" };
-  const read = readings(madeFolders(text));
-  if (!read) return TOO_LONG;
+  // All of it, and what may be Codex's command by itself: a "#" in the reason its agent gives would leave out all that's under it.
+  const ways = [text, ...(codexCommands(text) ?? [])].map((t) => readings(madeFolders(t)));
+  if (ways.includes(null) || ways.flat().reduce((n, t) => n + t!.length, 0) > CHECKED_WORK) return TOO_LONG;
   // What lands on the trunk is the owner's (trunk.ts), and so is what can't be undone.
-  const set = new Map<string, string>();
-  let broken: string | undefined = DANGEROUS_APPROVAL_RULES.find(({ re }) => read.some((t) => re.test(t)))?.rule;
-  for (let i = 0; !broken && i < read.length; i++) broken = breaks(read[i]!, cwd, i === 0, set, places) ?? undefined;
+  let broken: string | undefined;
+  for (const read of ways as string[][]) {
+    const set = new Map<string, string>();
+    broken ??= DANGEROUS_APPROVAL_RULES.find(({ re }) => read.some((t) => re.test(t)))?.rule;
+    for (let i = 0; !broken && i < read.length; i++) broken = breaks(read[i]!, cwd, i === 0, set, places) ?? undefined;
+  }
   broken ??= deedOf(text, { cwd, places, exact }) ?? undefined;
   return broken ? { rule: broken, reason: `blocked by external guardrail (${broken}): forward this prompt to the user instead of auto-approving` } : null;
 }

@@ -1311,19 +1311,57 @@ export function deedOf(text: string, { cwd = null, places = NO_PLACES, exact = n
   };
   if (exact !== null) return found(exact);
   const drawn = text.split('\n').map((l) => l.trimEnd());
-  let from = drawn.findIndex((l) => l.trim());
+  const from = drawn.findIndex((l) => l.trim());
   if (from < 0) return null;
-  let asks = true;
-  const changed = caught(() => void (asks = !changes(drawn.slice(from).map((l) => l.trim()), new Judge(cwd, places))));
-  if (changed || !asks) return changed;
   const head = drawn[from]!.trim();
-  if (/^bash command(?:\s+·\s+from\s.*)?$/i.test(head)) from++;
-  else if (/^would you like to run the following command\?$/i.test(head)) {
-    const at = drawn.findIndex((l, k) => k > from && /^\s*\$ /.test(l));
-    from = at < 0 ? from + 1 : at;
-    if (at >= 0) drawn[at] = drawn[at]!.replace('$ ', '  ');
+  const command = /^bash command(?:\s+·\s+from\s.*)?$/i.test(head);
+  const marked = codexCommands(text);
+  if (underCodex(drawn, from) < 0) {
+    let asks = true;
+    const changed = command ? null : caught(() => void (asks = !changes(drawn.slice(from).map((l) => l.trim()), new Judge(cwd, places))));
+    const its = changed ?? (asks ? judged(drawn.slice(command ? from + 1 : from), found) : null);
+    if (its || !marked) return its;
   }
-  const wide = drawn.slice(from).filter((l) => !QUESTION.test(l.trim()));
+  if (!marked?.length) return 'unread';
+  for (const its of marked) {
+    const deed = judged(its.split('\n'), found);
+    if (deed) return deed;
+  }
+  return null;
+}
+
+/** Codex's question over a command, with what the agent says of it under that, and then the command after a "$". */
+const CODEX_ASKS = 'would you like to run the following command?';
+/** The most rows that begin with a "$" which are each judged; with more, nobody but the owner says yes. */
+const MARKED_MOST = 12;
+/** The row under that question, where it begins at row `k`: a narrow window breaks it in two. Else -1. */
+function underCodex(rows: string[], k: number): number {
+  let said = '';
+  for (let i = k; i < rows.length; i++) {
+    const row = rows[i]!.trim().toLowerCase();
+    said = said ? `${said} ${row}` : row;
+    if (said === CODEX_ASKS) return i + 1;
+    if (!row || !CODEX_ASKS.startsWith(said)) return -1;
+  }
+  return -1;
+}
+
+/**
+ * Under Codex's question, all that may be the command: from each row that begins with a "$" to the end. Which of them is it nobody can
+ * say, for the agent wrote what stands over it: each is judged, so its words can only make that stricter. Empty: none, or too many;
+ * null: not Codex's.
+ */
+export function codexCommands(text: string): string[] | null {
+  const rows = text.split('\n').map((l) => l.trimEnd());
+  const under = rows.map((_, k) => underCodex(rows, k)).find((k) => k > 0);
+  if (!under) return null;
+  const marked = rows.flatMap((l, k) => (k >= under && /^\s*\$(?:\s|$)/.test(l) ? [k] : []));
+  return marked.length > MARKED_MOST ? [] : marked.map((k) => [rows[k]!.replace('$', ' '), ...rows.slice(k + 1)].join('\n'));
+}
+
+/** What of a command is the owner's, by its rows as drawn. */
+function judged(drawn: string[], found: (code: string) => Deed | null): Deed | null {
+  const wide = drawn.filter((l) => !QUESTION.test(l.trim()));
   const rows = wide.map((l) => l.trim());
   const first = found(rows.join('\n'));
   if (first && !SOFT.has(first)) return first;
