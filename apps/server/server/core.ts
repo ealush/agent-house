@@ -22,7 +22,7 @@ import { agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type Asking
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
-import { claudeTranscriptOf, discover } from './discovery.ts';
+import { claudeTranscriptOf, discover, discoverOne } from './discovery.ts';
 import { joinPaths, shellPath } from './shellPath.ts';
 import { expandHome, isExecutableOnPath, type Config, type Preset } from './config.ts';
 import { buildLaunch, customModel, loosens, modelSwitch, resolvePermissionMode, resumesConversation, resumeSelection, LaunchError } from './launch.ts';
@@ -962,7 +962,8 @@ export class Core {
     const adapter = this.config.presets.find((p) => p.id === harness)?.feed;
     if (!adapter) return 'no-adapter';
     if (!harnessId) return { adapter, harness, file: null };
-    const found = (await discover(maxAgeMs)).find((t) => t.harness === adapter && t.harnessId === harnessId);
+    // Of a session here, it may have begun since the last look.
+    const found = live || rec ? await discoverOne(adapter, harnessId, maxAgeMs) : (await discover(maxAgeMs)).find((t) => t.harness === adapter && t.harnessId === harnessId);
     return { adapter, harness, file: found?.file ?? null };
   }
 
