@@ -12,6 +12,7 @@ import { chromium, devices, type Browser } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { bedDir, fakePresets, launch, say, transcriptOf, windows } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -139,6 +140,7 @@ for (const [name, order] of [
     await Promise.all([say(ah, s.uid, 'hello'), say(ah, other.uid, 'good day')]);
     const ctx = await browser.newContext({ ...devices['Desktop Chrome'], viewport: { width: 1500, height: 900 } });
     const page = await ctx.newPage();
+    await overHttp(page);
     await page.addInitScript((layout) => {
       localStorage.setItem('ah.view', 'gui');
       if (layout) localStorage.setItem('ah.layout.v1', JSON.stringify(layout));

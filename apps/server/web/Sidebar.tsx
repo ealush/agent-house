@@ -1,4 +1,5 @@
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { cutOff } from './errors.ts';
 import { contextMenu } from './contextMenu.ts';
 import { SESSION_THERE, machineName, machineNote, movesMachine } from './machines.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
@@ -231,7 +232,7 @@ export function Sidebar({ workspaces, onWorkspace, state, error, page, starting,
         <span className="logo"><AhMark /></span>
         <span className="brand-name">ah</span>
         {/* The machine ah runs on. Connected is how it should be, so only being cut off is marked. */}
-        <span className={`side-host${error ? ' off' : ''}`} title={error ? `Can't reach ${state?.hostname ?? 'the host'}: ${error}` : `Connected to ${state?.hostname ?? 'the host'} from this ${device}`}>
+        <span className={`side-host${error ? ' off' : ''}`} title={error ? cutOff(error, state?.hostname ?? 'the host') : `Connected to ${state?.hostname ?? 'the host'} from this ${device}`}>
           {error && <span className="dot offline" />}
           <span className="side-host-name">{state?.hostname ?? device}</span>
         </span>

@@ -12,6 +12,7 @@ import { chromium, devices, type Browser, type BrowserContext, type Page, type R
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { chrome } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -448,6 +449,7 @@ test("a box left open while another device writes a draft: typed in later, their
 
 test("a page whose stream says nothing, as after a sleep: another device's draft it never heard of isn't written over", { skip, timeout: 60_000 }, async () => {
   const ctx = await fresh();
+  await overHttp(ctx);
   // Connected, and deaf from then on: the state it has is the one before the other device wrote.
   await ctx.addInitScript(() => {
     const on = EventSource.prototype.addEventListener;

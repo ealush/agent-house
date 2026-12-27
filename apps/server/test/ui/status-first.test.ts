@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -39,6 +40,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false,
       entries: [{ role: 'assistant', id: 't1', seq: 1, at: now * 1000, step: 'message',
         parts: [{ type: 'tool_call', call: { id: 'c1', name: 'Bash', args: { command: 'pnpm test payments' } } }] }] };
+    await overHttp(page);
     await page.addInitScript(({ state, feed }) => {
       localStorage.setItem('ah.view', 'gui');
       class Events extends EventTarget {

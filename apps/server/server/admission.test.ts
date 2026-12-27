@@ -92,6 +92,29 @@ test('a terminal WebSocket: the path, then the sign-in', () => {
   assert.deepEqual(admitUpgrade({ ...ws, path: '/h/other/ws/@3' }), { kind: 'terminal', host: 'other', windowId: '@3' });
 });
 
+test('the event streams’ WebSocket: one exact path, with a terminal’s checks in a terminal’s order', () => {
+  const live: UpgradeFacts = { ...ws, path: '/ws/live' };
+  const refused = (status: string) => ({ kind: 'reject', status });
+  assert.deepEqual(admitUpgrade(live), { kind: 'live' });
+  // Origin first, whoever asks; then the sign-in.
+  assert.deepEqual(admitUpgrade({ ...live, sameOrigin: false }), refused('403 Forbidden'), 'another site, or our name on another port');
+  assert.deepEqual(admitUpgrade({ ...live, sameOrigin: false, signedIn: false }), refused('403 Forbidden'));
+  assert.deepEqual(admitUpgrade({ ...live, signedIn: false }), refused('401 Unauthorized'));
+  // The native app: its bearer, and nothing ambient.
+  const app = { ...live, origin: false, cookie: false, sameOrigin: false, native: true };
+  assert.deepEqual(admitUpgrade(app), { kind: 'live' });
+  assert.deepEqual(admitUpgrade({ ...app, cookie: true }), refused('403 Forbidden'));
+  assert.deepEqual(admitUpgrade({ ...app, origin: true }), refused('403 Forbidden'));
+  assert.deepEqual(admitUpgrade({ ...app, native: false }), refused('403 Forbidden'), 'a token without an Origin');
+  // A joined host's credential is no sign-in.
+  assert.deepEqual(admitUpgrade({ ...live, origin: false, cookie: false, sameOrigin: false, signedIn: false, runner: true }), refused('403 Forbidden'));
+  assert.deepEqual(admitUpgrade({ ...live, signedIn: false, runner: true }), refused('401 Unauthorized'));
+  // This path and no other; never through a host's name, this one's or a peer's.
+  for (const path of ['/ws/live/', '/ws/live/x', '/ws/Live', '/ws/lives', '/ws//live', '/ws/live ', '/ws/live\n', '//ws/live', '/h/box/ws/live', '/h/other/ws/live']) assert.deepEqual(admitUpgrade({ ...live, path }), refused('404 Not Found'), JSON.stringify(path));
+  // It is no HTTP route: a GET there is a file that doesn't exist.
+  assert.equal(admitRequest({ ...page, method: 'GET', path: '/ws/live' }).kind, 'static');
+});
+
 test('a joined host opens its own connection with its credential, and nothing else', () => {
   const host: UpgradeFacts = { path: '/ws/host', origin: false, cookie: false, sameOrigin: false, signedIn: false, native: false, self: 'box', runner: true };
   assert.deepEqual(admitUpgrade(host), { kind: 'runner', stream: null });

@@ -2,7 +2,7 @@
 // in every browser's wording, instead of "Failed to fetch".
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorText, isNetworkError, reachText } from '../web/errors.ts';
+import { CROWDED, cutOff, errorText, isNetworkError, reachText } from '../web/errors.ts';
 
 test('a network failure reads the same in every browser', () => {
   for (const m of ['Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.']) {
@@ -17,4 +17,10 @@ test("the host's own errors pass through", () => {
   assert.equal(errorText(new Error('Session not found')), 'Session not found');
   assert.equal(reachText(new Error('unauthorized')), "Can't reach server: unauthorized");
   assert.equal(errorText('plain'), 'plain');
+});
+
+test('a tab with no connection left never says the host is out of reach', () => {
+  assert.equal(cutOff(CROWDED, 'orbit'), CROWDED);
+  assert.doesNotMatch(CROWDED, /reach|awake/i);
+  assert.equal(cutOff('unauthorized', 'orbit'), "Can't reach orbit: unauthorized");
 });

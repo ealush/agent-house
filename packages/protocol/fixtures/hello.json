@@ -63,6 +63,7 @@
     "trustOnce": 1,
     "trustList": 1,
     "replyUserAt": 1,
+    "live": 1,
     "moveWork": 1
   }
 }

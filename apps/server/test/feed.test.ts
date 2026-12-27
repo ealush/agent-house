@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, until, type Ah } from './helpers.ts';
+import WebSocket from 'ws';
+import { readFrame } from '../server/mux/frames.ts';
 
 const fixture = fileURLToPath(new URL('./fixtures/transcript-agent.js', import.meta.url));
 
@@ -82,6 +84,26 @@ test('a live agent streams its transcript as typed events; sends arrive as appen
     const page = (await http(ah, 'GET', `/api/sessions/${uid}/feed?before=${appended[0].seq}`)).json();
     assert.deepEqual(texts(page.entries), ['Start the fixture', 'Ready.']);
     assert.equal(page.hasOlder, false);
+
+    // The same over the page's one connection (/ws/live), and from an entry on, as after a reconnect.
+    const ws = new WebSocket(`ws://127.0.0.1:${ah.port}/ws/live`, { origin: `http://localhost:${ah.port}`, headers: { host: `localhost:${ah.port}` } });
+    feeds.push(ws);
+    const said = new Map<number, any>();
+    const parts2 = new Map<number, string>();
+    ws.on('message', (d) => {
+      const f = readFrame(d.toString())!;
+      const text = (parts2.get(f.id) ?? '') + f.text;
+      parts2.set(f.id, f.mark === '+' ? text : '');
+      if (f.mark === '.' && text.startsWith('snapshot\n')) said.set(f.id, JSON.parse(text.slice(9)));
+    });
+    await until(() => ws.readyState === ws.OPEN, 5000, 'the socket');
+    ws.send(JSON.stringify({ open: 1, path: `/api/sessions/${uid}/feed/stream` }));
+    const last = appended.at(-1);
+    ws.send(JSON.stringify({ open: 2, path: `/api/sessions/${uid}/feed/stream?after=${last.seq}&id=${encodeURIComponent(last.id)}&harness=${encodeURIComponent(snap.data.harness)}` }));
+    await until(() => said.has(1) && said.has(2), 8000, 'both snapshots');
+    assert.deepEqual(texts(said.get(1).entries).slice(0, 2), ['Start the fixture', 'Ready.']);
+    assert.equal(said.get(2).reason, 'resume');
+    assert.ok(!said.get(2).entries.some((e: any) => e.seq < last.seq), 'only what came after');
 
     // Discovered history is addressable too, read-only.
     const history = stream(ah, `/api/sessions/claude:${w.harnessId}/feed/stream`);

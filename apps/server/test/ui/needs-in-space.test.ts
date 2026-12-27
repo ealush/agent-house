@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const executablePath = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome'].find((p) => p && existsSync(p));
@@ -71,6 +72,7 @@ async function open(phone: boolean, k: Kinds, at = '', stored?: string) {
   let state = stateOf(k);
   let spaces = SPACES;
   if (stored) await page.addInitScript((name) => localStorage.setItem('ah.inboxProject', JSON.stringify({ name, host: 'host' })), stored);
+  await overHttp(page);
   await page.addInitScript(() => {
     const lists: EventTarget[] = [];
     (window as unknown as { push: (s: unknown) => void }).push = (s) => lists.forEach((l) => l.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(s) })));

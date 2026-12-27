@@ -1,6 +1,6 @@
 {
   "ok": true,
-  "hostId": "4f672f5d-82e7-4677-9c19-dae00049776e",
+  "hostId": "d53079a3-67f9-497a-8fea-2baa0fbbcec2",
   "host": "host",
   "cwd": "/home/me/ah-host/files/notes",
   "requirements": [
@@ -8,7 +8,7 @@
       "code": "will_prepare",
       "blocking": false,
       "message": "host makes the folder /home/me/ah-host/files/notes first",
-      "state": "will_prepare:a317247c209d7b5a"
+      "state": "will_prepare:9d4a8b4bf29e8661"
     }
   ],
   "notes": [],

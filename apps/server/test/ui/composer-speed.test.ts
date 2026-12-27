@@ -28,6 +28,7 @@ import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { ownPageOnly } from './ownPage.ts';
 import { newLineThere, PHONE_NEW_LINE } from './newLineScale.ts';
 import { chrome } from './reviewHost.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -190,6 +191,8 @@ const r1 = (n: number) => Math.round(n * 10) / 10;
 
 async function openLong(options: BrowserContextOptions, cpu: number, count = false) {
   const ctx = await browser.newContext(options);
+  // It counts what the host says at the page's EventSource.
+  if (count) await overHttp(ctx);
   await ctx.addInitScript(HOOK, count);
   await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
   const page = await ctx.newPage();

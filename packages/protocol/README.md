@@ -17,7 +17,7 @@ review it as one, and run both sides' checks (CI does, for any change under `pac
 | [`fixtures/`](fixtures) | The real answers the manifest was read from (hello, auth status, state, capabilities, create, send, queue, errors) and the `?delta=1` state stream the app subscribes to: a snapshot, then a patch. `house-*.json`: what's only there once another machine joined, pinned as `House …`. Machine paths, names and ports scrubbed | `contract.test.ts` (`AH_UPDATE_CONTRACT=1`) | `protocol.test.ts` (they hold exactly the pinned shapes); `apps/ios/Tests/Core/ProtocolFixtureTests.swift` (the app's own decoders, parser and reducer read them) |
 
 What isn't pinned here is covered live: the transcript feed, terminal WebSocket frames and
-close codes, device enrollment and sign-in signatures, revocation, uploads and drafts run in
+close codes, the event streams' WebSocket (`/ws/live`, `apps/server/test/security/live.test.ts`), device enrollment and sign-in signatures, revocation, uploads and drafts run in
 the app's integration suite against a disposable host built from this checkout
 (`apps/ios/Tests/Integration`, `mise run integration`). The transport itself is described in
 [`apps/ios/docs/native/TRANSPORT.md`](../../apps/ios/docs/native/TRANSPORT.md).

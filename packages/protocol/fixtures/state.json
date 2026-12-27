@@ -21,7 +21,7 @@
       "index": 0,
       "name": "bash",
       "title": "bash",
-      "uid": "f11b82d5",
+      "uid": "7589fa96",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -41,8 +41,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798322002,
-      "createdAt": 1798322009,
+      "activity": 1798325318,
+      "createdAt": 1798325328,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -57,7 +57,7 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "contentAt": 1798322003,
+      "contentAt": 1798325319,
       "terminal": null,
       "reply": null,
       "draft": null,
@@ -69,7 +69,7 @@
       "index": 0,
       "name": "contract",
       "title": "contract",
-      "uid": "58183fb9",
+      "uid": "8fdabc31",
       "agent": null,
       "harnessId": null,
       "model": null,
@@ -89,8 +89,8 @@
       "askId": null,
       "viewers": 0,
       "devices": [],
-      "activity": 1798322013,
-      "createdAt": 1798322009,
+      "activity": 1798325332,
+      "createdAt": 1798325328,
       "panes": 1,
       "pinned": false,
       "queued": 0,
@@ -105,13 +105,13 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "busySince": 1798322009,
-      "contentAt": 1798322013,
+      "busySince": 1798325328,
+      "contentAt": 1798325332,
       "terminal": null,
       "reply": null,
       "draft": {
         "text": "and then the docs",
-        "at": 1798322011272
+        "at": 1798325330472
       },
       "scm": {
         "dirty": 0,
@@ -125,7 +125,7 @@
       "index": 1,
       "name": "test-asker",
       "title": "test-asker",
-      "uid": "0bda84c5",
+      "uid": "9c373fa3",
       "agent": "test-asker",
       "harnessId": null,
       "model": null,
@@ -163,8 +163,8 @@
       "askId": "91e328242b5c5fcc",
       "viewers": 0,
       "devices": [],
-      "activity": 1798322010,
-      "createdAt": 1798322010,
+      "activity": 1798325329,
+      "createdAt": 1798325329,
       "panes": 1,
       "pinned": false,
       "queued": 1,
@@ -172,7 +172,7 @@
       "delivering": null,
       "queueHeld": {
         "reason": "prompt",
-        "since": 1798322010
+        "since": 1798325329
       },
       "order": 200,
       "launch": null,
@@ -182,14 +182,14 @@
       "feed": null,
       "fork": null,
       "continued": null,
-      "waitingSince": 1798322010,
-      "lastAskAt": 1798322010,
-      "contentAt": 1798322010,
+      "waitingSince": 1798325329,
+      "lastAskAt": 1798325329,
+      "contentAt": 1798325329,
       "terminal": null,
       "reply": null,
       "draft": null,
       "scm": null,
-      "turnSince": 1798322010,
+      "turnSince": 1798325329,
       "recovery": null
     }
   ],
@@ -1775,6 +1775,7 @@
     "trustOnce": 1,
     "trustList": 1,
     "replyUserAt": 1,
+    "live": 1,
     "moveWork": 1
   },
   "jobs": {
@@ -1782,9 +1783,9 @@
     "running": [],
     "waiting": [
       {
-        "id": "jb-3645e018",
+        "id": "jb-f9198892",
         "name": "Storage",
-        "runId": "jr-68d723fb",
+        "runId": "jr-71300bf0",
         "title": "Which database?",
         "body": "Both pass the tests.",
         "options": [
@@ -1792,13 +1793,13 @@
           "SQLite"
         ],
         "freeText": true,
-        "expiresAt": 1798408413,
-        "askedAt": 1798322013
+        "expiresAt": 1798411731,
+        "askedAt": 1798325331
       },
       {
-        "id": "jb-52850980",
+        "id": "jb-26c96d72",
         "name": "Ship it today?",
-        "runId": "jr-8a3339fb",
+        "runId": "jr-53c2f7e8",
         "title": "Ship it today?",
         "body": "",
         "options": [
@@ -1806,10 +1807,10 @@
           "Tomorrow"
         ],
         "freeText": true,
-        "expiresAt": 1798408413,
-        "askedAt": 1798322013,
+        "expiresAt": 1798411732,
+        "askedAt": 1798325332,
         "from": {
-          "uid": "0bda84c5",
+          "uid": "9c373fa3",
           "title": "test-asker",
           "agent": "test-asker"
         }
@@ -1818,16 +1819,16 @@
     "uncertain": [],
     "over": [
       {
-        "runId": "jr-19b6d71e",
-        "uid": "0bda84c5",
-        "at": 1798322013,
+        "runId": "jr-f70fb042",
+        "uid": "9c373fa3",
+        "at": 1798325332,
         "text": "It was taken back before you answered.",
         "from": {
           "kind": "event",
           "event": "withdrawn",
           "question": "Tag it as well?",
-          "run": "jr-19b6d71e",
-          "session": "0bda84c5",
+          "run": "jr-f70fb042",
+          "session": "9c373fa3",
           "title": "Agent House",
           "by": "ah"
         }

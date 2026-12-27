@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -66,6 +67,7 @@ const uidOf = async (name: string) => {
 /** The page, its sessions' states steered by the test (`turn`): the host's own list with other words in it, and a clock that can go ahead. */
 async function steered(options: BrowserContextOptions, hash = '') {
   const ctx = await browser.newContext(options);
+  await overHttp(ctx);
   await ctx.addInitScript(() => {
     const w = window as any;
     const real = Date.now.bind(Date);
