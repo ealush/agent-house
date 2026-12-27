@@ -256,12 +256,12 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   t.onBinary((d) => live.send(d));
 
   /** The size the host has from this socket: the one it was opened with, or the last one sent. */
-  let told = '';
+  let sizeTold = '';
   const sizeNow = () => JSON.stringify({ t: 'r', c: t.cols, r: t.rows });
   const tellSize = () => {
     const size = sizeNow();
-    if (size === told || ws?.readyState !== WebSocket.OPEN) return;
-    told = size;
+    if (size === sizeTold || ws?.readyState !== WebSocket.OPEN) return;
+    sizeTold = size;
     ws.send(size);
   };
   const safeFit = () => {
@@ -307,7 +307,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     safeFit();
     setConn(attempt ? 'retrying' : 'connecting');
     const sock = new WebSocket(live.on.wsUrl(windowId, t.cols, t.rows));
-    told = sizeNow();
+    sizeTold = sizeNow();
     sock.binaryType = 'arraybuffer';
     ws = sock;
     sock.onopen = () => {
