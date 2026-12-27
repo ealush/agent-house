@@ -1,7 +1,9 @@
 // Pure supervision, unidirectional hierarchy control (`CoS > session`), attention-routing,
 // and external approval-guardrail policies for cross-session orchestration.
 // Zero I/O: tested directly with plain values.
+import { createHash } from 'node:crypto';
 import { leftOut } from './choices.ts';
+import { deedOf } from './deeds.ts';
 import { PART_NOTE, type Told } from './permission.ts';
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
@@ -290,7 +292,7 @@ export function readings(text: string): string[] | null {
  * Evaluates a waiting session's prompt against external safety guardrails.
  * Returns the matched rule name if blocked, or null if allowed for delegated approval.
  */
-export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The session's own folder. */ cwd: string | null = null, places: Places = NO_PLACES): { rule: string; reason: string } | null {
+export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The session's own folder. */ cwd: string | null = null, places: Places = NO_PLACES, /** The command to the letter, where it's proven. */ exact: string | null = null): { rule: string; reason: string } | null {
   if (!ask) return null;
   if (ask.gate && (ask.gate.kind === 'signin' || ask.gate.kind === 'setup')) {
     return { rule: `gate_${ask.gate.kind}`, reason: `${ask.gate.kind} gates must be handled by the user (forward it instead)` };
@@ -303,6 +305,7 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
   const set = new Map<string, string>();
   let broken: string | undefined = DANGEROUS_APPROVAL_RULES.find(({ re }) => read.some((t) => re.test(t)))?.rule;
   for (let i = 0; !broken && i < read.length; i++) broken = breaks(read[i]!, cwd, i === 0, set, places) ?? undefined;
+  broken ??= deedOf(text, { cwd, places, exact }) ?? undefined;
   return broken ? { rule: broken, reason: `blocked by external guardrail (${broken}): forward this prompt to the user instead of auto-approving` } : null;
 }
 
@@ -318,6 +321,13 @@ const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its sc
 /** Its hook says nothing of what it asks: hooks from before they did (`ah hooks install`), or a Claude Code that can't. */
 const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which command this is, so it can't be checked that the screen shows all of it (run `ah hooks install` and restart the session, or update Claude Code): forward this prompt to the user instead" };
 
+/** Whether `command` is the very one the proof is of (`Told.entry`): the last its hook told may be another agent's. */
+function isTold(command: string | null | undefined, entry: string | null | undefined): command is string {
+  const [, length, digest] = (entry ?? '').split(':');
+  const bare = (command ?? '').replace(/[ \t\n]+/g, '');
+  return !!bare && bare.length === Number(length) && createHash('sha256').update(bare).digest('hex') === digest;
+}
+
 /**
  * Whether anyone but the owner may say yes to `ask`: what its screen shows is judged, and nobody can judge what isn't known to
  * be all there. `told` (permission.ts) proves that of a command; without the proof the last command its hook told is judged as
@@ -326,7 +336,7 @@ const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which
  */
 export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = null, places = NO_PLACES, tells = false }: { cwd?: string | null; places?: Places; tells?: boolean } = {}): { rule: string; reason: string } | null {
   // Warned of for want of a proof alone: what is there is judged all the same.
-  const drawn = checkApprovalGuardrail(ask?.text?.startsWith(PART_NOTE) ? { ...ask, cut: false } : ask, cwd, places);
+  const drawn = checkApprovalGuardrail(ask?.text?.startsWith(PART_NOTE) ? { ...ask, cut: false } : ask, cwd, places, told?.proven && isTold(told.command, told.entry) ? told.command : null);
   // Not proven to be all in sight: the owner's, whatever is there.
   const unsure = ask?.unseen ? UNSEEN : null;
   // Cut can be its beginning or, by its own signs, any part of it: said as what it is, below.
