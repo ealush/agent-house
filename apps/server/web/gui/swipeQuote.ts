@@ -2,9 +2,10 @@ import { Drag, settle } from '../gesture.ts';
 import { EDGE } from '../edges.ts';
 import { haptic } from '../haptic.ts';
 import { calm } from '../motion.ts';
+import { saidBy } from '../tableRows.ts';
 
 // A finger swiping a message to the right (SES-05), as the app's TranscriptCollection: on a reply,
-// the block under it (a paragraph, a list item, code, a table) slides out and is quoted into the
+// the block under it (a paragraph, a list item, code, a table's row) slides out and is quoted into the
 // box; on your own message, the bubble slides and its words come back as a reused prompt. To the
 // left, on a reply's block, it reacts (VIEW-5): let go, the reactions show over that block
 // (reactions.tsx). Past 58 px it's armed (a haptic, the badge fills), back under 40 it lets go
@@ -23,8 +24,12 @@ const MAX = 110;
 /** The finger's travel, as far as the element follows it. */
 const travel = (raw: number) => (raw <= LINEAR ? Math.max(0, raw) : Math.min(MAX, LINEAR + 34 * Math.log(1 + (raw - LINEAR) / 34)));
 
+/** A row of a table in a reply (gui/ReplyTable.tsx): a block of its own in the table's. */
+const ROW = '.md .picks tbody tr:not([hidden])';
 /** A reply's blocks a swipe quotes, one at a time. */
-export const BLOCKS = '.md p, .md li, .md pre, .md blockquote, .md table, .md h1, .md h2, .md h3, .md h4, .md h5, .md h6';
+export const BLOCKS = `.md p, .md li, .md pre, .md blockquote, .md table, ${ROW}, .md h1, .md h2, .md h3, .md h4, .md h5, .md h6`;
+/** What a block says, quoted. */
+export const wordsOf = (block: HTMLElement) => (block.matches('tr') ? saidBy(block) : block.innerText.trim());
 const QUOTE_PATH = 'M9 14 4 9l5-5M4 9h8.5a6 6 0 0 1 6 6v4';
 const REUSE_PATH = 'M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5';
 const REACT_PATH = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 14a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01';
@@ -39,7 +44,7 @@ function blockAt(msg: HTMLElement, target: Element, y: number): HTMLElement | nu
   let best: HTMLElement | null = null;
   let far = 24;
   for (const el of msg.querySelectorAll<HTMLElement>(BLOCKS)) {
-    if (el.parentElement?.closest(BLOCKS)) continue;
+    if (el.parentElement?.closest(BLOCKS) && !el.matches(ROW)) continue;
     const r = el.getBoundingClientRect();
     const d = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
     if (d <= far) {
@@ -97,7 +102,7 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
       kind = 'quote';
     }
     if (!moving) return reset();
-    text = moving.innerText.trim();
+    text = wordsOf(moving);
     if (!text) return reset();
     drag = new Drag(e.clientX, e.clientY, e.timeStamp);
     id = e.pointerId;
@@ -119,7 +124,10 @@ export function installSwipeQuote(scroller: HTMLElement, done: (kind: SwipeKind,
       } else if (more.left) return reset();
       mark = badge(kind);
       moving.classList.add('swiping');
-      moving.before(mark);
+      // In its table's box, over the ground that has: between two rows it would be a row.
+      const box = moving.matches('tr') && moving.closest('.md-table');
+      if (box) box.append(mark);
+      else moving.before(mark);
       const r = moving.getBoundingClientRect();
       const host = (mark.offsetParent as HTMLElement | null)?.getBoundingClientRect();
       mark.style.top = `${r.top - (host?.top ?? 0) + r.height / 2 - 16}px`;

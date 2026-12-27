@@ -2,8 +2,9 @@
 // keeps no source: it's found by its words, so those sent long ago are found too. The rule, in words and as
 // cases, is packages/protocol/quote-cases.json; the app follows the same one.
 
-/** A message's paragraph, list item (without the lists in it), heading, code block; or a table, by its rows. */
-export type SourceBlock = string | { rows: string[] };
+/** A message's paragraph, list item (without the lists in it), heading, code block; or a table, by its rows. `said`: each
+ *  as it's quoted by itself (tableRows.ts); a list of cases for the app too has none, it doesn't quote one so. */
+export type SourceBlock = string | { rows: string[]; said?: string[] };
 export type SourceMessage = { by: 'you' | 'agent'; blocks: SourceBlock[] };
 /** Counted from 0; `row` in a table. */
 export type Source = { message: number; block: number; row?: number };
@@ -36,7 +37,7 @@ const WORDY = /[\p{L}\p{N}]/u;
 function inARow({ by, blocks }: SourceMessage) {
   let all = '';
   const starts: { at: number; block: number; row?: number }[] = [];
-  const whole: (string | null)[] = [];
+  const whole: { words: string; block: number; row?: number }[] = [];
   const add = (text: string, block: number, row?: number) => {
     const words = comparable(text);
     if (!words) return '';
@@ -47,8 +48,10 @@ function inARow({ by, blocks }: SourceMessage) {
   };
   blocks.forEach((b, i) => {
     // What you quoted yourself is no source.
-    if (by === 'you' && typeof b === 'string' && /^\s*>/.test(b)) return void whole.push(null);
-    whole.push(typeof b === 'string' ? add(b, i) : b.rows.map((r, row) => add(r, i, row)).filter(Boolean).join(' '));
+    if (by === 'you' && typeof b === 'string' && /^\s*>/.test(b)) return;
+    if (typeof b === 'string') return void whole.push({ words: uncut(add(b, i)), block: i });
+    whole.push({ words: uncut(b.rows.map((r, row) => add(r, i, row)).filter(Boolean).join(' ')), block: i, row: 0 });
+    b.said?.forEach((r, row) => whole.push({ words: uncut(comparable(r)), block: i, row }));
   });
   return { all, starts, whole };
 }
@@ -59,8 +62,8 @@ export function sourceOf(quote: string, before: SourceMessage[]): Source | null 
   if (!words) return null;
   const messages = before.map(inARow);
   for (let m = messages.length - 1; m >= 0; m--) {
-    const block = messages[m].whole.findLastIndex((b) => b !== null && b !== '' && uncut(b) === words);
-    if (block >= 0) return { message: m, block, ...(typeof before[m].blocks[block] === 'string' ? {} : { row: 0 }) };
+    const is = messages[m].whole.findLast((b) => b.words === words);
+    if (is) return { message: m, block: is.block, ...(is.row === undefined ? {} : { row: is.row }) };
   }
   const found = (m: number, at: number): Source => {
     const { at: _, ...place } = messages[m].starts.findLast((s) => s.at <= at)!;
