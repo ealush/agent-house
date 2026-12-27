@@ -925,6 +925,27 @@ test('a browser its push service calls gone before the new subscription comes in
   assert.deepEqual([push.settings(SUB(80).endpoint), push.preview(SUB(80).endpoint)], [{ waiting: true, done: false }, 'private']);
 });
 
+test('what was chosen at a browser’s new address stands, however late the word that it replaced the old one', async (t) => {
+  clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const [n, gone] of [[62, true], [63, false]] as const) {
+    push.subscribe(SUB(n), { waiting: true, done: true }, 'Pixel', 'full');
+    how.fails = (e) => (gone && e === SUB(n).endpoint ? 410 : undefined);
+    push.alert({ title: 'x', body: 'y', tag: 't', url: '/' });
+    await answered();
+    how.fails = () => undefined;
+    push.subscribe(SUB(n + 10), { waiting: true, done: false }, 'Pixel', 'private');
+    push.renew(SUB(n).endpoint, SUB(n + 10));
+    assert.deepEqual([push.settings(SUB(n + 10).endpoint), push.preview(SUB(n + 10).endpoint)], [{ waiting: true, done: false }, 'private'], gone ? 'called gone' : 'still there');
+    assert.equal(push.settings(SUB(n).endpoint), null, 'and the old one goes');
+  }
+  out.length = 0;
+  push.observe([{ ...win('hush2', 'busy'), title: 'Rotate the keys' }]);
+  push.observe([{ ...win('hush2', 'waiting'), title: 'Rotate the keys' }]);
+  assert.deepEqual(out.map((o) => o.payload.title), ['A session needs you', 'A session needs you']);
+});
+
 test('a browser that renewed its subscription hears that what it was told of is over', async (t) => {
   clock(t);
   const push = fresh();
