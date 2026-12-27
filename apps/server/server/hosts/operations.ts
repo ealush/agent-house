@@ -52,6 +52,7 @@ export const OPERATIONS: readonly Operation[] = [
   { name: 'rename', method: 'PUT', path: /^name$/, action: 'rename', audit: 'session.rename', at: () => 'name' },
   { name: 'terminate', method: 'POST', path: /^terminate$/, action: 'terminate', audit: 'session.kill' },
   { name: 'queue', method: 'GET', path: /^queue$/, action: null, audit: null },
+  { name: 'sent', method: 'GET', path: /^sent\/([\w-]{1,40})$/, action: null, audit: null, at: ([id]) => `sent/${id}`, needs: { feature: 'sendId', version: 2, what: 'asking after a message' } },
   { name: 'queue.clear', method: 'DELETE', path: /^queue(?:\/([\w-]{1,40}))?$/, action: 'queue', audit: 'queue.remove', at: ([id]) => (id ? `queue/${id}` : 'queue') },
   { name: 'queue.move', method: 'POST', path: /^queue\/([\w-]{1,40})\/move$/, action: 'queue', audit: 'queue.move', at: ([id]) => `queue/${id}/move` },
   { name: 'queue.restore', method: 'POST', path: /^queue\/([\w-]{1,40})\/restore$/, action: 'queue', audit: 'queue.restore', at: ([id]) => `queue/${id}/restore`, needs: { feature: 'undoDelete', version: 2, what: 'putting a queued message back' } },

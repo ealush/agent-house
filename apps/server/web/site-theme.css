@@ -1098,6 +1098,19 @@ a.card-title::after {
   min-width: 44px;
   min-height: 44px;
 }
+/* A phone's width: words that aren't in the box have a row of their own, to be read. */
+.composer.mobile .failed-draft:has(> bdi) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.composer.mobile .failed-draft:has(> bdi) > .hint {
+  flex: 1;
+}
+.composer.mobile .failed-draft > bdi {
+  order: 1;
+  flex: 1 0 100%;
+  padding-block: 0 6px;
+}
 .message-box .send-btn { animation: none; }
 .message-box .send-btn:active { opacity: 0.75; }
 

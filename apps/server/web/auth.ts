@@ -3,6 +3,8 @@ const webauthn = () => import('@simplewebauthn/browser');
 import { deviceName } from './api.ts';
 import { authCall as call } from './authStatus.ts';
 import { clearFeedCache } from './gui/feedCache.ts';
+import { settleDrafts } from './useDraftSync.ts';
+import { clearWords, keptCount } from './words.ts';
 
 export type Overview = {
   passkeys: Array<{ id: string; label: string; rpID: string; createdAt: number; lastUsedAt: number }>;
@@ -80,9 +82,16 @@ export const authApi = {
   prepare: () => void webauthn().catch(() => {}),
 
   passwordSignIn: (password: string, label = deviceLabel()) => call('POST', '/api/auth/password/login', { password, label }),
-  async signOut() {
+  /** `sure`: asked where words here would be deleted, not on the host. False when it was called off. */
+  async signOut(sure: (words: number) => Promise<boolean>) {
+    // What you've written goes to the host while it still can, then off this device.
+    await settleDrafts(2000);
+    const left = keptCount();
+    if (left && !(await sure(left))) return false;
+    clearWords();
     await clearFeedCache();
-    return call('POST', '/api/auth/logout');
+    await call('POST', '/api/auth/logout');
+    return true;
   },
   overview: () => call<Overview>('GET', '/api/auth/overview'),
   newCode: () => call<{ code: string; ttlMinutes: number }>('POST', '/api/auth/code'),

@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom';
-import { changing } from './pageChange.ts';
+import { changing, further } from './pageChange.ts';
 
 /**
  * Which way a navigation goes, so the new view arrives from there: down or up
@@ -28,7 +28,7 @@ export const leaving = () => !!owed;
 export function transition(fn: () => void, heading?: Heading | null) {
   const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void>; skipTransition?: () => void } };
   landOwed();
-  if (running) return fn();
+  if (running) return further(), fn();
   if (!d.startViewTransition || document.hidden || calm()) {
     changing(landOwed, null);
     return fn();

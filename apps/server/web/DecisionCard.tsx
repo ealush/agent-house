@@ -1,4 +1,4 @@
-import { useContext, useId, useRef, useState } from 'react';
+import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { age } from './agents.ts';
 import { useAnswerShape } from './answerShape.ts';
 import type { DecisionAnswer, HostApi, JobsState } from './api.ts';
@@ -8,6 +8,8 @@ import { Icon } from './icons.tsx';
 import { SENDER_UNKNOWN } from './senderUnknown.ts';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
+import { useKeptWords } from './useKeptWords.ts';
+import { dropWords } from './words.ts';
 import { useStill } from './still.ts';
 import { JobsContext } from './asks.ts';
 import { begin, letGo, sendAnswer, useLate, whoWasFirst, wordsFor, type Late } from './ownAnswers.ts';
@@ -29,11 +31,16 @@ export function DecisionCard({ d, client, onDone, onOpen, here }: { d: JobsState
   const [error, setError] = useState<string | null>(null);
   const host = useContext(JobsContext)?.host;
   const late = useLate().find((l) => l.d.runId === d.runId);
-  const [text, setWords] = useState(() => wordsFor(d.runId));
+  // Kept on this device (words.ts), and told to what says it was over before they got there (ownAnswers.ts).
+  const [text, keep] = useKeptWords('answer', client.base, d.runId);
   const setText = (words: string) => {
-    setWords(words);
+    keep(words);
     begin(d, host, words);
   };
+  useEffect(() => {
+    if (text && !wordsFor(d.runId)) begin(d, host, text);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
   const field = useId();
   const card = useRef<HTMLElement>(null);
   useAnswerShape(card);
@@ -44,6 +51,7 @@ export function DecisionCard({ d, client, onDone, onOpen, here }: { d: JobsState
     setError(null);
     try {
       await sendAnswer(d, host, said, () => client.decideRun(d.runId, said));
+      dropWords('answer', client.base, d.runId);
       onDone?.();
     } catch (e) {
       setError(errorText(e));
@@ -71,7 +79,7 @@ export function DecisionCard({ d, client, onDone, onOpen, here }: { d: JobsState
         </span>}
         {d.askedAt ? <span className="card-age">{age(d.askedAt)}</span> : null}
       </div>
-      {late ? <Overtaken late={late} /> : <>
+      {late ? <Overtaken late={late} onClose={() => (letGo(d.runId), dropWords('answer', client.base, d.runId))} /> : <>
       {d.body && <p className="decision-body"><Coded text={long && !all ? cutText(d.body, 600) : d.body} links /></p>}
       {long && (
         <button className="linkish decision-more" data-harmless aria-expanded={all} onClick={() => setAll(!all)}>
@@ -127,7 +135,7 @@ export function DecisionCard({ d, client, onDone, onOpen, here }: { d: JobsState
 }
 
 /** It was over before your answer got there: who was first, what counted, and your own words to keep. */
-function Overtaken({ late }: { late: Late }) {
+function Overtaken({ late, onClose }: { late: Late; onClose: () => void }) {
   const [copied, setCopied] = useBriefly<'Copied'>(1500);
   const { says, answer } = whoWasFirst(late.over);
   return (
@@ -144,7 +152,7 @@ function Overtaken({ late }: { late: Late }) {
             {copied ?? 'Copy'}
           </button>
         )}
-        <button className="ask-way-out" data-harmless onClick={() => letGo(late.d.runId)}>
+        <button className="ask-way-out" data-harmless onClick={onClose}>
           Close
         </button>
       </div>

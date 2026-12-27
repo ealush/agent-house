@@ -225,6 +225,13 @@ const picked = page.locator('.review-diff .dl[aria-pressed=true]');
     assert.equal(await picked.getAttribute('aria-label'), at, 'on its line');
     assert.equal(await box.locator('textarea').evaluate((el) => el === document.activeElement), false, 'it waits there: no keyboard comes up by itself');
 
+    // Nor does it go with the page.
+    await page.reload();
+    await box.waitFor();
+    assert.equal(await box.locator('textarea').inputValue(), 'Why read it twice?', 'after a reload');
+    assert.equal(await box.getByRole('radio', { name: 'Nit' }).getAttribute('aria-checked'), 'true');
+    assert.equal(await picked.getAttribute('aria-label'), at);
+
     // Another layer has none of it.
     await layer(1);
     await until(async () => page.url().endsWith('/1'), 5000, 'on #1');

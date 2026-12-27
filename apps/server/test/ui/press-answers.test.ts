@@ -703,6 +703,36 @@ for (const [name, , path] of ENGINES) test(`${name}, the Inbox: who only pointed
   }
 });
 
+for (const [name, , path] of ENGINES) test(`${name}: the button held on a card's words, a session opened a moment ago doesn't take the keyboard from under it`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open(name, { sessions: { B: 'busy', A: 'waiting' }, one: true }, '#bbe90020', MESSAGE);
+  await page.waitForTimeout(900);
+  await page.locator('a.side-session[href*="bbe90021"]').first().click();
+  const said = page.locator('.gui .ask-panel .ask-text').first();
+  await said.waitFor();
+  const at = () => page.evaluate(() => document.activeElement?.tagName);
+  // While one page changes to the next a press is on neither.
+  const changing = () => page.evaluate(() => 'vtRun' in document.documentElement.dataset);
+  for (let i = 0; i < 40 && ((await at()) !== 'TEXTAREA' || (await changing())); i++) await page.waitForTimeout(25);
+  assert.equal(await at(), 'TEXTAREA', 'opened, it has the keyboard');
+  await page.evaluate(() => {
+    const w = window as unknown as { took: string[] };
+    w.took = [];
+    addEventListener('focusin', (e) => w.took.push((e.target as Element).tagName), true);
+    addEventListener('mousedown', (e) => w.took.push((e.target as Element).closest('.ask-panel') ? 'pressed on the card' : 'pressed beside it'), true);
+  });
+  const r = (await said.boundingBox())!;
+  await page.mouse.move(r.x + 12, r.y + r.height / 2);
+  await page.mouse.down();
+  assert.equal(await at(), 'BODY', 'the press took it');
+  // Longer than a session sees to it that it has the keyboard.
+  await page.waitForTimeout(1700);
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { took: string[] }).took), ['pressed on the card'], 'and nothing took the keyboard');
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+  assert.equal(await at(), 'TEXTAREA', 'let go of, it is back');
+  await ctx.close();
+});
+
 for (const [name, , path] of ENGINES) test(`${name}: a key right behind a press that gave nothing takes the keyboard where it goes, on a busy page too`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
   for (const key of ['Tab', 'Shift+Tab', 'Control+Alt+r']) {
     const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
@@ -1074,6 +1104,32 @@ for (const [name, , path] of ENGINES) test(`${name}: gone to a waiting session b
     }
     await ctx.close();
     break;
+  }
+});
+
+// Before the question has the keyboard nothing has it: a digit then isn't the beginning of a message, which would keep the next one from the question as well.
+for (const [name, , path] of ENGINES) for (const behind of [0, 30, 60]) test(`${name}: gone to a waiting session by a key, a digit ${behind} ms behind it is for nobody, and the next one answers; letters are a message`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  for (const keys of ['1', 'hey']) {
+    const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' } }, '#bbe90020', '.composer textarea');
+    await page.keyboard.press('Alt+ArrowDown');
+    if (behind) await page.waitForTimeout(behind);
+    await page.keyboard.type(keys);
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(1000);
+    assert.deepEqual(sent, []);
+    const box = page.locator('.composer textarea').first();
+    if (keys === 'hey') {
+      // (Slower than the question, the letters find it with the keyboard, and are for no answer of it.)
+      const there = await box.inputValue();
+      assert.ok(!there || 'hey'.endsWith(there), there);
+      if (!behind) assert.equal(there, 'hey');
+    } else {
+      assert.equal(await box.inputValue(), '', 'nothing is written');
+      await page.keyboard.press('1');
+      await answered(sent, 1);
+      assert.deepEqual(sent, ['choose'], 'the next one answers');
+    }
+    await ctx.close();
   }
 });
 

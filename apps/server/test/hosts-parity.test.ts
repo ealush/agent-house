@@ -746,3 +746,37 @@ test('a scheduled start and a scheduled message whose answers are lost happen on
     await house.close();
   }
 });
+
+test('a draft of a session on another machine is one under both its ids while it is relaunched there', async () => {
+  const house = await startHouse();
+  try {
+    const { hub } = house;
+    const { uid } = await farAgent(house);
+    await say(hub, uid, 'hello');
+    await feedHas(hub, uid, 'Got: hello');
+    const sent = Date.now();
+    await until(async () => Date.now() - sent > 5500 && (await windowOf(hub, uid))?.status !== 'busy', 15_000, 'done');
+    const put = (id: string, text: string, client: string, over?: null) => http(hub, 'PUT', `/api/sessions/${id}/draft`, { body: { text, device: 'iPhone', client, ...(over === null ? { over } : {}) } });
+    const mine = await put(uid, 'half written', 'mine');
+    assert.equal(mine.status, 200, mine.body);
+    let on = true;
+    const said = new Set<string>();
+    const others = (async () => {
+      while (on) {
+        const next = (await state(hub)).windows.find((w: any) => w.agent === 'claude' && w.uid !== uid)?.uid;
+        said.add(`old ${(await put(uid, 'from the phone', 'phone', null)).status}`);
+        if (next) said.add(`new ${(await put(next, 'from the phone', 'phone', null)).status}`);
+      }
+    })();
+    const again = await http(hub, 'POST', `/api/sessions/${uid}/relaunch`, { body: {} });
+    assert.equal(again.status, 200, again.body);
+    await until(() => [...said].some((x) => x.startsWith('new')), 15_000, 'its new id seen');
+    on = false;
+    await others;
+    assert.deepEqual([...said].sort(), ['new 409', 'old 409'], 'refused under either id, all along');
+    assert.notEqual(again.json().uid, uid);
+    for (const id of [uid, again.json().uid]) assert.equal((await http(hub, 'GET', `/api/sessions/${id}/draft`)).json().draft?.text, 'half written');
+  } finally {
+    await house.close();
+  }
+});

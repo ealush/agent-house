@@ -62,6 +62,7 @@ const PENDING = {
   'POST /api/review/stacks/([\\w-]{4,40})/findings/(\\d{1,9})/restore': 'Undo after deleting: on the web, a finding and a Space\'s task.',
   'POST /api/fleet/tasks/(tk-[0-9a-f]{8})/restore': 'Undo after deleting: on the web, a finding and a Space\'s task.',
   'POST /api/sessions/([\\w-]{1,40})/queue/([\\w-]{1,40})/restore': 'Undo after deleting: on the web, a queued message.',
+  'GET /api/sessions/([\\w-]{1,40})/sent/([\\w-]{1,40})': 'What became of a message, by its id: the web asks it before it says "Not sent".',
   'GET /api/kept': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
   'GET /api/kept/([\\w-]{1,40})/([\\w-]{1,40})': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
   'DELETE /api/kept/([\\w-]{1,40})/([\\w-]{1,40})': 'The work kept of sessions that moved: on the web in Settings → Hosts, and `ah kept`.',
