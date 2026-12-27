@@ -35,8 +35,10 @@ export const FEATURES: Record<string, number> = {
   reviewPulls: 1,
   /** POST /api/review/pulls/open { repo: 'owner/name', pr, from? }: a pull request's review from a link to it on GitHub, the stack it's in or a new one from its chain (`{ stack, pr, created }`); 404 for a repository this host doesn't work in. */
   reviewLinks: 1,
-  /** GET /api/review/pulls/known?repo=owner/name&n=1,2,…(≤50): which of those numbers are pull requests in that repository, any state (`{ repo, pulls }`), so a session's "#286" is a chip only when it names one; 404 for a repository this host doesn't work in. */
+  /** GET /api/review/pulls/known?repo=owner/name&n=1,2,…(≤50): which of those numbers are pull requests in that repository, any state (`{ repo, pulls, none }`; `none`: which aren't, and one in neither is one GitHub gave no word on; a host that sends no `none` doesn't say), so a session's "#286" is a chip only when it names one; 404 for a repository this host doesn't work in. */
   reviewKnownPulls: 1,
+  /** GET /api/review/pulls/states?repo=owner/name&n=1,2,…(≤50): how those pull requests stand now (`{ repo, pulls: [{ number, title, url, state: open|draft|merged|closed, checks: pass|fail|pending|unknown|null, at, current }], none: [numbers] }`). `checks`: null when it has none, `unknown` when GitHub won't say. `at`: epoch seconds when it stood so; `current: false`: GitHub couldn't say how it stands by now. `none`: those that are no pull requests there; one in neither list: GitHub has given no word on it (yet). */
+  reviewPullStates: 1,
   /** POST /api/review/stacks/:id/ready: every draft in the stack out of draft at once. */
   reviewReady: 1,
   /** POST …/layers/:pr/dispatch takes `postToGitHub` (what was sent goes on the PR as a review; the answer's `github` says how it went) and `attachments` (paths of uploads, for the agent only). */

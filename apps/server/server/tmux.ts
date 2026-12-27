@@ -1216,6 +1216,8 @@ async function pasteOnce(target: string, text: string, { agent = false, shell = 
     p.stderr.on('data', (d) => (err += d));
     p.on('error', reject);
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim() || `load-buffer exited ${code}`))));
+    // Gone early (no server to load it into), it closes its end of the pipe: its exit says why.
+    p.stdin.on('error', () => {});
     p.stdin.end(typeable(text));
   }).catch(async (err) => {
     await drop();
