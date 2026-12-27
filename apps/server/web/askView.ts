@@ -4,7 +4,7 @@
 // and its input) or its question. What an answer approves is never left out: when
 // it can't be told apart from the rest of the screen, all of it counts as that.
 import type { Win } from './api.ts';
-import { cleanScreen, questionLine, unwrap } from './screenText.ts';
+import { cleanScreen, questionLine } from './screenText.ts';
 
 export type Ask = NonNullable<Win['ask']>;
 
@@ -37,6 +37,8 @@ export const KIND_LABEL: Record<Ask['kind'], string> = {
 
 /** A TUI's heading over a command to approve ("Bash command", Codex's question): a frame, not content. */
 const HEADING = /^(?:(?:bash|shell|run) command|would you like to run the following command\?)$/i;
+/** Codex's, over what it says of the command, the command after a "$". */
+const CODEX = /^would you like to run the following command\?$/i;
 /** The generic confirm under a command: the kind line already says it. */
 const GENERIC = /^(?:do you want to proceed|would you like to run the following command)\?$/i;
 /** The rules a TUI draws round things. A line of dashes isn't one: it may be the file's own. */
@@ -92,7 +94,14 @@ export function gist(a: AskParts): string | null {
   return lines[under ? 1 : 0].trim();
 }
 
-export function readAsk(ask: Ask, detail?: string | null): AskParts {
+/** Pure: a command in a list's one line. Its other lines are never drawn beside the first: a space there would read as one command. */
+export function inLine(command: string): string {
+  const [first = '', ...more] = command.split('\n').filter((l) => l.trim());
+  return more.length ? `${first.trim()} … and more` : first.trim();
+}
+
+/** `agent`: whose request it is, where that's known. */
+export function readAsk(ask: Ask, detail?: string | null, agent?: string | null): AskParts {
   const text = ask.cut ? (ask.text ?? '').split('\n').filter((l) => !CUT_NOTE.test(l)).join('\n') : (ask.text ?? '');
   if (ask.kind === 'choice') return { kind: KIND_LABEL.choice, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
   const asked = questionLine(text) ?? undefined;
@@ -116,22 +125,23 @@ export function readAsk(ask: Ask, detail?: string | null): AskParts {
   };
   // A hook's detail ("$ pnpm test --filter auth") is the command exactly, if it's the one on screen
   // (another may have run since) and the hook didn't shorten it.
-  const hooked = ask.kind === 'command' && detail?.startsWith('$ ') ? detail.slice(2).trim() : null;
+  const hooked = ask.kind === 'command' && !ask.cut && detail?.startsWith('$ ') ? detail.slice(2).trim() : null;
   const first = tight(lines.find((l) => l.trim()) ?? '');
   if (hooked && !hooked.endsWith('…') && (tight(lines.join('')).includes(tight(hooked)) || (cut && first && tight(hooked).includes(first)))) {
     const left = lines.map((l) => l.trim()).filter((l) => l && !hooked.includes(l));
     return { ...rest, command: hooked, approves: hooked, description: left.join(' ') || undefined };
   }
   const missing = cut || (!rest.context && text.endsWith('…')) ? { cut: true as const } : {};
-  // Codex marks its command with a "$", under the reason it gives.
-  const at = lines.findIndex((l) => l.startsWith('$ '));
+  // Codex marks its command with a "$", under the reason it gives. Any other's row may begin with one, and so may what's over it be the
+  // command; one seen in part may even have Codex's heading in it. So it counts under that heading alone, and in part only where it's Codex.
+  const codex = CODEX.test((ask.text ?? '').trimStart().split('\n')[0]!.trim()) && (!cut || agent === 'codex');
+  const at = codex ? lines.findIndex((l) => l.startsWith('$ ')) : -1;
   if (at >= 0) {
     const command = [lines[at].slice(2), ...lines.slice(at + 1)].join('\n');
     return { ...rest, command, approves: command, description: lines.slice(0, at).map((l) => l.trim()).filter(Boolean).join(' ') || undefined, ...missing };
   }
-  // The command, hard-wrapped by the window, and perhaps a line about it. With more lines than that
-  // nothing says where the command ends: all of them are what's approved.
-  const joined = unwrap(lines.filter((l) => l.trim()));
-  if (joined.length <= 2) return { ...rest, command: joined[0], approves: joined[0], description: joined[1], ...missing };
-  return { ...rest, command: lines[0], approves: lines.join('\n'), ...missing };
+  // The command, and perhaps a line about it. Nothing on the screen tells the two apart ("TARGET=/ rm -rf ~/work" is no words),
+  // nor says which rows the window broke: all of them are what's approved, each as it's drawn.
+  const all = lines.filter((l) => l.trim());
+  return { ...rest, command: all[0]?.trim(), approves: (all.length > 1 ? lines.join('\n') : all[0]?.trim()) || undefined, ...missing };
 }

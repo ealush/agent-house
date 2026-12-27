@@ -7,7 +7,7 @@ import type { RecoveryView } from './recovery/engine.ts';
 import { hostName } from './host.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve, basename } from 'node:path';
+import { dirname, isAbsolute, join, resolve, basename } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withInterruptions, type InterruptionsState } from './interruptions.ts';
@@ -22,7 +22,7 @@ import { agyAskingFor, askingNow, stillAsked, typedRows, type Asked, type Asking
 import { Registry, type StartUndo, forkMetaOf, type ForkMeta, type SessionRecord } from './registry.ts';
 import { copyTranscript, forkUnavailableReason, removeCopiedTranscript, ForkError, FORK_OPENS_ANEW } from './fork.ts';
 import { PromptStore } from './prompts.ts';
-import { claudeTranscriptOf, discover } from './discovery.ts';
+import { claudeTranscriptOf, discover, discoverOne } from './discovery.ts';
 import { joinPaths, shellPath } from './shellPath.ts';
 import { expandHome, isExecutableOnPath, type Config, type Preset } from './config.ts';
 import { buildLaunch, customModel, loosens, modelSwitch, resolvePermissionMode, resumesConversation, resumeSelection, LaunchError } from './launch.ts';
@@ -76,6 +76,7 @@ import { fingerprint } from './env.ts';
 import { features } from './features.ts';
 import type { NoticesState } from './notices/store.ts';
 import { projectOfFolder, type KnownProjects } from './knownProjects.ts';
+import { approvals, approvedLine, approvedWhat, byName, withApproval } from './approved.ts';
 import { given, givenLine, noted, projectFolder, type Given } from './trusted.ts';
 import { addedFolder, ADDS_FOLDER } from './wholeQuestion.ts';
 import { isSpaceFolder, seenFolder, type KnownSpaces, type SeenFolder, type SpaceFolder } from './knownSpaces.ts';
@@ -214,7 +215,7 @@ export type CoreConnections = {
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
-  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
+  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
@@ -238,10 +239,13 @@ const GATE_FIRST: Record<GateKind, string> = {
   setup: 'answer the screen in front of its prompt first',
 };
 
+/** Whether a message is one key, as a row is picked by. */
+const oneKey = (text: string) => /^[0-9a-z]$/i.test(text.trim());
+
 /** The picker row a message names by its key ("2", "y"); a cursor list's rows by their number. */
 export function pickerRow(options: ScreenOption[] | undefined, text: string): ScreenOption | undefined {
   const typed = text.trim().toLowerCase();
-  if (!options?.length || !/^[0-9a-z]$/.test(typed)) return undefined;
+  if (!options?.length || !oneKey(typed)) return undefined;
   return options.find((o, i) => o.key === typed || (o.key.startsWith('nav:') && String(i + 1) === typed));
 }
 
@@ -320,6 +324,16 @@ const now = () => Math.floor(Date.now() / 1000);
 
 export type { Sender } from './envelope.ts';
 
+/** Whether a project's own packages have a program by this name, from `dir` up: then `npx` fetches none (deeds.ts). */
+function hasProgram(dir: string, name: string): boolean {
+  if (!isAbsolute(dir) || !/^(?:@[\w.-]+\/)?\w[\w.-]*$/.test(name)) return false;
+  for (let at = dir, up = 0; up < 40; up++, at = dirname(at)) {
+    if (existsSync(join(at, 'node_modules', '.bin', basename(name)))) return true;
+    if (at === dirname(at)) return false;
+  }
+  return false;
+}
+
 /** "Trust the folder automatically" was on as it started: `true`, or `used` once its project's question was answered with it. */
 const answersTrust = (meta: Record<string, unknown> | undefined) => meta?.['ah.launch.trust'] === true || meta?.['ah.launch.trust'] === 'used';
 /**
@@ -337,9 +351,14 @@ export type SendOptions = {
   /** A person signed in said it, on `device` (`choose`). */
   person?: boolean;
   device?: string | null;
+  /** The request its sender saw (`askId`): as an answer it's for that one and no other. */
+  prompt?: string;
   /** Said by a program (a job, a continuation): whoever's words they are, nobody sees what it meets there. */
   unattended?: boolean;
 } & ({ by: Says } | { /** From this host's hub: who said it, or null for the owner. */ said: MessageFrom | null; /** The hub says the owner asks. */ owner: boolean });
+
+/** A request to approve, not a question nor a screen in front of the agent's prompt. */
+const toApprove = (ask: WindowView['ask']) => !!ask && ask.kind !== 'choice' && ask.kind !== 'question' && !ask.gate;
 
 /** Whether the owner answers: `unattended`, by something of theirs that runs with nobody there. */
 type Owner = boolean | 'unattended';
@@ -384,7 +403,10 @@ export class Core {
   readonly viewers: Map<string, string[]>;
   private state: State | null = null;
   /** Which prompt each session was just answered on: one answer per prompt (answers.ts). */
-  private answers = new AnswerGuard();
+  private answers = new AnswerGuard({
+    get: (uid) => Number(this.registry.get(uid)?.meta['ah.answered'] ?? 0),
+    set: (uid, n) => void (this.registry.get(uid) && this.registry.setMeta(uid, 'ah.answered', n || undefined)),
+  });
   /** Subscribers get the whole state once, then what each pass changed (stateStream.ts). */
   private stream = new StateStream();
   private tmuxPath = process.env.PATH ?? '';
@@ -688,7 +710,7 @@ export class Core {
         }));
     }
     this.ticking = (async () => {
-      const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
+      const windows = await this.windowsNow();
       // Kept with the session, once: an ah restart doesn't forget it (Codex's review of the fixes).
       for (const w of windows) {
         if (!w.agent || this.agentSeen.has(w.uid)) continue;
@@ -768,7 +790,7 @@ export class Core {
         this.lastPrune = now();
         void this.snapshots.prune().catch((err) => console.error('snapshot prune failed:', err));
       }
-      this.answers.observe(windows);
+      this.answers.forget(alive);
       this.acceptTrust(windows);
       this.acceptSpace(windows);
       // Whether a message is there, or is typed again, goes by the agent's own word.
@@ -962,13 +984,35 @@ export class Core {
     const adapter = this.config.presets.find((p) => p.id === harness)?.feed;
     if (!adapter) return 'no-adapter';
     if (!harnessId) return { adapter, harness, file: null };
-    const found = (await discover(maxAgeMs)).find((t) => t.harness === adapter && t.harnessId === harnessId);
+    // Of a session here, it may have begun since the last look.
+    const found = live || rec ? await discoverOne(adapter, harnessId, maxAgeMs) : (await discover(maxAgeMs)).find((t) => t.harness === adapter && t.harnessId === harnessId);
     return { adapter, harness, file: found?.file ?? null };
   }
 
-  /** ah's own lines in a session's conversation: each folder question it answered for you. */
+  /** ah's own lines in a session's conversation: each folder question it answered for you, and what another session approved. */
   saidIn(ref: string): Array<{ at: number; text: string }> {
-    return given(this.registry.get(this.registry.uidOf(ref) ?? ref)?.meta).map((g) => ({ at: g.at, text: givenLine(g) }));
+    const meta = this.registry.get(this.registry.uidOf(ref) ?? ref)?.meta;
+    return [...given(meta).map((g) => ({ at: g.at, text: givenLine(g) })), ...approvals(meta).map((a) => ({ at: a.at, text: approvedLine(a) }))].sort((a, b) => a.at - b.at);
+  }
+
+  /**
+   * Types another session's yes, written down first, as `sayYes` does. Yours needs no line. Answers what it was judged by, for
+   * the audit log: the command its hook proved, or what its screen showed.
+   */
+  private async approving(uid: string, ask: WindowView['ask'], actorUid: string | null | undefined, send: () => Promise<unknown>): Promise<'proven' | 'screen' | undefined> {
+    if (!actorUid) return void (await send());
+    const told = toldOf(ask);
+    const judged = told?.proven ? 'proven' : 'screen';
+    if (!asksLeave(ask ?? null)) return await send(), judged;
+    const mine = { at: Date.now(), by: byName(this.registry.get(actorUid)?.title), what: approvedWhat(ask, told) };
+    this.registry.setMeta(uid, 'ah.approved', withApproval(this.registry.get(uid)?.meta, mine));
+    try {
+      await send();
+    } catch (err) {
+      this.registry.setMeta(uid, 'ah.approved', approvals(this.registry.get(uid)?.meta).filter((a) => a.at !== mine.at));
+      throw err;
+    }
+    return judged;
   }
 
   /**
@@ -1699,17 +1743,23 @@ export class Core {
       return this.sendElsewhere(there, text, enter, controlMode, o, actorUid, owner);
     }
     const target = await this.resume(ref);
-    const state = target.resumed ? await this.tick() : await this.current();
+    /** Not a message: what picks a row of the request its sender saw. Its screen is read now, not as it last was. */
+    const picks = !!o.prompt && enter && oneKey(text);
+    const state = target.resumed || picks ? await this.tick() : await this.current();
     // A message that is just one of the picker's keys ("2", "y") picks that row, as
     // typing it in the terminal would; anything else waits for the picker to go. Never what ah
     // says itself: your answer to one question ("2") isn't one to whatever it asks now.
     const shown = state.windows.find((w) => w.id === target.windowId);
+    // One key for a request that's gone is no message either: it would wait in line, or start a turn of one letter.
+    if (picks && (shown?.status !== 'waiting' || shown.askId !== o.prompt)) {
+      throw shown?.status === 'waiting' ? new CoreError(409, 'it is asking something else now', 'prompt_changed') : new CoreError(409, 'it is no longer waiting', 'not_waiting');
+    }
     const row = enter && from0?.by !== 'ah' && !target.resumed && shown?.agent && shown.status === 'waiting' ? pickerRow(shown.ask?.options, text) : undefined;
     if (row) {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, actorUid, undefined, o.person === true && !from0, o.device, owner && !from0 && (o.unattended ? 'unattended' : true));
+      await this.choose(shown!.uid, row.key, actorUid, o.prompt, o.person === true && !from0, o.device, owner && !from0 && (o.unattended ? 'unattended' : true));
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return queuedForGood(this.registry, shown!.uid, { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 });
     }
@@ -1771,7 +1821,9 @@ export class Core {
         // Yours from the command line waits in line behind a picker, as ah's own does: only what would answer it now is refused.
         if (actorUid || (asking && from0?.by !== 'ah')) this.guard(w, actorUid, owner);
       }
-      if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now())) throw new CoreError(409, 'that question was just answered', 'already_answered');
+      // Words are typed as the answer to what it asks: not to another question than the one they were written for.
+      if (asking && enter && o.prompt && w.askId !== o.prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
+      if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now(), { counts: toApprove(w.ask) })) throw new CoreError(409, 'that question was just answered', 'already_answered');
       const answering = asking;
       // One not yet seen in the conversation goes first: this one waits its turn behind it.
       const ready = free && !gone && (answering || queued.length === 0) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
@@ -2037,7 +2089,7 @@ export class Core {
     const by = saysOf(o);
     const from = enter && rec.harness !== 'shell' && typeof by !== 'string' ? this.senderOf(by, await this.published(), rec.id) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}), ...(o.unattended ? { unattended: true as const } : {}) });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), ...(o.prompt ? { prompt: o.prompt } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}), ...(o.unattended ? { unattended: true as const } : {}) });
     if (o.remember !== false && yours(o)) this.remember(text);
     return out;
   }
@@ -2496,19 +2548,23 @@ export class Core {
     const w = check((await this.beforeTyping(this.tick())).windows.find((w) => w.uid === uid));
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
+    let judged: 'proven' | 'screen' | undefined;
     await this.withInput(uid, async () => {
-      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
-        // The rule it was offered by (WindowView.answerable), on what stands there now.
-        if (answer === 'approve') {
-          this.guard({ ...w, ask: asks }, actorUid, owner);
-          const is = approves(lines, words, keys, asks);
-          if (!is.yes) throw new CoreError(409, is.unseen ? unseen(asks) : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
-        }
-        return keys;
-      }));
+      await this.answerOnce(w, async () => {
+        judged = await this.approving(uid, w.ask, answer === 'approve' ? actorUid : null, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
+          // The rule it was offered by (WindowView.answerable), on what stands there now.
+          if (answer === 'approve') {
+            this.guard({ ...w, ask: asks }, actorUid, owner);
+            const is = approves(lines, words, keys, asks);
+            if (!is.yes) throw new CoreError(409, is.unseen ? unseen(asks) : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
+          }
+          return keys;
+        }));
+      });
       this.requestOver(w);
     });
     this.tick().catch(() => {});
+    return { judged };
   }
 
   /** What was told of a request goes with its answer: the next one is proven by its own. Which one it was isn't known where several wait and none is all in sight: then they stay. */
@@ -2530,8 +2586,8 @@ export class Core {
     if (ask?.kind === 'choice') this.toYou(actorUid, !!owner);
     // Whether to read the rest first is theirs to decide, and they aren't there to.
     if (owner === 'unattended' && ask?.unseen) throw new CoreError(403, "it can't be checked that its screen shows all of what it asks, and nobody looks when a job runs: answer it yourself", 'guardrail_blocked');
-    const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir() }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
-    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+    const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir(), has: hasProgram }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked', { rule: blocked.rule });
   }
 
   /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
@@ -2545,6 +2601,20 @@ export class Core {
     if (!owner && w.ask && w.ask.kind !== 'choice' && onlyYours(w.ask.options ?? [], label, asksLeave(w.ask) || !!folder, folder)) throw new CoreError(403, yoursOnly(`answer "${label.trim().slice(0, 60)}", which isn’t a plain yes or no`), PERSON_ONLY);
   }
 
+  /** The windows as they are now, each request with its id: what it asks, and how many this session had answered before it (answers.ts). */
+  private async windowsNow(): Promise<WindowView[]> {
+    const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
+    for (const w of windows) w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
+    return windows;
+  }
+
+  /** What a window asks at this moment, by the id a pass gives it. */
+  private async look(w: WindowView): Promise<AskingNow> {
+    const now = await askingNow(w, this.config);
+    const id = (asks: string | null) => this.answers.idNow(w.uid, asks, toApprove(now.ask));
+    return { ...now, askId: id(now.askId), unnamedId: id(now.unnamedId) };
+  }
+
   /**
    * Inside the input lock, right before a key: the window still asks what `w` did, by the same id,
    * whatever went in or was drawn meanwhile. Await nothing between this and the key. Looked at again
@@ -2553,7 +2623,7 @@ export class Core {
    */
   private async asksStill(w: WindowView): Promise<AskingNow> {
     for (let tries = 0; ; tries++) {
-      const now = await askingNow(w, this.config).catch(() => null);
+      const now = await this.look(w).catch(() => null);
       const gone = !now?.ask || requestGone(w.ask, now.lines);
       if (now && !gone && now.askId === w.askId) return now;
       if (tries === 4) throw gone ? new CoreError(409, 'it is no longer waiting', 'not_waiting') : new CoreError(409, 'it is asking something else now', 'prompt_changed');
@@ -2576,10 +2646,11 @@ export class Core {
   }
 
   /** Types an answer to the prompt `askId` unless it was just answered (answers.ts). */
-  private async answerOnce(uid: string, askId: string | null, type: () => Promise<unknown>): Promise<void> {
-    if (!this.answers.claim(uid, askId, Date.now())) throw new CoreError(409, 'that prompt was just answered', 'already_answered');
+  private async answerOnce({ uid, askId, ask }: WindowView, type: () => Promise<unknown>): Promise<void> {
+    if (!this.answers.claim(uid, askId, Date.now(), { typing: true, counts: toApprove(ask) })) throw new CoreError(409, 'that prompt was just answered', 'already_answered');
     try {
       await type();
+      this.answers.typed(uid, askId, Date.now());
     } catch (err) {
       this.answers.release(uid, askId);
       throw err;
@@ -2611,6 +2682,7 @@ export class Core {
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
     let added: SeenFolder | null = null;
+    let by: 'proven' | 'screen' | undefined;
     const option = await this.withInput(uid, async () => {
       // A yes from anyone but the owner is judged again by what stands there now.
       const judged = (now: AskingNow) => {
@@ -2630,8 +2702,8 @@ export class Core {
       // The folder of its Space, as it was when you said yes to it.
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
-      await this.answerOnce(uid, w.askId, async () => {
-        await this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key));
+      await this.answerOnce(w, async () => {
+        by = await this.approving(uid, w.ask, yes ? actorUid : null, () => this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key)));
         if (w.ask?.gate) await this.pickMoved(w, picker, key);
       });
       this.requestOver(w);
@@ -2651,7 +2723,7 @@ export class Core {
       .then((src) => src && src !== 'no-adapter' && src.file && picked.remember(src.file, option.label, at))
       .catch(() => {});
     this.tick().catch(() => {});
-    return option;
+    return { ...option, judged: by };
   }
 
   /**
@@ -2777,7 +2849,7 @@ export class Core {
     let now: AskingNow | null = null;
     for (const wait of [800, 800]) {
       await new Promise((r) => setTimeout(r, wait));
-      now = await askingNow(w, this.config).catch(() => null);
+      now = await this.look(w).catch(() => null);
       if (!now || !movedOnly(picker, parsePicker(now.lines), key)) return;
     }
     // Its rows still stand there as the Enter goes in, the cursor on the one picked.
@@ -2792,7 +2864,7 @@ export class Core {
    */
   private async pickStarting(w: WindowView, key: string, still: (lines: string[]) => boolean): Promise<void> {
     const read = async () => {
-      const now = await askingNow(w, this.config);
+      const now = await this.look(w);
       return still(now.lines) ? { now, cursor: parsePicker(now.lines)?.cursor } : null;
     };
     // Each key goes in only while the rows just read still stand there, the highlighted one as such.
@@ -2831,7 +2903,7 @@ export class Core {
       this.trusting.add(w.uid);
       void this.withInput(w.uid, async () => {
         const project = projectOfFolder(rec.cwd);
-        const now = await askingNow(w, this.config);
+        const now = await this.look(w);
         const label = parsePicker(now.lines)?.options.find((o) => o.key === accept)?.label;
         if (now.askId !== w.askId || !label || !project || !this.projects.has(rec.cwd)) return;
         this.registry.setMeta(w.uid, 'ah.launch.trust', 'used');
@@ -2881,7 +2953,7 @@ export class Core {
       this.trusting.add(w.uid);
       let picked = false;
       void this.withInput(w.uid, async () => {
-        const { lines, askId } = await askingNow(w, this.config);
+        const { lines, askId } = await this.look(w);
         const space = this.askedSpace(w.uid, lines);
         if (askId !== w.askId || !space || !this.trustedSpaces.has(space)) return;
         const picker = parsePicker(lines);
@@ -3071,7 +3143,7 @@ export class Core {
       const look = async (): Promise<{ now: AskingNow; rows: string[] } | null> => {
         for (let tries = 0, gone = 0; tries < 30 && gone < 5; tries++) {
           if (tries) await sleep(90);
-          const now = await askingNow(w, this.config).catch(() => null);
+          const now = await this.look(w).catch(() => null);
           const own = now && first && stillAsked(first.now, now, first.asked);
           // A screen half drawn shows no question either: looked at again, as asksStill does.
           if (!own) { gone++; continue; }
@@ -3085,7 +3157,7 @@ export class Core {
         let asks = false;
         for (let tries = 0; tries < (group.tries ?? 12) && !now; tries++) {
           if (tries) await sleep(90);
-          const read = await askingNow(w, this.config).catch(() => null);
+          const read = await this.look(w).catch(() => null);
           asks = !!read && (group !== groups[0] || [read.askId, read.unnamedId].includes(w.askId));
           if (read && asks && group.ready(read.screen)) now = read;
         }
@@ -3398,13 +3470,13 @@ export class Core {
    * True when there was a turn to stop.
    */
   private async stopTurn(uid: string): Promise<boolean> {
-    const live = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
+    const live = (await this.windowsNow()).find((x) => x.uid === uid);
     if (!live || (live.status !== 'busy' && live.status !== 'waiting' && !this.justSent(uid))) return false;
     await this.sendInterrupt(live);
     this.sentAt.delete(uid);
     for (let i = 0, tries = this.stopWaits(live); i < tries; i++) {
       await sleep(500);
-      const cur = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
+      const cur = (await this.windowsNow()).find((x) => x.uid === uid);
       if (!cur || (cur.status !== 'busy' && cur.status !== 'waiting')) break;
     }
     return true;
@@ -3681,7 +3753,7 @@ export class Core {
       // waited for the lock. Decide the interrupt from a fresh read inside
       // the lock: pasting onto that stale input state appends this message
       // to the previous text instead of starting a new turn.
-      const live = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
+      const live = (await this.windowsNow()).find((x) => x.uid === uid);
       if (!live) throw new CoreError(404, 'session is not running', 'not_running');
       // Its agent gone, its shell left behind: typed now, the message would run as a command
       // there. It stays first in the queue, for the agent back in the window or a resume.
@@ -3729,7 +3801,7 @@ export class Core {
         this.sentAt.delete(uid);
         const tries = this.stopWaits(live);
         for (let i = 0; i < tries; i++) {
-          const cur = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
+          const cur = (await this.windowsNow()).find((x) => x.uid === uid);
           if (!cur) throw new CoreError(404, 'session is not running', 'not_running');
           if (cur.status !== 'busy' && cur.status !== 'waiting') break;
           if (i === tries - 1) throw new CoreError(409, 'the agent is working; it did not stop after the interrupt', 'did_not_stop');
@@ -3863,7 +3935,7 @@ export class Core {
       w = (await this.tick()).windows.find((x) => x.uid === uid);
     }
     const out = await this.withInput(uid, async () => {
-      w = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
+      w = (await this.windowsNow()).find((x) => x.uid === uid);
       if (w && (w.status === 'busy' || w.status === 'waiting' || this.justSent(uid))) {
         if (!opts.interrupt) throw new CoreError(409, 'the agent is working; stop it first or confirm the interrupt', 'busy');
         await this.sendInterrupt(w);
@@ -3871,7 +3943,7 @@ export class Core {
         const tries = this.stopWaits(w);
         for (let i = 0; i < tries; i++) {
           await sleep(500);
-          w = (await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine)).find((x) => x.uid === uid);
+          w = (await this.windowsNow()).find((x) => x.uid === uid);
           if (!w || (w.status !== 'busy' && w.status !== 'waiting')) break;
         }
         if (w && (w.status === 'busy' || w.status === 'waiting')) throw new CoreError(409, 'the agent is working; it did not stop after the interrupt', 'did_not_stop');

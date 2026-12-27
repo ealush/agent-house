@@ -8,13 +8,16 @@ export function questionLine(text: string): string | null {
   return lines.findLast((l) => l.endsWith('?')) ?? null;
 }
 
-/** Screen text without the TUI's rules (──, ╌╌, ....), which only frame things in a terminal, and with its wrapping undone. */
-export function cleanScreen(text: string, drop?: string | null): string {
-  const lines = text.split('\n').filter((l) => !/^[\s─━╌╍┄┅┈┉╴╶\-–—_=·•.…⎯]+$/.test(l) && (!drop || l.trim() !== drop));
-  return unwrap(lines).join('\n').replace(/^\n+|\n+$/g, '');
-}
+/** The rows of a screen's text without the TUI's rules (──, ╌╌, ....), which only frame things in a terminal. */
+export const unframed = (text: string, drop?: string | null): string[] =>
+  text.split('\n').filter((l) => !/^[\s─━╌╍┄┅┈┉╴╶\-–—_=·•.…⎯]+$/.test(l) && (!drop || l.trim() !== drop));
+
+/** The same as one text. Its rows stay as drawn: nothing here says which of them the window broke. */
+export const cleanScreen = (text: string, drop?: string | null): string =>
+  unframed(text, drop).map((l) => l.trim()).join('\n').replace(/^\n+|\n+$/g, '');
 
 /**
+ * Prose alone (GateView.tsx), never what an answer approves: two rows of a command are one only where the host says so (`detail`).
  * Join the lines the TUI broke only because the window was narrow. A line is a
  * wrapped one when it runs to (nearly) the block's full width and the next line
  * carries on in lowercase; anything shorter, or followed by a capital, a digit,

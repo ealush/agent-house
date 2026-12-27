@@ -645,6 +645,21 @@ test("a sign-in's spinner turns without making it another screen, and its words 
   assert.notEqual(await id('⣟  /srv', 'trust'), await id('⣽  /srv', 'trust'), 'a yes to a folder is one like any other');
 });
 
+test("a spinner beside a sign-in's field, or before the words behind it, turns without making it another screen", async () => {
+  const id = async (row: string, gate: 'trust' | 'login' = 'login') => (await reading(['Sign in to orbit', ' Your code: K7·ORBIT', row], { agent: 'gemini', gate })).askId;
+  for (const row of [' Paste code here > {s}', ' Paste code here >   {s}', ' │ > {s} │', ' Paste code here > {s} Checking', ' {s} Paste code here > {s}']) {
+    const at = (glyph: string) => row.replaceAll('{s}', glyph);
+    const first = await id(at('✻'));
+    for (const glyph of ['✽', '✶', '✳', '·', '⠋', '⣟', '◐']) assert.equal(await id(at(glyph)), first, at(glyph));
+    assert.notEqual(await id(at('✻').replace('>', ':')), first, 'its words count');
+    assert.notEqual(await id(at('✻ x')), first, 'and what comes beside it');
+    assert.notEqual(await id(at('✻'), 'trust'), await id(at('✽'), 'trust'), 'a yes to a folder is one like any other');
+  }
+  assert.notEqual(await id(' Paste code here > ✻✻'), await id(' Paste code here > ✻✽'), 'two together are text');
+  const other = (await reading(['Sign in to orbit', ' Your code: K7✻ORBIT', ' Paste code here > ✻'], { agent: 'gemini', gate: 'login' })).askId;
+  assert.notEqual(other, await id(' Paste code here > ✻'), 'and so is one inside a code');
+});
+
 test('an agent at work under a bare question moves without making it another one, and any other word there counts', async () => {
   const drawn = readFileSync(new URL('./fixtures/permission/claude-2.1.358-answered-main-running-80x24.txt', import.meta.url), 'utf8').split('\n').find((l) => l.includes('{t}'))!;
   const id = async (...under: string[]) => (await reading(['', 'Overwrite notes.txt? (y/n)', ...under], { agent: 'mine' })).askId;

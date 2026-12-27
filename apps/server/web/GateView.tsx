@@ -3,7 +3,7 @@ import type { Gate, HostApi, Win } from './api.ts';
 import { showError } from './ask.tsx';
 import { Linked } from './Coded.tsx';
 import { shortLink } from './links.ts';
-import { cleanScreen } from './screenText.ts';
+import { unframed, unwrap } from './screenText.ts';
 import { copyText } from './selection.ts';
 import { useBriefly } from './useBriefly.ts';
 
@@ -27,8 +27,7 @@ const HINT = /^\(?(?:press (?:enter|esc|[a-z])\b|enter (?:to )?(?:continue|confi
 
 /** The screen's words, its links as links and its code where it stands. */
 export function GateText({ text, gate }: { text: string; gate: Gate }) {
-  const lines = cleanScreen(text)
-    .split('\n')
+  const lines = unwrap(unframed(text))
     .map((l) => l.trim())
     .filter((l) => l && !(HINT.test(l) && l.length < 90));
   return (

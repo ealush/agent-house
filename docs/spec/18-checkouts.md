@@ -75,6 +75,9 @@ it: made again, empty, when the branch has done away with it, since an agent kee
 conversation under its folder. A conversation continued there in another agent takes the
 nearest folder that's left. Neither follows a link that leads out of the worktree by now.
 
+A worktree kept behind a link is one checkout by either name, the link's or its real place, which
+is the one git and tmux give: one row, one block of ports, one writer.
+
 If session launch fails after creating a worktree, ah rolls back the checkout, ownership
 claim, and disposable temp directory immediately.
 

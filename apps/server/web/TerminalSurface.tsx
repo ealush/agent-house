@@ -99,6 +99,12 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const room = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const asked = useRef<string | null | undefined>(null);
+  /** Whether the keyboard is anywhere on the card or its bar: it's the terminal's again once they go. */
+  const footHeld = useRef(false);
+  useLayoutEffect(() => {
+    if (!card && document.activeElement === over.current) over.current?.blur();
+  }, [card]);
+  useKeyboardBack(footHeld, card, () => term.current?.focus());
   const sees = useRef((): boolean => true);
   // Put aside to read the terminal under it, this request's card is one low bar. By when it was asked: another size of the
   // window (a phone's keyboard coming up to scroll or type there) may give the same request another id. The next one comes unfolded.
@@ -264,7 +270,18 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
         <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
         {/* Over the terminal's lower part, and no row of it: its height is the size the host is told, and the host reads the request off that window. */}
         {(asking || card) && (
-          <div className={`term-foot ${folded ? 'folded' : ''}`} ref={over} tabIndex={-1}>
+          <div
+            className={`term-foot ${folded ? 'folded' : ''}`}
+            ref={over}
+            tabIndex={-1}
+            onFocus={() => void (footHeld.current = true)}
+            onBlur={({ target }) =>
+              // Left by you, not because what it was on went.
+              requestAnimationFrame(() => {
+                if (target.isConnected && !target.matches(':disabled') && !over.current?.contains(document.activeElement)) footHeld.current = false;
+              })
+            }
+          >
             <div>
               {/* What it asks you itself is answered in its chat. Over the request's own bar, which stays where it is. */}
               {asking && (

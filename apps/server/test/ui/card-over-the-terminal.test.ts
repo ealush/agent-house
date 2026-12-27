@@ -37,7 +37,7 @@ const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a deskt
 /** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
 const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -522,9 +522,9 @@ for (const [engine, type, path] of ENGINES)
     const yes = page.locator('.ask-banner .ask-option').first();
     await yes.waitFor();
     await page.waitForTimeout(1200);
-    const heard = async (what: string, want = false) => {
+    const heard = async (what: string) => {
       await page.waitForTimeout(700);
-      assert.equal(existsSync(`${files.get(name)![0]}.got`), want, what);
+      assert.equal(existsSync(`${files.get(name)![0]}.got`), false, what);
     };
     const at = (await yes.boundingBox())!;
     const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
@@ -565,8 +565,9 @@ for (const [engine, type, path] of ENGINES)
     await page.waitForTimeout(400);
     await press();
     await heard('the press that takes it away');
+    await until(async () => !(await faded()), 5000, 'it looks itself again');
     await press();
-    await heard('with nothing over it', true);
+    await until(() => existsSync(`${files.get(name)![0]}.got`), 5000, 'with nothing over it one press answers');
     await ctx.close();
   });
 
@@ -719,6 +720,57 @@ for (const [engine, type, path] of ENGINES) {
     await ctx.close();
   });
 }
+
+/** What the stand-in shows once its request is over: its empty box. */
+const OVER = [' All done.', '─'.repeat(100), ' ❯ ', '─'.repeat(100)].join('\n');
+for (const [engine, type, path] of ENGINES)
+  for (const on of ['bar', 'Answer'] as const) {
+    const name = `over, on ${on} in ${engine}`;
+    test(`${name}: the terminal has the keyboard again as the request ends, but for a key still down`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+      const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+      t.after(() => own?.close());
+      const { ctx, page } = await open(name, 1280, 720, 12, {}, own ?? browser);
+      asks(name);
+      const got = () => existsSync(`${files.get(name)![0]}.got`);
+      const small = page.getByRole('button', { name: 'Fold this card' });
+      await small.waitFor();
+      await page.waitForTimeout(600);
+      await small.focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.ask-folded').waitFor();
+      if (on === 'Answer') await page.keyboard.press('Tab');
+      const key = on === 'bar' ? 'Enter' : 'Shift';
+      const foot = page.locator('.term-foot');
+      writeFileSync(`${files.get(name)![0]}.next`, OVER);
+      for (let i = 0; i < 300 && (await foot.count()); i++) { await page.keyboard.down(key); await page.waitForTimeout(33); }
+      assert.equal(await foot.count(), 0);
+      for (let i = 0; i < 12; i++) { await page.keyboard.down(key); await page.waitForTimeout(33); }
+      await page.waitForTimeout(400);
+      assert.ok(!got(), 'a key still down says nothing');
+      await page.keyboard.up(key);
+      assert.match((await page.evaluate(() => document.activeElement!.className)), /xterm-helper/);
+      await page.keyboard.press('x');
+      await until(got, 5000, 'the next one is the terminal’s');
+      await ctx.close();
+    });
+  }
+
+test('on a tablet with a keyboard whose first key is Enter, the bar has the keyboard too', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded on a tablet';
+  const { defaultBrowserType: _, ...tablet } = devices['iPad Pro 11 landscape'];
+  const { ctx, page } = await open(name, 1194, 834, 12, tablet);
+  asks(name);
+  const small = page.getByRole('button', { name: 'Fold this card' });
+  await small.waitFor();
+  await page.waitForTimeout(600);
+  await small.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.ask-folded').waitFor();
+  assert.match(await page.evaluate(() => document.activeElement!.className), /term-foot/);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Answer');
+  await ctx.close();
+});
 
 test('a card with a plain Approve comes back by key without a key for the terminal', { skip, timeout: 60_000 }, async () => {
   const name = 'folded by key, a plain Approve';

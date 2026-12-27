@@ -37,6 +37,11 @@ TypeScript sources of truth are named beside each section.
   queued answers `queued` (its `queueId` is the id) and one already typed answers
   `delivered`, with nothing typed twice: each session remembers the ids of its last 64
   delivered messages, across restarts. Without an id, every send is a new message.
+- **A message names the request it answers** (`answerOnce` 2): `prompt`, optional, is the `askId` its sender saw.
+  One key ("2") picks a row of that request; when the session asks something else by now it's 409 `prompt_changed`,
+  when it waits for nothing 409 `not_waiting`, and nothing is typed or queued. Words that would be typed as the
+  answer to another request are refused the same way; words that wait for a picker, or go in as a message, go on
+  as before. An older host doesn't read it.
 
 Every feature and its current version is in [`versions.json`](../../packages/protocol/versions.json). The
 ones this page is about:
@@ -570,8 +575,10 @@ resolved           the agent is working again (by the attempt, by itself, or by 
 ```
 
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
-conversation hasn't moved on since the failure (a newer turn in the transcript), the
-last attempt's message isn't still queued. Then it sends **one** continuation
+conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
+transcript; for every other agent ah can read, an answer from the model, as the chat shows
+it: a turn refused without a word leaves only your message), the last attempt's message
+isn't still queued. Then it sends **one** continuation
 (`recovery.prompt`, "Continue where you left off.") through the normal send path,
 queued under an id naming the attempt, which resumes an ended session first: the same
 conversation, the same launch choices. If work is already queued, it only resumes and
@@ -626,10 +633,10 @@ Sources: `server/usage/{ingest,prices,service}.ts`. Read every minute, increment
 
 | Field | Source | Means |
 |---|---|---|
-| tokens (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`) | `local_telemetry` | read from the agent's own transcript on this host. Claude Code: each message's `usage`, counted **once** per message id (it repeats it on every line of a message). Codex: each turn's `token_count` (`cached_input_tokens` split out of input; reasoning is part of output) |
+| tokens (`input`, `output`, `cacheRead`, `cacheWrite`, `reasoning`) | `local_telemetry` | read from the agent's own transcript on this host. Claude Code: each message's `usage`, counted **once** per message id (it repeats it on every line of a message); of its cache writes, those kept for an hour are told apart, as they cost more. Codex: each turn's `token_count` (`cached_input_tokens` split out of input; reasoning is part of output) |
 | rate-limit windows | `provider_telemetry` | what Codex recorded the provider told it (`used_percent`, window length, reset) |
 | cooldowns | `screen` / `transcript` | a limit notice or error line (from recovery, CND-5) with its reset |
-| `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's and OpenAI's as of 2026-12-12) or your price (`configured`); **never a bill** |
+| `cost.estimateUsd` | estimate | at list price (`basis: list_price`, Anthropic's as of 2026-12-27, OpenAI's as of 2026-12-12) or your price (`configured`); **never a bill** |
 | `cost.billing` | your config | `api`, `subscription` or `unknown` per provider: a subscription doesn't bill per token |
 | anything else | unknown | agents that record no usage (Gemini, Grok, opencode, Hermes, Cursor, …) are unknown, not zero; tokens with no price are `unpricedTokens`, left out of the estimate, not counted as free |
 
@@ -639,13 +646,20 @@ the only use of limits is that **jobs wait** for an agent whose provider stated 
 Nothing switches provider or model.
 
 **Bounded.** Daily rows per conversation and model (`usage.retentionDays`, 400); limit
-samples kept when they change, 30 days. A pass reads at most 64 MB, from where the last
-one stopped, so a long transcript is read once. A rewritten transcript is recounted, not
+samples kept when they change, 30 days. A pass reads at most 64 MB of what's new, from where
+the last one stopped, so a long transcript is read once. A rewritten transcript is recounted, not
 added; a transcript ah copied (a fork, a native continuation, a move from another host)
 counts only what's written to it after the copy, since its history counted where it
 happened.
 
-Config: `usage: { retentionDays, prices: { "<model id>": { input, output, cacheRead?, cacheWrite? } }, billing: { anthropic: 'subscription', openai: 'api' } }` (USD per million tokens).
+**Counted before an hour's cache writes were told apart.** Every cache write was priced as a
+five-minute one. Each Claude transcript counted then is read once more, for those alone. That
+reading counts against the 64 MB, but takes a transcript whole: one longer than that goes in a
+single pass. So the estimates of past days rise, the more the larger the share for an hour
+(12 % in a test where it was half of the writes); their tokens and messages don't change. A
+day whose transcript is gone stays as it was, too low beside the others.
+
+Config: `usage: { retentionDays, prices: { "<model id>": { input, output, cacheRead?, cacheWrite?, cacheWrite1h? } }, billing: { anthropic: 'subscription', openai: 'api' } }` (USD per million tokens; `cacheWrite` is for an hour's too unless `cacheWrite1h` is given).
 
 ### Routes
 

@@ -13,6 +13,8 @@ export type Request = {
   cut?: boolean;
   /** When the hook reported it. Epoch seconds. */
   at?: number;
+  /** Reported by a hook: how its screen alone reads. It may have been seen before its hook told. */
+  asDrawn?: () => Request | null;
 };
 
 /** `goneAt`: when it was last found off the screen, while that may still be a redraw. */
@@ -26,6 +28,14 @@ const KEY_MAX = 2000;
 const same = (a: WaitClock, b: Request) =>
   a.key === b.key || (!!a.drawn && !!b.drawn && (!!a.cut || !!b.cut) && (a.key.endsWith(b.key) || b.key.endsWith(a.key)));
 
+/** Whether what it asks now is what it asked: also where that was read off the screen, and its hook tells of it since. */
+function goesOn(prev: WaitClock, asks: Request): boolean {
+  const next = { ...asks, key: asks.key.slice(-KEY_MAX) };
+  if (same(prev, next)) return true;
+  const drawn = prev.drawn && !asks.drawn ? asks.asDrawn?.() : null;
+  return !!drawn && same(prev, { ...drawn, key: drawn.key.slice(-KEY_MAX) });
+}
+
 /** The clock after a pass that found the session asking `asks`, or nothing (null). Pure. */
 export function tickWait(prev: WaitClock | null, asks: Request | null, now: number): WaitClock | null {
   if (!asks) {
@@ -34,17 +44,17 @@ export function tickWait(prev: WaitClock | null, asks: Request | null, now: numb
     return now - goneAt < REDRAW ? { ...prev, goneAt } : null;
   }
   const next = { ...asks, key: asks.key.slice(-KEY_MAX) };
-  const goes = prev && (prev.goneAt === undefined || now - prev.goneAt < REDRAW) && same(prev, next) ? prev : null;
+  const goes = prev && (prev.goneAt === undefined || now - prev.goneAt < REDRAW) && goesOn(prev, asks) ? prev : null;
   // Known whole once, it stays known whole.
   const known = goes && next.cut ? goes : next;
   return { since: goes?.since ?? Math.min(asks.at || now, now), key: known.key, ...(known.drawn ? { drawn: true } : {}), ...(known.cut ? { cut: true } : {}) };
 }
 
 /** When it last asked, or what it asked was answered or went: after any time before, so it differs each time. */
-function lastAsk(was: unknown, saved: unknown, prev: WaitClock | null, next: WaitClock | null, now: number): number | undefined {
-  const goesOn = prev && next ? prev.since === next.since && same(prev, next) : !saved && !next;
+function lastAsk(was: unknown, saved: unknown, prev: WaitClock | null, next: WaitClock | null, asks: Request | null, now: number): number | undefined {
+  const still = prev && next ? prev.since === next.since && (!asks || goesOn(prev, asks)) : !saved && !next;
   const last = typeof was === 'number' ? was : undefined;
-  return goesOn ? last : Math.max(now, (last ?? 0) + 1);
+  return still ? last : Math.max(now, (last ?? 0) + 1);
 }
 
 type Meta = { get(id: string): { meta: Record<string, unknown> } | null | undefined; setMeta(id: string, key: string, value: unknown): void };
@@ -55,7 +65,7 @@ export function waitedSince(registry: Meta, uid: string, asks: Request | null, b
   const saved = meta?.['ah.waiting'] as WaitClock | undefined;
   const prev = typeof saved?.since === 'number' && typeof saved.key === 'string' && saved.since >= Math.floor(born) ? saved : null;
   const next = tickWait(prev, asks, now);
-  const last = lastAsk(meta?.['ah.lastAsk'], saved, prev, next, now);
+  const last = lastAsk(meta?.['ah.lastAsk'], saved, prev, next, asks, now);
   if (last !== meta?.['ah.lastAsk']) registry.setMeta(uid, 'ah.lastAsk', last);
   if (JSON.stringify(saved) !== JSON.stringify(next ?? undefined)) registry.setMeta(uid, 'ah.waiting', next ?? undefined);
   return asks ? next!.since : null;

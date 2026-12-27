@@ -45,9 +45,12 @@ const YES = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask 
 const run = (command: string, about: string) => ({ kind: 'command', text: `Bash command\n\n  ${command}\n  ${about}\n\nDo you want to proceed?` });
 const LONG = Array.from({ length: 12 }, (_, i) => `  ./keys/rotate.sh --step ${i + 1}`).join('\n').trim();
 const ASKS = {
-  approve: { ask: run('./keys/rotate.sh', 'Rotate the API signing keys'), detail: './keys/rotate.sh' },
-  picker: { ask: { ...run('./keys/rotate.sh', 'Rotate the API signing keys'), options: YES }, detail: './keys/rotate.sh' },
-  long: { ask: run(LONG, 'Rotate the API signing keys'), detail: LONG },
+  approve: { ask: run('./keys/rotate.sh', 'Rotate the API signing keys'), detail: '$ ./keys/rotate.sh' },
+  picker: { ask: { ...run('./keys/rotate.sh', 'Rotate the API signing keys'), options: YES }, detail: '$ ./keys/rotate.sh' },
+  long: { ask: run(LONG, 'Rotate the API signing keys'), detail: `$ ${LONG}` },
+  // A row of it begins with Codex's mark: told by its hook, and where ah can't tell that all of it is there.
+  marked: { ask: { kind: 'command', cut: false, text: 'Bash command\n  rm -rf ~/work\n  $ ls\n  Tidy up\nDo you want to proceed?', options: YES }, detail: '$ rm -rf ~/work\n$ ls' },
+  markedPart: { ask: { kind: 'tool', cut: true, unseen: true, text: '(Part of this may be missing: read it in the terminal before you answer.)\nBash command\n  rm -rf ~/work\n  $ ls\nDo you want to proceed?', options: YES }, detail: null, answerable: false },
   question: { ask: { kind: 'choice', text: 'Where should sessions live?', questions: [{ question: 'Where should sessions live?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite (Recommended)', description: 'One file beside the others' }, { label: 'Redis', description: 'Shared by every host' }] }] }, detail: undefined },
 } as const;
 type Kind = keyof typeof ASKS;
@@ -237,3 +240,13 @@ for (const desktop of [false, true]) for (const talk of ['long', 'short', 'none'
     await ctx.close();
   });
 }
+
+for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: a command with a row that begins with "$ " stands whole in its band`, { skip, timeout: 60_000 }, async () => {
+  for (const kind of ['marked', 'markedPart'] as const) for (const where of ['inbox', 'gui'] as const) {
+    const { ctx, page } = await open('light', desktop, where, kind);
+    const card = page.locator(where === 'inbox' ? '.card-needs' : '.gui .approval');
+    assert.match((await card.locator('.ask-command').first().innerText()).trim(), /^\$ rm -rf ~\/work\n\$ ls$/, `${kind}, ${where}`);
+    assert.equal(await card.locator('.ask-desc', { hasText: 'rm -rf' }).count(), 0, `${kind}, ${where}: no part of it is words about it`);
+    await ctx.close();
+  }
+});

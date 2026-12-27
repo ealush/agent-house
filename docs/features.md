@@ -116,7 +116,8 @@ It never changes the model, provider or permissions. It is off unless you turn i
 ## Usage
 
 - Tokens by model, provider, day and conversation.
-- How close you are to the limits your agents report.
+- How much of your limits is used, for Codex. Claude Code tells that only to its own `/usage` and status
+  line, not in the files Agent House reads. There you see a limit once it's reached, with when it resets.
 - An estimated cost at list prices. Your plan may bill differently.
 
 Everything is read from the agents' own files on your computer. Export it as CSV or JSON.
@@ -145,7 +146,11 @@ A Chief of Staff is an agent that runs a Space for you. Tell it what you want in
 
 - start other agents, on any of your [computers](#several-computers), and give each its part;
 - follow them, answer routine questions and pass results along;
-- leave to you what only you should decide, such as anything destructive.
+- approve its workers' routine requests, and leave to you what only you should decide: anything destructive, and
+  whatever installs software on the computer, starts or stops services, publishes, shows secrets or can't be read
+  for sure.
+
+What it approved stands in the worker's conversation: "Approved by another session", its name, and the command.
 
 Its workers show under it, and you can open and talk to any of them yourself. Workers can report to the Chief
 but can't control it.

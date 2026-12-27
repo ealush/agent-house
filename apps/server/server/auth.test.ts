@@ -227,6 +227,98 @@ test('starting on an auth file from before: a sign-in whose passkey is gone ends
   assert.equal(ended().length, 2, 'nothing more at the next start');
 });
 
+test("an app's sign-in with alerts on, unused past the idle limit, is kept for those alone till its last day", async (t) => {
+  const auth = new Auth(cfg);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const said: string[] = [];
+  const on = new Set<string>();
+  auth.hasAlerts = (id) => on.has(id);
+  auth.onSessionEnd = (id, expired) => said.push(`ended ${id}${expired ? ' by itself' : ''}`);
+  auth.onAlertsOnly = (id) => said.push(`alerts only ${id}`);
+  auth.onAlertsMoved = (from, to) => (on.delete(from), on.add(to), said.push(`moved ${from} ${to}`));
+  const key = (id: string) => ({ id, publicKey: 'x', label: id, createdAt: 0, lastUsedAt: 0 });
+  const signIn = (device: string) => {
+    const got = (auth as any).newBearerSession(req(), key(device)) as { token: string; sessionId: string };
+    return { id: got.sessionId, use: () => auth.identify(req({ authorization: `Bearer ${got.token}` })) };
+  };
+  const hours = (n: number) => t.mock.timers.tick(n * 3600_000);
+  const listed = (id: string) => auth.overview(null).sessions.find((s) => s.id === id)?.alertsOnly;
+  const [phone, mute] = [signIn('phone'), signIn('mute')];
+  on.add(phone.id);
+  const caller = phone.use()!;
+  let closed = 0;
+  auth.track(caller, { close: () => closed++ });
+  const preview = auth.nativePreviewSession(caller);
+  const half = auth.nativeEnrollOptions(req(), caller, undefined);
+  hours(24.1);
+  assert.equal(closed, 1, 'what it had open closes');
+  assert.deepEqual([listed(phone.id), listed(mute.id)], [true, undefined]);
+  assert.ok(said.includes(`alerts only ${phone.id}`) && said.includes(`ended ${mute.id} by itself`));
+  assert.deepEqual([phone.use(), auth.holds(caller), auth.stands(phone.id), auth.mayAlert(phone.id)], [null, false, false, true]);
+  assert.equal(auth.identify(req({ cookie: `${preview.names.http}=${preview.value}` })), null, 'nor does the page it had open');
+  // What it began adding while it held isn't finished by it now. (Its five minutes, put back.)
+  (auth as any).challenges.get(half.challengeId).expires = Date.now() + 60_000;
+  assert.throws(() => auth.nativeEnrollVerify(req(), half.challengeId, 'x', 'x', 'x'), /signed out/);
+  // Asked for again and again it stays what it is; nothing brings it back.
+  hours(24);
+  assert.equal(phone.use(), null);
+  assert.equal(new Auth({ ...cfg, idleHours: 1000 }).stands(phone.id), false, 'nor a longer limit, set later');
+  // Signed in again: the alerts are the new one's.
+  const again = signIn('phone');
+  assert.ok(said.includes(`moved ${phone.id} ${again.id}`) && said.includes(`ended ${phone.id}`));
+  assert.equal(listed(phone.id), undefined);
+  // An older one of the same device isn't kept beside it.
+  hours(24.1);
+  assert.equal(listed(again.id), true);
+  hours(28 * 24);
+  assert.equal(auth.mayAlert(again.id), true, 'its 29th day');
+  hours(24);
+  assert.equal(auth.mayAlert(again.id), false, 'and 30 is the last');
+  assert.ok(said.includes(`ended ${again.id} by itself`));
+});
+
+test('an app that turned its alerts off, or signed in twice, leaves no second sign-in for them', (t) => {
+  const auth = new Auth(cfg);
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.now() });
+  const on = new Set<string>();
+  auth.hasAlerts = (id) => on.has(id);
+  const signIn = (): string => (t.mock.timers.tick(1000), (auth as any).newBearerSession(req(), { id: 'twice', publicKey: 'x', label: 'x', createdAt: 0, lastUsedAt: 0 }).sessionId);
+  const [a, b] = [signIn(), signIn()];
+  on.add(a).add(b);
+  t.mock.timers.tick(24.1 * 3600_000);
+  assert.deepEqual([auth.mayAlert(a), auth.mayAlert(b)], [false, true]);
+  on.delete(b);
+  auth.prune();
+  assert.equal(auth.mayAlert(b), false, 'its alerts are off: nothing to stay for');
+});
+
+test("signing out of one left only its alerts: answered before it's looked up, so the time says nothing, and ended in the same turn", async () => {
+  const { authRoutes } = await import('./api/auth.ts');
+  const { match } = await import('./api/router.ts');
+  const auth = new Auth(cfg);
+  auth.hasAlerts = () => true;
+  const signIn = (device: string) => (auth as any).newBearerSession(req(), { id: device, publicKey: 'x', label: device, createdAt: 0, lastUsedAt: 0 }) as { token: string; sessionId: string };
+  const [mine, other, held] = [signIn('mine'), signIn('other'), signIn('held')];
+  for (const s of (auth as any).store.sessions) if (s.id === mine.sessionId || s.id === other.sessionId) s.lastSeenAt -= 25 * 3600_000;
+  auth.prune();
+  const route = match(authRoutes({ auth } as any), 'POST', '/api/auth/logout')!;
+  const steps: string[] = [];
+  const look = auth.signOutAlerts.bind(auth);
+  auth.signOutAlerts = (r) => (steps.push('looked'), look(r));
+  const out = (authorization?: string) => {
+    steps.length = 0;
+    const res = { setHeader: () => {}, writeHead: (n: number) => steps.push(String(n)), end: (b: string) => steps.push(b) };
+    void route.route.run({ req: req(authorization ? { authorization } : {}), res, url: new URL('http://x/'), m: route.m, caller: null } as any);
+    return steps.join(' ');
+  };
+  const said = '200 {"ok":true} looked';
+  // A live one's secret comes with a caller, so it isn't this route's to end without one.
+  for (const secret of [undefined, 'Bearer nope', `Bearer ${mine.sessionId}`, `Bearer ${held.token}`, `Basic ${mine.token}`]) assert.equal(out(secret), said);
+  assert.deepEqual([mine, other, held].map((s) => auth.mayAlert(s.sessionId)), [true, true, true]);
+  assert.equal(out(`Bearer ${mine.token}`), said);
+  assert.deepEqual([mine, other, held].map((s) => auth.mayAlert(s.sessionId)), [false, true, true], 'and only its own');
+});
+
 test('an unreadable auth store refuses to start rather than starting empty', async () => {
   writeFileSync(join(process.env.XDG_STATE_HOME!, 'ah', 'auth.json'), '{ not json');
   assert.throws(() => new Auth(cfg), /unreadable/);
