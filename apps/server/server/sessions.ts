@@ -1310,7 +1310,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         const seenAt = seen?.at ?? now;
         limit = screenLimit(tail, seenAt, now);
         const when = limit?.match(/resets (.+)$/)?.[1];
-        limitResetsAt = when ? resetTime(when, seenAt) : null;
+        limitResetsAt = when ? resetTime(when, seenAt, limit!) : null;
       }
       const prompt = !agent && !hookDetail && atShellPrompt(w.command, procs, w.panePid, quiet);
       const detail = limit && status !== 'busy' && status !== 'waiting'
