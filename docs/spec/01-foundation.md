@@ -271,7 +271,8 @@ The warning changes neither the request's id nor its clock.
 - Peers trust with revocable tokens: made in Settings → Security on the peer, by a person signed in;
   `ah peers trust <peer> <token>` on the hub.
 - The Inbox, sidebar, switcher and History merge every host; keys are
-  `host/uid` for peers.
+  `host/uid` for peers. A terminal is its host's too: tmux numbers windows alike on every machine,
+  so a number alone never says which one.
 - A session moves to another host with `ah move` or *Move to another machine*
   ([CND-3](13-conductor.md), [HSE-8](20-one-house.md#hse-8-moving-a-session)).
 - A machine that runs sessions for this ah, rather than one of its own, is a joined

@@ -75,16 +75,20 @@ const PARK_MS = 4000;
 const PARK_MAX = 3;
 const parked = new Map<string, Live>();
 
+/** Which terminal it is, and on which host: two hosts in one page number their windows alike, and one's keys are never for the other. */
+const placeOf = (wsUrl: Props['wsUrl'], windowId: string) => wsUrl(windowId, 0, 0);
+
 function park(l: Live) {
+  const at = placeOf(l.on.wsUrl, l.windowId);
   l.el.remove();
   l.on = { ...l.on, transform: undefined, gone: () => {}, conn: (c) => void (l.conn = c) };
-  const old = parked.get(l.windowId);
+  const old = parked.get(at);
   if (old && old !== l) old.dispose();
-  parked.delete(l.windowId);
-  parked.set(l.windowId, l);
+  parked.delete(at);
+  parked.set(at, l);
   l.timer = window.setTimeout(() => {
-    if (parked.get(l.windowId) !== l) return;
-    parked.delete(l.windowId);
+    if (parked.get(at) !== l) return;
+    parked.delete(at);
     l.dispose();
   }, PARK_MS);
   for (const [id, oldest] of parked) {
@@ -95,10 +99,11 @@ function park(l: Live) {
   }
 }
 
-function adopt(windowId: string): Live | null {
-  const l = parked.get(windowId);
+function adopt(wsUrl: Props['wsUrl'], windowId: string): Live | null {
+  const at = placeOf(wsUrl, windowId);
+  const l = parked.get(at);
   if (!l) return null;
-  parked.delete(windowId);
+  parked.delete(at);
   clearTimeout(l.timer);
   return l;
 }
@@ -338,7 +343,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
   // The window's live terminal: the one parked for it if it was just shown, else a new one.
   useLayoutEffect(() => {
     const target = host.current!;
-    const was = adopt(windowId);
+    const was = adopt(wsUrl, windowId);
     const l = was ?? create(windowId, target, handlers);
     if (was) {
       target.appendChild(was.el);
