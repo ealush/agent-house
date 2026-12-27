@@ -203,6 +203,19 @@ test("a dangerous command, and a yes that lasts, are approved by a person; a pla
     assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], `${who}, cut off: ${r.body}`);
   }
   assert.equal(s.keys(), '', 'nothing typed');
+  // Nor is a job of yours that types its key: nobody looks when it runs.
+  const job = async (text: string) => {
+    const { id } = (await http(ah, 'POST', '/api/jobs', { token: app, origin: null, body: { name: 'Goes on', action: { kind: 'send', target: s.uid, text }, trigger: { kind: 'manual' } } })).json();
+    assert.equal((await http(ah, 'POST', `/api/jobs/${id}/run`, { token: app, origin: null, body: {} })).status, 200);
+    return until(async () => (await http(ah, 'GET', `/api/jobs/${id}`, { token: app, origin: null })).json().runs.find((r: any) => s.keys() || r.error || /succeeded|failed/.test(r.state)), 15_000, 'the job ran');
+  };
+  const ran = await job('1');
+  assert.deepEqual([s.keys(), ran.state], ['', 'failed'], JSON.stringify(ran));
+  assert.match(JSON.stringify(ran), /nobody looks when a job runs/);
+  const no = w.ask.options.find((o: any) => /^No\b/.test(o.label)).key;
+  await job(no);
+  assert.equal(s.keys(), `KEY:"${no}"\n`, 'its no goes in, as before');
+  writeFileSync(join(logs, 'keys.log'), '');
   w = await prompted(/^(?![\s\S]*&& git push)[\s\S]*git push --force/, 'git push --force origin main');
   for (const [who, call] of others()) {
     refused(await http(ah, 'POST', at('answer'), { ...call, body: { answer: 'approve', prompt: w.askId } }), 'guardrail_blocked', who);

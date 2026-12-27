@@ -392,3 +392,20 @@ for (const { screens, ask, says, hooks } of WAITS_OVER_BOX) {
     }
   });
 }
+
+test('in a pane too short for its answers, those in sight are yours to give, and Esc where its foot names it', async () => {
+  for (const [key, types] of [['1', '1'], ['Escape', '\x1b']]) {
+    const { ah, uid, log, window, hook } = await session('49x10', 'subagent-49x10');
+    try {
+      turn(hook);
+      hook(PROMPT);
+      const w = await until(async () => { const w = await window(); return w?.status === 'waiting' && w.ask?.options?.length ? w : null; }, 10_000, 'needs you');
+      assert.deepEqual([w.ask.options.map((o: any) => o.key), w.ask.cut, w.ask.unseen, w.answerable], [['1', '2', 'Escape'], true, true, false]);
+      const r = await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key, prompt: w.askId } });
+      assert.equal(r.status, 200, r.body);
+      await until(() => keys(log) === types, 5000, `answered with ${key}`);
+    } finally {
+      await cleanup(ah);
+    }
+  }
+});

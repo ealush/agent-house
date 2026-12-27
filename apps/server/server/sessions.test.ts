@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { agyQuota, takesEnter, folderGone, notUp, undrawn, requestGone, computeStatus, outputQuiet, flagOnlyMode, footerMode, screenAsks, adoptTranscripts, hasToolWork, turnToolWork, atShellPrompt, processNames, resetTime, screenLimit, shellDetail, stillScreen, trackContent, repoInfo, commandBusy, type Ask, type StatusInput, type WindowView } from './sessions.ts';
 import { turnRowShows } from './codexTurn.ts';
 import { DEFAULT_PRESETS, loadConfig } from './config.ts';
-import { beginsOn, parsePicker, screenLines } from './choices.ts';
+import { approves, beginsOn, parsePicker, readsAsNo, screenLines } from './choices.ts';
+import { PART_NOTE, toldOf } from './permission.ts';
+import { guarded } from './supervision.ts';
 import { ownBoxUp } from './agentgate.ts';
 import { AGY_COMMAND_NARROW, AGY_QUOTA_NARROW, AGY_RSYNC_NARROW, AGY_TASK_AT_PROMPT, AGY_TASK_AT_PROMPT_NARROW, AGY_TURN_WITH_TASK_NARROW } from '../test/agy.ts';
 
@@ -828,6 +830,66 @@ test('every recorded request keeps its yes, and one that is cut or whose agent h
   // What it asks about stands over the line, not under it.
   assert.equal((await reading(['─'.repeat(60), ' Create file', ' run.sh', '─'.repeat(60), ' rm -rf ./data', '─'.repeat(60), ' Do you want to create run.sh?', ' ❯ 1. Yes', '   2. No'], { cols: 60 })).ask.unseen, true);
   for (const rows of [AGY_COMMAND_NARROW, AGY_RSYNC_NARROW]) assert.equal((await reading(rows, { agent: 'gemini', cols: 49 })).ask.unseen, true, 'its command is not shown in a narrow window');
+});
+
+// As a phone's terminal shows a long command: its beginning is off the pane, Claude Code warns of it, and counts down under that.
+const NARROW = [
+  ' │ node /var/tmp/orbit/scratchpad/try.mts', ' │  2>&1 | grep -v Warn;', ' │  node_modules/.bin/tsc --noEmit -p . | head', '╌'.repeat(49),
+  ' Dangerous rm operation not ruled out — the shell', ' may read this command differently than it was', ' parsed', '',
+  ' ⚠ Claude Code will automatically block this', ' request in 1:32, to avoid holding up an', ' unattended session', '',
+  ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and switch to auto mode · auto mode', '      handles these prompts for you', '   3. No', ' ↑ 14 more lines', ' tab to amend · ctrl+x ctrl+k t… · esc to cancel',
+];
+
+test("a request seen in part has every answer its terminal shows, in its words and order, and says that part may be missing", async () => {
+  const rows = ['1 Yes', '2 Yes, and switch to auto mode · auto mode handles these prompts for you', '3 No'];
+  const given = (ask: Ask) => ask.options?.map((o) => `${o.key} ${o.label}`);
+  for (const hook of [undefined, { kind: 'command', text: 'node /var/tmp/orbit/scratchpad/try.mts', exact: false } as Ask]) {
+    const { ask, askId } = await reading(NARROW, { cols: 49, hook });
+    assert.deepEqual([ask.cut, ask.unseen, given(ask)], [true, true, rows], hook ? 'told by its hook' : 'from its screen');
+    // The countdown moves, and it's the same request.
+    assert.equal((await reading(NARROW.map((l) => l.replace('1:32', '0:41')), { cols: 49, hook })).askId, askId);
+    // Whoever asks: a session or a Chief says no more yes to it than before, and an alert has no Approve.
+    assert.ok(guarded(ask, toldOf(ask), { tells: true }));
+    assert.equal(approves(NARROW, [NARROW[0]], ['Enter'], ask).yes, false);
+    assert.equal(ask.whole, undefined);
+  }
+  // An agent ah knows no proof of, though all of its request may stand there.
+  const { ask } = await reading(ruled(['ls']), { agent: 'muse' });
+  assert.deepEqual([ask.unseen, ask.cut, ask.text.split('\n')[0], ask.options?.map((o) => o.label)], [true, true, PART_NOTE, ['Yes', 'No']]);
+  assert.equal(guarded(ask, toldOf(ask))?.rule, 'not_on_screen', 'nor does another session, whose yes was refused for want of a row');
+});
+
+test('in a pane too short for its answers, those in sight are given, and the way out its foot names', async () => {
+  const at = async (name: string, hook?: Ask) => {
+    const rows = readFileSync(new URL(`./fixtures/permission/claude-2.1.358-subagent-${name}.txt`, import.meta.url), 'utf8').split('\n');
+    return reading(rows, { cols: 49, hook });
+  };
+  for (const hook of [undefined, HOOK]) {
+    for (const [name, keys] of [['49x10', ['1', '2', 'Escape']], ['49x8', ['1', 'Escape']], ['moved-49x10', ['2', '3', 'Escape']], ['49x20', ['1', '2', '3', '4']]] as const) {
+      const { ask } = await at(name, hook);
+      assert.deepEqual([ask.unseen, ask.options?.map((o) => o.key)], [true, [...keys]], name);
+      assert.ok(ask.options!.some((o) => readsAsNo(o.label)), `${name}: never a yes without a no`);
+    }
+  }
+});
+
+test('no recorded request has a yes and no no', async () => {
+  const dir = new URL('./fixtures/permission/', import.meta.url);
+  const short: string[] = [];
+  for (const f of readdirSync(dir).filter((f) => f.endsWith('.txt'))) {
+    const [agent] = f.split('-');
+    const cols = Number(/-(\d+)x\d+\.txt$/.exec(f)![1]);
+    const rows = readFileSync(new URL(f, dir), 'utf8').trimEnd().split('\n');
+    if (!parsePicker(screenLines(rows.join('\n'), 40, cols).lines)) continue;
+    const { ask } = await reading(rows, { cols, agent });
+    assert.ok(ask.options?.some((o) => readsAsNo(o.label)), `${f}: ${ask.options?.map((o) => o.label).join(' | ')}`);
+    assert.ok(!ask.options!.some((o) => /\b(?:enter|esc) to \w+/i.test(`${o.label} ${o.description ?? ''}`)), `${f}: its foot isn't an answer's`);
+    if (agent === 'codex' && ask.options!.at(-1)!.key === 'Escape') {
+      short.push(f);
+      assert.deepEqual(ask.options!.map((o) => [o.key, o.label]), [['y', 'Yes, proceed'], ['p', "Yes, and don't ask again for commands that start with `touch orbit-01.txt`"], ['Escape', 'Cancel (esc)']]);
+    }
+  }
+  assert.deepEqual(short.sort(), ['codex-0.180.0-long-49x13.txt', 'codex-0.180.0-long-inline-49x13.txt'], 'its No is off the pane, and its foot has the way out');
 });
 
 test("a message's words are its own only in the field, and what a request may share with one doesn't make it the field", () => {

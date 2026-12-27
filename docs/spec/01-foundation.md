@@ -179,6 +179,9 @@ told of the command, which may be another agent's. Without that proof `ask.unsee
 Its answers are all given, its yes too, with "Part of this may be missing" over them: whether to
 read the rest first is the owner's to decide. The yes is theirs alone, by its own row: a Chief, another session or a caller
 nobody can name is refused (`guarded`), and so is Approve's key, which an alert may offer without showing the request.
+In a pane too short for its answers (a phone with its keyboard up) those in sight are given. Where none of them says no,
+"Cancel" is one too, as its foot says that Esc cancels: never a yes without a no. A job, a continuation or anything else
+that runs with nobody there gives no such yes, whoever set it up (`unattended`); its no goes in.
 
 Two requests that are cut off and show the same rows are one to ah: an answer given for the
 first can reach the second.

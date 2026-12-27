@@ -19,9 +19,9 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
+import { PART_NOTE, asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { beginsOn, screenLines, agyWriting, approves, approving, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -719,7 +719,14 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
   // else's is refused for `cut` (supervision.ts).
   const plan = !!ask.options?.length && !!begins?.plan?.(parsePicker(all)?.start ?? -1);
   const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!begins || (!!ask.cut && !plan));
-  if (unseen) ask = stillTold(ask, { ...ask, unseen: true });
+  if (unseen) {
+    // In a pane too short for its answers, those in sight: no part of its id, which stays as the cursor moves.
+    const picker = parsePicker(all);
+    const options = picker && (picker.clipped || ask.options?.length) ? answersOf(picker, all) : ask.options;
+    // What ah can't tell of is said in words too: installed apps know `cut`, and nothing of `unseen`.
+    const doubt = ask.cut ? {} : { kind: ask.kind === 'command' ? ('tool' as const) : ask.kind, text: `${PART_NOTE}\n${ask.text}`, cut: true };
+    ask = stillTold(ask, { ...ask, ...doubt, unseen: true, ...(options ? { options } : {}) });
+  }
   still ??= plain.text;
   return { ask, asks: plain, still, permission, askId: askFingerprint(plain, hook?.ask?.questions, permission ? hook!.at : undefined, still) };
 }
