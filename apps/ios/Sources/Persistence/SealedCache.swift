@@ -97,18 +97,6 @@ struct CredentialVault: Sendable {
         try store.set(credential.map { try JSONEncoder().encode($0) }, for: credentialAccount(origin))
     }
 
-    private func refusedAccount(_ origin: String) -> String { "refused:\(origin)" }
-
-    /// The bearer the host last refused. It opens nothing, but unused for a day the host goes on alerting
-    /// this device by it: signing out with it ends that.
-    func refused(origin: String) -> String? {
-        (try? store.data(for: refusedAccount(origin))).flatMap { String(data: $0, encoding: .utf8) }
-    }
-
-    func saveRefused(_ token: String?, origin: String) throws {
-        try store.set(token.map { Data($0.utf8) }, for: refusedAccount(origin))
-    }
-
     private static let pendingLogoutsAccount = "pending-logouts"
 
     /// Sign-ins this device ended locally while their host couldn't be told (offline): the

@@ -44,7 +44,6 @@ private final class FakeHost: HTTPTransport, @unchecked Sendable {
     private var _apple: [String: Any]?
     private var _sender = "sender-1"
     private var _offline = false
-    private var _bearer: String?
 
     init(_ kind: Kind) { _kind = kind }
 
@@ -52,8 +51,6 @@ private final class FakeHost: HTTPTransport, @unchecked Sendable {
     var sender: String { get { lock.withLock { _sender } } set { lock.withLock { _sender = newValue } } }
     var offline: Bool { get { lock.withLock { _offline } } set { lock.withLock { _offline = newValue } } }
     var puts: [RelayRegistration] { lock.withLock { _puts } }
-    /// What the last request carried.
-    var bearer: String? { lock.withLock { _bearer } }
     var appleToken: String? { lock.withLock { _apple?["token"] as? String } }
     var relayIsOn: Bool { lock.withLock { _registration != nil } }
     /// What it was asked since the last look.
@@ -66,7 +63,6 @@ private final class FakeHost: HTTPTransport, @unchecked Sendable {
             if _offline { throw URLError(.notConnectedToInternet) }
             let what = "\(request.httpMethod ?? "GET") \(request.url!.path)"
             _asked.append(what)
-            _bearer = request.value(forHTTPHeaderField: "Authorization")
             let body = request.httpBody ?? Data()
             var status = 200
             var answer: [String: Any] = [:]
@@ -313,41 +309,17 @@ private struct Device {
     let mine = PushSignIn(sender: "s", secret: PushBox.newSecret()), other = PushSignIn(sender: "o", secret: PushBox.newSecret())
     let origin = "https://box.tail.ts.net"
     let account = Account(origin: origin, hostname: "box", deviceId: "d", label: "iPhone", enrolledAt: 1, lastUsedAt: 1)
-    for end in ["lock", "forget"] {
+    for end in ["lock", "forget", "ended by the host"] {
         try services.pushSignIns.set(mine, origin: origin)
         try services.pushSignIns.set(other, origin: "https://desk.tail.ts.net")
         let session = AccountSession(account: account, credential: NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4_000_000_000_000, idleHours: 720), services: services)
         switch end {
         case "lock": await session.lock()
-        default: await session.forget()
+        case "forget": await session.forget()
+        default: session.signedOutByHost()
         }
         #expect(try services.pushSignIns.all() == ["https://desk.tail.ts.net": other], "\(end)")
     }
-}
-
-/// Unused for a day the host refuses this device and goes on alerting it: it can still open those, and
-/// forgetting the host here ends them there.
-@MainActor
-@Test func refusedAfterADayItsAlertsOpenAndForgettingTheHostEndsThem() async throws {
-    let host = FakeHost(.relay)
-    let services = AppServices(
-        database: try AppDatabase(directory: nil), vault: CredentialVault(store: MemorySecretStore()), keys: MemoryDeviceKeyStore(),
-        transport: host, device: DeviceDescriptor(name: "iPhone", client: "c"), allowLoopback: true, alertSecrets: MemorySecretStore())
-    let origin = "https://box.tail.ts.net"
-    let account = Account(origin: origin, hostname: "box", deviceId: "d", label: "iPhone", enrolledAt: 1, lastUsedAt: 1)
-    let credential = NativeCredential(token: "t", sessionId: "s", deviceId: "d", expiresAt: 4_000_000_000_000, idleHours: 720)
-    let mine = PushSignIn(sender: "s", secret: PushBox.newSecret())
-    try services.vault.save(credential, origin: origin)
-    try services.pushSignIns.set(mine, origin: origin)
-    AccountSession(account: account, credential: credential, services: services).signedOutByHost()
-    #expect(try services.pushSignIns.all() == [origin: mine])
-    #expect(try services.vault.credential(origin: origin) == nil)
-    _ = host.asked()
-    // Also after the app was closed in between.
-    await AccountSession(account: account, credential: nil, services: services).forget()
-    #expect(host.asked() == ["POST /api/auth/logout"])
-    #expect(host.bearer == "Bearer t")
-    #expect(try services.pushSignIns.all().isEmpty && services.vault.refused(origin: origin) == nil)
 }
 
 /// A provisioning profile: a property list in a signed envelope.
