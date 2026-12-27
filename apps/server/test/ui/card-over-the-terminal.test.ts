@@ -110,7 +110,8 @@ const rowsOf = async (name: string) => Number(ah.tmux('display-message', '-p', '
 
 /**
  * The host sees all of it from here on, whatever size the page takes. The window gets another width by that, and its terminal hears of
- * it a moment later: a request drawn in between has its rule at the old width, and the host rightly says that part may be missing.
+ * it a moment later: a request drawn in between has its rule at the old width, and the host rightly says that part may be missing,
+ * until it's drawn anew. That note coming and going isn't what these rows test, so they ask once the terminal has its real size.
  */
 async function steady(name: string) {
   const id = (await windows()).find((w) => w.name === files.get(name)![1])!.id;
