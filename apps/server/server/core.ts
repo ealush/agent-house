@@ -190,7 +190,7 @@ export type CoreConnections = {
   launchEnv: () => Promise<Record<string, string>>;
   views: CoreViews;
   /** The projects you've trusted on this machine (server/knownProjects.ts). */
-  projects: Pick<KnownProjects, 'has' | 'add'>;
+  projects: Pick<KnownProjects, 'has' | 'another' | 'add'>;
   /** The Spaces whose own folder you've trusted on this machine (server/knownSpaces.ts). */
   trustedSpaces: Pick<KnownSpaces, 'has' | 'add'>;
   checkouts?: CoreCheckoutPort;
@@ -451,7 +451,7 @@ export class Core {
   private launchEnv: () => Promise<Record<string, string>> = async () => ({});
   private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null, limitedUntil: () => null };
   private checkoutPort: CoreCheckoutPort | null = null;
-  private projects: CoreConnections['projects'] = { has: () => false, add: () => {} };
+  private projects: CoreConnections['projects'] = { has: () => false, another: () => false, add: () => {} };
   private trustedSpaces: CoreConnections['trustedSpaces'] = { has: () => false, add: () => {} };
   /** A transcript ah just made as a copy (a fork): usage counts only what's written to it from now. */
   private copied: (file: string) => void = () => {};
@@ -2681,7 +2681,10 @@ export class Core {
   /** The windows as they are now, each request with its id: what it asks, and how many this session had answered before it (answers.ts). */
   private async windowsNow(): Promise<WindowView[]> {
     const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
-    for (const w of windows) w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
+    for (const w of windows) {
+      w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
+      if (w.ask?.gate?.kind === 'trust' && this.projects.another(this.registry.get(w.uid)?.cwd ?? expandHome(w.cwd))) w.ask = { ...w.ask, gate: { ...w.ask.gate, another: true } };
+    }
     return windows;
   }
 

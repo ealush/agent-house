@@ -183,9 +183,12 @@ test('a yes is to the git folder it was given in: another project put at its pat
   const known = await load();
   assert.deepEqual([known.has(app), known.list().length], [false, 1], 'away, it’s still yours to take back');
   repo(at, 'app');
-  assert.deepEqual([known.has(app), known.list()], [false, []]);
+  const other = known.list();
+  assert.deepEqual([known.has(app), known.another(app), other.length, other[0].away], [false, true, 1, true], 'another one there: not trusted, and the first one is still seen');
+  await known.forget(join(app, '.git'));
+  assert.deepEqual([known.another(app), known.list()], [false, []], 'taken back meanwhile');
   known.add(app);
-  assert.equal(known.has(app), true);
+  assert.deepEqual([known.has(app), known.another(app), known.list()[0].away], [true, false, undefined]);
   for (let i = 0; i < 100 && (await written(1))[0] === first; i++) await new Promise((r) => setTimeout(r, 20));
   assert.equal((await load()).has(app), true);
   // Work in it moves nothing, and a repository whose git folder has another name is one too.

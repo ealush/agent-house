@@ -101,7 +101,8 @@ export function projectsBefore(sessions: readonly SessionRecord[], asks: (agent:
 const SEEDED = 'trust.seeded';
 const now = () => Math.floor(Date.now() / 1000);
 
-export type KnownProject = { project: string; how: string; at: number; by: string | null };
+/** `away`: another project is at its path now, so your yes counts for nothing there until it's back. */
+export type KnownProject = { project: string; how: string; at: number; by: string | null; away?: true };
 
 export class KnownProjects {
   private db: PrismaClient;
@@ -142,8 +143,15 @@ export class KnownProjects {
     return !there || r.folderId === there;
   }
 
+  /** Whether `dir` is in a project you haven't trusted, at the path of one you have: another copy of it, say. */
+  another(dir: string): boolean {
+    const project = projectOfFolder(dir);
+    return !!project && this.known.has(project) && !this.holds(project);
+  }
+
+  /** All of them: what isn't at its path now can be put back there, so it has to be seen to be taken back. */
   list(): KnownProject[] {
-    return [...this.known].filter(([project]) => this.holds(project)).map(([project, { folderId: _, ...r }]) => ({ project, ...r }));
+    return [...this.known].map(([project, { folderId: _, ...r }]) => ({ project, ...r, ...(this.holds(project) ? {} : { away: true as const }) }));
   }
 
   /** You said yes there, on the device `by`. It holds from now on; one that can't be written down is asked again after a restart. */

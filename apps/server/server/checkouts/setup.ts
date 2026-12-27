@@ -30,6 +30,8 @@ export type SetupView = {
   project: { name: string; path: string } | null;
   /** Whether you've trusted it, for agents. Until then nothing can be set. */
   trusted: boolean;
+  /** It isn't, though you've trusted a project at this path before: this is another one. */
+  another: boolean;
   state: SetupState;
   command: SetupLine | null;
   files: Array<{ path: string; secret: boolean }>;
@@ -117,15 +119,17 @@ async function offeredIn(main: string): Promise<OfferedFile[]> {
   return out;
 }
 
-const NOTHING: SetupView = { project: null, trusted: false, state: 'none', command: null, files: [], at: null, by: null, proposal: null, was: null, suggestion: null, offered: [] };
+const NOTHING: SetupView = { project: null, trusted: false, another: false, state: 'none', command: null, files: [], at: null, by: null, proposal: null, was: null, suggestion: null, offered: [] };
 
 export class CheckoutSetups {
   private db: PrismaClient;
   private trusted: (dir: string) => boolean;
+  private another: (dir: string) => boolean;
 
-  constructor(db: PrismaClient, deps: { trusted: (dir: string) => boolean }) {
+  constructor(db: PrismaClient, deps: { trusted: (dir: string) => boolean; another?: (dir: string) => boolean }) {
     this.db = db;
     this.trusted = deps.trusted;
+    this.another = deps.another ?? (() => false);
   }
 
   /** The main checkout of the project `dir` is in, and what the project is known by; null without one. */
@@ -153,6 +157,7 @@ export class CheckoutSetups {
     return {
       project: { name: basename(at.main), path: at.main },
       trusted,
+      another: !trusted && this.another(at.main),
       state,
       command: a?.command != null ? lineOf(a.command) : null,
       files: (a?.files ?? []).map((path) => ({ path, secret: a!.secrets.includes(path) })),

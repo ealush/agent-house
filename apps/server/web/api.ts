@@ -309,6 +309,8 @@ export type Gate = {
   callback?: string;
   /** Esc goes back a step (or cancels), as the screen says. */
   back?: boolean;
+  /** `trust`: you've trusted a project at this path before, and this is another one. */
+  another?: true;
 };
 
 export type HistoryItem = {

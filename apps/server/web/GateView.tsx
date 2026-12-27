@@ -26,6 +26,9 @@ export const GATE_LABEL: Record<Gate['kind'], string> = {
  */
 const HINT = /^\(?(?:press (?:enter|esc|[a-z])\b|enter (?:to )?(?:continue|confirm|select|save|submit|choose|validate|copy)\b|esc(?:ape)?\b|ctrl\+|[↑↓]|[a-z] copy\b|use up\/down\b)/i;
 
+/** Why a folder you know asks again. */
+export const ANOTHER_COPY = 'You trusted a project at this path before. This is another copy of it.';
+
 /** The screen's words, its links as links and its code where it stands. */
 export function GateText({ text, gate }: { text: string; gate: Gate }) {
   const lines = unwrap(unframed(text))
@@ -42,6 +45,7 @@ export function GateText({ text, gate }: { text: string; gate: Gate }) {
           </p>
         ),
       )}
+      {gate.another && <p>{ANOTHER_COPY}</p>}
     </div>
   );
 }

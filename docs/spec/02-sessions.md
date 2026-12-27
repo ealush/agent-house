@@ -83,7 +83,8 @@ yours again each time the session is resumed, brought back or relaunched.
   sign-in is off, and one a hub on an older ah passes on.
 - Known from the start are the projects where this machine's sessions say an agent has worked. A
   shell's folder isn't, nor where an agent that asks never got as far as a conversation.
-- It's that git folder, not only where it is: another repository put at the same path asks again.
+- It's that git folder, not only where it is: another repository put at the same path asks again, and says why:
+  "You trusted a project at this path before. This is another copy of it." (`gate.another`; in its setup, CHK-7, too).
   A folder outside git is known by its path.
 - Each machine keeps its own: a session moved to another brings no trust with it.
 - **It's seen when it's used.** Each time ah gives that yes, for a project or for a Space's folder
@@ -95,7 +96,8 @@ yours again each time the session is resumed, brought back or relaunched.
 - **It can be taken back**: Settings → Security → Trusted folders, or `ah trust forget <path>`. The
   next time an agent asks there, it's yours; one that runs isn't touched. What an agent itself keeps
   of a yes is its own: ah doesn't change it, so that agent may not ask again in the same folder. Each entry says since when and from
-  which signed-in device. `GET /api/trust` lists them, `DELETE /api/trust` `{ path, kind? }` takes one
+  which signed-in device. One whose path has another project now is still listed, *not at this path now* (`away`): put back, it's trusted
+  again. `GET /api/trust` lists them, `DELETE /api/trust` `{ path, kind? }` takes one
   back (404 `not_trusted`). No route or command adds one.
 
 ## SES-3 · New folder — shipped

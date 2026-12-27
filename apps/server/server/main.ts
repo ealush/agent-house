@@ -240,7 +240,7 @@ const checkouts = new CheckoutsService(getDb(), {
   quiet: () => unanswered.quiet(),
 });
 // What you've agreed to have run and copied in a new checkout of a project you trust.
-const setups = new CheckoutSetups(getDb(), { trusted: (dir) => knownProjects.has(dir) });
+const setups = new CheckoutSetups(getDb(), { trusted: (dir) => knownProjects.has(dir), another: (dir) => knownProjects.another(dir) });
 // What every other context needs from sessions, written once (server/sessionGateway.ts).
 const sessions = new SessionGateway(core, config, checkouts);
 // Native app push: delivered beside Web Push; a sign-in that ends stops its alerts.

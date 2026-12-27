@@ -3,7 +3,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, http as request, signIn, sleep, startAh, until, type Ah } from './helpers.ts';
@@ -155,6 +155,30 @@ test('ah trust lists and forgets, by a folder inside too; nothing adds one, and 
   first.next = ah = await host();
   assert.ok(!(await list()).trusted.some((t) => t.path === app));
   await leftToYou(await start(app), 'and after a restart');
+});
+
+test('another project at the path of one you trust asks, and says why; the first one is listed, and yours to take back', async () => {
+  const app = repo('moved');
+  await yes(await start(app));
+  const listed = async () => (await list()).trusted.filter((t) => t.path === app);
+  assert.deepEqual((await listed()).map((t) => t.away), [undefined]);
+  renameSync(app, `${app}-first`);
+  repo('moved');
+  const second = await start(app);
+  assert.equal((await asking(second)).ask.gate.another, true);
+  assert.deepEqual((await listed()).map((t) => t.away), [true]);
+  assert.match((await cli('trust')).out, /moved \(not at this path now\)/);
+  // The first is back: known, nothing asked.
+  renameSync(app, `${app}-second`);
+  renameSync(`${app}-first`, app);
+  const back = await start(app);
+  await until(() => screen(back).includes('READY'), 20_000, 'back at its path');
+  renameSync(app, `${app}-first`);
+  renameSync(`${app}-second`, app);
+  assert.equal((await http('DELETE', '/api/trust', { body: { path: app } })).status, 200);
+  assert.deepEqual(await listed(), []);
+  const third = await asking(await start(app));
+  assert.equal(third.ask.gate.another, undefined, 'nothing is known of that path any more');
 });
 
 test('on another machine of the House it is that machine’s own list, with your device there, and its conversation says it here', async () => {
