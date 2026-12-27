@@ -19,9 +19,9 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { REPORT, asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
+import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
-import { beginsOn, screenLines, agyWriting, approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
+import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
@@ -171,7 +171,7 @@ export type Ask = {
   text: string;
   /** Read off the screen: whether the beginning of `text` may be missing (it had scrolled away). Unsaid where it can't tell what of `text` is the command. */
   cut?: boolean;
-  /** Its beginning is off the screen and no hook told it whole: no yes from outside its terminal, and none of its rows that say one. */
+  /** Not all of it is in sight, or ah can't tell: only its owner says yes, by its own row and with that said over it. Never Approve's key, nor anyone else (supervision.ts). */
   unseen?: true;
   /** A hook's command: `text` is it to the letter, nothing cut off but plain space at its end. An older hook doesn't say. */
   exact?: boolean;
@@ -714,8 +714,8 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
       }
     }
   }
-  // Not all of it is in sight, or ah can't tell: nobody can have read what a yes is for, whatever a hook tells of a
-  // command that may be another agent's. Without answers in sight there's no yes either (`approves`).
+  // Not all of it is in sight, or ah can't tell, whatever a hook tells of a command that may be another agent's: its
+  // answers all stay, for its owner to decide with that said over them. Without answers in sight there's no yes (`approves`).
   const yes = ask.options?.length ? approving(ask.options) : !!permission && !permission.unread;
   // Its id goes by what is asked: whether ah can tell that all of it is there may change while it stands, and it's still the same request, answered once.
   const plain = ask;
@@ -725,7 +725,14 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
   // else's is refused for `cut` (supervision.ts).
   const plan = !!ask.options?.length && !!begins?.plan?.(parsePicker(all)?.start ?? -1);
   const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!begins || (!!ask.cut && !plan));
-  if (unseen) ask = stillTold(ask, { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) });
+  if (unseen) {
+    // In a pane too short for its answers, those in sight: no part of its id, which stays as the cursor moves.
+    const picker = parsePicker(all);
+    const options = picker && (picker.clipped || ask.options?.length) ? answersOf(picker, all) : ask.options;
+    // What ah can't tell of is said in words too: installed apps know `cut`, and nothing of `unseen`.
+    const doubt = ask.cut ? {} : { kind: ask.kind === 'command' ? ('tool' as const) : ask.kind, text: `${PART_NOTE}\n${ask.text}`, cut: true };
+    ask = stillTold(ask, { ...ask, ...doubt, unseen: true, ...(options ? { options } : {}) });
+  }
   still ??= plain.text;
   // As it was read before its hook told of it: the same request, in the words its screen has.
   const drawn = hook && (gate || promptAbove(tail)) ? () => readRequest({ ...o, hook: null }) : undefined;
