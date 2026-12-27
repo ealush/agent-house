@@ -8,8 +8,6 @@
 // from the segment that's on, as iOS drags a thumb; a drag anywhere else scrolls
 // it. A drag that is mostly up or down is the page's.
 
-/** The controls that slide: their direct child buttons are the segments. */
-export const SLIDERS = '.seg, .seg-tabs, .view-toggle, .side-panel .tabs-scroll, .settings-nav';
 /** How far a press moves sideways before it is a slide and not a tap. */
 const START = 6;
 /** How far above or below the control a finger can stray and still pick. */
@@ -62,7 +60,8 @@ function hold(slide: Slide, b: HTMLButtonElement | null) {
 
 let installed = false;
 
-export function installSlide() {
+/** `sliders`: the controls that slide (App.tsx). Fetched once the page is up: until then a tap picks. */
+export function installSlide(sliders: string) {
   if (installed) return;
   installed = true;
   let slide: Slide | null = null;
@@ -82,7 +81,7 @@ export function installSlide() {
     (e) => {
       if (e.button !== 0 || !e.isPrimary) return;
       const target = e.target as Element | null;
-      const box = target?.closest<HTMLElement>(SLIDERS);
+      const box = target?.closest<HTMLElement>(sliders);
       const start = target?.closest('button');
       if (!box || !start || start.parentElement !== box || (start as HTMLButtonElement).disabled) return;
       if (scrolls(box) && !isOn(start)) return;
@@ -116,7 +115,7 @@ export function installSlide() {
     'touchstart',
     (e) => {
       const target = e.target as Element | null;
-      const box = target?.closest<HTMLElement>(SLIDERS);
+      const box = target?.closest<HTMLElement>(sliders);
       const start = target?.closest('button');
       if (box && start?.parentElement === box && scrolls(box) && isOn(start) && e.cancelable) e.preventDefault();
     },
@@ -148,7 +147,7 @@ export function installSlide() {
     (e) => {
       // Only the click that comes with the lift itself: a finger that moved sends none,
       // and the next tap is a tap.
-      if (e.detail > 0 && performance.now() - picked < 80 && (e.target as Element | null)?.closest(SLIDERS)) {
+      if (e.detail > 0 && performance.now() - picked < 80 && (e.target as Element | null)?.closest(sliders)) {
         picked = 0;
         e.stopPropagation();
         e.preventDefault();

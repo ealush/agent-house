@@ -112,7 +112,7 @@ for (const [name, options] of [
       assert.equal(await mine.inputValue(), 'Mention the search', 'never in the place of yours');
       await until(async () => (await host()) === 'Mention the search', 10_000, 'yours is the draft again');
       await shot('beside');
-      await beside.getByRole('button', { name: 'Use' }).click();
+      await beside.getByRole('button', { name: 'Swap' }).click();
       await until(async () => (await mine.inputValue()) === 'Delete the old tags', 10_000, 'used');
       await page.locator('.composer').getByText('Sender unknown · read it before you send', { exact: true }).waitFor();
       await mine.fill('Delete the old tags, but keep v2');

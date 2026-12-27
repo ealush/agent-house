@@ -132,7 +132,7 @@ export function pasteFiles(attach: (files: File[]) => void, large?: (text: strin
  */
 export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost) {
   const d = useDictation(box, host);
-  const { available, listening, writing, armed, heard, levels } = d;
+  const { available, listening, writing, armed, heard, levels, tidied } = d;
   // One object while listening doesn't change: the mic doesn't draw again with each key.
   const latest = useRef(d);
   latest.current = d;
@@ -142,7 +142,8 @@ export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost
     let held = false;
     const live = { start: () => latest.current.start(), finish: () => latest.current.finish(), cancel: () => latest.current.cancel() };
     return {
-      shown, listening, writing, armed, heard, levels,
+      shown, listening, writing, armed, heard, levels, tidied,
+      asSaid: () => latest.current.asSaid(),
       toggle: () => (held ? void (held = false) : latest.current.toggle()),
       cancel: () => latest.current.cancel(),
       arm: () => latest.current.arm(),
@@ -153,7 +154,7 @@ export function useComposerMic(role: ComposerRole, box: MicBox, host?: VoiceHost
         void import('./micHold.ts').then((m) => m.hold(down, live, () => (held = true)));
       },
     };
-  }, [shown, listening, writing, armed, heard, levels]);
+  }, [shown, listening, writing, armed, heard, levels, tidied]);
 }
 
 /** The mic button, the same in every box. While the host writes down what was said, it waits. */
@@ -175,7 +176,7 @@ const Halo = lazyRetry(() => import('./voiceWaves.tsx').then((m): typeof none =>
 
 /**
  * The box's foot while it listens, as the app's (ComposerBox's dictation row): ✕ (nothing goes in),
- * the waves of what the microphone hears, and ✓ (done: the words go in), a halo breathing behind it.
+ * the waves of what the microphone hears and how long it has, and ✓ (done: the words go in), a halo breathing behind it.
  */
 export const DictationFoot = memo(function DictationFoot({ mic }: { mic: ReturnType<typeof useComposerMic> }) {
   return (

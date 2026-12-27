@@ -18,7 +18,8 @@ import { ShortcutsPanel } from './CommandPalette.tsx';
 import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
 import { PageHead } from './PageTitle.tsx';
-import { GROUPS, openSection, placeSettingsScroll, sectionHash, sectionsOf, useSectionPart, type Section } from './settingsMenu.ts';
+import { openSection, placeSettingsScroll, sectionHash, useSectionPart, type Section } from './settingsMenu.ts';
+import { GROUPS, sectionsOf } from './settingsSections.ts';
 import { getMode } from './theme.ts';
 import { themeInUse } from './themeName.ts';
 

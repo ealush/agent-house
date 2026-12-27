@@ -1,14 +1,12 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { COMING, effortName, Popover } from './ModelPicker.tsx';
-import { lazyPage } from './hostReach.ts';
-import { whenIdle } from './idle.ts';
 import { Icon } from './icons.tsx';
+import { partOf } from './part.tsx';
 import { useCommand } from './shortcuts.tsx';
 import type { Launch } from './useLaunch.ts';
 
 // What it opens loads once the page is idle. Opened before that, the menu is there at once, and has the keys, and fills as it comes.
-const SettingsMenu = lazyPage(() => import('./pickerPages.tsx').then((m) => ({ default: m.SettingsMenu })));
-if (typeof window !== 'undefined') whenIdle(SettingsMenu.fetch);
+const SettingsMenu = partOf(() => import('./pickerPages.tsx').then((m) => m.SettingsMenu));
 
 export type Section = 'settings' | 'model' | 'effort' | 'permissions';
 
@@ -50,28 +48,8 @@ export const ComposerOptions = memo(function ComposerOptions({ launch, settings,
   return (
     <Popover className="icon-btn composer-options-btn" name={['Session settings', values.join(', ')].filter(Boolean).join(': ')} title={settings ? ['Model, effort and permissions', values.join(', ')].filter(Boolean).join('\n') : 'Commits'} label={!short && values.length ? <span>{values.join(' · ')}</span> : <Icon name="sliders" size={18} />} keepFocus dialog="Session settings" held={held}>
       {() => (
-        <Late><SettingsMenu launch={launch} settings={settings} commits={commits} onCommits={onCommits} section={section} onSection={setSection} close={() => onOpen(false)} /></Late>
+        <SettingsMenu meanwhile={COMING} sorry="picker" launch={launch} settings={settings} commits={commits} onCommits={onCommits} section={section} onSection={setSection} close={() => onOpen(false)} />
       )}
     </Popover>
   );
 });
-
-/** The menu once it's here. If it can't be had it says so in its place: the rest of what's on screen is none the worse. */
-function Late({ children }: { children: ReactNode }) {
-  const [is, setIs] = useState<'coming' | 'here' | 'missing' | 'again'>(() => (SettingsMenu.here() ? 'here' : 'coming'));
-  const said = useRef<HTMLDivElement>(null);
-  const bring = () => void SettingsMenu.wait().then(() => {
-    // The button goes: the menu keeps the keys.
-    if (said.current?.contains(document.activeElement)) said.current.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
-    setIs('here');
-  }, () => setIs('missing'));
-  useEffect(() => void (is === 'coming' && bring()), []);
-  if (is === 'here') return children;
-  if (is === 'coming') return COMING;
-  return (
-    <div ref={said} className="picker picker-missing" role="alert">
-      <span>This page couldn’t load.</span>
-      <button type="button" className="btn small" onClick={() => is === 'missing' && (setIs('again'), bring())}>{is === 'again' ? 'Trying…' : 'Try again'}</button>
-    </div>
-  );
-}

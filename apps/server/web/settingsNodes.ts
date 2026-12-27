@@ -6,7 +6,9 @@
 import { api } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import type { PaletteNode } from './paletteProviders.ts';
-import { restartServer, sectionsOf, type Section } from './settingsMenu.ts';
+import { restartServer } from './restartServer.ts';
+import type { Section } from './settingsMenu.ts';
+import { sectionsOf } from './settingsSections.ts';
 import { getMode, setThemeMode, type ThemeMode } from './theme.ts';
 
 export const THEMES: { id: ThemeMode; label: string; hint: string }[] = [

@@ -116,7 +116,7 @@ test('a message is in one place from sent to not confirmed, through a reload and
     (window as any).places = seen;
     const look = () => {
       const tray = [...document.querySelectorAll('.queue-row .queue-text')].filter((e) => e.textContent === text).length;
-      const chat = [...document.querySelectorAll('.msg.user .bubble')].filter((e) => e.textContent?.trim() === text).length;
+      const chat = [...document.querySelectorAll('.msg.user:not(.not-sent) .bubble')].filter((e) => e.textContent?.trim() === text).length;
       const now = `tray ${tray}, chat ${chat}`;
       if (seen.at(-1) !== now) seen.push(now);
       requestAnimationFrame(look);
@@ -221,8 +221,8 @@ test('the host dies as it types a message in, its page gone too: the next page n
   const look = async () => {
     const now = await next.evaluate((text) => [
       [...document.querySelectorAll('.queue-row.unsent .queue-text')].some((e) => e.textContent === text) && 'tray',
-      [...document.querySelectorAll('.msg.user .bubble')].some((e) => e.textContent?.trim() === text) && 'chat',
-      document.querySelector('.failed-draft') && 'said not sent',
+      [...document.querySelectorAll('.msg.user:not(.not-sent) .bubble')].some((e) => e.textContent?.trim() === text) && 'chat',
+      document.querySelector('.failed-draft, .msg.not-sent') && 'said not sent',
     ].filter(Boolean).join(' and '), said);
     if (seen.at(-1) !== now) seen.push(now);
     return now;

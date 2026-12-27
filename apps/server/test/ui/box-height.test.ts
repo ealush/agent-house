@@ -148,8 +148,8 @@ const sideways: BrowserContextOptions = { ...phone, viewport: { width: 844, heig
 /** About what a phone's keyboard leaves. */
 const low: BrowserContextOptions = { ...phone, viewport: { width: 390, height: 500 } };
 /** What of `lid` can't be got at: it lies outside the screen's own part, or one of its rows can't be brought into sight in it. */
-const outOfReach = (lid: Locator) => lid.evaluate((el) => {
-  const head = (document.querySelector('.mobile-session-chrome') ?? document.querySelector('.session-head'))!.getBoundingClientRect().bottom;
+const outOfReach = (lid: Locator, overHeader = false) => lid.evaluate((el, overHeader) => {
+  const head = overHeader ? 0 : (document.querySelector('.mobile-session-chrome') ?? document.querySelector('.session-head'))!.getBoundingClientRect().bottom;
   const line = document.querySelector('.composer .composer-actions')!.getBoundingClientRect().top;
   const all = el.getBoundingClientRect();
   const cross = () => {
@@ -169,7 +169,7 @@ const outOfReach = (lid: Locator) => lid.evaluate((el) => {
     if (!cross()) out.push(`its cross, at ${row.innerText.slice(0, 20)}`);
   }
   return { rows: rows.length, out };
-});
+}, overHeader);
 
 for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone on its side', sideways], ['phone, 500 px high', low]] as const) for (const whole of [false, true])
   test(`${name}: over 14 lines${whole ? ' with all the height' : ''}, all of what the box opens can be got at, and nothing else moves`, T, async () => {
@@ -246,6 +246,73 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
     await ctx.close();
   });
 
+// Each opened with room for it, and the room gone while it's open: the words give way, not the list.
+for (const [name, options, size] of [
+  ['phone: turned', phone, { width: 844, height: 390 }],
+  ['phone: its keyboard comes', phone, { width: 390, height: 500 }],
+  ['phone on its side: its keyboard comes', sideways, { width: 844, height: 210 }],
+  ['desktop: the window made low', desktop, { width: 1180, height: 420 }],
+] as const)
+  test(`${name} with a list open over 14 lines: it keeps two or three rows in sight and each can be got at, there and back`, T, async () => {
+    const uid = await session(`Room ${name}`);
+    for (const f of ['total.ts', 'total.test.ts', 'Total.tsx', 'totals.md', 'total.css', 'totalled.ts', 'total-old.ts']) writeFileSync(join(ah.dir, 'files', `Room ${name}`.replace(/\W/g, '-'), f), 'x\n');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 60000 refactor', enter: true } })).status, 200);
+    await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+    for (const text of ['Then tag it', 'And tell support', 'Then the docs', 'Then the site', 'And the notes']) assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).status, 200);
+    const { ctx, page, errors, box, words } = await open(options, uid);
+    const press = (l: Locator) => (options === desktop ? l.click() : l.tap());
+    await box.locator('.queue-behind', { hasText: '+4' }).waitFor();
+    await words.fill(lines(14));
+    await box.locator('.composer-when').waitFor();
+    await still(box);
+    const wrong: string[] = [];
+    // The phone on its side with its keyboard: what waits steps aside, for the words and Send.
+    const tight = size.height < 250;
+    if (tight) {
+      const line = await at(box.locator('.queue-fold'));
+      await page.setViewportSize(size);
+      await page.waitForTimeout(400);
+      const [send, field] = [await at(box.locator('.send-btn')), await at(words)];
+      assert.ok(send.y + send.height <= size.height && field.height >= 40 && field.y >= 56, `Send and the words are in sight: ${JSON.stringify({ send, field })}`);
+      await shot(page, 'room-tight-rest');
+      await page.setViewportSize(options.viewport!);
+      await page.waitForTimeout(400);
+      assert.deepEqual(await at(box.locator('.queue-fold')), line, 'back with the height');
+    }
+    const names = async () => {
+      await words.focus();
+      await page.keyboard.press('End');
+      await page.keyboard.type(' @total');
+    };
+    for (const [what, open, atLeast] of [
+      ['what + holds', () => press(box.getByRole('button', { name: 'Add to message' })), 5],
+      ['when it goes', () => press(box.locator('.composer-when')), 2],
+      ['the settings', () => press(box.getByRole('button', { name: /^Session settings/ })), 3],
+      ['what waits', () => press(box.locator('.queue-fold')), 15],
+      ['names', names, 5],
+    ] as const) {
+      if (tight && what === 'what waits') continue;
+      await open();
+      const lid = what === 'names' ? box.locator('.finder') : box.locator('.popover.up');
+      await lid.waitFor();
+      for (const [where, to] of [['there', size], ['back', options.viewport!]] as const) {
+        await page.setViewportSize(to);
+        await page.waitForTimeout(400);
+        await still(lid);
+        if (where === 'there') await shot(page, `room-${name.replace(/\W+/g, '-')}-${what.replace(/\W+/g, '-')}`);
+        // (With that little, what you're naming goes over the session's header: your words are under it.)
+        const { rows, out } = await outOfReach(lid, tight && what === 'names' && where === 'there');
+        const [high, whole] = await lid.evaluate((el) => [el.clientHeight, el.scrollHeight]);
+        if (out.length || rows < atLeast || high < Math.min(tight ? 88 : 110, whole)) wrong.push(`${what}, ${where}: ${high} px of ${whole}, ${rows} rows, out of reach: ${out.join('; ')}`);
+      }
+      await page.keyboard.press('Escape');
+      await lid.waitFor({ state: 'detached' });
+    }
+    assert.deepEqual(wrong, []);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
 for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
   test(`${name}: a long paste is one tile that says how long; pressed, its words are in the message; removed, they are not`, T, async () => {
     const uid = await session(`Paste ${name}`);
@@ -279,3 +346,37 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone]] as const)
     assert.deepEqual(errors, []);
     await ctx.close();
   });
+
+// Another device's words, a file's tile and your own long message: the words are what gets smaller.
+test('phone: with another draft, a file and 14 lines Send is in sight on every low screen, with something waiting too', T, async () => {
+  for (const waiting of [false, true]) {
+    const uid = await session(`Low ${waiting ? 'waiting' : 'at rest'}`);
+    if (waiting) {
+      await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 60000' } });
+      await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Then tag it' } })).status, 200);
+    }
+    const { ctx, page, errors, box, words } = await open(phone, uid);
+    await words.fill(lines(13));
+    await box.locator('input[type=file]').first().setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') });
+    await box.locator('.composer-file').first().waitFor();
+    await page.waitForTimeout(1500);
+    await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: 'Written on the iPad. '.repeat(20), device: 'iPad', client: 'another-device' } });
+    await page.waitForTimeout(1500);
+    await words.press('End');
+    await words.pressSequentially('\nPoint 14');
+    await box.locator('.other-words').waitFor({ timeout: 15_000 });
+    const wrong: string[] = [];
+    for (const [width, height] of [[390, 500], [844, 390], [320, 568]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(500);
+      const send = await at(box.getByRole('button', { name: waiting ? /^(Send|Queue)/ : 'Send', exact: !waiting }).last());
+      const [field, form] = [await at(words), await at(box)];
+      if (send.y + send.height > height || field.height < 44 || form.y < 40) wrong.push(`${width}x${height}: ${JSON.stringify({ send, field, form })}`);
+      await shot(page, `low-${width}-${waiting ? 'waiting' : 'rest'}`);
+    }
+    assert.deepEqual(wrong, []);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});

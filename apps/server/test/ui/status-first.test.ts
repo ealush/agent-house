@@ -153,10 +153,10 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     const retry = 'Try the timeout case';
     await box.fill(retry);
     await page.locator('.composer .send-btn').click();
-    const failed = page.locator('.failed-draft');
+    const failed = page.locator('.msg.not-sent');
     await failed.waitFor();
-    assert.equal(await box.inputValue(), retry);
-    await page.locator('.composer .send-btn').click(); // its words are in the box, so it's sent from there
+    assert.equal(await box.inputValue(), '', 'it stands in the conversation, not in the box too');
+    await failed.getByRole('button', { name: 'Send again' }).click();
     await page.locator('.queue-behind', { hasText: '+2' }).waitFor();
     await page.locator('.queue-fold[aria-expanded=false]').click();
     await page.locator('.queue-row:not(.pending) .queue-text', { hasText: retry }).waitFor();

@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
-import { launch, startBed } from '../fake-agents.ts';
+import { launch, say, startBed, transcriptOf } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -669,5 +669,46 @@ test('phone: a Space name of 64 letters without a break is read whole wherever y
   await whole('Move to Space', '.space-move-option');
 
   assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a message to the Chief that looked lost, taken back with Edit: sent as it was, the Chief has it once', { skip, timeout: 120_000 }, async () => {
+  assert.equal((await http(ah, 'POST', '/api/spaces', { body: { name: 'Harbour', projects: [] } })).status, 201);
+  const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: '~/spaces/Harbour', label: 'Harbour chief', space: 'Harbour', autoSubscribe: false, supervision: { role: 'chief', space: 'Harbour' } } });
+  assert.equal(made.status, 201, made.body);
+  const { uid } = made.json();
+  await say(ah, uid, 'hello');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'networkidle' });
+  await page.locator('button.title-pick').click();
+  await page.getByRole('menuitemradio', { name: /^Harbour/ }).click();
+  const box = page.locator('.space-chief-card').getByRole('form', { name: 'Message composer' });
+  const words = box.getByRole('textbox', { name: 'Message', exact: true });
+  const ids: string[] = [];
+  let cut = false;
+  await page.route('**/api/**', async (route) => {
+    const r = route.request();
+    if (!cut && r.method() === 'POST' && r.url().endsWith(`/${uid}/send`)) {
+      ids.push(r.postDataJSON().id);
+      // The first gets there, and with its answer the line is gone.
+      if (ids.length === 1) (cut = true), await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: r.postDataJSON() });
+    }
+    return cut ? route.abort('internetdisconnected') : route.continue();
+  });
+  await words.fill('count the boats');
+  await words.press('Enter');
+  await until(() => cut, 5000, 'on its way');
+  await words.fill('and the buoys');
+  const line = box.locator('.failed-draft', { hasText: 'count the boats' });
+  await line.waitFor({ timeout: 30_000 });
+  cut = false;
+  await line.getByRole('button', { name: 'Edit' }).click();
+  await until(async () => (await words.inputValue()) === 'count the boats', 5000, 'in the box');
+  await words.press('Enter');
+  await until(() => ids.length === 2, 10_000, 'sent');
+  const times = async () => ((await transcriptOf(ah, uid))?.match(/Got: count the boats/g) ?? []).length;
+  await until(async () => (await times()) > 1, 6000, '').catch(() => {});
+  assert.deepEqual([await times(), ids[1] === ids[0]], [1, true], 'once, by its id');
   await ctx.close();
 });

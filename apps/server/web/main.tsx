@@ -1,6 +1,6 @@
 import { Component, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App.tsx';
+import { App, SLIDERS } from './App.tsx';
 import { AskHost } from './ask.tsx';
 import { Toasts } from './toast.tsx';
 import { authStatus, type AuthStatus } from './authStatus.ts';
@@ -8,7 +8,6 @@ import { hubSpaces, openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
 import { installClientLog } from './clientLog.ts';
 import { confirmKey } from './confirm.ts';
-import { installSlide } from './slide.ts';
 import { installEdges } from './edges.ts';
 import { installHardwareKeyboard } from './hardwareKeyboard.ts';
 import { installWindowControls } from './windowControls.ts';
@@ -26,8 +25,6 @@ import { KEYBOARD } from './motion.ts';
 // This device's developer log, when turned on in Settings → System (clientLog.ts): first, so it sees every request.
 installClientLog();
 initTheme();
-// Every segmented control and toggle slides under a finger, as on iOS (slide.ts).
-installSlide();
 // The screen's side edges swipe ah's way, never the browser's Back on top of it (edges.ts).
 installEdges();
 installHardwareKeyboard();
@@ -144,6 +141,8 @@ whenIdle(() => void loadMarkdown().catch(() => {}));
 whenIdle(() => void installWorker()?.catch(() => {}));
 // Menus' behaviour (React Aria, AhMenu.tsx): fetched once the page is up, so a menu opens at once.
 whenIdle(() => void loadMenus().catch(() => {}));
+// Every segmented control and toggle slides under a finger, as on iOS.
+whenIdle(() => untilHere(() => import('./slide.ts').then((m) => m.installSlide(SLIDERS))));
 // A control's title shows to the keyboard too.
 whenIdle(() => untilHere(() => import('./tooltip.ts').then((m) => m.installTooltips())));
 // The command palette and the shortcut table (CommandPalette.tsx), so ⌘⇧P and ⌘/ open at once.

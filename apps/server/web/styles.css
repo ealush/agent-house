@@ -6799,7 +6799,7 @@ ul.queue-items {
     padding: 6px;
   }
 
-  :root .composer:not([data-grown], [data-open], [data-lid], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft, .queue-tray)) {
+  :root .composer:not([data-grown], [data-open], [data-lid], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft, .queue-tray, .folder-gone, .kept-aside)) {
     border-radius: var(--radius-full);
   }
 }
@@ -6833,7 +6833,7 @@ ul.queue-items {
   --chip-ink: var(--read-box-focus-chip-ink);
 }
 
-.composer.listening {
+.composer.listening:not(.message-box) {
   box-shadow: inset 0 0 0 2px var(--danger);
 }
 
@@ -6849,7 +6849,7 @@ ul.queue-items {
   --lift: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 20px -13px rgb(0 0 0 / 0.55);
 }
 
-.composer.message-box:not(.listening, .refused) {
+.composer.message-box:not(.refused) {
   box-shadow: var(--edge), var(--lift);
 }
 
@@ -6967,9 +6967,11 @@ ul.queue-items {
   bottom: 100%;
   min-width: 0;
   max-width: none;
-  /* `--under`: how high the box is, or what of it stays in sight under this (Composer.tsx). */
-  max-height: min(var(--lid, 420px), calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 64px) - var(--under, 126px) - 24px));
-  overflow-y: auto;
+  /* `--under`: how high the box is, or what of it stays in sight under this (Composer.tsx). Two rows of it at the least,
+     over the session's header if need be: a phone on its side, its keyboard up. */
+  --above: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--under, 126px));
+  max-height: min(var(--lid, 420px), max(calc(var(--above) - var(--mobile-header-height, 64px) - 24px), min(88px, calc(var(--above) - 8px))));
+  overflow: hidden auto;
   overscroll-behavior: contain;
   border: 0;
   border-radius: var(--corner-composer) var(--corner-composer) 0 0;
@@ -7788,24 +7790,92 @@ ul.queue-items {
   cursor: default;
 }
 
-/* Over the message box, when nothing is at the session's folder any more: said quietly, on the page's own ground. */
+/* Cards at the top of a session's box: its folder is gone; words of yours that aren't in it (OtherWords.tsx). */
+.folder-gone,
+.message-box .failed-draft {
+  margin: 8px 0 0;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
 .folder-gone {
-  flex: none;
-  margin: 8px 16px;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 14px;
+  font-size: var(--type-14);
+}
+
+.folder-gone > span:last-child {
+  color: var(--queue-muted);
   font-size: var(--type-13);
 }
 
-.session-main > .folder-gone {
-  width: var(--col);
-  margin: 8px auto;
+/* One that couldn't go, further down than you read: a line that brings you there. */
+.kept-aside {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  margin: 8px 0 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-14);
+  text-align: start;
+  cursor: pointer;
 }
 
-.mobile-composer-dock > .folder-gone {
-  width: min(var(--measure-prose), 100%);
-  margin: 0;
-  /* With the dock's own 10, on the conversation's edge. */
-  padding: 8px 10px 10px;
-  background: var(--canvas, var(--bg));
+.kept-aside > b {
+  flex: none;
+  color: var(--danger);
+}
+
+.kept-aside > bdi {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Whose and when over its words, three lines of them at most, and what takes them or lets them go beside. */
+.composer.message-box .failed-draft {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 4px;
+  padding: 8px 4px 8px 14px;
+}
+
+.composer.message-box .failed-draft > * {
+  grid-row: 1 / 3;
+}
+
+.composer.message-box .failed-draft > .hint {
+  grid-area: 1 / 1;
+  color: var(--queue-muted);
+  font-size: var(--type-13);
+}
+
+.composer.message-box .failed-draft > :nth-child(2) {
+  grid-area: 2 / 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  padding: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* A phone on its side: one line of them, so your own words and Send are in sight. */
+@media (max-height: 430px) {
+  .composer.message-box.mobile .failed-draft > :nth-child(2) {
+    -webkit-line-clamp: 1;
+  }
 }
 
 /* Chips over the words (SnippetChips.tsx, the app's SnippetChips): a reused prompt or a long paste
@@ -8148,14 +8218,35 @@ ul.queue-items {
 
 .composer.message-box.mobile textarea,
 :root[data-keyboard] .mobile-composer-dock.floating .composer.message-box.mobile textarea {
-  --box-room: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 120px));
+  --box-room: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 120px) - var(--waits, 0px) - var(--files, 0px) - var(--draft, 0px));
   max-height: min(calc(13 * 24rem / 14 + 20px), max(48px, min(84px, calc(var(--box-room) - 150px)), calc(var(--box-room) - 230px)));
 }
 
-/* What waits has a line of it. */
-.composer.message-box.mobile:has(.queue-fold) textarea,
-:root[data-keyboard] .mobile-composer-dock.floating .composer.message-box.mobile:has(.queue-fold) textarea {
-  --box-room: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 120px) - 44px);
+/* What waits has a line of it; a file's tile and another device's words have theirs. */
+.message-box.mobile:has(.queue-fold) {
+  --waits: 44px;
+}
+
+.message-box.mobile:has(> .composer-files, > .composer-snippets) {
+  --files: 74px;
+}
+
+.message-box.mobile:has(> .failed-draft) {
+  --draft: 96px;
+}
+
+/* What you're naming has three rows over the words: in a low window they give way. */
+.composer.message-box[data-naming]:not(.mobile, [data-whole]) textarea {
+  max-height: min(calc(13 * 22rem / 14 + 10px), 50vh, max(84px, calc(100dvh - 356px)));
+}
+
+/* A phone on its side, its keyboard up: the words you write and Send come first. What waits is back once they've gone, or with
+   the height. */
+.message-box.mobile[data-writing] > .queue-tray:has(> .queue-fold[aria-expanded='false']):not(:has(> .queue-maybes)) {
+  --there: calc((var(--keyboard-vh, 100dvh) - var(--safe-top) - 236px) * 99);
+  max-height: clamp(0px, var(--there), 52px);
+  padding-top: clamp(0px, var(--there), 8px);
+  overflow: clip;
 }
 
 /* All the height there is (wholeBox.ts): the words have what the bottom line leaves. */
@@ -8954,7 +9045,8 @@ ul.queue-items {
   min-width: 0;
 }
 
-.composer-options .picker-missing {
+:is(.composer-options, .composer) .picker-missing {
+  display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
@@ -9127,6 +9219,86 @@ ul.queue-items {
   transform: translate(-50%, -50%);
   color: var(--accent);
   pointer-events: none;
+}
+
+/* How long you've been speaking. */
+.dictation-time {
+  flex: none;
+  min-width: 4ch;
+  color: var(--queue-muted, var(--muted));
+  font-size: var(--type-14);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* A session's box while you speak: your words, then what it isn't sure of yet, and ✓ where the microphone was. */
+.message-box.listening .composer-row > :not(.composer-input) {
+  display: none;
+}
+
+.message-box .dictation-waves {
+  color: var(--text);
+}
+
+.message-box .dictation-halo {
+  color: var(--text);
+}
+
+.message-box .dictation-done .disc {
+  background: var(--text);
+  color: var(--canvas, var(--bg));
+}
+
+.message-box .composer-input:has(> :is(.dictation-heard, .dictation-tidied)) {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.message-box .composer-input > textarea {
+  flex: 1 0 100%;
+}
+
+.composer.message-box .dictation-heard {
+  flex: 1 0 100%;
+  margin: 0;
+  padding: 0 8px 6px;
+  color: var(--queue-muted);
+}
+
+/* Nothing written: they stand where your words will, in the placeholder's stead. (Said of the field, not of its
+   ::placeholder: that after a :has() has the browser style the whole conversation again whenever the box changes.) */
+.message-box.listening:not([data-writing]) .composer-input:has(> .dictation-heard) > textarea {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  -webkit-text-fill-color: transparent;
+}
+
+.message-box.listening:not([data-writing]) .dictation-heard {
+  padding-block: 6px;
+}
+
+.message-box.mobile .dictation-heard {
+  padding-inline: 10px;
+}
+
+.dictation-tidied {
+  flex: 1 0 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 0 8px 6px;
+  color: var(--queue-muted);
+  font-size: var(--type-14);
+}
+
+.message-box.mobile .dictation-tidied {
+  padding-inline: 10px;
+}
+
+.message-box.mobile .dictation-tidied .btn {
+  min-height: 44px;
 }
 
 /* What the browser hears but hasn't settled on: muted, above the box's line. */

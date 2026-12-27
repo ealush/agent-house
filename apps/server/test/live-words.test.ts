@@ -64,3 +64,15 @@ test('a change is found as early and as late as it could be', () => {
   assert.deepEqual(change('Repeat.Repeat.', 'Repeat.'), { start: 0, oldEnd: 14, delta: -7 });
   assert.deepEqual(change('abc', 'abXc'), { start: 2, oldEnd: 2, delta: 1 });
 });
+
+test('tidied words that stand in the box: what you said takes their place as long as they are as they were', () => {
+  const box = { text: 'Look: Part one. Then this.', caret: 0 };
+  const tidy = LiveSpan.standing('Part one.', 6);
+  const typed = `Please. ${box.text}`;
+  tidy.follow(box.text, typed);
+  assert.deepEqual(tidy.finish({ text: typed, caret: typed.length }, 'part, uh, one'), { text: 'Please. Look: part, uh, one Then this.', caret: 27 });
+  const changed = typed.replace('one', 'two');
+  tidy.follow(typed, changed);
+  assert.equal(tidy.edited, true);
+  assert.equal(tidy.finish({ text: changed, caret: 0 }, 'part, uh, one'), null, 'changed, they are yours');
+});

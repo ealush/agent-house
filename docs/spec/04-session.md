@@ -468,7 +468,13 @@ still: the header's ring and the conversation's "Working" line say so.
   its way, nothing is stopped and it waits. ⌘Return (Ctrl+Enter) stops and sends without asking, as before.
 - **One place, one thing at a time** (web): +, when your words go, the settings and what `@`, `#` and `/` find all open
   over your words, on the box, never as a sheet or a dialog. What opened it closes it; so do Escape, a press elsewhere and
-  typing on; opening another takes its place. The settings say their name and have a cross too.
+  typing on; opening another takes its place. The settings say their name and have a cross too. It keeps two or three rows in
+  sight whatever becomes of the screen while it's open (the phone turned, its keyboard up, a low window): your words give
+  way and scroll in the box, and on a phone on its side with its keyboard up what waits steps aside while you write.
+- **Nothing in the box hangs on a part that loads later** (web, `part.tsx`): its menus, tiles and lists are fetched once the
+  page is idle. Until one is here, or for good if it never comes, your files, long pastes, other drafts and what waits stand
+  by their names, to use or take away, and go with your words as ever. A menu or list says **This couldn’t load** where you
+  opened it, with **Try again**. It's asked for again by itself too, and never takes the page down nor loads it again.
 - **+** (`AddMenu.tsx`), nearest your words first: **Photos** (under a finger) and **Attach a file**; the three signs, which
   write themselves into your message so you learn them: `@` a file of the project, `#` a session or pull request, `/` a
   command (in an empty box); and **You sent lately**, the last two,
@@ -491,7 +497,8 @@ still: the header's ring and the conversation's "Working" line say so.
   nothing to send.
 - **Attach** (paperclip), paste a screenshot, or drop files: uploaded to the
   host and inserted as paths.
-- **Dictation** (mic).
+- **Dictation** (mic): VOX's page. On the web the words it isn't sure of yet stand muted under yours, and once it has tidied
+  what you said, **Use what I said** brings your own words back.
 - **Autocomplete**: `/` the agent's slash commands (built-in, yours, the
   project's); `@` the project's files; `#` sessions and reviews. On the web (`Finder.tsx`) each is two lines: a file and its
   folder, a session and what it's at, a pull request and the review it's of. A line's name never changes while it's there: a pull
@@ -555,8 +562,12 @@ still: the header's ring and the conversation's "Working" line say so.
   a press outside, writing on, or anything else opened from the box closes it. One that may not have arrived stays in sight above the line. The app has a card of its own over the box,
   warmed with the accent, with **Send now** in its head for the next one. What you just added is named there for a moment, also folded or with no room for the
   queue (a phone on its side, the keyboard up): a message is never in neither place.
-- **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
-  that the agent can't read or change files in it. You can still write to it.
+- **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet card in the box, over your words, says so, and
+  that the agent can answer, not read or change files. You can still write to it. (In the app a line over the box.)
+- **A message that couldn't go** stands in the conversation as an outline, where it would have been (web, `gui/NotSent.tsx`): **Send again**,
+  **Change it** (it's in the box, and no longer there) and a cross with Undo. The box is free meanwhile. While that outline is out of sight, as you read further up, the box has one line
+  for it, **Not sent** and its words (or how many there are), and a press on it brings you there. In the box itself stay only an
+  answer to something the session asked since or no longer asks, and one whose files weren't up yet. CON-4 has the rules.
 - **Draft** kept on the host (CON-4), and whose it is as the host knows it: "Sender unknown" when it can't say, and no session writes one; "from iPhone" when it came from another
   device.
 - Keeps focus on Send so the phone keyboard stays up.

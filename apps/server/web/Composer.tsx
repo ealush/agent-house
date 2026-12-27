@@ -4,9 +4,9 @@ import { answered, answersAsk, bring, cameWith, mayAnswerFromAfar, useAskCame, u
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
-import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { forwardRef, memo, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { canUndoDelete, errorToast, offerUndo, showError } from './ask.tsx';
+import { canUndoDelete, errorToast, offerUndo, showError, showMissing } from './ask.tsx';
 import { haptic } from './haptic.ts';
 import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
@@ -18,8 +18,9 @@ import { useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
-import { addOutgoing, askedById, dropFailed, failedSends, failSend, flights, forBox, removeOutgoing, sendAgain, setBoxed, updateOutgoing, useOutbox, whereIs } from './outbox.ts';
-import { OtherWords, withoutLost } from './OtherWords.tsx';
+import { addOutgoing, askedById, asWas, dropFailed, endWas, failedSends, failSend, flights, forBox, giveWas, removeOutgoing, sendAgain, setBoxed, takeWas, updateOutgoing, useOutbox, whereIs, withdraw } from './outbox.ts';
+import { allOf, bringsBack, useOver, type Rest } from './over.ts';
+import type { Kept, KeptAside } from './gui/NotSent.tsx';
 import { dropOther, keepOther, letGo, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
 import { onlyHeld } from './pageChange.ts';
 import { QueueStandIn } from './QueueRoom.tsx';
@@ -28,7 +29,7 @@ import { putBack } from './requeue.ts';
 import { forNow, forOf, keepFor, OLD, stillFor, type For } from './writtenFor.ts';
 import { leaveDraft, NAMELESS, offerFocus, useDraftSync } from './useDraftSync.ts';
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
-import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
+import { attachmentChips, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, withoutLost, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
 import type { Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
@@ -38,7 +39,8 @@ import { reviewCalls } from './reviewCalls.ts';
 import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
 import { mayStop, SPENT_MS } from './spentKey.ts';
-import { lazyPage, lazyRetry } from './hostReach.ts';
+import { quietly } from './hostReach.ts';
+import { partOf, Plain } from './part.tsx';
 import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
@@ -50,6 +52,8 @@ const STOP_SETTLES_MS = 350;
 /** By when they began: whether the turn chosen in is on still. Chosen before the host had said (a moment after you sent), it's the
  *  one it says next. Known then and not known now, another is just beginning. */
 const sameTurn = (chosen: number | null, now: number | null) => chosen === null || chosen === now;
+/** What the host says of an answer to a request that has gone. */
+const ANSWERED_NOTHING = new Set(['prompt_changed', 'not_waiting', 'already_answered']);
 /** A press this soon after one on Send is the same one, pressed twice: not the microphone's, nor Stop's, which come in its place. */
 const AGAIN_MS = 700;
 /** Send held this long asks when your words go, instead of sending them. */
@@ -57,29 +61,27 @@ const HOLD_MS = 450;
 /** An empty box you've left stays open this long: a press meant for what's over it lands before that moves. */
 const CLOSES_MS = 400;
 
-/** What + opens: fetched once the page is up, so it's there by the first press, and offline. */
-const loadAddMenu = () => import('./AddMenu.tsx');
-const AddMenu = lazyPage(() => loadAddMenu().then((m) => ({ default: m.AddMenu })));
-whenIdle(AddMenu.fetch);
+// What the box opens or shows only at times, each fetched once the page is idle (part.tsx).
+/** What + opens. */
+const AddMenu = partOf(() => import('./AddMenu.tsx').then((m) => m.AddMenu));
 /** When your words go, while the agent works: its choice, over them. */
-const WhenMenu = lazyPage(() => import('./WhenMenu.tsx').then((m) => ({ default: m.WhenMenu })));
-whenIdle(WhenMenu.fetch);
-/** What "@", "#" and "/" find, over them. */
-const Finder = lazyPage(() => import('./Finder.tsx').then((m) => ({ default: m.Finder })));
-whenIdle(Finder.fetch);
-/** The same for a Chief's box. */
-const SuggestList = lazyPage(() => import('./SuggestList.tsx').then((m) => ({ default: m.SuggestList })));
-whenIdle(SuggestList.fetch);
-/** The box over the whole conversation, for a long message (CMP-07). */
-const wholeBox = () => import('./wholeBox.ts');
-whenIdle(() => void wholeBox().catch(() => {}));
-const SnippetChips = lazyPage(() => import('./SnippetChips.tsx').then((m) => ({ default: m.SnippetChips })));
-whenIdle(SnippetChips.fetch);
-/** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
-const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ default: m.QueueTray })));
-
+const WhenMenu = partOf(() => import('./WhenMenu.tsx').then((m) => m.WhenMenu));
+/** What "@", "#" and "/" find, over them; and the same for a Chief's box. */
+const Finder = partOf(() => import('./Finder.tsx').then((m) => m.Finder));
+const SuggestList = partOf(() => import('./SuggestList.tsx').then((m) => m.SuggestList));
+/** Words that aren't in the box because others are. */
+const OtherWords = partOf(() => import('./OtherWords.tsx').then((m) => m.OtherWords));
+const Unsent = partOf(() => import('./OtherWords.tsx').then((m) => m.Unsent));
+const SnippetChips = partOf(() => import('./SnippetChips.tsx').then((m) => m.SnippetChips));
+const AttachmentTiles = partOf(() => import('./AttachmentTiles.tsx').then((m) => m.AttachmentTiles));
+/** What waits for the turn's end. */
+const QueueTray = partOf(() => import('./QueueTray.tsx').then((m) => m.QueueTray));
 /** A file an attachment opens: on the first open. */
-const FilePreview = lazyRetry(() => withGuiStyles(import('./FilePreview.tsx')).then((m) => ({ default: m.FilePreview })));
+const FilePreview = partOf(() => withGuiStyles(import('./FilePreview.tsx')).then((m) => m.FilePreview), false);
+/** The box over the whole conversation, for a long message (CMP-07). */
+const wholeBox = () => quietly(() => import('./wholeBox.ts'));
+whenIdle(() => void wholeBox().catch(() => {}));
+const NOTHING: never[] = [];
 
 /** From this many lines on, the box can have all the height there is. */
 const LONG_LINES = 6;
@@ -177,6 +179,8 @@ type Lid = 'add' | 'when' | 'settings' | 'queue';
 // A queued message taken out to edit: the one it goes back in front of when it's
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
+/** What was in the box as a message that couldn't go was sent, by its id: changed, the box is as it was, while this page is open. */
+const asSent = new Map<string, { typed: string; files: Attachment[]; snippets: Snippet[]; machine: string }>();
 /** A box as the host keeps its draft: its chips, then the message with its quotes where they stand, and each file on the host. */
 function keptAs(snippets: Snippet[], files: Attachment[], text: string) {
   const said = withFiles(files.filter((f) => f.path), text);
@@ -200,7 +204,7 @@ export const uploadingIn = (uid: string) => (attachments.get(uid) ?? []).filter(
 // Signed out: nothing you wrote is left for whoever signs in next.
 /** Boxes whose text was put in before quotes were here: "> " lines still. True: with one you added there. */
 const asWords = new Map<string, boolean>();
-onCleared(() => [drafts, places, attachments, snippetsBy, requeueBefore].forEach((m) => m.clear()));
+onCleared(() => [drafts, places, attachments, snippetsBy, requeueBefore, asSent].forEach((m) => m.clear()));
 onCleared(() => (quotesHere()?.forgetQuotes(), quotesHere()?.forgetCopied()));
 
 
@@ -246,6 +250,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const cursor = useRef(-1);
   const beforeRecall = useRef('');
   const isShell = !agent;
+  /** A session's message box, the chat over it: everything about a message is in it, or over its words. */
+  const box = !isShell && !chief;
   const turn = useTurn(w, target);
   const working = turn.kind === 'working';
   const outbox = useOutbox(target);
@@ -380,6 +386,28 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     window.addEventListener('ah:react', onReact);
     return () => window.removeEventListener('ah:react', onReact);
   }, [target]);
+  // What's pressed on a message that couldn't go, in the conversation (gui/NotSent.tsx), and whether you see it there.
+  // The session whose message is out of sight, as its conversation says: asked as the box comes to it, which may have said so before.
+  const [keptAside, setKeptAside] = useState<string | null>(null);
+  useEffect(() => {
+    if (!box) return;
+    const onKept = (e: Event) => {
+      const { uid, id, act } = (e as CustomEvent<Kept>).detail;
+      const f = uid === target && failedSends(hub.base, target).find((f) => f.id === id);
+      if (f) latest.current.doKept(f, act);
+    };
+    const onAside = (e: Event) => {
+      const d = (e as CustomEvent<KeptAside>).detail;
+      setKeptAside((was) => (d.aside ? d.uid : was === d.uid ? null : was));
+    };
+    window.addEventListener('ah:kept', onKept);
+    window.addEventListener('ah:kept-aside', onAside);
+    window.dispatchEvent(new CustomEvent('ah:kept-ask', { detail: target }));
+    return () => {
+      window.removeEventListener('ah:kept', onKept);
+      window.removeEventListener('ah:kept-aside', onAside);
+    };
+  }, [target, hub, box]);
   // The unsent text also lives on the host, so it follows you to your next device (and a
   // reload): as the message it would send, each uploaded file's path where its chip is, so
   // the box that takes it back has the files again, not chips naming files it doesn't have.
@@ -406,12 +434,27 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     setText((filled.current = asBox(rest)));
     // Written while the session was on another machine, they're there.
     const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
-    if (others.length) void findAttachments(client, back, others, (edit) => editFiles(target, edit));
+    if (others.length) void quietly(() => import('./findAttachments.ts')).then((m) => m.findAttachments(client, back, others, (edit) => editFiles(target, edit)), () => {});
   }
-  /** What's in the box, kept beside it: other words are about to be put there. */
+  /** The session whose words are in the box, whether any are your own, and what they were until you took them all away. */
+  const tie = useRef<{ of: string; own?: boolean; any?: boolean; said?: string } & Rest>({ of: '' });
+  function wrote(now: string, how: string | undefined, over: boolean) {
+    if (tie.current.of === target && bringsBack(tie.current, how, text, now)) giveWas(hub.base, target, tie.current.were);
+    else if (over && now.trim()) tie.current = { ...tie.current, were: endWas(hub.base, target), text };
+  }
+  /** What's in the box, kept beside it with what it was: other words are about to be put there. */
   function aside() {
-    const here = keptAs(snippets, files, text);
-    if (here.text.trim()) keepOther({ kind: 'draft', base: hub.base, uid: target, ...here });
+    tie.current = { of: '' };
+    const was = takeWas(hub.base, target);
+    // One that couldn't go and stands in the box goes along, the one it is.
+    for (const f of failures) if (f.boxed && f.text === whole) dismissFailed(f), was.push(f);
+    keepOther({ kind: 'draft', base: hub.base, uid: target, ...keptAs(snippets, files, text), was, before: requeueBefore.get(target) });
+    requeueBefore.delete(target);
+  }
+  /** What the words now put in the box were, there with them. */
+  function wasThis(o: Words) {
+    if (o.before) requeueBefore.set(target, o.before);
+    giveWas(hub.base, target, o.kind === 'send' ? [o] : o.was);
   }
   /** Words nobody is named for, put in the box by Use: said there too, until they're changed or sent. */
   const [nameless, setNameless] = useState('');
@@ -421,12 +464,28 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     aside();
     dropOther(o);
     restoreDraft(o.text, o.parts, o.lost);
+    wasThis(o);
     if (o.unknown) setNameless(o.text);
     requestAnimationFrame(() => area.current?.focus());
   }
   function dismissFailed(f: Words) {
     const notice = dropFailed(f);
     if (notice !== undefined) dismissToast(notice);
+  }
+  function doKept(f: Words, act: Kept['act']) {
+    if (act === 'drop') return pressAway(f);
+    if (act === 'again') return submit(false, undefined, { snippets: [], words: f.text, failed: f });
+    const was = asSent.get(f.id);
+    dismissFailed(f);
+    // A file's place in the words is gone once they're sent (it goes in front), and one still uploading here keeps its name.
+    if (was && was.machine === machine && (attachments.get(target) ?? []).every((a) => a.path)) {
+      aside();
+      setText((filled.current = was.typed));
+      editFiles(target, () => was.files);
+      editSnippets(target, () => was.snippets);
+      wasThis(f);
+      requestAnimationFrame(() => area.current?.focus());
+    } else takeOther(f);
   }
   /** The cross on an unsent message: gone, with the usual six seconds to have the same one back. */
   function pressAway(f: Words) {
@@ -442,7 +501,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // Each upload back where it was in the text, as its chip.
     const { uploads, text: rest } = placeUploads(message, new Set((attachments.get(target) ?? []).flatMap((f) => (f.token ? [f.token] : []))));
     if (before) requeueBefore.set(target, before);
-    else requeueBefore.delete(target);
     setText(asBox(rest));
     if (uploads.length) editFiles(target, (l) => [...l, ...uploadedAttachments(uploads, client, machine)]);
     requestAnimationFrame(() => area.current?.focus());
@@ -458,7 +516,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const reviewState = reviewHere?.state ?? null;
   const reviewLinks = useMemo(() => (reviewHere ? { state: reviewState, origin: location.origin } : undefined), [reviewHere, reviewState]);
   const suggestions = useSuggestions(client, target, trigger, undefined, sessions, w?.space || w?.project, reviewLinks);
-  const picker = useCompletionPicker(completion, suggestions, (item, t) => {
+  /** What draws them is here: a list nobody sees has no keys. */
+  const listed = typeof (box ? Finder : SuggestList).use() !== 'string';
+  const picker = useCompletionPicker(completion, listed ? suggestions : NOTHING, (item, t) => {
     const next = text.slice(0, t.start) + item.value + text.slice(t.end);
     const at = t.start + item.value.length;
     setText(next);
@@ -668,7 +728,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const back = failures.find((f) => forBox.has(f.id));
     if (!back) return;
     forBox.delete(back.id);
-    if (!latest.current.boxEmpty()) return;
+    if (box || !latest.current.boxEmpty()) return;
     compose(back.text);
     setBoxed(back, true);
   }, [failures]);
@@ -681,9 +741,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     offered(tooLate.d.runId, free);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tooLate?.d.runId, target]);
+  // What its words were (outbox.ts) holds while they're in the box. With the last of your own gone, or written over at
+  // once, they're about no message any more, until an undo or a paste brings them back. Sent or set aside, it has gone along.
   useEffect(() => {
-    if (!text.trim() && !files.length && !snippets.length) requeueBefore.delete(target);
+    // Another session's box, its own words not drawn yet (above).
+    if ((drafts.get(target) ?? '') !== text) return;
+    const own = !!files.reduce((t, f) => (f.token ? t.replace(`@${f.token}`, '') : t), text).replace(/^\u2063*>.*$/gm, '').trim();
+    const any = !!text.trim() || !!files.length || !!snippets.length;
+    if (!any) requeueBefore.delete(target);
+    const had = tie.current.of === target ? tie.current : undefined;
+    const ends = (had?.own && !own) || (had?.any && !any);
+    tie.current = { ...had, of: target, own, any, said: text, ...(ends ? { were: endWas(hub.base, target), text: had.said } : {}) };
   }, [target, text, files, snippets]);
+  const writtenOver = useOver(area);
   useEffect(() => {
     if (focusKey) offerFocus(area.current);
   }, [focusKey]);
@@ -730,7 +800,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     if (!filling) return;
     let undo: (() => void) | undefined;
     let over = false;
-    wholeBox().then((m) => void (over || (undo = m.fill(form.current!))), () => setFilling(false));
+    wholeBox().then((m) => void (over || (undo = m.fill(form.current!))), () => (setFilling(false), showMissing('Couldn’t make it taller')));
     return () => {
       over = true;
       undo?.();
@@ -797,9 +867,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with
     // their progress, and goes once they're on the host, their paths where their chips were.
     const waitFor = sentFiles.filter((f) => !f.path);
+    /** Its files, each on the host once it's there. */
+    let ready = sentFiles;
     let draft = waitFor.length ? combine(sentSnippets, full(typed)) : combine(sentSnippets, withFiles(sentFiles, typed));
-    const before = requeueBefore.get(target);
-    requeueBefore.delete(target);
+    const before = aside ? aside.failed?.before : requeueBefore.get(target);
+    if (!aside) requeueBefore.delete(target);
     // A working agent queues it; anything else types it in now. The server decides,
     // this only picks where it shows until the server says. Right after a send the
     // session list may not say "working" yet, so a message still landing counts too.
@@ -807,15 +879,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // One that couldn't go, sent again: that one, by its line or its words in the box, never another that says the same.
     const again = aside ? aside.failed : failures.find((f) => f.boxed && f.text === draft);
     if (again) dismissFailed(again);
+    // Nor taken to change and sent as it was; else the host may have the old one after all, and lets go of it before this one goes.
+    const { it, was } = aside ? { it: again, was: again?.was ?? [] } : asWas(hub.base, target, draft, again);
     // The host names the message by our id (`sendId`): asking again with it never types it twice.
     const named = !!w && (features(w.host)?.sendId ?? 0) > 0;
     // A short message, typed in now, flies from the box to its place (the app's: up to 240 characters and
     // 3 lines, no files or chips, not while the agent works, never under Reduce Motion).
     const field = area.current?.getBoundingClientRect();
     const flies = !!field && !resend && !aside && !isShell && !working && !landing && !sentFiles.length && !sentSnippets.length && draft.length <= 240 && draft.split('\n').length <= 4 && !calm();
-    const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending', again?.id, {
+    const id = addOutgoing(target, draft, (working || landing) && !isShell ? 'queued' : 'sending', it?.id, {
       base: hub.base,
       named,
+      was,
+      before,
       on: machine,
       lost: waitFor.map((f) => f.token ?? f.name),
       text: waitFor.length ? combine(sentSnippets, withFiles(sentFiles.filter((f) => f.path), typed)) : draft,
@@ -838,7 +914,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       if (waitFor.length) {
         try {
           const paths = new Map(await Promise.all(waitFor.map(async (f) => [f.id, await (uploadOf(f.id) ?? Promise.reject(new Error(`${f.name} didn't upload`)))] as const)));
-          draft = combine(sentSnippets, withFiles(sentFiles.map((f) => (f.path ? f : { ...f, path: paths.get(f.id) })), typed));
+          ready = sentFiles.map((f) => (f.path ? f : { ...f, path: paths.get(f.id) }));
+          draft = combine(sentSnippets, withFiles(ready, typed));
           at = Date.now();
           updateOutgoing(id, { text: draft, upload: undefined });
         } catch (e) {
@@ -850,7 +927,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             setText(typed);
             editFiles(target, (list) => (list.length ? list : (attachments.get(target) ?? []).concat(made)));
             editSnippets(target, () => sentSnippets);
-          } else if (!leaveDraft(hub, target, whole.text, whole.parts)) keepOther({ kind: 'draft', base: hub.base, uid: target, ...whole });
+            giveWas(hub.base, target, was);
+          } else if (!leaveDraft(hub, target, whole.text, whole.parts, was)) keepOther({ kind: 'draft', base: hub.base, uid: target, ...whole, was });
           removeOutgoing([id]);
           showError(e, "Couldn't send");
           return;
@@ -876,6 +954,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         onSent(result, { quiet: true });
       };
       try {
+        await withdraw(client, target, was);
         await took(await client.send(target, draft, true, named ? id : undefined, prompt));
       } catch (first) {
         let e = first;
@@ -890,6 +969,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               // A page that was cut off never saw what was asked, and answered, meanwhile: the host says.
               const still = async () => {
                 if (target !== current.current) return false;
+                await withdraw(client, target, was);
                 const now = (await client.state()).windows.find((x) => x.uid === target);
                 return !(since = asks.current !== asked || (!!now && now.lastAskAt !== lastAsk));
               };
@@ -907,10 +987,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         }
         failSend(hub.base, target, { text: draft, id, named, maybe: !(e instanceof ApiError), asked: since || (e instanceof ApiError && e.code === 'prompt_changed'), on: machine, notice: errorToast(e, "Couldn't send") });
         removeOutgoing([id]);
-        // A newer draft keeps its own attachments. The failed send remains separately retryable.
-        if (target === current.current && latest.current.boxEmpty()) {
+        // It stands in the conversation, to send again or change (gui/NotSent.tsx). An answer to what's gone, or files only
+        // this page has, are back in the box if that's empty; a newer draft keeps its own.
+        const asIs = !since && !(e instanceof ApiError && ANSWERED_NOTHING.has(e.code ?? '')) && !waitFor.length;
+        if (box && asIs) {
+          if (!aside) asSent.set(id, { typed, files: sentFiles, snippets: sentSnippets, machine });
+        } else if (target === current.current && latest.current.boxEmpty()) {
           setText(typed);
-          editFiles(target, () => sentFiles);
+          editFiles(target, () => ready);
           editSnippets(target, () => sentSnippets);
           const failed = failedSends(hub.base, target).find((f) => f.id === id);
           if (failed) setBoxed(failed, true);
@@ -1007,8 +1091,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
-  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, stops: false });
-  latest.current = { compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, stops: false };
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, doKept, stops: false });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, doKept, stops: false };
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
   const onUseOther = useCallback((o: Words) => latest.current.takeOther(o), []);
@@ -1037,24 +1121,33 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const canSend = !empty && !busy;
   /** What the box would send, while something stands over it to compare with. */
   const whole = failures.length && files.every((file) => file.path) ? combine(snippets, withFiles(files, text)) : null;
+  const outlined = failures.filter((f) => !f.boxed);
+  const outlinedSaid = outlined.length > 1 ? `${outlined.length} messages not sent` : outlined[0]?.maybe ? 'May have been sent' : 'Not sent';
   const showStop = !isShell && working && empty && !justSent;
-  const box = !isShell && !chief;
   // What opens stands on the box. Where that leaves it little room, or none (all the height), it opens over the words, on the
   // bottom line. What you're naming never covers what you write: with all the height, the words' field ends over it.
   const naming = box && suggesting && !!trigger;
   useLayoutEffect(() => {
     if (!lid && !naming) return;
     const el = form.current!;
-    const { top, bottom, height } = el.getBoundingClientRect();
-    const head = parseFloat(getComputedStyle(el).getPropertyValue('--mobile-header-height')) || 64;
-    const foot = bottom - el.querySelector('.composer-actions')!.getBoundingClientRect().top;
-    // What waits is closed by its line at the box's top: that stays in sight over the list.
-    const most = lid === 'queue' ? height - foot - 56 : 999;
-    const over = filling || (!!lid && box && height > 150 && top - head < Math.min(240, most));
-    el.toggleAttribute('data-over', over);
-    el.style.setProperty('--under', `${over ? foot : height}px`);
-    el.style.setProperty('--most', `${most}px`);
-    if (filling && naming) void wholeBox().then((m) => m.caretInSight(area.current!));
+    const measure = () => {
+      const { top, bottom, height } = el.getBoundingClientRect();
+      const head = parseFloat(getComputedStyle(el).getPropertyValue('--mobile-header-height')) || 64;
+      const foot = bottom - el.querySelector('.composer-actions')!.getBoundingClientRect().top;
+      // What waits is closed by its line at the box's top: that stays in sight over the list.
+      const most = lid === 'queue' ? height - foot - 56 : 999;
+      const over = filling || (!!lid && box && top - head < Math.min(height > 150 ? 240 : 112, most));
+      el.toggleAttribute('data-over', over);
+      el.style.setProperty('--under', `${over ? foot : height}px`);
+      el.style.setProperty('--most', `${most}px`);
+      // The words may have given way to it.
+      if (naming && (filling || area.current!.scrollHeight > area.current!.clientHeight)) void wholeBox().then((m) => m.caretInSight(area.current!), () => {});
+    };
+    measure();
+    // The phone turned, its keyboard there, the window made low: another room for it.
+    const watch = new ResizeObserver(measure);
+    for (const of of [el, el.closest('.session-main')]) if (of) watch.observe(of);
+    return () => watch.disconnect();
   }, [lid, naming, filling, text]);
   // Your words wait for the turn's end unless you choose otherwise, for this message and this turn only: the page may
   // not see the session idle between one turn and the next.
@@ -1168,34 +1261,34 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     () => (
       <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message" held={lidOf.add}>
         {(close) => (
-          <Suspense fallback={COMING}>
-            <AddMenu
-              close={close}
-              shell={isShell}
-              agent={!isShell && !chief}
-              touch={touchOnly}
-              noFiles={noFiles}
-              bare={bare}
-              whose={agentName}
-              recalled={cursor.current >= 0}
-              recent={() => recent.current}
-              onOptions={hasOptions && compact && (!bare || showStop) ? () => lids.settings(true) : undefined}
-              onFiles={(photos) => {
-                if (noFiles) return onNotice(noFiles);
-                const input = fileInput.current!;
-                input.accept = photos ? 'image/*' : '';
-                input.click();
-              }}
-              onType={(sign) => latest.current.typeSign(sign)}
-              onPrevious={() => { latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}
-              onRestore={() => { cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}
-              onReuse={(message) => {
-                if (latest.current.boxEmpty()) latest.current.compose(message);
-                else editSnippets(target, (list) => addSnippet(list, 'reuse', message));
-                area.current?.focus({ preventScroll: true });
-              }}
-            />
-          </Suspense>
+          <AddMenu
+            meanwhile={COMING}
+            sorry="picker"
+            close={close}
+            shell={isShell}
+            agent={!isShell && !chief}
+            touch={touchOnly}
+            noFiles={noFiles}
+            bare={bare}
+            whose={agentName}
+            recalled={cursor.current >= 0}
+            recent={() => recent.current}
+            onOptions={hasOptions && compact && (!bare || showStop) ? () => lids.settings(true) : undefined}
+            onFiles={(photos) => {
+              if (noFiles) return onNotice(noFiles);
+              const input = fileInput.current!;
+              input.accept = photos ? 'image/*' : '';
+              input.click();
+            }}
+            onType={(sign) => latest.current.typeSign(sign)}
+            onPrevious={() => { latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}
+            onRestore={() => { cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}
+            onReuse={(message) => {
+              if (latest.current.boxEmpty()) latest.current.compose(message);
+              else editSnippets(target, (list) => addSnippet(list, 'reuse', message));
+              area.current?.focus({ preventScroll: true });
+            }}
+          />
         )}
       </Popover>
     ),
@@ -1262,9 +1355,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   return (
     <>
-    {w?.cwdGone && !isShell && !chief && (
-      <p className="folder-gone" role="status">This session's folder is gone. The agent can't read or change files in it.</p>
-    )}
     <form
       ref={form}
       className={`composer ${!isShell && !chief ? 'message-box' : ''} ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''} ${working && !isShell ? 'thinking' : ''}`}
@@ -1288,45 +1378,47 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         else submit(stops && at !== 'send');
       }}
     >
-      {w && !chief && (
-        <Suspense fallback={!queueSlot && w.queued + w.unsent + yoursWait.length > 0 ? <QueueStandIn client={client} uid={w.uid} mine={yoursWait} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
-          <QueueTray
-            key={target}
-            ref={tray}
-            held={lidOf.queue}
-            works={working}
-            asks={w.status === 'waiting' && !!w.ask}
-            slot={queueSlot}
-            client={client}
-            uid={target}
-            queued={w.queued}
-            notSent={w.unsent}
-            heldReason={w.queueHeld?.reason}
-            heldSince={w.queueHeld?.since}
-            canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
-            undoes={canUndoDelete(features(w.host), 2)}
-            onChange={onTrayChange}
-            on={machine}
-          />
-        </Suspense>
+      {w?.cwdGone && box && (
+        <p className="folder-gone" role="status"><b>Its folder is gone</b><span className="sr-only">. </span><span>It can answer, not read or change files</span></p>
       )}
-      {failures.map((f) => (
-        <div key={f.id} className="failed-draft" role="status">
-          <span className="hint" title={f.maybe && !f.named ? 'Check the conversation before sending it again.' : undefined}>{f.maybe ? 'May have been sent' : f.asked ? 'Not sent: it asked something since' : 'Not sent'}</span>
-          {f.boxed && whole === f.text ? <span>In the box</span> : <bdi>{uploadSummary(f.text)}</bdi>}
-          {/* In the box, it's sent from there: under its own id all the same. */}
-          {!(f.boxed && whole === f.text) && <button type="button" className="btn" aria-label="Send this unsent message" disabled={busy} onClick={() => submit(false, undefined, { snippets: [], words: f.text, failed: f })}>Send</button>}
-          {!(f.boxed && whole === f.text) && <button type="button" className="btn" onClick={() => (dismissFailed(f), takeOther(f))}>Edit</button>}
-          <button type="button" className="icon-btn" aria-label="Delete unsent message" onClick={() => pressAway(f)}><Icon name="close" size={14} /></button>
-        </div>
-      ))}
-      <OtherWords others={others} onUse={onUseOther} />
-      {suggesting && trigger && (
-        <Suspense fallback={null}>
-          {box
-            ? <Finder {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} sessions={sessions} reviews={reviewState} stands={(features(reviewHere?.host ?? '')?.reviewPullStates ?? 0) >= 1} project={w?.project} />
-            : <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
-        </Suspense>
+      {w && !chief && (
+        <QueueTray
+          meanwhile={!queueSlot && w.queued + w.unsent + yoursWait.length > 0 ? <QueueStandIn client={client} uid={w.uid} mine={yoursWait} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}
+          key={target}
+          ref={tray}
+          held={lidOf.queue}
+          works={working}
+          asks={w.status === 'waiting' && !!w.ask}
+          slot={queueSlot}
+          client={client}
+          uid={target}
+          queued={w.queued}
+          notSent={w.unsent}
+          heldReason={w.queueHeld?.reason}
+          heldSince={w.queueHeld?.since}
+          canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
+          undoes={canUndoDelete(features(w.host), 2)}
+          onChange={onTrayChange}
+          on={machine}
+        />
+      )}
+      {box && keptAside === target && outlined.length > 0 && (
+        <button type="button" className="kept-aside" aria-label={`${outlinedSaid}: ${uploadSummary(outlined.at(-1)!.text)}`} title="Show it in the conversation" onMouseDown={(e) => e.preventDefault()} onClick={(e) => window.dispatchEvent(new CustomEvent('ah:kept-show', { detail: { uid: target, byKey: !e.detail } }))}>
+          <b>{outlinedSaid}</b>
+          <bdi>{uploadSummary(outlined.at(-1)!.text)}</bdi>
+          <Icon name="chevron-right" size={16} />
+        </button>
+      )}
+      {failures.some((f) => !box || f.boxed) && (
+        <Unsent meanwhile={<Plain of={failures.filter((f) => !box || f.boxed)} name={(f) => uploadSummary(f.text)} onUse={(f) => whole !== f.text && (dismissFailed(f), takeOther(f))} onDrop={pressAway} />} failed={failures.filter((f) => !box || f.boxed)} whole={whole} busy={busy} onSend={(f) => submit(false, undefined, { snippets: [], words: f.text, failed: f })} onEdit={(f) => (dismissFailed(f), takeOther(f))} onDrop={pressAway} />
+      )}
+      {others.length > 0 && (
+        <OtherWords meanwhile={<Plain of={others} name={(o) => uploadSummary(o.text)} onUse={onUseOther} onDrop={letGo} />} others={others} onUse={onUseOther} swaps={box && !empty} />
+      )}
+      {trigger && (suggesting || !listed) && (
+        box
+          ? <Finder sorry="suggest" {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} sessions={sessions} reviews={reviewState} stands={(features(reviewHere?.host ?? '')?.reviewPullStates ?? 0) >= 1} project={w?.project} />
+          : <SuggestList sorry="suggest" {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />
       )}
       {whose && (
         <div className="composer-from" role="status">
@@ -1334,12 +1426,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         </div>
       )}
       {!isShell && snippets.length > 0 && (
-        <Suspense fallback={null}>
-          <SnippetChips snippets={snippets} onChange={onSnippets} onWords={box ? pastedToWords : undefined} />
-        </Suspense>
+        <SnippetChips meanwhile={<Plain of={snippets} name={(s) => s.body.slice(0, 60)} onDrop={(s) => onSnippets((l) => l.filter((x) => x !== s))} />} snippets={snippets} onChange={onSnippets} onWords={box ? pastedToWords : undefined} />
       )}
-      <AttachmentTiles files={files} onRemove={onRemoveFile} onOpen={onOpenFile} />
-      <DictationHeard heard={mic.heard} />
+      {files.length > 0 && (
+        <AttachmentTiles meanwhile={<Plain of={files} name={(f) => f.name} onDrop={(f) => onRemoveFile(f.id)} />} files={files} onRemove={onRemoveFile} onOpen={onOpenFile} />
+      )}
+      {!box && <DictationHeard heard={mic.heard} />}
       {/* The app's ComposerBox: + in the leading corner, the microphone and Send in the trailing
           one, the words between them; on the line in a box of one, on the last line in a taller one. */}
       <div className="composer-row">
@@ -1367,8 +1459,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               setLid(null);
               const { value, selectionStart: at } = e.target;
               const { isComposing, inputType } = e.nativeEvent as InputEvent;
+              const undone = inputType?.startsWith('history');
+              wrote(value, inputType, writtenOver() && !q?.changing());
               // Typed, dropped or corrected into a quote's lines: each stays whole (once an input method is done).
-              const whole = !q || isComposing || q.changing() || inputType?.startsWith('history') ? null : q.mend(text, value, at);
+              const whole = !q || isComposing || q.changing() || undone ? null : q.mend(text, value, at);
               if (whole && whole.text !== value) withCaret(area, () => setText(whole.text), whole.caret);
               else setText(value);
               for (const f of failures) setBoxed(f, false);
@@ -1443,12 +1537,23 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
                 recall(-1);
               }
             }}
-            onPaste={(e) => q?.pasteQuotes(e, e.currentTarget, setText) || pasteFiles(attach, isShell ? undefined : (pasted) => editSnippets(target, (list) => addSnippet(list, 'paste', pasted)))(e)}
+            onPaste={(e) => {
+              const over = allOf(e.currentTarget);
+              if (q?.pasteQuotes(e, e.currentTarget, setText)) wrote(e.currentTarget.value, 'insertFromPaste', over);
+              else pasteFiles(attach, isShell ? undefined : (pasted) => editSnippets(target, (list) => addSnippet(list, 'paste', pasted)))(e);
+            }}
           />
           {long && (
             <button type="button" className="composer-expand" aria-pressed={filling} aria-label="All the height for your message" title={filling ? 'Back to a small box (Esc)' : 'All the height for your message'} onMouseDown={(e) => e.preventDefault()} onClick={() => setFilling(!filling)}>
               <Icon name={filling ? 'shrink' : 'expand'} size={15} />
             </button>
+          )}
+          {box && <DictationHeard heard={mic.heard} />}
+          {box && mic.tidied && !listening && !mic.writing && (
+            <p className="dictation-tidied" role="status">
+              <span>Tidied up</span>
+              <button type="button" className="btn" onMouseDown={(e) => e.preventDefault()} onClick={mic.asSaid}>Use what I said</button>
+            </p>
           )}
           {drawn && <q.MentionLayer area={area} text={text} mentions={chips} quotes={quotes} card={(n, lines) => <q.QuoteCard body={quotes[n].body} lines={lines} marked={marked === n} onChange={(body) => setQuote(n, body)} />} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
         </div>
@@ -1457,19 +1562,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         {asksWhen && (
           <Popover className="composer-when" title={stops ? 'Stops the turn and sends your words now' : 'Your words go in once this turn is over'} name={`When it goes: ${stops ? 'now' : 'after this turn'}`} label={<><Icon name="clock" size={15} /><span>{stops ? 'Now' : 'After this turn'}</span></>} keepFocus menu="When it goes" held={lidOf.when}>
             {(close) => (
-              <Suspense fallback={COMING}>
-                <WhenMenu
-                  now={stops}
-                  since={turn.kind === 'working' ? turn.since : Date.now()}
-                  detail={w?.detail}
-                  touch={touchOnly}
-                  onPick={(now) => {
-                    setStopsFor(now ? { of: target, turn: began } : null);
-                    close();
-                    area.current?.focus({ preventScroll: true });
-                  }}
-                />
-              </Suspense>
+              <WhenMenu
+                meanwhile={COMING}
+                sorry="picker"
+                now={stops}
+                since={turn.kind === 'working' ? turn.since : Date.now()}
+                detail={w?.detail}
+                touch={touchOnly}
+                onPick={(now) => {
+                  setStopsFor(now ? { of: target, turn: began } : null);
+                  close();
+                  area.current?.focus({ preventScroll: true });
+                }}
+              />
             )}
           </Popover>
         )}
@@ -1486,9 +1591,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       {listening && <DictationFoot mic={mic} />}
     </form>
     {preview && (
-      <Suspense fallback={null}>
-        <FilePreview {...preview} onClose={() => setPreviewAt(null)} />
-      </Suspense>
+      <FilePreview {...preview} onClose={() => setPreviewAt(null)} onMissing={() => (setPreviewAt(null), showMissing('Couldn’t open the file'))} />
     )}
     </>
   );

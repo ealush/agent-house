@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Levels } from './dictation.ts';
 
 // What the microphone hears while you dictate, drawn as the app draws it (DictationCard.swift's
@@ -30,6 +30,18 @@ function fit(canvas: HTMLCanvasElement) {
 /** A moment's loudness as a line's height (0…1): quiet stays flat, speech stands up. */
 const height = (level: number) => Math.pow(Math.max(0, (level - 0.18) / 0.82), 1.3);
 
+/** How long you've been speaking. */
+function Spoken() {
+  const [s, set] = useState(0);
+  useEffect(() => {
+    const from = Date.now();
+    const t = setInterval(() => set(Math.floor((Date.now() - from) / 1000)), 250);
+    return () => clearInterval(t);
+  }, []);
+  return <time className="dictation-time" dir="ltr" dateTime={`PT${s}S`}>{`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`}</time>;
+}
+
+/** The tape, and the time beside it. */
 export function Waves({ levels }: { levels: Levels }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -78,7 +90,12 @@ export function Waves({ levels }: { levels: Levels }) {
       off();
     };
   }, [levels]);
-  return <canvas ref={canvas} className="dictation-waves" aria-hidden="true" />;
+  return (
+    <>
+      <canvas ref={canvas} className="dictation-waves" aria-hidden="true" />
+      <Spoken />
+    </>
+  );
 }
 
 export function Halo({ levels }: { levels: Levels }) {

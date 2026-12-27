@@ -2,7 +2,8 @@
 // and what a request or a message leaves in it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { asJsonl, kept, KEEP_MS, lastMinutes, messageDetail, redactedUrl, TEXT_KEEP, within, type ClientEntry } from '../web/clientLog.ts';
+import { kept, KEEP_MS, messageDetail, redactedUrl, TEXT_KEEP, within, type ClientEntry } from '../web/clientLog.ts';
+import { asJsonl, lastMinutes } from '../web/clientLogBundle.ts';
 
 const at = (t: number, kind = 'request'): ClientEntry => ({ at: new Date(t).toISOString(), kind });
 const NOW = Date.parse('2026-11-22T12:00:00Z');

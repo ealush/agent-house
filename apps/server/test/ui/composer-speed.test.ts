@@ -416,3 +416,32 @@ test("phone: a key adds nothing to the page, and a new line leaves the scroller'
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+// One rule's words can have the browser style all of a page again (`:has(…)` before a `::placeholder` did), seen only in
+// the few keys that change the box: the first, the one that empties it, a list's. Counted, so no machine is too quick for it.
+test('the first key, the last one gone and a list opened or closed have the box styled again, not the conversation', { skip, timeout: 180_000 }, async () => {
+  for (const options of [{ viewport: { width: 1440, height: 900 } }, { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }]) {
+    const { ctx, page, errors } = await openLong(options, 1);
+    const cdp = await ctx.newCDPSession(page);
+    const events: Array<{ name: string; args?: { elementCount?: number } }> = [];
+    cdp.on('Tracing.dataCollected', (e) => events.push(...(e.value as unknown as typeof events)));
+    const styled = async (key: string) => {
+      events.length = 0;
+      await cdp.send('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['devtools.timeline'] } });
+      await page.keyboard.press(key);
+      await page.waitForTimeout(400);
+      const done = new Promise((r) => cdp.once('Tracing.tracingComplete', r));
+      await cdp.send('Tracing.end');
+      await done;
+      return Math.max(0, ...events.filter((e) => e.name === 'UpdateLayoutTree').map((e) => e.args?.elementCount ?? 0));
+    };
+    const all = await page.locator('.gui-feed *').count();
+    assert.ok(all > 4000, `a long conversation: ${all} elements`);
+    for (const key of ['a', 'Backspace', '@', 'Backspace', '/', 'Backspace']) {
+      const n = await styled(key);
+      assert.ok(n > 0 && n < 1000, `${options.viewport.width} wide, ${key}: ${n} elements styled again, of ${all} in the conversation`);
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});

@@ -4,7 +4,7 @@ import { age, look, shortModel } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { Icon } from './icons.tsx';
 import { ConfirmButton } from './ConfirmButton.tsx';
-import { showError } from './ask.tsx';
+import { offerUndo, showError } from './ask.tsx';
 import { surfaceFor } from './surface.ts';
 import { cameWith } from './askGuard.ts';
 import { offerFocus, useDraftSync } from './useDraftSync.ts';
@@ -14,8 +14,10 @@ import { machineNote } from './machines.ts';
 import { useClientOf } from './useMachine.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { boxOf, leaveBox, uploadingIn } from './Composer.tsx';
-import { withoutLost } from './OtherWords.tsx';
-import { dropFailed, failedSends, failSend, sendId, setBoxed } from './outbox.ts';
+import { withoutLost } from './attachments.tsx';
+import { asWas, dropFailed, endWas, failedSends, failSend, giveWas, sendId, setBoxed, takeWas, withdraw } from './outbox.ts';
+import { bringsBack, useOver, type Rest } from './over.ts';
+import type { Kept } from './gui/NotSent.tsx';
 import { dropWords, keepOther, keepWords, onWords, wordsOf, wordsVersion, type Words } from './words.ts';
 
 type Props = {
@@ -75,24 +77,63 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
   }, [item.ref]);
 
   useEffect(() => {
-    if (text.trim() || sending || !failed[0]) return;
-    setShown(failed[0].id);
-    setText(failed[0].text);
+    const next = failed.find((f) => !cleared.current.has(f.id));
+    if (text.trim() || sending || !next) return;
+    setShown(next.id);
+    setText(next.text);
   }, [failed, sending]);
-  /** The message you've just changed: let go once what it became is kept as the draft (`useDraftSync`, above), or it's emptied. */
+  /** Those you emptied out of the box, or wrote over: they stand in the conversation, and don't come back in by themselves. */
+  const cleared = useRef(new Set<string>());
+  const writtenOver = useOver(box);
+  /** The message you've just changed: let go once what it became is kept as the draft (`useDraftSync`, above); what the draft was, from then on. */
   const changed = useRef<Words | null>(null);
   useEffect(() => {
     const was = changed.current;
     changed.current = null;
-    if (!was || (text.trim() && wordsOf('draft', hub.base, item.ref)?.text !== text)) return;
+    if (!was || wordsOf('draft', hub.base, item.ref)?.text !== text) return;
     dropFailed(was);
-    if (!text) draftSync.saveNow('');
+    giveWas(hub.base, item.ref, [was]);
   }, [text]);
-  function type(next: string) {
-    if (unsent) changed.current = unsent;
+  const rest = useRef<Rest>({});
+  function type(next: string, how?: string) {
+    const over = writtenOver();
     for (const f of failed) setBoxed(f, false);
+    if (bringsBack(rest.current, how, text, next)) giveWas(hub.base, item.ref, rest.current.were);
+    else if (over || !next.trim()) {
+      if (unsent) dropFailed(unsent), giveWas(hub.base, item.ref, [unsent]);
+      rest.current = { were: endWas(hub.base, item.ref), text };
+      for (const w of rest.current.were!) cleared.current.add(w.id);
+      if (!next) draftSync.saveNow('');
+    } else if (unsent) changed.current = unsent;
     setText(next);
   }
+  /** One that stands in the conversation (gui/NotSent.tsx), by its buttons: in the box from here, or away. */
+  function kept({ id, act }: Kept) {
+    const f = failed.find((f) => f.id === id);
+    if (!f || busy) return;
+    if (act === 'drop') {
+      dropFailed(f);
+      if (f === unsent) setText('');
+      return offerUndo('Unsent message deleted', async () => void (cleared.current.add(f.id), keepWords(f)));
+    }
+    // What the box held stays, beside it once the session is back.
+    if (draft.trim()) keepOther({ kind: 'draft', base: hub.base, uid: item.ref, text: draft, was: takeWas(hub.base, item.ref) });
+    cleared.current.delete(f.id);
+    setShown(f.id);
+    setText(f.text);
+    if (act === 'again') void go(f);
+    else box.current?.focus();
+  }
+  const onKept = useRef(kept);
+  onKept.current = kept;
+  useEffect(() => {
+    const hear = (e: Event) => {
+      const d = (e as CustomEvent<Kept>).detail;
+      if (d.uid === item.ref) onKept.current(d);
+    };
+    window.addEventListener('ah:kept', hear);
+    return () => window.removeEventListener('ah:kept', hear);
+  }, [item.ref]);
   // A new session's first message that couldn't go, its session ended by then.
   const inBox = useRef('');
   inBox.current = draft;
@@ -109,15 +150,17 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
   }, [hub, item.ref]);
   const named = (useContext(HostFeaturesContext)(item.host)?.sendId ?? 0) > 0;
   /** The message, on this device until the host has it; its draft let go with it. Refused, it stands as not sent. */
-  async function deliver(msg: string, first?: () => Promise<void>) {
+  async function deliver(msg: string, first?: () => Promise<void>, again?: Words) {
     // Under the id it had, if it's one that couldn't go: the one shown, or put in the box, not another that says the same.
-    const id = (unsent ?? failed.find((f) => f.boxed && f.text.trim() === msg))?.id ?? sendId();
+    const { it, was } = asWas(hub.base, item.ref, msg, again ?? unsent ?? failed.find((f) => f.boxed && f.text.trim() === msg));
+    const id = it?.id ?? sendId();
     const on = item.runsOn?.id;
-    keepWords({ kind: 'send', base: hub.base, uid: item.ref, id, text: msg, named, ...(on ? { on } : {}) });
+    keepWords({ kind: 'send', base: hub.base, uid: item.ref, id, text: msg, named, was, ...(on ? { on } : {}) });
     setSending(true);
     draftSync.saveNow('');
     try {
       await first?.();
+      await withdraw(client, item.ref, was);
       await client.send(item.ref, msg, true, named ? id : undefined);
       dropWords('send', hub.base, item.ref, id);
       setText('');
@@ -131,19 +174,19 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
     }
   }
 
-  async function go() {
+  async function go(again?: Words) {
     if (busy || to) return;
     setBusy(true);
     try {
-      const msg = text.trim();
+      const msg = (again?.text ?? text).trim();
       if (item.interrupted) {
         // Restored first (server/interruptions): told where it stopped, then your message after.
-        await (msg ? deliver(msg, onResume) : onResume());
+        await (msg ? deliver(msg, onResume, again) : onResume());
         return;
       }
       if (msg) {
         // The send path resumes a dead session first, then delivers.
-        await deliver(msg);
+        await deliver(msg, undefined, again);
       }
       await onResume();
     } catch (e) {
@@ -257,9 +300,9 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
               rows={1}
               value={text}
               disabled={busy}
-              placeholder={agent ? 'Continue the conversation…' : 'Resume the shell'}
+              placeholder={agent ? 'Message to resume' : 'Resume the shell'}
               aria-label="Message to send when the session resumes"
-              onChange={(e) => type(e.target.value)}
+              onChange={(e) => type(e.target.value, (e.nativeEvent as InputEvent).inputType)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();

@@ -90,10 +90,9 @@ for (const saved of [true, false])
     await ctx.route('**/api/sessions/*/send', (r) => r.abort('internetdisconnected'));
     await box.fill('never arrived');
     await box.press('Enter');
-    // Something else begun, or a message that fails comes back into the empty box.
     await until(async () => (await box.inputValue()) === '', 5000, 'sent');
     await box.fill('half');
-    const notSent = page.locator('.failed-draft:not(.other-words)');
+    const notSent = page.locator('.msg.not-sent');
     await notSent.getByText('never arrived').waitFor({ timeout: 30_000 });
     await ctx.unroute('**/api/sessions/*/send');
     // Words from another device, and yours typed over them.

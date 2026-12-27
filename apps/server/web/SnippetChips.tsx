@@ -1,11 +1,11 @@
 import { memo, useState } from 'react';
-import { lazyRetry } from './hostReach.ts';
 import { Icon } from './icons.tsx';
 import { type Snippet } from './snippets.ts';
 import { preview, SNIPPET_TITLE } from './snippetWords.ts';
-import { Suspense } from 'react';
+import { showMissing } from './ask.tsx';
+import { partOf } from './part.tsx';
 
-const SnippetEditor = lazyRetry(() => import('./SnippetEditor.tsx'));
+const SnippetEditor = partOf(() => import('./SnippetEditor.tsx').then((m) => m.default), false);
 
 const GLYPH = { reuse: 'recall', paste: 'file', quote: 'reply' } as const;
 
@@ -62,14 +62,13 @@ export const SnippetChips = memo(function SnippetChips({ snippets, onChange, onW
     <div className="composer-snippets">
       <div className="snippet-pills">{snippets.map(chip)}</div>
       {editing && (
-        <Suspense fallback={null}>
-          <SnippetEditor
-            snippet={editing}
-            onSave={(body) => onChange((list) => list.map((s) => (s.id === editing.id ? { ...s, body } : s)))}
-            onRemove={() => remove(editing.id)}
-            onClose={() => setOpen(null)}
-          />
-        </Suspense>
+        <SnippetEditor
+          onMissing={() => (setOpen(null), showMissing('Couldn’t open it to change'))}
+          snippet={editing}
+          onSave={(body) => onChange((list) => list.map((s) => (s.id === editing.id ? { ...s, body } : s)))}
+          onRemove={() => remove(editing.id)}
+          onClose={() => setOpen(null)}
+        />
       )}
     </div>
   );

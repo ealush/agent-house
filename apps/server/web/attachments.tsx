@@ -3,12 +3,11 @@
 // session's composer each is also a chip where it was put ("@paste.png", its token),
 // and sending puts its path in that place; one with no token in the text (New
 // dialog's, or its chip deleted as text) goes in front of the message.
-import { memo } from 'react';
 import { showError } from './ask.tsx';
-import { Icon } from './icons.tsx';
 import { onHost, type HostApi } from './api.ts';
 import type { Upload } from './uploads.ts';
 import type { Attachment } from './attachmentText.ts';
+import { toast } from './toast.tsx';
 
 export { attachmentChips, withAttachments, type Attachment } from './attachmentText.ts';
 
@@ -132,32 +131,6 @@ export function moveAttachments(client: HostApi, files: Attachment[], edit: Edit
   }
 }
 
-/** Whether a file is on the client's machine; null when that can't be told now (it's away). */
-async function holds(client: Pick<HostApi, 'fs'>, path: string): Promise<boolean | null> {
-  const res = await fetch(client.fs.url(path)).catch(() => null);
-  void res?.body?.cancel().catch(() => {});
-  return res?.ok ? true : res && [400, 403, 404].includes(res.status) ? false : null;
-}
-
-/**
- * A draft keeps its files' paths and not which machine they're on, and its session may have moved since:
- * one that isn't on the session's machine is looked for on `others`, and put there from the one that has it.
- */
-export async function findAttachments(client: HostApi, files: Attachment[], others: string[], edit: EditAttachments): Promise<void> {
-  await Promise.all(
-    files.map(async (f) => {
-      if (!f.path || (await holds(client, f.path)) !== false) return;
-      for (const on of others) {
-        if (on === client.machine || !(await holds(onHost(client, on), f.path))) continue;
-        // Taken out, or on its way to yet another machine meanwhile: that stands.
-        let still = false;
-        edit((l) => ((still = l.some((x) => x.id === f.id && x.path === f.path && x.on === client.machine)), l));
-        return still ? moveAttachments(client, [{ ...f, on }], edit) : undefined;
-      }
-    }),
-  );
-}
-
 /** Tiles again for uploads a message already carries (Edit on a queued one), with their tokens. `on`: the machine they're on. */
 export function uploadedAttachments(uploads: (Upload & { token?: string })[], client: Pick<HostApi, 'fs' | 'machine'>, on = client.machine): Attachment[] {
   // On a machine whose files this ah can't show, a picture is its name.
@@ -165,29 +138,10 @@ export function uploadedAttachments(uploads: (Upload & { token?: string })[], cl
   return uploads.map((u) => ({ id: ++attachmentId, name: u.name, image: u.image && seen, path: u.path, token: u.token, on, src: u.image && seen ? client.fs.url(u.path) : undefined }));
 }
 
-export const AttachmentTiles = memo(function AttachmentTiles({ files, onRemove, onOpen }: { files: Attachment[]; onRemove: (id: number) => void; /** A tile pressed: its file. */ onOpen?: (id: number) => void }) {
-  if (!files.length) return null;
-  return (
-    <div className="composer-files">
-      {files.map((f) => (
-        <div key={f.id} className={`composer-file ${f.image ? 'image' : ''} ${f.path ? '' : 'uploading'}`} title={f.path ?? `Uploading ${f.name}…`}>
-          <button type="button" className="composer-file-open" aria-label={`Open ${f.name}`} disabled={!onOpen} onClick={() => onOpen?.(f.id)}>
-            {f.image ? (
-              f.src && <img src={f.src} alt="" />
-            ) : (
-              <>
-                {/* A file, not the Files tab's folder. */}
-                <Icon name="file" size={16} />
-                <span className="composer-file-name">{f.name}</span>
-              </>
-            )}
-          </button>
-          {!f.path && <span className="upload-ring composer-file-ring" style={{ '--upload': f.progress ?? 0 } as React.CSSProperties} role="progressbar" aria-label={`Uploading ${f.name}`} aria-valuenow={Math.round((f.progress ?? 0) * 100)} />}
-          <button type="button" className="composer-file-remove" aria-label={`Remove ${f.name}`} title="Remove" onClick={() => onRemove(f.id)}>
-            <Icon name="close" size={12} />
-          </button>
-        </div>
-      ))}
-    </div>
-  );
-});
+/** Words back without the files that were still uploading when their page went: said which, and no chip left naming nothing. */
+export function withoutLost(text: string, lost?: string[]): string {
+  if (!lost?.length) return text;
+  // Not in the middle of drawing the box that asks.
+  queueMicrotask(() => toast({ text: `${lost.length === 1 ? `${lost[0]} wasn't` : `${lost.join(', ')} weren't`} uploaded. Attach ${lost.length === 1 ? 'it' : 'them'} again.`, tone: 'error' }));
+  return lost.reduce((t, name) => t.replace(`@${name} `, '').replace(`@${name}`, ''), text);
+}

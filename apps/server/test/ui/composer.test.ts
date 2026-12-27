@@ -254,7 +254,7 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
   }
 });
 
-test('phone: add menu uploads a real file, and failed sends return text and attachments', { skip, timeout: 60_000 }, async () => {
+test('phone: add menu uploads a real file; a failed send keeps text and file, changed it is the box as it was, and it goes once', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro']);
   await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
   await composer.getByRole('menuitem', { name: 'Attach a file', exact: true }).waitFor();
@@ -266,12 +266,32 @@ test('phone: add menu uploads a real file, and failed sends return text and atta
   await page.route('**/api/sessions/*/send', (route) => route.abort('failed'));
   await composer.getByRole('button', { name: 'Send', exact: true }).tap();
   await page.locator('.toast.error', { hasText: "Couldn't send" }).waitFor();
+  const kept = page.locator('.msg.not-sent');
+  await kept.getByText('Send with the attachment').waitFor();
+  assert.match(await kept.locator('.bubble').innerText(), /note\.txt/, 'its file with it');
+  assert.equal(await input.inputValue(), '', 'the box is free');
+  assert.equal(await composer.locator('.composer-file').count(), 0);
+  // Changed: the box as it was before sending, its tile and your words, the file named once.
+  await kept.getByRole('button', { name: 'Change it' }).tap();
+  await kept.waitFor({ state: 'detached' });
   assert.equal(await input.inputValue(), 'Send with the attachment');
-  assert.equal(await composer.locator('.composer-file').count(), 1);
+  assert.deepEqual((await composer.locator('.composer-file').allInnerTexts()).map((t) => t.trim()), ['note.txt']);
+  // Sent again it goes with its file, once: the same message to the host as long as it's unchanged.
+  const bodies: Array<{ id: string; text: string }> = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) bodies.push(r.postDataJSON()); });
+  await composer.getByRole('button', { name: 'Send', exact: true }).tap();
+  await kept.waitFor();
+  const tried = bodies.length;
+  await page.unroute('**/api/sessions/*/send');
+  await kept.getByRole('button', { name: 'Send again' }).tap();
+  await kept.waitFor({ state: 'detached' });
+  await until(() => bodies.length === tried + 1, 10_000, 'sent');
+  assert.match(bodies[0].text, /note\.txt Send with the attachment$/);
+  assert.equal(new Set(bodies.map((b) => `${b.id} ${b.text}`)).size, 1, 'the same message each time');
+  await until(async () => (await hostHas(bodies[0].text)) === 1, 20_000, 'the host has it once');
+  await page.waitForTimeout(1500);
+  assert.ok((await received(bodies[0].text)) <= 1, 'never typed twice');
   assert.deepEqual(errors, []);
-  // Back in the box, it's a draft on the host: wait for that save before closing, or one still on
-  // its way lands after the next test's empty box and brings this file into its message.
-  await until(async () => /note\.txt Send with the attachment$/.test((await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? ''), 10_000, 'the draft saved');
   await ctx.close();
 });
 
@@ -284,7 +304,7 @@ test('phone: add menu uploads a real file, and failed sends return text and atta
 // Read off the session's own window (a relaunch moves it; `it:` is whichever window is current).
 const received = async (said: string) => {
   const id = ((await http(ah, 'GET', '/api/state')).json().windows as Array<{ uid: string; id: string }>).find((w) => w.uid === uid)?.id;
-  return id ? ah.tmux('capture-pane', '-p', '-S', '-400', '-t', id).split(`RECEIVED:${said}`).length - 1 : 0;
+  return id ? ah.tmux('capture-pane', '-p', '-J', '-S', '-400', '-t', id).split(`RECEIVED:${said}`).length - 1 : 0;
 };
 // Counted between the two, it can read one short for a moment (taken off the queue, not yet typed): wait for a count.
 const hostHas = async (said: string) => (await received(said)) + ((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ text: string }>).filter((q) => q.text === said).length;
@@ -327,9 +347,9 @@ test('desktop: a send whose answer was lost is asked again under its id, and typ
   await ctx.close();
 });
 
-test('desktop: a send that never reached the host comes back to the box, and sent again it is the same message to the host', { skip, timeout: 60_000 }, async () => {
+for (const how of ['Send again', 'Change it'] as const) test(`desktop: a send that never reached the host stands in the conversation, and by “${how}” it is the same message to the host`, { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } });
-  const said = `Never reached the host ${Date.now()}`;
+  const said = `Never reached the host, ${how} ${Date.now()}`;
   const ids: Array<string | undefined> = [];
   const offline = (route: import('playwright-core').Route) => (ids.push(route.request().postDataJSON().id), route.abort('internetdisconnected'));
   await page.route('**/api/sessions/*/send', offline);
@@ -337,12 +357,21 @@ test('desktop: a send that never reached the host comes back to the box, and sen
   await composer.getByRole('button', { name: 'Send', exact: true }).click();
   const failed = page.locator('.toast.error', { hasText: "Couldn't send" });
   await failed.waitFor({ timeout: 20_000 });
-  assert.equal(await input.inputValue(), said, 'back in the box');
+  const kept = page.locator('.msg.not-sent', { hasText: said });
+  await kept.waitFor();
+  assert.equal(await input.inputValue(), '', 'the box is free');
   await failed.getByRole('button', { name: 'Dismiss' }).click();
   await page.unroute('**/api/sessions/*/send', offline);
   page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) ids.push(r.postDataJSON().id); });
-  await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  const tried = ids.length;
+  await kept.getByRole('button', { name: how }).click();
+  if (how === 'Change it') {
+    await until(async () => (await input.inputValue()) === said, 5_000, 'in the box');
+    await composer.getByRole('button', { name: 'Send', exact: true }).click();
+  }
   await until(async () => (await hostHas(said)) > 0, 20_000, 'sent the second time');
+  assert.equal(ids.length, tried + 1, 'asked once more');
+  assert.equal(await kept.count(), 0, 'and no longer said to be unsent');
   assert.match(ids[0] ?? '', /^[\w-]{1,40}$/);
   assert.deepEqual(new Set(ids).size, 1, 'the same id throughout: had any reached the host, the host would not type it twice');
   await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
@@ -383,7 +412,7 @@ test('desktop, an older host (no sendId): a lost answer is read off its conversa
   await ctx.close();
 });
 
-test('desktop, an older host: the same words said a moment ago are no proof; the send comes back to the box', { skip, timeout: 60_000 }, async () => {
+test('desktop, an older host: the same words said a moment ago are no proof; the send stands as not sent', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open({ viewport: { width: 1280, height: 900 } }, uid, 'light', (p) => asOlderHost(p, 'sendId'));
   const said = `Older host, yes ${Date.now()}`;
   await input.fill(said);
@@ -392,7 +421,9 @@ test('desktop, an older host: the same words said a moment ago are no proof; the
   await page.locator('.gui .msg.user', { hasText: said }).first().waitFor({ timeout: 15_000 });
   await sendWithFirst(page, composer, input, said, neverArrived);
   await page.locator('.toast.error', { hasText: "Couldn't send" }).waitFor({ timeout: 20_000 });
-  assert.equal(await input.inputValue(), said, 'back in the box, not shown as sent');
+  await page.locator('.msg.not-sent', { hasText: said }).waitFor();
+  assert.equal(await page.locator('.gui .msg.user:not(.not-sent)', { hasText: said }).count(), 1, 'shown as sent once, as it was');
+  assert.equal(await input.inputValue(), '', 'the box is free');
   await until(async () => (await hostHas(said)) === 1, 20_000, 'the host has it once');
   assert.ok((await received(said)) <= 1, 'never typed twice');
   assert.deepEqual(errors, []);
@@ -490,7 +521,7 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
       document.querySelector<HTMLElement>('.composer [aria-label="Remove notes.md"]')!.click();
       el.setSelectionRange(2, 2);
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      return [el.selectionStart, el.selectionEnd, document.querySelectorAll('.mention-chip').length];
+      return [el.selectionStart, el.selectionEnd, document.querySelectorAll('.composer .mention-chip').length];
     });
     assert.deepEqual(moved, [2, 2, 0]);
     // Still typing a mention: not a chip until the completion lets go of it.

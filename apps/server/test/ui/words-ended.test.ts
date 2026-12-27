@@ -12,6 +12,7 @@ import { cleanup, http, until, type Ah } from '../helpers.ts';
 import { launch, say, startBed, transcriptOf } from '../fake-agents.ts';
 import { startHouse, state, windowOf } from '../hosts-bed.ts';
 import { chrome } from './reviewHost.ts';
+import { edit, empty } from './typing.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -37,7 +38,7 @@ after(async () => {
 
 const live = (page: Page) => page.locator('.composer:not(.ended-bar) textarea');
 const ended = (page: Page) => page.locator('.ended-bar textarea');
-const lines = (page: Page, of = '.failed-draft') => page.locator(of).allInnerTexts();
+const lines = (page: Page, of = '.msg.not-sent, .failed-draft') => page.locator(of).allInnerTexts();
 const draftOf = async (uid: string, on: Ah = ah) => (await http(on, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? '';
 const records = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ah.words.')).map((k) => JSON.parse(localStorage.getItem(k)!)).map((w) => `${w.kind}: ${w.text}`));
 const refuse = (r: Route) => r.fulfill({ status: 500, json: { error: 'it broke' } });
@@ -57,10 +58,10 @@ async function cantGo(page: Page, uid: string, since = '', on: Ah = ah) {
   await page.route('**/api/sessions/*/send', refuse);
   await live(page).fill('unsent pelican');
   await live(page).press('Enter');
-  await page.locator('.failed-draft').waitFor();
+  await page.locator('.msg.not-sent').waitFor();
   await live(page).fill(since);
   await until(async () => (await draftOf(uid, on)) === since, 8000, 'the box as it is, on the host');
-  await until(async () => (await lines(page)).join().includes('unsent pelican'), 5000, 'it stands over the box');
+  await until(async () => (await lines(page)).join().includes('unsent pelican'), 5000, 'it stands in the conversation');
 }
 async function one() {
   const { uid } = await launch(ah, 'claude', ah.project);
@@ -129,6 +130,82 @@ test('its session moved to another machine with the page open: it still stands a
   } finally {
     await house.close();
   }
+});
+
+for (const taken of [true, false])
+  test(`it looked lost and the agent had it, ${taken ? 'taken to change as its session ends' : 'its session ends, and it is typed in and back'}: sent as it was from the ended page, it is there once`, { skip, timeout: 90_000 }, async () => {
+    const { uid, page } = await one();
+    let cut = false;
+    await page.route('**/api/**', async (route) => {
+      const r = route.request();
+      if (!cut && r.method() === 'POST' && r.url().endsWith(`/${uid}/send`)) (cut = true), await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: r.postDataJSON() });
+      return cut ? route.abort('internetdisconnected') : route.continue();
+    });
+    await live(page).fill('unsent pelican');
+    await live(page).press('Enter');
+    await page.locator('.msg.not-sent').waitFor({ timeout: 30_000 });
+    await page.unroute('**/api/**');
+    if (taken) {
+      await page.getByRole('button', { name: 'Change it' }).click();
+      await until(async () => (await draftOf(uid)) === 'unsent pelican', 8000, 'in the box, and on the host');
+    }
+    await end(page, uid);
+    if (!taken) for (const text of ['unsent pelicans', 'unsent pelican']) await edit(page, ended(page), text), await page.waitForTimeout(300);
+    assert.equal(await ended(page).inputValue(), 'unsent pelican');
+    const answered = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith(`/${uid}/send`), { timeout: 30_000 });
+    await ended(page).press('Enter');
+    assert.equal((await answered).status(), 200);
+    await live(page).waitFor({ timeout: 20_000 });
+    const times = async () => ((await transcriptOf(ah, uid))?.match(/Got: unsent pelican/g) ?? []).length;
+    await until(async () => (await times()) > 1, 8000, '').catch(() => {});
+    assert.equal(await times(), 1, 'the agent had it once');
+  });
+
+/** It looks lost, and never reached the host. */
+async function lost(page: Page, uid: string) {
+  await page.route('**/api/**', (r) => r.abort('internetdisconnected'));
+  await live(page).fill('unsent pelican');
+  await live(page).press('Enter');
+  await page.locator('.msg.not-sent').waitFor({ timeout: 30_000 });
+  await page.unroute('**/api/**');
+  await end(page, uid);
+  await until(async () => (await ended(page).inputValue()) === 'unsent pelican', 8000, 'in the ended page’s box');
+}
+const said = async (uid: string, what: string) => ((await transcriptOf(ah, uid))?.match(new RegExp(`Got: ${what}`, 'g')) ?? []).length;
+
+test('it looked lost, emptied on the ended page: it stands in the conversation, what’s written next is another message, and its own buttons work there', { skip, timeout: 120_000 }, async () => {
+  const { uid, page } = await one();
+  await lost(page, uid);
+  await empty(page, ended(page));
+  await page.waitForTimeout(1200);
+  assert.equal(await ended(page).inputValue(), '', 'it stays empty');
+  const it = page.locator('.msg.not-sent', { hasText: 'unsent pelican' });
+  await it.getByRole('button', { name: 'Change it' }).click();
+  await until(async () => (await ended(page).inputValue()) === 'unsent pelican', 5000, 'in the box');
+  await empty(page, ended(page));
+  await it.getByRole('button', { name: 'Delete unsent message' }).click();
+  await it.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await it.waitFor();
+  await page.keyboard.press('Escape');
+  await ended(page).fill('a heron');
+  await ended(page).press('Enter');
+  await live(page).waitFor({ timeout: 20_000 });
+  await until(async () => (await said(uid, 'a heron')) === 1, 20_000, 'the agent has the new one');
+  assert.equal(await said(uid, 'unsent pelican'), 0);
+  await it.waitFor();
+});
+
+test('it looked lost, sent again by its own button on the ended page: the session comes back with it, once, and the draft beside it stays', { skip, timeout: 120_000 }, async () => {
+  const { uid, page } = await one();
+  await lost(page, uid);
+  await empty(page, ended(page));
+  await ended(page).fill('a heron');
+  await page.locator('.msg.not-sent', { hasText: 'unsent pelican' }).getByRole('button', { name: 'Send again' }).click();
+  await live(page).waitFor({ timeout: 20_000 });
+  await until(async () => (await said(uid, 'unsent pelican')) === 1, 20_000, 'the agent has it');
+  await until(async () => (await lines(page, '.other-words')).join().includes('a heron') || (await live(page).inputValue()) === 'a heron', 8000, 'the draft is there');
+  assert.equal(await said(uid, 'a heron'), 0);
 });
 
 test('sent from the ended page: refused, it stands as not sent; taken, it is there once and kept nowhere', { skip, timeout: 90_000 }, async () => {

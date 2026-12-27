@@ -6,7 +6,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { showError } from './ask.tsx';
 import { shellQuote, type HostApi } from './api.ts';
-import { AttachmentTiles, attachmentChips, thumbnail, type Attachment } from './attachments.tsx';
+import { AttachmentTiles } from './AttachmentTiles.tsx';
+import { attachmentChips, thumbnail, type Attachment } from './attachments.tsx';
 import { FilePreview } from './FilePreview.tsx';
 import { Pictures } from './gui/Gallery.tsx';
 import { Icon } from './icons.tsx';

@@ -1960,27 +1960,29 @@ test('iPad: a file opened in the panel says its name whole, its folder cut befor
   await ctx.close();
 });
 
-test("a session whose folder was deleted says so over its message box, on a phone and a desktop, until the folder is there again", { skip, timeout: 60_000 }, async () => {
+test("a session whose folder was deleted says so in its message box, on a phone and a desktop, until the folder is there again", { skip, timeout: 60_000 }, async () => {
   const uid = await session('Folder');
   const folder = `${ah.dir}/files/Folder`;
   assert.equal((await windowOf(uid)).cwdGone, undefined, 'nothing is said of one that is there');
-  const said = "This session's folder is gone. The agent can't read or change files in it.";
+  const said = 'Its folder is gone. It can answer, not read or change files';
   for (const [name, options] of [['phone', phone], ['desktop', desktop]] as const) {
     const { ctx, page, errors } = await open(options, uid);
     const box = page.getByRole('form', { name: 'Message composer' });
     await box.waitFor();
-    assert.equal(await page.getByText(said).count(), 0);
+    const note = box.locator('.folder-gone');
+    assert.equal(await note.count(), 0);
     rmSync(folder, { recursive: true });
-    await page.getByText(said).waitFor({ timeout: 15_000 });
-    const [line, form] = [(await page.getByText(said).boundingBox())!, (await box.boundingBox())!];
-    assert.ok(line.y + line.height <= form.y + 1 && form.y - line.y - line.height < 24, `${name}: right over the box`);
+    await note.waitFor({ timeout: 15_000 });
+    assert.equal((await note.textContent())!.trim(), said);
+    const [line, form, words] = [(await note.boundingBox())!, (await box.boundingBox())!, (await box.getByRole('textbox').boundingBox())!];
+    assert.ok(line.y > form.y && line.y + line.height <= words.y + 1 && line.x > form.x && line.x + line.width < form.x + form.width, `${name}: in the box, over your words`);
     if (shots) await page.screenshot({ path: join(shots, `${name}-folder-gone.png`) });
     // You can still write to it: the agent may be told where to go on.
     await box.getByRole('textbox').fill('Go on in the main checkout');
     assert.ok(await box.getByRole('button', { name: 'Send', exact: true }).isEnabled());
     await box.getByRole('textbox').fill('');
     mkdirSync(folder, { recursive: true });
-    await page.getByText(said).waitFor({ state: 'detached', timeout: 15_000 });
+    await note.waitFor({ state: 'detached', timeout: 15_000 });
     assert.deepEqual(errors, []);
     await ctx.close();
   }

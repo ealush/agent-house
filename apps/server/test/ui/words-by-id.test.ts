@@ -36,7 +36,7 @@ after(async () => {
 });
 
 const box = (page: Page) => page.locator('.composer textarea');
-const failed = (page: Page) => page.locator('.failed-draft').allInnerTexts();
+const failed = (page: Page) => page.locator('.msg.not-sent, .failed-draft').allInnerTexts();
 const cut = (r: Route) => r.abort('internetdisconnected');
 const queue = async (uid: string) => (await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json() as Array<{ id: string; text: string }>;
 const send = (uid: string, text: string) => http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } });
@@ -141,7 +141,7 @@ for (const how of ['left open', 'left open with the caret in the box', 'closed, 
     else page = await visit(ctx, uid);
     await until(async () => (await box(page).inputValue()) === stays, 8000, 'as it should be');
     await page.waitForTimeout(2500);
-    assert.deepEqual([await box(page).inputValue(), await page.locator('.other-words, .failed-draft').count()], [stays, 0]);
+    assert.deepEqual([await box(page).inputValue(), await page.locator('.other-words, .failed-draft, .msg.not-sent').count()], [stays, 0]);
     assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ah.words.'))), []);
   });
 
@@ -182,18 +182,18 @@ test('two messages that say the same, neither could go: each is sent as itself, 
   await page.route('**/api/sessions/*/send', refuse);
   await box(page).fill('carry on');
   await box(page).press('Enter');
-  await until(async () => (await box(page).inputValue()) === 'carry on', 8000, 'back in the box');
+  await until(async () => (await failed(page)).length === 1, 8000, 'said');
+  assert.equal(await box(page).inputValue(), '', 'where it stands, not in the box too');
   // Written again by hand, it's another message.
-  await box(page).fill('');
   await box(page).fill('carry on');
   await box(page).press('Enter');
   await until(async () => (await failed(page)).length === 2, 8000, 'both said');
   await page.unroute('**/api/sessions/*/send', refuse);
   assert.equal(new Set(ids).size, 2, 'two messages');
-  // The second is in the box, and goes from there under its own id; the first from its line.
-  await box(page).press('Enter');
+  // Each goes from where it stands, under its own id.
+  await page.getByRole('button', { name: 'Send again' }).last().click();
   await until(async () => (await failed(page)).length === 1, 8000, 'one left');
-  await page.getByRole('button', { name: 'Send this unsent message' }).click();
+  await page.getByRole('button', { name: 'Send again' }).click();
   await until(async () => ids.length === 4 && (await failed(page)).length === 0, 8000, 'none left');
   assert.deepEqual([ids[2], ids[3]], [ids[1], ids[0]]);
   await until(async () => ((await transcriptOf(ah, uid)) ?? '').split('\n').filter((l) => /"user"/.test(l) && l.includes('carry on')).length === 2, 30_000, 'both in the conversation');
