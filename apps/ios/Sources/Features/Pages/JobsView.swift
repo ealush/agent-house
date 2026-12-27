@@ -304,11 +304,9 @@ struct JobDecisionCard: View {
                     .frame(width: MacCheck.on ? 22 : InboxView.rowMark).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     AskWords.text(decision.title, theme, style: .headline, links: true).font(.ah(.headline)).foregroundStyle(theme.text)
-                    // On a Mac the title's tooltip says whose it is.
-                    if !MacCheck.on || inItsChat, let source { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                    if let source { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 }
             }
-            .help(MacCheck.on && !inItsChat ? "From \(source ?? "")" : "")
             VStack(alignment: .leading, spacing: 12) {
                 if !decision.body.isEmpty {
                     AskWords.text(decision.body, theme, style: .callout, limit: expanded ? nil : 600, links: true)
