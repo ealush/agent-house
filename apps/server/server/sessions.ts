@@ -18,6 +18,7 @@ import { procTree, withArgv, descendants, type Proc } from './procs.ts';
 import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
+import { rowSetup, type RowSetup } from './checkouts/setupModel.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
 import { PART_NOTE, REPORT, asksLeave, drawnWhole, isUnread, leaveStands, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
@@ -109,6 +110,8 @@ export type WindowView = {
    * oldest of it has waited (epoch seconds). Null when nothing is queued, or it's going in.
    */
   queueHeld?: { reason: QueueHold; since: number } | null;
+  /** How its new checkout was set up, its project having a setup; `running`: its agent starts once that's over (setupRun.ts). */
+  setup?: RowSetup | null;
   /** Manual sidebar order (F43): sparse `ah.order` key, null when never arranged. */
   order: number | null;
   /** Launch summary (F42): "Opus · Skip permissions", from `ah.launch.*` meta. */
@@ -1292,7 +1295,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         dialog,
         // Codex's own row says whether a turn runs; a shell under it without one is a background
         // terminal the turn left (its interrupted turns report no end).
-        toolRunning: loading || (onlyEnds && tail.length > 0 ? inTurn : detected ? turnToolWork(procs, detected.pid, tail, hooked ? undefined : turnFooters.get(detected.id)) : commandBusy(atShellPrompt(w.command, procs, w.panePid, quiet), now, w.activity, config.idleAfter)),
+        toolRunning: loading || w.settingUp > 0 || (onlyEnds && tail.length > 0 ? inTurn : detected ? turnToolWork(procs, detected.pid, tail, hooked ? undefined : turnFooters.get(detected.id)) : commandBusy(atShellPrompt(w.command, procs, w.panePid, quiet), now, w.activity, config.idleAfter)),
       });
 
       // Register every window, shells included (F3).
@@ -1430,6 +1433,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         unsent: 0,
         delivering: null,
         queueHeld: null,
+        setup: rowSetup(rec.meta['ah.setup'], w.settingUp),
         order: typeof rec.meta['ah.order'] === 'number' ? (rec.meta['ah.order'] as number) : null,
         launch,
         launchModel: typeof rec.meta['ah.launch.model'] === 'string' ? (rec.meta['ah.launch.model'] as string) : null,

@@ -10,7 +10,7 @@ import { copiedInto, noteCopied, partName } from '../copied.ts';
 import { changes } from '../git.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
 import { CheckoutSetups } from './setup.ts';
-import { drawn, LINE_MAX, proposedIn, refusedLine, stateOf, suggested, type Answered } from './setupModel.ts';
+import { drawn, endedLine, LINE_MAX, proposedIn, refusedLine, rowSetup, setupFailedWords, stateOf, suggested, type Answered } from './setupModel.ts';
 
 test('a setup line is drawn whole, with a mark for whatever can’t be seen in it', () => {
   assert.deepEqual(drawn('pnpm install'), [{ text: 'pnpm install' }]);
@@ -36,6 +36,33 @@ test('a lockfile suggests what installs it', () => {
   assert.deepEqual(suggested(['README.md', 'pnpm-lock.yaml']), { command: 'pnpm install', from: ['pnpm-lock.yaml'] });
   assert.deepEqual(suggested(['uv.lock', 'package-lock.json', 'yarn.lock']), { command: 'npm ci && uv sync', from: ['package-lock.json', 'uv.lock'] });
   assert.equal(suggested(['Cargo.lock', 'package.json']), null);
+});
+
+test('a shell is asked in its own words how the setup ended, and sent to the session’s folder', () => {
+  assert.deepEqual(endedLine('zsh', '/tmp/c/ended', "/w/it's here"), { line: " echo $? >/tmp/c/ended; cd '/w/it'\\''s here'", says: true });
+  assert.equal(endedLine('bash', '/a b', '/w').line, " echo $? >'/a b'; cd /w");
+  assert.equal(endedLine('fish', '/f', '/w').line, ' echo $status >/f; cd /w');
+  assert.equal(endedLine('tcsh', '/f', '/w').line, ' echo $status >/f; cd /w');
+  assert.deepEqual([endedLine('elvish', '/f', '/w'), endedLine('bash', null, '/w')], [{ line: ' cd /w', says: false }, { line: ' cd /w', says: false }], 'one that can’t say isn’t asked');
+});
+
+test('a session’s row says how its setup went', () => {
+  const files = { copied: ['.env'], left: [{ path: 'x', why: 'is gone' }] };
+  const row = (kept: unknown, since = 0) => {
+    const r = rowSetup(kept, since);
+    return r && [r.state, r.at, r.exit, r.why, r.left.length];
+  };
+  assert.equal(row(undefined), null);
+  assert.deepEqual(row(files), ['done', null, null, null, 1]);
+  assert.deepEqual(row({ without: 'changed' }), ['without', null, null, 'changed', 0]);
+  assert.deepEqual(row({ ...files, command: 'make' }, 7), ['running', 7, null, null, 1]);
+  assert.deepEqual(row({ ...files, command: 'make', exit: 0, ended: 9 }), ['done', 9, 0, null, 1]);
+  assert.deepEqual(row({ ...files, command: 'make', exit: 2, ended: 9 }), ['failed', 9, 2, null, 1]);
+  assert.deepEqual(row({ ...files, command: 'make', exit: null, ended: 9 }), ['unknown', 9, null, null, 1], 'its shell couldn’t say');
+  assert.deepEqual(row({ ...files, command: 'make' }), ['unknown', null, null, null, 1], 'its window was closed meanwhile');
+  assert.deepEqual(row(undefined, 7), ['running', 7, null, null, 0], 'its record lost: nothing is typed there all the same');
+  assert.match(setupFailedWords('make', 2), /failed \(exit code 2\): `make`/);
+  assert.match(setupFailedWords('make', 130), /was stopped: `make`/);
 });
 
 test('a setup holds for what was seen: anything else proposed since asks again, and runs nothing meanwhile', () => {

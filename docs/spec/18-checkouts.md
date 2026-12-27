@@ -271,6 +271,18 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   changes`) until you remove it yourself.
 - **One that's staged is said**: the agent's next commit takes it. The changes view names it under
   *Copied files about to be committed* (`copied: true` on its file), and never shows what's in it.
+- **The command runs in the session's own window, before its agent starts** (`server/setupRun.ts`): typed there to the
+  letter once the shell is ready, at the top of the checkout whichever folder of it the session is in, with the checkout's environment (`AH_DEV_PORT`), so its output is on screen, what it
+  asks can be answered and Stop is Ctrl-C. It has no time limit. Meanwhile the session is `busy`, its window's
+  `setup.state` is `running`, and what it's sent waits in its queue (`starting`): nothing is typed into the setup.
+- **However it ends, the agent starts**, in the session's own folder. Back at its prompt, the shell is asked by a second line
+  how it ended (`setup`: `done`, or `failed` with its `exit`; 130 is stopped; `unknown` where it can't say, as in a shell
+  ah doesn't know). A line that never ends (a quote left open) is broken off. An agent whose setup failed is told by ah in
+  front of the first message it gets, never by itself: that would begin a turn nobody asked for.
+- **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.
+- It runs once for a checkout that was made for a session: resumed or restarted there, it isn't run again.
+- A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
+  `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there

@@ -10,7 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensureMigrated } from '../server/db.ts';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
-import { bedDir, fakePresets, launch, say, windows } from './fake-agents.ts';
+import { bedDir, fakePresets, launch, say, transcriptOf, windows } from './fake-agents.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const KEY = 'KEY=words-of-the-secret\n';
@@ -174,6 +174,151 @@ test('what a session was told of its setup is so: brought back by an ah that’s
     const root = kept<{ path: string }>('SELECT path FROM "Checkout" WHERE ownerUid = ?', w.uid)[0].path;
     assert.notEqual(root, one.cwd);
     assert.deepEqual([existsSync(join(root, '.env.1')), await said(w.uid)], [true, { copied: ['.env.1'], left: [] }]);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+const set = async (ah: Ah, project: string, command: string) => {
+  const r = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command, files: [], secrets: [], proposal: null } });
+  assert.equal(r.status, 200, r.body);
+};
+const open = async (ah: Ah, project: string, label: string) => {
+  const r = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd: project, label } });
+  assert.equal(r.status, 201, r.body);
+  const uid = r.json().uid as string;
+  const row = async () => (await windows(ah)).find((w) => w.uid === uid);
+  await until(row, 10_000, 'its window');
+  // Not where its shell is: the setup may be in a folder of its own.
+  const root = execFileSync('git', ['-C', project, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).split('\n').filter((l) => l.startsWith('worktree ')).pop()!.slice(9);
+  return { uid, row, root };
+};
+type Row = () => Promise<any>;
+const setting = (row: Row) => until(async () => { const w = await row(); return w?.setup?.state === 'running' ? w : null; }, 15_000, 'being set up');
+const up = (row: Row, ms = 30_000) => until(async () => { const w = await row(); return w?.agent === 'claude' && w.harnessId ? w : null; }, ms, 'its agent');
+/** Runs until the file `go` is there, then says where it is and which port it was given. */
+const WAITS = `mkdir -p sub && cd sub && echo installing && sh -c 'while [ ! -e go ]; do sleep 0.1; done; echo "$AH_DEV_PORT" >made';`;
+
+test('a project’s setup runs in the session’s window before its agent, and what’s sent meanwhile waits for it', { timeout: 120_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    await set(ah, project, WAITS);
+    const { uid, row, root } = await open(ah, project, 'Runs first');
+    const w = await setting(row);
+    assert.deepEqual([w.setup.command, w.setup.exit, w.status, w.agent], [WAITS, null, 'busy', null]);
+    const sent = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Count the boats' } });
+    assert.deepEqual([sent.json().outcome, sent.json().starting], ['queued', true]);
+    const held = await until(async () => (await row()).queueHeld, 10_000, 'why it waits');
+    assert.equal(held.reason, 'starting');
+    const now = await http(ah, 'POST', `/api/sessions/${uid}/queue/${sent.json().queueId}/send`);
+    assert.ok(now.status >= 400, 'nothing is typed into the setup');
+    // Longer than the silence that makes a shell's command look over.
+    await sleep(6000);
+    assert.deepEqual([(await row()).status, (await row()).setup.state], ['busy', 'running']);
+    writeFileSync(join(root, 'sub', 'go'), '');
+    const ready = await up(row);
+    assert.deepEqual([ready.setup.state, ready.setup.exit, ready.cwd], ['done', 0, root], 'and it starts in its own folder');
+    assert.match(readFileSync(join(root, 'sub', 'made'), 'utf8'), /^\d+\n$/, 'the checkout’s own port was there');
+    await until(async () => (await transcriptOf(ah, uid))?.includes('Got: Count the boats'), 20_000, 'the message went in');
+    assert.equal((await transcriptOf(ah, uid))!.split('Got: ').length, 2, 'once, and nothing beside it');
+    const screen = ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', ready.id);
+    assert.ok(screen.includes(WAITS), screen);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+for (const goesOn of [true, false])
+  test(`ah killed while a checkout is set up: the next one ${goesOn ? 'waits for the rest of it' : 'finds it over'}, and starts the agent`, { timeout: 120_000 }, async () => {
+    const { ah, project } = await bed();
+    try {
+      await set(ah, project, WAITS);
+      const { uid, row, root } = await open(ah, project, 'Killed meanwhile');
+      await setting(row);
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Count the boats' } })).json().outcome, 'queued');
+      const gone = once(ah.proc, 'exit');
+      ah.proc.kill('SIGKILL');
+      await gone;
+      if (!goesOn) {
+        writeFileSync(join(root, 'sub', 'go'), '');
+        await until(() => existsSync(join(root, 'sub', 'made')), 10_000, 'it ended');
+      }
+      const next = await ah.restart();
+      Object.assign(ah, { port: next.port, proc: next.proc });
+      if (goesOn) {
+        await setting(row);
+        await sleep(3000);
+        assert.equal((await row()).setup.state, 'running', 'still its own session, not a start cut short');
+        writeFileSync(join(root, 'sub', 'go'), '');
+      }
+      const ready = await up(row);
+      assert.deepEqual([ready.setup.state, ready.setup.exit], ['done', 0]);
+      await until(async () => (await transcriptOf(ah, uid))?.includes('Got: Count the boats'), 20_000, 'the message went in');
+      assert.equal((await windows(ah)).filter((w) => w.title?.includes('Killed meanwhile')).length, 1);
+    } finally {
+      await cleanup(ah);
+    }
+  });
+
+test('a session in a folder of its project: the setup runs at the top of the checkout, and its agent starts in that folder', { timeout: 60_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    mkdirSync(join(project, 'web app'));
+    writeFileSync(join(project, 'web app', 'page'), '');
+    git(project, 'add', '.');
+    git(project, 'commit', '-qm', 'a folder');
+    await set(ah, project, 'pwd >made');
+    const { row, root } = await open(ah, join(project, 'web app'), 'In a folder');
+    const ready = await up(row);
+    assert.deepEqual([readFileSync(join(root, 'made'), 'utf8'), ready.cwd, ready.setup.state], [`${root}\n`, join(root, 'web app'), 'done']);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a setup that fails or is stopped: the agent starts, and is told with its first message', { timeout: 180_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    await set(ah, project, `sh -c 'exit 3'`);
+    const one = await open(ah, project, 'Fails');
+    const w = await up(one.row);
+    assert.deepEqual([w.setup.state, w.setup.exit], ['failed', 3]);
+    await sleep(3000);
+    assert.equal((await transcriptOf(ah, one.uid))?.includes('Got: ') ?? false, false, 'nothing begins by itself');
+    await http(ah, 'POST', `/api/sessions/${one.uid}/send`, { body: { text: 'Count the boats' } });
+    await until(async () => (await transcriptOf(ah, one.uid))?.includes('Got: Count the boats'), 40_000, 'the message went in');
+    const all = (await transcriptOf(ah, one.uid))!;
+    assert.ok(all.indexOf('exit code 3') >= 0 && all.indexOf('exit code 3') < all.indexOf('Count the boats'), 'told first');
+
+    // Resumed in the same checkout, which had its setup.
+    assert.equal((await http(ah, 'POST', `/api/sessions/${one.uid}/terminate`)).status, 200);
+    await until(async () => !(await one.row()), 10_000, 'ended');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${one.uid}/resume`)).status, 201);
+    const back = await up(one.row);
+    assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', back.id), /exit 3/, 'not run again');
+
+    await set(ah, project, 'sleep 600');
+    const two = await open(ah, project, 'Stopped');
+    await setting(two.row);
+    assert.equal((await http(ah, 'POST', `/api/sessions/${two.uid}/interrupt`)).status, 200);
+    assert.deepEqual([(await up(two.row)).setup.state, (await two.row()).setup.exit], ['failed', 130]);
+
+    // A shell of its own has no agent to start after it, nor to tell.
+    await set(ah, project, `mkdir -p sub && cd sub && sh -c 'sleep 2; exit 4'`);
+    const shell = (await http(ah, 'POST', '/api/windows', { body: { preset: 'shell', cwd: project, worktree: true } })).json().uid as string;
+    const its = async () => (await windows(ah)).find((w) => w.uid === shell);
+    await setting(its);
+    await http(ah, 'POST', `/api/sessions/${shell}/send`, { body: { text: 'echo "in ${PWD##*/}"' } });
+    const free = await until(async () => { const w = await its(); return w?.setup.state === 'failed' && w; }, 20_000, 'over');
+    const said = await until(() => /^in (.+)$/m.exec(ah.tmux('capture-pane', '-p', '-J', '-t', free.id))?.[1], 20_000, 'its command ran');
+    assert.notEqual(said, 'sub', 'once the setup was over, in its own folder');
+    assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-J', '-t', free.id), /ah-message/);
+
+    // A quote nobody closes: its shell waits for the rest, and takes ah's own words for it.
+    await set(ah, project, `echo 'never closed`);
+    const three = await open(ah, project, 'Left open');
+    await setting(three.row);
+    assert.notEqual((await up(three.row, 60_000)).setup.state, 'done');
   } finally {
     await cleanup(ah);
   }

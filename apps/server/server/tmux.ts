@@ -102,6 +102,8 @@ export type RawWindow = {
   told: string;
   /** Its last permission notice, whatever its hooks said since: when, and what it asks (`@ah-wants`). */
   wants: string;
+  /** Since when its checkout is being set up, its agent not started yet (epoch seconds; 0: it isn't). */
+  settingUp: number;
 };
 
 const WINDOW_FIELDS = [
@@ -138,6 +140,7 @@ const WINDOW_FIELDS = [
   'pane_width',
   '@ah-told',
   '@ah-wants',
+  '@ah-setup',
 ];
 
 /** Whether the rows are all of them: each session's windows, and every session (tmux too old to count them says ''). */
@@ -255,6 +258,7 @@ export async function listWindows(): Promise<RawWindow[]> {
       width: Number(f[28]) || 0,
       told: f[29] ?? '',
       wants: f[30] ?? '',
+      settingUp: Number(f[31]) || 0,
     });
   }
   if (pid) {
@@ -506,6 +510,22 @@ type NewWindow = { session: string; cwd: string; name: string; env?: Record<stri
 
 /** On a window whose agent's line hasn't gone in yet: the start isn't finished (startsCutShort). */
 export const STARTING = '@ah-starting';
+/** On a window whose checkout is being set up: when its setup's line went in (epoch seconds). Its agent starts once that's over (setupRun.ts). */
+export const SETTING_UP = '@ah-setup';
+/** Beside it: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
+const AFTER_SETUP = '@ah-setup-then';
+
+/** The line that starts the agent ('' in a shell's session), the folder it starts in, and the file the shell says in how the setup ended (null: there's nowhere for one). */
+export type AfterSetup = { line: string; cwd: string; file: string | null };
+/** As a window's option, from the window's first moment. */
+export const afterSetup = (a: AfterSetup): Record<string, string> => ({ [AFTER_SETUP]: JSON.stringify(a) });
+export async function afterSetupOf(target: string): Promise<AfterSetup | null> {
+  try {
+    return JSON.parse(await tmux('show-options', '-w', '-q', '-v', '-t', target, AFTER_SETUP)) as AfterSetup;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Creates a window (and its session if needed) running the user's default shell.
@@ -647,10 +667,30 @@ export async function sendLine(target: string, text: string): Promise<void> {
   await sendKeys(target, 'Enter');
 }
 
+const unset = (target: string, option: string) => [';', 'set-option', '-w', '-q', '-u', '-t', target, option];
+
 /** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
   await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter', ';', 'set-option', '-w', '-q', '-u', '-t', target, STARTING);
+  await sendKeys(target, 'Enter', ...unset(target, STARTING));
+}
+
+/** Types a line at a shell's prompt to the byte, over what stands there, and Enter. tmux takes a last ";" for its own. */
+export async function sendShellLine(target: string, text: string, ...then: string[]): Promise<void> {
+  await sendKeys(target, 'C-u');
+  await sendKeys(target, '-l', '--', text.replace(/;$/, '\\;'));
+  await sendKeys(target, 'Enter', ...then);
+}
+
+/** The setup's line of a window's new checkout: from its Enter on the start isn't one cut short, but one being set up. */
+export const sendSetupLine = (target: string, text: string): Promise<void> =>
+  sendShellLine(target, text, ';', 'set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000)), ...unset(target, STARTING));
+
+/** The agent's line once its checkout is set up ('': a shell's session has none): it counts from here, as one that had no setup to wait for does. */
+export async function sendLineAfterSetup(target: string, text: string): Promise<void> {
+  const over = ['set-option', '-w', '-t', target, '@ah-created', String(Math.floor(Date.now() / 1000)), ...unset(target, SETTING_UP), ...unset(target, AFTER_SETUP)];
+  if (text) await sendShellLine(target, text, ';', ...over);
+  else await tmux(...over);
 }
 
 type CutStart = { windowId: string; uid: string; panePid: number; created: number; activity: number };

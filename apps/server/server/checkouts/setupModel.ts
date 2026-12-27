@@ -2,6 +2,8 @@
 // few ignored files, for the copy of a project a session works in. The line may be somebody else's code: a
 // person has to have seen it, all of it, as it will be typed. Pure.
 
+import { quoteArg } from '../launch.ts';
+
 /** A line as it's drawn: what can be read as it is, and in its place what can't be seen, by name. */
 export type Drawn = Array<{ text: string } | { mark: string }>;
 
@@ -80,3 +82,35 @@ export function stateOf(answered: Answered | null, proposal: string | null): Set
   if (proposal !== null && proposal !== answered.proposal) return 'changed';
   return answered.command !== null || answered.files.length ? 'set' : 'none';
 }
+
+const POSIX = /^(ba|z|da|k|mk)?sh$/;
+
+/** The line that has a shell at its prompt write how its last command ended in `file`, and go to `cwd`. `says`: whether it will; only the second, in a shell ah doesn't know the words of. Pure. */
+export function endedLine(shell: string, file: string | null, cwd: string): { line: string; says: boolean } {
+  const there = `cd ${quoteArg(cwd)}`;
+  const how = !file ? null : POSIX.test(shell) ? `echo $? >${quoteArg(file)}` : /^(fish|t?csh)$/.test(shell) ? `echo $status >${quoteArg(file)}` : shell === 'nu' ? `$env.LAST_EXIT_CODE | save -f ${quoteArg(file)}` : null;
+  return { line: how ? ` ${how}; ${there}` : ` ${there}`, says: !!how };
+}
+
+/** How a session's checkout was set up, for its row (`WindowView.setup`). `exit`: how its command ended, null when there's none or it isn't known. `why`: why it started without one. */
+export type RowSetup = { state: 'running' | 'done' | 'failed' | 'unknown' | 'without'; at: number | null; command: string | null; exit: number | null; why: string | null; left: Array<{ path: string; why: string }> };
+
+/** `kept`: the session's `ah.setup`; `since`: when its command was started, while it runs. Pure. */
+export function rowSetup(kept: unknown, since: number): RowSetup | null {
+  // By its window alone, too: nothing may be typed there meanwhile.
+  if (!since && (!kept || typeof kept !== 'object')) return null;
+  const k = (kept ?? {}) as { without?: string; command?: string; exit?: number | null; ended?: number; left?: RowSetup['left'] };
+  const said = { command: k.command ?? null, exit: k.exit ?? null, why: null, left: k.left ?? [] };
+  if (since) return { ...said, state: 'running', at: since, exit: null };
+  if (k.without) return { ...said, state: 'without', at: null, why: k.without };
+  if (!k.command) return { ...said, state: 'done', at: null };
+  return { ...said, state: k.exit === 0 ? 'done' : typeof k.exit === 'number' ? 'failed' : 'unknown', at: k.ended ?? null };
+}
+
+/** Its setup runs in its window: its agent isn't started, and whatever is typed there goes to the setup. */
+export const settingUp = (w: { setup?: RowSetup | null }): boolean => w.setup?.state === 'running';
+
+/** What the agent is told of a setup that failed. Its line is the owner's and ran in its own terminal. */
+export const setupFailedWords = (command: string, exit: number): string =>
+  `This checkout's setup ${exit === 130 ? 'was stopped' : `failed (exit code ${exit})`}: \`${command}\`. What it installs or makes may be missing here. There's nothing to do about it now; if what you're asked next needs it, run it again and see why.`;
+

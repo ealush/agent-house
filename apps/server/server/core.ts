@@ -84,6 +84,8 @@ import { isSpaceFolder, seenFolder, type KnownSpaces, type SeenFolder, type Spac
 import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
+import { settingUp, setupFailedWords } from './checkouts/setupModel.ts';
+import { SetupRuns } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
 import { clipped, namedSession, titleAmong } from './names.ts';
@@ -407,6 +409,8 @@ export class Core {
   readonly push = new Push();
   readonly viewers: Map<string, string[]>;
   private state: State | null = null;
+  /** The setups that run in new checkouts, their agents not started yet. */
+  private setups = new SetupRuns({ withInput: (uid, fn) => this.withInput(uid, fn), over: (w, then, exit) => this.startAfterSetup(w, then, exit) });
   /** Which prompt each session was just answered on: one answer per prompt (answers.ts). */
   private answers = new AnswerGuard({
     get: (uid) => Number(this.registry.get(uid)?.meta['ah.answered'] ?? 0),
@@ -637,6 +641,7 @@ export class Core {
   /** Stop scheduling ticks (shutdown). An in-flight tick finishes on its own. */
   stop() {
     this.stopped = true;
+    this.setups.stop();
   }
 
   /**
@@ -1126,6 +1131,9 @@ export class Core {
       ...(told?.role ? { AH_ROLE: told.role } : {}),
       ...(told?.managedBy ? { AH_MANAGED_BY: told.managedBy } : {}),
     };
+    // Of this start alone: a checkout that was there already has had its setup.
+    const setup = (o.meta?.['ah.setup'] as { command?: string } | undefined)?.command;
+    const setupSaid = o.env?.AH_TEMP_DIR ? join(o.env.AH_TEMP_DIR, 'setup-ended') : null;
     // tmux has the window before ah hears which it is: until its record is written, no pass lists it.
     this.launching.add(uid);
     let windowId: string;
@@ -1134,7 +1142,8 @@ export class Core {
       const ts = String(now());
       windowId = await t.createWindow({
         session: o.session,
-        cwd: o.cwd,
+        // A setup is the whole checkout's; its agent goes to its own folder after it.
+        cwd: setup ? (o.env?.AH_WORKSPACE_ROOT ?? o.cwd) : o.cwd,
         name: o.name,
         env,
         options: {
@@ -1143,7 +1152,8 @@ export class Core {
           '@ah-created': ts,
           '@ah-seen': ts,
           ...(o.harnessId ? { '@ah-harness': o.preset.id, '@ah-harness-id': o.harnessId } : {}),
-          ...(o.command ? { [t.STARTING]: uid } : {}),
+          ...(o.command || setup ? { [t.STARTING]: uid } : {}),
+          ...(setup ? t.afterSetup({ line: o.command, cwd: o.cwd, file: setupSaid }) : {}),
         },
       });
     } finally {
@@ -1165,7 +1175,8 @@ export class Core {
       // Before the old agent of a relaunch is stopped: refused here, it goes on.
       if (o.command) await t.readyForLine(windowId, o.command);
       await o.beforeCommand?.();
-      if (o.command) {
+      if (setup) await this.setups.begin({ id: windowId, uid }, setup, setupSaid);
+      else if (o.command) {
         this.launchLine.set(windowId, o.command);
         await t.sendStartLine(windowId, o.command);
       }
@@ -1181,6 +1192,37 @@ export class Core {
       else if (!o.uid) this.registry.remove(uid);
       throw err;
     }
+  }
+
+  /** Its checkout is set up, or as far as it will be: its agent starts, and is told when that failed. In the input lock. */
+  private async startAfterSetup(w: { id: string; uid: string }, then: t.AfterSetup, exit: number | null): Promise<void> {
+    const meta = this.registry.get(w.uid)?.meta ?? {};
+    // First, so an ah stopped here does the rest again, and knows how it ended.
+    this.registry.setMeta(w.uid, 'ah.setup', { ...(meta['ah.setup'] as object), exit, ended: now(), ...(exit ? { untold: true } : {}) });
+    // Conversations begun while it ran aren't its own (launchNow).
+    const [known, harness] = [meta['ah.knownTranscripts'], meta['ah.launchedAs']];
+    if (Array.isArray(known)) {
+      const since = (await discover().catch(() => [])).filter((x) => x.harness === harness).map((x) => x.harnessId);
+      this.registry.setMeta(w.uid, 'ah.knownTranscripts', [...new Set([...known, ...since])]);
+    }
+    if (this.queues.items(w.uid).length) this.tellSetup(w.uid);
+    if (then.line) {
+      this.launchLine.set(w.id, then.line);
+      await t.readyForLine(w.id, then.line);
+    }
+    await t.sendLineAfterSetup(w.id, then.line);
+    this.tick().catch(() => {});
+  }
+
+  /** Puts in front of what its agent is sent that its checkout's setup failed: once, and with its first message, so nothing begins a turn of its own. `past`: its message goes in at a usage limit, and this with it. Answers whether it did. */
+  private tellSetup(uid: string, past: { past?: true } = {}): boolean {
+    const setup = this.registry.get(uid)?.meta['ah.setup'] as { command?: string; exit?: number; untold?: boolean } | undefined;
+    if (!setup?.untold || !setup.command || !setup.exit || !this.launchedAgent(uid)) return false;
+    const { untold: _, ...told } = setup;
+    this.registry.setMeta(uid, 'ah.setup', told);
+    const from = ahSays(uid, { kind: 'event', event: 'setup-failed' });
+    this.queues.enqueue(uid, { id: randomUUID().slice(0, 8), text: wrapMessage(from, setupFailedWords(setup.command, setup.exit), this.senderHints(from)), enter: true, at: now(), from, ...past }, true);
+    return true;
   }
 
   /**
@@ -1290,7 +1332,7 @@ export class Core {
       // Its agent gone, its shell left (agent_gone), and Resume asked for: the agent's own resume
       // of this conversation, in that window; what waited queued for it goes in once it's back. A
       // send never does this by itself (an agent quit on purpose stays quit until asked).
-      if (inPlace && w && this.agentGone(w) && (await this.resumeInPlace(rec.id))) return { uid: rec.id, windowId: w.id, resumed: true };
+      if (inPlace && w && !settingUp(w) && this.agentGone(w) && (await this.resumeInPlace(rec.id))) return { uid: rec.id, windowId: w.id, resumed: true };
       if (w) return { uid: rec.id, windowId: w.id, resumed: false };
     }
     // The conversation already runs in another window (relaunched under a new uid, or
@@ -1812,7 +1854,7 @@ export class Core {
       // its UI is up: before that, Enter doesn't submit. Its process may not exist yet
       // (the window still looks like a shell), so the launch record says what it is.
       const settled = !!w?.agent && (w.status !== 'busy' || this.sentAt.has(w.uid));
-      const fresh = !!w && starting(w) && !settled && (!!w.agent || this.launchedAgent(w.uid));
+      const fresh = !!w && (settingUp(w) || (starting(w) && !settled && (!!w.agent || this.launchedAgent(w.uid))));
       // A screen in front of the prompt (trust, sign-in, setup), a picker or a question
       // dialog is not a question this text answers: the TUI drops the paste and takes the
       // Enter as its highlighted row, so the text would vanish and the row be chosen for
@@ -1850,7 +1892,8 @@ export class Core {
       const limited = free && !gone && this.atLimit(w);
       const refused = limited && !owner && !launchChange;
       const past = owner && !!w?.agent && this.views.limitedUntil(w) !== null ? { past: true as const } : {};
-      const ready = free && !gone && !refused && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
+      const told = toAgent && enter && !answering && this.tellSetup(target.uid, past);
+      const ready = free && !gone && !refused && !told && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
       if (ready) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.
@@ -2510,7 +2553,7 @@ export class Core {
   async resumeInPlace(uid: string): Promise<boolean> {
     const rec = this.registry.get(uid);
     const w = (await this.tick()).windows.find((x) => x.uid === uid);
-    if (!rec?.harnessId || !w || w.agent || !/^(ba|z|fi|da|k)?sh$/.test(basename(w.command))) return false;
+    if (!rec?.harnessId || !w || w.agent || settingUp(w) || !/^(ba|z|fi|da|k)?sh$/.test(basename(w.command))) return false;
     const preset = await withCatalog(this.preset(rec.harness));
     const plan = buildLaunch(preset, { ...resumeSelection(rec.meta as Record<string, unknown>), resume: rec.harnessId });
     await t.sendLine(w.id, plan.command);
@@ -2523,7 +2566,9 @@ export class Core {
    * hand without a `match` that ah never saw is typed into as before, and one it saw isn't gone
    * while the process it saw lives, under whatever name (`ah.agentProcess`, sessions.ts).
    */
-  agentGone(w: Pick<WindowView, 'uid' | 'agent'>): boolean {
+  agentGone(w: Pick<WindowView, 'uid' | 'agent' | 'setup'>): boolean {
+    // Not started yet, and what's typed goes to whatever sets its checkout up.
+    if (settingUp(w)) return true;
     return !w.agent && this.agentSession(w.uid) && this.registry.get(w.uid)?.meta['ah.agentProcess'] === undefined;
   }
 
@@ -2606,6 +2651,7 @@ export class Core {
    * itself, which reads as working; what's queued goes in once it's at its prompt.
    */
   private comingUp(w: WindowView): boolean {
+    if (settingUp(w)) return true;
     if (now() - (w.createdAt || 0) >= SLOW_START || !(w.agent || this.launchedAgent(w.uid))) return false;
     return (this.askedAt.get(w.uid) ?? 0) < w.createdAt && !(w.status === 'busy' && w.statusSource === 'hook');
   }
@@ -2685,6 +2731,8 @@ export class Core {
   /** The windows as they are now, each request with its id: what it asks, and how many this session had answered before it (answers.ts). */
   private async windowsNow(): Promise<WindowView[]> {
     const windows = await buildWindows(this.config, this.viewers, this.registry, this.launching, this.launchLine);
+    // Those the last ah left running, too.
+    for (const w of windows) if (settingUp(w)) this.setups.watch(w);
     for (const w of windows) {
       w.askId = this.answers.id(w.uid, w.askId ?? null, Date.now(), toApprove(w.ask));
       if (w.ask?.gate?.kind === 'trust' && this.projects.another(this.registry.get(w.uid)?.cwd ?? expandHome(w.cwd))) w.ask = { ...w.ask, gate: { ...w.ask.gate, another: true } };
@@ -3841,6 +3889,7 @@ export class Core {
       if (!live) throw new CoreError(404, 'session is not running', 'not_running');
       // Its agent gone, its shell left behind: typed now, the message would run as a command
       // there. It stays first in the queue, for the agent back in the window or a resume.
+      if (settingUp(live)) throw new CoreError(409, 'its checkout is still being set up; the message goes in once its agent has started', 'agent_gone');
       if (this.agentGone(live)) throw new CoreError(409, "its agent isn't running in its window; the message stays queued", 'agent_gone');
       // A screen in front of the prompt has no turn to stop: the interrupt key would
       // cancel it (Claude Code exits on Esc at its trust prompt) and the text would land
