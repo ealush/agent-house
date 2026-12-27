@@ -121,7 +121,10 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     if (!card || aside?.at !== at) return;
     // To the bar, or the question again with its card; never the terminal, where the same key held down or pressed twice would
     // answer. You go there yourself (a click, Shift+Tab). Neither is a field: no on-screen keyboard comes up for it.
-    if (aside.folded || !askRef.current?.focus()) over.current?.focus({ preventScroll: true });
+    if (!aside.folded && askRef.current?.focus()) return;
+    // Only from here, and for as long as it's there: else a press on the card's words would bring the keyboard to it.
+    if (over.current) over.current.tabIndex = -1;
+    over.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aside]);
   // No answer to what you can't see: a notice, a menu, a phone's keyboard, whatever is over it. Looked at as you press, and
@@ -273,14 +276,15 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
           <div
             className={`term-foot ${folded ? 'folded' : ''}`}
             ref={over}
-            tabIndex={-1}
             onFocus={() => void (footHeld.current = true)}
-            onBlur={({ target }) =>
+            onBlur={({ target }) => {
+              // (Not when it's the window that goes.)
+              if (target === over.current && document.activeElement !== target) target.removeAttribute('tabindex');
               // Left by you, not because what it was on went.
               requestAnimationFrame(() => {
                 if (target.isConnected && !target.matches(':disabled') && !over.current?.contains(document.activeElement)) footHeld.current = false;
-              })
-            }
+              });
+            }}
           >
             <div>
               {/* What it asks you itself is answered in its chat. Over the request's own bar, which stays where it is. */}
