@@ -357,7 +357,7 @@ final class KeyboardSensingWindow: UIWindow {
     var onTouch: (() -> Void)?
 
     override func sendEvent(_ event: UIEvent) {
-        PressesDown.shared.saw(event)
+        PressesDown.shared.saw(event, in: self)
         if let presses = event as? UIPressesEvent, presses.allPresses.contains(where: { $0.key != nil }) {
             if onHardwareKey?(presses) == true { return }
         } else if event.type == .touches, event.allTouches?.contains(where: { $0.phase == .began && $0.type == .direct }) == true {

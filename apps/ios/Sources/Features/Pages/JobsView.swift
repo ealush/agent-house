@@ -24,7 +24,7 @@ struct JobsView: View {
                     }
                     if !decisions.isEmpty {
                         AhSection {
-                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
+                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards).environment(\.stands, decisions.prefix { $0.runId != decision.runId }.map(\.runId).joined(separator: " ")) }
                         } header: {
                             AhSectionHeader(title: "Needs you", count: open.count)
                         }
@@ -275,8 +275,7 @@ struct JobDecisionCard: View {
     let model: JobsModel
     /// Under what the asking session said: who asks is plain there.
     var inItsChat = false
-    /// What it stands among there: another one that comes or goes may move it under a finger.
-    var among = ""
+    @Environment(\.stands) private var among
     @Environment(\.theme) private var page
     /// On a request's card.
     private var theme: Theme { page.inRequest }
