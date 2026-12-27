@@ -7,8 +7,9 @@
 // paste as one prompt.
 //
 // What it says back is scripted: "Got: <first line>". A prompt starting with
-//   RATELIMIT <seconds> [exact]  prints the harness's usage-limit notice (resetting that far ahead, to
-//                        the minute; exact: to the second, in its conversation)
+//   RATELIMIT <seconds> [exact] [hidden]  prints the harness's usage-limit notice (resetting that far
+//                        ahead, to the minute; exact: to the second, in Claude Code's conversation;
+//                        hidden: Codex's in its conversation only)
 //   CRASH [ms]           exits mid-turn (an unexpected process exit), after ms of working
 //                        (with TALKING, writing to its transcript as it goes)
 //   AUTHFAIL             answers with the harness's "sign in again" error
@@ -140,11 +141,14 @@ function reply(text) {
   }
 }
 
+/** A turn that failed, as Codex ends it in its conversation. */
+const codexFailed = (message, codex_error_info) => codexLine('event_msg', { type: 'task_complete', turn_id: randomUUID(), last_agent_message: null, error: { message, codex_error_info }, duration_ms: 296 });
+
 /**
- * As Claude Code 2.1 and Codex 0.180 word it: on the screen, and Claude Code's in its conversation too; Codex keeps
- * its errors out of that. `exact`: the second, as older Claude Codes wrote it there.
+ * As Claude Code 2.1 and Codex 0.180 word it, on the screen and in the conversation. `exact`: the second, as older
+ * Claude Codes wrote it there. `hidden`: Codex's screen doesn't show it, as under a long draft.
  */
-function limitNotice(seconds, exact) {
+function limitNotice(seconds, exact, hidden) {
   // Both show minutes: rounded up, so nothing goes in before the limit is over.
   const t = new Date(Math.ceil((Date.now() + seconds * 1000) / 60000) * 60000);
   const h = t.getHours() % 12 || 12;
@@ -155,7 +159,13 @@ function limitNotice(seconds, exact) {
     process.stdout.write(`\r\n  ⎿  ${words}\r\n`);
     claudeLine('assistant', [{ type: 'text', text: exact ? `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + seconds}` : words }], { isApiErrorMessage: true, error: 'rate_limit' });
   } else {
-    process.stdout.write(`\r\n■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${h}:${m} ${ap.toUpperCase()}.\r\n`);
+    // Another day than today is named: "Dec 28th, 2026 12:52 AM".
+    const d = t.getDate();
+    const nth = (d % 100 > 10 && d % 100 < 14 ? '' : ['', 'st', 'nd', 'rd'][d % 10]) || 'th';
+    const day = t.toDateString() === new Date().toDateString() ? '' : `${t.toLocaleString('en-US', { month: 'short' })} ${d}${nth}, ${t.getFullYear()} `;
+    const words = `You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${day}${h}:${m} ${ap.toUpperCase()}.`;
+    if (!hidden) process.stdout.write(`\r\n■ ${words}\r\n`);
+    codexFailed(words, 'usage_limit_exceeded');
   }
 }
 
@@ -256,7 +266,7 @@ function submit(text) {
   prompt(text);
   const first = firstLine(text);
   const slow = first.match(/^SLOW (\d+)/);
-  const limit = first.match(/^RATELIMIT (\d+)( exact)?/);
+  const limit = first.match(/^RATELIMIT (\d+)( exact)?( hidden)?/);
   const crash = first.match(/^CRASH(?: (\d+))?/);
   const kids = first.match(/^SPAWN (\d+) (\d+|HOLD)((?: BG| NEST)*)/);
   const bgtask = first.match(/^BGTASK (\d+)/);
@@ -269,10 +279,10 @@ function submit(text) {
       if (/ TALKING\b/.test(first)) reply('On it: one more file to go');
       process.exit(3);
     }
-    if (limit) limitNotice(Number(limit[1]), !!limit[2]);
+    if (limit) limitNotice(Number(limit[1]), !!limit[2], !!limit[3]);
     else if (first.startsWith('AUTHFAIL')) {
       if (kind === 'claude') claudeLine('assistant', [{ type: 'text', text: 'Invalid API key · Please run /login' }], { isApiErrorMessage: true });
-      else codexLine('event_msg', { type: 'error', message: 'unexpected status 401 Unauthorized: Please run codex login' });
+      else codexFailed('unexpected status 401 Unauthorized: Please run codex login', 'unauthorized');
     }
     else reply(`Got: ${first.slice(0, 80)}`);
     busy = false;

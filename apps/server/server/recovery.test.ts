@@ -34,8 +34,11 @@ test('transcript errors and progress, per harness', () => {
   assert.deepEqual(transcriptErrors('claude', claude), ['API Error: 529 overloaded']);
   assert.equal(progressed('claude', claude.slice(0, 1)), false, 'an error line is not progress');
   assert.equal(progressed('claude', claude), true);
-  const codex = [JSON.stringify({ type: 'event_msg', payload: { type: 'error', message: "You've hit your usage limit." } })];
-  assert.deepEqual(transcriptErrors('codex', codex), ["You've hit your usage limit."]);
+  // As Codex 0.157 to 0.180 end a turn that failed, and as older ones said it.
+  const ended = (error?: object) => JSON.stringify({ type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', last_agent_message: error ? null : 'Done', ...(error ? { error } : {}) } });
+  assert.deepEqual(transcriptErrors('codex', [ended({ message: "You've hit your usage limit.", codex_error_info: 'usage_limit_exceeded' })]), ["You've hit your usage limit."]);
+  assert.deepEqual(transcriptErrors('codex', [JSON.stringify({ type: 'event_msg', payload: { type: 'error', message: "You've hit your usage limit." } })]), ["You've hit your usage limit."]);
+  assert.deepEqual(transcriptErrors('codex', [ended()]), [], 'a turn that went well');
 });
 
 test('a crashed agent’s window that still looks busy isn’t the agent working again: it’s waited out, then restarted', async () => {

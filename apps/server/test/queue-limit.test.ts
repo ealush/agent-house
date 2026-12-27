@@ -130,9 +130,31 @@ test('Codex’s limit is known from its screen alone, also in a preset of your o
     await send('RATELIMIT 3600');
     await send('queued by you');
     await until(async () => (await view())?.queueHeld?.reason === 'limit', 30_000, 'says what it waits for');
-    assert.match((await view()).limit, /^Usage limit · resets \d/);
+    assert.match((await view()).limit, /^Usage limit · resets (?:[A-Z][a-z]{2} \d+[a-z]{2}, \d{4} )?\d+:\d\d [AP]M$/); // its day too when that's another
     await new Promise((res) => setTimeout(res, 3000));
     assert.equal(got('queued by you'), 0);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('Codex refused while its screen doesn’t show it: the queue waits, by its conversation', async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
+  const ah = await startBed({ recovery: { auto: true } }, { FAKE_HARNESS_LOG: log });
+  try {
+    const s = await launch(ah, 'codex', ah.project, 'Atlas');
+    const send = (text: string) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text } });
+    const view = async () => (await windows(ah)).find((w) => w.uid === s.uid);
+    await send('SLOW 2500');
+    await until(async () => (await view())?.status === 'busy', 10_000, 'working');
+    await send('RATELIMIT 3600 hidden');
+    await send('queued by you');
+    await until(async () => (await view())?.queueHeld?.reason === 'limit', 30_000, 'says what it waits for');
+    const { limit, recovery } = await view();
+    assert.deepEqual([limit ?? null, recovery?.reason, recovery?.state], [null, 'rate_limit', 'scheduled']);
+    assert.ok(recovery.nextAttemptAt >= recovery.resetsAt && recovery.resetsAt > Date.now() / 1000 + 3500, 'to go on at the reset');
+    await new Promise((res) => setTimeout(res, 3000));
+    assert.ok(!readFileSync(log, 'utf8').includes('queued by you'));
   } finally {
     await cleanup(ah);
   }

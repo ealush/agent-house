@@ -92,8 +92,13 @@ const isDatabase = (adapter: string) => adapter in DOC_ADAPTERS;
 const afterLastError = (adapter: string, lines: string[]) => lines.slice(lines.findLastIndex((l) => transcriptErrors(adapter, [l]).length > 0) + 1);
 const goingAgain = (row: Row) => (row.state === 'resuming' ? 'the agent is working again after the continuation' : 'the agent went on by itself (or you moved it on)');
 const ACTIVE = ['waiting_capacity', 'recoverable', 'scheduled', 'resuming'];
-/** The agent going on ends these too: you paused it, or its attempts are spent. */
-const OPEN = [...ACTIVE, 'stopped', 'failed'];
+/** The agent going on ends these too: you paused it, its attempts are spent, or it needed you (to sign it in). */
+const OPEN = [...ACTIVE, 'stopped', 'failed', 'needs_user'];
+/**
+ * Only an answer says it's going again: at a limit or signed out a message to it may be refused as well, and
+ * after an attempt the message is ah's own "Go on". Otherwise what you say to it is you moving it on.
+ */
+const byAnswer = (row: Row) => row.state === 'resuming' || ['rate_limit', 'credentials'].includes(row.reason);
 /** No usage limit runs longer: a time further off than this (seconds) was misread, and holds nothing. */
 const LONGEST_LIMIT = 8 * 86_400;
 /** Refused though the time it was given has come: tried again after a minute, then two, four … (seconds). */
@@ -255,7 +260,7 @@ export class RecoveryEngine {
     const prev = past ? undefined : last;
     const late = f.late === undefined ? undefined : ((prev?.reason === 'rate_limit' && markOf(prev).late) || 0) + 1;
     if (late) f = { ...f, resetsAt: Math.floor(f.late!) + Math.min(STEPS.longest, STEPS.first * 2 ** (late - 1)) };
-    if (prev && prev.reason === f.reason && [...OPEN, 'needs_user'].includes(prev.state) && (prev.state !== 'resuming' || source === 'screen')) return this.seenAgain(prev, f, source, late);
+    if (prev && prev.reason === f.reason && OPEN.includes(prev.state) && (prev.state !== 'resuming' || source === 'screen')) return this.seenAgain(prev, f, source, late);
     const evidence = said(f);
     if (f.reason === 'credentials') {
       await this.save(key, { uid, state: 'needs_user', reason: f.reason, evidence, source, nextAttemptAt: null, markJson: JSON.stringify({ failure: mark, at }) });
@@ -439,8 +444,8 @@ export class RecoveryEngine {
             else if (limited && f.resetsAt && f.resetsAt <= now()) this.over(key, f.resetsAt, [f.notice]);
           }
         } else {
-          // It wrote real work since the failure. At a limit a message to it isn't that: it may refuse it.
-          if (still && row.reason !== 'rate_limit' && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
+          // It wrote something since the failure.
+          if (still && !byAnswer(row) && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
           for (const text of transcriptErrors(t.adapter, lines).slice(0, -1)) await this.note(w.uid, key, classify(text, now(), t.adapter), 'transcript', got!.size);
           if (f) await this.note(w.uid, key, f, 'transcript', got!.size);
         }
@@ -452,14 +457,13 @@ export class RecoveryEngine {
   }
 
   /**
-   * Whether the agent went on since it failed, or since the last attempt, by its conversation. At a
-   * limit only an answer says so: a message to it, or a command of yours (/usage), it may refuse.
+   * Whether the agent went on since it failed, or since the last attempt, by its conversation.
    */
   private async wentOn(t: { file: string; adapter: string }, row: Row): Promise<boolean> {
     if (isDatabase(t.adapter)) return this.answeredSince(t, row);
     const mark = failedAt(row);
     const got = mark > 0 ? await this.deps.readLines(t.file, mark).catch(() => null) : null;
-    return !!got && (row.reason === 'rate_limit' ? standing(t.adapter, got.lines).answered : progressed(t.adapter, afterLastError(t.adapter, got.lines)));
+    return !!got && (byAnswer(row) ? standing(t.adapter, got.lines).answered : progressed(t.adapter, afterLastError(t.adapter, got.lines)));
   }
 
   /**

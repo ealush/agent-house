@@ -67,7 +67,11 @@ function errorIn(adapter: string, d: any): string | null {
     const c = d.message?.content;
     return (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: any) => (typeof x?.text === 'string' ? x.text : '')).join(' ') : '') || null;
   }
-  if (adapter === 'codex' && d?.type === 'event_msg' && (d.payload?.type === 'error' || d.payload?.type === 'stream_error') && typeof d.payload?.message === 'string') return d.payload.message;
+  if (adapter === 'codex' && d?.type === 'event_msg') {
+    // A turn that failed ends as any other does, `task_complete`, with its error in it (0.157 to 0.180, on real ones). Older ones said it by itself.
+    const said = d.payload?.type === 'task_complete' ? d.payload.error?.message : /^(stream_)?error$/.test(d.payload?.type) ? d.payload.message : null;
+    return typeof said === 'string' && said ? said : null;
+  }
   return null;
 }
 
