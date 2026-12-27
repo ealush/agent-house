@@ -4,7 +4,8 @@ extension XCUIApplication {
     /// Scrolls a phone's Inbox until `row` is clear of its bars: what needs you is on top, so a
     /// session's row can be further down, or just under the tab bar. By frame: hittability can't be
     /// asked while a tab pops back. `unfolding`: a session a Chief has taken on is a row only
-    /// once the Chief's workers are unfolded, so on the way down they are.
+    /// once the Chief's workers are unfolded, and one that finished before the newest three only once
+    /// "4 more" is tapped, so on the way down they are.
     @MainActor func reach(_ row: XCUIElement, unfolding: Bool = false) {
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
         _ = row.waitForExistence(timeout: 5)
@@ -13,11 +14,12 @@ extension XCUIApplication {
         let top = bar.exists ? bar.frame.maxY : 100
         func clear() -> Bool { row.exists && row.frame.height > 0 && row.frame.minY >= top && (!tabs.exists || row.frame.maxY <= tabs.frame.minY) }
         let folded = buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'team:' AND value == 'Collapsed'")).firstMatch
+        let older = buttons["inbox-more-finished"].firstMatch
         func onScreen(_ line: XCUIElement) -> Bool { line.exists && line.frame.minY >= top && (!tabs.exists || line.frame.maxY <= tabs.frame.minY) }
         // By short drags that end at rest: a swipe flings a row that's just out of reach past the top.
         for _ in 0..<12 where !clear() {
-            if unfolding, !row.exists, onScreen(folded) {
-                folded.tap()
+            if unfolding, !row.exists, let line = [folded, older].first(where: onScreen) {
+                line.tap()
                 Thread.sleep(forTimeInterval: 0.5)
                 continue
             }

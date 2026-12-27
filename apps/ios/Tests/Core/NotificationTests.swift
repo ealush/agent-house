@@ -73,6 +73,11 @@ private func payload(_ ah: [String: Any]) -> PushPayload? { PushPayload(["ah": a
     #expect(NotificationResponses.failure(answer, error: .notWaiting("it is no longer waiting"), hostname: "box")?.body == "It’s no longer waiting on that: answered elsewhere, or it moved on.")
     let deny = NotificationPlan.answer(origin: box.origin, key: "u1", approve: false, prompt: nil)
     #expect(NotificationResponses.failure(deny, error: .notFound("session not found"), hostname: "box")?.title == "Not denied")
+    // It still waits: its highlight has moved to an answer that gives more. Never "no longer waiting", nor "answered elsewhere".
+    let more = APIError(status: 409, body: Data(#"{"error":"approving would pick \"Yes, and don't ask again\": pick the one you mean","code":"not_a_yes"}"#.utf8))
+    #expect(NotificationResponses.failure(answer, error: more, hostname: "box") == .init(title: "Not approved", body: "Approve wouldn’t pick a plain yes here. Choose an answer in the session."))
+    #expect(AnswerOutcome.refused(more).said("approve")?.text == "Approve wouldn’t pick a plain yes here. Choose an answer in the session.")
+    #expect(AnswerOutcome.refused(more).said("approve")?.failed == false, "nothing broke")
     let offline = NotificationResponses.failure(answer, error: .transport("The Internet connection appears to be offline."), hostname: "box")
     #expect(offline?.title == "Couldn’t reach box")
     #expect(offline?.body.contains("couldn’t confirm") == true, "a request lost on the way may still have landed")

@@ -1,0 +1,40 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /home/me/code/orbit
+
+
+› ask for perms
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Would you like to grant these permissions?
+
+  Environment: local
+
+  Reason: Write the build output
+
+  Permission rule: network; write `/home/me/code/orbit/build`, `/var/tmp/orbit-out`
+
+
+› 1. Yes, grant these permissions for this turn (y)
+  2. Yes, grant for this turn with strict auto review (r)
+  3. Yes, grant these permissions for this session (a)
+  4. No, continue without permissions (d)
+
+  Press enter to confirm or esc to cancel

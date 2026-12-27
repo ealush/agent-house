@@ -100,7 +100,7 @@ import { onFull } from './words.ts';
 import { useGoneAnswers } from './goneAnswers.ts';
 import { AgentLogo } from './logos.tsx';
 import { Pressable } from './Pressable.tsx';
-import { isSessionKey, readHash, type LinkPlace } from './place.ts';
+import { handPlace, isSessionKey, readHash } from './place.ts';
 
 // Pages and dialogs most visits never open load on first use.
 const Workspace = lazyPage(() => import('./Workspace.tsx').then((m) => ({ default: m.Workspace })));
@@ -256,11 +256,7 @@ function fromHash(): { page: Page; selected: string | null } {
 function handLinkPlace() {
   const { path, place } = readHash(location.hash);
   if (!isSessionKey(path) || !Object.keys(place).length) return;
-  const detail: LinkPlace = { key: path, ...place, at: Date.now() };
-  try {
-    sessionStorage.setItem('ah.linkPlace', JSON.stringify(detail));
-  } catch {}
-  window.dispatchEvent(new CustomEvent('ah:link-place', { detail }));
+  handPlace(path, place);
 }
 
 /** What a message held behind a screen in front of the agent's prompt waits for. */

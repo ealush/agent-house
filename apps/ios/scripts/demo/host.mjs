@@ -27,7 +27,8 @@
 //
 //   node scripts/demo/host.mjs [--dir <state dir>]
 //
-// Prints one JSON line {port, localToken, dir} once the sessions are up, then runs until
+// Prints one JSON line {port, localToken, you, dir} once the sessions are up (`you`: the token of the
+// signed-in device that set the demo up, for what only a person may do), then runs until
 // stdin closes or SIGTERM. `node scripts/demo/code.mjs <dir>` prints a setup code.
 import { serverRoot } from '../server-root.mjs';
 import { execFileSync } from 'node:child_process';
@@ -276,26 +277,40 @@ if (process.env.AH_DEMO_APNS === '1') {
 }
 const ah = await startAh({ idleAfter: 2, files: { roots: [join(dir, 'files'), join(dir, 'cache', 'ah', 'uploads')] }, ...(apns ? { apns } : {}) }, dir);
 
-const call = async (method, path, body) => {
+// Who uses the demo: one signed-in device, so what's set up here is theirs and what's sent reads as
+// their words, as it would from the app. The host's own token can't say who it is, and sends as
+// "Sender unknown". Kept in demo.json, for drive.mjs and the UI tests.
+const you = await signedIn();
+const call = (method, path, body) => as(you, method, path, body);
+async function as(token, method, path, body) {
+  // The app's way in sends no Origin, and the host's own token has to.
+  const who = token === ah.localToken() ? { Origin: `http://localhost:${ah.port}` } : {};
   const res = await fetch(`http://localhost:${ah.port}${path}`, {
     method,
-    headers: { Authorization: `Bearer ${ah.localToken()}`, 'X-AH': '1', Origin: `http://localhost:${ah.port}`, 'Content-Type': 'application/json' },
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), 'X-AH': '1', ...who, 'Content-Type': 'application/json' },
     body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
   });
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);
   return res.status === 204 ? null : res.json();
-};
-// The scripted model, on a new port each start: point the demo's subscription at it. Written into
-// its database: connecting a model is yours alone, signed in, and nobody is in the demo.
+}
+async function signedIn() {
+  const { generateKeyPairSync, sign } = await import('node:crypto');
+  const label = 'MacBook';
+  const { code } = await as(ah.localToken(), 'POST', '/api/auth/code');
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const { x, y } = publicKey.export({ format: 'jwk' });
+  const key = Buffer.concat([Buffer.from([4]), Buffer.from(x, 'base64url'), Buffer.from(y, 'base64url')]).toString('base64url');
+  const { challengeId, challenge, host } = await as(null, 'POST', '/api/auth/native/enroll/options', { code });
+  const signature = sign('sha256', Buffer.from(['ah-native-enroll-v1', challenge, host, key, label].join('\n')), { key: privateKey, dsaEncoding: 'der' }).toString('base64url');
+  return (await as(null, 'POST', '/api/auth/native/enroll/verify', { challengeId, publicKey: key, label, signature })).token;
+}
+// The scripted model, on a new port each start: point the demo's subscription at it.
 const model = await startModel();
 {
-  const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(join(dir, 'state', 'ah', 'ah.db'), { timeout: 15_000 });
   const name = 'Demo model (scripted)';
-  const id = db.prepare('SELECT id FROM Subscription WHERE name = ?').get(name)?.id ?? 'demo-model';
-  db.prepare("INSERT INTO Subscription (id, name, baseUrl, model, apiKey) VALUES (?, ?, ?, 'demo-briefer', 'demo') ON CONFLICT (id) DO UPDATE SET baseUrl = excluded.baseUrl").run(id, name, `http://127.0.0.1:${model.port}/v1`);
-  db.prepare("INSERT INTO Setting (key, value) VALUES ('sidechat.defaultId', ?) ON CONFLICT (key) DO NOTHING").run(id);
-  db.close();
+  const existing = (await call('GET', '/api/subscriptions')).find((s) => s.name === name);
+  const saved = await call('POST', '/api/subscriptions', { ...(existing ? { id: existing.id } : {}), name, baseUrl: `http://127.0.0.1:${model.port}/v1`, model: 'demo-briefer', apiKey: 'demo' });
+  if (!existing) await call('POST', '/api/subscriptions/default', { id: saved.id });
 }
 // In the project itself unless a session asks for a worktree: the scripted agent's scenario is its
 // folder's (a new agent in a repository gets a worktree of its own by default).
@@ -503,7 +518,7 @@ if (process.env.DEMO_MACHINE === '1') {
   }
 }
 
-const info = JSON.stringify({ port: ah.port, localToken: ah.localToken(), dir });
+const info = JSON.stringify({ port: ah.port, localToken: ah.localToken(), you, dir });
 writeFileSync(join(dir, 'demo.json'), info + '\n');
 // startAh's bootstrap tmux session isn't part of the demo: end it, and forget its record.
 if (fresh) {

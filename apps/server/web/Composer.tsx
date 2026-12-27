@@ -14,7 +14,6 @@ import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
 import { HostFeaturesContext, Popover } from './ModelPicker.tsx';
-import { AddMenu } from './AddMenu.tsx';
 import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
@@ -38,7 +37,9 @@ import { ReviewContext } from './reviewContext.ts';
 import { reviewCalls } from './reviewCalls.ts';
 import { dismissToast, toast as showToast } from './toast.tsx';
 import { isMac, returnKey } from './shortcuts.ts';
-import { lazyRetry } from './hostReach.ts';
+import { mayStop, SPENT_MS } from './spentKey.ts';
+import { lazyPage, lazyRetry } from './hostReach.ts';
+import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
@@ -47,6 +48,10 @@ import { reactionMessage, type Reaction } from './reactions.ts';
 /** How long Stop has been there before a finger or a pointer can have been aiming at it. */
 const STOP_SETTLES_MS = 350;
 
+/** What + opens: fetched once the page is up, so it's there by the first press, and offline. */
+const loadAddMenu = () => import('./AddMenu.tsx');
+const AddMenu = lazyPage(() => loadAddMenu().then((m) => ({ default: m.AddMenu })));
+whenIdle(AddMenu.fetch);
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
 /** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
@@ -191,7 +196,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const [justSent, setJustSent] = useState(false);
   useEffect(() => {
     if (!justSent) return;
-    const t = setTimeout(() => setJustSent(false), 700);
+    const t = setTimeout(() => setJustSent(false), SPENT_MS);
     return () => clearTimeout(t);
   }, [justSent]);
   const recent = useRef<string[]>([]);
@@ -907,26 +912,28 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     () => (
       <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message">
         {(close) => (
-          <AddMenu
-            close={close}
-            shell={isShell}
-            agent={!isShell && !chief}
-            touch={touchOnly}
-            noFiles={noFiles}
-            bare={bare}
-            onOptions={hasOptions && compact && (!bare || showStop) ? () => openOptions.current?.() : undefined}
-            recalled={cursor.current >= 0}
-            recent={() => recent.current}
-            onFiles={() => (noFiles ? onNotice(noFiles) : fileInput.current?.click())}
-            onType={(sign) => latest.current.typeSign(sign)}
-            onPrevious={() => { latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}
-            onRestore={() => { cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}
-            onReuse={(message) => {
-              if (latest.current.boxEmpty()) latest.current.compose(message);
-              else editSnippets(target, (list) => addSnippet(list, 'reuse', message));
-              area.current?.focus({ preventScroll: true });
-            }}
-          />
+          <Suspense fallback={<div className="picker"><p className="hint">Loading…</p></div>}>
+            <AddMenu
+              close={close}
+              shell={isShell}
+              agent={!isShell && !chief}
+              touch={touchOnly}
+              noFiles={noFiles}
+              bare={bare}
+              onOptions={hasOptions && compact && (!bare || showStop) ? () => openOptions.current?.() : undefined}
+              recalled={cursor.current >= 0}
+              recent={() => recent.current}
+              onFiles={() => (noFiles ? onNotice(noFiles) : fileInput.current?.click())}
+              onType={(sign) => latest.current.typeSign(sign)}
+              onPrevious={() => { latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}
+              onRestore={() => { cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}
+              onReuse={(message) => {
+                if (latest.current.boxEmpty()) latest.current.compose(message);
+                else editSnippets(target, (list) => addSnippet(list, 'reuse', message));
+                area.current?.focus({ preventScroll: true });
+              }}
+            />
+          </Suspense>
         )}
       </Popover>
     ),
@@ -1076,7 +1083,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               if (e.key === 'Escape' && !text && !files.length && !snippets.length && working && !isShell) {
                 // Like the agent's own Esc: an empty composer stops the turn.
                 e.preventDefault();
-                stop();
+                if (mayStop()) stop();
               } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && working && !empty && !isShell) {
                 // Send Now, as the app's ⌘↩: past the queue, stopping the turn.
                 e.preventDefault();
@@ -1087,7 +1094,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
                 // An empty box steers the next queued message, like its Steer button; with none, it says why.
                 if (mic.writing) mic.arm();
                 else if (empty) {
-                  if (!tray.current?.steerFirst()) refused();
+                  if (mayStop() && !tray.current?.steerFirst()) refused();
                 } else submit();
               } else if (e.key === 'ArrowUp' && (!text || cursor.current >= 0)) {
                 e.preventDefault();

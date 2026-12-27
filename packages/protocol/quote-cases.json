@@ -1,0 +1,788 @@
+{
+ "about": "A tap on a quote in one of your messages goes to where it's from (docs/spec/04-session.md). The page and the app are tested against this one list.",
+ "how": [
+  "`before`: the messages before yours, oldest first. `blocks`: each message's paragraphs, list items (without the lists in them), code blocks, headings and tables (`rows`, the header first), top to bottom, none inside another. Markdown or drawn words: both compare the same.",
+  "`goes`: the message and the block (counted from 0) it scrolls to, and in a table the row; null: \"Not found in this conversation\".",
+  "What compares (`same`: pairs that are equal), line by line: without `>` at its start; a fence (``` or ~~~), a table's rule (only | : - and spaces) and a heading's === aren't there; without the mark at its start (- * + • or a number with . or ), then [ ] or [x]). Then, over all of it: pictures aren't there, links are their words, | is a space, and * _ ~ ` # < > \\ aren't there, nor marks without a width. NFC, runs of white space one space, none at the ends. Case counts.",
+  "Where: 1. a block that is the quote, the nearest message first, in it the last. 2. else the quote anywhere in a message's blocks put in a row with a space between them, the nearest message first, in it the last place; the block it begins in. An ellipsis (… or ...) at the quote's end is left out before both.",
+  "Under 12 characters, 2 counts only if it stands in all that's there exactly once, with no letter or digit right before or after it.",
+  "A quote (`>`) in one of your own messages is never where another is from. The agent's is.",
+  "Nothing left to compare: null."
+ ],
+ "same": [
+  [
+   "**Bold**, _slanted_ and ~~struck~~ words",
+   "Bold, slanted and struck words"
+  ],
+  [
+   "see [the notes](https://example.com/a_(b))",
+   "see the notes"
+  ],
+  [
+   "![the map](map.png) The map",
+   "The map"
+  ],
+  [
+   "<https://example.com/tides>",
+   "https://example.com/tides"
+  ],
+  [
+   "snake_case and 2 \\* 3",
+   "snake_case and 2 * 3"
+  ],
+  [
+   "1. One\n2. Two",
+   "One\nTwo"
+  ],
+  [
+   "- [x] One",
+   "• One"
+  ],
+  [
+   "| a | b |\n|:--|--:|\n| c | d |",
+   "a\tb\nc\td"
+  ],
+  [
+   "```sh\npnpm test\n```",
+   "pnpm test"
+  ],
+  [
+   "Title\n=====",
+   "Title"
+  ],
+  [
+   "a b​ c",
+   "a b c"
+  ]
+ ],
+ "cases": [
+  {
+   "name": "a paragraph",
+   "quote": "The tide table now reads every harbour once and keeps it.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "First, the plan.",
+      "The tide table now reads every harbour once and keeps it.",
+      "Its tests pass on both machines."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "a list's item, quoted with its mark",
+   "quote": "- Memoized the selector",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "Three changes:",
+      "- Moved the sort",
+      "- Memoized the selector",
+      "- Dropped the cache"
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 2
+   }
+  },
+  {
+   "name": "a list's item, quoted as it's drawn",
+   "quote": "Memoized the selector",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "Three changes:",
+      "- Moved the sort",
+      "- Memoized the selector"
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 2
+   }
+  },
+  {
+   "name": "a numbered item: its number doesn't count",
+   "quote": "2. Run the harbour tests",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "1. Build the page",
+      "2. Run the harbour tests"
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "a task, ticked since",
+   "quote": "- [ ] Write the harbour test",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "- [x] Write the harbour test",
+      "- [ ] Draw the map"
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "a heading",
+   "quote": "## What changed in the tides",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "## What changed in the tides",
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "a whole table goes to its top",
+   "quote": "| Harbour | High tide | Depth |\n| --- | --- | --- |\n| Orbit | 04:10 | 3.2 m |\n| Atlas | 05:25 | 4.0 m |\n| Studio | 06:40 | 2.8 m |",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tides:",
+      {
+       "rows": [
+        "| Harbour | High tide | Depth |",
+        "| Orbit | 04:10 | 3.2 m |",
+        "| Atlas | 05:25 | 4.0 m |",
+        "| Studio | 06:40 | 2.8 m |"
+       ]
+      }
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1,
+    "row": 0
+   }
+  },
+  {
+   "name": "a table's rows, as the app writes them",
+   "quote": "| Atlas | 05:25 | 4.0 m |\n| Studio | 06:40 | 2.8 m |",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tides:",
+      {
+       "rows": [
+        "| Harbour | High tide | Depth |",
+        "| Orbit | 04:10 | 3.2 m |",
+        "| Atlas | 05:25 | 4.0 m |",
+        "| Studio | 06:40 | 2.8 m |"
+       ]
+      },
+      "Its tests pass on both machines."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1,
+    "row": 2
+   }
+  },
+  {
+   "name": "a table's rows, as a page's selection has them",
+   "quote": "Atlas\t05:25\t4.0 m\nStudio\t06:40\t2.8 m",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tides:",
+      {
+       "rows": [
+        "| Harbour | High tide | Depth |",
+        "| Orbit | 04:10 | 3.2 m |",
+        "| Atlas | 05:25 | 4.0 m |",
+        "| Studio | 06:40 | 2.8 m |"
+       ]
+      },
+      "Its tests pass on both machines."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1,
+    "row": 2
+   }
+  },
+  {
+   "name": "a table's rows, the first from its middle",
+   "quote": "|  | 04:10 | 3.2 m |\n| Atlas | 05:25 | 4.0 m |",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      {
+       "rows": [
+        "| Harbour | High tide | Depth |",
+        "| Orbit | 04:10 | 3.2 m |",
+        "| Atlas | 05:25 | 4.0 m |",
+        "| Studio | 06:40 | 2.8 m |"
+       ]
+      }
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0,
+    "row": 1
+   }
+  },
+  {
+   "name": "code, quoted in its fence",
+   "quote": "```ts\nexport const neapTide = 1;\nexport const springTide = 2;\n```",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The constants:",
+      "```ts\nexport const neapTide = 1;\nexport const springTide = 2;\n```"
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "code, quoted as it's drawn",
+   "quote": "export const neapTide = 1;\nexport const springTide = 2;",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The constants:",
+      "```ts\nexport const neapTide = 1;\n\nexport const springTide = 2;\n```"
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "one line of code",
+   "quote": "export const springTide = 2;",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "```ts\nexport const neapTide = 1;\nexport const springTide = 2;\n```"
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "words selected in a paragraph",
+   "quote": "reads every harbour once",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "First, the plan.",
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "words selected across two paragraphs go to the first",
+   "quote": "every harbour once and keeps it.\n\nIts tests pass",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "First, the plan.",
+      "The tide table now reads every harbour once and keeps it.",
+      "Its tests pass on both machines."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "a whole reply goes to its first block",
+   "quote": "First, the plan.\n\nThe tide table now reads every harbour once and keeps it.\n\n- Its tests pass on both machines.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "An older reply."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "First, the plan.",
+      "The tide table now reads every harbour once and keeps it.",
+      "- Its tests pass on both machines."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 1,
+    "block": 0
+   }
+  },
+  {
+   "name": "the same paragraph twice: the nearest before",
+   "quote": "The tide table now reads every harbour once and keeps it.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "Again:",
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "Something else entirely."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 1,
+    "block": 1
+   }
+  },
+  {
+   "name": "the same block twice in one reply: the last",
+   "quote": "The tide table now reads every harbour once and keeps it.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it.",
+      "And once more:",
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 2
+   }
+  },
+  {
+   "name": "a whole block further back comes before words in a nearer one",
+   "quote": "The tide table now reads every harbour once and keeps it.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "As I said: The tide table now reads every harbour once and keeps it. So nothing is left."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "bold, code and a link, quoted as they're drawn",
+   "quote": "The harbour page reads tides.ts once, see the notes.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The **harbour page** reads `tides.ts` _once_, see [the notes](https://example.com/notes_(tides) \"Notes\")."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "bold, code and a link, quoted as they're written",
+   "quote": "The **harbour page** reads `tides.ts` _once_, see [the notes](https://example.com/notes).",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The harbour page reads tides.ts once, see the notes."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "line breaks and runs of spaces don't count",
+   "quote": "The tide table now reads\nevery  harbour once\nand keeps it.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "Hebrew, bold in the reply",
+   "quote": "טבלת הגאות נקראת פעם אחת לכל נמל.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "קודם התוכנית.",
+      "טבלת **הגאות** נקראת פעם אחת לכל נמל."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "Hebrew and English, with direction marks",
+   "quote": "⁨tides.ts⁩ נקרא פעם אחת בלבד",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "הקובץ `tides.ts` נקרא פעם אחת בלבד."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "cut short, with an ellipsis",
+   "quote": "The tide table now reads every har…",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "First, the plan.",
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "cut short, with three dots",
+   "quote": "The tide table now reads every har...",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "the agent's own quote is a source",
+   "quote": "> High water comes twice a day.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The manual says:",
+      "> High water comes twice a day."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "your own words are a source",
+   "quote": "Please keep the harbour names as they are.",
+   "before": [
+    {
+     "by": "you",
+     "blocks": [
+      "Please keep the harbour names as they are."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "I will."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "what you quoted before isn't",
+   "quote": "The tide table now reads every harbour once and keeps it.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    },
+    {
+     "by": "you",
+     "blocks": [
+      "> The tide table now reads every harbour once and keeps it.",
+      "Is that so?"
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "Yes, it is."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 0
+   }
+  },
+  {
+   "name": "what you quoted before isn't, nor when it's all there is",
+   "quote": "The tide table now reads every harbour once and keeps it.",
+   "before": [
+    {
+     "by": "you",
+     "blocks": [
+      "> The tide table now reads every harbour once and keeps it.",
+      "Is that so?"
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "Yes, it is."
+     ]
+    }
+   ],
+   "goes": null
+  },
+  {
+   "name": "short, a whole block, twice: the nearest",
+   "quote": "Done.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "Done."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "Not yet."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "Done."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 2,
+    "block": 0
+   }
+  },
+  {
+   "name": "short, a word there once",
+   "quote": "selector",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "I moved the sort.",
+      "I memoized the selector."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "short, a word there more than once: not a guess",
+   "quote": "harbour",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    },
+    {
+     "by": "agent",
+     "blocks": [
+      "Every harbour has its own page."
+     ]
+    }
+   ],
+   "goes": null
+  },
+  {
+   "name": "short, only inside another word: not a guess",
+   "quote": "sort",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "I resorted to the map."
+     ]
+    }
+   ],
+   "goes": null
+  },
+  {
+   "name": "short, in Hebrew, there once",
+   "quote": "נמל",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "קודם התוכנית.",
+      "לכל נמל יש דף."
+     ]
+    }
+   ],
+   "goes": {
+    "message": 0,
+    "block": 1
+   }
+  },
+  {
+   "name": "not there",
+   "quote": "The lighthouse is painted every spring.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it.",
+      "Its tests pass on both machines."
+     ]
+    }
+   ],
+   "goes": null
+  },
+  {
+   "name": "nearly there isn't there",
+   "quote": "The tide table now reads every harbour twice and keeps it.",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it."
+     ]
+    }
+   ],
+   "goes": null
+  },
+  {
+   "name": "nothing but marks",
+   "quote": "---",
+   "before": [
+    {
+     "by": "agent",
+     "blocks": [
+      "The tide table now reads every harbour once and keeps it.",
+      "---"
+     ]
+    }
+   ],
+   "goes": null
+  },
+  {
+   "name": "nothing before it",
+   "quote": "The tide table now reads every harbour once and keeps it.",
+   "before": [],
+   "goes": null
+  }
+ ]
+}

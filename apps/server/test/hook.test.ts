@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -31,6 +32,12 @@ test('the Claude hook records each step of a turn, and clears the ask when it en
     hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' });
     assert.equal(opt('@ah-state'), 'waiting');
     assert.match(opt('@ah-ask'), /rm -rf build/);
+    // Whether its words are the command to the letter: what trim() takes off, the shell reads.
+    for (const [command, exact] of [['sh run.sh', true], ['sh run.sh \n', true], ['sh run.sh\u00a0', false], ['sh run.sh\r', false], ['sh run.sh\t', false], ['\tsh run.sh', false], [' sh run.sh', false], ['x'.repeat(300), false], ['rm -rf build', true]] as const) {
+      hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command } });
+      hook({ hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission' });
+      assert.equal(JSON.parse(opt('@ah-ask')).exact, exact, JSON.stringify(command.slice(0, 20)));
+    }
     hook({ hook_event_name: 'PostToolUse', tool_name: 'Bash' });
     assert.equal(opt('@ah-state'), 'working', 'answering moves on');
     assert.equal(opt('@ah-ask'), '', 'and clears the ask');
@@ -218,6 +225,144 @@ test("the Codex hook takes the conversation's own turn end, not its subagents' o
     try {
       tmux('kill-server');
     } catch {}
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Claude Code's PermissionRequest names the very call it asks about, a subagent's too (recorded with 2.1.358).
+test('what needs permission is told as a digest, and says nothing about the turn', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-hook-'));
+  const sock = join(dir, 's');
+  const env = { ...process.env };
+  delete env.TMUX;
+  const tmux = (...args: string[]) => execFileSync('tmux', ['-S', sock, ...args], { env, encoding: 'utf8' });
+  try {
+    tmux('-f', '/dev/null', 'new-session', '-d', '-s', 'hooktest');
+    const pane = tmux('display-message', '-p', '-t', 'hooktest', '#{pane_id}').trim();
+    const pid = tmux('display-message', '-p', '#{pid}').trim();
+    const event = (p: object) => {
+      const r = spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: 'c1', ...p }), env: { ...env, TMUX: `${sock},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+      assert.deepEqual([r.status, r.stderr], [0, '']);
+      return tmux('show-options', '-w', '-v', '-q', '-t', pane, '@ah-told').trim();
+    };
+    const told = (command: unknown, more: object = {}) => {
+      const r = spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: 'c1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command }, ...more }), env: { ...env, TMUX: `${sock},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'it decides nothing, and holds up nothing');
+      return tmux('show-options', '-w', '-v', '-q', '-t', pane, '@ah-told').trim();
+    };
+    const sha = (bare: string) => createHash('sha256').update(bare).digest('hex');
+    assert.ok(told('sleep 1 &&\n\techo "a  b"').startsWith(`tells main:16:${sha('sleep1&&echo"ab"')}:`), 'without its spaces and line breaks');
+    assert.ok(told('ls', { agent_id: 'a1', agent_type: 'general-purpose' }).startsWith(`tells sub-${sha('a1').slice(0, 8)}:2:${sha('ls')}:`), 'and whose it is');
+    assert.equal(tmux('show-options', '-w', '-t', pane).includes('@ah-state'), false, "a subagent's says nothing about the turn, nor does the main agent's");
+    const long = `echo ${'x '.repeat(200_000)}`;
+    assert.ok(told(long).startsWith(`tells main:200004:${sha(long.replaceAll(' ', ''))}:`), 'however long it is');
+    // Signs that show as nothing, or turn the writing round; another tool; nothing: said to be one ah can't know, before the others.
+    for (const [command, more] of [['ls \u202e x'], ['ls \u200b'], ['ls \x1b[2K'], ['ls\rrm x'], ['']] as Array<[string, object?]>) {
+      assert.ok(told('ls'));
+      assert.match(told(command, more), command ? /^tells main:x:[0-9a-f]{64}:\d+ main:2:/ : /^tells main:0:[0-9a-f]{64}:\d+ main:2:/, JSON.stringify(command));
+    }
+    // In what the agent says of it too: that is drawn over it.
+    assert.match(told('ls', { tool_input: { command: 'ls', description: 'It looks\rEdit file' } }), /^tells main:x:/);
+    assert.match(told('ls', { tool_input: { command: 'ls', description: 'It looks\r\n\tat 😀 files' } }), /^tells main:2:/, 'not a line break, a tab or a picture');
+    assert.ok(told('ls'));
+    assert.equal(told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } }).split(' ')[1]!.replace(/[0-9a-f]{64}:\d+/, ''), 'main:0:');
+    // Those told before it stay, since several may wait at once, up to more than ah looks at.
+    for (const c of ['one', 'two', 'three', 'four', 'five']) told(c);
+    const digests = (said: string) => said.split(' ').filter((t) => /^(?:main|sub-[0-9a-f]{8}):\d+:[0-9a-f]{64}:\d+$/.test(t)).map((t) => t.split(':')[2]);
+    /** Those that asked, and may be over or not since the same agent went on. */
+    const asked = (said: string) => said.split(' ').filter((t) => /^(?:MAIN|SUB-[0-9a-f]{8}):/.test(t)).map((t) => t.split(':')[2]);
+    /** Those that have begun and may ask yet. */
+    const begun = (said: string) => said.split(' ').filter((t) => /^(?:Main|Sub-[0-9a-f]{8}):/.test(t)).map((t) => t.split(':')[2]);
+    assert.deepEqual(digests(told('six')).slice(0, 4), ['six', 'five', 'four', 'three'].map(sha));
+    // A new turn ends the main agent's; a call that ended, done or failed, its own; a subagent's stays.
+    assert.equal(event({ hook_event_name: 'UserPromptSubmit', prompt: 'go' }).startsWith('tells'), true);
+    const call = (tool_input: object, more: object = {}) => ({ tool_name: 'Bash', tool_input, ...more });
+    assert.deepEqual(digests(event({ hook_event_name: 'Stop' })), [sha('ls')]);
+    assert.deepEqual(digests(event({ hook_event_name: 'PostToolUse', ...call({ command: 'ls' }, { agent_id: 'a1' }) })), []);
+    told('a b');
+    told('c', { agent_id: 'a1' });
+    told(undefined, { tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } });
+    told('d');
+    assert.equal(digests(event({ hook_event_name: 'PreToolUse', tool_name: 'Read', tool_input: { file_path: '/x' } })).length, 4, 'one that only reads may run beside it');
+    assert.equal(digests(event({ hook_event_name: 'PostToolUse', ...call({ command: 'c' }) })).length, 4, "a main agent's call isn't the subagent's of the same words");
+    assert.equal(digests(event({ hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: '/x', content: 'y' } })).length, 3);
+    assert.deepEqual(digests(event({ hook_event_name: 'PostToolUseFailure', ...call({ command: 'a b' }) })), [sha('d'), sha('c')]);
+    assert.deepEqual(digests(event({ hook_event_name: 'Stop' })), [sha('c')]);
+    const last = event({ hook_event_name: 'PostToolUse', ...call({ command: 'c' }, { agent_id: 'a1' }) });
+    assert.deepEqual([digests(last), last.startsWith('tells')], [[], true], 'its hooks tell, though nothing waits');
+    // Until another agent starts here; not at a /clear or a compaction, which are the same one.
+    for (const [p, keeps] of [[{ hook_event_name: 'SessionEnd', reason: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'clear' }, true], [{ hook_event_name: 'SessionStart', source: 'compact' }, true], [{ hook_event_name: 'SessionStart', source: 'startup' }, false]] as const)
+      assert.equal(event(p).startsWith('tells'), keeps, JSON.stringify(p));
+    // Hooks that never told of a request don't begin to with a call: an older set has that one too.
+    assert.equal(event({ hook_event_name: 'PreToolUse', ...call({ command: 'x' }) }), '');
+    told('e');
+    told('f', { agent_id: 'a1' });
+    // The next command, said before Claude Code goes on with it. What that agent asked before may be over, or still be on the screen: it stays, as one that may be. Another's is as it was.
+    const next = event({ hook_event_name: 'PreToolUse', ...call({ command: 'g' }) });
+    assert.deepEqual([digests(next), begun(next), asked(next)], [[sha('f')], [sha('g')], [sha('e')]]);
+    const asks = told('g');
+    assert.deepEqual([digests(asks), begun(asks), asked(asks)], [[sha('g'), sha('f')], [], [sha('e')]], 'it asks');
+    const two = event({ hook_event_name: 'PreToolUse', ...call({ command: 'h' }, { agent_id: 'a2' }) });
+    assert.deepEqual([digests(two), begun(two), asked(two)], [[sha('g'), sha('f')], [sha('h')], [sha('e')]]);
+    const ran = event({ hook_event_name: 'PostToolUse', ...call({ command: 'h' }, { agent_id: 'a2' }) });
+    assert.deepEqual([digests(ran), begun(ran), asked(ran)], [[sha('g'), sha('f')], [], [sha('e')]], 'or it ran without asking');
+    const over = event({ hook_event_name: 'PostToolUse', ...call({ command: 'e' }) });
+    assert.deepEqual([digests(over), asked(over)], [[sha('g'), sha('f')], []], 'its own end takes it along in that form too');
+    // Two subagents with the same command: the end of one is its own.
+    told('f', { agent_id: 'a2' });
+    assert.deepEqual(digests(event({ hook_event_name: 'PostToolUse', ...call({ command: 'f' }, { agent_id: 'a2' }) })), [sha('g'), sha('f')]);
+    // An edit's end may say more of it than its request did.
+    told(undefined, { tool_name: 'Edit', tool_input: { file_path: '/x', old_string: 'a', new_string: 'b' } });
+    assert.equal(digests(event({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: '/x', old_string: 'a', new_string: 'b', replace_all: false } })).length, 2);
+    assert.equal(event({ hook_event_name: 'SessionEnd', reason: 'other' }), '');
+    // A subagent that ended asks nothing any more, whatever it asked before.
+    told('one', { agent_id: 'a1' });
+    event({ hook_event_name: 'PreToolUse', ...call({ command: 'two' }, { agent_id: 'a1' }) });
+    told('three', { agent_id: 'a2' });
+    const ended = event({ hook_event_name: 'SubagentStop', agent_id: 'a1' });
+    assert.deepEqual([digests(ended), begun(ended), asked(ended)], [[sha('three')], [], []]);
+    // More than is kept: the oldest are cut off, and that's said from then on, until nothing is left.
+    let many = '';
+    for (let i = 0; i < 25; i++) {
+      many = told(`echo ${i}`, { agent_id: `b${i}` });
+      if (many.length < 1900) assert.equal(many.includes('full'), false, `${many.length} characters`);
+    }
+    assert.match(many, /^tells full sub-/);
+    assert.ok(many.length < 2200 && !digests(many).includes(sha('three')), 'the first that asked is no longer in it');
+    for (let i = 0; i < 25; i++) many = event({ hook_event_name: 'PostToolUse', ...call({ command: `echo ${i}` }, { agent_id: `b${i}` }) });
+    assert.deepEqual(digests(many), []);
+    assert.match(told('last'), /^tells main:4:/, 'nothing was left of it');
+    assert.equal(event({ hook_event_name: 'SessionEnd', reason: 'other' }), '');
+  } finally {
+    tmux('kill-server');
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Claude Code may wait for a hook, and a hook's words may stand in `ps` for as long as its command runs.
+test("a request is never held up or failed by its hook: no ah, no tmux, one that hangs; and the command is in none of its calls", () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-hook-'));
+  try {
+    const calls = join(dir, 'calls');
+    const slow = join(dir, 'slow');
+    for (const [name, then] of [['hangs', 'sleep 30'], ['fails', 'exit 1']] as const) {
+      const bin = join(dir, name);
+      mkdirSync(bin);
+      writeFileSync(join(bin, 'tmux'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${calls}'\nexec ${then === 'exit 1' ? 'false' : then}\n`, { mode: 0o755 });
+    }
+    mkdirSync(slow);
+    const secret = `deploy --key=orbit-secret ${'x '.repeat(300)}`;
+    for (const [what, path] of [['a tmux that hangs', join(dir, 'hangs')], ['one that fails', join(dir, 'fails')], ['none at all', slow]]) {
+      const at = Date.now();
+      const r = spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: 'c1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command: secret } }), env: { PATH: `${path}:/usr/bin:/bin`.replace(what === 'none at all' ? ':/usr/bin:/bin' : '', ''), HOME: dir, TMUX: `${dir}/nobody,1,0`, TMUX_PANE: '%1' }, encoding: 'utf8' });
+      assert.deepEqual([r.status, r.stdout, r.stderr], [0, '', ''], what);
+      assert.ok(Date.now() - at < 4500, `${what}: ${Date.now() - at} ms, under the 5 s its settings give it`);
+    }
+    const said = readFileSync(calls, 'utf8');
+    assert.match(said, /^@ah-told$/m);
+    assert.match(said, /^tells #\{.*\}main:\d+:[0-9a-f]{64}:\d+ /m);
+    assert.doesNotMatch(said, /deploy|orbit|secret|x x/);
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
