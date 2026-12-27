@@ -383,7 +383,9 @@ It opens with the **ask summary** (`AskSummary`, `web/askView.ts`), the same in
 the Inbox card, the GUI and the bar under the terminal: what it wants ("Wants
 to run a command"), then the command as code with the agent's own description
 (the hook's detail when there is one, so a wrapped command reads whole), or
-the question; "Show terminal text", under "More ways to answer", discloses the screen. The card is one neutral
+the question. In the app, only the host's word for a command says where it ends and which rows a window broke: without it every
+row stands as it's drawn, in the command's band and none under it as a description, and a list's line says
+its first row "… and more". Codex marks its command with "$ ", under its reason: that counts in its own dialog alone, at the first such row; "Show terminal text", under "More ways to answer", discloses the screen. The card is one neutral
 surface as tall as what it asks, the same colour in a session, over a terminal and in the Inbox, with a
 thin line round it. A small round "?" in the accent stands before its heading, and the command is a band
 from edge to edge of the card, eight lines of it, then "Show all 12 lines" on the band. A question's

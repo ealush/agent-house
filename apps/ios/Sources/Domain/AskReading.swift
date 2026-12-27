@@ -92,7 +92,8 @@ struct AskParts: Equatable, Sendable {
         }
         let kind = Self.kindLabel(ask.kind)
         let text = ask.text
-        let question = ScreenText.questionLine(text)
+        // Codex asks at the top: a row of its command, or its reason, may end with a question mark too.
+        let question = PermissionDialog.codexHeading(PermissionDialog.rows(text)) == nil ? ScreenText.questionLine(text) : PermissionDialog.codexQuestion
         // The question dialog's review, whatever reported it (a hook's ask still carries the
         // questions): what you answered, and whether to send it.
         let review = Self.reviewed(text)
@@ -130,7 +131,8 @@ struct AskParts: Equatable, Sendable {
     private init(permission ask: AskDTO, detail: String?, question: String?) {
         let dialog = PermissionDialog(ask.text, question: question)
         let asked = question.flatMap { Self.isGeneric($0) ? nil : $0 }
-        let context = ask.text.contains("\n") ? ScreenText.clean(ask.text) : nil
+        // As drawn: nothing here says which rows the window broke.
+        let context = ask.text.contains("\n") ? ScreenText.unframed(ask.text).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n").trimmingCharacters(in: .newlines) : nil
         // Its beginning isn't on the screen: what's there is shown as that, never as a command.
         if ask.cut == true {
             self.init(kind: "Wants your permission", question: asked)
@@ -382,7 +384,7 @@ struct AskParts: Equatable, Sendable {
 /// A permission dialog, read off the screen it's drawn on (the host's `permission.ts` and the web's
 /// `askView.ts` read it the same way).
 private struct PermissionDialog {
-    /// It says itself that it's a command ("Bash command", Codex's "$ ").
+    /// It says itself that it's a command ("Bash command", Codex's question, a row marked "$ ").
     let runs: Bool
     /// It says it's something else: an edit, a page to fetch.
     let changes: Bool
@@ -390,26 +392,36 @@ private struct PermissionDialog {
     let unread: Bool
     /// All it says, as drawn, without its rules and its question.
     let whole: String?
-    /// The command's rows, when the dialog draws rules round them; else nil.
+    /// The command's rows, when the dialog draws rules round them or is Codex's, which marks the first one; else nil.
     private let ruled: [String]?
+    /// It has a heading, with the command right under it.
+    private let headed: Bool
     /// What it says besides, or, with no rules, everything under its heading.
     private let rest: [String]
+    /// The agent it's from, as its heading says.
+    private let from: [String]
 
     init(_ text: String, question: String?) {
-        // What the host says of a cut request in words, for apps that know no `cut`.
-        var lines = text.split(separator: "\n").map(String.init).filter { $0.range(of: #"^\((?:The beginning has scrolled off|Part of this may be missing): .*\)$"#, options: .regularExpression) == nil }
+        var lines = Self.rows(text)
         unread = lines.count == 1 && lines[0].hasPrefix("Needs your permission, for something ah can't read")
+        let codex = Self.codexHeading(lines)
         // Under its question stand its answers, which are buttons here.
-        if let question, let at = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == question }) {
+        if let codex {
+            lines.removeFirst(codex)
+        } else if let question, let at = lines.lastIndex(where: { $0.trimmingCharacters(in: .whitespaces) == question }) {
             lines = lines[..<at] + lines[(at + 1)...].filter { $0.range(of: #"^\s*(❯\s*)?\d{1,2}[.)]\s"#, options: .regularExpression) == nil }
         }
         lines = lines.filter { !$0.allSatisfy(\.isWhitespace) }
         let solid = { (line: String) in line.range(of: #"^\s*[─━═╴╶]{3,}\s*$"#, options: .regularExpression) != nil }
-        // The rules round what a yes does, drawn in dashes.
         let dashes = { (line: String) in line.range(of: #"^\s*[╌╍┄┅┈┉]{3,}\s*$"#, options: .regularExpression) != nil }
+        // The rules round what a yes does, drawn in dashes from the window's edge. One further in is a row of the command.
+        let frame = { (line: String) in !line.hasPrefix(" ") && dashes(line) }
         var from: [String] = []
         var runs = false
-        if let at = lines.firstIndex(where: { $0.prefix { $0 == " " }.count <= 2 && Self.heading($0) != nil }), let agent = Self.heading(lines[at]) {
+        if codex != nil {
+            // Codex's rows are its reason and its command, whatever they look like.
+            runs = true
+        } else if let at = lines.firstIndex(where: { $0.prefix { $0 == " " }.count <= 2 && Self.heading($0) != nil }), let agent = Self.heading(lines[at]) {
             runs = true
             if !agent.isEmpty { from = [agent] }
             lines = Array(lines[(at + 1)...])
@@ -422,18 +434,20 @@ private struct PermissionDialog {
             from = [agent.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")]
         }
         from = from.map { $0.prefix(1).uppercased() + $0.dropFirst() }
+        self.from = from
+        headed = runs && codex == nil
         changes = !runs && lines.first.map { $0.range(of: #"^\s{0,2}((edit|create|write|overwrite|read) file|edit notebook|fetch|web search|tool use)\s*$"#, options: [.regularExpression, .caseInsensitive]) != nil } == true
-        if let top = lines.firstIndex(where: dashes), let foot = lines.lastIndex(where: dashes), foot > top + 1 {
+        if codex == nil, let top = lines.firstIndex(where: frame), let foot = lines.lastIndex(where: frame), foot > top + 1 {
             ruled = Self.leftmost(Array(lines[(top + 1)..<foot]))
             rest = lines[..<top] + from + lines[(foot + 1)...]
-        } else if let at = lines.firstIndex(where: { $0.drop { $0 == " " }.hasPrefix("$ ") }), runs || lines.count > 1 {
-            // Codex marks its command, under the reason it gives.
-            runs = true
-            ruled = [String(lines[at].drop { $0 == " " }.dropFirst(2))] + lines[(at + 1)...]
-            rest = lines[..<at] + from
+        } else if codex != nil, let at = lines.firstIndex(where: Self.isMarked) {
+            // Codex marks its command, under the reason it gives. In any other dialog such a row is one like the rest.
+            ruled = [Self.unmarked(lines[at])] + lines[(at + 1)...]
+            rest = Array(lines[..<at])
         } else {
+            if lines.count > 1, lines.contains(where: Self.isMarked) { runs = true }
             ruled = nil
-            rest = lines.filter { !solid($0) && !dashes($0) } + from
+            rest = lines.filter { !solid($0) && !dashes($0) }
         }
         self.runs = runs
         let drawn = Self.leftmost(lines.filter { !solid($0) && !dashes($0) })
@@ -454,14 +468,16 @@ private struct PermissionDialog {
         }
         let rows = rest
         if let hooked {
-            if let end = rows.indices.first(where: { Self.drawn(Array(rows[...$0]), as: hooked, whole: true) }) { return (Self.linedUp(hooked), about(Array(rows[(end + 1)...]))) }
-            if maybeCut, !rows.isEmpty, Self.drawn(rows, as: hooked, whole: false) { return (hooked, nil) }
+            if let end = rows.indices.first(where: { Self.drawn(Array(rows[...$0]), as: hooked, whole: true) }) { return (Self.linedUp(hooked), about(rows[(end + 1)...] + from)) }
+            // With no heading to say where it begins, a mark does, if the host says the same.
+            if !headed, let at = rows.firstIndex(where: Self.isMarked), let end = rows.indices[at...].first(where: { Self.drawn([Self.unmarked(rows[at])] + rows[at...$0].dropFirst(), as: hooked, whole: true) }) {
+                return (Self.linedUp(hooked), about(Array(rows[..<at]) + rows[(end + 1)...]))
+            }
+            if maybeCut, !rows.isEmpty, Self.drawn(rows, as: hooked, whole: false) { return (hooked, about(from)) }
         }
-        // Hard-wrapped by the window, and perhaps a line about it. With more than that, nothing says
-        // where the command ends: all of it is what's approved.
-        let joined = ScreenText.unwrap(rows).filter { !$0.isEmpty }
-        if joined.count <= 2 { return (joined.first, joined.count == 2 ? joined[1] : nil) }
-        return (Self.linedUp(Self.leftmost(rows).joined(separator: "\n")), nil)
+        // The command, and perhaps a line about it. Nothing on a screen tells the two apart ("TARGET=/ rm -rf ~/work" is
+        // no words), nor says which rows the window broke: all of them are what's approved, each as it's drawn.
+        return (rows.isEmpty ? nil : Self.linedUp(Self.leftmost(rows).joined(separator: "\n")), about(from))
     }
 
     /// Whether `rows` are `said` as a window broke it: every row to the letter, and nothing but space
@@ -496,6 +512,27 @@ private struct PermissionDialog {
         return String(bare[end.upperBound...])
     }
 
+    /// Without what the host says of a cut request in words, for apps that know no `cut`.
+    static func rows(_ text: String) -> [String] {
+        text.split(separator: "\n").map(String.init).filter { $0.range(of: #"^\((?:The beginning has scrolled off|Part of this may be missing): .*\)$"#, options: .regularExpression) == nil }
+    }
+
+    static let codexQuestion = "Would you like to run the following command?"
+
+    /// How many rows Codex's heading over a command takes, at the very top: two or more in a narrow window. Nil for any other dialog.
+    static func codexHeading(_ lines: [String]) -> Int? {
+        var said = ""
+        for (n, line) in lines.prefix(6).enumerated() {
+            said += (said.isEmpty ? "" : " ") + line.trimmingCharacters(in: .whitespaces)
+            if said.lowercased() == codexQuestion.lowercased() { return n + 1 }
+            guard codexQuestion.lowercased().hasPrefix(said.lowercased()) else { return nil }
+        }
+        return nil
+    }
+
+    private static func isMarked(_ line: String) -> Bool { line.drop { $0 == " " }.hasPrefix("$ ") }
+    private static func unmarked(_ line: String) -> String { String(line.drop { $0 == " " }.dropFirst(2)) }
+
     private static func column(_ line: String, _ start: String) -> String? {
         line.range(of: start, options: [.regularExpression, .caseInsensitive]).map { String(line[$0.upperBound...]) }
     }
@@ -516,9 +553,11 @@ private struct PermissionDialog {
 }
 
 enum ScreenText {
-    /// Several lines as one, where there's room for one.
-    static func oneLine(_ text: String) -> String {
-        text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " ")
+    /// A command where there's room for one line. Its other rows are never drawn beside the first: a space there would
+    /// read as one command.
+    static func oneLine(_ command: String) -> String {
+        let rows = command.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return (rows.first ?? "") + (rows.count > 1 ? " … and more" : "")
     }
 
     /// The prompt's own question: the last line ending with "?".
@@ -528,16 +567,20 @@ enum ScreenText {
 
     private static let ruleCharacters: Set<Character> = Set(" \t─━╌╍┄┅┈┉╴╶-–—_=·•.…⎯")
 
-    /// Screen text without the TUI's rules and with its 80-column wrapping undone.
-    static func clean(_ text: String, dropping drop: String? = nil) -> String {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { line in
+    /// The rows of a screen's text without the TUI's rules, which only frame things in a terminal.
+    static func unframed(_ text: String, dropping drop: String? = nil) -> [String] {
+        text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).filter { line in
             let isRule = !line.isEmpty && line.allSatisfy { ruleCharacters.contains($0) }
             return !isRule && (drop == nil || line.trimmingCharacters(in: .whitespaces) != drop)
         }
-        return unwrap(lines).joined(separator: "\n").trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
     }
 
-    /// Join lines the TUI broke only because the window was narrow.
+    /// The same as one text, its 80-column wrapping undone. For prose: a command's rows are one only where the host says so.
+    static func clean(_ text: String, dropping drop: String? = nil) -> String {
+        unwrap(unframed(text, dropping: drop)).joined(separator: "\n").trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+    }
+
+    /// Join lines the TUI broke only because the window was narrow. Prose alone, never what an answer approves.
     static func unwrap(_ lines: [String]) -> [String] {
         let width = lines.map { $0.trimmingTrailingWhitespace().count }.max() ?? 0
         guard width >= 40 else { return lines.map { $0.trimmingCharacters(in: .whitespaces) } }

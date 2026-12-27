@@ -12,7 +12,8 @@ import Testing
     let screen = AskDTO(kind: .command, text: "────────\n Bash command\n   pnpm test --filter auth\n   Run the auth test suite\n Do you want to proceed?\n ❯ 1. Yes\n   2. No", questions: nil, options: nil, dialog: nil)
     let parts = AskParts(screen)
     #expect(parts.kind == "Wants to run a command")
-    #expect(parts.command == "pnpm test --filter auth")
+    #expect(parts.command == "pnpm test --filter auth\nRun the auth test suite", "nothing on a screen says that a row is words about the command")
+    #expect(parts.description == nil)
     #expect(parts.question == nil, "the generic confirm is already said by the kind")
     #expect(parts.context?.contains("────") == false)
     // A hook's detail is the command exactly.
@@ -22,7 +23,7 @@ import Testing
     #expect(AskDTO(kind: .choice, text: "Pick a color", questions: nil, options: nil, dialog: nil).holdsMessages, "a question dialog drops the paste and picks a row")
     let choice = AskParts(AskDTO(kind: .choice, text: "", questions: [.init(question: "Pick a color", header: "Color", multiSelect: false, options: [])], options: nil, dialog: nil))
     #expect(choice.question == "Pick a color")
-    #expect(AskParts.line(screen) == "Wants to run pnpm test --filter auth" || AskParts.line(screen).hasPrefix("Wants to run"))
+    #expect(AskParts.line(screen) == "Wants to run pnpm test --filter auth … and more")
     #expect(AskParts.line(AskDTO(kind: .choice, text: "Which fix?\nmore", questions: nil, options: nil, dialog: nil)) == "Asks: Which fix?")
 }
 
@@ -348,10 +349,10 @@ import Testing
     let ask = AskDTO(kind: .screen, text: text, questions: nil, options: nil, dialog: nil)
     let parts = AskParts(ask)
     #expect(parts.kind == "Wants to run a command")
-    #expect(parts.command == "./keys/rotate.sh")
-    #expect(parts.description == "Rotate the API signing keys")
+    #expect(parts.command == "./keys/rotate.sh\nRotate the API signing keys")
+    #expect(parts.description == nil)
     #expect(parts.question == nil, "the generic question adds nothing")
-    #expect(AskParts.line(ask) == "Wants to run ./keys/rotate.sh")
+    #expect(AskParts.line(ask) == "Wants to run ./keys/rotate.sh … and more")
     // A screen prompt without a command stays a plain question.
     let plain = AskParts(AskDTO(kind: .screen, text: "Overwrite the file?", questions: nil, options: nil, dialog: nil))
     #expect(plain.command == nil && plain.question == "Overwrite the file?")
@@ -538,7 +539,7 @@ import Testing
 
 @Test func aRequestInOneLineSaysWhatItsFor() {
     let run = "Bash command\n   ./keys/rotate.sh\n   Rotate the API signing keys\n Do you want to proceed?"
-    #expect(AskParts(AskDTO(kind: .screen, text: run, questions: nil, options: nil, dialog: nil)).line == "Wants to run ./keys/rotate.sh")
+    #expect(AskParts(AskDTO(kind: .screen, text: run, questions: nil, options: nil, dialog: nil)).line == "Wants to run ./keys/rotate.sh … and more")
     #expect(AskParts(AskDTO(kind: .choice, text: "Where should sessions be stored?", questions: nil, options: nil, dialog: nil)).line == "Where should sessions be stored?")
     #expect(AskParts(AskDTO(kind: .choice, text: "", questions: nil, options: nil, dialog: nil)).line == "Asked you")
 }
