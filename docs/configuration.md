@@ -36,7 +36,7 @@ variables are in **Settings**.
 
 | Key | Default | What it does |
 |---|---|---|
-| `auth.idleHours` | `24` | Signs a device out after this long unused |
+| `auth.idleHours` | `24` | Signs a device out after this long unused. The app's alerts go on until `auth.maxDays`, or until you sign it out |
 | `auth.maxDays` | `30` | Signs a device out after this long, used or not |
 | `auth.mode` | `"passkey"` | `"off"` removes sign-in |
 
@@ -178,10 +178,11 @@ instead.
 
 Every field is described in the `Preset` type in [`config.ts`](../apps/server/server/config.ts).
 
-Approve is offered only where a request proves that all of it is in sight, and each agent shows that its own
-way. A preset with an `id` of its own that runs Claude Code, Codex or Antigravity gets Approve only if it says
-so: `"questions": "claude"`, `"codex"` or `"agy"`. Without it, and for any other agent, you can deny from
-anywhere and approve in the terminal.
+You can give every answer a request shows from anywhere. For an alert with Approve on it, or a yes from a Chief
+or another session, the request has to prove that all of it is in sight, and each agent shows that its own way.
+A preset with an `id` of its own that runs Claude Code, Codex or Antigravity has that proof only if it says so:
+`"questions": "claude"`, `"codex"` or `"agy"`. Without it, the card says that part of the request may be missing,
+and the yes is yours alone. [More](agents.md#answering-a-request)
 
 ## AI providers
 

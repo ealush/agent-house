@@ -297,7 +297,7 @@ edit, a question) marks the call it is about.
 A waiting agent's ask, answered without the terminal (`AskPanel.tsx`):
 Claude's question dialog as a form (whole set from hooks, else one question at
 a time from the screen), agy's the same way from the screen, a numbered picker as buttons, or Approve / Deny.
-Digits pick, arrows move, Space toggles, ⌃↵ submits. Edit approvals render
+Digits pick (an answer whose own key is a letter, as Codex's *Yes, proceed (y)*, by its place, and that digit stands on it), arrows move, Space toggles, ⌃↵ submits. Edit approvals render
 with the GUI's own diff.
 
 **A key answers only what you could have read** (`askGuard.ts`): held down, or pressed again within
@@ -307,6 +307,10 @@ Approve and Deny) answers a request only once that has been on the page for 0.4 
 a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
 The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
 them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
+While the question has the keyboard and none of its answers does, a letter is never an answer (web), not even one's own key: *yes but use
+pnpm* approves nothing. A letter or a paste begins your message there: it goes in the box, with all that follows it, digits too, unless a mouse left the keyboard there (below). **Reply** goes back to the question.
+In the Inbox and under the terminal, where there's no box, a letter does nothing. An answer's own letter gives it once an arrow or Tab is on one
+of them, or in the terminal itself.
 A message in the box that would now be taken as
 the answer stays there and says so. Approve and Deny name the prompt they were pressed for, and the
 host refuses them for another.

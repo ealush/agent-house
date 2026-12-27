@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AhDialog } from './dialog.tsx';
+import { AhDialog } from './AhDialog.tsx';
 import { Icon } from './icons.tsx';
 import { type Snippet } from './snippets.ts';
 import { SNIPPET_TITLE } from './snippetWords.ts';

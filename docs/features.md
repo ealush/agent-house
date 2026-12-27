@@ -73,7 +73,8 @@ In a git project, each new agent session gets its own branch and folder (a git w
 overwrite each other. Agent House also:
 
 - shows when two checkouts change the same files;
-- gives each checkout its own ports;
+- gives each checkout its own ports, from `$AH_DEV_PORT` to `$AH_DEV_PORT_END`, so two dev servers don't
+  collide;
 - cleans up finished checkouts when it's safe, and never deletes unsaved work.
 
 Turn it off for one session in New session, or for all with
@@ -115,7 +116,8 @@ It never changes the model, provider or permissions. It is off unless you turn i
 ## Usage
 
 - Tokens by model, provider, day and conversation.
-- How close you are to the limits your agents report.
+- How much of your limits is used, for Codex. Claude Code tells that only to its own `/usage` and status
+  line, not in the files Agent House reads. There you see a limit once it's reached, with when it resets.
 - An estimated cost at list prices. Your plan may bill differently.
 
 Everything is read from the agents' own files on your computer. Export it as CSV or JSON.
