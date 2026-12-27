@@ -1802,6 +1802,15 @@
   animation: gui-pulse var(--dur-beat) var(--ease-breathe) infinite;
 }
 
+/* A turn's last step says how long the turn has been at it, at its line's end. */
+.gui .tool-now {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-size: var(--type-13);
+  font-variant-numeric: tabular-nums;
+}
+
 /* A step that failed: an ×, not a dot one has to tell by its colour (the app's statusMark). */
 .gui .tool-dot.error {
   border-radius: 0;
@@ -2132,6 +2141,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  /* A step's line, which says it instead while there is one (tools.tsx). */
+  min-height: 32px;
   min-width: 0;
   color: var(--muted);
   font-size: var(--type-13);

@@ -123,7 +123,9 @@ const tone = (page: Page, name: string) => page.evaluate((name) => {
 const near = (a: number[], b: number[]) => a.every((v, i) => Math.abs(v - b[i]) <= 1);
 
 /** The screen's left edge from top to bottom, and what lies outside the app's box, all one tone. */
-async function standsOn(page: Page, name: '--bg' | '--reading', where: string, from = 0) {
+async function standsOn(page: Page, name: '--bg' | '--reading' | '--room', where: string, from = 0) {
+  // A session's page has its project's color (rooms.ts), a part of its own.
+  if (name === '--room') await page.locator('[data-colored]').waitFor();
   await settled(page);
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where.replaceAll(' ', '-')}-${await page.evaluate(() => JSON.parse(localStorage.getItem('ah.palette') ?? 'null')?.id ?? localStorage.getItem('ah.theme'))}.png`) });
   const want = await tone(page, name);
@@ -175,20 +177,20 @@ test("a palette's worked-out colors are there from the first frame of the next v
 
 // ah's own two, and two built-in palettes: those paint the document before the page loads (theme-boot.js).
 for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
-  test(`phone, ${theme}: lists stand on the ground; a conversation, a note and New session on the reading ground`, { skip, timeout: 60_000 }, async () => {
+  test(`phone, ${theme}: lists stand on the ground; a note and New session on the reading ground, a conversation on that with its project’s color`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, errors } = await phone(theme);
     await standsOn(page, '--bg', 'inbox');
 
     await page.locator('.rows .row', { hasText: chat.title }).tap();
     await page.locator('.gui .msg.from').waitFor();
     await page.locator('.gui .code-snippet, .gui .md pre').first().waitFor();
-    await standsOn(page, '--reading', 'conversation');
+    await standsOn(page, '--room', 'conversation');
     // Your words, code and another session's card, each against what it lies on (test/reading-tones.test.ts has the numbers).
     const ground = async (selector: string, inset: number) => {
       const box = (await page.locator(`.gui ${selector}`).first().boundingBox())!;
       return (await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + inset }]))[0];
     };
-    const on = { page: await tone(page, '--reading'), bubble: await ground('.msg.user .bubble', 4), card: await ground('.from-card', 4) };
+    const on = { page: await tone(page, '--room'), bubble: await ground('.msg.user .bubble', 4), card: await ground('.from-card', 4) };
     for (const [what, tone, under] of [
       ['your bubble', on.bubble, on.page], ["another session's card", on.card, on.page],
       ['inline code', await ground('.msg.agent .md p code', 1.5), on.page], ['a code block', await ground('.md pre', 4), on.page],
@@ -221,7 +223,7 @@ for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
     await card.waitFor();
     await card.scrollIntoViewIfNeeded();
     // The conversation is at its end, so a reply's words lie under the glass header and show through it, a step or two of colour.
-    await standsOn(page, '--reading', 'request', 60);
+    await standsOn(page, '--room', 'request', 60);
     const box = (await card.boundingBox())!;
     const [asked, line] = await readPixels(page, [{ x: box.x + box.width / 2, y: box.y + 6 }, { x: box.x + box.width / 2, y: box.y + 0.25 }]);
     // By its own tone in dark; in light it's white, or near it, and a line goes round it.

@@ -117,7 +117,7 @@ for (const [size, options] of [['phone', { ...devices['iPhone 13'] }], ['desktop
     await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
     await page.locator('.approval .ask-panel').getByText('./keys/rotate.sh').first().waitFor({ timeout: 20_000 });
     await page.locator('.gui .msg', { hasText: 'Message 29' }).waitFor();
-    assert.doesNotMatch(await page.locator('.gui-feed').innerText(), /Running a command/, 'nothing runs before the yes');
+    assert.doesNotMatch(await page.locator('.gui-feed').innerText(), /Running/, 'nothing runs before the yes');
     assert.doesNotMatch(await page.locator('.session-head').innerText(), /needs you/i, 'the title keeps its room');
     await page.locator('.gui-scroll').evaluate((el) => {
       el.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 }));

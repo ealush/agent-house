@@ -1,0 +1,257 @@
+// The new look of a conversation: its page has its project's color, its agent's mark stands by the title, what it's doing and for how long
+// is one line.
+// Real page → disposable host, a stand-in agent. AH_LOOK_SHOTS=<dir> also writes the PR's pictures.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, type Browser, type BrowserContextOptions, type Locator, type Page } from 'playwright-core';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { projectHue } from '../../web/projectColor.ts';
+import { chrome } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const skip = chrome ? false : 'no Chromium';
+const shots = process.env.AH_LOOK_SHOTS;
+const agent = fileURLToPath(new URL('../fixtures/play-agent.js', import.meta.url));
+const SCREENS: Array<['desktop' | 'phone', BrowserContextOptions]> = [
+  ['desktop', { viewport: { width: 1180, height: 760 } }],
+  ['phone', { ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }],
+];
+const T = { skip, timeout: 90_000 };
+const ASKS = 'Should I merge #109 now?';
+const PLAYS = {
+  'What is still open?': [
+    ['run', 'gh pr list --state open', 700, '109 110 111'],
+    ['say', `## Three pull requests, none waits for another.\n\n- **The guide itself.** Four people read it, nothing is open.\n- **Pictures.** For the first two steps, in light and dark.\n- **Old pages.** Each one leads to its new place.\n\n${ASKS}`],
+  ],
+  'Run the tests': [
+    ['say', 'I start with the whole list.'],
+    ['wait', 900],
+    ['run', 'pnpm test:e2e --project phone', 2600, '41 passed'],
+    ['wait', 900],
+    ['run', 'pnpm lint', 1500, 'clean'],
+    ['wait', 700],
+    ['say', 'All 41 pass, and the lint is clean.'],
+  ],
+};
+let ah: Ah;
+let browser: Browser;
+let scratch: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-look-'));
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const play = join(scratch, 'play.json');
+  writeFileSync(play, JSON.stringify(PLAYS));
+  const saved = { AH_DIST: process.env.AH_DIST, AH_HOSTNAME: process.env.AH_HOSTNAME };
+  Object.assign(process.env, { AH_DIST: dist, AH_HOSTNAME: 'studio' });
+  try {
+    ah = await startAh({
+      auth: { mode: 'off' },
+      idleAfter: 1,
+      presets: [{ id: 'claude', name: 'Claude', command: `FAKE_PLAY=${play} exec ${process.execPath} ${agent}`, match: '^node$', feed: 'claude', interruptKeys: ['Escape'],
+        models: [{ id: 'opus', name: 'Opus 5.6', args: [], isDefault: true }, { id: 'sonnet', name: 'Sonnet 5.6', args: [] }], modelArgs: ['--model', '{model}'], effort: { args: ['--effort', '{level}'], levels: ['medium', 'high'] } }],
+    });
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome, args: ['--disable-lcd-text'] }));
+  if (shots) mkdirSync(shots, { recursive: true });
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+const windowOf = async (uid: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+const rests = (uid: string, said = true) => until(async () => { const w = await windowOf(uid); return ['idle', 'attention'].includes(w?.status) && (!said || w.harnessId); }, 20_000, `${uid} is at rest`);
+async function session(title: string, project: string, cwd = `${ah.dir}/files/${project}`): Promise<string> {
+  mkdirSync(cwd, { recursive: true });
+  const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd, label: title } });
+  assert.equal(made.status, 201, made.body);
+  await rests(made.json().uid, false);
+  return made.json().uid;
+}
+const say = async (uid: string, text: string) => assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).status, 200);
+async function open(options: BrowserContextOptions, uid: string, theme: 'light' | 'dark' = 'dark') {
+  const ctx = await browser.newContext({ ...options, colorScheme: theme });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript((theme) => (localStorage.setItem('ah.view', 'gui'), localStorage.setItem('ah.theme', theme)), theme);
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+  const box = page.getByRole('form', { name: 'Message composer' });
+  return { ctx, page, errors, box, words: box.getByRole('textbox', { name: 'Message', exact: true }) };
+}
+/** A picture for the pull request, with no real time in it. */
+async function shot(page: Page, name: string) {
+  if (!shots) return;
+  await page.waitForTimeout(400);
+  await page.evaluate(() => {
+    const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (words.nextNode()) words.currentNode.nodeValue = words.currentNode.nodeValue!.replace(/\b\d{1,2}:\d\d [AP]M\b/, '9:41 AM');
+  });
+  await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+/** The page in the other theme, as another tab would put it on. */
+const wear = (page: Page, theme: 'light' | 'dark') => page.evaluate((theme) => (localStorage.setItem('ah.theme', theme), window.dispatchEvent(new StorageEvent('storage', { key: 'ah.theme' }))), theme);
+const ground = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
+/** The box's sign for model and effort is there, says which, and reads on what it lies on: how far its words are from that. */
+async function settingsRead(page: Page): Promise<number> {
+  const sign = page.getByRole('form', { name: 'Message composer' }).getByRole('button', { name: /^Session settings: Opus 5\.6/ });
+  await sign.waitFor();
+  return sign.evaluate((el) => {
+    const at = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+    const lay = (color: string) => (at.fillStyle = color, at.fillRect(0, 0, 1, 1), [...at.getImageData(0, 0, 1, 1).data.slice(0, 3)]);
+    const light = (rgb: number[]) => rgb.map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+    const under: Element[] = [];
+    for (let up: Element | null = el; up; up = up.parentElement) under.unshift(up);
+    const ground = light(under.map((e) => lay(getComputedStyle(e).backgroundColor)).at(-1)!);
+    const ink = light(lay(getComputedStyle(el.querySelector('span') ?? el).color));
+    return (Math.max(ink, ground) + 0.05) / (Math.min(ink, ground) + 0.05);
+  });
+}
+
+/** The second project on each screen: one with another color than the first's (projectColor.ts has seven). */
+const COLORS: Record<string, string> = { desktop: 'kite-shop', phone: 'lantern-phone' };
+/** Two projects whose names have two colors: with seven of them, two names can have the same. */
+const apart = (one: string, two: string) => (assert.notEqual(projectHue(one), projectHue(two), `${one} and ${two} have one color: take another name`), [one, two] as const);
+
+for (const [name, options] of SCREENS) {
+
+  test(`${name}: at work there is one clock, on the line that says what it does, and never two or none`, T, async () => {
+    const uid = await session('Checkout redesign', `orbit-web-${name}`);
+    await say(uid, 'What is still open?');
+    await rests(uid);
+    const { ctx, page, errors } = await open(options, uid);
+    await page.locator('.gui .msg.agent', { hasText: ASKS }).waitFor({ timeout: 20_000 });
+    await until(async () => (await page.locator('.gui .working-time').count()) === 0, 10_000, 'the first turn is over');
+    await page.evaluate(() => {
+      const seen: string[] = ((window as any).seen = []);
+      const look = () => {
+        const clocks = [...document.querySelectorAll('.gui .working-time')];
+        const line = clocks[0]?.closest('.tool-head, .working');
+        const now = `${clocks.length} ${line?.classList.contains('working') ? 'Working' : (line?.querySelector('.tool-label')?.textContent ?? '')} ${line?.querySelector('.tool-summary')?.textContent ?? ''}`.trim();
+        if (seen.at(-1) !== now) seen.push(now);
+        requestAnimationFrame(look);
+      };
+      requestAnimationFrame(look);
+    });
+    await say(uid, 'Run the tests');
+    const line = page.locator('.gui .tool-head', { hasText: 'pnpm test:e2e' });
+    await line.waitFor({ timeout: 15_000 });
+    await line.locator('.working-time').waitFor();
+    assert.equal(await page.locator('.gui .working').count(), 0, 'no second line');
+    await until(async () => (await page.locator('.session-head .session-disc').getAttribute('data-is')) === 'works', 5000, 'its mark turns');
+    assert.ok((await settingsRead(page)) >= 4.5, 'at work too');
+    await shot(page, `${name}-works`);
+    await page.locator('.gui .msg.agent', { hasText: 'All 41 pass' }).waitFor({ timeout: 25_000 });
+    await until(async () => (await page.locator('.gui .working-time').count()) === 0, 10_000, 'no clock once it is done');
+    const seen = await page.evaluate(() => (window as any).seen as string[]);
+    const from = seen.findIndex((s) => s.startsWith('1'));
+    const to = seen.findLastIndex((s) => s.startsWith('1'));
+    assert.ok(from >= 0 && seen.slice(from, to + 1).every((s) => s.startsWith('1')), `one clock from its start to its end: ${JSON.stringify(seen)}`);
+    assert.ok(seen.includes('1 Running pnpm test:e2e --project phone'), JSON.stringify(seen));
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+
+  test(`${name}: a session's page has its project's color, two projects two, and the Inbox none`, T, async () => {
+    const [ours, theirs] = apart(`orbit-api-${name}`, COLORS[name]!);
+    const [one, two] = [await session('Payments review', ours), await session('The shop front', theirs)];
+    for (const uid of [one, two]) await say(uid, 'What is still open?');
+    const { ctx, page, errors } = await open(options, one);
+    const frame = page.locator('[data-colored]').first();
+    await frame.waitFor();
+    const first = await ground(frame);
+    const surface = await page.evaluate(() => { const at = document.createElement('i'); at.style.background = 'var(--surface)'; document.body.append(at); const c = getComputedStyle(at).backgroundColor; at.remove(); return c; });
+    assert.notEqual(first, surface);
+    await shot(page, `${name}-room-1`);
+    await page.evaluate((uid) => void (location.hash = uid), two);
+    await page.locator('.session-head .name', { hasText: 'The shop front' }).waitFor();
+    await until(async () => (await ground(frame)) !== first, 5000, 'the other one’s');
+    // The page's own things keep theirs: the box and code are toned for it, the mark is its agent's.
+    const mark = (await page.locator('.session-head .session-disc').boundingBox())!;
+    assert.deepEqual([mark.width, mark.height], name === 'phone' ? [18, 18] : [34, 34]);
+    const reads = [await settingsRead(page)];
+    await shot(page, `${name}-room-2`);
+    // In another theme it's that theme's.
+    const dark = await ground(frame);
+    await wear(page, 'light');
+    await until(async () => (await ground(frame)) !== dark, 5000, 'the light one');
+    reads.push(await settingsRead(page));
+    assert.ok(reads.every((c) => c >= 4.5), `model and effort read on both grounds: ${reads.map((c) => c.toFixed(2))}`);
+    await shot(page, `${name}-room-light`);
+    await page.evaluate(() => void (location.hash = ''));
+    await page.locator('.mission-inbox').waitFor();
+    assert.equal(await page.locator('[data-colored]').count(), 0);
+    assert.equal(await page.evaluate(() => document.documentElement.style.getPropertyValue('--room') + [...document.querySelectorAll<HTMLElement>('.main, .pane')].map((e) => e.style.getPropertyValue('--read-bubble')).join('')), '', 'nothing of it stays behind');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  });
+}
+
+test('desktop: beside each other, each session has its own project’s color, and keeps it as you go from one to the other', T, async () => {
+  const [ours, theirs] = apart('orbit-api-panes', 'lantern-panes');
+  const [one, two] = [await session('The left one', ours), await session('The right one', theirs)];
+  for (const uid of [one, two]) await say(uid, 'What is still open?');
+  const { ctx, page, errors } = await open({ viewport: { width: 1440, height: 900 } }, one);
+  await page.keyboard.press('Control+Shift+P');
+  await page.locator('dialog.palette-tree[open] input').fill('The right one');
+  await page.locator('.palette-tree .cmd-row.on', { hasText: 'The right one' }).waitFor();
+  await page.keyboard.press('Meta+Enter');
+  const panes = page.locator('.ws-root > .pane[data-colored]');
+  await panes.nth(1).waitFor();
+  const colors = () => Promise.all([0, 1].map((n) => ground(panes.nth(n))));
+  const were = await colors();
+  assert.notEqual(were[0], were[1]);
+  for (const key of ['ArrowLeft', 'ArrowRight', 'ArrowLeft']) {
+    const from = await page.locator('.ws-root > .pane.focused').getAttribute('data-pane');
+    await page.keyboard.press(`Control+Shift+${key}`);
+    await until(async () => (await page.locator('.ws-root > .pane.focused').getAttribute('data-pane')) !== from, 5000, 'the other has the focus');
+    assert.deepEqual(await colors(), were, key);
+  }
+  await shot(page, 'desktop-panes');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('phone: the mark stands before the project’s name, and the title has the whole line', T, async () => {
+  const uid = await session('Rewrite the setup guide', 'orbit-docs-title');
+  await say(uid, 'What is still open?');
+  const { ctx, page, errors } = await open(SCREENS[1][1], uid);
+  const head = page.locator('.session-head');
+  const title = head.locator('.name');
+  assert.equal(await title.evaluate((el) => el.scrollWidth <= el.clientWidth), true, 'not cut');
+  const at = async (l: Locator) => (await l.boundingBox())!;
+  const [back, name, mark, place] = [await at(head.locator('[data-back]')), await title.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().left; }), await at(head.locator('.session-disc')), await at(head.locator('.session-location'))];
+  assert.ok(name - (back.x + back.width) <= 9, `right after Back: ${name} and ${back.x + back.width}`);
+  assert.ok(Math.abs(mark.x - name) <= 1 && place.x > mark.x + mark.width && Math.abs(place.y + place.height / 2 - mark.y - mark.height / 2) <= 1, JSON.stringify({ name, mark, place }));
+  assert.ok((await at(head)).height <= 56);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: a session in your home folder is in no project, so its page has no color', T, async () => {
+  const uid = await session('Around the house', 'Home', `${ah.dir}/home`);
+  await say(uid, 'What is still open?');
+  assert.equal((await windowOf(uid)).project, 'Home');
+  const { ctx, page, errors } = await open({ viewport: { width: 1180, height: 760 } }, uid);
+  // Long after another's color would be there (useRoom.ts fetches them once the page is idle).
+  await page.locator('.session-head .session-disc').waitFor();
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator('[data-colored]').count(), 0);
+  assert.equal(await ground(page.locator('.main')), await page.evaluate(() => { const at = document.createElement('i'); at.style.background = 'var(--surface)'; document.body.append(at); const c = getComputedStyle(at).backgroundColor; at.remove(); return c; }));
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

@@ -22,10 +22,10 @@ const CHIP_LEAST = 2;
 /** The most of a green or a red that is laid under words of the same colour. */
 const TINT = 0.15;
 
-/** `own` where it stands out enough from the ground under it; else `from`, by default that ground, moved toward `to` until it does. */
-function reach(own: string, ground: string, to: string, want: number, from = ground, most = 100): string {
-  let tone = own;
-  for (let i = 1; contrast(tone, ground) < want && i <= most; i++) tone = mix(from, to, i / 100);
+/** `own` where it stands out enough from the ground under it; else `from`, by default that ground, moved toward `to` until it does. `end`: what's made of it before it's put there. */
+function reach(own: string, ground: string, to: string, want: number, from = ground, most = 100, end = (tone: string) => tone): string {
+  let tone = end(own);
+  for (let i = 1; contrast(tone, ground) < want && i <= most; i++) tone = end(mix(from, to, i / 100));
   return tone;
 }
 
@@ -55,14 +55,14 @@ export function greyTone(vars: Record<string, string>, name: '--text-2' | '--mut
  * `-tinted` is for words on a tint of that same colour (an error's box, a pill, a changed line's number), up to TINT of it.
  */
 function signTones(vars: Record<string, string>, name: '--done' | '--danger', card: string, dark: boolean): Record<string, string> {
-  const grounds = [vars['--bg'], vars['--surface'], card];
-  const held = (from: string, on: string[]) => {
+  const on = [vars['--bg'], vars['--surface'], card];
+  const reads = (from: string, on: string[]) => {
     let tone = from;
     for (let i = 1; on.some((ground) => contrast(tone, ground) < LINK) && i <= 100; i++) tone = mix(from, dark ? '#ffffff' : '#000000', i / 100);
     return tone;
   };
-  const tone = held(vars[name], grounds);
-  return { [name]: tone, [`${name}-tinted`]: held(tone, grounds.map((ground) => mix(ground, tone, TINT))) };
+  const tone = reads(vars[name], on);
+  return { [name]: tone, [`${name}-tinted`]: reads(tone, on.map((ground) => mix(ground, tone, TINT))) };
 }
 
 /**
@@ -99,12 +99,38 @@ function chip(vars: Record<string, string>, ground: string, prefix = ''): Record
   return { [`${prefix}chip`]: `${fill}%`, [`${prefix}chip-ink`]: ink };
 }
 
+/** `own(under)` is a tone and what it lies on, as they were over `under`: that tone on `on`, no fainter there than over any of `before`. */
+const held = (vars: Record<string, string>, before: string[], own: string, on: string, was: (under: string) => [string, string], floor: number, end?: Over[2]) =>
+  reach(own, on, vars['--text'], Math.max(floor, ...before.map((under) => contrast(...was(under)))), on, 100, end);
+/** So much of a colour over a ground, and what's made of that at the end. */
+type Over = readonly [string, number, ((tone: string) => string)?];
+/** A box in a conversation on `ground`: so much of a colour over it. */
+const boxed = (vars: Record<string, string>, ground: string, before: string[], [colour, part, end]: Over, floor: number) =>
+  held(vars, before, mix(ground, colour, part), ground, (under) => [mix(under, colour, part), under], floor, end);
+
+/** What a conversation stands on, and what it stood on before. */
+type Stands = [ground: string, before: string[]];
+/** The grounds a conversation stands on, a wide page's and a phone's. */
+function grounds(vars: Record<string, string>) {
+  const { '--bg': bg, '--surface': surface } = vars;
+  const bright = (c: string) => contrast(c, '#000000');
+  const dark = bright(bg) < contrast(bg, '#ffffff');
+  const reading = !dark && bright(bg) > bright(surface) ? bg : surface;
+  const on = (ground: string): Stands => [ground, [bg, ground]];
+  return { dark, reading, desk: on(surface), phone: on(reading) };
+}
+
+/** Your bubble alone, on a wide page and on a phone (`mine`: as in `readingTones`). */
+export function bubbles(vars: Record<string, string>, mine?: Over): [string, string] {
+  const { dark, desk, phone } = grounds(vars);
+  const on = ([ground, before]: Stands) => boxed(vars, ground, before, mine ?? boxes(vars).bubble, BUBBLE[dark ? 'dark' : 'light']);
+  return [on(desk), on(phone)];
+}
+
 /** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
-function tones(vars: Record<string, string>, ground: string, before: string[], least: typeof PHONE | typeof DESKTOP, dark: boolean) {
+function tones(vars: Record<string, string>, ground: string, before: string[], least: typeof PHONE | typeof DESKTOP, dark: boolean, mine?: Over) {
   const { '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
-  /** `own(under)` is a tone and what it lies on, as they were over `under`. */
-  const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number) =>
-    reach(own, on, ink, Math.max(floor, ...before.map((under) => contrast(...was(under)))));
+  const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number) => held(vars, before, own, on, was, floor);
   const inked = (part: number) => hold(mix(ground, ink, part), ground, (under) => [mix(under, ink, part), under], PLAIN);
   const out: Record<string, string> = {
     raised: hold(raised, ground, (under) => [raised, under], least.code),
@@ -119,9 +145,9 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
   const hint = least.hint(vars, out.box);
   out['box-hint'] = reach(hint, out['box-focus'], ink, LINK, hint);
   const floors: Record<string, number> = { bubble: BUBBLE[dark ? 'dark' : 'light'], card: PLAIN, step: PLAIN };
-  for (const [name, [colour, part]] of Object.entries(boxes(vars))) {
-    const was = (under: string) => mix(under, colour, part);
-    const box = hold(mix(ground, colour, part), ground, (under) => [was(under), under], floors[name]);
+  for (const [name, so] of Object.entries<Over>({ ...boxes(vars), ...(mine && { bubble: mine }) })) {
+    const was = (under: string) => mix(under, so[0], so[1]);
+    const box = boxed(vars, ground, before, so, floors[name]);
     out[name] = box;
     out[`${name}-raised`] = hold(raised, box, (under) => [raised, was(under)], least.code);
     out[`${name}-sunken`] = hold(sunken, box, (under) => [sunken, was(under)], PLAIN);
@@ -184,17 +210,16 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * held to a link's contrast on the background and the surface, and on each of the boxes (`-muted`, `-faint`), the
  * words an empty box shows on that box (`-box-hint`), and a green and a red (`--done`, `--danger`) on the page and on a tint of their own (`-tinted`):
  * most palettes' own grey is a comment's, too faint for a time or a label. Worked out once a theme, as the status
- * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
+ * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts). `mine`: what your bubble has over its ground,
+ * where that isn't the text's colour (rooms.ts).
  */
-export function readingTones(vars: Record<string, string>): Record<string, string> {
-  const { '--bg': bg, '--surface': surface } = vars;
-  const bright = (c: string) => contrast(c, '#000000');
-  const dark = bright(bg) < contrast(bg, '#ffffff');
-  const ground = !dark && bright(bg) > bright(surface) ? bg : surface;
+export function readingTones(vars: Record<string, string>, mine?: Over): Record<string, string> {
+  const { '--bg': bg } = vars;
+  const { dark, reading, desk: wide, phone: narrow } = grounds(vars);
   const asks = request(vars, dark);
-  const [desk, phone] = [tones(vars, surface, [bg, surface], DESKTOP, dark), tones(vars, ground, [bg, ground], PHONE, dark)];
+  const [desk, phone] = [tones(vars, ...wide, DESKTOP, dark, mine), tones(vars, ...narrow, PHONE, dark, mine)];
   return {
-    '--reading': ground,
+    '--reading': reading,
     '--text-2': greyTone(vars, '--text-2'),
     '--muted': greyTone(vars, '--muted'),
     '--faint': greyTone(vars, '--faint'),

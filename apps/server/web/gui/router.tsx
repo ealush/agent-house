@@ -104,17 +104,17 @@ export const sameResults = (item: Item, a: Record<string, ToolResult>, b: Record
 const stepsOf = (items: Item[]): Step[] =>
   items.flatMap((i): Step[] => (i.kind === 'tools' ? i.calls : i.part.type === 'reasoning' ? [{ id: i.key, thought: i.part.text }] : []));
 
-/** `newest`: the last thing in a turn that's still going, so its latest step stays in view. */
-type GroupProps = { group: Group; results: Record<string, ToolResult>; newest?: boolean };
+/** `newest`: the last thing in a turn that's still going, so its latest step stays in view; `since`: when that turn began, where the step says that it's going (tools.tsx). */
+type GroupProps = { group: Group; results: Record<string, ToolResult>; newest?: boolean; since?: number };
 const itemsOf = (g: Group) => ('steps' in g ? g.steps : [g.item]);
 /** Memoized: a turn that grew draws its new item, and a result draws the call it answers. */
 export const GroupView = memo(
-  function GroupView({ group, results, newest }: GroupProps) {
+  function GroupView({ group, results, newest, since }: GroupProps) {
     if (!('steps' in group)) return group.item.kind === 'part' ? <PartView part={group.item.part} /> : null;
-    return <ToolGroup steps={stepsOf(group.steps)} results={results} newest={newest} />;
+    return <ToolGroup steps={stepsOf(group.steps)} results={results} newest={newest} since={since} />;
   },
   (a: GroupProps, b: GroupProps) => {
     const [x, y] = [itemsOf(a.group), itemsOf(b.group)];
-    return a.newest === b.newest && x.length === y.length && x.every((item, i) => item === y[i] && sameResults(item, a.results, b.results));
+    return a.newest === b.newest && a.since === b.since && x.length === y.length && x.every((item, i) => item === y[i] && sameResults(item, a.results, b.results));
   },
 );

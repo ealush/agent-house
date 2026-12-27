@@ -83,7 +83,17 @@ ground, pink cursor) use the same values.
   conversation, a note, New session) on the surface with its header, strip and box, one tone
   from the status bar to the home indicator: going in changes the ground. A light palette whose
   surface is darker than its background reads on the background: reading never gets darker. Sheets are the
-  surface too. Your bubble (1.13:1 in light, 1.22 in dark), inline
+  surface too.
+- **Rooms** (web, `rooms.ts`; the app's come later): a session's page, header and conversation, has a little of its project's color,
+  one of seven by its name: 11% of it over the ground in dark and 3% in light, and your own bubbles up to 30% and 12%, as far as your words read there at 7:1 (or as they did).
+  A bubble then takes the project's own hue at the same lightness, as much of it for all seven (0.046 in oklch in dark,
+  0.026 in light): mixed alone, an orange or a yellow over ah's blue ground turns gray. The ground stays the plain mix, beside the sidebar's.
+  So you see where you are before you read a word. A session in no project (Home is none) stands on the plain ground, and so do the
+  Inbox, sheets and Review. Code, warnings and the agents' marks keep theirs; the
+  message box and cards are the same steps off the ground as anywhere, by the rules below, so words read there as they do without it, and a quote's
+  card in the box is of the ground itself. A palette in which the
+  color of what works or waits for its limit would fall under 4.5:1 for it gets less, down to none (`test/rooms.test.ts`: every palette, all seven colors).
+- **On a conversation.** Your bubble (1.13:1 in light, 1.22 in dark), inline
   code (1.10), code blocks and another session's card (1.06) stand out on it at least that much,
   and never less than they did on the ground, in every palette (`readingTones.ts`; the app's `ReadingTones`, DS-15). A link's
   words are the theme's accent, moved toward the text's colour only as far as 4.5:1 needs on what they stand on:

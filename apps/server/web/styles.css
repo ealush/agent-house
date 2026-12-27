@@ -374,7 +374,17 @@ html {
    Over the first paint's own background too, which a palette sets on it (theme-boot.js). */
 :root[data-reading],
 :root[data-reading] :is(body, #root) {
-  background: var(--reading) !important;
+  background: var(--room, var(--reading)) !important;
+}
+
+/* A session's page has a little of its project's color: rooms.ts puts the ground and what lies on it here. */
+[data-colored] {
+  --canvas: var(--room);
+  /* A pane has no ground of its own otherwise. */
+  background: var(--canvas);
+  --link: var(--read-link);
+  --chip-fill: var(--read-chip);
+  --chip-ink: var(--read-chip-ink);
 }
 
 .page {
@@ -1235,18 +1245,11 @@ button.pill {
   background: color-mix(in srgb, var(--agent) 16%, transparent);
 }
 
-.chip.lg {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--corner-tile);
-  font-size: var(--type-13);
-}
-
-.chip.pane-drag {
+.pane-drag {
   cursor: grab;
 }
 
-.chip.pane-drag:active {
+.pane-drag:active {
   cursor: grabbing;
 }
 
@@ -1700,13 +1703,11 @@ a.side-session {
   align-content: center;
 }
 
-/* The agent's mark alone, on no tile. */
-.app:not(.narrow) .session-head > .chip.lg {
+/* The session's mark. */
+.session-head > .session-disc {
   grid-area: logo;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--corner-tile);
-  background: none;
+  width: 34px;
+  height: 34px;
 }
 
 .app:not(.narrow) .session-head > .session-title {
@@ -1802,9 +1803,36 @@ a.side-session {
   color: var(--muted);
 }
 
-.narrow .session-location {
+/* On a phone the session's mark stands small before it. */
+.session-where {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.narrow .session-where {
   /* The title is a finger's 32px to press, and reads as 24. */
   margin-top: -4px;
+}
+
+.session-where > .session-disc {
+  width: 18px;
+  height: 18px;
+}
+
+.session-where > .session-disc :is(img, svg) {
+  width: 11px;
+  height: 11px;
+}
+
+.session-where > .session-disc[data-is]::after {
+  inset: -2px;
+  border-width: 1.5px;
+}
+
+.narrow .session-location {
   /* Quieter than the glass's own secondary ink: the title is what you look for. Never fainter than the page's grey. */
   color: color-mix(in srgb, var(--text) 35%, var(--page-muted));
 }
@@ -7936,13 +7964,14 @@ ul.queue-items {
   cursor: pointer;
 }
 
+/* As a quote in the conversation: a bar that says nothing by its color, which is for what needs you. */
 .snippet.quote .snippet-open::before {
   content: '';
   align-self: stretch;
   flex: none;
   width: 3px;
   border-radius: var(--radius-full);
-  background: var(--accent);
+  background: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
 .snippet-quoted {
@@ -7973,6 +8002,19 @@ ul.queue-items {
 
 .quote-lines .snippet-open {
   padding-block: 0;
+}
+
+/* In a session's box it's of the page's own color, a step off the box, with words that read there no fainter than on the dark one. */
+.session-main .snippet.quote {
+  background: var(--canvas);
+}
+
+.session-main .snippet.quote > .snippet-open {
+  color: var(--text-2);
+}
+
+:where(:root:not([data-touch])) .session-main .snippet.quote > .snippet-open:hover {
+  color: var(--text);
 }
 
 .quote-lines .snippet-open::before {
@@ -11684,7 +11726,7 @@ li:first-child > .palette-section {
 @container (max-width: 380px) {
   .session-head .session-pills,
   .session-head .view-toggle.labels,
-  .session-head .chip.lg {
+  .app:not(.narrow) .session-head .session-disc {
     display: none;
   }
 }

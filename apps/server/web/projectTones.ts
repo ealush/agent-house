@@ -13,6 +13,19 @@ function hex(l: number, c: number, hue: number): string | null {
   return '#' + rgb.map((v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * Math.max(v, 0) : 1.055 * Math.min(v, 1) ** (1 / 2.4) - 0.055)).toString(16).padStart(2, '0')).join('');
 }
 
+/** `tone` in a project's color: as light as it is, and only as colorful as `c` (or as a screen can so light). */
+export function inHue(tone: string, project: number, c: number): string {
+  const light = (t: string) => contrast(t, '#000000') - 1;
+  let l = Math.cbrt(light(tone) / 20);
+  let out = tone;
+  for (let i = 0; i < 3; i++) {
+    let part = c;
+    while (!(out = hex(l, part, HUES[project])!)) part -= 0.001;
+    l *= Math.cbrt(light(tone) / light(out));
+  }
+  return out;
+}
+
 /** What a project's name can stand on: a card, on a phone's light page the surface, and either with the mouse over it. */
 export const rowGrounds = (vars: Record<string, string>): string[] =>
   [vars['--raised'], vars['--surface']].flatMap((g) => [g, mix(g, vars['--text'], 0.05)]);

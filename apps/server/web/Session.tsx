@@ -76,6 +76,8 @@ import { runInShell, runPlace } from './runInShell.ts';
 import { LINK_PLACE_TTL, type LinkPlace } from './place.ts';
 import { QueueCount, StatusDot, StatusPill } from './states.tsx';
 import { clock } from './dates.ts';
+import { SessionMark } from './SessionMark.tsx';
+import { useRoom } from './useRoom.ts';
 
 type Panel = 'diff' | 'files' | 'chat' | 'queue' | 'snapshots' | 'preview' | 'stack' | 'terminal';
 
@@ -210,6 +212,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const touch = touchScreen && !hw;
   const surface = useRef<SurfaceHandle>(null);
   const body = useRef<HTMLDivElement>(null);
+  useRoom(body, w.project, narrow);
   // On a joined host, what its ah is new enough to do there.
   const works = useWorks(w);
   const reviewable = works(REVIEW_THERE);
@@ -323,7 +326,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const openHostSession = useCallback((uid: string) => onOpenKey?.(keyOnThisHost(uid)), [onOpenKey, w.host]);
   const [capture, setCapture] = useState<string | null>(null);
   const [focus, setFocus] = useState(0);
-  const { color, name: agentName } = look(w.agent);
+  const { name: agentName } = look(w.agent);
   // spaces 3: the Space it's in, never its project (shown beside it); an older host's sessions are in their project's.
   const spaced = (features?.spaces ?? 0) >= 3;
   const spaceName = w.space || (spaced ? null : w.project);
@@ -1186,7 +1189,8 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const state =
     word === 'working' ? (
       <span className="session-state">
-        <StatusDot w={w} />
+        {/* Seen on its mark's ring. */}
+        <span className="sr-only">{word}</span>
         {/* The conversation has its own clock, on the line where it works. */}
         {since && inTerminal ? <WorkingTime since={since} /> : null}
       </span>
@@ -1208,23 +1212,21 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
             <Icon name="back" size={24} />
           </button>
         )}
-        {!narrow && (
-          <span
-            className={`chip lg${panePath ? ' pane-drag' : ''}`}
-            style={{ '--agent': color } as React.CSSProperties}
-            draggable={!!panePath}
-            title={panePath ? `${agentName}: drag to move this pane` : agentName}
-            onDragStart={(e) => {
-              if (!panePath) return;
+        {!narrow && <SessionMark
+          w={w}
+          title={agentName}
+          {...(panePath && {
+            className: 'pane-drag',
+            title: `${agentName}: drag to move this pane`,
+            draggable: true,
+            onDragStart: (e) => {
               e.dataTransfer.effectAllowed = 'move';
               e.dataTransfer.setData('text/ah-pane', panePath);
               onPaneDrag?.(true);
-            }}
-            onDragEnd={() => onPaneDrag?.(false)}
-          >
-            <AgentLogo id={w.agent} size={22} />
-          </span>
-        )}
+            },
+            onDragEnd: () => onPaneDrag?.(false),
+          })}
+        />}
         <div className="session-title">
           <div className="session-line">
           {renaming ? (
@@ -1278,9 +1280,12 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
           )}
           {!narrow && there && <SubagentsPill w={w} onOpen={() => setSubagents({})} />}
           </div>
-          {/* Where it works: its machine when that's another, its project and branch. */}
-          {narrow && (place || w.branch) && (
-            <span className="session-location"><bdi>{place}</bdi>{w.branch && <> <Icon name="branch" size={12} /> <bdi>{w.branch}</bdi></>}</span>
+          {/* Its mark, small, so the title has the whole line; and where it works: its machine when that's another, its project and branch. */}
+          {narrow && (
+            <span className="session-where">
+              <SessionMark w={w} />
+              <span className="session-location"><bdi>{place || (w.branch ? '' : agentName)}</bdi>{w.branch && <> <Icon name="branch" size={12} /> <bdi>{w.branch}</bdi></>}</span>
+            </span>
           )}
         </div>
         {narrow ? (

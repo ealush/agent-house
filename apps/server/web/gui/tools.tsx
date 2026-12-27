@@ -13,6 +13,7 @@ import { CodeBlock } from './CodeBlock.tsx';
 import { Markdown } from './Markdown.tsx';
 import { useGui } from './context.ts';
 import { useStepsHidden } from './steps.ts';
+import { WorkingTime } from '../WorkingTime.tsx';
 import { type CallsAsked, NO_CALLS } from './callsAsked.ts';
 import { Pictures } from './Gallery.tsx';
 
@@ -87,7 +88,8 @@ const runs = (c: ToolCall) => (typeof c.args.commands === 'number' ? `${c.args.c
 
 const Shell: ToolView = {
   label: (c) => `Ran ${runs(c)}`,
-  now: (c) => `Running ${runs(c)}`,
+  // The command itself says it all; what it's for doesn't say that it's a command.
+  now: (c) => (command(c) && !s(c.args.description) && c.args.commands === undefined ? 'Running' : `Running ${runs(c)}`),
   ask: (c) => `Run ${runs(c)}`,
   // What it's for when the agent said, else the command; a script's own text is a tap away.
   summary: (c) => firstLine(s(c.args.description) || command(c)),
@@ -407,8 +409,9 @@ function StepBody({ pressed, children }: { pressed: boolean; children: ReactNode
   );
 }
 
-/** `onOpen`: a row someone opened stays where they opened it. `thoughts`: what came before it, first in its details. */
-export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { onOpen?: (id: string) => void; thoughts?: string[] }) {
+/** `onOpen`: a row someone opened stays where they opened it. `thoughts`: what came before it, first in its details.
+ *  `since`: it's the last thing in a turn at work since then, so it's the line that says so too. */
+export function ToolRow({ call, result, onOpen, thoughts = [], since }: ToolProps & { onOpen?: (id: string) => void; thoughts?: string[]; since?: number }) {
   const view = TOOLS[call.name] ?? Default;
   const [open, setOpen] = useState(!!view.open);
   const [pressed, setPressed] = useState(false);
@@ -446,12 +449,14 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   return (
     <div className={`tool ${status} ${open ? 'open' : ''} ${folded ? 'folded' : ''}`}>
       <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setPressed(true); setOpen(!open); }} aria-expanded={open}>
-        <Mark status={status} />
+        <Mark status={since && status === 'done' ? 'running' : status} />
         <span className="tool-label">{testLabel || (answered && 'Asked:') || worded(status === 'running' ? view.now : awaiting || stopped || status === 'refused' ? (view.ask ?? view.now) : undefined, call) || worded(view.label, call) || displayName(call.name)}</span>
         <span className={`tool-summary ${answered ? 'answers' : view === Shell && call.args.description ? '' : 'mono'}`} dir="auto">{summary}</span>
         {state && <span className="tool-state">{state}</span>}
         {result?.truncated && <span className="tool-state">trimmed</span>}
         {open && took && <span className="tool-state tool-took">{took}</span>}
+        {/* Not in the button's name: it would be read out every second (GuiSurface's status says it once). */}
+        {!!since && <span className="tool-now" aria-hidden><WorkingTime since={since / 1000} /></span>}
         <span className="tool-caret" aria-hidden>
           ›
         </span>
@@ -521,8 +526,8 @@ function Fold({ steps, results, running = false }: { steps: Step[]; results: Rec
  *  thought on the way inside it; one that failed, is still going, is asking you or is
  *  worth reading by itself (a plan, a question you answered) stays a row of its own, where it happened. The newest
  *  step of a turn that's still going stays too, until something follows it. With steps hidden the whole run is one
- *  line, unless something in it is asking you. */
-export function ToolGroup({ steps, results, newest }: { steps: Step[]; results: Record<string, ToolResult>; newest?: boolean }) {
+ *  line, unless something in it is asking you. `since`: see ToolRow, for its last step. */
+export function ToolGroup({ steps, results, newest, since }: { steps: Step[]; results: Record<string, ToolResult>; newest?: boolean; since?: number }) {
   const stepsHidden = useStepsHidden();
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const keep = (id: string) => setOpened((s) => new Set(s).add(id));
@@ -559,7 +564,7 @@ export function ToolGroup({ steps, results, newest }: { steps: Step[]; results: 
     if (did.length > 1) return <Fold key={run[0].id} steps={run} results={results} />;
     const thoughts = run.flatMap((s) => (isCall(s) ? [] : [s]));
     // One step says what it was; what was thought around it is in its details.
-    if (did.length) return <ToolRow key={run[0].id} call={did[0]} result={results[did[0].id]} thoughts={thoughts.map((t) => t.thought)} onOpen={keep} />;
+    if (did.length) return <ToolRow key={run[0].id} call={did[0]} result={results[did[0].id]} thoughts={thoughts.map((t) => t.thought)} onOpen={keep} since={did[0] === steps.at(-1) ? since : undefined} />;
     return thoughts.map((t) => <Reasoning key={t.id} id={t.id} text={t.thought} onOpen={keep} />);
   };
   return (

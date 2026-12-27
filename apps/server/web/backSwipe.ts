@@ -110,6 +110,9 @@ function snapshot(from = leaving()): number | null {
   // Its look (classes), not what it is: a picture is no landmark.
   const node = document.createElement('div');
   node.className = from.className;
+  // Its project's colors (rooms.ts) are on it.
+  node.toggleAttribute('data-colored', from.hasAttribute('data-colored'));
+  node.style.cssText = from.style.cssText;
   node.append(...Array.from(from.cloneNode(true).childNodes));
   // Where its lists were scrolled to, set again once the picture is on screen.
   const scrolls: Snap['scrolls'] = [];
