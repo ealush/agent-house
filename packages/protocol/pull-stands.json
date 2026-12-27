@@ -5,6 +5,7 @@
     "Each mark has a shape of its own: they're told apart without color.",
     "A draft whose checks failed is marked fail: that's what needs somebody. Not answered yet, or an older host: no mark, a point's plain dot.",
     "Old is the client's to say too: three minutes without news of one that isn't merged, and a question since that wasn't answered. One look that fails changes nothing.",
+    "Back on screen after a while away (its conversation opened again, the page or app back in front) with news older than three minutes, one that isn't merged is as not answered yet: no mark, a point's plain dot, until there's an answer, or none for 10 seconds, and then old. One that stays on screen is never in doubt between its questions.",
     "Asked for a whole reply at a time while it's on screen, up to 50 in one question: again after 1 minute (open, draft), 5 (closed) or 10 (merged, none); without a word after 5, 10, 20 and 35 seconds, then each minute; and when its card opens, unless it was asked in the last 30 seconds."
   ],
   "cases": [

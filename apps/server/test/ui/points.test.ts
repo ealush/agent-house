@@ -245,6 +245,71 @@ test('checks that come through while you look turn the mark; GitHub silent, it s
   await ctx.close();
 });
 
+test('opened again after an hour, or the page back after one: nothing old is shown as today’s, and no line moves when the answer comes', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
+  let checks = 'pass';
+  let held: Array<() => void> | null = null;
+  await page.route('**/api/review/pulls/states**', async (route) => {
+    if (held) await new Promise<void>((go) => held!.push(go));
+    await route.fulfill({ json: { repo: 'me/proj', none: [], pulls: [1, 2, 3, 4].map((number) => ({ number, title: `T${number}`, url: '', state: number === 4 ? 'merged' : 'open', checks, at: Date.now() / 1000, current: true })) } });
+  });
+  await page.clock.install();
+  await page.reload();
+  const known = (all: string[]) => until(async () => { await page.clock.runFor(100); return JSON.stringify(await says(page)) === JSON.stringify(all); }, 20_000, all.join(', '));
+  await known(['Checks passed', 'Checks passed', 'Checks passed', 'Merged']);
+  // Each line's place and what's in it, the chip in a sentence too.
+  const places = () => answer(page).evaluate((msg) => [...msg.querySelectorAll('li, p, .point-mark, .point-rest, a.pull-chip')].map((e) => { const [r, m] = [e.getBoundingClientRect(), msg.getBoundingClientRect()]; return [r.left - m.left, r.top - m.top, r.width, r.height].map((v) => Math.round(v * 10) / 10).join(' '); }));
+  const chip = () => answer(page).locator('p a.pull-chip', { hasText: '#1' }).first().getAttribute('title');
+  const before = await places();
+  // Every mark this page draws from here on, as it's drawn.
+  await page.evaluate(() => {
+    const seen: string[] = ((window as any).drawn = []);
+    const look = () => document.querySelectorAll('.point-mark[role=img], .pull-mark').forEach((m) => seen.push(m.getAttribute('aria-label')!));
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  const drawn = () => page.evaluate(() => [...new Set((window as any).drawn.splice(0) as string[])]);
+
+  for (const [i, how] of (['opened again', 'the page back'] as const).entries()) {
+    held = [];
+    if (how === 'opened again') {
+      await page.evaluate(() => (location.hash = 'settings/hosts'));
+      await answer(page).waitFor({ state: 'detached' });
+      await drawn();
+      await page.clock.fastForward(60 * 60_000);
+      await page.evaluate((uid) => (location.hash = `#${uid}`), host.agentUid!);
+    } else {
+      await answer(page).locator('p a.pull-chip', { hasText: '#1' }).first().click();
+      // As a phone does it: the page stands still, no timer runs, and it's in front again.
+      await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + 60 * 60_000);
+      const back = await page.evaluate(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await Promise.resolve();
+        return document.querySelectorAll('.msg.agent .point-mark[role=img]').length;
+      });
+      assert.equal(back, 1, 'in doubt at once');
+      await drawn();
+    }
+    await until(async () => { await page.clock.runFor(100); return held!.length > 0; }, 20_000, 'asked');
+    assert.deepEqual(await says(page), ['Merged'], how);
+    assert.equal(await chip(), 'Open proj#1 in Review', how);
+    assert.deepEqual(await places(), before, `${how}: not known, and each line where it was`);
+    assert.deepEqual((await drawn()).filter((w) => w !== 'Merged'), [], `${how}: not for a moment`);
+    const card = page.locator('.pull-card');
+    const size = how === 'the page back' ? await card.evaluate((c) => (c as HTMLElement).offsetHeight) : 0;
+    if (size) assert.match(await card.innerText(), /^T1\s+proj#1 · Asking GitHub how it stands\s+Review$/);
+    if (shots) await answer(page).screenshot({ path: join(shots, `desktop-doubt-${i}.png`) });
+    checks = i ? 'pending' : 'fail';
+    held.forEach((go) => go());
+    held = null;
+    const now = i ? 'Checks are running' : 'Checks failed';
+    await known([now, now, now, 'Merged']);
+    assert.deepEqual(await places(), before, `${how}: known again, and each line where it was`);
+    if (size) assert.equal(await card.evaluate((c) => (c as HTMLElement).offsetHeight), size, 'nor does its card');
+  }
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('quoting a point takes its words, whole; an older host’s points are plain, and a name opens its review at once', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await host.open({ viewport: { width: 1280, height: 860 } }, host.agentUid!, 'dark');
   await until(async () => (await says(page)).length === 4, 20_000, 'how the four stand');
