@@ -2,7 +2,7 @@
 // agents to drive other agents (F37):  ah send reviewer "check this diff" && ah wait reviewer && ah read reviewer
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { expandHome, isExecutableOnPath, loadConfig } from '../server/config.ts';
@@ -25,6 +25,7 @@ import {
   howToDecide,
   yesRow,
   shellLine,
+  setupSays,
 } from '../server/cliHelpers.ts';
 import { asksHelp } from './serves.js';
 import { fileURLToPath } from 'node:url';
@@ -159,6 +160,7 @@ export const HELP = `usage: ah <command>
   checkouts gc [--dry-run]                    reclaim eligible clean checkouts (branches kept)
   checkouts check <id>                        check merge compatibility against trunk
   checkouts pin <id> [--unpin]                exempt a checkout from automatic cleanup
+  checkouts setup [DIR] [--json]              what a new session's checkout of a project gets: its command and files
   snapshots <target>                          list per-turn file snapshots
   rollback <target> --to TURN [--interrupt]   restore files to before TURN (takes a safety snapshot first)
   hooks install|uninstall|status              wire Claude Code / Codex status hooks
@@ -2211,6 +2213,17 @@ ah restore --all   (mid-turn ones first; they're told where they stopped)`);
         const pinned = !flag(args, '--unpin');
         const out = await call('POST', `/api/checkouts/${encodeURIComponent(id)}/pin`, { pinned });
         console.log(`${out.id} ${out.pinned ? 'pinned' : 'unpinned'}`);
+        return;
+      }
+      if (sub === 'setup') {
+        args.shift();
+        const json = flag(args, '--json');
+        const odd = args.find((a) => a.startsWith('-')) ?? args[1];
+        if (odd !== undefined) fail(`ah checkouts setup [DIR] [--json] only shows it, and takes no ${JSON.stringify(odd)}: a person sets it, in New session`);
+        const dir = resolve(expandHome(args[0] ?? '.'));
+        if (!statSync(dir, { throwIfNoEntry: false })?.isDirectory()) fail(`no folder ${JSON.stringify(dir)}`);
+        const v = await call('GET', `/api/checkouts/setup?cwd=${encodeURIComponent(dir)}`);
+        console.log(json ? JSON.stringify(v, null, 2) : setupSays(v).join('\n'));
         return;
       }
       const repo = opt(args, '--repo', undefined);

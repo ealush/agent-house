@@ -242,6 +242,8 @@ checkout; any branch with work stays.
 - **CLI:** `ah new` supports `--no-worktree` (alongside `--worktree`); `ah checkouts`
   lists repositories, overlaps, and storage, with `ah checkouts gc [--dry-run]`,
   `ah checkouts check <id>`, and `ah checkouts pin <id> [--unpin]`.
+  `ah checkouts setup [dir]` shows a project's setup (CHK-7), its variables by name alone
+  where people sign in, and can't change it.
 
 ## CHK-7 · A project's setup
 
@@ -272,7 +274,8 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   any, and says that they weren't shown then (`wasEnv.shown` false), never that there were none. It's the line that doesn't
   run without a yes: the session itself gets the project's variables as ever, with a setup or without, and nobody is asked.
 - **What a variable says is for a person's eyes**: it can be a key. Anybody else gets the names (`env.names`; `lines` and `id`
-  null), the host's own token included, and so the `ah` command.
+  null), the host's own token included, and so the `ah` command. Where sign-in is off nobody can tell, and whoever asks sees them,
+  but a session that says it's one.
 - **Another machine's projects** are set up from here by a person too (`?host=`): this ah tells that one whether a person
   asks, as it found itself. One too old to hear that is refused with `501 unsupported_on_host`, and nothing is set.
   Where sign-in is off here, nobody can tell who asks. A machine with sign-in on takes that for nobody's yes (`403

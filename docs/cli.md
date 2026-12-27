@@ -95,6 +95,7 @@ ah notify "The release is out"                      # tells you, and needs no an
 | `ah move <target> --to HOST` | moves a session to another computer. `--bring`: with its unfinished work |
 | `ah kept` | unfinished work kept for 30 days where a moved session left it. `ah kept rm` removes one |
 | `ah checkouts` | branches and folders agents are using, and their size |
+| `ah checkouts setup` | what a new session's folder of this project gets before its agent starts. A person sets it, in New session |
 | `ah recovery`, `ah restore` | sessions that hit a limit or were cut off |
 
 `--host <peer>` runs any command on [another computer](configuration.md#peers).
