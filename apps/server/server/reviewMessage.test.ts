@@ -65,6 +65,10 @@ test('review: what an earlier turn pushed while a finding waited is not its fix'
     await t.w.commit('close.py', 'limit = 2\n', 'something else it was asked for');
     await t.push();
     assert.deepEqual(await t.says(), ['sent', 'queued']);
+    // Nothing came back yet: the layer still waits for its fix, and no one is told it's there.
+    assert.equal((await t.at()).status, 'fixing');
+    assert.deepEqual(t.svc.state().alerts, []);
+    assert.equal(await t.finding(), 'sent');
     t.deliver();
     Object.assign(t.agent.is, { status: 'busy', turnSince: 200 });
     await t.watch();
