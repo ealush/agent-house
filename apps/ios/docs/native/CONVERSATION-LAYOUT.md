@@ -84,7 +84,8 @@ priority:
    inside what's left of that share, and the "more" row stays below it. With less than 110 pt for
    it, the queue keeps to its line, which opens the Queue panel. With less than 170 pt of room in
    all (a phone on its side, the keyboard up), even the line gives way to the box; the queue is
-   in its panel and the session menu's Send Queued Now. Whether it's opened all the way is kept
+   in its panel and the session menu's Send Queued Now. Only what you just added is named on that
+   line, there too, until the host lists it and four seconds more (`QueueModel.added`). Whether it's opened all the way is kept
    on the session's queue (`QueueModel.expanded`), so navigation and model changes leave it be.
 3. **The attachments** sit inside the box, above the text, at their own height: never over the
    queue, which is above the box.

@@ -422,3 +422,27 @@ private struct LostAnswerTaken: HTTPTransport {
     #expect(composer.react(to: "Ship it?", with: Reaction.all[4], working: true))
     #expect(outbox.items.last?.text == "> Ship it?\n\n🚢 Ship it" && outbox.items.last?.state == .queued)
 }
+
+/// Back from the lock screen the app still has "working" from before: what you sent stood in the queue, and came into the
+/// conversation only once the host had answered.
+@MainActor
+@Test func whatYouSendIsInTheConversationUnlessItsKnownToWait() {
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: SlowUploads(host: SlowHost()), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    func sent(knows: Bool = true, asks: String? = nil, before: Outbox.Item.State? = nil, working: Bool) -> Outbox.Item.State? {
+        let outbox = Outbox()
+        if let before { _ = outbox.add(key: "u1", text: "the one before", state: before) }
+        let composer = ComposerModel(api: api, outbox: outbox, key: "u1", uid: "u1", isShell: false, draftDebounce: .seconds(3600))
+        composer.knowsWhetherItWorks = { knows }
+        composer.request = { asks }
+        composer.text = "and the changelog"
+        #expect(composer.submit(working: working))
+        return outbox.items.last?.state
+    }
+    #expect(sent(working: false) == .sending)
+    #expect(sent(working: true) == .queued, "it's known to work")
+    #expect(sent(knows: false, working: true) == .sending, "it worked when last heard of")
+    // Right behind another one the host lets nothing in for five seconds.
+    #expect(sent(before: .sent, working: false) == .queued)
+    #expect(sent(knows: false, before: .queued, working: true) == .queued)
+    #expect(sent(asks: "ask1", before: .sent, working: false) == .sending, "the answer to its request goes in at once")
+}

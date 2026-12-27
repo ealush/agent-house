@@ -1746,6 +1746,42 @@ final class ConversationLayoutUITests: XCTestCase {
         settle()
     }
 
+    /// 51. A message that waits its turn is named the moment it's sent: on the line of a folded queue with others in
+    /// it, and on a phone on its side with the keyboard up, where the queue has no room.
+    func test51WhatYouJustQueuedIsNeverOutOfSight() async throws {
+        try await host.send(Self.main, ["/stream 200"] + Self.queued(1))
+        open(Self.main)
+        focusComposer()
+        XCTAssertTrue(tray.waitForExistence(timeout: 15), "no queue")
+        let line = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Up next'")).firstMatch
+        let folds = (line.value as? String)?.hasPrefix("Open") == true
+        if folds {
+            line.tap()
+            settle()
+        }
+        try queue("Olive goes on the folded line", on: line)
+        keep("queued, folded")
+        guard isPhone else { return }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        settle(1.5)
+        if !keyboardUp { focusComposer() }
+        try queue("Papaya goes on it with no room", on: line)
+        keep("queued, on its side")
+        // The line gives way again.
+        XCTAssertTrue(line.waitForNonExistence(timeout: 12), "the queue's line stayed where the box needs the room")
+        XCUIDevice.shared.orientation = .portrait
+        settle(1.5)
+        // As it was, for the tests after it.
+        if folds, line.waitForExistence(timeout: 5) { line.tap() }
+    }
+
+    private func queue(_ words: String, on line: XCUIElement) throws {
+        composer.typeText(words)
+        app.buttons["Queue"].firstMatch.tap()
+        XCTAssertTrue(line.waitForExistence(timeout: 2), "no line of the queue")
+        XCTAssertTrue((line.value as? String ?? "").contains(words), "it isn't named: \(line.value as? String ?? "")")
+    }
+
     private var composer: XCUIElement { app.textViews["composer"] }
     /// The lowest of the demo's lists of points ("### After step …", "- Point 1: …") wholly
     /// between the top bar and the box.

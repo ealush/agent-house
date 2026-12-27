@@ -163,3 +163,79 @@ private struct DraftTransport: HTTPTransport {
     #expect(again.attachments.map(\.path) == [photo] && again.attachments.map(\.token) == ["photo.png"])
     #expect(again.draftText == "after I answered \(photo) the answers never showed", "sent as it was: its path where its chip is")
 }
+
+/// Sent while the agent works, with others already waiting: the queue folded to its line named the one that goes next,
+/// and your own words were nowhere on the screen.
+@MainActor
+@Test func whatYouJustAddedIsNamedUntilTheHostListsItAndAMomentLonger() async throws {
+    let host = QueueHost()
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: QueueTransport(host: host), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    let outbox = Outbox()
+    outbox.namesJoinedFor = .seconds(3600)
+    let composer = ComposerModel(api: api, outbox: outbox, key: "u1", uid: "u1", isShell: false, draftDebounce: .seconds(3600))
+    let queue = QueueModel(api: api, outbox: outbox, uid: "u1", key: "u1")
+    await queue.load()
+    #expect(queue.added == nil, "nothing of yours is new")
+
+    composer.text = "and the changelog"
+    #expect(composer.submit(working: true))
+    #expect(queue.added == "and the changelog", "at the press, before the host has said a word")
+    await composer.settle()
+    await queue.load()
+    #expect(queue.pendingRows.isEmpty && queue.items.last?.text == "and the changelog")
+    #expect(queue.added == "and the changelog", "listed, others go before it")
+
+    // It went in: the conversation has it now.
+    await host.remove("n1")
+    await queue.load()
+    #expect(queue.added == nil)
+}
+
+/// The app thought the agent free, or thought it working: the message changes sides, and is named on the side it's on.
+@MainActor
+@Test func aMessageTheHostPutsElsewhereIsNamedOnlyInTheQueueItsIn() async throws {
+    let outbox = Outbox()
+    outbox.namesJoinedFor = .milliseconds(40)
+    let free = outbox.add(key: "u1", text: "one", state: .sending)
+    #expect(outbox.joined == nil)
+    outbox.update(free, state: .queued, confirmedAt: 1, queueID: "q1")
+    #expect(outbox.joined?.text == "one")
+    try await comes("its moment over") { outbox.joined == nil }
+
+    let busy = outbox.add(key: "u1", text: "two", state: .queued)
+    #expect(outbox.joined?.id == busy)
+    outbox.update(busy, state: .sent, confirmedAt: 1)
+    #expect(outbox.joined == nil, "it's a bubble now")
+    let failed = outbox.add(key: "u1", text: "three", state: .queued)
+    outbox.remove([failed])
+    #expect(outbox.joined == nil, "it's back in the box")
+}
+
+/// While its answer is out the host may list it already, under its own id: it stood in the conversation and in the queue, or
+/// in the queue twice, for as long as a bad connection took.
+@MainActor
+@Test(arguments: [Outbox.Item.State.sending, .queued, .sent])
+func whatYouSentIsInOnePlaceWhileItsAnswerIsOut(state: Outbox.Item.State) async throws {
+    let host = QueueHost()
+    let api = APIClient(origin: URL(string: "https://desk.example.ts.net")!, transport: QueueTransport(host: host), credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    let outbox = Outbox()
+    let queue = QueueModel(api: api, outbox: outbox, uid: "u1", key: "u1")
+    // As the host will list it: under the id it goes with.
+    let id = outbox.add(key: "u1", text: "third", state: state, message: "c")
+    var places: [String] {
+        let bubbles = outbox.items(for: "u1").count { $0.state != .queued }
+        let rows = queue.pendingRows.count + queue.items.count { $0.text == "third" }
+        return Array(repeating: "conversation", count: bubbles) + Array(repeating: "queue", count: rows)
+    }
+    let place = state == .queued ? "queue" : "conversation"
+    #expect(places == [place])
+    await queue.load()
+    #expect(places == [place], "listed, and not answered yet")
+    #expect(queue.items.map(\.text).prefix(2) == ["first", "second"], "what else waits stays")
+    if state == .queued { #expect(queue.added == "third") }
+    // The host says it waits: it goes over in one step.
+    outbox.update(id, state: .queued, confirmedAt: Date().timeIntervalSince1970, queueID: "c")
+    #expect(places == ["queue"])
+    await queue.load()
+    #expect(places == ["queue"])
+}
