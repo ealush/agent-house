@@ -939,6 +939,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const reviewRepos = useReviewRepos(!!review);
   const reviewFeatures = useContext(HostFeaturesContext)(review?.host ?? '');
   const knownPulls = (reviewFeatures?.reviewKnownPulls ?? 0) >= 1;
+  const pullStands = (reviewFeatures?.reviewPullStates ?? 0) >= 1;
   // Callbacks reach the latest props through here, so passing new ones doesn't change the context.
   const latest = useRef({ review, onOpenSession });
   latest.current = { review, onOpenSession };
@@ -946,18 +947,19 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const home = homeRepo(repoList, w.project);
   const pulls = useMemo(
     () =>
-      reviewRepos?.size && reviewHost !== undefined
+      (!reviewRepos || reviewRepos.size) && reviewHost !== undefined
         ? {
             repos: reviewRepos,
             home,
             known: knownPulls,
+            stands: pullStands,
             open: (p: { repo: string; number: number }) => {
               const review = latest.current.review;
               if (review) void openPullReview(p, review, w.host === review.host ? w.uid : undefined).catch((e) => showError(e, "Couldn't open its review"));
             },
           }
         : undefined,
-    [reviewRepos, home, reviewHost, w.host, w.uid, knownPulls],
+    [reviewRepos, home, reviewHost, w.host, w.uid, knownPulls, pullStands],
   );
   // A link to a review here: a chip with its title, opening it.
   const reviewState = review?.state ?? null;

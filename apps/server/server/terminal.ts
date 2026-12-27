@@ -4,10 +4,10 @@
 // session, so each device can look at a different window independently and
 // tmux reaps the viewer as soon as the PTY goes away.
 import { randomBytes } from 'node:crypto';
-import * as pty from 'node-pty';
 import type { WebSocket } from 'ws';
+import { startPty } from './pty.ts';
 import { markCommand } from './terminalCommands.ts';
-import { cleanEnv, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
+import { cleanEnv, endViewer, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
 
 /** windowId → labels of the devices currently looking at it ("iPad", "Mac"), one per page. */
 export const viewers = new Map<string, string[]>();
@@ -88,6 +88,58 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
 }
 
+/**
+ * What tmux is asked, in one line, to open a viewer on its window and to end it with that window.
+ *
+ * tmux runs the line in one go. Each command names what it's for: one that didn't would be done to
+ * another session, ah's own, if the viewer were gone. And each that fails drops the rest, but for
+ * those in an if-shell.
+ *
+ * The windows of a group are all its sessions', so tmux moved a viewer whose window closed on to the
+ * next one: another session's agent got what was typed for the closed one, and its size. tmux runs
+ * the hook in the step that moved the viewer, before it reads another key or gives the next window a
+ * size, which nothing out here could. (The session goes, not only its client: one that is leaving
+ * would still give its size.)
+ *
+ * A window you go to with tmux's own keys (prefix n) is yours to be on: `@ah-on` follows, and it's
+ * that one's end that counts from there. You went if the one before is on the viewer's own list of
+ * where it was; one that closed, or was moved to another place, isn't. (After a move the page opens
+ * the window again, there.)
+ *
+ * A viewer that's the last to hold the windows (their own session was ended) never ends with them
+ * in it: it's left without anybody on it.
+ */
+export function openingLine(session: string, viewer: string, windowId: string): string[] {
+  const to = ['-t', `=${viewer}:`];
+  const its = `'=${viewer}'`;
+  const at = `'=${viewer}:'`; // set-option and if-shell want the colon
+  const last = '#{==:#{session_group_size},1}';
+  const went = '#{W:#{?#{&&:#{==:#{window_id},#{@ah-on}},#{||:#{window_active},#{window_stack_index}}},1,}}';
+  const end = `if-shell -F -t ${at} '${last}' "set-option -t ${at} destroy-unattached off ; detach-client -s ${its}" "kill-session -t ${its}"`;
+  return [
+    // Closed, moved or renamed since we looked: nothing is opened. new-session would make a session of
+    // its own instead, with a shell nobody asked for, and maybe a window of the same number.
+    'has-session', '-t', `=${session}:${windowId}`,
+    ';', 'new-session', '-t', `=${session}`, '-s', viewer,
+    ';', 'set-option', ...to, 'destroy-unattached', 'on',
+    ';', 'set-option', ...to, 'status', 'off',
+    ';', 'set-option', ...to, 'mouse', 'on',
+    // Let TUI apps copy to the browser clipboard via OSC 52: tmux forwards the
+    // sequence to the viewer PTY, where xterm's ClipboardAddon writes it out.
+    ';', 'set-option', '-s', 'set-clipboard', 'on',
+    ';', 'set-option', ...to, '@ah-on', windowId,
+    ';', 'if-shell', '-F', ...to, '1', `select-window -t '=${viewer}:${windowId}'`,
+    ';', 'if-shell', '-F', ...to, `#{==:#{window_id},${windowId}}`, `set-option -t ${at} detach-on-destroy on`, end,
+    // The page leaving doesn't end the last windows either, where tmux can tell.
+    ';', 'if-shell', '-F', ...to, keepsLast(), `set-option -t ${at} destroy-unattached keep-last`,
+    // Last: a tmux that doesn't know the hook still opens the terminal, on its own window.
+    ';', 'set-hook', ...to, 'session-window-changed', `if-shell -F -t ${at} '${went}' "set-option -F -t ${at} @ah-on '#{window_id}'" "${end.replaceAll('"', '\\"')}"`,
+  ];
+}
+
+/** Whether tmux knows `destroy-unattached keep-last`, as a format of its own: from 3.4 on, 3.10 and `next-3.9` too. */
+export const keepsLast = (version = '#{version}') => `#{m/r:^(next-)?(3[.]([4-9]|[1-9][0-9])|[4-9][.]|[1-9][0-9]+[.]),${version}}`;
+
 export async function attach(ws: WebSocket, windowId: string, cols: number, rows: number, device: string, client: string | null = null): Promise<void> {
   // Held until it's listened to: keys typed while we look aren't lost.
   ws.pause();
@@ -105,26 +157,15 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
 
   const companion = target.session.startsWith(TERMINAL_PREFIX);
   const viewer = VIEWER_PREFIX + randomBytes(4).toString('hex');
-  const term = pty.spawn(
+  const term = startPty(
     'tmux',
-    [
-      '-u',
-      'new-session', '-t', `=${target.session}`, '-s', viewer,
-      ';', 'set-option', 'destroy-unattached', 'on',
-      ';', 'set-option', 'status', 'off',
-      ';', 'set-option', 'mouse', 'on',
-      // Let TUI apps copy to the browser clipboard via OSC 52: tmux forwards the
-      // sequence to the viewer PTY, where xterm's ClipboardAddon writes it out.
-      ';', 'set-option', 'set-clipboard', 'on',
-      ';', 'select-window', '-t', `${viewer}:${windowId}`,
-    ],
+    ['-u', ...openingLine(target.session, viewer, windowId)],
     {
       name: 'xterm-256color',
       cols: clamp(cols, 2, 1000, 80),
       rows: clamp(rows, 2, 500, 24),
       cwd: process.env.HOME,
       env: cleanEnv({ TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'C.UTF-8' }),
-      encoding: null,
     },
   );
 
@@ -155,18 +196,22 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   };
 
   term.onData((data) => {
-    pending.push(data as unknown as Buffer);
+    pending.push(data);
     flushTimer ??= setTimeout(flush, 4);
   });
 
   term.onExit(() => {
     flush();
     cleanup();
-    if (ws.readyState === ws.OPEN) ws.close(1000, 'detached');
+    // Its window went (4404: a page doesn't ask for it again), or only this terminal did.
+    void windowExists(windowId).catch(() => true).then((there) => {
+      if (ws.readyState === ws.OPEN) there ? ws.close(1000, 'detached') : ws.close(4404, 'window not found');
+    });
   });
 
   ws.on('message', (raw, isBinary) => {
-    if (isBinary) return;
+    // Its terminal ended, and the page hasn't heard yet: nothing it says is for anyone.
+    if (isBinary || closed || term.ended) return;
     let msg: ClientMessage;
     try {
       msg = JSON.parse(raw.toString());
@@ -237,7 +282,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
     if (closed) return;
     closed = true;
     leave();
-    tmux('kill-session', '-t', `=${viewer}`).catch(() => {});
+    endViewer(viewer).catch(() => {});
     setTimeout(() => void giveSizeBack(windowId).catch(() => {}), SIZE_BACK_MS).unref();
   }
 }

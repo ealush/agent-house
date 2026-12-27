@@ -907,6 +907,14 @@ export async function giveSizeBack(windowId: string): Promise<void> {
   await tmux(...(read ? ['set-option', '-w', '-t', windowId, '@ah-seen', String(now + 1), ';'] : []), 'resize-window', '-t', windowId, '-x', x, '-y', y, ';', 'set-option', '-w', '-u', '-t', windowId, 'window-size');
 }
 
+/**
+ * Ends a viewer's session, unless it's the last to hold the windows: their own session was ended,
+ * and they'd end with this one. Looked at and done in one step of tmux.
+ */
+export async function endViewer(viewer: string): Promise<void> {
+  await tmux('if-shell', '-F', '-t', `=${viewer}:`, '#{==:#{session_group_size},1}', '', `kill-session -t '=${viewer}'`);
+}
+
 /** Removes viewer sessions left behind by a crashed server, and gives the windows they left small their size back. */
 export async function cleanupViewers(): Promise<void> {
   try {
@@ -914,7 +922,7 @@ export async function cleanupViewers(): Promise<void> {
     for (const line of out.split('\n')) {
       const [name, attached] = fields(line);
       if (name?.startsWith(VIEWER_PREFIX) && attached === '0') {
-        await tmux('kill-session', '-t', `=${name}`).catch(() => {});
+        await endViewer(name).catch(() => {});
       }
     }
     const noted = (await tmux('list-windows', '-a', '-F', '#{window_id} #{@ah-size}')).split('\n').filter((l) => /x\d+$/.test(l)).map((l) => l.split(' ')[0]);
@@ -1216,6 +1224,8 @@ async function pasteOnce(target: string, text: string, { agent = false, shell = 
     p.stderr.on('data', (d) => (err += d));
     p.on('error', reject);
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(err.trim() || `load-buffer exited ${code}`))));
+    // Gone early (no server to load it into), it closes its end of the pipe: its exit says why.
+    p.stdin.on('error', () => {});
     p.stdin.end(typeable(text));
   }).catch(async (err) => {
     await drop();

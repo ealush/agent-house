@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { chromium, devices, firefox, webkit, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 import { chrome } from './reviewHost.ts';
@@ -17,6 +17,7 @@ import { chrome } from './reviewHost.ts';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
 const PHONE: BrowserContextOptions = { ...devices['iPhone 13'] };
+const ENGINES = [['Chromium', chromium, chrome], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()], ['WebKit', webkit, process.env.AH_WEBKIT || webkit.executablePath()]] as const;
 /** [what it is, its width and height, how many rows the request needs, the terminal's font, the page]: heights where the card with a Yes and the one without leave a row more and a row less than that. */
 const CASES: [string, number, number, number, number, BrowserContextOptions][] = [
   ['desktop', 1280, 716, 14, 14, {}],
@@ -29,7 +30,12 @@ const CASES: [string, number, number, number, number, BrowserContextOptions][] =
 ];
 /** Scrolled to its answers in a low window when the next request comes: the reviewer's sizes. */
 const ANOTHER: [string, number, number, BrowserContextOptions][] = [['another on its side', 844, 390, PHONE], ['another on a phone', 390, 370, PHONE], ['another on a desktop', 1280, 340, {}]];
-const MORE = ['scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name)];
+/** Another session needs you, or three do, while a low phone shows a request. */
+const NOTICED: [string, number, number, number][] = [['noticed on its side', 844, 390, 1], ['noticed on a phone', 390, 440, 1], ['noticed on a low phone', 390, 370, 1], ['noticed by three', 844, 390, 3], ['noticed by three on a phone', 390, 440, 3]];
+/** Longer than the terminal: its beginning is out of the host's sight. */
+const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a desktop', 1280, 720, {}], ['cut in a low window', 1280, 420, {}], ['cut on a phone', 390, 676, PHONE], ['cut on its side', 844, 390, PHONE]];
+const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
+const MORE = [...CUT.map(([name]) => name), 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -76,7 +82,7 @@ sleep 600
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle', '-x', '120', '-y', '60');
   const all: [string, string][] = [
     ...CASES.map(([name, , , needs]): [string, string] => [name, command(needs - 6)]),
-    ...MORE.map((name): [string, string] => [name, command(8, /moved|another/.test(name) ? 4 : 2)]),
+    ...MORE.map((name): [string, string] => [name, command(name.startsWith('cut') ? 70 : 8, /moved|another/.test(name) ? 4 : name.startsWith('cut') ? 3 : 2)]),
     ...SWEEPS.flatMap(([size]) => KINDS.map(({ kind, answers }): [string, string] => [`${size} ${kind} ${answers}`, kind === 'edit' ? edit(8, answers) : command(8, answers)])),
   ];
   for (const [i, [name, words]] of all.entries()) {
@@ -101,9 +107,9 @@ const asks = (name: string) => writeFileSync(`${files.get(name)![0]}.go`, '');
 const rowsOf = async (name: string) => Number(ah.tmux('display-message', '-p', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, '#{window_height}'));
 
 /** Its terminal, attached and at rest; `told`: every size sent to the host, `sent`: everything else. */
-async function open(name: string, width: number, height: number, font: number, options: BrowserContextOptions) {
+async function open(name: string, width: number, height: number, font: number, options: BrowserContextOptions, on = browser) {
   const uid = (await windows()).find((w) => w.name === files.get(name)![1])!.uid;
-  const ctx = await browser.newContext({ ...options, viewport: { width, height } });
+  const ctx = await on.newContext({ ...options, viewport: { width, height } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15_000);
   const told: number[] = [];
@@ -345,6 +351,13 @@ for (const [size, width, options] of SWEEPS)
         if (moves.length) wrong.push(`${name}, ${height} px: it doesn't stand still: ${moves.join(' ')}`);
         const at = await card(page);
         if (at.yes) yes++;
+        // Nothing lies over it: its answers are there to press, also at the end of the card.
+        for (const end of at.none ? [] : height === 390 || height === 340 ? [false, true] : [false]) {
+          const began = await page.locator('.term-foot').evaluate((e, end) => { const was = e.scrollTop; if (end) e.scrollTop = e.scrollHeight; return was; }, end);
+          if (end) await page.waitForTimeout(200);
+          await page.waitForFunction(() => !document.querySelector('.term-foot.unseen'), undefined, { timeout: 2000 }).catch(() => wrong.push(`${name}, ${height} px: its answers take no press${end ? ' at its end' : ''}`));
+          await page.locator('.term-foot').evaluate((e, was) => { e.scrollTop = was; }, began);
+        }
         if (at.wrong.length || (at.none ? !at.says || height > 380 : at.reached < at.answers)) wrong.push(`${name}, ${height} px: ${JSON.stringify(at)}`);
       }
       await ctx.close();
@@ -461,5 +474,111 @@ for (const [name, width, height, options] of ANOTHER)
       const seen = await card(page);
       assert.deepEqual([seen.none, seen.wrong, seen.reached], [false, [], 4]);
     }
+    await ctx.close();
+  });
+
+for (const [name, width, height, n] of NOTICED)
+  test(`${name}: at ${width}x${height} what the card asks is in sight, and so is a Yes under it`, { skip, timeout: 60_000 }, async () => {
+    // The host sees all of it, however low the page.
+    const { ctx, page } = await open(name, width, 760, 12, PHONE);
+    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    asks(name);
+    await page.locator('.ask-banner .ask-option').first().waitFor();
+    await page.setViewportSize({ width, height });
+    await page.locator('.ask-banner .ask-command').waitFor();
+    for (const other of others(name, n)) asks(other);
+    await page.waitForFunction((n) => document.querySelectorAll('.nudge').length === n, n);
+    await page.waitForTimeout(700);
+    const lies = (stack: string) => page.evaluate((stack) => {
+      const at = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const [notice, card, said, yes] = [at(stack), at('.term-foot'), at('.ask-banner .ask-command'), at('.ask-banner .ask-option')];
+      const over = (r: DOMRect) => Array.from({ length: Math.ceil(r.height) }, (_, i) => document.elementFromPoint(r.left + r.width / 2, r.top + i)).filter((e) => !e?.closest('.ask-banner')).length;
+      return { over: over(said), yes: over(yes), whole: notice.top >= 0, places: `${stack} ${notice.top}-${notice.bottom}, card ${card.top}-${card.bottom}, command ${said.top}-${said.bottom}` };
+    }, stack);
+    const seen = [await lies('.nudge-stack')];
+    // A word of ah's own as well, one line and two.
+    for (const word of ['Copied the link', "Couldn't copy the link: this browser keeps the clipboard to itself"]) {
+      await page.evaluate((word) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: word })), word);
+      await page.locator('.toast', { hasText: word }).waitFor();
+      await page.waitForTimeout(700);
+      seen.push(await lies('.toast-stack'));
+      await page.waitForFunction(() => !document.querySelector('.toast'), undefined, { timeout: 12_000 });
+    }
+    assert.deepEqual(seen.filter((s) => s.over || s.yes || !s.whole), [], seen.map((s) => s.places).join('; '));
+    await ctx.close();
+  });
+
+// Whatever that is: no list of names, but what's on top where the command is read.
+for (const [engine, type, path] of ENGINES)
+  test(`${engine}: with anything over what the card asks, no press and no key answers it, nor the press that takes it away`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const name = `covered in ${engine}`;
+    const { ctx, page } = await open(name, 1280, 700, 14, {}, own ?? browser);
+    asks(name);
+    const yes = page.locator('.ask-banner .ask-option').first();
+    await yes.waitFor();
+    await page.waitForTimeout(1200);
+    const heard = async (what: string, want = false) => {
+      await page.waitForTimeout(700);
+      assert.equal(existsSync(`${files.get(name)![0]}.got`), want, what);
+    };
+    const at = (await yes.boundingBox())!;
+    const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    const faded = () => yes.evaluate((e) => getComputedStyle(e).opacity !== '1');
+    assert.equal(await faded(), false);
+    /** Over the command's second line alone, or over all of it; `goes` with the next press, as a menu does. */
+    const cover = (all: boolean, goes = false) => page.evaluate(([all, goes]) => {
+      const said = document.querySelector('.ask-command')!.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(document.querySelector('.ask-command')!).lineHeight);
+      const over = document.body.appendChild(document.createElement('aside'));
+      over.id = 'over';
+      over.style.cssText = `position:fixed;z-index:9999;background:#888;left:${said.left}px;width:${all ? said.width : 60}px;top:${said.top + (all ? 0 : line)}px;height:${all ? said.height : line}px`;
+      if (goes) window.addEventListener('pointerdown', () => over.remove(), { capture: true, once: true });
+    }, [all, goes] as const);
+    const uncover = () => page.evaluate(() => document.getElementById('over')?.remove());
+    for (const all of [true, false]) {
+      await cover(all);
+      await press();
+      await heard('a press at once');
+      assert.equal(await faded(), true, 'and it looks so');
+      await press();
+      await heard('a press');
+      await page.locator('.ask-panel').evaluate((e: HTMLElement) => e.focus());
+      await page.keyboard.press('1');
+      await heard('its digit');
+      await yes.evaluate((e: HTMLElement) => e.focus());
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await heard('Enter and Space on it');
+      await page.keyboard.press('Control+Alt+Enter');
+      await heard('the key that approves');
+      await uncover();
+      await press();
+      await heard('a press as it goes');
+      assert.equal(await faded(), false, 'and it looks itself again');
+    }
+    await cover(true, true);
+    await page.waitForTimeout(400);
+    await press();
+    await heard('the press that takes it away');
+    await press();
+    await heard('with nothing over it', true);
+    await ctx.close();
+  });
+
+for (const [name, width, height, options] of CUT)
+  test(`${name}: a request the host sees only the end of says so, and offers every answer its terminal shows, Yes and No`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(name, width, height, 12, options);
+    asks(name);
+    await page.locator('.ask-banner .ask-cut').waitFor();
+    await page.waitForTimeout(1200);
+    assert.deepEqual(await page.locator('.ask-banner .ask-label').allInnerTexts(), ['Yes', "Yes, and don't ask again for ./keys/rotate.sh", 'No, and tell Claude what to do differently']);
+    const seen = await card(page);
+    assert.deepEqual([seen.none, seen.wrong, seen.reached], [false, [], 3], JSON.stringify(seen));
+    const [note, foot] = await Promise.all(['.ask-cut', '.term-foot'].map(async (q) => (await page.locator(q).boundingBox())!));
+    assert.ok(note.y >= foot.y - 1 && note.y + note.height <= foot.y + foot.height + 1, 'the note is in sight');
+    await page.locator('.ask-banner .ask-option').first().click();
+    await until(async () => existsSync(`${files.get(name)![0]}.got`), 5000, 'its Yes answers');
     await ctx.close();
   });

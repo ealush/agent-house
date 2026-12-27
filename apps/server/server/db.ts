@@ -2,9 +2,9 @@
 // The file (and its directory) are created owner-only before first use.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, copyFileSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '../generated/prisma/client.ts';
@@ -182,17 +182,73 @@ function prune(dir: string, keep: number) {
 }
 
 /**
+ * Is a migration recorded as started and never finished (ah was killed during it, or it
+ * failed and couldn't be undone)? Opened for writing, so SQLite first recovers what the
+ * killed process left in its journal.
+ */
+async function cutOff(path: string): Promise<boolean> {
+  if (statSync(path).size === 0) return false;
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(path);
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'").get()) return false;
+    return !!db.prepare('SELECT 1 FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL').get();
+  } finally {
+    db.close();
+  }
+}
+
+/** Which copy was taken before the migration now running: its name, or empty for a new database. */
+function migratingNote(path: string): string {
+  return `${path}.migrating`;
+}
+
+function noteMigrating(path: string, copy: string) {
+  const note = migratingNote(path);
+  writeFileSync(`${note}.new`, copy, { mode: 0o600, flush: true });
+  renameSync(`${note}.new`, note);
+}
+
+/** Put the database back as it was: the copy named, or empty when there was none. */
+function putBack(path: string, copy: string) {
+  if (copy) return restoreDb(join(migrateBackupDir(path), copy), path);
+  for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
+  truncateSync(path, 0);
+}
+
+/**
+ * Undo a migration that was cut off, from the copy noted before it. With no note, or one
+ * older than the newest copy (so about another migration), which copy holds the state isn't
+ * known: change nothing, take no copy (that would push the good ones out), and say so.
+ */
+function undoCutOff(path: string) {
+  const dir = migrateBackupDir(path);
+  const note = migratingNote(path);
+  const copy = existsSync(note) ? readFileSync(note, 'utf8') : null;
+  if (copy === null || (copy !== '' && readdirSync(dir).filter((f) => f.endsWith('.db')).sort().at(-1) !== copy)) {
+    throw new Error(`A migration of ${path} was cut off, and ah can't tell which copy was taken before it, so nothing was changed. With ah stopped, put a copy from ${dir} in its place (and delete its -wal, -shm and -journal files).`);
+  }
+  putBack(path, copy);
+  console.error(`ah: a migration was cut off; the database is back as it was before${copy ? ` (${join(dir, copy)})` : ''}.`);
+}
+
+/**
  * Apply committed migrations; refuses to start the server without a database.
  *
  * A migration that fails must not leave the database half-applied, or marked failed in
  * Prisma's bookkeeping (which `migrate deploy` then refuses forever, P3009): every update
  * after it would fail too. So a database that holds state is copied first (backups/migrate,
  * the newest two kept), and put back when deploy fails; a new one is emptied again. The
- * error still stops the server: the code wants a schema it can't have.
+ * error still stops the server: the code wants a schema it can't have. When ah itself is
+ * killed during a migration, the next start puts the copy back first.
  */
 export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): Promise<void> {
   prepareFile(path);
-  if (await upToDate(path, join(dirname(schema), 'migrations'))) return;
+  if (await upToDate(path, join(dirname(schema), 'migrations'))) {
+    rmSync(migratingNote(path), { force: true });
+    return;
+  }
+  if (await cutOff(path)) undoCutOff(path);
   let saved: string | null = null;
   if (await hasMigrations(path)) {
     const dir = migrateBackupDir(path);
@@ -202,6 +258,8 @@ export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): P
   }
   const prismaPkg = require.resolve('prisma/package.json');
   const cli = join(dirname(prismaPkg), 'build', 'index.js');
+  const copy = saved ? basename(saved) : '';
+  noteMigrating(path, copy);
   try {
     await new Promise<void>((resolve, reject) => {
       const child = execFile(
@@ -217,16 +275,13 @@ export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): P
     });
   } catch (err) {
     try {
-      if (saved) {
-        restoreDb(saved, path);
-        console.error(`ah: migrating failed; the database is back as it was before (${saved}).`);
-      } else {
-        for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
-        truncateSync(path, 0);
-      }
+      putBack(path, copy);
+      rmSync(migratingNote(path), { force: true });
+      if (saved) console.error(`ah: migrating failed; the database is back as it was before (${saved}).`);
     } catch (again) {
       console.error(`ah: migrating failed, and putting the database back failed too: ${(again as Error).message}. The copy taken before is ${saved}.`);
     }
     throw err;
   }
+  rmSync(migratingNote(path), { force: true });
 }

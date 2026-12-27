@@ -1,5 +1,5 @@
 import { onPressOutside } from '../closingPress.ts';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../icons.tsx';
 import { haptic } from '../haptic.ts';
 import { REACTIONS, react, reactionWords, type Reaction } from '../reactions.ts';
@@ -20,6 +20,8 @@ const REACT_AT = 41;
 const BAR = { w: 5 * 40 + 10, h: 46 };
 /** The gap between a pill and the block it's for. */
 const GAP = 6;
+/** The feed still this long after it moved: the buttons come for the words the pointer is on now. */
+const STILL_MS = 400;
 
 /** The block a pointer is on, if it can react: a reply's paragraph, item, code or table. */
 function blockUnder(target: EventTarget | null, scroller: HTMLElement): HTMLElement | null {
@@ -84,19 +86,31 @@ function movedFrom(block: HTMLElement): () => boolean {
   return () => Math.abs(block.getBoundingClientRect().top - at) > 2;
 }
 
+/** Whether any of `block` is on screen in its feed. */
+function seen(block: HTMLElement, scroller: HTMLElement): boolean {
+  const [box, view] = [block.getBoundingClientRect(), scroller.getBoundingClientRect()];
+  return box.bottom > view.top && box.top < view.bottom;
+}
+
 /**
  * The hover buttons and the reactions for a session's feed. `openFor` shows the reactions over a
  * block (a swipe's); `node` is what to draw.
  */
 export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: string) {
   const [hover, setHover] = useState<HTMLElement | null>(null);
-  // The block the reactions are open for, whether the pointer's buttons opened them (they stay, the
-  // reactions over them), and whether the keyboard did (the reactions take it).
-  const [open, setOpen] = useState<{ block: HTMLElement; acts: boolean; keys: boolean } | null>(null);
+  // The block the reactions are open for, where the pointer's buttons stood if those opened them (they
+  // stay, the reactions over them), and whether the keyboard did (the reactions take it).
+  const [open, setOpen] = useState<{ block: HTMLElement; at: { left: number; top: number } | null; keys: boolean } | null>(null);
   const uidRef = useRef(uid);
   uidRef.current = uid;
   const leaving = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const stay = () => clearTimeout(leaving.current);
+  // The conversation goes on by itself, too: where the pointer is, the buttons' place while it's on
+  // them (they stay under the hand), and whether they went because the words moved from under it.
+  const pointer = useRef<{ x: number; y: number } | null>(null);
+  const held = useRef<{ left: number; top: number } | null>(null);
+  const lost = useRef(false);
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const leave = () => {
     clearTimeout(leaving.current);
     leaving.current = setTimeout(() => setHover(null), 180);
@@ -108,8 +122,12 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
     if (!el) return;
     const move = (e: PointerEvent) => {
       if (e.pointerType !== 'mouse') return;
+      pointer.current = { x: e.clientX, y: e.clientY };
       // Pressed: selecting words, not reaching for a button.
-      if (e.buttons) return setHover(null);
+      if (e.buttons) {
+        lost.current = false;
+        return setHover(null);
+      }
       if (e.target instanceof Element && e.target.closest('.block-acts')) return stay();
       const block = blockUnder(e.target, el);
       if (block) {
@@ -120,6 +138,7 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
     // The buttons are drawn outside the feed: onto them is out of it, but not away from them. Said
     // after their own `onEnter`, a leave here took them away as they were reached.
     const out = (e: PointerEvent) => {
+      pointer.current = { x: e.clientX, y: e.clientY };
       if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest('.block-acts'))) leave();
     };
     el.addEventListener('pointermove', move, { passive: true });
@@ -131,17 +150,45 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
     };
   }, [scroller]);
 
-  // Its buttons go once a scroll takes the block from under them.
+  // The feed moves, by a hand or as the agent writes: the buttons stay under a pointer that's on them, go
+  // along while it's still on their words, and else go, to come for the words it rests on then.
   useEffect(() => {
     const el = scroller.current;
-    if (!hover || !el) return;
+    if (!el) return;
+    const under = () => pointer.current && blockUnder(document.elementFromPoint(pointer.current.x, pointer.current.y), el);
+    if (!hover) {
+      held.current = null;
+      if (!lost.current) return;
+      let still: ReturnType<typeof setTimeout> | undefined;
+      const wait = () => {
+        clearTimeout(still);
+        still = setTimeout(() => {
+          if (lost.current) setHover(under());
+          lost.current = false;
+        }, STILL_MS);
+      };
+      wait();
+      el.addEventListener('scroll', wait, { passive: true });
+      return () => {
+        clearTimeout(still);
+        el.removeEventListener('scroll', wait);
+      };
+    }
+    lost.current = false;
     const moved = movedFrom(hover);
-    const away = () => moved() && setHover(null);
-    el.addEventListener('scroll', away, { passive: true });
-    return () => el.removeEventListener('scroll', away);
+    const scrolled = () => {
+      if (!moved()) return;
+      if (held.current && seen(hover, el)) return;
+      if (!held.current && under() === hover) return redraw();
+      lost.current = true;
+      setHover(null);
+    };
+    el.addEventListener('scroll', scrolled, { passive: true });
+    return () => el.removeEventListener('scroll', scrolled);
   }, [hover, scroller]);
 
-  // The reactions open: the block lit under them; a scroll, Esc or a press elsewhere puts them away.
+  // The reactions open: the block lit under them; a scroll, Esc or a press elsewhere puts them away. Over the
+  // pointer's buttons they stay as the conversation goes on by itself: only your own wheel is a scroll there.
   useEffect(() => {
     const el = scroller.current;
     if (!open || !el) return;
@@ -149,7 +196,7 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
     block.classList.add('reacting');
     const close = () => setOpen(null);
     const moved = movedFrom(block);
-    const scrolled = () => moved() && close();
+    const scrolled = () => moved() && !(open.at && seen(block, el)) && close();
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       e.preventDefault();
@@ -157,11 +204,13 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
       close();
     };
     el.addEventListener('scroll', scrolled, { passive: true });
+    el.addEventListener('wheel', close, { passive: true });
     window.addEventListener('keydown', key, true);
     const unpress = onPressOutside((t) => !!t.closest('.reaction-bar, .block-acts'), close);
     return () => {
       block.classList.remove('reacting');
       el.removeEventListener('scroll', scrolled);
+      el.removeEventListener('wheel', close);
       window.removeEventListener('keydown', key, true);
       unpress();
     };
@@ -169,7 +218,7 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
 
   const openFor = useCallback((block: HTMLElement) => {
     setHover(null);
-    setOpen({ block, acts: false, keys: false });
+    setOpen({ block, at: null, keys: false });
   }, []);
 
   const pick = (block: HTMLElement, r: Reaction) => {
@@ -180,16 +229,23 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
   };
 
   const view = scroller.current;
-  const by = open ? (open.acts ? open.block : null) : hover;
-  const acts = view && by?.isConnected ? { block: by, at: actsAt(by, view) } : null;
+  const by = open ? (open.at ? open.block : null) : hover;
+  const acts = view && by?.isConnected ? { block: by, at: open?.at ?? held.current ?? actsAt(by, view) } : null;
   const node = view && (
     <>
       {acts && (
         <BlockActs
           at={acts.at}
           open={!!open}
-          onEnter={stay}
-          onLeave={leave}
+          onEnter={() => {
+            held.current = acts.at;
+            stay();
+          }}
+          onLeave={(e) => {
+            held.current = null;
+            pointer.current = { x: e.clientX, y: e.clientY };
+            leave();
+          }}
           onQuote={() => {
             window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: uidRef.current, kind: 'quote', body: acts.block.innerText.trim() } }));
             setOpen(null);
@@ -197,7 +253,7 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
           }}
           onReact={(keys) => {
             setHover(acts.block);
-            setOpen(open ? null : { block: acts.block, acts: true, keys });
+            setOpen(open ? null : { block: acts.block, at: acts.at, keys });
           }}
         />
       )}
@@ -207,7 +263,7 @@ export function useBlockReactions(scroller: RefObject<HTMLElement | null>, uid: 
   return { openFor, node };
 }
 
-function BlockActs({ at, open, onEnter, onLeave, onQuote, onReact }: { at: { left: number; top: number }; open: boolean; onEnter: () => void; onLeave: () => void; onQuote: () => void; onReact: (keys: boolean) => void }) {
+function BlockActs({ at, open, onEnter, onLeave, onQuote, onReact }: { at: { left: number; top: number }; open: boolean; onEnter: () => void; onLeave: (e: React.PointerEvent) => void; onQuote: () => void; onReact: (keys: boolean) => void }) {
   return (
     <div className="block-acts" style={{ left: at.left, top: at.top }} onPointerEnter={onEnter} onPointerLeave={onLeave}>
       {/* The words under the pointer stay selected while a button is pressed. */}

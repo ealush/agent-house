@@ -16,6 +16,8 @@ const cameUnder = new WeakMap<HTMLElement, { title: HTMLElement; end: number | n
 
 /** A session's open request, or its question. */
 const REQUEST = '.approval, .ask-panel:not(.compact)';
+/** One over a terminal (TerminalSurface.tsx): in a low window it's right under the header, what it asks first. */
+const CARD = '.term-foot';
 
 /** Whether a toast that met the nudges under a session's header went below them: it stays with that. */
 const wentBelow = new WeakMap<HTMLElement, boolean>();
@@ -97,7 +99,10 @@ export function place(el: HTMLElement) {
   };
   if (narrow) {
     const under = headerEnd(el);
-    return at('top', under === null ? null : (nudgesEnd(el, cards) ?? under) + GAP);
+    const top = under === null ? null : (nudgesEnd(el, cards) ?? under) + GAP;
+    // Over the header rather than over what a request asks: its Yes would stand open under words you can't see.
+    const card = top !== null && covers(el, top, document.documentElement, CARD) ? document.querySelector(CARD)!.getBoundingClientRect().top : null;
+    return at('top', card === null ? top : Math.max(0, card - el.offsetHeight));
   }
   const left = window.innerWidth - EDGE - (el.offsetWidth || 320);
   let bottom = EDGE;

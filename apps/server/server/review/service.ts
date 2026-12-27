@@ -29,6 +29,8 @@ import {
   ghViewer,
   prContext,
   pullNumbers,
+  pullStates,
+  type PullState,
   mergePr,
   mergeStatus,
   repoInfo,
@@ -137,6 +139,10 @@ const MERGE_UNREAD = 3;
 const MERGE_KEEP_S = 86_400;
 /** How long "not a pull request" holds (it can become one: an issue never does, a new number may). A PR stays one. */
 const NOT_PULL_KEEP_S = 600;
+/** How a pull request stands is read again after this: checks move, a closed one is opened again; one that's merged stays so. */
+const PULL_STATE_KEEP_S = 30;
+const MERGED_PULL_KEEP_S = 600;
+const PULL_STATES_MAX = 2000;
 
 export type SessionLite = {
   uid: string;
@@ -481,6 +487,10 @@ export class ReviewService {
   private rootOf = new Map<string, string | null>();
   /** "owner/name#n" (lowercased) → whether it's a pull request, and when that was read. */
   private pullsKnown = new Map<string, { pr: boolean; at: number }>();
+  /** The same → how that pull request stood at `at`; `next`: when it may be asked again. */
+  private pullStands = new Map<string, { at: number; next: number; pull: PullState }>();
+  /** The same → the read it's in now, for whoever else asks meanwhile. */
+  private pullReads = new Map<string, Promise<void>>();
   private snapshot: ReviewState = { alerts: [], fixing: [], branches: [], sessions: [] };
   /** The folder each open stack's repository is in. */
   private stackRoots = new Map<string, string>();
@@ -976,9 +986,9 @@ export class ReviewService {
   /**
    * Which of `numbers` are pull requests in `repo` (any state), for a "#286" in a session's words
    * to be a chip only when it names one there. Read from GitHub in one batch, kept: a pull request
-   * for good, "not one" for a while. Only what's known comes back when GitHub can't say.
+   * for good, "not one" (`none`) for a while. One in neither: GitHub has given no word on it.
    */
-  async knownPulls(repo: string, numbers: number[]): Promise<{ repo: string; pulls: number[] }> {
+  async knownPulls(repo: string, numbers: number[]): Promise<{ repo: string; pulls: number[]; none: number[] }> {
     const want = repo.toLowerCase();
     const root = (await this.repos()).find((r) => r.repo.toLowerCase() === want)?.root;
     if (!root) throw new ReviewError(404, `${repo} is not a repository on this host`);
@@ -1002,15 +1012,69 @@ export class ReviewService {
       const rest = ask.filter((n) => !yes.has(n));
       if (rest.length) {
         const found = await pullNumbers(root, repo, rest);
-        if (found) {
-          for (const n of rest) {
-            this.pullsKnown.set(`${want}#${n}`, { pr: found.has(n), at });
-            if (found.has(n)) yes.add(n);
-          }
+        for (const [n, pr] of found ?? []) {
+          this.pullsKnown.set(`${want}#${n}`, { pr, at });
+          if (pr) yes.add(n);
         }
       }
     }
-    return { repo, pulls: [...yes].sort((a, b) => a - b) };
+    const none = [...new Set(numbers)].filter((n) => !yes.has(n) && this.isNone(`${want}#${n}`));
+    return { repo, pulls: [...yes].sort((a, b) => a - b), none: none.sort((a, b) => a - b) };
+  }
+
+  /** Whether GitHub said, not long ago, that this is no pull request. */
+  private isNone(key: string): boolean {
+    const known = this.pullsKnown.get(key);
+    return !!known && !known.pr && now() - known.at < NOT_PULL_KEEP_S;
+  }
+
+  /**
+   * How `numbers` stand in `repo` now, for a pull request a session names to say so where it's
+   * named. One read for all that aren't fresh, shared with whoever asks meanwhile. `at`: when
+   * (epoch seconds) it stood so; `current`: false when GitHub couldn't say how it stands by now.
+   * `none`: those that are no pull requests there. One in neither: GitHub has given no word on it.
+   */
+  async pullStates(repo: string, numbers: number[]): Promise<{ repo: string; pulls: (PullState & { at: number; current: boolean })[]; none: number[] }> {
+    const want = repo.toLowerCase();
+    const root = (await this.repos()).find((r) => r.repo.toLowerCase() === want)?.root;
+    if (!root) throw new ReviewError(404, `${repo} is not a repository on this host`);
+    const key = (n: number) => `${want}#${n}`;
+    const asked = [...new Set(numbers)];
+    const isNone = (n: number) => this.isNone(key(n));
+    const stale = asked.filter((n) => !isNone(n) && (this.pullStands.get(key(n))?.next ?? 0) <= now());
+    const rest = stale.filter((n) => !this.pullReads.has(key(n)));
+    if (rest.length) {
+      const read = this.readPulls(root, repo, rest).finally(() => rest.forEach((n) => this.pullReads.delete(key(n))));
+      for (const n of rest) this.pullReads.set(key(n), read);
+    }
+    await Promise.all(new Set(stale.map((n) => this.pullReads.get(key(n)))));
+    const none = asked.filter(isNone).sort((a, b) => a - b);
+    const pulls = asked.flatMap((n) => {
+      const s = none.includes(n) ? undefined : this.pullStands.get(key(n));
+      return s ? [{ ...s.pull, at: s.at, current: s.next > now() }] : [];
+    });
+    return { repo, pulls: pulls.sort((a, b) => a.number - b.number), none };
+  }
+
+  private async readPulls(root: string, repo: string, numbers: number[]): Promise<void> {
+    const found = await pullStates(root, repo, numbers);
+    if (!found) return;
+    const at = now();
+    for (const [n, pull] of found) {
+      const key = `${repo.toLowerCase()}#${n}`;
+      this.pullStands.delete(key);
+      if (!pull) {
+        this.pullsKnown.set(key, { pr: false, at });
+        continue;
+      }
+      this.pullsKnown.set(key, { pr: true, at });
+      this.pullStands.set(key, { at, next: at + (pull.state === 'merged' ? MERGED_PULL_KEEP_S : PULL_STATE_KEEP_S), pull });
+    }
+    // The oldest go first: one read again was put last.
+    for (const key of this.pullStands.keys()) {
+      if (this.pullStands.size <= PULL_STATES_MAX) break;
+      this.pullStands.delete(key);
+    }
   }
 
   /** A branch before another when its head is an ancestor: bottom of the stack first. */

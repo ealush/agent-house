@@ -57,6 +57,8 @@ function gitStdin(cwd: string, env: Record<string, string>, args: string[], inpu
       if (code === 0) resolvePromise();
       else reject(new GitError(err.trim() || `git ${args[0]} failed`));
     });
+    // Gone before it read everything, it closes its end of the pipe: its exit says why.
+    p.stdin.on('error', () => {});
     p.stdin.end(input);
   });
 }
