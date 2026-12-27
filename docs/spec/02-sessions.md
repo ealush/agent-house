@@ -173,7 +173,12 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   the terminal would keep the message for whatever it draws first) or while a picker is the last thing on its screen,
   whatever its footer says (its update offer takes Enter as "Update now"). The
   message stays queued and goes in once the agent is at its prompt.
-- Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`,
+- At a usage limit whose reset the provider named, nothing of it goes in before then: the
+  agent would refuse each message in turn. Nor does what another session or ah itself says,
+  which joins the queue; what you send, and Send now, go in at once, and a queued message
+  that switches the model does, since a limit can be one model's. It's over as soon as the
+  agent answers something, whatever the notice on its screen still says (CND-5).
+- Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`, `limit`,
   `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that
   takes messages mid-turn, `box`: unsent text in its terminal's box, or `covered`:
   a screen over that box) and since when its oldest was queued;
@@ -181,7 +186,8 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   agent comes up waits for the agent (`starting`), never for a turn, though the screen moves
   as the agent draws itself; the ways to start stay away while it waits. Held past
   `queue.maxWait` (600 s; 0 waits quietly) it alerts once each time it sticks,
-  never when a question or screen already alerted "needs you", and behind a
+  never when a question or screen already alerted "needs you", never for a usage limit
+  (the wait counts from its reset), and behind a
   running turn or a covered box only after six times as long.
 - Past `queue.maxWait`, for an agent that takes a message into its running turn
   (preset `midTurnInput`: Claude Code, at its next tool call), the oldest goes in

@@ -136,6 +136,28 @@ export class RecoveryEngine {
     return this.view(conversationKey(w.agent ?? w.harness ?? '', w.harnessId ?? undefined, w.uid));
   }
 
+  /**
+   * When the provider lets a session's agent go on, while it's at a usage limit: by its conversation,
+   * to the second, else by the notice on its screen. Null when no time was named, and once the agent
+   * went on: more was bought, or another account signed in, and the notice is still on its screen. Null
+   * too while an attempt to go on is made: "Go on now" is your word that it can.
+   */
+  limitedUntil(w: Pick<WindowView, 'uid' | 'agent' | 'harnessId' | 'limit' | 'limitResetsAt'>): number | null {
+    const key = conversationKey(w.agent ?? '', w.harnessId ?? undefined, w.uid);
+    const row = this.rows.get(key);
+    if (row?.state === 'resuming') return null;
+    const said = row?.reason === 'rate_limit' ? row.resetsAt : null;
+    const shown = w.limit && w.limitResetsAt && !this.isOver(key, w.limit, w.limitResetsAt) ? w.limitResetsAt : null;
+    const until = said ?? shown;
+    return until && until > now() ? until : null;
+  }
+
+  /** The limit a screen's notice names is one the session has already gone on from. */
+  private isOver(key: string, text: string, resetsAt: number | null | undefined): boolean {
+    const done = this.settled.get(key);
+    return !!done && (text === done.evidence || (!!resetsAt && !!done.resetsAt && resetsAt <= done.resetsAt + 120));
+  }
+
   private async event(key: string, state: string, detail: string) {
     await this.db.recoveryEvent.create({ data: { key, at: now(), state, detail: detail.slice(0, 1000) } });
   }
@@ -160,8 +182,7 @@ export class RecoveryEngine {
   async note(uid: string, key: string, f: Finding, source: 'transcript' | 'screen' | 'lifecycle', mark: number): Promise<void> {
     await this.load();
     if (f.reason === 'unknown') return;
-    const done = this.settled.get(key);
-    if (source === 'screen' && done && (f.text === done.evidence || (f.resetsAt && done.resetsAt && f.resetsAt <= done.resetsAt + 120))) return;
+    if (source === 'screen' && this.isOver(key, f.text, f.resetsAt)) return;
     const prev = this.rows.get(key);
     // The same thing seen again (a notice still on screen, one error line): nothing new.
     if (prev && prev.reason === f.reason && ACTIVE.concat(['needs_user', 'stopped', 'failed']).includes(prev.state) && (prev.state !== 'resuming' || source === 'screen')) {

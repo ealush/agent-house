@@ -465,6 +465,28 @@ test('a queue held past its wait is told once each time it sticks; never for a q
   assert.deepEqual(sent, []);
 });
 
+test('a queue waiting out a usage limit alerts nobody, and its wait after that counts from the reset', (t) => {
+  const at = clock(t);
+  const push = new Push();
+  const sent: string[] = [];
+  (push as any).send = (_event: string, p: { title: string; body: string }) => sent.push(p.body);
+  const held = (reason: string, status = 'idle') => [{ ...win('a', status), title: 'A', queued: 3, queueHeld: { reason, since: 1_700_000_000 } }];
+  at(0);
+  push.observe([], undefined, 600);
+  for (const s of [10, 700, 9000, 18_000]) {
+    at(s);
+    push.observe(held('limit'), undefined, 600);
+  }
+  assert.deepEqual(sent, [], 'it goes in by itself, at a time that’s known');
+  // The reset: the first is in, the others wait for its turn as any would.
+  at(18_010);
+  push.observe(held('working', 'busy'), undefined, 600);
+  assert.deepEqual(sent, []);
+  at(18_010 + 3700);
+  push.observe(held('working', 'busy'), undefined, 600);
+  assert.equal(sent.length, 1, 'a turn that never ends is still told');
+});
+
 test('how long a queue on another host has waited is counted here, whatever its clock says', (t) => {
   const at = clock(t);
   const push = new Push();

@@ -287,7 +287,7 @@ struct SessionDTO: Codable, Equatable, Sendable {
     }
 
     struct QueueHeld: Codable, Equatable, Sendable {
-        /// "working", "prompt", "gate", "starting", "agent-gone", "confirming"; a newer one reads as "working".
+        /// "working", "prompt", "gate", "limit", "starting", "agent-gone", "confirming"; a newer one reads as "working".
         let reason: String
         /// Epoch seconds when the oldest queued message was queued.
         let since: Double

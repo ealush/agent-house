@@ -1119,6 +1119,7 @@ core.connect({
     spaceFolder: (name) => spaces.ownFolder(name),
     interruptions: () => interruptions.state(),
     recoveryOf: (s) => recovery.viewOf(s),
+    limitedUntil: (w) => recovery.limitedUntil(w),
   },
   projects: knownProjects,
   trustedSpaces: knownSpaces,

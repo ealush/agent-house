@@ -41,13 +41,14 @@ const now = () => Math.floor(Date.now() / 1000);
 
 /**
  * Why a session's queue isn't going in now (WindowView.queueHeld): its turn runs (`working`), it
- * asks you something (`prompt`) or shows a sign-in or trust screen (`gate`), its agent is still
+ * asks you something (`prompt`) or shows a sign-in or trust screen (`gate`), its agent is at a usage
+ * limit whose reset the provider named (`limit`), its agent is still
  * starting or has left its window (`agent-gone`), or the last one ah typed isn't in its
  * conversation yet (`confirming`). Past `queue.maxWait` its turn alone holds nothing any more, for
  * an agent that takes messages during it: only text somebody left in its box (`box`) or a screen
  * over that box (`covered`) does.
  */
-export type QueueHold = 'working' | 'prompt' | 'gate' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered';
+export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered';
 
 /** What a held queue waits for, in words (a stuck queue's alert). Pure. */
 export function holdWords(reason: QueueHold): string {
@@ -55,6 +56,7 @@ export function holdWords(reason: QueueHold): string {
     case 'working': return 'Its turn is still going';
     case 'prompt': return 'It asks you something first';
     case 'gate': return 'A screen in front of its prompt needs you first';
+    case 'limit': return 'Its agent is at its usage limit';
     case 'starting': return 'Its agent is still starting';
     case 'agent-gone': return "Its agent isn't running in its window: resume it";
     case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
@@ -92,6 +94,8 @@ export type QueueRuntime = {
   paste(windowId: string, text: string, enter: boolean, w?: WindowView, id?: string): Promise<void>;
   /** Its agent isn't in its window any more, its shell left behind (Core.agentGone): nothing is typed there. */
   agentGone?: (w: WindowView) => boolean;
+  /** Its agent is at a usage limit, until a time that's known (RecoveryEngine.limitedUntil): it would refuse what's typed. */
+  limited?: (w: WindowView) => boolean;
   /** Its agent takes a message typed during a turn into that turn, at its next step (Preset.midTurnInput). */
   midTurn?: (w: WindowView) => boolean;
   /** Seconds the oldest queued message waits for the turn to end before it goes in mid-turn (`queue.maxWait`; 0: never). */
@@ -1028,6 +1032,11 @@ export class QueueManager {
       // would run as a command there. It waits for an agent in the window.
       if (this.rt.agentGone?.(w)) {
         hold('agent-gone');
+        continue;
+      }
+      // One that takes it to another model may go through: a limit can be one model's.
+      if (this.rt.limited?.(w) && !this.items(w.uid)[0]?.launchChange) {
+        hold('limit');
         continue;
       }
       await this.rt.withInput(w.uid, async () => {

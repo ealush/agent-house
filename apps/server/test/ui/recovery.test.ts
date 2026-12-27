@@ -71,3 +71,27 @@ test('desktop: a limited session says until when; switching recovery on schedule
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('what’s queued at the limit says it goes in at the reset, and Send now still sends it', { skip, timeout: 120_000 }, async () => {
+  const s = await launch(ah, 'claude', ah.project, 'Queued at a limit');
+  const send = (text: string) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text } });
+  const view = async () => (await windows(ah)).find((w) => w.uid === s.uid);
+  await send('SLOW 2500');
+  await until(async () => (await view())?.status === 'busy', 15_000, 'working');
+  await send('RATELIMIT 900');
+  await send('then update the changelog');
+  await until(async () => (await view())?.queueHeld?.reason === 'limit', 30_000, 'held at its limit');
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+  await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  await page.goto(`http://localhost:${ah.port}/#${s.uid}`, { waitUntil: 'networkidle' });
+  await page.getByText('Sent once its usage limit resets').first().waitFor({ timeout: 15_000 });
+  await shot(page, 'queue-1-at-a-limit.png');
+  await page.getByRole('button', { name: 'Send now' }).first().click();
+  await until(async () => !(await view())?.queued, 15_000, 'your word sends it');
+  await page.getByText('Sent once its usage limit resets').first().waitFor({ state: 'detached', timeout: 15_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

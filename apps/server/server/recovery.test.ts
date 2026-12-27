@@ -172,7 +172,8 @@ async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[
     changed: () => {},
   });
   const tick = (agent: string | null, status: string, more: object = {}) => engine.tick([{ uid: 'u1', agent, status, harnessId: 'c1', ...more } as unknown as WindowView]);
-  return { did, tick, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
+  const until = (more: object = {}) => engine.limitedUntil({ uid: 'u1', agent: harness, harnessId: 'c1', ...more } as unknown as WindowView);
+  return { did, tick, until, engine, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
 }
 const muse = (event: object) => JSON.stringify({ payload_type: 'runtime.session', payload: { kind: 'run', event } });
 
@@ -239,4 +240,43 @@ test('an agent whose conversation is a database is seen going on too, by when it
     if (how === 'refused') assert.ok(did.length > 1, 'no answer: tried again');
     else assert.deepEqual([did.length, state()], [how === 'by you' ? 0 : 1, undefined], how);
   }
+});
+
+test('at its limit until the time the provider named, and no longer than it takes the agent to go on', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const seconds = () => Math.floor(Date.now() / 1000);
+  const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
+  const line = (text: string, error = false) => JSON.stringify({ type: 'assistant', isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+  const resets = seconds() + 3590;
+  const notice = { limit: 'Session limit · resets 9am', limitResetsAt: seconds() + 3600 };
+
+  const lines: string[] = [];
+  const a = await engineOn('claude', { lines });
+  assert.equal(a.until(), null);
+  assert.equal(a.until(notice), notice.limitResetsAt, 'its screen says so before its conversation is read');
+  await a.tick('claude', 'busy');
+  lines.push(line(`Claude AI usage limit reached|${resets}`, true));
+  await a.tick('claude', 'idle', notice);
+  assert.equal(a.until(notice), resets, 'to the second in its conversation, to the minute on its screen');
+  later(3595);
+  assert.equal(a.until(notice), null, 'the reset has passed');
+
+  // More bought, or another account: it answers, and the notice is still on its screen.
+  const more: string[] = [];
+  const b = await engineOn('claude', { lines: more });
+  const again = { limit: 'Session limit · resets 2pm', limitResetsAt: seconds() + 7200 };
+  await b.tick('claude', 'busy');
+  more.push(line(`Claude AI usage limit reached|${again.limitResetsAt}`, true));
+  await b.tick('claude', 'idle', again);
+  assert.equal(b.until(again), again.limitResetsAt);
+  more.push(line('Done'));
+  await b.tick('claude', 'idle', again);
+  assert.equal(b.until(again), null, 'it went on');
+
+  // "Go on now": you may know better than the notice.
+  const c = await engineOn('claude', { lines: [] });
+  await c.tick('claude', 'idle', again);
+  assert.equal(c.until(again), again.limitResetsAt);
+  await c.engine.control('u1', 'retry', [{ uid: 'u1', agent: 'claude', status: 'idle', harnessId: 'c1' } as unknown as WindowView]);
+  assert.deepEqual([c.did, c.until(again)], [['Go on'], null]);
 });

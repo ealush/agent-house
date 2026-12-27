@@ -18,6 +18,7 @@ enum QueueHold {
         switch held.reason {
         case "prompt": why = "Sent once you answer it"
         case "gate": why = "Sent once you answer above"
+        case "limit": why = "Sent once its usage limit resets"
         case "starting": why = "Sent once its agent has started"
         case "agent-gone": why = "Its agent isn’t running: resume it to send"
         case "confirming": why = "Sent once the last one shows in its conversation"
