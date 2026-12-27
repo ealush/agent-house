@@ -79,6 +79,14 @@ if [[ "$publish" -eq 1 && "$notarize" -eq 0 ]]; then
   exit 2
 fi
 
+# A Mac release carries the version of the commit it's built from, and main is raised to the next one
+# once the iPhone's is submitted (docs/app-store-auto-release.md). Said now, not after the build.
+app_version="$(awk '/MARKETING_VERSION:/{print $2; exit}' project.yml)"
+if [[ "$publish" -eq 1 && -n "$tag" && "$tag" != *"v${app_version}" ]]; then
+  echo "Can't release $tag from this commit: the app here is $app_version. A version's Mac release comes before main is raised to the next one. For $tag, tag the last commit whose project.yml says ${tag##*v}; or release $app_version." >&2
+  exit 2
+fi
+
 if [[ ! -d AgentHubNative.xcodeproj || project.yml -nt AgentHubNative.xcodeproj/project.pbxproj ]]; then
   ./scripts/bootstrap.sh
 fi
