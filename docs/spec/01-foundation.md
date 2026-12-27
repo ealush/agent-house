@@ -21,8 +21,8 @@ decides what a session is doing.
 
 - Every process lives in a tmux window. ah's per-window metadata lives in
   tmux user options (`@ah-harness`, `@ah-harness-id`, `@ah-state`,
-  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-call`, `@ah-model`, `@ah-seen`,
-  `@ah-size`).
+  `@ah-state-at`, `@ah-done-at`, `@ah-detail`, `@ah-ask`, `@ah-wants`, `@ah-call`, `@ah-model`,
+  `@ah-seen`, `@ah-size`).
 - Each viewer is its own throwaway tmux session grouped with the target
   (`server/terminal.ts`), so devices look at different windows independently,
   and tmux reaps a viewer when its connection goes.
@@ -183,11 +183,14 @@ In a pane too short for its answers (a phone with its keyboard up) those in sigh
 "Cancel" is one too, as its foot says that Esc cancels: never a yes without a no. A job, a continuation or anything else
 that runs with nobody there gives no such yes, whoever set it up (`unattended`); its no goes in.
 
-Two requests that are cut off and show the same rows are one to ah: an answer given for the
-first can reach the second.
+Two requests that are cut off and show the same rows are told apart by the answer between them: a session's answers are
+counted, and the count is part of `askId` (`server/answers.ts`). It moves on only once an answer went in and the request
+was seen to go, or four seconds passed; no redraw moves it. So the same tap again never answers the next request. An
+answer typed in the terminal itself isn't counted: there, only a hook's report tells the two apart.
 
 Nothing inside a request is ever taken for something that moves: only a spinner over it or
-under it, and the countdown under the line that ends Claude Code's command. Right before
+under it, and the countdown under the line that ends Claude Code's command. (On a sign-in there's nothing
+to approve: a spinner is that wherever it stands alone, beside the field too.) Right before
 the key goes in, every row of the request is compared with the one the answer was given for.
 
 An answer goes only to the request it was given for. Right before its key the
@@ -236,9 +239,21 @@ what the agent is doing, and what it is blocked on into the window's options.
 It works with ah down and never fails loudly. Any CLI can report:
 `ah-hook.js <preset> <working|waiting|done> [id]`.
 
+A session has one state for all its agents, and the main agent goes on while a subagent's request waits: its next
+hook says "working" or "done". So a permission notice is also kept by itself (`@ah-wants`: when, and what), and the
+session keeps waiting for as long as its screen has that request, with the same id, clock and alert. It's over when
+the screen no longer has it; the notice goes once the input box has stood for a second. One an agent asked after
+that notice waits for its own.
+
 `PermissionRequest` names the very call Claude Code asks about, a subagent's too: of a
-command it writes `@ah-told`, a SHA-256 of it without spaces and line breaks, never the
-command, in front of those that wait already. Claude Code draws a request while that hook still
+command it writes `@ah-told`, a digest, never the command, in front of those that wait already:
+half a SHA-256 of it without spaces and line breaks, half a one of it to the letter. The first half finds
+it on the screen, where a window breaks rows of its own. The second tells it from another with the same
+letters: `cd app # tidy up`, then `rm -rf ~/work` on a line of its own, isn't
+`cd app # tidy up rm -rf ~/work`. A client gets the hook's words for a command only where that half is
+theirs and no row's end speaks against them (a row ends at a space only where the next word had no
+room); else the rows as they're drawn. While two such commands wait or have begun, the owner's card says that it may not be
+all, and nobody else says yes. Claude Code draws a request while that hook still
 runs but waits for the one before a call, so `PreToolUse` writes the digest of a command as it
 begins (with a capital). What the same agent asked before is kept then (all in capitals): it may be
 over, or still be drawn, and as long as nothing asked since it counts for the owner's card. A command with a hidden sign, in it or in what's said of it, is told as
@@ -265,7 +280,8 @@ The warning changes neither the request's id nor its clock.
 - Peers trust with revocable tokens: made in Settings → Security on the peer, by a person signed in;
   `ah peers trust <peer> <token>` on the hub.
 - The Inbox, sidebar, switcher and History merge every host; keys are
-  `host/uid` for peers.
+  `host/uid` for peers. A terminal is its host's too: tmux numbers windows alike on every machine,
+  so a number alone never says which one.
 - A session moves to another host with `ah move` or *Move to another machine*
   ([CND-3](13-conductor.md), [HSE-8](20-one-house.md#hse-8-moving-a-session)).
 - A machine that runs sessions for this ah, rather than one of its own, is a joined
@@ -277,7 +293,7 @@ The warning changes neither the request's id nor its clock.
   [Configuration](../configuration.md).
 - `~/.local/state/ah/` (owner-only): `ah.db` (registry, prompts, chats,
   subscriptions, environment, snapshots index, search index), `auth.json`,
-  `local-token`, `peer-tokens.json`, `push.json`, `vapid.json`, `drafts.json`,
+  `local-token`, `peer-tokens.json`, `push.json`, `push-told.json`, `vapid.json`, `drafts.json`,
   `harnesses.json`, `hidden.json`, `spaces.json` (removed Spaces), `audit.log`.
 - `~/.cache/ah/uploads/`: files sent from devices.
 

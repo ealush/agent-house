@@ -21,7 +21,7 @@ const fixture = (name: string) => JSON.parse(readFileSync(join(root, '../../pack
 
 type Status = 'waiting' | 'busy' | 'attention' | 'idle';
 const now = Math.floor(Date.now() / 1000);
-type More = { /** The session used last. */ used?: string; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
+type More = { /** The session used last. */ used?: string; /** The command a session's hook told of. */ told?: Record<string, string>; /** What a session asks, when it isn't the usual question. */ asks?: Record<string, string>; /** Or a request as the host reads it off the screen. */ requests?: Record<string, Ask>; /** Or the part of a question of several it's at. */ dialog?: Record<string, NonNullable<Ask['dialog']>>; /** When the turn of what waits began. */ turn?: number | null; /** When what waits asked. */ since?: number; /** The host's name for a request, when it isn't made of its words; null: an older host, which sends none. */ askId?: string | null; /** The answers of a session that asks, when they aren't the usual one. */ choices?: Array<{ key: string; label: string; description?: string }>; /** A decision that waits, by its title. */ decision?: string; /** What it can be answered with, when it isn't a go-ahead. */ answers?: string[]; /** Last used on another device. */ from?: { client: string; device: string; title: string } };
 /** The fixture's state with these sessions, by name. */
 function stateOf(sessions: Record<string, Status>, more: More = {}) {
   const state = fixture('state');
@@ -39,6 +39,7 @@ function stateOf(sessions: Record<string, Status>, more: More = {}) {
     busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'busy' ? now - 5 : status === 'waiting' ? (more.turn === undefined ? now - 300 : more.turn) : null,
     ...(status === 'waiting' && more.since ? { waitingSince: more.since } : {}),
     askId: status === 'waiting' ? askId(title) : null,
+    ...(more.told?.[title] ? { detail: `$ ${more.told[title]}` } : {}),
     ask: status !== 'waiting' ? null : more.requests?.[title] ?? (more.dialog?.[title] ? { kind: 'choice', text: more.dialog[title].question, dialog: more.dialog[title] } : { kind: 'question', text: more.asks?.[title] ?? 'Where should sessions live?', options: more.choices ?? [{ key: '1', label: 'Postgres' }] }),
   }));
   return state;
@@ -315,7 +316,7 @@ test("a request's line says what waits, not the question every request ends in; 
     Long: { kind: 'tool', cut: true, text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  psql --file verify.sql\n  rm -rf ./dist\nDo you want to proceed?' },
   };
   for (const size of [desktop, { width: 393, height: 852 }]) {
-    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests });
+    const { ctx, page, errors } = await open(browser, dist, size, { First: 'waiting', Tool: 'waiting', Command: 'waiting', Long: 'waiting' }, { requests, told: { Command: './keys/rotate.sh --all' } });
     await reads(page, ['Needs you', 'First', 'Tool', 'Command', 'Long'], 'four');
     if (process.env.AH_UI_SHOTS) await page.screenshot({ path: join(process.env.AH_UI_SHOTS, `inbox-lines-${size.width}.png`) });
     const line = (name: string) => named(page, '.need-line', name).locator('.need-ask').innerText();

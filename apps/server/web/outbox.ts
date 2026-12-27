@@ -195,12 +195,12 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * A refusal is thrown, as the send's own would be. Not once `still` says no: the session has asked
  * something since, and would take the message for its answer.
  */
-export async function sendAgain(client: HostApi, uid: string, text: string, id: string, tries = 3, apart = 2000, still: () => boolean | Promise<boolean> = () => true): Promise<SendResult | null> {
+export async function sendAgain(client: HostApi, uid: string, text: string, id: string, tries = 3, apart = 2000, still: () => boolean | Promise<boolean> = () => true, prompt?: string): Promise<SendResult | null> {
   for (let i = 0; i < tries; i++) {
     if (i) await sleep(apart);
     try {
       if (!(await still())) return null;
-      return await client.send(uid, text, true, id);
+      return await client.send(uid, text, true, id, prompt);
     } catch (e) {
       if (e instanceof ApiError) throw e;
     }

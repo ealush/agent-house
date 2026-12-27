@@ -8,7 +8,7 @@ import { clearWords, keptCount } from './wordsOut.ts';
 
 export type Overview = {
   passkeys: Array<{ id: string; label: string; rpID: string; createdAt: number; lastUsedAt: number }>;
-  sessions: Array<{ id: string; label: string; via: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean; /** The passkeys that can have made it: more than one when it can't be told. Older hosts don't say. */ madeWith?: string[] }>;
+  sessions: Array<{ id: string; label: string; via: string; createdAt: number; lastSeenAt: number; expiresAt: number; current: boolean; /** An app's unused too long to get in: only its alerts go on, till `expiresAt`. Older hosts don't say. */ alertsOnly?: boolean; /** The passkeys that can have made it: more than one when it can't be told. Older hosts don't say. */ madeWith?: string[] }>;
   tokens: Array<{ id: string; name: string; createdAt: number; lastUsedAt: number }>;
   /** The app's devices (iPhone, iPad, Mac): each a key enrolled with a setup code. Older hosts send none. */
   devices?: Array<{ id: string; label: string; createdAt: number; lastUsedAt: number; current: boolean }>;

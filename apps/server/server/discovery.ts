@@ -1164,6 +1164,8 @@ const DISCOVERERS: Record<string, () => Promise<Transcript[]>> = {
 
 let last: { at: number; value: Transcript[] } | null = null;
 let running: Promise<Transcript[]> | null = null;
+/** How many scans were begun. */
+let scans = 0;
 
 /**
  * A title from a first prompt reads like a title: no "[Image #1]" or
@@ -1197,6 +1199,7 @@ export function forgetTranscript(file: string): void {
 /** All discoverable transcripts, newest first. Rescans at most every `maxAgeMs`. */
 export async function discover(maxAgeMs = 15_000): Promise<Transcript[]> {
   if (last && Date.now() - last.at < maxAgeMs) return last.value;
+  if (!running) scans++;
   running ??= Promise.all(Object.values(DISCOVERERS).map((d) => d().catch(() => [])))
     .then((lists) => {
       const value = lists
@@ -1209,4 +1212,32 @@ export async function discover(maxAgeMs = 15_000): Promise<Transcript[]> {
     })
     .finally(() => ((running = null), putAway.clear()));
   return running;
+}
+
+/** Conversations looked for afresh, when, and until the look has ended: one its agent hasn't written yet doesn't cost a scan at every ask. */
+const looked = new Map<string, { at: number; ended: Promise<unknown> }>();
+const LOOK_AGAIN_MS = 3000;
+
+/** One conversation, from the last scan (`maxAgeMs`), or by a new one when it isn't in it: it may have begun since. */
+export async function discoverOne(harness: string, harnessId: string, maxAgeMs = 15_000): Promise<Transcript | undefined> {
+  const pick = (list: Transcript[]) => list.find((t) => t.harness === harness && t.harnessId === harnessId);
+  const asked = scans;
+  const found = pick(await discover(maxAgeMs));
+  if (found) return found;
+  const key = `${harness}:${harnessId}`;
+  const before = looked.get(key);
+  if (before && Date.now() - before.at < LOOK_AGAIN_MS) {
+    // Somebody else asked a moment ago: what their look finds is in the list once it has ended.
+    await before.ended;
+    return pick(last?.value ?? []);
+  }
+  const look = (async () => {
+    // Only one begun since it was asked for counts: one under way before may have been past its place already.
+    let now: Transcript | undefined;
+    if (scans === asked || running) do now = pick(await discover(0)); while (!now && scans === asked);
+    return now;
+  })();
+  if (looked.size > 1000) looked.clear();
+  looked.set(key, { at: Date.now(), ended: look.catch(() => {}) });
+  return look;
 }

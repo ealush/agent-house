@@ -116,7 +116,9 @@ CI needs none of its signing secrets.
 - The server binds loopback only and never changes its own exposure; no plain-http fallback.
 - Restarting `ah` never ends sessions: tmux belongs to `ah-tmux.service`.
 - Never spoof Origin or Tailscale identity headers, reuse the host's CLI token in the app,
-  or loosen admission (`apps/server/server/admission.ts`) outside its tests.
+  or loosen admission (`apps/server/server/admission.ts`) outside its tests. One exception, the
+  owner's decision of 27 December 2026: the app may sign out (`POST /api/auth/logout`, that path
+  exactly) without an Origin when its sign-in is idle and only its alerts go on.
 - Secrets stay out of the tree, logs, fixtures and generated files: device keys in the
   Keychain, the APNs `.p8` beside the host config, App Store Connect keys in `~/.config`.
 - State is the user's: `~/.local/state/ah` (SQLite, registry), `~/.config/ah`, tmux. Nothing

@@ -106,7 +106,7 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         <GateText text={w.ask.text} gate={w.ask.gate} />
       </div>
     );
-  const parts = readAsk(w.ask, w.detail);
+  const parts = readAsk(w.ask, w.detail, w.agent);
   return (
     <div className="ask-summary" id={id}>
       {/* The question says it all when it asks to send what's listed under it. */}
@@ -135,7 +135,7 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
   );
 }
 
-const terminalTextOf = (w: Win) => (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail).context : undefined);
+const terminalTextOf = (w: Win) => (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail, w.agent).context : undefined);
 
 /** Everything else the screen says, on request, under the answers: what they approve stays right above them. */
 export function TerminalText({ w }: { w: Win }) {
