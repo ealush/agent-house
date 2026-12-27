@@ -394,7 +394,9 @@ export class Interruptions {
    * it was, with why, for you to restore or dismiss.
    */
   notStarted(uid: string, was: Interrupted, error: string) {
-    if (!this.deps.record(uid)) return;
+    const r = this.deps.record(uid);
+    // (Ended by you as ah gave up on it: that stands.)
+    if (!r || meant(r)) return;
     this.deps.setMeta(uid, INTERRUPTED, { ...was, failed: { at: now(), error: error.slice(0, 300) } });
     this.deps.changed();
   }

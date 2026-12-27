@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { causeOf, Interruptions, INTERRUPTED, lastStep, noteFor, stepOf, type Interrupted, type InterruptionDeps } from './interruptions.ts';
-import { endingOf } from './ending.ts';
+import { endingOf, endMark } from './ending.ts';
 import { unwrapMessage } from './envelope.ts';
 import { REVIVES } from './revive.ts';
 import type { QueueItem } from './queue.ts';
@@ -333,4 +333,14 @@ test('one ah stopped itself for a move that was cut off is yours to restore: tol
   assert.equal(b.records.get('a')!.meta['ah.endedBy'], undefined);
   assert.equal(b.alerts.length, 1);
   assert.equal(REVIVES.has(i.cause), false);
+});
+
+test('its agent didn’t start as ah brought it back: interrupted again, unless it was ended meanwhile', () => {
+  const b = bed();
+  const x = new Interruptions(b.deps);
+  for (const id of ['a', 'b']) b.records.set(id, rec(id, { lifecycle: 'ended' }));
+  b.records.get('b')!.meta['ah.endedBy'] = endMark(b.records.get('b'), 'you');
+  for (const id of ['a', 'b']) x.notStarted(id, { cause: 'tmux_server', at: 1, lastSeenAt: 1, incident: 'x', lastStatus: 'idle', midTurn: false }, 'it may be missing');
+  assert.deepEqual(['a', 'b'].map((id) => endingOf(b.records.get(id), true)), ['cut', 'left']);
+  assert.deepEqual(x.list().map((r) => r.uid), ['a']);
 });

@@ -843,7 +843,8 @@ before), and one with no conversation saved yet (an agent never sent a message: 
 saves nothing to resume), which stays listed with why. One that fails keeps its interruption
 with `failed: { at, error }`, shown in `ah restore` and `/api/interruptions`, and isn't tried
 again by itself; so does one whose agent doesn't start (still at the shell half a minute after
-its resume was typed: its window goes). A dismiss while a restore is under way wins. An ah
+its resume was typed: its window goes). A dismiss while a restore is under way wins, and so does an
+End: the session stays ended, and isn't interrupted any more. An ah
 restart in the middle of bringing an incident back picks up the rest (`revive.json` beside
 the tmux server state). If tmux dies `maxCrashes` (3) times within `crashWindowMinutes` (10), ah stops
 bringing sessions back, says so once ("tmux keeps stopping"), and leaves the rest to you
