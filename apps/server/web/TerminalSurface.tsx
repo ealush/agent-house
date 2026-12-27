@@ -113,8 +113,9 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const unfold = () => setAside({ at, folded: false });
   useLayoutEffect(() => {
     if (!card || aside?.at !== at || !keyboardFirst()) return;
-    // The terminal's while it's read; the question's again with its card. No finger here, whose keyboard would take the room.
-    if (aside.folded || !askRef.current?.focus()) term.current?.focus();
+    // To the bar, or the question again with its card; never the terminal, where the same key held down or pressed twice would
+    // answer. You go there yourself (a click, Shift+Tab). No finger here, whose keyboard would take the room.
+    if (aside.folded || !askRef.current?.focus()) over.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aside]);
   // No answer to what you can't see: a notice, a menu, a phone's keyboard, whatever is over it. Looked at as you press, and
@@ -137,6 +138,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     let blind = false;
     const down = () => void (blind = !look());
     const stop = (e: Event) => {
+      if (put.current || e.target === foot) return; // nothing there answers
       const key = e instanceof KeyboardEvent;
       const target = e.target as Element;
       if (key ? MOVES.test(e.key) || (/^( |Enter)$/.test(e.key) && target.closest('[data-harmless]')) : !target.closest(ANSWERS)) return;
@@ -262,7 +264,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
         <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
         {/* Over the terminal's lower part, and no row of it: its height is the size the host is told, and the host reads the request off that window. */}
         {(asking || card) && (
-          <div className={`term-foot ${folded ? 'folded' : ''}`} ref={over}>
+          <div className={`term-foot ${folded ? 'folded' : ''}`} ref={over} tabIndex={-1}>
             <div>
               {/* What it asks you itself is answered in its chat. Over the request's own bar, which stays where it is. */}
               {asking && (

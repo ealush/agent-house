@@ -2327,6 +2327,15 @@ a.side-session {
   max-height: min(60vh, var(--ask-room, 60vh));
 }
 
+.term-foot:focus-visible {
+  outline: none;
+}
+
+.term-foot:focus-visible :is(.ask-folded, .ask-banner) {
+  outline: 2px solid var(--text);
+  outline-offset: -2px;
+}
+
 /* A shadow at its edge while there's more below, taking no room: a fade would draw the answers under it as switched off. */
 .term-foot::after {
   content: '';
