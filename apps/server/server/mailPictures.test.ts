@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { wrapMessage, type MessageFrom } from './envelope.ts';
+import { ahSays, wrapMessage, type MessageFrom } from './envelope.ts';
 import { ADAPTERS, FOLDS, RESENDS, TranscriptFeed } from './feed/feed.ts';
 import { findLanded, markConversation, mayComeBack } from './feed/landed.ts';
 import { readLastSaid } from './replies.ts';
@@ -191,4 +191,29 @@ test('a mail with a picture that a stop hands back may come back, and gone in as
   const after = { ...mark, size };
   assert.deepEqual((await findLanded(file, [{ mark: after, text: urgent, beside: mail }])).map((l) => l.landed), ['yes']);
   assert.deepEqual((await findLanded(file, [{ mark: after, text: mail, beside: urgent }])).map((l) => l.landed), ['yes']);
+});
+
+test('a picture its tag names, in the question an answer is to or in a title: the message has arrived', async (t) => {
+  const answer = ahSays('ab12cd34', { kind: 'answer', question: `Which look? Pictures: ${A} and ${B}`, run: 'jr-0a1b2c3d' });
+  const cases: Array<[name: string, sent: string]> = [
+    ['in the question', wrapMessage(answer, 'The first')],
+    ['in the question and the answer', wrapMessage(answer, `Like ${B} here`)],
+    ['in a title', wrapMessage({ ...from, title: `Paint ${A} again` }, 'Done.')],
+  ];
+  const landed = async (text: string, lines: string[]) => {
+    const { file, says } = talk(t);
+    const mark = await markConversation('claude', file);
+    says(...lines);
+    return (await findLanded(file, [{ text, mark }]))[0]!.landed;
+  };
+  for (const [name, sent] of cases) {
+    const both = name.endsWith('answer');
+    const text = taken(sent, [A, 7], ...(both ? [[`Like ${B}`, 8] as [string, number]] : [])).replace('[Image #8] here', 'Like [Image #8] here');
+    const [ids, paths] = both ? [[7, 8], [A, B]] : [[7], [A]];
+    assert.equal(await landed(sent, [said(text, ids), note(...paths)]), 'yes', `${name}, a turn`);
+    assert.equal(await landed(sent, [midTurn(text, ids, paths)]), 'yes', `${name}, mid-turn`);
+  }
+  // Another answer to it isn't this one, and one with no picture anywhere never came with one.
+  assert.notEqual(await landed(cases[0]![1], [said(taken(wrapMessage(answer, 'The second'), [A, 7]), [7])]), 'yes');
+  assert.notEqual(await landed(wrapMessage(from, 'Done.'), [said(wrapMessage(from, 'Done.'), [7])]), 'yes');
 });
