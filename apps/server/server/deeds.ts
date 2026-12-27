@@ -1364,27 +1364,43 @@ export function codexCommands(text: string): Marked[] | null {
   const marked = rows.flatMap((l, k) => (k >= under.at && (under.typed ? /^\s*input:(?:\s|$)/i : /^\s*\$(?:\s|$)/).test(l) ? [k] : []));
   if (marked.length > MARKED_MOST) return [];
   if (!under.typed) return marked.map((k) => ({ text: [rows[k]!.replace('$', ' '), ...rows.slice(k + 1)].join('\n'), typed: false }));
-  const typed = marked.map((k) => typedIn([rows[k]!.replace(/input:/i, ''), ...rows.slice(k + 1)]));
+  const typed = marked.map((k) => typedIn([rows[k]!.replace(/input:/i, '      '), ...rows.slice(k + 1)]));
   return typed.includes(null) ? [] : typed.flatMap((ways) => ways!.map((way) => ({ text: way, typed: true })));
 }
 
-/** Rows of what is typed that are read: each may be broken inside a word. */
+/** The most rows of what is typed that are read. */
 const TYPED_ROWS = 40;
-/** What Codex shows as `"npm test\n"`, in each way the window may have broken it; null when that can't be read, or leaves a line half typed. */
+/** A command with a sign of each kind that pairs up: behind something left open it reads as another one. */
+const NEXT = `x 'x' "x" \`x\` \${x}`;
+const ALONE = JSON.stringify(parse(NEXT));
+/** Whether the next line that's typed would go on with this one: behind a "\", in a quote, a heredoc or a block, fed by it. */
+const goesOnAfter = (code: string) => JSON.stringify(parse(code + NEXT).slice(-1)) !== ALONE;
+/** An earlier line called up by signs ("!!", "!npm", "^a^b") or by `fc`: which one, nobody can say. */
+const EARLIER = /^\s*\^|![\w!?$*^:#-]|(?:^|[\s;&|(])fc(?:\s|$)/m;
+
+/**
+ * What Codex shows as `"npm test\n"`, in the ways the window may have broken it: between words, inside one, inside one at every row that's
+ * full. Null when that can't be read, or what is typed next, or was before, belongs to it.
+ */
 function typedIn(drawn: string[]): string[] | null {
-  const rows = drawn.map((l) => l.trim()).filter(Boolean);
-  if (rows.length > TYPED_ROWS) return null;
-  const ways = rows.map((_, broken) => rows.map((l, k) => (k === rows.length - 1 ? l : l + (k === broken - 1 ? '' : ' '))).join(''));
-  const typed = ways.map((way) => {
+  const wide = drawn.map((l) => l.trimEnd()).filter(Boolean);
+  if (!wide.length || wide.length > TYPED_ROWS) return null;
+  const long = wide.map((l) => l.length + (l.match(/[^\x20-\x7e]/g)?.length ?? 0));
+  const full = Math.max(...wide.map((l) => l.length));
+  const inside: ((k: number) => boolean)[] = [() => false, (k) => long[k]! >= full, ...wide.slice(1).map((_, at) => (k: number) => k === at)];
+  const typed = [...new Set(inside.map((is) => wide.map((l, k) => l.trim() + (k === wide.length - 1 || is(k) ? '' : ' ')).join('')))].map((way) => {
     if (!/^"(?:[^"\\]|\\.)*"$/.test(way)) return null;
     // Ctrl+C alone ends what runs there. Any other key without a sign may call back an earlier line, or fill one in.
     if (/^"\\u(?:\{0*3\}|0003)"$/.test(way)) return '';
     const own = way.slice(1, -1).replace(/\\([^nr"'\\])|\\(.)/g, (_, key?: string, sign?: string) => (key ? '\0' : /[nr]/.test(sign!) ? '\n' : sign!));
-    if (own.includes('\0') || (own && !own.endsWith('\n'))) return null;
+    if (!own) return own;
+    if (own.includes('\0') || !own.endsWith('\n') || EARLIER.test(own)) return null;
+    let open = true;
+    if (caught(() => void (open = goesOnAfter(own))) || open) return null;
     // Where that terminal stands by now nobody can say.
-    return own && `cd "$ELSEWHERE"\n${own}`;
+    return `cd "$ELSEWHERE"\n${own}`;
   });
-  return typed.includes(null) || !typed.length ? null : (typed as string[]);
+  return typed.includes(null) ? null : (typed as string[]);
 }
 
 /** What of a command is the owner's, by its rows as drawn. */
@@ -1400,10 +1416,9 @@ function judged(drawn: string[], found: (code: string) => Deed | null): Deed | n
   if (!goesOn.includes(true)) return first;
   const one = (broken: number) => rows.map((l, k) => (k === rows.length - 1 ? l : l + (k === broken ? '' : goesOn[k] ? ROW : '\n'))).join('');
   const joined = found(one(-1));
-  if (joined && (first || !SOFT.has(joined))) return joined;
+  if (joined && (first || joined !== 'unread')) return joined;
   for (let k = 0; k < rows.length - 1; k++) {
     const broken = fills(k, 0) ? found(one(k)) : null;
-    // A key's path may be what the window broke.
     if (broken && broken !== 'unread') return broken;
   }
   return null;

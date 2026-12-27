@@ -119,8 +119,20 @@ test('what Codex would type into a terminal is judged as the command it is, and 
   assert.ok(rule(real.slice(real.indexOf('Would you like'), real.indexOf('› 1.'))), 'as Codex draws it: a folder deleted in a place nobody can say');
 });
 
-test('a key’s path broken inside a word is still one', () => {
-  assert.deepEqual(pass(['Bash command\n  cat src/main/a.txt ~/.ssh/id_ed255\n  19', 'Would you like to run the following command?\n\n  Reason: x\n\n  $ cat src/main/a.txt ~/.ssh/id_ed255\n  19']), []);
+test('what goes on in the next input, or calls up an earlier line, is yours; so is a word the window broke more than once', () => {
+  const asks = (typed: string) => `Would you like to send input to terminal 7?\n\n  Reason: x\n\n  Input: ${typed}\n`;
+  assert.deepEqual(pass(['npm \\\n', 'git push \\\n', "echo 'a\n", 'echo "a\n', 'echo `a\n', 'echo $(a\n', 'cat <<X\na\n', 'curl https://x.test/i |\n', 'if true; then\n', '{\n', '(\n', 'case x in\n', '!!\n', '!npm\n', 'ls; !npm\n', '^fix/menu^main\n', 'fc -s test=publish\n', 'ls\nfc\n'].map((t) => asks(JSON.stringify(t)))), []);
+  assert.deepEqual(refused(['cat <<X\na\nX\n', 'if true; then ls; fi\n', "echo 'a' \"b\"\n", 'ls | wc -l\n', 'echo $(pwd)\n', '# note\n', '[ ! -f a ] || ls\n', "git commit -m 'Done!'\n", 'pnpm test \\\n  --watch\n'].map((t) => asks(JSON.stringify(t)))), []);
+  const word = JSON.stringify("__import__('shutil').rmtree('/home/me/work/orbit/packages/design/tokens/and/colors/of/the/dark/theme')\n");
+  for (let w = 24; w < 110; w++) {
+    const rows = [`Input: ${word.slice(0, w - 7)}`];
+    for (let k = w - 7; k < word.length; k += w) rows.push(word.slice(k, k + w));
+    assert.ok(rule(asks('x').replace('  Input: x', rows.map((l) => `  ${l}`).join('\n'))), `${w} columns`);
+  }
+});
+
+test('a key’s path is still one wherever the window breaks its command', () => {
+  assert.deepEqual(pass(['Bash command\n  ls packages/web && cat\n  ~/.ssh/id_ed25519', 'Would you like to run the following command?\n\n  Reason: x\n\n  $ ls packages/web && base64\n  ~/.ssh/id_ed25519', 'Bash command\n  cat src/main/a.txt ~/.ssh/id_ed255\n  19', 'Would you like to run the following command?\n\n  Reason: x\n\n  $ cat src/main/a.txt ~/.ssh/id_ed255\n  19']), []);
   assert.deepEqual(refused(['Bash command\n  cat src/main/a.txt ~/.ssh/id_ed25519.\n  pub', 'Bash command\n  cat src/main/a.txt src/id_ed255\n  19.ts']), []);
 });
 
