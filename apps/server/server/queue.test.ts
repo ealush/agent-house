@@ -1137,6 +1137,23 @@ async function talking(rt: Partial<QueueRuntime> = {}) {
 /** Where its conversation ends now. */
 const talkingMark = (q: QueueManager, win: () => any) => q.markFor(win(), { id: 'x', text: 'Plan for the week', enter: true, at: 0 });
 
+test('two that went in as one, a prompt handed back too late in front of the next: both there, neither shown nor typed again, across a restart', async () => {
+  const [first, next] = ['Paint the fence green.', 'Then water the plants'];
+  for (const again of [false, true]) {
+    const { q, win, says, typed, ticks, restart } = await talking();
+    const item: QueueItem = { id: 'n', text: next, enter: true, at: 0 };
+    const mark = (await talkingMark(q, win))!;
+    // As Send Now has it: typed in, the first one possibly in front of it...
+    q.delivered('u1', { ...item, since: { mark, beside: first } }, mark);
+    // ...and the first back in line, where its turn had only just begun.
+    if (again) q.requeue('u1', { id: 'f', text: first, enter: true, at: 0, since: { mark, beside: next } });
+    says(first + next);
+    const after = restart();
+    await ticks(3, after);
+    assert.deepEqual([typed, after.items('u1'), after.unsent('u1'), after.watching('u1')], [[], [], [], false]);
+  }
+});
+
 test("a turn that says more than the message doesn't confirm it: shown as not confirmed, never typed again unasked", async () => {
   const { q, ask, ticks, says, typed, queued, unsent, restart } = await talking();
   ask('m', 'merge PR #801');
@@ -1328,4 +1345,12 @@ test('a message is seen on a screen by its end, whatever frame it stands in', ()
   assert.equal(showsEnd('… rows above\n│ of the forty-two notes to merge by noon │', `${'x'.repeat(9000)} of the forty-two notes to merge by noon`), false);
   assert.equal(showsEnd('│ and all of the forty-two long notes to merge by noon │', `${'x'.repeat(9000)} and all of the forty-two long notes to merge by noon`), true, 'its last forty are there');
   assert.equal(showsEnd(screen, 'and now the tests'), false);
+});
+
+test('each message watched for is in hand, not only the first', async () => {
+  const { q } = await setup(async () => {});
+  const item = (id: string): QueueItem => ({ id, text: `say ${id}`, enter: true, at: 0 });
+  const mark = { adapter: 'claude', file: '/tmp/c1.jsonl', size: 0, seq: 0, at: 0 } as Parameters<typeof q.join>[2];
+  for (const id of ['a', 'b', 'c']) q.join('u1', item(id), mark);
+  assert.deepEqual(['a', 'b', 'c', 'd'].map((id) => q.inHand('u1', id)), [true, true, true, false]);
 });

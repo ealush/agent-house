@@ -101,6 +101,8 @@ const planEdge = (line: string, width: number) => width > 0 && line.length === w
  * Claude Code (2.1.358) and Antigravity (1.5.23): the edge over the dialog, with more under it than the question. Antigravity's has its heading right under it,
  * which says "Requesting permission for:..." in a narrow window, and then doesn't say what for. Claude Code's plan has an edge and a heading
  * of its own; one longer than its window scrolls inside it, with an arrow in the last column for as long as there's more.
+ * A window that gets narrower cuts that column off before the plan is drawn anew: then the rule over its question, which ends
+ * two columns before the window does, reaches the edge.
  *
  * Codex (0.180) draws no edge. It never lets its heading go: a dialog taller than the window loses rows of its command
  * instead, and says how many (`leftOut`); seen from 150x42 down to 34 columns, in both its ways of drawing. Its rows are set
@@ -111,7 +113,7 @@ const planEdge = (line: string, width: number) => width > 0 && line.length === w
 const BEGINS: Record<string, (screen: Screen, start: number) => number | null> = {
   claude: ({ lines, width }, start) => {
     const top = lines.findLastIndex((l, i) => i < start && (fullEdge(l, width) || planEdge(l, width)));
-    if (top >= 0 && planEdge(lines[top], width)) return /^ {3}Ready to code\?$/.test(lines[top + 1]) && !lines.slice(top, start).some((l) => /[↑↓]$/.test(l)) ? top : null;
+    if (top >= 0 && planEdge(lines[top], width)) return /^ {3}Ready to code\?$/.test(lines[top + 1]) && lines[start - 2]?.length === width - 2 && aPlan({ lines, width }, start) && !lines.slice(top, start).some((l) => /[↑↓]$/.test(l)) ? top : null;
     return top >= 0 && top + 1 < start && !/^\s*(?:do|would) you (?:want|like) to\b/i.test(lines[top + 1]) ? top : null;
   },
   gemini: ({ lines, width }, start) => {
@@ -145,7 +147,7 @@ export function beginsOn(preset: Pick<Preset, 'id' | 'questions'> | undefined, s
  * Claude Code's plan (2.1.358), at its first rows or scrolled further: its own edge, under it its heading or a row with more
  * over it, and its question between a rule and the answers. A request of any other kind stands under another edge.
  */
-function aPlan({ lines, width }: Screen, start: number): boolean {
+function aPlan({ lines, width }: Pick<Screen, 'lines' | 'width'>, start: number): boolean {
   const top = lines.findLastIndex((l, i) => i < start && (fullEdge(l, width) || planEdge(l, width)));
   return top >= 0 && top + 2 < start && planEdge(lines[top], width) && /^ {3}Ready to code\?$|↑$/.test(lines[top + 1]) && /^ {2}─+$/.test(lines[start - 2]) && /^ {3}Would you like to proceed\?$/.test(lines[start - 1]);
 }

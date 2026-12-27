@@ -6,9 +6,10 @@ import { Icon } from './icons.tsx';
 import { errorText } from './errors.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
-import { attachedSpaceFor, KIND_LABEL, knownProjects, newSpace, projectName, removalText } from './spaces.ts';
+import { KIND_LABEL, newSpace } from './spaces.ts';
+import { attachedSpaceFor, knownProjects, projectName, removalText } from './spaceProjects.ts';
 import { canonicalProjectPath } from './inboxProject.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 import { useBriefly } from './useBriefly.ts';
 
 /** The projects to offer: what New session offers on this host (`/api/projects`) and `extra` (live sessions' projects). */

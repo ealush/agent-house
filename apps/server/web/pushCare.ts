@@ -1,6 +1,7 @@
 // Looking after Web Push once the page is up (off its critical path: App imports this when it
 // needs it): a subscription the browser or the host lost made again, alerts that are done with closed.
-import { chosen, enablePush, pushStatus, registerWorker, type PushEvents } from './notify.ts';
+import { chosen, registerWorker, type PushEvents } from './notify.ts';
+import { enablePush, pushStatus } from './pushSetup.ts';
 
 /**
  * Alerts that stop without a word: the push service replaced this browser's subscription (Safari

@@ -215,3 +215,40 @@ test('tooltips whose code didn’t come the first time are there once it can: no
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('New note before the notes’ code is here: the Notes page at once, and the note in it as it comes; gone elsewhere since, none is made', { skip, timeout: 90_000 }, async () => {
+  await host.use({ speech: null });
+  const made = async () => ((await http(host.ah, 'GET', '/api/notes?since=0')).json().notes as unknown[]).length;
+  for (const elsewhere of [true, false]) {
+    const { ctx, page, errors } = await host.open(desktop, uid, 'light');
+    let come!: () => void;
+    const here = new Promise<void>((r) => (come = r));
+    let asked = 0;
+    // A shortcut of your own for it: it has none, and the palette brings the notes with it.
+    await page.evaluate(() => localStorage.setItem('ah.shortcuts.v1', JSON.stringify({ 'new-note': [{ key: 'u', ctrl: true, alt: true }] })));
+    await ctx.route('**/assets/useNotes-*.js', async (route) => (asked++, await here, route.continue()));
+    await page.reload();
+    await box(page).waitFor({ timeout: 20_000 });
+    const before = await made();
+    await page.keyboard.press('Control+Alt+u');
+    await until(() => /#notes$/.test(page.url()), 3000, 'the Notes page');
+    assert.ok(asked > 0, 'their code was asked for');
+    assert.equal(await page.locator('.note-text').count(), 0);
+    if (elsewhere) {
+      await page.goBack();
+      await box(page).waitFor();
+      come();
+      await page.waitForTimeout(2500);
+      assert.equal(await box(page).count(), 1, 'the session stays');
+      assert.equal(await made(), before);
+    } else {
+      come();
+      await page.locator('.note-text').waitFor({ timeout: 10_000 });
+      await until(() => page.locator('.note-text').evaluate((el) => el === document.activeElement), 5000, 'the caret in it');
+      await page.keyboard.type('Ask about the ledger');
+      await until(async () => (await made()) === before + 1, 10_000, 'one note, on the host');
+    }
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});

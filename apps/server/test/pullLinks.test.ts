@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findBarePulls, findPulls, homeRepo, pullLabel, pullOf, remarkBarePulls, reviewable } from '../web/pullLinks.ts';
+import { findPulls, pullLabel, pullOf, reviewable } from '../web/pullLinks.ts';
+import { findBarePulls, homeRepo, remarkBarePulls } from '../web/barePulls.ts';
 
 test('pullOf reads a pull request from any page of it on GitHub, and nothing else', () => {
   assert.deepEqual(pullOf('https://github.com/ealush/agent-house/pull/223'), { repo: 'ealush/agent-house', number: 223 });

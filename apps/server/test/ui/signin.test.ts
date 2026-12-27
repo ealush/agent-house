@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser } from 'playwright-core';
 import { startAh, cleanup, http, until, type Ah } from '../helpers.ts';
 import { copies, saysCopied } from './copies.ts';
+import { pressed } from './stood.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const chrome = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/google-chrome-stable'].find((p) => p && existsSync(p));
@@ -75,8 +76,8 @@ test('the page shows the sign-in, holds the message, and signs in through the ca
   await composer.getByRole('button', { name: 'Send', exact: true }).tap();
   await page.locator('.toast', { hasText: "Your message goes in once you've signed in" }).waitFor();
 
-  // The device code, in place, with its link.
-  await card.locator('.ask-option', { hasText: 'Sign in with Device Code' }).click();
+  // The device code, in place, with its link. What was sent lifted the card as it joined the queue.
+  await pressed(card.locator('.ask-option', { hasText: 'Sign in with Device Code' }));
   await card.locator('.gate-code code').filter({ hasText: 'JUC6-GKWC4' }).waitFor();
   assert.equal(await card.getByRole('link', { name: 'Open the sign-in page' }).getAttribute('href'), 'https://auth.openai.com/codex/device');
 
@@ -85,12 +86,12 @@ test('the page shows the sign-in, holds the message, and signs in through the ca
 
   // Back, then the key, through the card's own box.
   await card.getByRole('button', { name: 'Back' }).click();
-  await card.locator('.ask-option', { hasText: 'Provide your own API key' }).click();
+  await pressed(card.locator('.ask-option', { hasText: 'Provide your own API key' }));
   const box = card.locator('.gate-input input');
   await box.waitFor();
   assert.equal(await box.getAttribute('type'), 'password', 'a key shows as dots');
   await box.fill('sk-good');
-  await card.getByRole('button', { name: 'Send' }).click();
+  await pressed(card.getByRole('button', { name: 'Send' }));
 
   // Signed in: the held message goes in, whole.
   await until(() => existsSync(log) && readFileSync(log, 'utf8').includes('PROMPT:Look at the failing test'), 15_000, 'the held message reached the prompt');

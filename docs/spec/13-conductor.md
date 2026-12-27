@@ -400,7 +400,7 @@ later run tells of the same session (`skippedBecause`). Harnesses without a tran
 reader settle once their queue drains and the session settles (or immediately for
 `until: 'delivered'`).
 
-### A session asks you (`askUser` v1)
+### A session asks you (`askUser` v2)
 
 Any session, whatever its role, asks you something with `ask_user` (MCP) or `ah ask "…"`, both
 `POST /api/jobs/ask`. It's a decision run made waiting at once, always open to an answer in words.
@@ -420,6 +420,23 @@ Any session, whatever its role, asks you something with `ask_user` (MCP) or `ah 
   once. From a session whose alerts are muted, the push waits as a prompt's does
   ([03-attention.md](03-attention.md)), and its supervisor gets it as mail straight away. The same
   goes for a plain decision a muted session makes.
+- **It's in that session's chat too**, not only in the Inbox: the same card, answered by the same call, so answered in
+  one place it goes in both. It stands at the foot of the conversation, over the box, several oldest first. The session's
+  own prompt stays nearest the box, and nothing that comes or goes over it moves it. A card never takes the keyboard or a key, and what you write
+  in the box is a message, not an answer. One you don't see, because you read above or another is in the way, has the
+  *Question* button. In the terminal view it's one line, *It asks you something*, that leads to the card.
+- **Somebody may be first**: another device of yours, a script, the session taking it back, its time. If you had
+  answered it then, or only begun your own words, the card doesn't just go. In its place, in the chat and in the
+  Inbox, it says who was first and what counted, with your own words to copy, until you close it. *You answered it
+  first* is only said of the person's own answer. Words you had sent go in that session's message box if it's empty,
+  and the keyboard doesn't follow them there, so a second Enter sends nothing. It no longer counts as needing you.
+- **What came of it stays in the conversation**: *You answered* with the question and your words, *Question expired*,
+  *You closed a question*. The session's transcript has those once it has read them. Until then, and for one taken
+  back (*Question withdrawn*), which no session is told of, the state says it: `jobs.over: [{ runId, uid, at, from,
+  text }]` (v2), the last day's, `from` and `text` as a feed entry has them. An
+  answer in the session's queue is in both: the queue says what goes in next, the conversation what you said. A client leaves out one only once its feed has that `run`. It stands after the turn it happened in, and one
+  older than what's shown isn't shown. On a host from before v2 the cards
+  are there all the same, and what came of one shows once the session has read it.
 - The same question asked again while it's open is the one already asked. A session has at most 10
   open (429 `too_many_questions`). A shell can't ask (409 `not_an_agent`): the answer would run in it. Once over, it isn't listed among the jobs.
 

@@ -62,7 +62,7 @@ async function open() {
   page.setDefaultTimeout(15_000);
   await page.addInitScript(() => {
     localStorage.setItem('ah.view', 'gui');
-    const w = window as unknown as { hold: number; still: boolean; slow: boolean; stands?: number; ahead?: number };
+    const w = window as unknown as { hold: number; still: boolean; slow: boolean; stands?: number; ahead?: number; runsOut?: boolean; drawn?: boolean };
     w.hold = 0;
     // Its clock stands while `stands`, and goes on from there, `ahead` of the real one.
     const time = performance.now.bind(performance);
@@ -84,7 +84,15 @@ async function open() {
     // Those of the session, seeing to its keyboard.
     (w as unknown as { own: () => number }).own = () => [...kept.values()].filter((cb) => cb.toString().includes('[data-focus-owner]')).length;
     const start = document.startViewTransition?.bind(document);
-    if (start) document.startViewTransition = ((cb: () => void) => start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb)) as typeof document.startViewTransition;
+    if (start) document.startViewTransition = ((cb: () => void) => {
+      const change = start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb);
+      // As it begins, the time is up. The page before is drawn once more, then not until the next one is in.
+      if (w.runsOut) {
+        [w.runsOut, w.stands, w.ahead] = [false, 0, (w.ahead ?? 0) + 2000];
+        ask(() => void setTimeout(() => (w.drawn = true)));
+      }
+      return change;
+    }) as typeof document.startViewTransition;
   });
   await page.goto(`http://localhost:${ah.port}/#${uids[0]}`);
   await box(page).waitFor();
@@ -143,9 +151,8 @@ for (const [how, keys] of DIALOGS)
     const { ctx, page } = await open();
     const wrong: string[] = [];
     let n = 0;
-    // `past`: its time to see to that ran out in the dialog, and its last frame is still to come.
-    for (const [held, past, waits] of [[0, false, [0, 50, 90]], [300, false, [0, 50, 90]], [300, true, [50, 110]]] as const)
-      for (const wait of waits) {
+    for (const held of [0, 300])
+      for (const wait of [0, 50, 90]) {
         // Opened, and left while it still sees to it that it has the keyboard: it stands down for a dialog, but only
         // once a frame comes while that's open.
         await hold(page, 0);
@@ -164,12 +171,12 @@ for (const [how, keys] of DIALOGS)
         await hold(page, held);
         await page.evaluate(() => void ((window as unknown as { still: boolean }).still = true));
         await until(() => page.evaluate(() => (window as unknown as { own: () => number }).own() > 0), 5000, 'a frame of its own is kept back');
-        await page.evaluate((on) => {
+        await page.evaluate(() => {
           const w = window as unknown as Clock;
           const stood = w.stands!;
           w.stands = 0;
-          w.ahead = (w.ahead ?? 0) + stood + on - performance.now();
-        }, past ? 1600 : 0);
+          w.ahead = (w.ahead ?? 0) + stood - performance.now();
+        });
         await find(page, keys, NAMES[2]);
         await page.keyboard.press('Enter');
         await page.waitForTimeout(wait);
@@ -177,10 +184,65 @@ for (const [how, keys] of DIALOGS)
         await until(async () => (await shown(page)) === uids[2], 5000, 'the third opened');
         await page.waitForTimeout(1000);
         const now = await draft(1);
-        if (now !== words) wrong.push(`held ${held}${past ? ', its time past' : ''}, ${wait} ms after: "${words}" is "${now}"`);
+        if (now !== words) wrong.push(`held ${held}, ${wait} ms after: "${words}" is "${now}"`);
       }
     await ctx.close();
     assert.deepEqual(wrong, []);
+  });
+
+for (const [how, keys] of DIALOGS)
+  test(`${how}: nor does it when the time it sees to that runs out while the next page is on its way`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open();
+    type Hand = { still: boolean; stands?: number; runsOut?: boolean; drawn?: boolean };
+    const wrong: string[] = [];
+    for (const n of [1, 2, 3]) {
+      const words = `half a message ${n}`;
+      await hold(page, 0);
+      await page.locator('a.side-session', { hasText: NAMES[1] }).click();
+      await until(async () => (await shown(page)) === uids[1], 5000, 'the session clicked');
+      await begin(page, 1, words);
+      await page.locator('a.side-session', { hasText: NAMES[0] }).click();
+      await until(async () => (await shown(page)) === uids[0], 5000, 'the first one again');
+      await page.waitForTimeout(1800);
+      // Its time doesn't run out before it's meant to.
+      await page.evaluate(() => void ((window as unknown as Hand).stands = performance.now()));
+      await page.locator('a.side-session', { hasText: NAMES[1] }).click();
+      await until(async () => (await box(page).inputValue()) === words, 5000, 'its message shown');
+      await until(() => page.evaluate(() => !!document.activeElement?.closest('.session-body') && !('vtRun' in document.documentElement.dataset)), 5000, 'it has the keyboard, and the change to it is over');
+      await hold(page, 1500);
+      await page.evaluate(() => void Object.assign(window as unknown as Hand, { still: true, runsOut: true, drawn: false }));
+      await find(page, keys, NAMES[2]);
+      await page.keyboard.press('Enter');
+      await until(() => page.evaluate(() => !!(window as unknown as Hand).drawn), 5000, 'the page before is drawn once more');
+      const on = await page.evaluate(() => document.activeElement?.tagName);
+      await page.keyboard.press('x');
+      assert.ok(await page.evaluate(() => 'vtRun' in document.documentElement.dataset && !!document.querySelector('.session-body')), 'the letter came while the next page was on its way');
+      await until(async () => (await shown(page)) === uids[2] && !(await page.locator('html[data-vt-run]').count()), 5000, 'the third opened');
+      await page.waitForTimeout(1000);
+      const now = await draft(1);
+      if (now !== words || on !== 'BODY') wrong.push(`${n}: "${words}" is "${now}", the keyboard was on ${on}`);
+    }
+    await ctx.close();
+    assert.deepEqual(wrong, []);
+  });
+
+for (const [how, keys] of DIALOGS)
+  test(`${how}: End pressed in the message where you arrive says you're there, and Enter right behind it sends it`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open();
+    for (const [moves, left] of [[false, 'half a message'], [true, '']] as const) {
+      await begin(page, 0, 'half a message');
+      await page.locator('a.side-session', { hasText: NAMES[1] }).click();
+      await until(async () => (await shown(page)) === uids[1], 5000, 'the second one');
+      await page.waitForTimeout(1800);
+      await find(page, keys, NAMES[0]);
+      await page.keyboard.press('Enter');
+      await until(() => page.evaluate((words) => (document.activeElement as HTMLTextAreaElement | null)?.value === words, 'half a message'), 5000, 'in its message');
+      if (moves) await page.keyboard.press('End');
+      await page.keyboard.press('Enter');
+      await page.waitForTimeout(1000);
+      assert.equal(await draft(0), left, moves ? 'sent' : 'pressed twice, it stays');
+    }
+    await ctx.close();
   });
 
 for (const [how, keys] of DIALOGS)

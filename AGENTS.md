@@ -38,7 +38,8 @@ The server listens on loopback only; Tailscale Serve carries every other device 
   writes. Details: [`apps/ios/docs/native/TRANSPORT.md`](apps/ios/docs/native/TRANSPORT.md),
   [`SECURITY.md`](SECURITY.md).
 - **SSE**: `/api/events` (the whole state, then patches), a session's transcript feed.
-- **WebSocket**: `/ws/@<window>`, a terminal.
+- **WebSocket**: `/ws/@<window>`, a terminal; `/ws/live`, all of a web page's event streams over one
+  connection (`server/live.ts`), since a browser keeps only six to an address over plain http.
 - **Versioning**: `API_VERSION` (`apps/server/server/core.ts`) must equal what installed apps accept
   (`HubStateDTO.supportedAPIVersion`): never bump it. New abilities are announced per feature
   in `apps/server/server/features.ts` and read by the app with `supports("<feature>", version:)`.

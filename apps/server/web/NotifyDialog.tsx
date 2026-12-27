@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { chosen, disablePush, enablePush, pushState, pushSupport, type PushChoice } from './notify.ts';
+import { chosen, pushSupport, type PushChoice } from './notify.ts';
+import { disablePush, enablePush, pushState } from './pushSetup.ts';
 import { errorText } from './errors.ts';
 
 // Per-device notification opt-in (F25), rendered flat wherever it is needed.

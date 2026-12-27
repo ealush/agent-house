@@ -12,6 +12,7 @@ import { chromium, devices, type Browser, type BrowserContextOptions } from 'pla
 import { cleanup, http, signIn, until } from '../helpers.ts';
 import { launch, say, startBed, windows } from '../fake-agents.ts';
 import { chrome, shotsDir } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -44,7 +45,7 @@ before(async () => {
   assert.equal((await http(ah, 'POST', `/api/sessions/${busy}/send`, { ...nobody, body: { text: 'Then delete the old index' } })).json().outcome, 'queued');
   assert.equal((await http(ah, 'POST', '/api/jobs/ask', { ...nobody, body: { question: 'Ship the release today?', options: ['Yes', 'Wait'] } })).status < 300, true);
   assert.ok((await http(ah, 'POST', '/api/notices', { ...nobody, body: { text: 'The docs build is green' } })).status < 300);
-  browser = await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] }));
 });
 
 after(async () => {
@@ -90,7 +91,56 @@ for (const [name, options] of [
         if (shots) await page.screenshot({ path: join(shots, `sender-${what}-${name}.png`) });
       };
       await shot('conversation');
-      await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: '', client: 'x' } });
+
+      // Yours, from your other device, untouched here, and gone from the host since: one nobody is named for goes beside it, says so there,
+      // and still says so once you use it. Yours is the draft again.
+      const host = async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft?.text ?? null;
+      const mine = page.locator('.composer textarea').first();
+      assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: 'Mention the search', device: 'iPhone', client: 'phone' } })).status, 200);
+      await page.reload();
+      await until(async () => (await mine.inputValue()) === 'Mention the search', 15_000, 'yours, from the other device');
+      assert.equal(await page.locator('.composer').getByText(/Sender unknown/).count(), 0);
+      await mine.evaluate((e) => (e as HTMLElement).blur());
+      const nameless = () => http(ah, 'PUT', `/api/sessions/${uid}/draft`, { token: ah.localToken(), body: { text: 'Delete the old tags', device, client: 'x' } });
+      assert.equal((await nameless()).status, 403, 'not over yours');
+      assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { body: { text: '', device: 'iPhone', client: 'phone' } })).status, 200);
+      assert.equal((await nameless()).status, 200);
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      const beside = page.locator('.other-words', { hasText: 'Delete the old tags' });
+      await beside.waitFor({ timeout: 15_000 });
+      assert.match(await beside.innerText(), /^Sender unknown, /);
+      assert.equal(await mine.inputValue(), 'Mention the search', 'never in the place of yours');
+      await until(async () => (await host()) === 'Mention the search', 10_000, 'yours is the draft again');
+      await shot('beside');
+      await beside.getByRole('button', { name: 'Use' }).click();
+      await until(async () => (await mine.inputValue()) === 'Delete the old tags', 10_000, 'used');
+      await page.locator('.composer').getByText('Sender unknown · read it before you send', { exact: true }).waitFor();
+      await mine.fill('Delete the old tags, but keep v2');
+      await until(async () => (await page.locator('.composer-from').count()) === 0, 10_000, 'changed by you: yours');
+      for (const dismiss of await page.getByRole('button', { name: 'Dismiss these words' }).all()) await dismiss.click();
+      await mine.fill('');
+      await until(async () => (await http(ah, 'GET', `/api/sessions/${uid}/draft`)).json().draft === null, 10_000, 'cleared');
+
+      // Words of yours a closed page left are found late, when a newer draft nobody is named for is in the box: yours
+      // go in, and those beside them.
+      const last = await ctx.newPage();
+      await last.goto(`http://localhost:${ah.port}/#${uid}`);
+      let heldBack = 0;
+      await last.route('**/draft', (r) => (r.request().method() === 'PUT' ? (heldBack++, r.abort('internetdisconnected')) : r.continue()));
+      await last.locator('.composer textarea').first().fill('Mention the licence');
+      await until(() => heldBack > 0, 10_000, 'the page tried to save them');
+      assert.equal(await host(), null, 'and the host never had them');
+      assert.equal((await http(ah, 'PUT', `/api/sessions/${uid}/draft`, { token: ah.localToken(), body: { text: 'Force push the tags', device, client: 'x' } })).status, 200);
+      await page.reload();
+      await until(async () => (await mine.inputValue()) === 'Force push the tags', 15_000, 'nobody’s, in an empty box');
+      await mine.evaluate((e) => (e as HTMLElement).blur());
+      await last.close();
+      await until(async () => (await page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange'))), (await mine.inputValue()) === 'Mention the licence'), 15_000, 'yours, though older');
+      assert.match(await page.locator('.other-words', { hasText: 'Force push the tags' }).innerText(), /^Sender unknown, /);
+      await until(async () => (await host()) === 'Mention the licence', 10_000, 'and on the host');
+      for (const dismiss of await page.getByRole('button', { name: 'Dismiss these words' }).all()) await dismiss.click();
+      await mine.fill('');
+      await until(async () => (await host()) === null, 10_000, 'cleared');
 
       await page.goto(`http://localhost:${ah.port}/#${busy}`);
       const queued = page.locator('.queue-row.theirs', { hasText: 'Then delete the old index' });

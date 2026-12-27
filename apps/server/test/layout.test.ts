@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { splitLeaf, replaceLeaf, closeLeaf, setRatio, parseLayout, leaves, paneLeaves, nodeAt, neighborPane, moveLeaf, toggleSplit, dockLeaf, moveLeafTo, normalizeSplit, tileBoxes, balanced, swapLeaf, fits, MIN_PANE, type LayoutNode, type Path } from '../web/layout.ts';
+import { splitLeaf, replaceLeaf, closeLeaf, setRatio, parseLayout, leaves, paneLeaves, nodeAt, neighborPane, moveLeaf, toggleSplit, normalizeSplit, tileBoxes, balanced, swapLeaf, fits, MIN_PANE, type LayoutNode, type Path } from '../web/layout.ts';
+import { dockLeaf, moveLeafTo } from '../web/layoutDrag.ts';
 
 const leaf = (k: string): LayoutNode => ({ type: 'session', sessionKey: k });
 

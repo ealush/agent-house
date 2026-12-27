@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type SearchStatus } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { every } from './poll.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 import { clock } from './dates.ts';
 
 // Content search controls (issue #9): what is indexed, and the off switch

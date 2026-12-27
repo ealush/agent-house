@@ -15,15 +15,17 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
     // `?unsent=1`: what the agent never took first (`unsent: true`). Asked for, so a client that
     // places rows by their index in this list (move) never counts rows it doesn't know.
     route('GET', /^\/api\/sessions\/([\w-]{1,40})\/queue$/, ({ res, m, url }) => send(res, 200, core.queue(m[1], url.searchParams.get('unsent') === '1'))),
+    // By the id its sender gave it, never by its words: a page that lost the answer asks before it says "not sent".
+    route('GET', /^\/api\/sessions\/([\w-]{1,40})\/sent\/([\w-]{1,40})$/, ({ res, m }) => send(res, 200, { state: core.messageNamed(m[1], m[2]) })),
     route('DELETE', /^\/api\/sessions\/([\w-]{1,40})\/queue(?:\/([\w-]{1,40}))?$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'queue');
       const removed = await core.clearQueue(m[1], m[2], callerTag(req));
       audit(req, m[2] ? 'queue.remove' : 'queue.clear', { uid: m[1], ...(m[2] ? { item: m[2] } : {}) });
       return send(res, 200, { ok: true, removed });
     }),
-    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/restore$/, ({ req, res, m }) => {
+    route('POST', /^\/api\/sessions\/([\w-]{1,40})\/queue\/([\w-]{1,40})\/restore$/, async ({ req, res, m }) => {
       core.assertControl(actorUid(req), m[1], 'queue');
-      const item = core.restoreQueued(m[1], m[2], callerTag(req), ownerAsks(req));
+      const item = await core.restoreQueued(m[1], m[2], callerTag(req), ownerAsks(req));
       audit(req, 'queue.restore', { uid: m[1], item: m[2] });
       return send(res, 200, item);
     }),
@@ -31,7 +33,7 @@ export function queueRoutes({ audit, core }: QueueRouteDeps): Route[] {
       core.assertControl(actorUid(req), m[1], 'queue');
       const to = (await readJson(req)).to;
       if (!Number.isInteger(to) || (to as number) < 0 || (to as number) > 1000) throw new HttpError(400, 'invalid position');
-      const order = core.moveQueued(m[1], m[2], to as number);
+      const order = await core.moveQueued(m[1], m[2], to as number);
       audit(req, 'queue.move', { uid: m[1], item: m[2], to });
       return send(res, 200, order);
     }),

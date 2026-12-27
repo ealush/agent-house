@@ -4,7 +4,7 @@ import { askConfirm, showError } from './ask.tsx';
 import { age, look } from './agents.ts';
 import { errorText } from './errors.ts';
 import { AgentLogo } from './logos.tsx';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 const ANOTHER = '';
 

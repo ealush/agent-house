@@ -74,7 +74,7 @@ prompts. That includes `ah send` from your own terminal, and a job somebody else
 last changed them. A session ah has no record of is nobody it can name either. A session can't be called
 "Agent House", "ah", "You", "Me", "User", "Owner" or "Sender unknown", nor by a session's id, nor anything that looks the same or puts more behind it ("You (iPhone)"). One called as another
 live session is told with its id. Who wrote in a session's message box is said
-over it, by what ah knows of the call. Keys typed straight into a terminal carry no sender.
+over it, by what ah knows of the call, and what you've written there only you change or empty. Keys typed straight into a terminal carry no sender.
 
 A session may still mark a pull request ready, change what it merges into, and close it, in Review as with `gh`:
 none of these lands anything. Queued messages may be moved, dropped or sent at once by a call nobody can name;
@@ -119,7 +119,8 @@ Approve and Deny check that the session is still asking the same thing before th
   them for tagged devices), so shared nodes, tagged servers and other users get 403.
 - **A lost or borrowed device.** Every device must sign in with a passkey (or the
   optional master password); sessions expire after 24h idle / 30 days, and can be
-  revoked from any signed-in device, which also closes their open terminals.
+  revoked from any signed-in device, which also closes what they have open: terminals and
+  streams, on this machine and on ones linked through it.
 - **A lost or stolen phone running the native app.** The iPhone/iPad app enrolls with the
   same host-issued one-time code, then holds a device key that never leaves the Secure
   Enclave and needs Face ID/Touch ID to sign. Each sign-in signs a fresh, single-use
@@ -166,6 +167,8 @@ Test paths are inside [`apps/server`](apps/server).
 | Writes need X-AH + ah's exact Origin (scheme, host and port: another port on the same name is another site) | `authz.test.ts`, `websocket.test.ts` |
 | Host allowlist; Serve requests need the owner's identity; loopback ignores the header | `authz.test.ts`, `websocket.test.ts` |
 | WebSockets: same checks; revoke closes them; oversized frames don't crash ah | `websocket.test.ts` |
+| The event streams' WebSocket (`/ws/live`, that one spelling): a terminal's checks; each subscription answered as its GET is, and only event streams; a sign-in that ends or runs out closes it; malformed frames and floods close it alone | `test/security/live.test.ts`, `server/admission.test.ts` |
+| Access that ends ends what it has open, at once: a machine's token taken back, a sign-in revoked (linked machines' streams too), a device removed, a machine removed from the House, a sign-in that runs out unused | `test/security/revoked.test.ts`, `revoked-machine.test.ts`, `expired.test.ts`, `native.test.ts` |
 | Native app: writes need X-AH; Origin may be absent only with a native bearer (or on the native sign-in routes) and no cookie; bearer and cookie secrets never substitute for each other | `test/security/native.test.ts` |
 | Native sign-in: code spent only after the key proves possession; signatures bound to purpose/Host/challenge/label; revoking a sign-in or removing a device cuts its streams and terminals | `test/security/native.test.ts` |
 | Native push: only a native sign-in registers an APNs token; signing out, revocation or removing the device drops it; tokens go only to Apple's origins | `test/security/apns.test.ts`, `server/apns.test.ts` |
@@ -234,6 +237,18 @@ encrypted with a key the server derives from that device's sign-in (`cacheSecret
 `auth.json`, HMAC'd with the session); the key is fetched after sign-in and never
 stored. Signing out deletes the cache; a revoked or expired sign-in leaves only
 ciphertext nobody can read, and the next sign-in clears it.
+
+What you've written and the host doesn't have yet (drafts, a message on its way) is in the browser's
+`localStorage` (`ah.words.*`), as notes are, and **not encrypted**: it has to be there in the step
+that wrote it, and still be there if the sign-in runs out first. ah removes it as soon as the host has it.
+"Lock now" hands it to the host if it can, then removes it, asking first about what the host doesn't
+have; a sign-in revoked from elsewhere, or expired, leaves it on that device. Never sent, it goes when it's 30 days old
+and pages opened on 30 different days have found it so.
+
+**Removed means ah no longer has it, not that it's wiped from the disk.** A browser may keep what a page
+stored and deleted readable in its own files for a while (measured in Chromium), out of ah's reach:
+whoever can read this device's disk may find it there. Encrypt the disk of a device you may lose, or
+write in a private window, whose storage the browser drops when it closes.
 
 ## Hardening checklist
 

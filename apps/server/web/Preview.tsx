@@ -3,7 +3,7 @@ import type { HostApi, PreviewInfo } from './api.ts';
 import { showError } from './ask.tsx';
 import { Icon } from './icons.tsx';
 import { every } from './poll.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 /**
  * The session's dev server in a browser pane (server/preview.ts). It runs on the

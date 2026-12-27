@@ -1,5 +1,5 @@
-import { Suspense, useEffect, useRef, useState } from 'react';
-import type { HistoryItem, HostApi, Win } from './api.ts';
+import { Suspense, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { ApiError, type HistoryItem, type HostApi, type Win } from './api.ts';
 import { age, look, shortModel } from './agents.ts';
 import { AgentLogo } from './logos.tsx';
 import { Icon } from './icons.tsx';
@@ -12,6 +12,11 @@ import { interruptedLine, wasWord } from './InterruptedCard.tsx';
 import { useReviewFor } from './reviewContext.ts';
 import { machineNote } from './machines.ts';
 import { useClientOf } from './useMachine.ts';
+import { HostFeaturesContext } from './ModelPicker.tsx';
+import { boxOf, leaveBox, uploadingIn } from './Composer.tsx';
+import { withoutLost } from './OtherWords.tsx';
+import { dropFailed, failedSends, failSend, sendId, setBoxed } from './outbox.ts';
+import { dropWords, keepOther, keepWords, onWords, wordsOf, wordsVersion, type Words } from './words.ts';
 
 type Props = {
   item: HistoryItem;
@@ -45,11 +50,20 @@ function readOnlyWin(item: HistoryItem, feed: string): Win {
  * hasn't ended: it says where to, and there's nothing to pick up until it's there, or the move failed.
  */
 export function EndedSession({ item, client: hub, feed, narrow, onResume, onClose, closeLabel = 'Close' }: Props) {
-  const [text, setText] = useState('');
+  const [text, setText] = useState(() => boxOf(item.ref));
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const client = useClientOf(hub, item);
-  const draftSync = useDraftSync(hub, item.ref, text, setText, undefined, box);
+  // A message that couldn't go stands in the empty box. It stays kept as that message until the host has it or you
+  // change it: this page may be gone in a moment (a session that moved, or was relaunched), and it's no draft besides.
+  const beside = useSyncExternalStore(onWords, wordsVersion);
+  const failed = useMemo(() => failedSends(hub.base, item.ref), [beside, hub, item.ref]);
+  const [shown, setShown] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const unsent = failed.find((f) => f.id === shown && f.text === text);
+  const draft = unsent || sending ? '' : text;
+  const draftSync = useDraftSync(hub, item.ref, draft, (t, _parts, lost) => setText(withoutLost(t, lost)), undefined, box, uploadingIn(item.ref), item.runsOn?.id);
+  useEffect(() => leaveBox(item.ref, draft), [item.ref, draft]);
   const agent = item.harness === 'shell' ? null : item.harness;
   const name = look(agent).name;
   const Surface = feed ? surfaceFor('gui') : null;
@@ -60,6 +74,63 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
     if (!narrow) offerFocus(box.current, { preventScroll: true });
   }, [item.ref]);
 
+  useEffect(() => {
+    if (text.trim() || sending || !failed[0]) return;
+    setShown(failed[0].id);
+    setText(failed[0].text);
+  }, [failed, sending]);
+  /** The message you've just changed: let go once what it became is kept as the draft (`useDraftSync`, above), or it's emptied. */
+  const changed = useRef<Words | null>(null);
+  useEffect(() => {
+    const was = changed.current;
+    changed.current = null;
+    if (!was || (text.trim() && wordsOf('draft', hub.base, item.ref)?.text !== text)) return;
+    dropFailed(was);
+    if (!text) draftSync.saveNow('');
+  }, [text]);
+  function type(next: string) {
+    if (unsent) changed.current = unsent;
+    for (const f of failed) setBoxed(f, false);
+    setText(next);
+  }
+  // A new session's first message that couldn't go, its session ended by then.
+  const inBox = useRef('');
+  inBox.current = draft;
+  useEffect(() => {
+    const onUnsent = (e: Event) => {
+      const d = (e as CustomEvent<{ uid: string; text: string }>).detail;
+      if (d.uid !== item.ref) return;
+      e.preventDefault();
+      if (inBox.current.trim()) keepOther({ kind: 'draft', base: hub.base, uid: item.ref, text: d.text });
+      else setText(d.text);
+    };
+    window.addEventListener('ah:unsent', onUnsent);
+    return () => window.removeEventListener('ah:unsent', onUnsent);
+  }, [hub, item.ref]);
+  const named = (useContext(HostFeaturesContext)(item.host)?.sendId ?? 0) > 0;
+  /** The message, on this device until the host has it; its draft let go with it. Refused, it stands as not sent. */
+  async function deliver(msg: string, first?: () => Promise<void>) {
+    // Under the id it had, if it's one that couldn't go: the one shown, or put in the box, not another that says the same.
+    const id = (unsent ?? failed.find((f) => f.boxed && f.text.trim() === msg))?.id ?? sendId();
+    const on = item.runsOn?.id;
+    keepWords({ kind: 'send', base: hub.base, uid: item.ref, id, text: msg, named, ...(on ? { on } : {}) });
+    setSending(true);
+    draftSync.saveNow('');
+    try {
+      await first?.();
+      await client.send(item.ref, msg, true, named ? id : undefined);
+      dropWords('send', hub.base, item.ref, id);
+      setText('');
+    } catch (e) {
+      failSend(hub.base, item.ref, { id, text: msg, named, maybe: !(e instanceof ApiError), on });
+      setShown(id);
+      setText(msg);
+      throw e;
+    } finally {
+      setSending(false);
+    }
+  }
+
   async function go() {
     if (busy || to) return;
     setBusy(true);
@@ -67,19 +138,12 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
       const msg = text.trim();
       if (item.interrupted) {
         // Restored first (server/interruptions): told where it stopped, then your message after.
-        await onResume();
-        if (msg) {
-          await client.send(item.ref, msg, true);
-          setText('');
-          draftSync.saveNow('');
-        }
+        await (msg ? deliver(msg, onResume) : onResume());
         return;
       }
       if (msg) {
         // The send path resumes a dead session first, then delivers.
-        await client.send(item.ref, msg, true);
-        setText('');
-        draftSync.saveNow('');
+        await deliver(msg);
       }
       await onResume();
     } catch (e) {
@@ -176,7 +240,7 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
               disabled={busy}
               placeholder={agent ? 'Continue the conversation…' : 'Resume the shell'}
               aria-label="Message to send when the session resumes"
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => type(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();

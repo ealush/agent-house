@@ -2,8 +2,11 @@ import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { flushSync } from 'react-dom';
 import { whenIdle } from './idle.ts';
 import { lazyPage, lazyRetry } from './hostReach.ts';
+// In the page's first load: what it says is that nothing more can be fetched.
+import { Reach } from './Reach.tsx';
 import { withGuiStyles } from './gui/styles.ts';
 import { HostFeaturesContext, HostPresetsContext, PresetsContext } from './ModelPicker.tsx';
+import { JobsContext } from './asks.ts';
 import { catalogOf } from './presets.ts';
 import { ResumeContext } from './recent.ts';
 import { CLIENT_ID, deviceName, waitForWindow, type HistoryItem, type SearchHit, type SendResult, type Preset, type State, type Win } from './api.ts';
@@ -11,6 +14,7 @@ import { useHosts } from './useHosts.ts';
 import { Sidebar, type Page } from './Sidebar.tsx';
 import { useSavedGroups, useSessionOrder, useSessionSort } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
+import { goesOnUnder, isRelaunching, useRelaunches } from './relaunch.ts';
 import { useSpaces } from './spaces.ts';
 import { look } from './agents.ts';
 import { loadSpaces, occupied, saveSpaces, sendTo, switchTo, type Slot, type Spaces } from './workspaces.ts';
@@ -48,7 +52,7 @@ import { cycleKey } from './keyboard.ts';
 import { Inbox, keepSearch, keptSearch, type InboxGroup, type InboxSearch } from './Inbox.tsx';
 import { storedProject } from './inboxProject.ts';
 import { Session } from './Session.tsx';
-import { EndedSession } from './Ended.tsx';
+import { EndedSession } from './endedPage.ts';
 import { HandoffContext, type Handoff } from './Handoff.tsx';
 import { focusPaneNow, keepWriting } from './paneFocus.ts';
 import { useLaterPanes } from './laterPanes.ts';
@@ -60,9 +64,11 @@ import type { ForkTarget } from './ForkDialog.tsx';
 import { WorktreesDialog } from './Branch.tsx';
 import { notifyFromPage, pushSupport, registerWorker } from './notify.ts';
 import { API_VERSION, askMovedOn } from './api.ts';
+import { tellMovedOn, type MovedOn } from './movedOn.ts';
 import { hostBehind } from './hostBehind.ts';
 import { HOST_FILES, HOST_PAGES, MOVE_MACHINE, hitHost, machineNote, machinesOf, movesMachine, worksFor } from './machines.ts';
 import { showError, showMissing } from './ask.tsx';
+import { nameOf, refused, sawAll } from './askGuard.ts';
 import { Icon } from './icons.tsx';
 import { useFold } from './fold.ts';
 import { EDGE, edgeGesture, landSwipe, ownBacks, setBackClaim } from './edges.ts';
@@ -82,15 +88,16 @@ import { statusWord, needsYou } from './status.ts';
 import { Keycaps, loadCommandViews, Shortcuts, WhichKey, shortcutTitle, useCommand, useCommandViews, usePaletteProvider } from './shortcuts.tsx';
 import { TabBar, type Tab } from './TabBar.tsx';
 import type { MenuEntry } from './AhMenu.tsx';
-import { errorText } from './errors.ts';
+import { cutOff, errorText } from './errors.ts';
 import { backToList, restartServer, sectionHash, SECTIONS, useSectionPart } from './settingsMenu.ts';
-import { reviewHash } from './reviewApi.ts';
-import { CreatingReview } from './CreatingReview.tsx';
+import { reviewHash } from './reviewCalls.ts';
 import { ReviewContext } from './reviewContext.ts';
-import { notesBook } from './useNotes.ts';
-import { noteTitle } from './notes.ts';
+import { notesHere, withNotes, withNotesLater } from './notesLater.ts';
 import { announce as say, prepareAnnouncements } from './announce.ts';
 import { toast } from './toast.tsx';
+import { bringBack } from './useDraftSync.ts';
+import { onFull } from './words.ts';
+import { useGoneAnswers } from './goneAnswers.ts';
 import { AgentLogo } from './logos.tsx';
 import { Pressable } from './Pressable.tsx';
 import { handPlace, isSessionKey, readHash } from './place.ts';
@@ -110,14 +117,16 @@ const ForkDialog = lazyRetry(() => import('./ForkDialog.tsx').then((m) => ({ def
 const MoveDialog = lazyRetry(() => import('./MoveDialog.tsx').then((m) => ({ default: m.MoveDialog })));
 const SessionUsage = lazyRetry(() => import('./SessionUsage.tsx').then((m) => ({ default: m.SessionUsage })));
 // Not needed at first paint: they load right after, off the critical path.
+const CreatingReview = lazyRetry(() => import('./CreatingReview.tsx').then((m) => ({ default: m.CreatingReview })));
 const UpdateOffer = lazyRetry(() => import('./update.tsx').then((m) => ({ default: m.UpdateOffer })));
-const Reach = lazyRetry(() => import('./Reach.tsx').then((m) => ({ default: m.Reach })));
 const Nudges = lazyRetry(() => import('./Nudges.tsx').then((m) => ({ default: m.Nudges })));
 // Only when something was shared to ah (the share target).
 const ShareDialog = lazyRetry(() => import('./ShareDialog.tsx').then((m) => ({ default: m.ShareDialog })));
 const Switcher = lazyPage(() => import('./Switcher.tsx').then((m) => ({ default: m.Switcher })));
 whenIdle(Switcher.fetch);
 whenIdle(NewDialog.fetch);
+// A session can end under your hands: what you'd written goes on in its page.
+whenIdle(EndedSession.fetch);
 // Split panes: once idle too, so the first split draws at once.
 whenIdle(Workspace.fetch);
 // The pages too, so the first visit to one isn't a blank page; not where data is being saved.
@@ -258,6 +267,8 @@ const HELD: Record<NonNullable<SendResult['held']>, string> = {
   picker: 'Your message goes in once its question is answered',
 };
 
+const ASKS_ELSE = 'It’s asking something else now.';
+
 export function App({ onLock }: { onLock: () => void }) {
   const [{ page, selected }, setRoute] = useState(fromHash);
   const [inboxGroup, setInboxGroup] = stored<InboxGroup>('ah.inboxGroup', 'status');
@@ -301,6 +312,24 @@ export function App({ onLock }: { onLock: () => void }) {
   useEffect(() => {
     if (searchLink() && !touch && !narrow) setFocusSearch((n) => n + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // What a closed page had written and not handed over is back where it was; a message it couldn't send, said
+  // where its session isn't open.
+  useEffect(() => {
+    const look = () => document.visibilityState === 'visible' && void bringBack();
+    const said = (e: Event) => {
+      const { uid } = (e as CustomEvent<{ uid: string }>).detail;
+      toast({ text: "A message wasn't sent", tone: 'error', action: { label: 'Open', run: () => void (location.hash = `#${uid}`) } });
+    };
+    void bringBack();
+    document.addEventListener('visibilitychange', look);
+    window.addEventListener('ah:not-sent', said);
+    const off = onFull(() => toast({ text: "This browser can't keep what you write", detail: 'Until the host has it, it is only on this page: a reload loses it.', tone: 'error' }));
+    return () => {
+      document.removeEventListener('visibilitychange', look);
+      window.removeEventListener('ah:not-sent', said);
+      off();
+    };
   }, []);
   // The page's live regions are there, empty, before anything is said into them (announce.ts).
   useEffect(prepareAnnouncements, []);
@@ -391,24 +420,28 @@ export function App({ onLock }: { onLock: () => void }) {
     lastState.current = s;
     attention.current?.observe(s);
   });
+  const jobsHere = useMemo(() => (state ? { host: state.hostname, jobs: state.jobs ?? undefined } : null), [state?.hostname, state?.jobs]);
   // Notes (web/notes.ts) live on this page's host; the stream's cursor says when to pull.
   const notesOn = (state?.features?.notes ?? 0) > 0;
   /** A session started from a note: the note says so, here at once and on the host when it keeps notes' sessions (SCR-8). */
   function noteStarted(noteId: string, host: string, uid: string) {
-    const book = notesBook();
-    const note = book.get(noteId);
-    if (!note || !state) return;
-    const title = hostState(host)?.windows.find((w) => w.uid === uid)?.title ?? noteTitle(note);
-    book.recordSession(noteId, { uid, host, title, via: 'start', at: Math.floor(Date.now() / 1000) });
-    if (note.revision > 0 && (state.features?.notes ?? 0) >= 2) {
-      void clientFor(state.hostname)
-        .noteSession(noteId, host === state.hostname ? { uid } : { uid, host, title })
-        .then((dto) => book.merge(dto))
-        .catch(() => {});
-    }
+    if (!state) return;
+    withNotes(({ notesBook, noteTitle }) => {
+      const book = notesBook();
+      const note = book.get(noteId);
+      if (!note) return;
+      const title = hostState(host)?.windows.find((w) => w.uid === uid)?.title ?? noteTitle(note);
+      book.recordSession(noteId, { uid, host, title, via: 'start', at: Math.floor(Date.now() / 1000) });
+      if (note.revision > 0 && (state.features?.notes ?? 0) >= 2) {
+        void clientFor(state.hostname)
+          .noteSession(noteId, host === state.hostname ? { uid } : { uid, host, title })
+          .then((dto) => book.merge(dto))
+          .catch(() => {});
+      }
+    });
   }
   useEffect(() => {
-    if (notesOn) notesBook().heard(state?.notes);
+    if (notesOn) withNotesLater((m) => m.notesBook().heard(lastState.current?.notes));
   }, [notesOn, state?.notes?.cursor]);
   const savedGroups = useSavedGroups((state?.hosts.length ?? 0) > 1);
   // The sidebar's order (Sort sessions): the next and previous session walk it as it's drawn.
@@ -430,6 +463,7 @@ export function App({ onLock }: { onLock: () => void }) {
         },
       );
   };
+  useGoneAnswers(state, clientFor);
   const endedFor = (key: string | null) => (key && state?.history.find((h) => h.kind === 'ended' && keyFor(h.host, h.ref) === key)) || null;
 
   function toggleSide() {
@@ -636,6 +670,8 @@ export function App({ onLock }: { onLock: () => void }) {
     }
     if (o.focus) focusWhenThere('.note-text', 350);
   };
+  const openNoteRef = useRef(openNote);
+  openNoteRef.current = openNote;
 
   const focusPane = (dir: PaneDir) => {
     if (!layout) return;
@@ -708,7 +744,19 @@ export function App({ onLock }: { onLock: () => void }) {
   useCommand('go-jobs', () => showPage('jobs'));
   useCommand('go-usage', () => showPage('usage'));
   useCommand('go-notes', () => showPage('notes'), notesOn);
-  useCommand('new-note', () => openNote(notesBook().create().id, { focus: true }), notesOn);
+  useCommand(
+    'new-note',
+    () => {
+      // Asked for before the notes are here: their page at once, and the note in it as they come, if that's still where you are.
+      const asked = !notesHere();
+      if (asked) showPage('notes');
+      withNotes(
+        (m) => (!asked || readHash(location.hash).path === 'notes') && openNoteRef.current(m.notesBook().create().id, { focus: true }),
+        () => showMissing('Couldn’t open a new note'),
+      );
+    },
+    notesOn,
+  );
   useCommand('go-settings', () => showPage('settings'));
   // Search is the Inbox's field: the command shows the Inbox and puts the keyboard there.
   useCommand('go-search', () => {
@@ -992,10 +1040,11 @@ export function App({ onLock }: { onLock: () => void }) {
   // Palette → Go to: every note, the latest written first.
   usePaletteProvider(
     'notes',
-    () =>
-      notesBook()
-        .list()
-        .map((n) => ({ key: `note:${n.id}`, label: noteTitle(n), icon: 'note' as const, detail: n.project ? `Note · ${n.project.path.split('/').pop()}` : 'Note', terms: ['note'] as const, run: () => openNote(n.id) })),
+    () => {
+      const notes = notesHere();
+      if (!notes) return [];
+      return notes.notesBook().list().map((n) => ({ key: `note:${n.id}`, label: notes.noteTitle(n), icon: 'note' as const, detail: n.project ? `Note · ${n.project.path.split('/').pop()}` : 'Note', terms: ['note'] as const, run: () => openNote(n.id) }));
+    },
     notesOn,
   );
 
@@ -1328,31 +1377,88 @@ export function App({ onLock }: { onLock: () => void }) {
   useReading(narrow && !!state && !!(creating || layout || current || ended));
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
   // inbox. One state update of grace: a window can leave the list a tick before history has it.
-  const missing = useRef(0);
+  const missing = useRef<{ key: string; state: State } | null>(null);
+  const relaunches = useRelaunches();
   useEffect(() => {
+    // One relaunched from here goes on under its new id, in its place: alone, or in whichever pane it's in.
+    if (state && layout) {
+      const next = paneLeaves(layout).reduce((l, p) => {
+        const to = goesOnUnder(p.sessionKey, state.windows);
+        return to ? replaceLeaf(l, p.path, to) : l;
+      }, layout);
+      if (next !== layout) setLayout(next);
+    } else if (state && selected) {
+      const to = goesOnUnder(selected, state.windows);
+      if (to) {
+        missing.current = null;
+        // Somebody already on their way elsewhere goes there.
+        if (going.current.selected === selected) go({ selected: to }, { still: true, history: 'replace' });
+        return;
+      }
+    }
     // One on its way to another machine is on neither list for a moment: it's back as it lands.
     const onItsWay = !!moving && keyFor(moving.host, moving.ref) === selected;
-    if (!state || !selected || current || ended || layout || onItsWay || isLegacyKey(selected)) {
-      missing.current = 0;
+    if (!state || !selected || current || ended || layout || onItsWay || isRelaunching(selected) || isLegacyKey(selected)) {
+      missing.current = null;
       return;
     }
-    if (++missing.current > 1) {
+    if (missing.current?.key !== selected) missing.current = { key: selected, state };
+    else if (missing.current.state !== state) {
       open(null);
       sentOff.current = { from: selected, to: going.current };
     }
-  }, [state, selected, current, ended]);
+  }, [state, selected, current, ended, layout, relaunches]);
 
 
   async function answer(w: Win, a: 'approve' | 'deny') {
     try {
-      await clientFor(w.host).answer(w.uid, a, w.askId);
+      await tellMovedOn(w, clientFor(w.host).answer(w.uid, a, w.askId));
       // On screen, the session itself shows the answer land; elsewhere (the inbox) say so.
       if (!visibleKeys.includes(w.key)) flash(a === 'approve' ? `Approved · ${w.title}` : `Denied · ${w.title}`);
     } catch (e) {
       if (!askMovedOn(e)) void showError(e, "Couldn't answer");
+      return false;
+    } finally {
+      refresh(w.host);
     }
-    refresh(w.host);
+    return true;
   }
+
+  /**
+   * The host refused an answer because its request has gone, so what this page shows is old: it asks
+   * at once, and what's there now takes the old card's place, says so in a line (the app's words) and
+   * rests a moment (askGuard.ts). A card that just goes needs neither. The line as well if the old one is
+   * still there a moment later (the host's list is its last look), or no answer to that either (2 s, twice).
+   */
+  const movedOn = async ({ w, code, answered }: MovedOn) => {
+    const words = answered ? ASKS_ELSE : `${ASKS_ELSE} Your answer wasn’t sent.`;
+    for (const wait of [0, 1000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      const s = await Promise.race([refresh(w.host), new Promise<null>((r) => setTimeout(r, 2000, null))]);
+      const now = s?.windows.find((x) => x.uid === w.uid);
+      if (s && now?.status !== 'waiting') return;
+      if (s && nameOf(now) !== nameOf(w)) return void toast(words);
+    }
+    toast(code === 'not_waiting' ? 'It’s no longer waiting on that.' : words);
+  };
+  // Here and not in its card, which has gone when there's nothing to answer.
+  const latestWindows = useRef(state?.windows ?? []);
+  useLayoutEffect(() => {
+    latestWindows.current = state?.windows ?? [];
+    sawAll(latestWindows.current);
+  }, [state?.windows]);
+  const latestMovedOn = useRef(movedOn);
+  latestMovedOn.current = movedOn;
+  useEffect(() => {
+    const heard = (e: Event) => {
+      const { detail } = e as CustomEvent<MovedOn>;
+      refused(detail.w);
+      sawAll(latestWindows.current);
+      void latestMovedOn.current(detail);
+    };
+    window.addEventListener('ah:moved-on', heard);
+    return () => window.removeEventListener('ah:moved-on', heard);
+  }, []);
 
   /** The key the session came back under; null when it failed (already reported). */
   async function resumeKey(host: string, ref: string) {
@@ -1788,6 +1894,7 @@ export function App({ onLock }: { onLock: () => void }) {
     <PresetsContext.Provider value={presetFor}>
     <HostPresetsContext.Provider value={presetsFor}>
     <HostFeaturesContext.Provider value={(host) => hostState(host)?.features}>
+    <JobsContext.Provider value={jobsHere}>
     <ResumeContext.Provider value={state ? { history: state.history, resume: (h) => resumeKey(h.host, h.ref), insteadOf, discard: terminate } : null}>
     <ReviewContext.Provider value={reviewContext}>
     <HandoffContext.Provider value={handoff}>
@@ -1912,20 +2019,22 @@ export function App({ onLock }: { onLock: () => void }) {
             onSplitWith={narrow ? undefined : (key) => splitFrom(current.key, 'right', key)}
           />
         ) : ended && state ? (
-          <EndedSession
-            key={selected}
-            item={ended}
-            client={clientFor(ended.host)}
-            feed={presetFor(ended.host, ended.harness)?.feed ?? null}
-            narrow={narrow}
-            onResume={() => resume(ended.host, ended.ref)}
-            onClose={() => open(null)}
-          />
+          <Suspense fallback={null}>
+            <EndedSession
+              key={selected}
+              item={ended}
+              client={clientFor(ended.host)}
+              feed={presetFor(ended.host, ended.harness)?.feed ?? null}
+              narrow={narrow}
+              onResume={() => resume(ended.host, ended.ref)}
+              onClose={() => open(null)}
+            />
+          </Suspense>
         ) : state ? (
           pages
         ) : (
           <div className="page">
-            <p className="hint">{error ? `Can't reach the server: ${error}` : 'Connecting…'}</p>
+            <p className="hint">{error ? cutOff(error, 'the server') : 'Connecting…'}</p>
           </div>
         )}
       {/* Never a modal: the form takes the space a session would (phone and desktop alike). */}
@@ -1939,9 +2048,9 @@ export function App({ onLock }: { onLock: () => void }) {
               setShared(null);
               setCreating({ prompt: text });
             }}
-            onNote={(text) => {
+            onNote={(id) => {
               setShared(null);
-              openNote(notesBook().create({ markdown: text }).id, { focus: true });
+              openNote(id, { focus: true });
             }}
           />
         </Suspense>
@@ -2105,7 +2214,7 @@ export function App({ onLock }: { onLock: () => void }) {
           onClose={() => setPalette(false)}
           onRun={(node) => {
             // Drawn at once, then done: the dialog has let go of focus, so Reply and the other focus actions land, and the
-            // keyboard is never back where you were first.
+            // keyboard is never back where you were first. What it opens has the letter that hurried it (sheet.tsx).
             flushSync(() => setPalette(false));
             flushSync(() => void (node.command ? runCommand(node.command) : node.run?.()));
           }}
@@ -2185,17 +2294,20 @@ export function App({ onLock }: { onLock: () => void }) {
         </Suspense>
       )}
 
-      <CreatingReview />
+      <Suspense fallback={null}>
+        <CreatingReview />
+      </Suspense>
       <Suspense fallback={null}>
         <UpdateOffer />
-        <Reach error={error} host={state?.hostname ?? null} />
         <Nudges />
       </Suspense>
+      <Reach error={error} host={state?.hostname ?? null} />
     </div>
     </SessionActionsContext.Provider>
     </HandoffContext.Provider>
     </ReviewContext.Provider>
     </ResumeContext.Provider>
+    </JobsContext.Provider>
     </HostFeaturesContext.Provider>
     </HostPresetsContext.Provider>
     </PresetsContext.Provider>

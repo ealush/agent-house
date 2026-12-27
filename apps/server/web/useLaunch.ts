@@ -3,6 +3,7 @@ import type { HostApi, SendResult, Win } from './api.ts';
 import { askConfirm, showError } from './ask.tsx';
 import { HostFeaturesContext, usePreset } from './ModelPicker.tsx';
 import { effectiveModel, effortsFor } from './presets.ts';
+import { relaunching } from './relaunch.ts';
 import { SESSION_THERE, liveOnly } from './machines.ts';
 import { useWorks } from './useMachine.ts';
 import { runningModel, shortModel } from './agents.ts';
@@ -24,11 +25,11 @@ type Opts = {
   onSent?: (r: SendResult) => void;
   /** The agent's own picker was typed in: show its terminal. */
   onSettingsOpen?: () => void;
-  /** A relaunch starts; what it returns opens the replacement window id on this host, once that's there. */
-  onRelaunch?: () => (uid: string) => void;
+  /** A relaunch finished; the page goes on to the new session by itself (relaunch.ts). */
+  onRelaunched?: () => void;
 };
 
-export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunch }: Opts) {
+export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, onRelaunched }: Opts) {
   const agentPreset = usePreset(w?.host ?? '', agent, w?.runsOn);
   // An ah too old to restart a session on a joined host: only what the agent takes as it runs.
   const restarts = useWorks(w)(SESSION_THERE);
@@ -108,12 +109,14 @@ export function useLaunch({ client, w, agent, onNotice, onSent, onSettingsOpen, 
       danger,
     });
     if (!ok) return;
+    const asked = relaunching(w);
     try {
-      const back = onRelaunch?.();
       const r = await client.relaunch(w.uid, change, interrupt);
+      asked.done(r.uid);
       onNotice(`Relaunched with ${what}`);
-      back?.(r.uid);
+      onRelaunched?.();
     } catch (e) {
+      asked.failed(e);
       showError(e, "Couldn't relaunch");
     }
   }

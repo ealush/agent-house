@@ -3,7 +3,7 @@ import { api, type SpacesList } from './api.ts';
 import { age } from './agents.ts';
 import { errorText } from './errors.ts';
 import { KIND_LABEL } from './spaces.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 // Settings → Spaces (docs/spec/17-spaces.md, SPC-6): where plain Spaces live on this host,
 // and the Spaces taken off the list, each to put back.

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Page } from 'playwright-core';
 import { build } from 'vite';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const fixture = (file: string) => JSON.parse(readFileSync(join(root, '../../packages/protocol/fixtures', file + '.json'), 'utf8'));
@@ -27,6 +28,7 @@ async function start(t: TestContext) {
 
 /** The page over a host that isn't there: this state, and an empty conversation in every session. */
 async function stand(page: Page, dist: string, state: unknown, spaces: unknown = { spaces: [], projects: [], folders: [] }) {
+  await overHttp(page);
   const feed = { type: 'snapshot', harness: 'claude', reason: 'initial', hasOlder: false, entries: [] };
   await page.addInitScript(({ state, feed }) => {
     localStorage.setItem('ah.view', 'gui');

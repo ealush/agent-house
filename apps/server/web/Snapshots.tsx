@@ -4,7 +4,7 @@ import { askConfirm } from './ask.tsx';
 import { errorText } from './errors.ts';
 import { stamp } from './dates.ts';
 import { every } from './poll.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 const time = (at: number) => (at ? stamp(at * 1000) : '');
 

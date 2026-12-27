@@ -9,7 +9,7 @@ import { useAhDialog } from './dialog.tsx';
 import { sayNotStarted } from './ask.tsx';
 import { errorText } from './errors.ts';
 import { Presses } from './newPlace.ts';
-import { Loading } from './states.tsx';
+import { Loading } from './loadingStates.tsx';
 
 export type ForkTarget = { ref: string; host: string; /** The machine it runs on, joined to that host. */ runsOn?: { id: string } | null; harness: string | null; title: string };
 

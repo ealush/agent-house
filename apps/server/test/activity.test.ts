@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inboxRows, teamLine, workingSince, elapsed } from '../web/activity.ts';
-import { pendingQueue, type Outgoing } from '../web/outbox.ts';
+import type { Outgoing } from '../web/outbox.ts';
+import { pendingQueue } from '../web/outboxQueue.ts';
 import { toolDetail, toolDuration, testTarget } from '../web/toolWords.ts';
 
 const chief = {

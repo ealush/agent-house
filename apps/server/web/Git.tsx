@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode }
 import { ConfirmButton } from './ConfirmButton.tsx';
 import { onHost, type BranchList, type Changes, type CheckoutsOverview, type CheckoutView, type ExecutionHost, type HostApi, type PullInfo, type WorktreeInfo } from './api.ts';
 import { MachineSelect } from './MachineSelect.tsx';
-import { EmptyState, Loading } from './states.tsx';
+import { EmptyState, Loading } from './loadingStates.tsx';
 import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { ListRow } from './ListRow.tsx';
 import { SectionLabel } from './PageHead.tsx';
@@ -11,7 +11,8 @@ import { Icon } from './icons.tsx';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
-import { GitHubLink, PullAnchor } from './PullAnchor.tsx';
+import { PullAnchor } from './PullAnchor.tsx';
+import { GitHubLink } from './GitHubLink.tsx';
 
 // The diff parser is its own module (web/patch.ts): plain TypeScript, so tests can load it.
 export { parsePatch } from './patch.ts';

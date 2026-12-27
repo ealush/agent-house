@@ -5,10 +5,12 @@ import { withGuiStyles } from './gui/styles.ts';
 import { noteTitle } from './notes.ts';
 import { useNotes } from './useNotes.ts';
 import { Session } from './Session.tsx';
-import { EndedSession } from './Ended.tsx';
+import { EndedSession } from './endedPage.ts';
 import { useSavedGroups } from './groupOrder.ts';
 import { sidebarOrder } from './sessionOrder.ts';
-import { closeLeaf, dockLeaf, fits, isNoteKey, isPick, moveLeafTo, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
+import { closeLeaf, fits, isNoteKey, isPick, paneLeaves, pickKey, pickPrevious, replaceLeaf, setRatio, splitLeaf, tileBoxes, toggleSplit, type Box, type LayoutNode, type Path, type Seam } from './layout.ts';
+import { dockLeaf, moveLeafTo } from './layoutDrag.ts';
+import { loadMenus } from './AhMenu.tsx';
 import { glide, popIn } from './motion.ts';
 import { Glide } from './Glide.tsx';
 import { focusIn, screenOver, stillWriting } from './paneFocus.ts';
@@ -81,6 +83,9 @@ export function Workspace(props: Props) {
   const orderedWindows = sidebarOrder(windows, props.multiHost, savedGroups);
   const byKey = new Map(windows.map((w) => [w.key, w]));
   const panes = paneLeaves(layout);
+  // Asked for ahead of the panes' own streams: five of them hold every connection a browser gives one
+  // site, and the menu that closes a pane would then never come. Alone, it waits until the page is idle.
+  useState(() => panes.length > 1 && void loadMenus().catch(() => {}));
   // Notes a chooser pane offers (this host's book), newest first.
   const book = useNotes();
   const notes = book.list().map((n) => ({ key: `note:${n.id}`, title: noteTitle(n) }));
@@ -232,16 +237,18 @@ export function Workspace(props: Props) {
       // Ended (or gone with a reboot): the conversation and Resume, in the pane it was in.
       return (
         <div {...frame} className={`pane ${focused ? 'focused' : ''} ${frame.className ?? ''}`} onClick={() => props.onFocus(path)}>
-          <EndedSession
-            key={sessionKey}
-            item={ended}
-            client={props.clientFor(ended.host)}
-            feed={props.feedFor(ended.host, ended.harness)}
-            narrow={props.narrow}
-            onResume={() => props.onResume(ended)}
-            onClose={() => props.onLayout(closeLeaf(layout, path))}
-            closeLabel="Close pane"
-          />
+          <Suspense fallback={null}>
+            <EndedSession
+              key={sessionKey}
+              item={ended}
+              client={props.clientFor(ended.host)}
+              feed={props.feedFor(ended.host, ended.harness)}
+              narrow={props.narrow}
+              onResume={() => props.onResume(ended)}
+              onClose={() => props.onLayout(closeLeaf(layout, path))}
+              closeLabel="Close pane"
+            />
+          </Suspense>
         </div>
       );
     }

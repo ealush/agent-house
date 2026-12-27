@@ -3,7 +3,7 @@
 // again only when that file has grown. Lists used to show `detail`, the last tool the
 // agent ran ("$ git push …"), which says little once a turn is over.
 import { open, stat } from 'node:fs/promises';
-import { ADAPTERS, DOC_ADAPTERS } from './feed/feed.ts';
+import { ADAPTERS, DOC_ADAPTERS, FOLDS } from './feed/feed.ts';
 import type { Entry } from './feed/schema.ts';
 
 /**
@@ -72,11 +72,19 @@ export async function readLastSaid(file: string, size: number, adapter: string):
     // A read from the middle starts inside a line; the last one may still be being written.
     if (start > 0) lines.shift();
     const entries: Entry[] = [];
+    const fold = FOLDS[adapter];
+    let was: unknown;
     lines.forEach((line, i) => {
       if (!line.trim()) return;
       try {
-        const entry = parse(JSON.parse(line), i);
+        const json = JSON.parse(line);
+        // A session's mail with a picture is told from yours only by the line after it.
+        const last = entries.at(-1);
+        const mail = last && was && fold?.waits(last) ? fold.into(last, json, was) : null;
+        if (mail?.from) entries[entries.length - 1] = mail;
+        const entry = parse(json, i);
         if (entry) entries.push(entry);
+        if (entry || !last || !fold?.past(last, json)) was = entry && json;
       } catch {}
     });
     return lastSaid(entries);

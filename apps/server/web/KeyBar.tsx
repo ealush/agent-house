@@ -1,4 +1,4 @@
-import { applyModifiers } from './keyboard.ts';
+import { applyModifiers } from './terminalKeys.ts';
 
 // On-screen keys that touch keyboards lack. Ctrl, Alt and Shift are sticky: tap once
 // and they apply to the next key, whether it comes from this bar or the keyboard.

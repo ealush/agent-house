@@ -1,0 +1,67 @@
+// Push on this device, turned on, off and looked after: loaded with its dialog and once the page is up (pushCare.ts), not with the page.
+import { type PushEvents, type Preview, type PushChoice, registerWorker, CHOSEN } from './notify.ts';
+
+async function post<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify(body) });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error ?? res.statusText);
+  return json;
+}
+
+function keyBytes(base64url: string): Uint8Array {
+  const pad = '='.repeat((4 - (base64url.length % 4)) % 4);
+  const raw = atob((base64url + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+/** This device's current opt-in as the host has it, or null when it isn't subscribed. */
+export async function pushState(): Promise<{ events: PushEvents; preview: Preview } | null> {
+  const reg = await registerWorker();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return null;
+  const { events, preview } = await post<{ events: PushEvents | null; preview?: Preview }>('/api/push/status', { endpoint: sub.endpoint });
+  return events ? { events, preview: preview ?? 'full' } : null;
+}
+
+export async function pushStatus(): Promise<PushEvents | null> {
+  return (await pushState())?.events ?? null;
+}
+
+function choose(events: PushChoice | null) {
+  try {
+    if (events) localStorage.setItem(CHOSEN, JSON.stringify(events));
+    else localStorage.removeItem(CHOSEN);
+  } catch {}
+}
+
+export async function enablePush(choice: PushChoice): Promise<void> {
+  const events = { waiting: choice.waiting, done: choice.done };
+  const preview = choice.preview ?? 'full';
+  const reg = registerWorker();
+  if (!reg) throw new Error('Push needs HTTPS (ah’s https://….ts.net address) and, on iPhone/iPad, the home-screen app.');
+  // Asked first, while the tap that asked is still the browser's to honour (WebKit drops it across an await).
+  if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site.');
+  const { key } = await (await fetch('/api/push/key')).json();
+  const worker = await reg;
+  const sub =
+    (await worker.pushManager.getSubscription()) ??
+    (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource }));
+  await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+  choose({ ...events, preview });
+}
+
+export async function disablePush(): Promise<void> {
+  choose(null);
+  const reg = await registerWorker();
+  const sub = await reg?.pushManager.getSubscription();
+  if (!sub) return;
+  await post('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
+  await sub.unsubscribe();
+}
+
+function deviceLabel(): string {
+  const ua = navigator.userAgent;
+  // An iPad's Safari says Macintosh; a Mac has no touch points.
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? 'iPad' : /Mac/.test(ua) ? 'Mac' : /Android/.test(ua) ? 'Android' : /Linux/.test(ua) ? 'Linux' : 'device';
+  return `${os} · ${new Date().toLocaleDateString()}`;
+}

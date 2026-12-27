@@ -12,6 +12,7 @@ import { chromium, type Browser, type Page } from 'playwright-core';
 import { cleanup, http, until } from '../helpers.ts';
 import { launch, startBed, windows } from '../fake-agents.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -292,6 +293,8 @@ test('the branch picker: a row that comes under a still pointer as you type isnâ
 test('Start Chief: an agent of the most used is chosen once the host has said which there are, and then stays', { skip, timeout: 90_000 }, async () => {
   await http(ah, 'POST', '/api/spaces', { body: { name: 'Harbour' } });
   const page = await open();
+  // Its streams stood in for below.
+  await overHttp(page);
   // Five agents, three of them running; not one is there yet as the dialog opens.
   let there = false;
   let running = ['dune', 'claude', 'codex', 'codex'];

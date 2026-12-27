@@ -20,7 +20,7 @@ test('a request counts from when it came, however often it is read again; the ne
   assert.equal(at(9001, drawn('Run rm -rf build?')), 9001, 'another, straight after');
   assert.equal(at(9500, null), null, 'answered');
   assert.equal(at(9504, null), null);
-  assert.deepEqual(rec.meta, {}, 'and nothing of it is left in its record');
+  assert.deepEqual(rec.meta, { 'ah.lastAsk': 9504 }, 'and only when that was is left in its record');
   assert.equal(at(9505, drawn('Run rm -rf build?')), 9505, 'asked again');
 });
 
@@ -56,4 +56,31 @@ test("a sign-in's screen changes while it waits; an earlier run's wait isn't thi
   assert.equal(at(100, gate('Trust this folder?')), 100);
   assert.equal(at(200, gate('Trust this folder?\nIt has hooks.')), 100);
   assert.equal(at(5000, gate('Trust this folder?'), 4990), 5000, 'its window was made after that');
+});
+
+test('when it last asked or was answered: grows with each, also within one second, and not with a redraw or a restart', () => {
+  const { at, rec } = setup();
+  const last = () => rec.meta['ah.lastAsk'];
+  at(100, null);
+  assert.equal(last(), undefined, 'never asked');
+  at(200, drawn('Run pnpm test?'));
+  assert.equal(last(), 200);
+  at(201, drawn('Run pnpm test?'));
+  at(202, null);
+  at(203, drawn('Run pnpm test?'));
+  assert.equal(last(), 200, 'the same one, off the screen for a moment');
+  at(203, drawn('Run rm -rf build?'));
+  assert.equal(last(), 203, 'another');
+  at(203, drawn('git push'));
+  assert.equal(last(), 204, 'one more in the same second');
+  const hook = (key: string) => ({ key, at: 300 });
+  at(300, hook('a'));
+  at(300, null);
+  assert.equal(last(), 301, 'asked and answered in one second');
+  at(400, null);
+  assert.equal(last(), 301);
+  // Asked in an earlier run of its window, and that one is gone.
+  at(500, hook('b'));
+  at(600, null, 550);
+  assert.equal(last(), 600);
 });

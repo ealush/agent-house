@@ -16,6 +16,7 @@ import { launch, startBed } from '../fake-agents.ts';
 import { state, tool } from '../hosts-bed.ts';
 import { ASKS, olderHost } from './asks.ts';
 import { chrome } from './reviewHost.ts';
+import { stood } from './stood.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -114,7 +115,8 @@ const yes = (page: Page) => page.locator('button:visible').filter({ hasText: /^\
 const middle = async ({ page, row }: Awaited<ReturnType<typeof asking>>, n: number) => {
   await until(async () => (await row())?.ask?.text?.includes(`build-${n}`), 20_000, `prompt ${n}`);
   await yes(page).waitFor({ timeout: 20_000 });
-  await page.waitForTimeout(600);
+  // From when it last moved, however late that was: a press on what has just come there isn't sent (web/still.ts).
+  await stood(yes(page), 600);
   const b = (await yes(page).boundingBox())!;
   return [b.x + b.width / 2, b.y + b.height / 2] as const;
 };
@@ -293,6 +295,7 @@ test('jobs: a second press on an answer isn’t for the decision that moved up i
     await press();
     await page.waitForTimeout(900);
     assert.equal(await left(), 1, 'the second still waits');
+    await stood(first.locator('.decision-options .ask-option').first());
     await press();
     await until(async () => (await left()) === 0, 5000, 'and takes the next press');
     await page.context().close();

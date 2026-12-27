@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { api } from './api.ts';
-import { NotesBook } from './notes.ts';
+import { NotesBook, noteTitle } from './notes.ts';
+import { notesCame } from './notesLater.ts';
 
 // This page's notes, for the host that serves it (a peer's notes stay on the peer).
 let shared: NotesBook | null = null;
@@ -22,3 +23,5 @@ export function useNotes(): NotesBook {
   useSyncExternalStore(book.subscribe, book.getVersion);
   return book;
 }
+
+notesCame({ notesBook, noteTitle });

@@ -57,7 +57,7 @@ import { SessionGateway } from './sessionGateway.ts';
 import { match } from './api/router.ts';
 import { apiRoutes } from './api/index.ts';
 import { updater } from './api/system.ts';
-import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
+import { askerOf, byPerson, calledBy, personDevice, stranger as unknownSession, MESSAGE_BODY, PING_MS, actorToken, actorUid, HttpError, send, readBody, safeDecode, unreadableActor } from './http.ts';
 import { admit, declaredLength, streamToFile, sweepParts } from './uploads.ts';
 import { EnvStore } from './env.ts';
 import { Harnesses } from './harnesses.ts';
@@ -72,7 +72,6 @@ import { MigrationService } from './migrate/service.ts';
 import { migrateApi } from './migrate/api.ts';
 import { Scheduler } from './jobs/scheduler.ts';
 import { HeldAlerts } from './heldAlerts.ts';
-import { queuedForGood } from './queued.ts';
 import { jobsApi } from './jobs/api.ts';
 import { NotesStore } from './notes/store.ts';
 import { NoticesStore } from './notices/store.ts';
@@ -87,6 +86,7 @@ import { fleetApi } from './fleet/api.ts';
 import { SpacesService } from './spaces/service.ts';
 import { nodeSpaceFs } from './spaces/files.ts';
 import { Unanswered } from './unanswered.ts';
+import { LIVE_MAX_PAYLOAD, serveLive } from './live.ts';
 import { CheckoutsService } from './checkouts/service.ts';
 import { HostStore } from './hosts/store.ts';
 import { answerAsk, crosses, vouched } from './hosts/asks.ts';
@@ -463,7 +463,7 @@ const scheduler = new Scheduler(getDb(), {
   },
   send: async (target, text, id, actor, by) => {
     // A run counts on it from here: queued for good, or asked again under the same id.
-    const out = await queuedForGood(core.registry, target, await sessions.sendAs(target, text, id, by, actor));
+    const out = await sessions.sendAs(target, text, id, by, actor);
     return { outcome: out.outcome, uid: target };
   },
   resolveTarget: async (ref) => sessions.uidOf(ref),
@@ -597,15 +597,10 @@ const spaces = new SpacesService({
 });
 const handoffs = new Handoffs(getDb(), {
   send: async (target, text, id, by) => {
-    const out = await core.send(target, text, true, undefined, { id, by });
-    if (out.outcome === 'queued') {
-      // "Queued" only once the queue is on disk: a restart before that would lose it while
-      // every retry answered "queued". Already taken from the queue (being typed) is fine.
-      const holder = core.registry.all().find((r) => core.queue(r.id).some((q) => q.id === id));
-      if (holder) await core.registry.written(holder.id).catch((err) => {
-        throw new MaybeArrived(`queued, but not yet saved: ${(err as Error).message}`);
-      });
-    }
+    // "Queued" only once the queue is on disk (Core.send): one that couldn't be saved may still arrive.
+    const out = await core.send(target, text, true, undefined, { id, by }).catch((err) => {
+      throw err?.code === 'launch_uncertain' ? new MaybeArrived((err as Error).message) : err;
+    });
     return { outcome: out.outcome, resumed: out.resumed, queueId: out.queueId };
   },
   resolve: async (ref) => sessions.uidOf(ref),
@@ -1136,7 +1131,7 @@ core.connect({
     if (!core.isRelaunching(r.id)) void scheduler.cancelByOwner(`system:chief:${r.id}`).catch(() => {});
   },
   onRekey: async (oldUid, newUid) => {
-    await Promise.all([fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid)]);
+    await Promise.all([drafts.rekey(oldUid, newUid), fleetTasks.rekey(oldUid, newUid), mailbox.rekey(oldUid, newUid), scheduler.rekey(oldUid, newUid), notices.rekey(oldUid, newUid)]);
   },
   prepareSpaceContext: (name, cwd, opts) => spaces.prepareSessionContext(name, cwd, opts),
   port: () => ahPort(),
@@ -1564,6 +1559,8 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     if (admission.kind === 'peer') {
       const peer = peers.get(admission.host);
       if (!peer) throw new HttpError(502, `host ${admission.host} is offline`);
+      // The peer knows only our token: a sign-in that ends here ends what it reads there from here.
+      if (caller) res.once('close', auth.track(caller, { close: () => res.destroy() }));
       return await proxyHttp(peer, admission.path + url.search, req, res);
     }
     // /h/<this host>/… is served here, as if the prefix weren't there.
@@ -1592,6 +1589,12 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 /** Joined hosts' connections (server/hosts/hub.ts), which keep their own heartbeat. */
 const hostWss = new WebSocketServer({ noServer: true, maxPayload: FRAME_MAX });
 
+/**
+ * Pages' event streams (server/live.ts). Compressed, as the same streams are over HTTP; one
+ * compressor for all of a page's streams, where each has its own there.
+ */
+const liveWss = new WebSocketServer({ noServer: true, maxPayload: LIVE_MAX_PAYLOAD, perMessageDeflate: { threshold: 512, zlibDeflateOptions: { level: 6, memLevel: 8 } } });
+
 // Heartbeat: a device that went away without closing (slept, lost its network)
 // leaves a half-open socket, and its terminal (a tmux client and a viewer that
 // marks the window as watched) would live until the window dies. Ping every 30 s;
@@ -1599,7 +1602,7 @@ const hostWss = new WebSocketServer({ noServer: true, maxPayload: FRAME_MAX });
 // (peers) answer pings on their own.
 const missed = new WeakMap<WebSocket, number>();
 setInterval(() => {
-  for (const ws of wss.clients) {
+  for (const ws of [...wss.clients, ...liveWss.clients]) {
     const n = (missed.get(ws) ?? 0) + 1;
     if (n > 2) {
       ws.terminate();
@@ -1639,6 +1642,19 @@ function upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     if (admission.stream) hostLinks.acceptStream(ws, runner, admission.stream, holds);
     else hostLinks.accept(ws, runner, holds);
   });
+  if (admission.kind === 'live' && caller) {
+    // Spelled as it is, not only read so: an escaped or a dotted way to write it is another path.
+    if (req.url?.split('?')[0] !== '/ws/live') return reject('404 Not Found');
+    // For a person's browser or app, signed in: a session, a token and the app's preview of a page read over HTTP.
+    if (req.headers['x-ah-session'] !== undefined || caller.kind === 'token' || (caller.kind === 'session' && caller.session.via === 'native-preview')) return reject('403 Forbidden');
+    return liveWss.handleUpgrade(req, socket, head, (ws) => {
+      ws.on('pong', () => missed.delete(ws));
+      ws.on('error', (err) => console.warn(`event streams closed on error: ${err.message}`));
+      // Revoking this device's sign-in closes it, with everything it carries.
+      ws.on('close', auth.track(caller, { close: () => ws.close(4401, 'signed out') }));
+      serveLive(ws, req, { answer: handle, holds: () => auth.holds(caller), pingMs: PING_MS });
+    });
+  }
   if (admission.kind !== 'terminal' || !url || !caller) return reject(admission.kind === 'reject' ? admission.status : '400 Bad Request');
   const { host, windowId } = admission;
   const peer = host ? peers.get(host) : null;
@@ -1833,11 +1849,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: async (uid, text, o) => {
-          const out = await core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device });
-          // One with an id can be asked again, and isn't said twice: the hub hears "queued" once it's kept.
-          return o.id ? queuedForGood(core.registry, uid, out) : out;
-        },
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;

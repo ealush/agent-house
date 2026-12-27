@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AhMenu, type MenuEntry } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
-import { AfterABeat, EmptyState } from './states.tsx';
+import { AfterABeat, EmptyState } from './loadingStates.tsx';
 import { age } from './agents.ts';
 import { noteTitle } from './notes.ts';
 import { useNotes } from './useNotes.ts';

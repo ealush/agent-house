@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import { AskHost } from './ask.tsx';
 import { Toasts } from './toast.tsx';
-import { authApi, type AuthStatus } from './auth.ts';
+import { authStatus, type AuthStatus } from './authStatus.ts';
 import { hubSpaces, openStateEarly, setUnauthorizedHandler } from './api.ts';
 import { initTheme } from './theme.ts';
 import { installClientLog } from './clientLog.ts';
@@ -65,6 +65,7 @@ import { loadMarkdown } from './Markdown.tsx';
 import { installWorker } from './notify.ts';
 import { Unreachable } from './Unreachable.tsx';
 import { isNetworkError } from './errors.ts';
+import { outOfConnections } from './otherTabs.ts';
 import { loadMenus } from './AhMenu.tsx';
 import { loadCommandViews } from './shortcuts.tsx';
 
@@ -97,23 +98,20 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
  */
 function Gate() {
   const [status, setStatus] = useState<AuthStatus | null>(null);
-  /** The host can't be reached (nor asked whether this device is signed in): ah's own screen. */
-  const [away, setAway] = useState(false);
+  /** The host can't be reached (nor asked whether this device is signed in), or not from this tab: ah's own screen. */
+  const [away, setAway] = useState<false | 'host' | 'crowded'>(false);
   const check = () =>
-    authApi
-      .status()
+    authStatus()
       .then((s) => {
         // Signed out, refused or revoked: nothing read while it was signed in is kept for the next.
         if (s.enabled && !s.authenticated) hubSpaces.list = null;
         setAway(false);
         setStatus(s);
       })
-      .catch((e) => {
+      .catch(async (e) => {
         // Out of reach, or too slow to say (Tailscale down): never taken for "no sign-in here".
-        if (isNetworkError(e) || (e as Error)?.name === 'TimeoutError') {
-          setAway(true);
-          return;
-        }
+        const late = (e as Error)?.name === 'TimeoutError';
+        if (isNetworkError(e) || late) return setAway(late && (await outOfConnections()) ? 'crowded' : 'host');
         // An older server without auth routes: nothing to gate.
         setStatus({ enabled: false, enrolled: true, authenticated: true, password: false });
       });
@@ -125,7 +123,7 @@ function Gate() {
     return () => window.removeEventListener('ah:unauthorized', check);
   }, []);
 
-  if (!status) return away ? <Unreachable onRetry={check} /> : null;
+  if (!status) return away ? <Unreachable crowded={away === 'crowded'} onRetry={check} /> : null;
   if (status.enabled && !status.authenticated)
     return (
       <Suspense fallback={null}>

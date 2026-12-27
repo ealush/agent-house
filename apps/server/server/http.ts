@@ -148,7 +148,7 @@ export function eventStream(req: IncomingMessage, res: ServerResponse): EventStr
   };
 }
 
-const PING_MS = Number(process.env.AH_PING_MS) || 15_000;
+export const PING_MS = Number(process.env.AH_PING_MS) || 15_000;
 
 /**
  * Says every so often that a stream is alive, in words a page can hear (a comment never reaches

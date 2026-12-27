@@ -52,13 +52,24 @@ async function answered(c: Case, hooked: boolean): Promise<string> {
   }
 }
 
-for (const hooked of [true, false])
-  test(`Approve goes through wherever it's offered, and nowhere else: ${CASES.length} dialogs, ${hooked ? 'reported by a hook' : 'known from the screen alone'}`, { timeout: 110_000 }, async () => {
-    const said: string[] = [];
-    const todo = [...CASES];
-    await Promise.all(Array.from({ length: 8 }, async () => { for (let c = todo.shift(); c; c = todo.shift()) said.push(await answered(c, hooked)); }));
-    const count = (s: string) => said.filter((x) => x === s).length;
+/** So many dialogs a test: all of them in one took most of its time on a busy machine. */
+const PART = 30;
+for (const hooked of [true, false]) {
+  const how = hooked ? 'reported by a hook' : 'known from the screen alone';
+  const all: string[] = [];
+  for (let from = 0; from < CASES.length; from += PART) {
+    const todo = CASES.slice(from, from + PART);
+    test(`Approve goes through wherever it's offered, and nowhere else: dialogs ${from + 1} to ${from + todo.length} of ${CASES.length}, ${how}`, { timeout: 110_000 }, async () => {
+      const said: string[] = [];
+      await Promise.all(Array.from({ length: 8 }, async () => { for (let c = todo.shift(); c; c = todo.shift()) said.push(await answered(c, hooked)); }));
+      all.push(...said);
+      assert.deepEqual(said.filter((s) => s.startsWith('WRONG')), []);
+    });
+  }
+  test(`every dialog was asked, and both kinds were seen, ${how}`, () => {
+    const count = (s: string) => all.filter((x) => x === s).length;
     console.log(`  offered ${count('offered')}, not offered ${count('not offered')}`);
-    assert.deepEqual(said.filter((s) => s.startsWith('WRONG')), []);
+    assert.equal(all.length, CASES.length);
     assert.ok(count('offered') > 5 && count('not offered') > 0, 'both kinds were seen');
   });
+}

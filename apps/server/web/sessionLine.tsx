@@ -8,15 +8,15 @@
 // or when the session runs on one joined to this one (machines.ts).
 // Commands read as code, everything else as words.
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
-import type { HistoryItem, Win } from './api.ts';
+import type { Win } from './api.ts';
 import { look, shortModel } from './agents.ts';
 import { CUT_LINE, gist, readAsk } from './askView.ts';
 import { machineName, machineNote } from './machines.ts';
 
 /** `status`: its status is in words beside the line, which says when its machine is away. */
-type Where = { project?: boolean; host?: boolean; status?: boolean };
+export type Where = { project?: boolean; host?: boolean; status?: boolean };
 
-const join = (parts: ReactNode[]): ReactNode => (
+export const join = (parts: ReactNode[]): ReactNode => (
   <>
     {parts
       .filter((p) => p !== null && p !== undefined && p !== '')
@@ -105,19 +105,4 @@ function doing(w: Win, open: boolean): ReactNode {
 /** A live session's line. `open`: the session is on screen beside the list. */
 export function sessionLine(w: Win, where: Where = {}, open = false): ReactNode {
   return join([(where.status ? machineName : machineNote)(w, !!where.host), where.project ? w.project : null, doing(w, open)]);
-}
-
-/** A past conversation's line: which agent and model, where, and that it ended. */
-export function historyLine(h: HistoryItem, where: Where = {}): ReactNode {
-  return join([
-    machineNote(h, !!where.host),
-    where.project ? h.project : null,
-    look(h.harness).name,
-    shortModel(h.model),
-    h.moving ? `moving to ${h.moving.to}…` : h.interrupted ? (h.interrupted.midTurn ? 'interrupted mid-turn' : 'interrupted') : h.kind === 'ended' ? 'ended' : null,
-    h.worktree ? '⎇ worktree' : null,
-    h.fork ? `⑂ fork of ${h.fork.parentTitle}` : null,
-    h.continued?.kind === 'migration' ? `↪ from ${h.continued.fromHost ?? 'another host'}` : h.continued && h.continued.kind !== 'fork' ? `↪ from ${look(h.continued.fromHarness).name}` : null,
-    h.moved ? `→ moved to ${h.moved.host}` : null,
-  ]);
 }

@@ -18,6 +18,7 @@ import { bedDir, fakePresets, say, withHost } from '../fake-agents.ts';
 import { hostNamed, joinCli, startHouse, state, windowOf, type House } from '../hosts-bed.ts';
 import { menuEntries, openLevel } from './menus.ts';
 import { withoutWorker } from './withoutWorker.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -260,6 +261,7 @@ test('New session: with a peer too, every machine is in one menu, and picking on
   const page = await device(house.project);
   // A peer that answers for itself, with no joined hosts of its own.
   const peer = { ...(await state(house.hub)), hostname: 'attic', hosts: undefined, executionHosts: null, windows: [], history: [] };
+  await overHttp(page);
   await page.route('**/h/attic/api/**', async (r) => {
     const path = new URL(r.request().url()).pathname;
     if (path.endsWith('/api/state')) return r.fulfill({ json: peer });
@@ -295,6 +297,7 @@ async function withState(page: Page, change: (s: any) => void) {
     change(s);
     return s;
   };
+  await overHttp(page);
   await page.route('**/api/state', async (r) => r.fulfill({ json: await asked() }));
   // One whole state, then the stream ends: the page asks again by itself, every few seconds.
   await page.route('**/api/events*', async (r) => r.fulfill({ contentType: 'text/event-stream', body: `retry: 500\nevent: state\ndata: ${JSON.stringify(await asked())}\n\n` }));

@@ -7,7 +7,7 @@ import { restartServer } from './settingsMenu.ts';
 import { clearUploads, rebuildServer } from './settingsNodes.ts';
 import { age, look } from './agents.ts';
 import { SettingRow } from './SettingRow.tsx';
-import { RoomWait, useRoom } from './states.tsx';
+import { RoomWait, useRoom } from './loadingStates.tsx';
 
 // Settings → System: host-level actions. A restart bounces the daemon while
 // tmux and the sessions keep running; this page reconnects on its own.

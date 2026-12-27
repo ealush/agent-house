@@ -179,7 +179,18 @@ test('revoking a native sign-in cuts its event stream and terminals; removing th
   const overview = (await http(ah, 'GET', '/api/auth/overview', native(second))).json();
   assert.ok(overview.devices.some((x: any) => x.id === deviceId && x.current));
   assert.ok(overview.sessions.some((s: any) => s.native && s.deviceId === deviceId && s.current));
+  const reading = new Promise<void>((resolve) => {
+    const req = request({ host: '127.0.0.1', port: ah.port, path: '/api/events', headers: { host: `localhost:${ah.port}`, authorization: `Bearer ${second}` } }, (res) => {
+      res.once('data', () => started());
+      res.on('end', () => resolve());
+    });
+    req.on('error', () => resolve());
+    req.end();
+  });
+  let started = () => {};
+  await new Promise<void>((resolve) => (started = resolve));
   assert.equal((await http(ah, 'DELETE', `/api/auth/devices/${deviceId}`, { ...(await asOwner(ah)) })).status, 200);
+  await reading;
   assert.equal((await http(ah, 'GET', '/api/state', native(second))).status, 401, 'removing the device ends its sign-ins');
   assert.equal((await login(d, deviceId, 'revoked phone')).status, 401, 'and its key no longer signs in');
   assert.match(ah.log(), /auth\.device_removed/);

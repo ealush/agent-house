@@ -308,6 +308,82 @@ for (const other of ['', 'Paint the pier'])
     await ctx.close();
   });
 
+test('desktop: the page gone before Start was answered, with another New session begun: both have their words there again', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open(`#${await sessionIn('orbit-web')}`);
+  let asked = 0;
+  // Never answered.
+  await page.route('**/api/windows', (r) => (r.request().method() === 'POST' ? void asked++ : r.fallback()));
+  await page.keyboard.press('Control+Shift+Enter');
+  await form(page).locator('.ns-prompt textarea').fill('Tidy the harbour notes');
+  await form(page).getByRole('button', { name: /^Start / }).click();
+  await until(async () => asked === 1, 5000, 'Start');
+  const elsewhere = await sessionIn('orbit-site');
+  await page.evaluate((uid) => (location.hash = `#${uid}`), elsewhere);
+  await form(page).waitFor({ state: 'detached' });
+  await page.keyboard.press('Control+Shift+Enter');
+  await form(page).locator('.ns-prompt textarea').waitFor();
+  assert.equal(await form(page).locator('.ns-prompt textarea').inputValue(), '', 'another one, empty');
+  assert.equal(await form(page).locator('.other-words').count(), 0, 'one on its way is nowhere else');
+  await form(page).locator('.ns-prompt textarea').fill('Paint the pier');
+  await page.close();
+  const next = await ctx.newPage();
+  await next.goto(`http://localhost:${ah.port}/#${elsewhere}`, { waitUntil: 'networkidle' });
+  await next.keyboard.press('Control+Shift+Enter');
+  await form(next).locator('.other-words').waitFor({ timeout: 10_000 });
+  const both = [await form(next).locator('.ns-prompt textarea').inputValue(), (await form(next).locator('.other-words bdi').innerText()).trim()];
+  assert.deepEqual(both.sort(), ['Paint the pier', 'Tidy the harbour notes']);
+  await ctx.close();
+});
+
+for (const other of ['', 'Paint the pier'])
+  test(`desktop: the page gone before a slow start was answered${other ? ', another New session begun' : ''}: opened again it was being started, and Start is that same session, its message in it once`, { skip, timeout: 90_000 }, async () => {
+    const { ctx, page } = await open(`#${await sessionIn('orbit-web')}`);
+    const before = new Set((await windows(ah)).map((w) => w.uid));
+    const made = async () => (await windows(ah)).filter((w) => !before.has(w.uid)).map((w) => w.uid as string);
+    const words = `Sweep the long pier${other && ' twice'}`;
+    // The host gets it, and is slow: it makes the session only once the page is back.
+    let asked: Record<string, unknown> | null = null;
+    await page.route('**/api/windows', (r) => (r.request().method() === 'POST' ? void (asked = r.request().postDataJSON()) : r.fallback()));
+    await page.keyboard.press('Control+Shift+Enter');
+    await form(page).locator('.ns-prompt textarea').fill(words);
+    await pick(page, 'Space', 'No Space');
+    await form(page).getByRole('button', { name: /^Start / }).click();
+    await until(async () => asked, 5000, 'Start');
+    const elsewhere = await sessionIn('orbit-site');
+    if (other) {
+      await page.evaluate((uid) => (location.hash = `#${uid}`), elsewhere);
+      await form(page).waitFor({ state: 'detached' });
+      await page.keyboard.press('Control+Shift+Enter');
+      await form(page).locator('.ns-prompt textarea').fill(other);
+    }
+    await page.close();
+    const next = await ctx.newPage();
+    // Opened from another folder's session: it's asked for again where it was.
+    await next.goto(`http://localhost:${ah.port}/#${elsewhere}`, { waitUntil: 'networkidle' });
+    await next.keyboard.press('Control+Shift+Enter');
+    const message = form(next).locator('.ns-prompt textarea');
+    if (other) {
+      const line = form(next).locator('.other-words', { hasText: words });
+      await line.getByText(/^Was being started, /).waitFor({ timeout: 10_000 });
+      assert.equal(await message.inputValue(), other);
+      await line.getByRole('button', { name: 'Use' }).click();
+      await form(next).locator('.other-words', { hasText: other }).waitFor({ timeout: 10_000 });
+    }
+    await until(async () => (await message.inputValue()) === words, 10_000, 'its words');
+    await form(next).getByText('It may have started').waitFor();
+    assert.equal((await http(ah, 'POST', '/api/windows', { body: asked })).status, 201, 'made late');
+    await form(next).getByRole('button', { name: /^Start / }).click();
+    await form(next).waitFor({ state: 'detached', timeout: 20_000 });
+    const [one, ...more] = await made();
+    assert.deepEqual(more, [], 'one session');
+    await next.waitForURL((url) => url.hash.includes(one));
+    const said = async () => ((await http(ah, 'GET', `/api/sessions/${one}/feed?limit=50`)).json().entries ?? []).filter((e: any) => e.role === 'user' && JSON.stringify(e.parts).includes(words)).length;
+    await until(async () => (await said()) === 1, 20_000, 'its message is in it');
+    await next.waitForTimeout(1500);
+    assert.equal(await said(), 1, 'once');
+    await ctx.close();
+  });
+
 test('desktop: a file up only after Start was pressed, before the answer: the session has it, and New session opens empty', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await open(`#${await sessionIn('orbit-web')}`);
   let up = () => {};

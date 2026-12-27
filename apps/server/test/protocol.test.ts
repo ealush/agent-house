@@ -28,6 +28,7 @@ const PINNED: Record<string, string> = {
   'send-queued.json': 'POST /api/sessions/:uid/send',
   'send-delivered.json': 'POST /api/sessions/:uid/send',
   'queue.json': 'GET /api/sessions/:uid/queue',
+  'sent.json': 'GET /api/sessions/:uid/sent/:id',
   'spaces.json': 'GET /api/spaces',
   'space-brief.json': 'GET /api/spaces/:name/brief',
   'space-context.json': 'GET /api/spaces/:name/context',

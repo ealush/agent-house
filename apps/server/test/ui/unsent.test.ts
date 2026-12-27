@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,25 +41,31 @@ async function notSent(of = uid) {
   await until(async () => (await queue(of)).some((q) => q.unsent), 60_000, 'shown as not sent');
 }
 
+/** The host of these tests; `again`: that one, dead, started again where it was. */
+let start: (again?: Ah) => Promise<Ah>;
+
 before(async () => {
   if (skip) return;
   scratch = mkdtempSync(join(tmpdir(), 'ah-unsent-'));
   const boxed = fileURLToPath(new URL('../fixtures/boxed-agent.js', import.meta.url));
   const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
   if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
-  const saved = process.env.AH_DIST;
-  process.env.AH_DIST = dist;
-  try {
-    // Every odd paste is deaf: the first never goes in, nor does a Send again's retry alone.
-    ah = await startAh({
-      auth: { mode: 'off' },
-      idleAfter: 1,
-      presets: [{ id: 'claude', name: 'Gemini', command: `exec ${process.execPath} ${boxed} --transcript --turn=1000 --prompt=› --deaf=1`, match: '^node$', feed: 'claude' }],
-    });
-  } finally {
-    if (saved === undefined) delete process.env.AH_DIST;
-    else process.env.AH_DIST = saved;
-  }
+  start = async (again) => {
+    const saved = process.env.AH_DIST;
+    process.env.AH_DIST = dist;
+    try {
+      // Every odd paste is deaf: the first never goes in, nor does a Send again's retry alone.
+      return await startAh({
+        auth: { mode: 'off' },
+        idleAfter: 1,
+        presets: [{ id: 'claude', name: 'Gemini', command: `exec ${process.execPath} ${boxed} --transcript --turn=1000 --prompt=› --deaf=1`, match: '^node$', feed: 'claude' }],
+      }, again?.dir, again ? { port: again.port } : {});
+    } finally {
+      if (saved === undefined) delete process.env.AH_DIST;
+      else process.env.AH_DIST = saved;
+    }
+  };
+  ah = await start();
   ({ uid, id: win } = await session('Concurrent workspaces'));
   browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
   if (shots) mkdirSync(shots, { recursive: true });
@@ -183,4 +190,48 @@ test('Let it go takes it away', { skip, timeout: 180_000 }, async () => {
   await page.locator('.queue-row.unsent').getByRole('button', { name: 'Let it go' }).click();
   await page.locator('.queue-row.unsent').waitFor({ state: 'detached' });
   assert.deepEqual(await queue(other.uid), []);
+});
+
+// Last: the host it leaves is another one.
+test('the host dies as it types a message in, its page gone too: the next page never calls it not sent while the host watches for it', { skip, timeout: 180_000 }, async () => {
+  const one = await session('Restarted');
+  const page = await open({ viewport: { width: 1280, height: 800 } }, 'light', one.uid);
+  // Its answer never gets here.
+  let gone = () => {};
+  const dead = new Promise<void>((r) => (gone = r));
+  await page.route('**/api/sessions/*/send', async (r) => {
+    await r.fetch().catch(() => {});
+    await dead;
+    await r.abort('connectionreset').catch(() => {});
+  });
+  await page.getByRole('form', { name: 'Message composer' }).getByRole('textbox').fill(said);
+  await page.keyboard.press('Enter');
+  const inHand = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === one.uid)?.delivering?.text === said;
+  await until(inHand, 15_000, 'the host has it in hand');
+  const died = once(ah.proc, 'exit');
+  ah.proc.kill('SIGKILL');
+  await died;
+  const kept = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('ah.words.')).map((k) => JSON.parse(localStorage.getItem(k)!).kind));
+  assert.deepEqual(kept, ['send'], 'it had no answer');
+  const ctx = page.context();
+  await page.close();
+  gone();
+  ah = await start(ah);
+  const next = await ctx.newPage();
+  await next.goto(`http://localhost:${ah.port}/#${one.uid}`, { waitUntil: 'domcontentloaded' });
+  const seen: string[] = [];
+  const look = async () => {
+    const now = await next.evaluate((text) => [
+      [...document.querySelectorAll('.queue-row.unsent .queue-text')].some((e) => e.textContent === text) && 'tray',
+      [...document.querySelectorAll('.msg.user .bubble')].some((e) => e.textContent?.trim() === text) && 'chat',
+      document.querySelector('.failed-draft') && 'said not sent',
+    ].filter(Boolean).join(' and '), said);
+    if (seen.at(-1) !== now) seen.push(now);
+    return now;
+  };
+  // The agent never took it: watched for by the host that came back, which says so in the end.
+  for (const end = Date.now() + 90_000; (await look()) !== 'tray' && Date.now() < end; ) await sleep(100);
+  await sleep(3000);
+  assert.equal(await look(), 'tray', JSON.stringify(seen));
+  assert.deepEqual(seen.filter((s) => s.includes('said not sent')), [], JSON.stringify(seen));
 });

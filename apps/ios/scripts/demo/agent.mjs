@@ -867,7 +867,7 @@ function pickerLines() {
     const rows = ['Yes, and auto-accept edits', 'Yes, and manually approve edits', 'No, keep planning'];
     // Its frame as `server/fixtures/plan` has it.
     const width = process.stdout.columns || 80;
-    return ['▔'.repeat(width), '   Ready to code?', '   Here is Claude\'s plan:', '', `  ${'╌'.repeat(width - 4)}`, ...PLAN.split('\n').map((l) => `   ${l}`), `  ${'╌'.repeat(width - 4)}`, '', `  ${'─'.repeat(width - 4)}`, ' Would you like to proceed?', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${r}`), ''];
+    return ['▔'.repeat(width), '   Ready to code?', '   Here is Claude\'s plan:', '', `  ${'╌'.repeat(width - 4)}`, ...PLAN.split('\n').map((l) => `   ${l}`), `  ${'╌'.repeat(width - 4)}`, '', `  ${'─'.repeat(width - 4)}`, '   Would you like to proceed?', '', ...rows.map((r, i) => `   ${p.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${r}`), ''];
   }
   if (p.kind === 'folder') {
     // As `server/fixtures/added-folder/80.txt` has it: what a yes allows is under the question.

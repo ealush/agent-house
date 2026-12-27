@@ -1,6 +1,7 @@
 // The cards for sessions you aren't looking at (web/Nudges.tsx): two or three take one card's room, fan out
 // under a mouse, the keyboard or a tap, and are put away together. The real page on a disposable host; only what
 // state its sessions are in is the test's (`turn`). AH_UI_SHOTS=<dir> keeps pictures.
+import { SPENT_MS } from '../../web/spentKey.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -10,6 +11,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { overHttp } from './overHttp.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const CHROME = [process.env.AH_CHROMIUM, chromium.executablePath(), '/usr/bin/chromium', '/usr/bin/chromium-browser', '/usr/bin/google-chrome'].find((p): p is string => !!p && existsSync(p));
@@ -66,6 +68,7 @@ const uidOf = async (name: string) => {
 /** The page, its sessions' states steered by the test (`turn`): the host's own list with other words in it, and a clock that can go ahead. */
 async function steered(options: BrowserContextOptions, hash = '') {
   const ctx = await browser.newContext(options);
+  await overHttp(ctx);
   await ctx.addInitScript(() => {
     const w = window as any;
     const real = Date.now.bind(Date);
@@ -250,6 +253,8 @@ test('Escape while they’re fanned out folds them and goes no further: the agen
     await page.waitForTimeout(600);
     assert.deepEqual(stops.slice(before), [], 'the agent heard nothing of it');
     assert.ok(await words.evaluate((el) => el === document.activeElement), 'the keyboard is where it was');
+    // One within a moment of the key that folded them would be its second press, and stops nothing (web/spentKey.ts).
+    await page.waitForTimeout(SPENT_MS);
     await page.keyboard.press('Escape');
     await until(() => stops.length > before, 5000, 'the next one stops it');
   }));

@@ -13,7 +13,7 @@ import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
 import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
-import { procTree, withArgv, descendants } from './procs.ts';
+import { procTree, withArgv, descendants, type Proc } from './procs.ts';
 import { discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
@@ -156,6 +156,8 @@ export type WindowView = {
   turnSince?: number | null;
   /** Epoch seconds when what it asks you came (server/waitClock.ts). Only there while it's `waiting`. */
   waitingSince?: number;
+  /** Epoch seconds when it last asked you something, or that was answered or went; later each time (server/waitClock.ts). Absent until it asks. */
+  lastAskAt?: number;
   /** Epoch seconds when visible screen content last changed (for stall watchdogs). */
   contentAt?: number;
   /** Nothing is at `cwd` any more: its folder was deleted or moved away. Only there while that's so. */
@@ -495,10 +497,23 @@ function detectAgent(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, 
   for (const proc of descendants(procs, w.panePid, true)) {
     const names = processNames(proc.argv);
     for (const [id, re] of matchers) {
-      if (names.some((n) => re.test(n))) return { id, pid: proc.pid };
+      if (names.some((n) => re.test(n))) return { id, pid: proc.pid, process: processKey(proc) };
     }
   }
   return null;
+}
+
+const processKey = (p: Proc) => `${p.pid}:${p.started ?? ''}`;
+
+/**
+ * Whether the process an agent was seen as still runs in its window, whatever it's called now: a
+ * launcher that ends in `exec node …` stays the same process under another name. One that has
+ * become a bare shell is no agent any more.
+ */
+function stillRuns(w: RawWindow, procs: Awaited<ReturnType<typeof procTree>>, seenAs: unknown): boolean {
+  if (!seenAs) return false;
+  const proc = descendants(procs, w.panePid, true).find((p) => processKey(p) === seenAs);
+  return !!proc && !processNames(proc.argv).every((n) => SHELLS.test(n));
 }
 
 // ---------- status
@@ -1309,6 +1324,12 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // shell after an agent ran in it (Core.agentSession).
       if (w.agentTag && registry.get(uid)?.meta?.['ah.launchedAs'] !== w.agentTag) registry.setMeta(uid, 'ah.launchedAs', w.agentTag);
       const rec = registry.get(uid)!;
+      // An agent added by hand without a `match` is known by its command's name, which a launcher
+      // changes: the process it was seen as is kept while it lives (Core.agentGone).
+      const launched = config.presets.find((p) => p.id === rec.meta['ah.launchedAs']);
+      const seenAs = rec.meta['ah.agentProcess'];
+      const runsAs = !launched?.command || launched.match ? undefined : detected ? detected.process : stillRuns(w, procs, seenAs) ? seenAs : undefined;
+      if (runsAs !== seenAs) registry.setMeta(uid, 'ah.agentProcess', runsAs);
       const hookDetail = hooked ? parseJson<Ask>(w.hookDetail) : null;
       const asked = status === 'waiting' && agent && !gate && unnamed(tail) ? await agyAskingFor(config, agent, rec.harnessId) : null;
       const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
@@ -1430,6 +1451,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ...(chosenSpace(rec.meta) ? { space: chosenSpace(rec.meta) } : {}),
         ...(busySince !== null ? { busySince } : {}),
         ...(waitingSince !== null ? { waitingSince } : {}),
+        ...(typeof rec.meta['ah.lastAsk'] === 'number' ? { lastAskAt: rec.meta['ah.lastAsk'] } : {}),
         contentAt: Math.floor(content.at),
       };
     }),
