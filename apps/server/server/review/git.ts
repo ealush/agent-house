@@ -427,6 +427,8 @@ export async function unpinStack(root: string, stack: string): Promise<void> {
     const p = spawn('git', ['-C', root, 'update-ref', '--stdin'], { stdio: ['pipe', 'ignore', 'ignore'] });
     p.on('error', reject);
     p.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`update-ref exited ${code}`))));
+    // Gone early, it closes its end of the pipe: its exit says why.
+    p.stdin.on('error', () => {});
     p.stdin.end(refs.map((r) => `delete ${r}\n`).join(''));
   });
 }

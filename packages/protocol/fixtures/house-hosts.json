@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "2df1dc59-245b-4b4a-b989-fb97b5cf82ad",
+      "id": "b5fa7349-4e8b-4775-a21e-84f27b88d07b",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1798328955,
+      "createdAt": 1798336183,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "73e73111-3d0a-42a7-9695-d8b079286ddc",
+      "id": "c074d6e7-f4e9-4884-a66b-51ca45bf7a8b",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -85,8 +85,8 @@
           "feed": "codex"
         }
       ],
-      "createdAt": 1798328956,
-      "version": "20d67fab0",
+      "createdAt": 1798336183,
+      "version": "00531fb0a",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -101,6 +101,7 @@
         "reviewPulls": 1,
         "reviewLinks": 1,
         "reviewKnownPulls": 1,
+        "reviewPullStates": 1,
         "reviewReady": 1,
         "reviewPost": 1,
         "reviewChecks": 1,

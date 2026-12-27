@@ -63,6 +63,7 @@ GET /api/capabilities.features.reviewLinks: number
 GET /api/capabilities.features.reviewMergePlan: number
 GET /api/capabilities.features.reviewMessagePhase: number
 GET /api/capabilities.features.reviewPost: number
+GET /api/capabilities.features.reviewPullStates: number
 GET /api/capabilities.features.reviewPulls: number
 GET /api/capabilities.features.reviewReady: number
 GET /api/capabilities.features.reviewShownCommit: number
@@ -170,6 +171,7 @@ GET /api/hello.features.reviewLinks: number
 GET /api/hello.features.reviewMergePlan: number
 GET /api/hello.features.reviewMessagePhase: number
 GET /api/hello.features.reviewPost: number
+GET /api/hello.features.reviewPullStates: number
 GET /api/hello.features.reviewPulls: number
 GET /api/hello.features.reviewReady: number
 GET /api/hello.features.reviewShownCommit: number
@@ -319,6 +321,7 @@ GET /api/state.features.reviewLinks: number
 GET /api/state.features.reviewMergePlan: number
 GET /api/state.features.reviewMessagePhase: number
 GET /api/state.features.reviewPost: number
+GET /api/state.features.reviewPullStates: number
 GET /api/state.features.reviewPulls: number
 GET /api/state.features.reviewReady: number
 GET /api/state.features.reviewShownCommit: number
@@ -695,6 +698,7 @@ House GET /api/state.features.reviewLinks: number
 House GET /api/state.features.reviewMergePlan: number
 House GET /api/state.features.reviewMessagePhase: number
 House GET /api/state.features.reviewPost: number
+House GET /api/state.features.reviewPullStates: number
 House GET /api/state.features.reviewPulls: number
 House GET /api/state.features.reviewReady: number
 House GET /api/state.features.reviewShownCommit: number
@@ -1141,6 +1145,7 @@ SSE /api/events state.features.reviewLinks: number
 SSE /api/events state.features.reviewMergePlan: number
 SSE /api/events state.features.reviewMessagePhase: number
 SSE /api/events state.features.reviewPost: number
+SSE /api/events state.features.reviewPullStates: number
 SSE /api/events state.features.reviewPulls: number
 SSE /api/events state.features.reviewReady: number
 SSE /api/events state.features.reviewShownCommit: number
