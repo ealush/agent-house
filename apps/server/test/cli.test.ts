@@ -162,12 +162,12 @@ test('answer a waiting agent by option number', async () => {
   await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('answered 1'), 8000, 'key typed');
 });
 
-test('a list whose beginning nothing shows takes no yes from here, only its "No"', async () => {
+test('a list whose beginning nothing shows takes no yes from a caller nobody can name', async () => {
   for (const f of ['list-mode', 'bare']) writeFileSync(join(bin, f), '');
   try {
     const { uid, id } = (await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'claude', cwd: `${ah.dir}/files`, label: 'bare' } })).json();
     const w = await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid && x.status === 'waiting' && x.ask?.unseen), 15000, 'waiting on its list');
-    assert.deepEqual(w.ask.options.map((o: any) => o.label), ['No, keep this one']);
+    assert.deepEqual(w.ask.options.map((o: any) => o.label), ['No, keep this one', 'Yes, proceed']);
     const r = await ahCli('answer', uid, 'yes');
     assert.notEqual(r.code, 0, r.out);
     assert.match(ah.tmux('capture-pane', '-p', '-t', id), /❯ No, keep this one\n +Yes, proceed/, 'nothing typed');

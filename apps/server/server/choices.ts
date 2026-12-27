@@ -39,6 +39,8 @@ export type Step = { keys: string[] } | { text: string };
 // "1. Yes", "❯ 2) No", or a digit set off by two spaces ("⟩ 1  Trust and continue", Muse).
 const OPTION = /^\s*(?:[❯›>▶●⟩]\s*)?(\d{1,2})(?:[.)]\s+|\s{2,})(\S.*?)\s*$/;
 const CURSOR = /^\s*[❯›>▶⟩]/;
+/** The line under a dialog's answers that says what its keys do ("Press enter to confirm or esc to cancel", Codex): never the end of its last answer. */
+const FOOT = /^\s*(?:press )?enter to (?:confirm|submit)\b/i;
 /** A row inside a drawn box ("│ ● 1. Trust folder │", Gemini): its text, and that it was boxed. */
 const BOXED = /^\s*│\s?(.*?)\s*│?\s*$/;
 
@@ -181,6 +183,16 @@ function parseClipped(lines: string[], max: number): Picker | null {
   if (cursor < 0 || whole) return null;
   const options = rows.map((r) => ({ key: String(r.n), label: r.label }));
   return { options, context: contextAbove(lines, start, max, true).context, cut: true, cursor, end: foot - 1, clipped: true };
+}
+
+/**
+ * What can be answered to a request from outside its terminal: its rows. Where none in sight says no (Claude Code shows
+ * those round the cursor in a low pane, Codex leaves its last ones out without a word), the way out its foot names is
+ * one too ("esc to cancel"): never a yes without a no beside it.
+ */
+export function answersOf(picker: Pick<Picker, 'options' | 'end'>, lines: string[]): ScreenOption[] {
+  const out = !picker.options.some((o) => readsAsNo(o.label)) && /\besc to cancel(?!\S)/i.test(lines.slice(picker.end + 1).map((l) => l.trim()).join(' '));
+  return out ? [...picker.options, { key: 'Escape', label: 'Cancel (esc)' }] : picker.options;
 }
 
 /**
@@ -549,7 +561,7 @@ function parseNumbered(lines: string[], max: number): { options: ScreenOption[];
     // agy wraps its rows a few columns short of the window, so that can't tell: a line
     // under a row, with only such lines between it and the next row, is that row's too.
     const atEdge = i > 0 && (inner[i - 1].length >= width - 12 || inner[i - 1].length + 1 + word > width || (!!last && indent < last.col && beforeNext(lines, i, last.n)));
-    if (wrapping && last && line.trim() && (indent === last.col || (atEdge && indent < last.col))) {
+    if (wrapping && last && line.trim() && !(indent < last.col && FOOT.test(line)) && (indent === last.col || (atEdge && indent < last.col))) {
       if (last.description === undefined && atEdge) {
         // A break inside a token longer than the line (a path) was the window's, not a space,
         // and so was one after a "-" ("--" / "delete"); one that closes its quote or bracket

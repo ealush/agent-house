@@ -137,11 +137,11 @@ test('more than eight lines says so and opens; a beginning that scrolled away is
   await long.ctx.close();
 
   const gone = await open(await uidOf('gone'), 'gui');
-  await gone.page.locator('.approval .ask-asked', { hasText: 'only part of it is in sight here' }).waitFor();
+  await gone.page.locator('.approval .ask-cut', { hasText: 'Part of this may be missing' }).waitFor();
   assert.match(await gone.page.locator('.approval .ask-command').innerText(), /echo 59/, 'what there is of it');
-  assert.equal(await gone.page.locator('.approval').getByRole('button', { name: 'Approve' }).count(), 0, 'and no yes to it');
+  assert.equal(await gone.page.locator('.approval .ask-option', { hasText: 'Yes' }).count(), 1, 'and its yes is yours to give');
   await gone.ctx.close();
-  // A plan longer than its window is the owner's to approve all the same, told that there's more.
+  // So with a plan longer than its window.
   for (const [at, view, card] of [[await uidOf('plan'), 'gui', '.approval'], [await uidOf('plan'), 'terminal', '.ask-banner']] as const) {
     const plan = await open(at, view);
     await plan.page.locator(`${card} .ask-cut`, { hasText: 'Part of this may be missing' }).waitFor();
