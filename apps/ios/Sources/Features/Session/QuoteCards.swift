@@ -45,12 +45,12 @@ final class QuoteCard: UIView {
     }
 
     /// Between two cards, or a card and the words over and under it.
-    static let apart: CGFloat = 3
-    private static let lines = 3
-    private static let cross: CGFloat = 32
-    private static let barWidth: CGFloat = 3
+    nonisolated static let apart: CGFloat = 3
+    private nonisolated static let lines = 3
+    private nonisolated static let cross: CGFloat = 32
+    private nonisolated static let barWidth: CGFloat = 3
     /// The card's inside: before the bar, between it and the words, over and under them.
-    private static let lead: CGFloat = 10, gap: CGFloat = 9, inside: CGFloat = 8
+    private nonisolated static let lead: CGFloat = 10, gap: CGFloat = 9, inside: CGFloat = 8
 
     private let bar = UIView()
     private let label = UILabel()
@@ -58,7 +58,8 @@ final class QuoteCard: UIView {
     private let open = UIButton(type: .custom)
     private var rightToLeft = false
 
-    static func height(_ words: String, width: CGFloat, font: UIFont) -> CGFloat {
+    /// Not the main actor's alone: its character measures itself wherever the text is laid out.
+    nonisolated static func height(_ words: String, width: CGFloat, font: UIFont) -> CGFloat {
         let room = max(20, width - lead - barWidth - gap - cross)
         let measured = (words as NSString).boundingRect(with: CGSize(width: room, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil).height
         return max(cross, ceil(min(measured, font.lineHeight * CGFloat(lines) + 1)) + inside * 2)
