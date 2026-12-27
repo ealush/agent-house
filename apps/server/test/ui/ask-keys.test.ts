@@ -104,17 +104,17 @@ function alone() {
 }
 
 /** The session of a new stand-in, on screen in Chat, with what it was answered. */
-async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, once = false, then = '', agent = plain ? 'asker' : 'claude', older = agent === 'asker' } = {}) {
+async function asking(name: string, { gate = '', view = 'gui', plain = false, cut = false, once = false, then = '', agent = plain ? 'asker' : 'claude', older = agent === 'asker', phone = false } = {}) {
   const log = join(scratch, `${name}.log`);
   writeFileSync(log, '');
   ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${log} '${gate}' '${agent === 'asker' ? '' : plain ? 'plain' : cut ? 'cut' : ''}' '${once ? 'once' : then}'`);
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
   if (older) await olderHost(page);
   await page.addInitScript((v) => localStorage.setItem('ah.view', v), view);
   await overHttp(page);
   await page.addInitScript(deaf);
   await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
-  await page.locator('.side-session', { hasText: name }).first().click({ timeout: 30_000 });
+  await page.locator(phone ? '.card-needs .card-title' : '.side-session', { hasText: name }).first().click({ timeout: 30_000 });
   return { page, answers: () => readFileSync(log, 'utf8').split('\n').filter(Boolean) };
 }
 
@@ -383,7 +383,7 @@ for (const [how, where, plain] of [
   ['mouse', 'terminal', false],
   ['mouse', 'terminal', true],
   ['digit', 'terminal', false],
-  // Only a No here, where the request isn't all in sight: it rests as the others do.
+  // Only a No here, where none of its answers is in sight: it rests as the others do.
   ['tap', 'inbox', 'no'],
   ['mouse', 'chat', 'no'],
   ['mouse', 'terminal', 'no'],
@@ -396,13 +396,13 @@ for (const [how, where, plain] of [
     let answers = () => readFileSync(log, 'utf8').split('\n').filter(Boolean);
     if (where === 'inbox') {
       writeFileSync(log, '');
-      ah.tmux('new-window', '-t', 'it', '-n', name, `${plain && !no ? 'asker' : 'claude'} ${log} '' '${no ? 'cut' : ''}'`);
+      ah.tmux('new-window', '-t', 'it', '-n', name, `${plain && !no ? 'asker' : 'claude'} ${log} '' '${no ? 'plain' : ''}'`);
       page = await (await browser.newContext(how === 'tap' ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
       if (plain && !no) await olderHost(page);
       await overHttp(page);
       await page.addInitScript(deaf);
       await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
-    } else ({ page, answers } = await asking(name, { plain: plain === true && where !== 'chat', older: plain === true, cut: no, view: where === 'terminal' ? 'terminal' : 'gui' }));
+    } else ({ page, answers } = await asking(name, { plain: no || (plain === true && where !== 'chat'), agent: no ? 'claude' : undefined, older: plain === true, view: where === 'terminal' ? 'terminal' : 'gui' }));
     const card = page.locator({ inbox: '.need-open', chat: '.approval', terminal: '.ask-banner' }[where], where === 'inbox' ? { has: page.locator('.card-title', { hasText: new RegExp(`${name}$`) }) } : {});
     if (where === 'inbox') {
       const line = page.locator('.need-line', { has: page.locator('.need-title', { hasText: new RegExp(`${name}$`) }) });
@@ -449,7 +449,12 @@ for (const [how, where, plain] of [
     await card.filter({ hasText: 'build-2' }).waitFor({ timeout: 4000 });
     const came = (await rested())[0] ?? Date.now();
     const said = await page.locator('.toast', { hasText: 'It’s asking something else now. Your answer wasn’t sent.' }).waitFor({ timeout: 300 }).then(() => true, () => false);
-    const looks = await yes.evaluate((el) => [el.getAttribute('aria-disabled'), getComputedStyle(el).opacity]);
+    // It fades there: looked at until it has, for as long as a fade takes.
+    const looks = await yes.evaluate(async (el) => {
+      const look = () => [el.getAttribute('aria-disabled'), getComputedStyle(el).opacity];
+      for (const end = performance.now() + 350; look()[1] !== '0.55' && performance.now() < end; ) await new Promise(requestAnimationFrame);
+      return look();
+    });
     if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-rests.png`) });
     const at = await spot();
     let again = 0;
@@ -976,21 +981,39 @@ test('Enter pressed on and on over Approve in the Inbox opens nothing the keyboa
   await page.context().close();
 });
 
-for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui', 'unseen'], ['the Terminal view', 'terminal', 'unseen'], ['the Inbox', 'gui', 'cutoff'], ['Chat', 'gui', 'cutoff'], ['the Terminal view', 'terminal', 'cutoff']] as const)
-  test(`a request ${how === 'cutoff' ? 'cut off the screen' : "whose answers aren't in sight, and whose yes is Enter,"} has no Approve in ${where}: it says where, and Deny denies`, { skip, timeout: 60_000 }, async () => {
+for (const [where, view] of [['the Inbox', 'gui'], ['Chat', 'gui'], ['the Terminal view', 'terminal']] as const) for (const phone of where === 'the Terminal view' ? [false] : [false, true])
+  test(`a request seen in part keeps your yes in ${where}${phone ? ' on a phone' : ''}: it says that some may be missing, and the yes goes in`, { skip, timeout: 60_000 }, async () => {
+    alone();
+    const name = `zz-part-${where.split(' ').at(-1)!.toLowerCase()}${phone ? '-p' : ''}`;
+    const { page, answers } = await asking(name, { view, cut: true, phone });
+    if (where === 'the Inbox') await (phone ? page.goto(`http://localhost:${ah.port}/`) : page.locator('.nav-item', { hasText: 'Inbox' }).first().click());
+    const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
+    await card.locator('.ask-cut', { hasText: 'Part of this may be missing. Read it in the terminal before you answer.' }).waitFor({ timeout: 30_000 });
+    assert.deepEqual((await card.locator('.ask-option').allInnerTexts()).map((t) => t.replace(/^\d\s*|\s*\d$/g, '').trim()), ['Yes', 'No']);
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}.png`) });
+    await page.waitForTimeout(1500);
+    const yes = card.locator('.ask-option', { hasText: 'Yes' });
+    await (phone ? yes.tap() : yes.click());
+    await until(async () => answers().length > 0, 10_000, 'the yes');
+    assert.deepEqual(answers(), ['1:1']);
+    await page.context().close();
+  });
+
+for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui', 'unseen'], ['the Terminal view', 'terminal', 'unseen']] as const)
+  test(`a request whose answers aren't in sight, and whose yes is Enter, has no Approve in ${where}: it says where, and Deny denies`, { skip, timeout: 60_000 }, async () => {
     const name = `zz-${how}-${where.split(' ').at(-1)!.toLowerCase()}`;
     if (where === 'the Inbox') alone();
-    const { page, answers } = await asking(name, { view, plain: how === 'unseen', cut: how === 'cutoff', agent: 'claude' });
+    const { page, answers } = await asking(name, { view, plain: true, agent: 'claude' });
     if (where === 'the Inbox') await page.locator('.nav-item', { hasText: 'Inbox' }).first().click();
     const card = page.locator(where === 'the Inbox' ? '.card-needs' : where === 'Chat' ? '.gui .approval' : '.ask-banner', where === 'the Inbox' ? { hasText: name } : {});
-    await card.getByText(how === 'cutoff' ? 'Open its terminal wider to see the whole request, then approve it there: only part of it is in sight here.' : "Approve this one in its terminal: its answers aren't in sight here.").waitFor({ timeout: 30_000 });
+    await card.getByText("Approve this one in its terminal: its answers aren't in sight here.").waitFor({ timeout: 30_000 });
     assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|1)/ }).count(), 0, 'a button that is always refused');
     const left = async (l: Locator) => (await l.boundingBox())!.x;
     assert.ok(Math.abs(await left(card.getByRole('button', { name: 'Deny', exact: true })) - await left(card.locator('.ask-asked').last())) < 2, 'Deny begins where the words over it do');
     if (process.env.AH_SHOTS) for (const [size, viewport] of [['desk', { width: 1440, height: 900 }], ['phone', { width: 393, height: 852 }]] as const) {
       await page.setViewportSize(viewport);
       await page.waitForTimeout(700);
-      await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${how === 'cutoff' ? 'cut-' : ''}${name.slice(10)}-${size}.png`) });
+      await page.screenshot({ path: join(process.env.AH_SHOTS, `no-approve-${name.slice(10)}-${size}.png`) });
       await page.setViewportSize({ width: 1440, height: 900 });
     }
     const terminal = card.getByRole('button', { name: 'Open terminal', exact: true });
@@ -1003,13 +1026,13 @@ for (const [where, view, how] of [['the Inbox', 'gui', 'unseen'], ['Chat', 'gui'
     await page.context().close();
   });
 
-for (const [where, how, phone] of [['the Inbox', 'unseen', false], ['the Inbox', 'cutoff', false], ['Chat', 'unseen', false], ['the Inbox', 'cutoff', true], ['Chat', 'cutoff', true]] as const)
-  test(`where Approve is withheld, Open terminal goes to it: ${where}, ${how === 'cutoff' ? 'cut off' : 'no answers in sight'}, ${phone ? 'phone' : 'computer'}`, { skip, timeout: 60_000 }, async () => {
+for (const [where, how, phone] of [['the Inbox', 'unseen', false], ['Chat', 'unseen', false], ['the Inbox', 'unseen', true], ['Chat', 'unseen', true]] as const)
+  test(`where Approve is withheld, Open terminal goes to it: ${where}, no answers in sight, ${phone ? 'phone' : 'computer'}`, { skip, timeout: 60_000 }, async () => {
     alone();
     const name = `zz-to-${how}-${where.split(' ').at(-1)!.toLowerCase()}-${phone ? 'p' : 'd'}`;
     const log = join(scratch, `${name}.log`);
     writeFileSync(log, '');
-    ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' ${how === 'cutoff' ? 'cut' : 'plain'}`);
+    ah.tmux('new-window', '-t', 'it', '-n', name, `claude ${log} '' plain`);
     const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
     await page.addInitScript(() => localStorage.getItem('ah.view') ?? localStorage.setItem('ah.view', 'gui'));
     await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
@@ -1025,7 +1048,6 @@ for (const [where, how, phone] of [['the Inbox', 'unseen', false], ['the Inbox',
     const [a, b] = await deny.evaluate((el) => [el, el.nextElementSibling!].map((x) => { const { x: left, y, height } = x.getBoundingClientRect(); return { x: left, y, height }; }));
     assert.ok(a.x < b.x && Math.abs(a.y - b.y) < 1 && Math.abs(a.height - b.height) < 1, `Deny first, beside it, as tall: ${JSON.stringify([a, b])}`);
     if (phone) assert.ok(a.height >= 44, `${a.height} px for a finger`);
-    if (how === 'cutoff') await card.getByText(`${phone ? 'Scroll up in its terminal' : 'Open its terminal wider'} to see the whole request, then approve it there: only part of it is in sight here.`).waitFor();
     await go.click();
     await page.locator('.xterm-rows, .xterm-screen').first().waitFor({ timeout: 15_000 });
     await page.locator('.ask-banner').waitFor();
@@ -1034,9 +1056,9 @@ for (const [where, how, phone] of [['the Inbox', 'unseen', false], ['the Inbox',
     await page.context().close();
   });
 
-// Nobody has seen these scroll to their beginning under a finger, nor is a wider window known to be enough: no page promises either.
-for (const [agent, why] of [['codex', 'only part of it is in sight here'], ['bare', 'part of it may be missing here']] as const)
-  test(`${agent}: a phone sends you to a computer, a computer to its terminal`, { skip, timeout: 60_000 }, async () => {
+// Codex leaves lines out by its own sign; of the other nothing is known: both say so, and both keep your yes.
+for (const agent of ['codex', 'bare'])
+  test(`${agent}: a request that may not be whole says so and keeps its yes, on a computer and a phone`, { skip, timeout: 60_000 }, async () => {
     alone();
     const name = `zz-where-${agent}`;
     ah.tmux('new-window', '-t', 'it', '-n', name, `${agent} ${join(scratch, `${name}.log`)}`);
@@ -1044,11 +1066,9 @@ for (const [agent, why] of [['codex', 'only part of it is in sight here'], ['bar
       const page = await (await browser.newContext(phone ? { ...devices['iPhone 15 Pro'] } : { viewport: { width: 1440, height: 900 } })).newPage();
       await page.goto(`http://localhost:${ah.port}/`, { waitUntil: 'domcontentloaded' });
       const card = page.locator('.card-needs', { hasText: name });
-      await card.getByText(phone ? `See the whole request and approve it on a computer: ${why}.` : `See the whole request in its terminal, then approve it there: ${why}.`, { exact: true }).waitFor({ timeout: 30_000 });
-      assert.equal(await card.getByRole('button', { name: /^(Approve|Yes|Y)/ }).count(), 0, 'no yes');
-      assert.equal(await card.getByRole('button', { name: 'Deny', exact: true }).count(), 1);
-      assert.equal(await card.getByRole('button', { name: 'Open terminal', exact: true }).count(), phone ? 0 : 1);
-      if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `where-${agent}-${phone ? 'phone' : 'desk'}.png`) });
+      await card.locator('.ask-cut', { hasText: 'Part of this may be missing.' }).waitFor({ timeout: 30_000 });
+      assert.equal(await card.locator('.ask-option', { hasText: /Yes/ }).count(), 1);
+      assert.equal(await card.locator('.ask-option', { hasText: /No/ }).count(), 1);
       await page.context().close();
     }
   });

@@ -43,9 +43,9 @@ import { picked } from './feed/picked.ts';
 import { asks } from './askLine.ts';
 import { Push } from './push.ts';
 import { omarchyStamp } from './omarchy.ts';
-import { asksLeave, isUnread, onlyAsked, toldOf } from './permission.ts';
+import { asksLeave, isUnread, onlyAsked, PART_NOTE, toldOf } from './permission.ts';
 import { callbackFor, compileGates, readGate, holdsOwn, holdsText, rowAbove, takesStill, type Gate, type GateKind } from './agentgate.ts';
-import { agyDialogSteps, agyTook, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
+import { agyDialogSteps, agyTook, answersOf, chatSteps, claudeQuestionGroups, cursorKeys, approves, readsAsNo, dialogAt, dialogStyle, dialogSteps, movedOnly, onlyYours, parseAgyQuestion, parsePicker, readsAsYes, parseQuestionDialog, v2Review, type Answer, type ScreenOption, type Step } from './choices.ts';
 import { decision, namedByHub, yoursOnly } from './hosts/decision.ts';
 import type { HostView } from './hosts/hub.ts';
 import type { Peers } from './peers.ts';
@@ -214,7 +214,7 @@ export type CoreConnections = {
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
-  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string }) => Promise<SendResult>;
+  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
@@ -342,7 +342,12 @@ export type SendOptions = {
   device?: string | null;
   /** The request its sender saw (`askId`): as an answer it's for that one and no other. */
   prompt?: string;
+  /** Said by a program (a job, a continuation): whoever's words they are, nobody sees what it meets there. */
+  unattended?: boolean;
 } & ({ by: Says } | { /** From this host's hub: who said it, or null for the owner. */ said: MessageFrom | null; /** The hub says the owner asks. */ owner: boolean });
+
+/** Whether the owner answers: `unattended`, by something of theirs that runs with nobody there. */
+type Owner = boolean | 'unattended';
 
 const saysOf = (o: SendOptions): Says => ('by' in o ? o.by : 'owner');
 /** Whose reach over the session is checked: the one said, or the session whose own words these are. */
@@ -364,8 +369,8 @@ function shownItem(q: QueueItem): QueueItem {
 /** What picks a picker's option: its key, or for a cursor list the moves and Enter. */
 const pickKeys = (picker: { cursor?: number }, key: string) => (key.startsWith('nav:') ? cursorKeys(picker.cursor ?? 0, Number(key.slice(4))) : [key]);
 
-/** Why there's no yes from here to a request whose beginning is off its screen (Ask.unseen). */
-const unseen = (ask: WindowView['ask']) => `${ask?.cut ? 'only part of this request is on its screen' : "ah can't tell whether all of this request is on its screen"}: read all of it in its terminal, and approve it there`;
+/** Why Approve isn't taken for a request that isn't all in sight (Ask.unseen): its own row is. */
+const unseen = (ask: WindowView['ask']) => `${ask?.cut && !ask.text.startsWith(PART_NOTE) ? 'only part of this request is on its screen' : "ah can't tell whether all of this request is on its screen"}: open it and pick its own yes, or answer it in its terminal`;
 
 /** Keys that go in together, once the screen is `ready` for them (Core.typeChecked). */
 type KeyGroup = { steps: Step[] | (() => Step[]); ready: (screen: string) => boolean; /** The question they go to, once `ready`. */ asks: () => Asked; stale: string; tries?: number };
@@ -1711,7 +1716,7 @@ export class Core {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, actorUid, o.prompt, o.person === true && !from0, o.device, owner && !from0);
+      await this.choose(shown!.uid, row.key, actorUid, o.prompt, o.person === true && !from0, o.device, owner && !from0 && (o.unattended ? 'unattended' : true));
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return queuedForGood(this.registry, shown!.uid, { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 });
     }
@@ -2041,7 +2046,7 @@ export class Core {
     const by = saysOf(o);
     const from = enter && rec.harness !== 'shell' && typeof by !== 'string' ? this.senderOf(by, await this.published(), rec.id) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), ...(o.prompt ? { prompt: o.prompt } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}) });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), ...(o.prompt ? { prompt: o.prompt } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}), ...(o.unattended ? { unattended: true as const } : {}) });
     if (o.remember !== false && yours(o)) this.remember(text);
     return out;
   }
@@ -2530,8 +2535,10 @@ export class Core {
   }
 
   /** A dangerous command is approved by its owner alone: not by another session, nor by a caller nobody can name. */
-  private guard({ ask, cwd, uid, agent }: Pick<WindowView, 'ask' | 'cwd' | 'uid' | 'agent'>, actorUid: string | null | undefined, owner = false): void {
-    if (ask?.kind === 'choice') this.toYou(actorUid, owner);
+  private guard({ ask, cwd, uid, agent }: Pick<WindowView, 'ask' | 'cwd' | 'uid' | 'agent'>, actorUid: string | null | undefined, owner: Owner = false): void {
+    if (ask?.kind === 'choice') this.toYou(actorUid, !!owner);
+    // Whether to read the rest first is theirs to decide, and they aren't there to.
+    if (owner === 'unattended' && ask?.unseen) throw new CoreError(403, "it can't be checked that its screen shows all of what it asks, and nobody looks when a job runs: answer it yourself", 'guardrail_blocked');
     const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir() }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
     if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
   }
@@ -2596,7 +2603,7 @@ export class Core {
    * said it (`byPerson`, http.ts), on `device`. Not known to be one, a yes to a trust question isn't yours.
    * `owner` (`ownerAsks`): not so, it approves nothing dangerous and nothing that lasts.
    */
-  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false, device: string | null = null, owner = person) {
+  async choose(uid: string, key: string, actorUid?: string | null, prompt?: string, person = false, device: string | null = null, owner: Owner = person) {
     this.assertControl(actorUid, uid, 'choose');
     const state = await this.beforeTyping(this.tick());
     const w = state.windows.find((w) => w.uid === uid);
@@ -2605,14 +2612,10 @@ export class Core {
     if (prompt && w.askId !== prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
     if (isUnread(w.ask)) throw new CoreError(409, 'there is no request on its screen that ah can read: look in its terminal', 'not_waiting');
     const opt = w.ask?.options?.find((o) => o.key === key);
-    if (!opt && w.ask?.unseen) {
-      this.guard(w, actorUid, owner);
-      throw new CoreError(409, unseen(w.ask), 'not_a_yes');
-    }
     if (!opt) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
     const yes = !readsAsNo(opt.label);
     if (yes) this.guard(w, actorUid, owner);
-    this.lasting(w, opt.label, owner);
+    this.lasting(w, opt.label, !!owner);
     // Read the screen again inside the input lock: the picker must still be there,
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
@@ -2626,7 +2629,7 @@ export class Core {
       const { lines } = judged(await this.asksStill(w));
       const pickedIn = (l: string[]) => {
         const picker = parsePicker(l) ?? v2Review(l);
-        const found = picker?.options.find((o) => o.key === key && o.label === opt.label);
+        const found = picker && answersOf(picker, l).find((o) => o.key === key && o.label === opt.label);
         if (!picker || !found) throw new CoreError(409, 'that choice is no longer on screen', 'choice_gone');
         return { picker, found };
       };
@@ -2880,7 +2883,7 @@ export class Core {
    */
   private acceptSpace(windows: WindowView[]) {
     for (const w of windows) {
-      if (w.status !== 'waiting' || !w.ask?.options?.some((o) => o.label === ADDS_FOLDER) || this.trusting.has(w.uid)) continue;
+      if (w.status !== 'waiting' || w.ask?.unseen || !w.ask?.options?.some((o) => o.label === ADDS_FOLDER) || this.trusting.has(w.uid)) continue;
       if (!answersTrust(this.registry.get(w.uid)?.meta)) continue;
       const given = this.givenSpace(w.uid);
       if (!given || !this.trustedSpaces.has(given)) continue;

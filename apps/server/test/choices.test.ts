@@ -238,7 +238,7 @@ test('a permission whose heading scrolled off a short window says it may not be 
     const asked = (cut: boolean, what: string) =>
       until(async () => {
         const w = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
-        return w?.status === 'waiting' && w.ask?.options?.length === (cut ? 1 : 3) && w.ask.cut === cut ? w.ask : null;
+        return w?.status === 'waiting' && w.ask?.options?.length === 3 && w.ask.cut === cut ? w.ask : null;
       }, 15000, what);
     assert.match((await asked(false, 'the prompt, whole')).text, /^Would you like to run the following command\?\n\$ rm -rf \/srv\/data &&/);
     ah.tmux('resize-window', '-t', id, '-x', '100', '-y', '9');
@@ -246,7 +246,7 @@ test('a permission whose heading scrolled off a short window says it may not be 
     assert.doesNotMatch(short.text, /rm -rf/, 'the line that matters is not there');
     assert.match(short.text, /echo done$/);
     assert.equal(short.unseen, true);
-    assert.match(short.options[0].label, /^No, /, 'no yes to what nobody can read here');
+    assert.match(short.options[0].label, /^Yes\b/, 'its yes stays, for its owner to decide');
   } finally {
     await cleanup(ah);
   }
