@@ -54,8 +54,11 @@ private final class Page {
     /// Whether a finger there would reach the answer; nil where it would meet something else. `came`: when it came
     /// down, now if nil.
     func takes(_ y: CGFloat, came: TimeInterval? = nil) -> Bool? {
-        guard let hit = window.hitTest(CGPoint(x: 195, y: y), with: came.map { Finger(at: $0) }) else { return nil }
+        let point = CGPoint(x: 195, y: y)
+        guard let hit = window.hitTest(point, with: came.map { Finger(at: $0) }) else { return nil }
         if hit is SteadyGroundView { return false }
+        // The page gives itself for its button and for its empty room alike: only the answer's own room is the answer.
+        guard let ground, ground.bounds.contains(ground.convert(point, from: window)) else { return nil }
         return hit.isDescendant(of: host.view) ? true : nil
     }
 
@@ -237,10 +240,13 @@ private final class Page {
     defer { page.close() }
     page.wait(1)
     let view = try #require(page.window.rootViewController?.view)
+    let set = CACurrentMediaTime()
     UIView.animate(withDuration: 1) { view.transform = CGAffineTransform(translationX: 0, y: 120) }
-    page.wait(0.5)
-    #expect(page.takes(440) != true, "on its way")
-    page.wait(2)
+    page.wait(2.5)
+    // Asked itself: on iOS 26 a hit test without a finger's own event passes it by while UIKit moves the page. A finger
+    // meets it there too, and it held each one that came on the way.
+    #expect(page.holds(came: set + 0.5) == true, "on its way")
+    #expect(page.holds() == false)
     #expect(page.takes(440) == true)
 }
 
