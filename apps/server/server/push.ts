@@ -574,7 +574,9 @@ export class Push {
   /** Whether the push service took it, may another time, or never will. */
   private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<Went> {
     const nth = ++this.sends;
-    return webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }).then(
+    // web-push never ends one whose answer is cut off in the middle, and the next word waits for this one.
+    const ends = new Promise<never>((_, no) => void setTimeout(() => no(new Error('no whole answer')), ANSWER_MS + 1000).unref());
+    return Promise.race([webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }), ends]).then(
       (): Went => {
         this.ends(endpoint, nth);
         return 'taken';

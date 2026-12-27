@@ -771,6 +771,27 @@ test('nothing is taken back that never got there, a refusal that will not change
   assert.equal(out.length, 0);
 });
 
+test('an answer cut off in the middle holds up nothing: web-push never ends that one, ah does', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 9e11 });
+  const push = fresh();
+  const { out } = await pushed(t, push);
+  const webpush = (await import('web-push')).default;
+  const says = webpush.sendNotification;
+  let cut = true;
+  t.mock.method(webpush, 'sendNotification', (...a: any[]) => { const said = (says as any)(...a); return cut ? new Promise(() => {}) : said; });
+  push.subscribe(SUB(49), { waiting: true, done: false }, 'n49');
+  const a = win('cut', 'busy');
+  const see = async (status: string, askId?: string) => (push.observe([{ ...a, status, askId } as any]), await answered());
+  await see('busy');
+  await see('waiting', 'a');
+  cut = false;
+  await see('busy');
+  t.mock.timers.tick(40_000);
+  await answered();
+  await see('waiting', 'b');
+  assert.deepEqual(out.map((o) => o.payload.event), ['waiting', 'resolved', 'waiting']);
+});
+
 test('an alert whose push service never answered may be there: it is taken back once answered, and has no name left once its sign-in ends', async (t) => {
   const at = clock(t);
   const push = fresh();
