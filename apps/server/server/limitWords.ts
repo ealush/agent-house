@@ -63,8 +63,8 @@ export const WORDINGS: Record<string, Wording> = {
       "You're out of extra usage · resets {time}": 'Usage limit',
     },
   },
-  // 0.180.0 (protocol/src/error.rs, UsageLimitReachedError). It leaves the day out for today only, and keeps its errors out
-  // of its conversation (rollout/src/policy.rs): its screen is all there is, where it begins them so (new_error_event).
+  // 0.180.0 (protocol/src/error.rs, UsageLimitReachedError). It leaves the day out for today only. On its screen
+  // it begins its errors so (new_error_event), and draws them again when it's resumed; its conversation has when they were said.
   codex: {
     says: new RegExp(`^You['’]ve hit your usage limit\\b(?:(?!try again).)*try again at (?<when>${TIME})`, 'i'),
     own: /^■ (?=You['’]ve hit your)/,

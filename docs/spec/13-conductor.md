@@ -571,8 +571,8 @@ for word (`evidence`):
   counts too, when it names a limit, usage or credits and when they're back. The transcript's word wins over the
   screen's;
 - what an agent only quotes is no limit. Codex begins its own error with "■ " at the left
-  edge, and nothing it quotes begins so; it keeps errors out of its transcript, so its screen
-  is all there is. For the others a notice that stands in the conversation in any other way
+  edge, and nothing it quotes begins so. In its transcript a turn that failed ends as any
+  does (`task_complete`), with its error in it. For the others a notice that stands in the conversation in any other way
   than as the agent's refusal (said, printed by a command, written into a file) is a quote;
 - `process_exit`: an agent gone from its window while it was working (its shell left
   behind), or a session found gone while working after a host restart, that you
@@ -589,7 +589,7 @@ waiting_capacity   a limit; automatic recovery off: it waits for you (with the r
 recoverable        another failure; automatic recovery off
 scheduled          automatic recovery on: the next attempt at the provider's time, else backoff
 resuming           an attempt was made; watching for the agent to work again
-needs_user         credentials (never retried), or a window ah won't type into
+needs_user         credentials (never retried; over once it has answered), or a window ah won't type into
 failed             attempts spent (maxAttempts, 5)
 stopped            you paused it
 resolved           the agent is working again (by the attempt, by itself, or by you)
@@ -623,8 +623,8 @@ from isn't a new one. So a restart never makes it send the continuation twice.
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
 conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
 transcript; for every other agent ah can read, an answer from the model, as the chat shows
-it: a turn refused without a word leaves only your message; after a usage limit, an answer
-for these two as well), the last attempt's message
+it: a turn refused without a word leaves only your message; after a usage limit, a
+sign-in that failed or an attempt of ah's own, an answer for these two as well), the last attempt's message
 isn't still queued. Then it sends **one** continuation
 (`recovery.prompt`, "Continue where you left off.") through the normal send path,
 queued under an id naming the attempt, which resumes an ended session first: the same

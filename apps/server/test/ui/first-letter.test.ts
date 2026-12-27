@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright-core';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { CARET } from './caretKeys.ts';
 import { chrome } from './reviewHost.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -64,10 +65,10 @@ for (const [engine, kind, path] of ENGINES)
       const got: string[] = [];
       for (const before of [['Shift+Enter', 'Backspace'], ['Shift+Enter', 'b', 'Backspace', 'Backspace'], []]) {
         await page.keyboard.type('a');
-        for (const key of [...before, 'Control+a', 'Backspace']) await page.keyboard.press(key);
+        for (const key of [...before, CARET.all, 'Backspace']) await page.keyboard.press(key);
         await page.keyboard.type('over');
         got.push(await box.inputValue());
-        for (const key of ['Control+a', 'Backspace']) await page.keyboard.press(key);
+        for (const key of [CARET.all, 'Backspace']) await page.keyboard.press(key);
       }
       assert.deepEqual(got, ['over', 'over', 'over'], where);
       await page.close();
