@@ -3072,6 +3072,11 @@ a.btn {
   font-weight: 400;
 }
 
+/* A session that's here in a moment says nothing first (AfterABeat's wait). */
+.hint.opening {
+  animation: fade-in var(--dur-fade) var(--delay-word) backwards;
+}
+
 .spacer {
   flex: 1;
 }
@@ -8457,6 +8462,14 @@ ul.queue-items {
 /* As wide as the menu it's a page of. */
 .composer-options .picker {
   min-width: 0;
+}
+
+.composer-options .picker-missing {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
 }
 
 .composer-options .picker-title {

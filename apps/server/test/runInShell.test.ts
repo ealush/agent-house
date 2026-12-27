@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Win } from '../web/api.ts';
-import { runInShell, runPlace, runsLanguage, shellCommand } from '../web/runInShell.ts';
+import { runInShell, runPlace, shellCommand } from '../web/runInShell.ts';
+import { runsLanguage } from '../web/runsLanguage.ts';
 
 const win = (uid: string, o: Partial<Win> = {}): Win => ({ uid, key: uid, host: 'desk', agent: null, command: 'zsh', cwd: '/p/ah', projectPath: '/p/ah', project: 'ah', branch: 'main', session: 'main', activity: 0, ...o }) as Win;
 

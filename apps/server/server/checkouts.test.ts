@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +22,7 @@ import {
 } from './checkouts/model.ts';
 import { DEFAULT_CHECKOUTS, type CheckoutsConfig } from './checkouts/settings.ts';
 import { CheckoutsService, type LiveSessionFact, type SessionRecordFact } from './checkouts/service.ts';
+import { sameFolderIn } from './git.ts';
 import { Unanswered } from './unanswered.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -180,8 +181,13 @@ test('allocatePortBlock and interpolateWorkspaceEnv behave deterministically', (
   assert.equal(allocatePortBlock([p1!, p2!], cfg), null);
 
   assert.deepEqual(
-    interpolateWorkspaceEnv({ PORT: '${AH_PORT}', CACHE_DIR: '${AH_TEMP_DIR}/build', 'bad-key': 'x' }, { AH_PORT: '41000', AH_TEMP_DIR: '/tmp/ck-1' }),
+    interpolateWorkspaceEnv({ PORT: '${AH_DEV_PORT}', CACHE_DIR: '${AH_TEMP_DIR}/build', 'bad-key': 'x' }, { AH_DEV_PORT: '41000', AH_TEMP_DIR: '/tmp/ck-1' }),
     { PORT: '41000', CACHE_DIR: '/tmp/ck-1/build' },
+  );
+  // The names the ports had: a file written with them still gets the ports.
+  assert.deepEqual(
+    interpolateWorkspaceEnv({ PORT: '${AH_PORT}', LAST: '${AH_PORT_END}' }, { AH_DEV_PORT: '41000', AH_DEV_PORT_END: '41003' }),
+    { PORT: '41000', LAST: '41003' },
   );
   // A repository can't reach into what the agent's shell runs or loads, nor ah's own variables.
   assert.deepEqual(
@@ -223,7 +229,8 @@ test('CheckoutsService: auto-isolation, rollback, exclusive ownership, overlaps,
     const acq1 = await svc.acquireForLaunch({ uid: 'u1', preset: claude, cwd: repo, name: 'Auth' });
     assert.ok(acq1.checkoutId && acq1.worktree && existsSync(acq1.worktree.path));
     assert.equal(acq1.ports?.start, 41000);
-    assert.equal(acq1.env.AH_PORT, '41000');
+    assert.equal(acq1.env.AH_DEV_PORT, '41000');
+    assert.equal(acq1.env.AH_PORT, undefined, "ah's own port is launch's to say");
     assert.equal(acq1.env.APP_PORT, '41000');
     assert.equal(acq1.env.WORK_ID, acq1.checkoutId);
     assert.ok(existsSync(acq1.env.AH_TEMP_DIR));
@@ -350,6 +357,169 @@ test('CheckoutsService: auto-isolation, rollback, exclusive ownership, overlaps,
   } finally {
     await db.$disconnect();
     rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('a folder of a project is the same folder in its worktree, never one outside it', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'ah-checkouts-folder-'));
+  try {
+    const repo = makeRepo(parent, 'proj');
+    mkdirSync(join(repo, 'packages', 'app'), { recursive: true });
+    mkdirSync(join(repo, 'was-a-link'));
+    mkdirSync(join(parent, 'elsewhere'));
+    writeFileSync(join(repo, 'packages', 'app', 'a.txt'), 'a\n');
+    symlinkSync(join(parent, 'elsewhere'), join(repo, 'packages', 'out'));
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'packages');
+    const wt = join(parent, 'wt');
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', wt);
+
+    assert.equal(await sameFolderIn(wt, repo), wt);
+    assert.equal(await sameFolderIn(wt, join(repo, 'packages', 'app')), join(wt, 'packages', 'app'));
+    assert.equal(await sameFolderIn(wt, join(repo, 'was-a-link')), wt, 'a folder no commit has');
+    // Reached through a link to the project: git says where in it that is.
+    symlinkSync(repo, join(parent, 'link'));
+    assert.equal(await sameFolderIn(wt, join(parent, 'link', 'packages', 'app')), join(wt, 'packages', 'app'));
+    // A folder here, but a link out of the project in the worktree's commit.
+    rmSync(join(repo, 'packages', 'out'));
+    mkdirSync(join(repo, 'packages', 'out'));
+    assert.equal(await sameFolderIn(wt, join(repo, 'packages', 'out')), join(wt, 'packages'));
+    assert.equal(await sameFolderIn(wt, join(parent, 'elsewhere')), wt, 'not a repository');
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('a session of a folder in a cleaned-up checkout gets the whole checkout back, and its folder', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'ah-checkouts-sub-'));
+  const repo = makeRepo(parent, 'proj');
+  mkdirSync(join(repo, 'packages', 'app'), { recursive: true });
+  writeFileSync(join(repo, 'packages', 'app', 'a.txt'), 'a\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'packages');
+  const db = await makeDb(parent);
+  const svc = new CheckoutsService(db, { config: () => ({ ...DEFAULT_CHECKOUTS, minFreeBytes: null }), tempRoot: join(parent, 'tmp'), liveWindows: async () => [], records: () => [], changed: () => {} });
+  try {
+    const claude = { id: 'claude', command: 'claude' };
+    const acq = await svc.acquireForLaunch({ uid: 'u1', preset: claude, cwd: join(repo, 'packages', 'app'), name: 'App' });
+    const top = acq.worktree!.path;
+    assert.equal(acq.cwd, join(top, 'packages', 'app'));
+    assert.equal(acq.env.AH_WORKSPACE_ROOT, top);
+
+    // Cleaned up, with its record or (a worktree older than Checkouts) with only what the session kept of it.
+    for (const known of ['record', 'session'] as const) {
+      git(repo, 'worktree', 'remove', '--force', top);
+      if (known === 'session') await db.checkout.deleteMany({ where: { path: top } });
+      const back = await svc.ensureForResume({ uid: 'u1', preset: claude, cwd: acq.cwd, worktreeMeta: known === 'session' ? acq.worktree! : undefined });
+      assert.deepEqual([back.recreated, back.cwd], [true, acq.cwd], known);
+      assert.ok(existsSync(join(top, 'shared.txt')) && existsSync(join(acq.cwd, 'a.txt')), known);
+      assert.equal(back.env.AH_WORKSPACE_ROOT, top, known);
+    }
+
+    // The branch did away with the folder: it's there again, empty, for the conversation is kept under its path.
+    git(top, 'rm', '-rq', 'packages');
+    git(top, 'commit', '-qm', 'no packages');
+    assert.equal(existsSync(acq.cwd), false);
+    const gone = await svc.ensureForResume({ uid: 'u1', preset: claude, cwd: acq.cwd, worktreeMeta: acq.worktree! });
+    assert.deepEqual([gone.recreated, gone.cwd, existsSync(acq.cwd)], [false, acq.cwd, true]);
+    assert.equal(git(top, 'status', '--porcelain'), '', 'nothing to see in git');
+
+    // A folder that was never in the worktree isn't one to make a worktree at.
+    const other = join(parent, 'never-there');
+    const none = await svc.ensureForResume({ uid: 'u2', preset: claude, cwd: other, worktreeMeta: acq.worktree! });
+    assert.deepEqual([none.recreated, existsSync(other)], [false, false]);
+  } finally {
+    await db.$disconnect();
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+/** A project with `packages/app`, its worktrees beside it: behind a link to another disk when `linked`. */
+async function appBed(linked = false) {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'ah-checkouts-app-')));
+  const repo = makeRepo(parent, 'proj');
+  mkdirSync(join(repo, 'packages', 'app'), { recursive: true });
+  writeFileSync(join(repo, 'packages', 'app', 'a.txt'), 'a\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'packages');
+  if (linked) {
+    mkdirSync(join(parent, 'big', 'trees'), { recursive: true });
+    symlinkSync(join(parent, 'big', 'trees'), join(parent, '.worktrees'));
+  }
+  const db = await makeDb(parent);
+  const facts = { live: [] as LiveSessionFact[], records: [] as SessionRecordFact[] };
+  const svc = new CheckoutsService(db, { config: () => ({ ...DEFAULT_CHECKOUTS, minFreeBytes: null }), tempRoot: join(parent, 'tmp'), liveWindows: async () => facts.live, records: () => facts.records, changed: () => {} });
+  const claude = { id: 'claude', command: 'claude' };
+  const acq = await svc.acquireForLaunch({ uid: 'u1', preset: claude, cwd: join(repo, 'packages', 'app'), name: 'App' });
+  const end = async () => {
+    await db.$disconnect();
+    rmSync(parent, { recursive: true, force: true });
+  };
+  return { parent, repo, db, svc, facts, claude, acq, top: acq.worktree!.path, end };
+}
+
+test('worktrees kept behind a link come back too: tmux names a session’s folder without the link', async () => {
+  const b = await appBed(true);
+  try {
+    const real = realpathSync(b.acq.cwd);
+    assert.notEqual(real, b.acq.cwd);
+    for (const known of ['record', 'session'] as const) {
+      git(b.repo, 'worktree', 'remove', '--force', b.top);
+      if (known === 'session') await b.db.checkout.deleteMany({});
+      const back = await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd: real, worktreeMeta: b.acq.worktree! });
+      assert.deepEqual([back.recreated, back.cwd, existsSync(join(real, 'a.txt'))], [true, real, true], known);
+    }
+  } finally {
+    await b.end();
+  }
+});
+
+test('a resume never leaves the worktree through a link its branch has put there since', async () => {
+  for (const [there, linked] of [[false, false], [true, false], [true, true]]) {
+    const b = await appBed(linked);
+    try {
+      const out = join(b.parent, 'elsewhere');
+      mkdirSync(there ? join(out, 'app') : out, { recursive: true });
+      git(b.top, 'rm', '-rq', 'packages');
+      symlinkSync(out, join(b.top, 'packages'));
+      git(b.top, 'add', '.');
+      git(b.top, 'commit', '-qm', 'link');
+      git(b.repo, 'worktree', 'remove', '--force', b.top);
+      const back = await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd: b.acq.cwd, worktreeMeta: b.acq.worktree! });
+      const real = (path: string | undefined) => path && realpathSync(path);
+      assert.deepEqual([back.recreated, real(back.cwd), real(back.env.AH_WORKSPACE_ROOT)], [true, real(b.top), real(b.top)], there ? 'the folder is there' : 'it isn’t');
+      assert.equal(existsSync(join(out, 'app')), there, 'and nothing is made out there');
+      // The worktree is there this time, and the way out of it with it. tmux names it without the links on the way there.
+      for (const top of [b.top, realpathSync(b.top)]) {
+        const again = await b.svc.ensureForResume({ uid: 'u1', preset: b.claude, cwd: join(top, 'packages', 'app'), worktreeMeta: b.acq.worktree! });
+        assert.deepEqual([again.recreated, real(again.cwd), real(again.env.AH_WORKSPACE_ROOT)], [false, real(b.top), real(b.top)], `${linked} ${top}`);
+      }
+    } finally {
+      await b.end();
+    }
+  }
+});
+
+test('cleanup knows a worktree by the conversation and the session in a folder of it', async () => {
+  for (const linked of [false, true]) {
+    const b = await appBed(linked);
+    try {
+      writeFileSync(join(b.top, 'own.txt'), 'own\n');
+      git(b.top, 'add', '.');
+      git(b.top, 'commit', '-qm', 'own');
+      await b.svc.releaseOwner('u1');
+      const why = async () => (await b.svc.list()).checkouts.find((c) => c.id === b.acq.checkoutId)!.reclaimReason;
+      for (const cwd of [b.top, b.acq.cwd, realpathSync(b.acq.cwd)]) {
+        b.facts.records = [{ id: 'continued', harnessId: 'h1', lifecycle: 'ended', cwd, lastActivityAt: 0 } as SessionRecordFact];
+        assert.equal(await why(), 'retained_resumable', `${linked} ${cwd}`);
+      }
+      b.facts.records = [];
+      assert.notEqual(await why(), 'retained_resumable');
+      b.facts.live = [{ uid: 'other', cwd: realpathSync(b.acq.cwd) } as LiveSessionFact];
+      assert.equal(await why(), 'active', `${linked} a session at work in it`);
+    } finally {
+      await b.end();
+    }
   }
 });
 

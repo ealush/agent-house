@@ -2,7 +2,8 @@ import { onPressOutside } from '../closingPress.ts';
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../icons.tsx';
 import { haptic } from '../haptic.ts';
-import { REACTIONS, react, reactionWords, type Reaction } from '../reactions.ts';
+import { reactionWords, type Reaction } from '../reactions.ts';
+import { REACTIONS, react } from '../reactionBar.ts';
 import { room } from './room.ts';
 import { BLOCKS, reacts } from './swipeQuote.ts';
 

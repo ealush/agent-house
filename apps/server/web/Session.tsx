@@ -5,9 +5,9 @@ import { broughtByKey } from './pointer.ts';
 import { pressingWords, wakes } from './pressAnswers.ts';
 import { WorkingTime } from './WorkingTime.tsx';
 import { Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { lazyRetry, loadRetry } from './hostReach.ts';
+import { lazyPage, lazyRetry, loadRetry } from './hostReach.ts';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
-import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, showNotice, takeQueued } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerResume, removeQueued, showError, showMissing, takeQueued } from './ask.tsx';
 import { copyText } from './selection.ts';
 import { confirmTerminate } from './Sidebar.tsx';
 import { Icon } from './icons.tsx';
@@ -55,6 +55,7 @@ const ContinueDialog = lazyRetry(() => load.continueIn().then((m) => ({ default:
 const SendLater = lazyRetry(() => load.sendLater().then((m) => ({ default: m.SendLater })));
 const SendToDialog = lazyRetry(() => load.sendTo().then((m) => ({ default: m.SendToDialog })));
 const SnapshotsPanel = lazyRetry(() => load.snapshots().then((m) => ({ default: m.SnapshotsPanel })));
+const CaptureDialog = lazyPage(() => import('./CaptureDialog.tsx').then((m) => ({ default: m.CaptureDialog })));
 const MoveToSpaceDialog = lazyRetry(() => import('./SpaceDialogs.tsx').then((m) => ({ default: m.MoveToSpaceDialog })));
 const AttachedTerminalPanel = lazyRetry(() => import('./AttachedTerminal.tsx').then((m) => ({ default: m.AttachedTerminalPanel })));
 if (typeof window !== 'undefined') window.setTimeout(() => Object.values(load).forEach((f) => void f().catch(() => {})), 5000);
@@ -64,12 +65,10 @@ import { commandLabel as L } from './shortcuts.ts';
 import { runCommand } from './shortcuts.ts';
 import { leadTo } from './asks.ts';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
-import { useBriefly } from './useBriefly.ts';
 import { Glide } from './Glide.tsx';
 import { leaving } from './motion.ts';
 import { toggleSteps, useStepsHidden } from './gui/steps.ts';
-import { Sheet, SheetBar } from './sheet.tsx';
-import { useAhDialog } from './dialog.tsx';
+import { Sheet } from './sheet.tsx';
 import { AhMenu, under, type MenuEntry } from './AhMenu.tsx';
 import { SubagentsDialog, SubagentsPill } from './Subagents.tsx';
 import { placeOf } from './requeue.ts';
@@ -123,7 +122,6 @@ type Props = {
    */
   onStartSession?: (prompt: string | Promise<string>, preset?: string) => Promise<void>;
 };
-
 
 const onToast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
 
@@ -203,7 +201,6 @@ function PanelDivider({ onResize, onReset }: { onResize: (dx: number) => void; o
 }
 
 const DEFAULT_PANEL_WIDTH = 420;
-
 
 export function Session({ w, client: hub, windows, clientFor, narrow, touch: touchScreen, multiHost, home, replyKey, onBack, onAnswer, onSent, onTerminate, refresh, onSplit, onReplace, onClosePane, onFlipSplit, panePath, onPaneDrag, onOpenKey, onSplitWith, onStartSession, active = true }: Props) {
   // A touch screen with a hardware keyboard (an iPad on a Magic Keyboard) is a keyboard device:
@@ -822,7 +819,11 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     launch.preset?.settingsCommands?.[setting] ? launch.openSettings(setting) : onToast(`Palette → Session → Model and effort lists the ${setting === 'model' ? 'models' : 'effort levels'}`);
   useCommand('pick-model', () => void terminalPicker('model'), active && view !== 'gui' && !!w.agent);
   useCommand('pick-effort', () => void terminalPicker('effort'), active && view !== 'gui' && !!w.agent);
-  useCommand('scrollback', () => void act(async () => setCapture(await client.capture(w.uid))), active);
+  const showScrollback = () => {
+    CaptureDialog.fetch();
+    void act(async () => setCapture(await client.capture(w.uid)));
+  };
+  useCommand('scrollback', showScrollback, active);
   useCommand(
     'copy-attach',
     () =>
@@ -1121,7 +1122,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
     ...(w.agent && there ? [{ id: 'usage', label: 'Usage…', onAction: go(() => window.dispatchEvent(new CustomEvent('ah:session-usage', { detail: { uid: w.uid, host: w.host, title: w.title || w.name } }))) }] : []),
     ...recovery,
     { separator: true },
-    { id: 'scrollback', label: 'Scrollback as text', onAction: () => void act(async () => setCapture(await client.capture(w.uid))) },
+    { id: 'scrollback', label: 'Scrollback as text', onAction: showScrollback },
     ...(view === 'gui' ? [{ id: 'toggle-steps', label: `${stepsHidden ? 'Show' : 'Hide'} steps`, onAction: go(toggleSteps), end: <ShortcutHint id="toggle-steps" /> }] : []),
     ...(view === 'terminal' || panel === 'terminal' || tab === 'terminal'
       ? [{ id: 'toggle-keys', label: `${keysEnabled ? 'Hide' : 'Show'} on-screen keys`, onAction: go(() => setKeysPref(keysEnabled ? 'off' : 'on')), end: <ShortcutHint id="toggle-keys" /> }]
@@ -1428,7 +1429,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
         )}
       </div>
 
-      {capture !== null && <CaptureDialog text={capture} onClose={() => setCapture(null)} />}
+      {capture !== null && <Suspense fallback={null}><CaptureDialog text={capture} onClose={() => setCapture(null)} /></Suspense>}
       {movingSpace && (
         <Suspense fallback={null}>
         <MoveToSpaceDialog
@@ -1507,41 +1508,6 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
       )}
       </Suspense>
     </>
-  );
-}
-
-function CaptureDialog({ text, onClose }: { text: string; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const { dismiss, props: dialogProps } = useAhDialog(ref, onClose);
-  const pre = useRef<HTMLPreElement>(null);
-  const [copied, setCopied] = useBriefly<true>(2000);
-  useEffect(() => {
-    ref.current?.showModal();
-    pre.current?.scrollTo(0, pre.current.scrollHeight);
-  }, []);
-  return (
-    <dialog ref={ref} className="dialog capture" {...dialogProps}>
-      <SheetBar onClose={dismiss} />
-      <div className="capture-head">
-        <h2>Scrollback</h2>
-        <button
-          className="btn small"
-          data-room="Copy all"
-          onClick={() =>
-            navigator.clipboard
-              ?.writeText(text.trimEnd())
-              .then(() => setCopied(true))
-              .catch(() => showNotice('Clipboard needs HTTPS', 'Select the text and copy it yourself.'))
-          }
-        >
-          {copied ? 'Copied' : 'Copy all'}
-        </button>
-        <button className="btn ghost small desk-close" onClick={dismiss}>
-          Close
-        </button>
-      </div>
-      <pre ref={pre}>{text.trimEnd()}</pre>
-    </dialog>
   );
 }
 
