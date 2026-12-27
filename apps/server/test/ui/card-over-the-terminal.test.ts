@@ -108,6 +108,17 @@ const windows = async (): Promise<{ uid: string; id: string; name: string }[]> =
 const asks = (name: string) => writeFileSync(`${files.get(name)![0]}.go`, '');
 const rowsOf = async (name: string) => Number(ah.tmux('display-message', '-p', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, '#{window_height}'));
 
+/**
+ * The host sees all of it from here on, whatever size the page takes. The window gets another width by that, and its terminal hears of
+ * it a moment later: a request drawn in between has its rule at the old width, and the host rightly says that part may be missing.
+ */
+async function steady(name: string) {
+  const id = (await windows()).find((w) => w.name === files.get(name)![1])!.id;
+  ah.tmux('set-option', '-w', '-t', id, 'window-size', 'manual');
+  const [tty, size] = ah.tmux('display-message', '-p', '-t', id, '#{pane_tty} #{pane_height} #{pane_width}').trim().split(/ (.*)/) as [string, string];
+  await until(() => execFileSync('stty', ['-F', tty, 'size'], { encoding: 'utf8' }).trim() === size, 5000, 'the terminal has its window’s size');
+}
+
 /** Its terminal, attached and at rest; `told`: every size sent to the host, `sent`: everything else. */
 async function open(name: string, width: number, height: number, font: number, options: BrowserContextOptions, on = browser, first?: (page: Page) => Promise<unknown>) {
   const uid = (await windows()).find((w) => w.name === files.get(name)![1])!.uid;
@@ -343,7 +354,7 @@ for (const [size, width, options] of SWEEPS)
       const name = `${size} ${kind} ${answers}`;
       const { ctx, page } = await open(name, width, 760, 14, options);
       // The host sees all of it throughout: only the card can take its Yes away.
-      ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+      await steady(name);
       asks(name);
       await page.locator('.ask-banner .ask-option').first().waitFor();
       const heights = [760, 520, 460, 430, 400, 390, 370, 340, 320, 300, 280, 260, 220];
@@ -402,7 +413,7 @@ test('"Show all" in a low window shows more, and the answers are still a scroll 
 for (const [name, width, height, options] of [['moved', 1280, 340, {}], ['moved by a finger', 844, 390, PHONE], ['moved on a narrow phone', 390, 370, PHONE]] as [string, number, number, BrowserContextOptions][])
   test(`${name === 'moved' ? 'a wheel' : 'a finger'} on an answer at ${width}x${height} moves the card, which says there's more, and answers nothing`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page } = await open(name, width, 760, 14, options);
-    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    await steady(name);
     asks(name);
     await page.locator('.ask-banner .ask-option').first().waitFor();
     await page.setViewportSize({ width, height });
@@ -435,7 +446,7 @@ for (const [name, width, height, options] of [['moved', 1280, 340, {}], ['moved 
 
 test("the key that approves does nothing where the card has no room for what it asks", { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open('chord', 1280, 760, 14, {});
-  ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get('chord')![1])!.id, 'window-size', 'manual');
+  await steady('chord');
   asks('chord');
   await page.locator('.ask-banner .ask-option').first().waitFor();
   await page.setViewportSize({ width: 1280, height: 170 });
@@ -454,7 +465,7 @@ test("the key that approves does nothing where the card has no room for what it 
 for (const [name, width, height, options] of ANOTHER)
   test(`${name}: with the card scrolled to its answers the next request still starts at its beginning, its Yes under its command`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page } = await open(name, width, 760, 14, options);
-    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    await steady(name);
     asks(name);
     await page.locator('.ask-banner .ask-option').first().waitFor();
     await page.setViewportSize({ width, height });
@@ -484,7 +495,7 @@ for (const [name, width, height, n] of NOTICED)
   test(`${name}: at ${width}x${height} what the card asks is in sight, and so is a Yes under it`, { skip, timeout: 60_000 }, async () => {
     // The host sees all of it, however low the page.
     const { ctx, page } = await open(name, width, 760, 12, PHONE);
-    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    await steady(name);
     asks(name);
     await page.locator('.ask-banner .ask-option').first().waitFor();
     await page.setViewportSize({ width, height });
