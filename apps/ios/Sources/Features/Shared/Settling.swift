@@ -1,5 +1,11 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// What an answer's card stands among: another one that comes or goes there may move it under a finger. So to its
+    /// door it's another request then, though it asks the same.
+    @Entry var stands = ""
+}
+
 extension View {
     /// Takes no tap for the first moment it stands, nor when `request` becomes another one. An answer
     /// acts at once, and the next request takes the place of the one just answered: the second tap of
@@ -31,19 +37,26 @@ extension AnswerDoor {
 
 extension PressesDown {
     /// An event on its way into a window, before anything in it hears of it. Every window with something to press says so.
-    func saw(_ event: UIEvent) {
+    func saw(_ event: UIEvent, in window: UIWindow) {
         let now = CACurrentMediaTime()
         if let event = event as? UIPressesEvent {
             for press in event.allPresses {
-                guard let code = press.key?.keyCode.rawValue, !KeyPress.modifierUsages.contains(code) else { continue }
+                guard let pressed = press.key?.keyCode else { continue }
+                let code = pressed.rawValue
+                if KeyPress.modifierUsages.contains(code) {
+                    let isCommand = pressed == .keyboardLeftGUI || pressed == .keyboardRightGUI
+                    if isCommand, press.phase == .ended || press.phase == .cancelled { commandUp(at: now) }
+                    continue
+                }
                 switch press.phase {
-                case .began: key(code, at: PressTime.came(press.timestamp, now: now), heard: now)
+                case .began: key(code, at: PressTime.came(press.timestamp, now: now))
                 case .ended, .cancelled: keyUp(code, at: now)
                 default: break
                 }
             }
         } else if event.type == .touches {
-            for touch in event.allTouches ?? [] {
+            // An event goes to each window it has a finger in: each says its own.
+            for touch in event.allTouches ?? [] where touch.window === window {
                 let id = ObjectIdentifier(touch).hashValue
                 switch touch.phase {
                 case .began: finger(id, at: PressTime.came(touch.timestamp, now: now))

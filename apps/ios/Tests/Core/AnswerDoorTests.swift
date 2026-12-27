@@ -189,18 +189,69 @@ private final class Card {
     card.presses.key(space, at: 21)
     card.presses.keyUp(other, at: 21.05)
     #expect(card.takes(now: 21.05))
-    // Its release was never seen. It holds nobody else's press back for long, and away from the app everything is up.
-    card.up("fourth", at: 21.5)
-    #expect(!card.takes(now: 21.95))
-    #expect(card.takes(now: 22.05))
+}
+
+/// Held, and the window hears nothing more of it: it goes on counting from when it went down, however long.
+@MainActor
+@Test func aHeldKeyThatSaysNothingMoreAnswersNothingNew() {
+    let card = Card(), enter = 0x28, other = 0x04
+    card.presses.key(enter, at: 10)
+    card.up("next", at: 10.5)
+    for now in stride(from: 11.0, to: 30, by: 0.5) { #expect(!card.takes(now: now), "\(now)") }
+    card.presses.keyUp(enter, at: 30)
+    #expect(!card.takes(now: 30))
+    card.presses.key(enter, at: 30.3)
+    #expect(card.takes(now: 30.3))
+    // Something else pressed since is what counts.
+    card.up("third", at: 31)
+    card.presses.key(other, at: 32)
+    #expect(card.takes(now: 32))
+}
+
+/// With Command held macOS doesn't say when another key comes up.
+@MainActor
+@Test func aKeyLetGoUnseenHoldsNobodyBack() {
+    let card = Card(), enter = 0x28
+    card.presses.key(enter, at: 10)
+    card.up("next", at: 10.3)
+    card.presses.commandUp(at: 10.4)
+    #expect(!card.takes(now: 10.9), "it can still be that press")
+    #expect(card.takes(now: 11.5), "VoiceOver's, long after")
+    card.presses.key(enter, at: 11.6)
+    #expect(card.takes(now: 11.6), "and its own next press is a new one")
+    // Without Command's word: one that comes again after so long was let go meanwhile.
+    card.up("third", at: 12)
+    card.presses.key(enter, at: 13.7)
+    #expect(card.takes(now: 13.7))
+    // Another app was in front meanwhile.
+    card.up("fourth", at: 14)
+    #expect(!card.takes(now: 20))
     card.presses.forget()
-    card.presses.key(space, at: 40)
-    #expect(card.takes(now: 40))
-    // Heard of late by a busy app: it still went down before the request was there.
+    #expect(card.takes(now: 20))
+}
+
+/// The tap that brings the app to the front is down as it comes.
+@MainActor
+@Test func aFingerIsKnownAcrossComingToTheFront() {
+    let card = Card()
+    card.presses.finger(1, at: 10)
     card.presses.forget()
-    card.presses.key(space, at: 50, heard: 52)
-    card.up("fifth", at: 50.5)
-    #expect(!card.takes(now: 52))
+    card.presses.lifted(1, at: 10.1)
+    #expect(card.takes(now: 10.1), "the card has stood")
+    card.presses.finger(1, at: 20)
+    card.up("next", at: 20.1)
+    card.presses.forget()
+    card.presses.lifted(1, at: 21)
+    #expect(!card.takes(now: 21))
+    // One nobody saw come down can have been there before anything.
+    card.presses.lifted(9, at: 40)
+    #expect(!card.takes(now: 40))
+    // A finger that comes down has the time it came down, whatever was kept of one before.
+    card.presses.finger(2, at: 41)
+    card.up("third", at: 42)
+    card.presses.finger(2, at: 43)
+    card.presses.lifted(2, at: 43.1)
+    #expect(card.takes(now: 43.1))
 }
 
 @MainActor

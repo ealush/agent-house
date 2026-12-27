@@ -5,52 +5,60 @@ import Foundation
 @MainActor
 final class PressesDown {
     static let shared = PressesDown()
-    /// How long after a window heard of a lift, or of a key, what happens can still be its doing. The button acts in the
-    /// same go; after this it's somebody else's: VoiceOver's, Switch Control's.
+    /// How long after it was let go what happens can still be its doing. The button acts as the window hears of the lift;
+    /// after this it's somebody else's: VoiceOver's, Switch Control's.
     static let after: TimeInterval = 1
+    /// A key still down comes again sooner than this. One that comes later was let go unseen, and is pressed anew.
+    private static let repeatsWithin: TimeInterval = 2
 
     private var fingers: [Int: TimeInterval] = [:]
-    private var keys: [Int: TimeInterval] = [:]
-    /// The finger let go last, or the key heard of last. `heard`: of its going up, or its coming again while it's held.
-    private var last: (came: TimeInterval, heard: TimeInterval, key: Int?)?
+    private var keys: [Int: (first: TimeInterval, latest: TimeInterval)] = [:]
+    /// The finger let go last, or the key pressed last. `up`: nil while a key is held, for as long as that is.
+    private var last: (came: TimeInterval, up: TimeInterval?, key: Int?)?
 
-    func finger(_ id: Int, at came: TimeInterval) { fingers[id] = fingers[id] ?? came }
+    func finger(_ id: Int, at came: TimeInterval) { fingers[id] = came }
 
     /// It acts by when it came down itself, whatever other finger rests on the screen.
     func lifted(_ id: Int, at now: TimeInterval) {
-        guard let came = fingers.removeValue(forKey: id) else { return }
+        // One nobody saw come down answers nothing: it can have been there before anything on screen.
+        let came = fingers.removeValue(forKey: id) ?? 0
         // Two in one go: the one that was there first, so neither passes for the other.
-        let other = last.flatMap { $0.key == nil && $0.heard == now ? $0.came : nil }
+        let other = last.flatMap { $0.key == nil && $0.up == now ? $0.came : nil }
         last = (min(came, other ?? came), now, nil)
     }
 
     /// A scroll or the system took it: it presses nothing.
     func cancelled(_ id: Int) { fingers[id] = nil }
 
-    /// A held key comes again and again; its time stays the first. `heard`: when a busy app got round to it.
-    func key(_ code: Int, at came: TimeInterval, heard: TimeInterval? = nil) {
-        let first = keys[code] ?? came
-        keys[code] = first
-        // Should its release never come, it isn't what everything after is judged by.
-        last = (first, heard ?? came, code)
+    /// A held key comes again and again; its time stays the first.
+    func key(_ code: Int, at came: TimeInterval) {
+        let held = keys[code].flatMap { came - $0.latest < Self.repeatsWithin ? $0.first : nil }
+        keys[code] = (held ?? came, came)
+        last = (held ?? came, nil, code)
     }
 
     func keyUp(_ code: Int, at now: TimeInterval) {
-        guard let came = keys.removeValue(forKey: code) else { return }
+        guard let held = keys.removeValue(forKey: code) else { return }
         // Another one since is what acts.
-        if last?.key == code { last = (came, now, code) }
+        if last?.key == code { last = (held.first, now, code) }
     }
 
-    /// Away from the app, one can come up unseen.
-    func forget() {
-        fingers = [:]
+    /// Command went up. With it held macOS doesn't say when another key does, so none is taken for held any longer:
+    /// one that was would refuse VoiceOver, and its own next press, till something else is pressed.
+    func commandUp(at now: TimeInterval) {
         keys = [:]
-        last = nil
+        if let held = last, held.key != nil, held.up == nil { last = (held.came, now, held.key) }
+    }
+
+    /// Away from the app a key can come up unseen. A finger can't: the one that brings the app to the front is down.
+    func forget() {
+        keys = [:]
+        if last?.key != nil { last = nil }
     }
 
     /// When the press behind what happens now came down; nil when no finger, click or key is.
     func came(by now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> TimeInterval? {
-        guard let last, now - last.heard <= Self.after else { return nil }
+        guard let last, last.up.map({ now - $0 <= Self.after }) ?? true else { return nil }
         return last.came
     }
 
