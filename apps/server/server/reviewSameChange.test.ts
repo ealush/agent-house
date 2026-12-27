@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { patchId, sameChange } from './review/git.ts';
 import { layer } from '../test/reviewLayer.ts';
@@ -107,6 +108,69 @@ test('review: a rebase that had to settle a conflict shows a new commit whole, n
     assert.equal(since.kind, 'range');
     assert.match(since.text, /^\+    lock\(acct\)$/m);
     assert.match(since.text, /a = 4/);
+  });
+});
+
+test('review: main merged in with a conflict to settle shows what the merge settled, and whatever else it put in', async () => {
+  const file = (a: string) => `# one\n${a}\n# four\n`;
+  const t = await layer(file('a = 1'), file('a = 2'));
+  await withGh(t.w, async () => {
+    const { g, work } = t.w;
+    const id = await t.open();
+    await t.main('close.py', file('a = 3'));
+    assert.throws(() => g('merge', '-q', 'main'), 'a conflict');
+    writeFileSync(join(work, 'close.py'), file('a = 4'));
+    writeFileSync(join(work, 'extra.py'), 'drop(everything)\n');
+    g('add', '-A');
+    g('commit', '-qm', 'Merge main');
+    assert.equal((await t.push()).status, 'rereview');
+    const { text } = await t.svc.layerDiff(id, 1, 'since');
+    assert.match(text, /^\+a = 4$/m);
+    assert.match(text, /^\+drop\(everything\)$/m, 'in a file nobody had to settle too');
+
+    // Read so, and rebased since: the merge is gone, and what only it held with it.
+    await t.svc.approve(id, 1, true, g('rev-parse', 'HEAD'));
+    await t.main('close.py', file('a = 5'));
+    g('reset', '-q', '--hard', 'main');
+    await t.w.commit('close.py', file('a = 2'), 'Close empty accounts');
+    assert.equal((await t.push()).status, 'rereview');
+    const gone = (await t.svc.layerDiff(id, 1, 'since')).text;
+    assert.match(gone, /^No longer there: .*Merge main/m);
+    assert.match(gone, /drop\(everything\)/);
+  });
+});
+
+test('review: a merge git can’t take apart says to read the whole layer, never that nothing changed', async () => {
+  const file = (a: string) => `# one\n${a}\n# four\n`;
+  const t = await layer(file('a = 1'), file('a = 2'));
+  await withGh(t.w, async () => {
+    const { g } = t.w;
+    const id = await t.open();
+    const was = g('rev-parse', 'HEAD');
+    await t.main('close.py', file('a = 3'));
+    const other = g('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'beside it');
+    // Three parents: git shows no such merge beside its own.
+    g('reset', '-q', '--hard', g('commit-tree', `${was}^{tree}`, '-p', was, '-p', 'main', '-p', other, '-m', 'Merge three'));
+    assert.equal((await t.push()).status, 'rereview');
+    assert.match((await t.svc.layerDiff(id, 1, 'since')).text, /Merge three\n.*read the whole layer/);
+  });
+});
+
+test('review: a commit left out while a conflict was settled is shown with its code', async () => {
+  const file = (a: string) => `# one\n${a}\n# four\n`;
+  const t = await layer(file('a = 1'), file('a = 2'));
+  await withGh(t.w, async () => {
+    const { g } = t.w;
+    await t.w.commit('guard.py', 'def guard(acct):\n    check(acct)\n', 'Check it first');
+    const id = await t.open();
+    await t.svc.approve(id, 1, true, (await t.push()).current!.headSha);
+    await t.main('close.py', file('a = 3'));
+    g('reset', '-q', '--hard', 'main');
+    await t.w.commit('close.py', file('a = 4'), 'Close empty accounts');
+    assert.equal((await t.push()).status, 'rereview');
+    const { text } = await t.svc.layerDiff(id, 1, 'since');
+    assert.match(text, /^No longer there: .*Check it first$/m);
+    assert.match(text, /check\(acct\)/);
   });
 });
 

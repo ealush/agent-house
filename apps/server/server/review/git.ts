@@ -286,11 +286,23 @@ export async function lineAt(root: string, from: string, to: string, path: strin
 }
 
 /**
+ * What a merge commit holds beside the merge git makes by itself: a conflict settled, and anything else put in
+ * with it. Empty when that's nothing. Where git can't tell (before 2.35, or with three parents), it says so.
+ */
+async function settledIn(root: string, sha: string): Promise<string> {
+  const [title, parents] = (await git(root, ['show', '-s', '--format=commit %h %s%n%p', sha])).split('\n');
+  const beside = parents.split(' ').length === 2 ? await git(root, ['show', '--remerge-diff', '--format=', ...PLAIN, sha]).catch(() => null) : null;
+  if (beside === null) return `${title}\nWhat was settled in this merge can't be shown here: read the whole layer.\n${await git(root, ['show', '--cc', '--format=', ...PLAIN, sha])}`;
+  return beside && `${title}\nWhat was settled in this merge (taken out: the conflict as git left it):\n\n${beside}`;
+}
+
+/**
  * What changed in a layer between two revisions. Same base: the plain diff of the heads, exact.
  * Rebased: what the push is beside the reviewed change carried to the new base, so the upstream
  * moving doesn't read as the layer changing. Where that doesn't carry over cleanly (or changed
  * nothing): `git range-diff`, which pairs the commits and shows how each one's patch changed. Of a
- * commit it finds no pair for it has only the title, so those follow it whole.
+ * commit it finds no pair for, come or gone, it has only the title, and merges it leaves out without
+ * a word: those follow it, a merge by what was settled in it.
  */
 export async function sinceReview(
   root: string,
@@ -309,9 +321,22 @@ export async function sinceReview(root: string, from: Range, to: Range, only?: s
     if (only !== undefined) return null;
   }
   let out = await git(root, ['range-diff', '--no-color', `${from.base}..${from.head}`, `${to.base}..${to.head}`]);
-  // A commit's own line begins at the margin, a file's four spaces in: "-:  ------- > 2:  def Subject" is one with no pair before.
-  const unpaired = tree ? [] : [...out.matchAll(/^ {0,3}-: +-+ > +\d+: +([0-9a-f]+) /gm)].map((m) => m[1]);
-  for (const sha of unpaired) if (out.length <= PATCH_CAP) out += `\n${await git(root, ['show', '--format=commit %h %s%n', ...PLAIN, sha])}`;
+  // Nothing changed but the base: its pairs say it all.
+  if (!tree) {
+    // A commit's own line begins at the margin, a file's four spaces in: "-:  ------- > 2:  def Subject" is one with no pair before.
+    const alone = (line: RegExp) => [...out.matchAll(line)].map((m) => m[1]);
+    const merges = async (r: Range, known: string) => (await git(root, ['rev-list', '--merges', '--reverse', `${r.base}..${r.head}`, `^${known}`])).split('\n').filter(Boolean);
+    const [came, went] = [alone(/^ {0,3}-: +-+ > +\d+: +([0-9a-f]+)(?: |$)/gm), alone(/^ {0,3}\d+: +([0-9a-f]+) < +-: +-+(?: |$)/gm)];
+    const [cameIn, wentOut] = await Promise.all([merges(to, from.head), merges(from, to.head)]);
+    const whole = (sha: string) => git(root, ['show', '--format=commit %h %s%n', ...PLAIN, sha]);
+    const settled = (sha: string) => settledIn(root, sha);
+    const gone = 'No longer there: ';
+    for (const [shas, read, before] of [[came, whole, ''], [cameIn, settled, ''], [went, whole, gone], [wentOut, settled, gone]] as const)
+      for (const sha of shas) {
+        const text = out.length > PATCH_CAP ? '' : await read(sha);
+        if (text) out += `\n${before}${text}`;
+      }
+  }
   return out.length > PATCH_CAP ? { kind: 'range', text: out.slice(0, PATCH_CAP), truncated: true } : { kind: 'range', text: out, truncated: false };
 }
 

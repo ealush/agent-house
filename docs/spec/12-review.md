@@ -277,8 +277,9 @@ rebase or restack keeps it: the reviewed change, carried to the new base by git'
 give exactly what was pushed. What can't be compared (the reviewed commits are gone, git too old to merge
 without a checkout, before 2.38) is reviewed again, never taken for the same. *Since your review* compares
 the same way: after a rebase it shows what the push adds to the change you read, never what the trunk
-changed. Where the rebase had to settle a conflict it's git's range-diff, with each new commit's code
-under it. A briefing goes with
+changed. Where the rebase, or a merge of the trunk, had to settle a conflict it's git's range-diff, with
+the code of each commit that came or went under it, and of each merge what was settled in it. Where git
+can't tell that (before 2.35, or a merge of three), it says to read the whole layer. A briefing goes with
 the change it was written about, by the same rule. Reviews from before this rule are
 compared again from their stored commits.
 
