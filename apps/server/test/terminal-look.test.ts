@@ -1,7 +1,7 @@
 // Which rows of a terminal are in sight under a request's card (web/terminalLook.ts); the app's TerminalRoomTests say the same.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TerminalLook } from '../web/terminalLook.ts';
+import { cardRoom, rowsEnd, TerminalLook } from '../web/terminalLook.ts';
 
 test('the last words stand over the card', () => {
   const look = new TerminalLook();
@@ -34,4 +34,38 @@ test('a scroll shows the rows out of sight first, and then the history', () => {
   assert.equal(look.up, 0);
   look.stand(10, 33);
   assert.equal(look.up, 23, 'the next card starts at the end');
+});
+
+test('typing goes back to the last words', () => {
+  const look = new TerminalLook();
+  look.stand(12, 30);
+  look.drag(10);
+  look.settle();
+  assert.equal(look.up, 18);
+});
+
+test("a terminal's words end before its blank rows, and before what tmux fills a smaller window's screen up with", () => {
+  const end = (...rows: string[]) => rowsEnd(rows.length, (at) => rows[at]);
+  assert.equal(end('one', 'two', '', ''), 2);
+  assert.equal(end('one', 'two', '───┘····', '········', '········'), 2);
+  assert.equal(end('one     │····', '        │····', '────────┘····', '·············'), 1, 'narrower too');
+  assert.equal(end('one     │····', '        │····'), 1, 'narrower, and as high');
+  assert.equal(end('one', '·····', 'two'), 3, "an agent's own dots stay");
+  assert.equal(end('one', '└─────┘'), 2, 'and its boxes');
+  assert.equal(end('', ''), 0);
+});
+
+test("a card gives way in this order: its command, its heading, the terminal's rows; without room for the command's beginning there's no yes", () => {
+  const card = { rows: 36, heading: 60, kept: 80, one: 50, all: 150, line: 20, words: 160, open: false };
+  const at = (room: number, more = {}) => cardRoom({ ...card, ...more, room });
+  assert.deepEqual(at(600), { command: 274, free: 36 }, 'all of it fits');
+  assert.deepEqual(at(426), { command: 100, free: 36 });
+  assert.deepEqual(at(366), { command: 40, free: 36 }, 'two lines');
+  assert.deepEqual(at(306), { command: 40, free: 36 }, 'the heading scrolls away');
+  assert.deepEqual(at(280), { command: 40, free: 10 });
+  assert.deepEqual(at(200), { command: 40, free: 0 }, 'the answers scroll');
+  assert.deepEqual(at(170), { command: 40, free: 0 });
+  assert.equal(at(169), null);
+  assert.deepEqual(at(150, { words: 20 }), { command: 20, free: 0 }, 'one line needs no two');
+  assert.deepEqual(at(300, { open: true }), { command: 170, free: 0 }, 'opened, it has all but the first answer’s room');
 });

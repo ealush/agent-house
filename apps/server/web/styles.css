@@ -2287,7 +2287,6 @@ a.side-session {
    session asks you something does: it's one height, and may stand for hours. */
 .term-room {
   --asks-line: 32px;
-  --last-rows: 36px;
   position: relative;
   flex: 1;
   min-height: 0;
@@ -2306,10 +2305,12 @@ a.side-session {
 .term-foot {
   position: absolute;
   inset: auto 0 0;
-  /* About two of the terminal's rows stay in sight, and in reach of a finger. */
-  max-height: calc(100% - var(--last-rows));
+  /* The terminal's last two rows stay in sight, where there's room (terminalLook.ts cardRoom). */
+  max-height: calc(100% - var(--last-rows, 36px));
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* Where it begins is measured (TerminalSurface.tsx): "Show all" coming over the answers mustn't scroll it on. */
+  overflow-anchor: none;
   background: var(--canvas);
 }
 
@@ -2319,11 +2320,63 @@ a.side-session {
 }
 
 .term-foot .ask-command {
-  max-height: min(8lh, max(2lh, var(--ask-room, 8lh)));
+  max-height: min(8lh, var(--ask-room, 8lh));
 }
 
 .term-foot .ask-command.open {
-  max-height: min(60vh, max(6lh, var(--ask-room, 60vh)));
+  max-height: min(60vh, var(--ask-room, 60vh));
+}
+
+/* Over its edge while there's more below, taking no room. */
+.term-foot::after {
+  content: '';
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: block;
+  height: 28px;
+  margin-top: -28px;
+  background: linear-gradient(to bottom, transparent, var(--canvas));
+  opacity: 0;
+  pointer-events: none;
+}
+
+.term-foot.more-below:not(.no-room)::after {
+  opacity: 1;
+}
+
+/* The answers scroll under what they answer: a Yes is never in sight without the beginning of it. */
+.term-foot .ask-summary:has(.ask-command) {
+  position: sticky;
+  top: var(--asks-at, 0);
+  z-index: 1;
+  background: var(--ask-ground);
+}
+
+.term-foot .ask-summary:has(.ask-command) ~ .ask-panel {
+  max-height: none;
+  overflow: visible;
+}
+
+.no-room-words {
+  display: none;
+  margin: 0;
+}
+
+/* Out of sight and out of reach, at the size it had: whether there's room is measured on it. */
+.no-room .ask-banner {
+  position: relative;
+  overflow: clip;
+}
+
+.no-room .ask-banner > :not(.no-room-words) {
+  position: absolute;
+  inset: auto var(--card-end) auto var(--card-start);
+  visibility: hidden;
+}
+
+.no-room .no-room-words {
+  display: block;
 }
 
 .term-wrap {

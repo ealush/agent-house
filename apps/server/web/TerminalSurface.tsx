@@ -8,6 +8,7 @@ import { RESTS, useMayAnswer, useRests } from './askGuard.ts';
 import { useStill } from './still.ts';
 import { Terminal, type TerminalHandle } from './Terminal.tsx';
 import { KeyBar } from './KeyBar.tsx';
+import { cardRoom } from './terminalLook.ts';
 import { applyModifiers } from './terminalKeys.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
 import { shortcutTitle } from './shortcuts.tsx';
@@ -83,28 +84,72 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const card = w.status === 'waiting' && !!w.ask && !pickAbove;
   const room = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
+  const asked = useRef<string | null | undefined>(null);
   useLayoutEffect(() => {
     const [box, foot] = [room.current, over.current];
     if (!box || !foot || !card) return term.current?.cover(0);
-    let put = 0;
+    // Another request begins at its beginning, wherever the one before it was scrolled to.
+    if (asked.current !== w.askId) foot.scrollTop = 0;
+    asked.current = w.askId;
+    let put = foot.scrollTop;
+    /** More of its answers is below: a fade over its edge says so. */
+    const sign = () => foot.classList.toggle('more-below', foot.scrollTop < foot.scrollHeight - foot.clientHeight - 4);
     const measure = () => {
-      // What it asks gives way in a low window, not its answers, nor the terminal's last rows.
+      const all = foot.firstElementChild as HTMLElement;
       const said = foot.querySelector<HTMLElement>('.ask-command');
-      if (said) box.style.setProperty('--ask-room', `calc(${box.clientHeight - (foot.firstElementChild!.scrollHeight - said.offsetHeight)}px - var(--last-rows))`);
-      // With no room for all of a card, it starts at what it asks: a yes is never in sight without that, or without the sign that there's more of it.
-      const asks = foot.querySelector('.ask-summary > :not(.card-kind)') ?? foot.querySelector('.ask-banner');
-      if (asks && Math.abs(foot.scrollTop - Math.min(put, foot.scrollHeight - foot.clientHeight)) <= 1) {
-        foot.scrollTop += asks.getBoundingClientRect().top - foot.getBoundingClientRect().top;
-        put = foot.scrollTop;
-      }
+      const answers = [...foot.querySelectorAll<HTMLElement>('.ask-option, .ask-banner .actions .btn')];
+      const moved = Math.abs(foot.scrollTop - Math.min(put, foot.scrollHeight - foot.clientHeight)) > 1;
+      const was = foot.scrollTop;
+      if (said && answers.length) {
+        // As it all stands with room for it: then what of it gives way.
+        foot.scrollTop = 0;
+        foot.classList.remove('no-room');
+        const at = (e: Element) => e.getBoundingClientRect();
+        const summary = said.closest('.ask-summary')!;
+        const first = at(summary.querySelector(':scope > :not(.card-kind)')!).top;
+        const [top, end] = [at(all).top, at(summary).bottom];
+        const line = parseFloat(getComputedStyle(said).lineHeight);
+        const open = said.classList.contains('open');
+        const fits = cardRoom({
+          room: box.clientHeight,
+          rows: 2 * (term.current?.row() ?? 0) + parseFloat(getComputedStyle(box.querySelector('.term-wrap')!).paddingTop),
+          heading: first - top,
+          kept: end - first - at(said).height, // not its rounded offsetHeight: what's set from it would change it, frame after frame
+          one: at(answers[0]).bottom - end + 4,
+          all: at(all).bottom - end,
+          line,
+          words: Math.min(said.scrollHeight, open ? innerHeight * 0.6 : 8 * line),
+          open,
+        });
+        // What it asks stays as the answers scroll under it; the heading over it doesn't.
+        foot.style.setProperty('--asks-at', `${at(summary).top - first}px`);
+        foot.classList.toggle('no-room', !fits);
+        box.style.setProperty('--ask-room', `${fits?.command ?? 2 * line}px`);
+        box.style.setProperty('--last-rows', `${fits?.free ?? 0}px`);
+        foot.style.scrollPaddingTop = `${end - first}px`;
+        // It begins with what it asks where there's no room for all of it.
+        put = Math.min(first - top, foot.scrollHeight - foot.clientHeight);
+        foot.scrollTop = moved ? was : put;
+      } else for (const own of ['--ask-room', '--last-rows']) box.style.removeProperty(own);
+      sign();
       term.current?.cover(foot.offsetHeight - parseFloat(getComputedStyle(box).paddingBottom));
     };
     measure();
+    foot.addEventListener('scroll', sign, { passive: true });
     const seen = new ResizeObserver(measure);
     seen.observe(foot.firstElementChild!);
     seen.observe(foot);
     seen.observe(box);
-    return () => seen.disconnect();
+    // "Show all" where the command has all the room it may have changes no size: then what may give way for it does.
+    const opened = new MutationObserver(measure);
+    opened.observe(foot, { subtree: true, attributeFilter: ['aria-expanded'] });
+    return () => {
+      seen.disconnect();
+      opened.disconnect();
+      foot.removeEventListener('scroll', sign);
+      // The next request's card begins at the agent's last words again.
+      term.current?.cover(0);
+    };
   }, [card, asking, w.askId]);
 
   async function pasteClipboard() {
@@ -152,8 +197,9 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
 
               {card && w.ask && (
                 <div className="ask-banner">
-                  {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-                  {w.ask.kind !== 'choice' && <AskSummary w={w} />}
+                  <p className="no-room-words">No room here to show what it asks beside its answers. Answer it in the terminal, or make this window taller.</p>
+                {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
+                  {w.ask.kind !== 'choice' && <AskSummary w={w} key={w.askId ?? ''} />}
                   {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
                     // A phone can't comfortably drive a picker through the key bar: answer it here.
                     <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
