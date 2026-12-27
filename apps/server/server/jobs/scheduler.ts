@@ -1611,7 +1611,9 @@ export class Scheduler {
     const theirs = new Map((await this.db.job.findMany({ where: { id: { in: atWork.map((r) => r.jobId) } } })).map((j) => [j.id, j]));
     // One whose session waits for you costs nothing until you answer, and you may be away for hours.
     const asking = new Set(windows.filter((w) => w.status === 'waiting').map((w) => w.uid));
-    let running = atWork.filter((r) => !(r.sessionUid && asking.has(r.sessionUid)) && theirs.has(r.jobId) && this.takesPlace(r, theirs.get(r.jobId)!)).length;
+    const placed = atWork.filter((r) => theirs.has(r.jobId) && this.takesPlace(r, theirs.get(r.jobId)!));
+    const asks = placed.filter((r) => r.sessionUid && asking.has(r.sessionUid));
+    let running = placed.length - asks.length;
     const launchedRecently = await this.db.jobRun.count({ where: { startedAt: { gte: t - 3600 }, deliveryJson: { contains: '"launchedAt"' } } });
     const retriesLastMinute = await this.db.jobRun.count({ where: { attempt: { gt: 1 }, startedAt: { gte: t - 60 } } });
     let launches = launchedRecently;
@@ -1624,7 +1626,8 @@ export class Scheduler {
       const policy = parse<Policy>(job.policyJson, {});
       const costs = this.takesPlace(run, job);
       // Backpressure: past a limit a run simply waits its turn (still eligible).
-      if (costs && running >= limits.maxConcurrent) continue;
+      // Its own job's runs that wait for you count for it: one that asks each time would start session after session while you're away.
+      if (costs && running + asks.filter((r) => r.jobId === run.jobId).length >= limits.maxConcurrent) continue;
       if (action.kind === 'launch' && launches >= limits.maxLaunchesPerHour) continue;
       // The agent is at a limit its provider stated: the run waits for the reset rather than
       // start work that can't go anywhere (never a switch to another provider).

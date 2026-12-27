@@ -236,6 +236,31 @@ test('scheduler: a run whose session waits for you gives up its place, and has i
   assert.equal((await b.sched.run(fifth)).state, 'running');
 });
 
+test('scheduler: a job that repeats and asks each time doesn’t pile up sessions while you’re away, and still holds up nobody else', async () => {
+  const b = await bed();
+  b.setBehave((s, text) => {
+    s.transcript.push({ role: 'user', text, at: Date.now() });
+    s.status = 'waiting';
+  });
+  const job = async (name: string) => (await b.sched.create({ name, action: { ...launchAction, prompt: name }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id;
+  const watch = await job('watch');
+  for (let i = 0; i < 6; i++) {
+    await b.sched.runNow(watch);
+    await b.settle();
+  }
+  assert.equal(b.launched.length, 3, 'its own runs that wait count for it');
+  const other = await b.sched.runNow(await job('other'));
+  await b.settle();
+  assert.equal((await b.sched.run(other.id)).state, 'running');
+
+  // One answered: its next run has the place.
+  const [first] = b.launched;
+  Object.assign(b.sessions.get(first)!, { status: 'idle' });
+  b.sessions.get(first)!.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+  await b.settle();
+  assert.equal(b.launched.length, 5);
+});
+
 /** One run at work, holding the only place, and `waiting` more behind it, oldest first (at 100, 101, …). */
 async function fullBed(waiting: number) {
   const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 100, maxRetriesPerMinute: 10 });
