@@ -34,10 +34,10 @@ for (const file of FILES) {
 test('the corners are the ones the design names, a finger’s rounder, and each one is used', () => {
   const css = readFileSync(new URL('../web/tokens.css', import.meta.url), 'utf8');
   const values = (from: number) => Object.fromEntries([...css.slice(from, css.indexOf('}', from)).matchAll(/--(corner-[a-z]+|radius[a-z-]*):\s*([^;]+);/g)].map((m) => [m[1].replace('corner-', ''), m[2]]));
-  assert.deepEqual(values(css.indexOf(':root {')), { 'radius-full': '999px', card: '16px', button: '10px', icon: '10px', row: '10px', field: '12px', menu: '14px', code: '12px', block: 'var(--corner-code)', composer: '24px', group: '24px', sheet: '20px', mark: '4px', tile: '25%' });
+  assert.deepEqual(values(css.indexOf(':root {')), { 'radius-full': '999px', card: '16px', button: '10px', icon: '10px', row: '10px', answer: '14px', field: '12px', menu: '14px', code: '12px', block: 'var(--corner-code)', composer: '24px', group: '24px', sheet: '20px', mark: '4px', tile: '25%' });
   assert.deepEqual(values(css.indexOf('@media (pointer: coarse) {')), { card: '20px', button: '999px', icon: '999px', row: '14px' });
   const used = FILES.map((f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8')).join('\n');
-  for (const name of ['card', 'button', 'icon', 'row', 'field', 'menu', 'code', 'block', 'composer', 'sheet', 'mark', 'tile']) assert.ok(used.includes(`var(--corner-${name})`), `--corner-${name} is used`);
+  for (const name of ['card', 'button', 'icon', 'row', 'answer', 'field', 'menu', 'code', 'block', 'composer', 'sheet', 'mark', 'tile']) assert.ok(used.includes(`var(--corner-${name})`), `--corner-${name} is used`);
 });
 
 // Secondary text (times, details, column heads, model names) is small, so it

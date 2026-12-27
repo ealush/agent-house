@@ -8,6 +8,7 @@ import { MarkdownView as SharedMarkdown } from '../MarkdownView.tsx';
 import { runsLanguage } from '../runsLanguage.ts';
 import { CodeBlock } from './CodeBlock.tsx';
 import { Point, PullChip } from './Points.tsx';
+import { ClosingAsk, remarkClosingAsk } from './ClosingAsk.tsx';
 import { useGui } from './context.ts';
 import { QuoteBlock } from './QuoteBlock.tsx';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
@@ -41,7 +42,7 @@ const blockquote: Components['blockquote'] = ({ node: _, ...quote }) => <QuoteBl
 /** An item of a list of points has its mark; any other is as written. */
 const li: Components['li'] = ({ node: _, ...item }) => (item.className === 'point' ? <Point {...item} /> : <li {...item} />);
 
-export const Markdown = memo(function Markdown({ text, points, mine, uploads, pictures, onPicture }: { text: string; /** An agent's answer: its lists of points are drawn as such. */ points?: boolean; /** Your own words: a quote in them goes to where it's from. */ mine?: boolean; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
+export const Markdown = memo(function Markdown({ text, points, asks, mine, uploads, pictures, onPicture }: { text: string; /** An agent's answer: its lists of points are drawn as such. */ points?: boolean; /** The session a question it ends in is answered to: its answers stand under it. */ asks?: string; /** Your own words: a quote in them goes to where it's from. */ mine?: boolean; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
   const gui = useGui();
   const m = gui.mentions;
   // "@path" naming a file that's there: a chip that opens it, here as in the composer. And
@@ -67,8 +68,9 @@ export const Markdown = memo(function Markdown({ text, points, mine, uploads, pi
     if (home && (knownKey === null || knownKey !== '')) out.push(remarkBarePulls(home, knownKey === null ? null : new Set(knownKey.split(',').map(Number))));
     // Last: a point is about the pull request its opening names, once that's a link.
     if (points) out.push(remarkPoints);
+    if (asks) out.push(remarkClosingAsk);
     return out;
-  }, [key, sessionKey, home, knownKey, points]);
+  }, [key, sessionKey, home, knownKey, points, asks]);
   // Made once per message: a renderer made in render is a new element type each time, and React remounts
   // every link and code block under it (a code block's "copied" with them, and a pull request's open card).
   // So a link or a picture reads the context itself: that changes whenever any session's state does.
@@ -105,6 +107,7 @@ export const Markdown = memo(function Markdown({ text, points, mine, uploads, pi
       pre,
       ...(mine ? { blockquote } : {}),
       li,
+      ...(asks && { 'closing-ask': ({ question, answers }: { question: string; answers: string }) => <ClosingAsk uid={asks} question={question} answers={JSON.parse(answers)} /> }),
       a: function Link({ href = '', children }) {
         const gui = useGui();
         const m = gui.mentions;
@@ -228,7 +231,7 @@ export const Markdown = memo(function Markdown({ text, points, mine, uploads, pi
         );
       },
     }),
-    [onPicture, mine],
+    [onPicture, mine, asks],
   );
   return <SharedMarkdown text={text} plugins={plugins} components={components} />;
 });

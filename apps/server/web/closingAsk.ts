@@ -1,12 +1,10 @@
 // A question a finished reply ends in, with its answers in it: "Should I merge it now?" (yes or no), "Postgres or
 // Redis?". It gets buttons under it (gui/ClosingAsk.tsx) that write the answer into the message box; nothing is sent.
 // Where the answers aren't plain, it stays words: a wrong button is worse than none. Loaded with conversations.
-import { words } from './points.ts';
-import type { MdNode } from './pullLinks.ts';
+import { words, type MdNode } from './points.ts';
 
 /** `question`: its words as the reply has them. `answers`: two to four, the first the one it names first. */
 export type ClosingAsk = { question: string; answers: string[] };
-type Node = Omit<MdNode, 'children'> & { ordered?: boolean; checked?: boolean | null; children?: Node[] };
 
 const YES_NO = ['Yes', 'No'];
 /** A question longer than this isn't one you answer at a glance. */
@@ -74,8 +72,8 @@ function lastQuestion(text: string): string | null {
   return count(last) <= 2 && parts.length > 1 && !parts.at(-2)!.endsWith('?') ? `${parts.at(-2)} ${last}` : last;
 }
 
-const askOf = (p: Node | undefined): ClosingAsk | null => {
-  const question = p?.type === 'paragraph' ? lastQuestion(words(p as MdNode)) : null;
+const askOf = (p: MdNode | undefined): ClosingAsk | null => {
+  const question = p?.type === 'paragraph' ? lastQuestion(words(p)) : null;
   if (!question) return null;
   const parts = question.split(/(?<=[.!?…])\s+/);
   const answers = answersOf(parts.length > 1 && count(parts.at(-1)!) <= 2 ? parts.at(-1)! : question);
@@ -86,14 +84,14 @@ const askOf = (p: Node | undefined): ClosingAsk | null => {
 export type PlacedAsk = ClosingAsk & { block: number; item?: number };
 
 /** The questions at a reply's end that have their answers in them: its last paragraph's, or those of the numbered list it ends in. */
-export function closingAsks(tree: Node): PlacedAsk[] {
+export function closingAsks(tree: MdNode): PlacedAsk[] {
   const blocks = tree.children ?? [];
   const block = blocks.length - 1;
   const last = blocks[block];
   if (last?.type === 'paragraph') {
     const ask = askOf(last);
     // Two questions in one paragraph: a yes would be to which?
-    return ask && (words(last as MdNode).match(/\?/g)?.length ?? 0) === 1 ? [{ ...ask, block }] : [];
+    return ask && (words(last).match(/\?/g)?.length ?? 0) === 1 ? [{ ...ask, block }] : [];
   }
   if (last?.type !== 'list' || !last.ordered || (last.children?.length ?? 0) < 2) return [];
   const asks = last.children!.map((item, i) => {

@@ -3,7 +3,7 @@
 // reads them by the same cases, packages/protocol/points-cases.json. Loaded with conversations.
 import { pullOf, type MdNode as Node, type PullRef } from './pullLinks.ts';
 
-type MdNode = Omit<Node, 'children'> & { ordered?: boolean; checked?: boolean | null; data?: { hName?: string; hProperties?: Record<string, unknown> }; children?: MdNode[] };
+export type MdNode = Omit<Node, 'children'> & { ordered?: boolean; checked?: boolean | null; data?: { hName?: string; hProperties?: Record<string, unknown> }; children?: MdNode[] };
 
 /** `pull`: the one pull request its lead names. `apart`: the lead ends there, so the rest may stand under it. */
 export type Point = { lead: MdNode[]; rest: MdNode[]; apart: boolean; pull: PullRef | null };

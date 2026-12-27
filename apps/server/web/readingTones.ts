@@ -100,7 +100,7 @@ function chip(vars: Record<string, string>, ground: string, prefix = ''): Record
 }
 
 /** What lies on a conversation that stands on `ground`, none of it fainter than it was on any of `before`. */
-function tones(vars: Record<string, string>, ground: string, before: string[], least: typeof PHONE | typeof DESKTOP, dark: boolean) {
+function tones(vars: Record<string, string>, ground: string, before: string[], least: typeof PHONE | typeof DESKTOP, dark: boolean, mine?: readonly [string, number]) {
   const { '--raised': raised, '--sunken': sunken, '--text': ink } = vars;
   /** `own(under)` is a tone and what it lies on, as they were over `under`. */
   const hold = (own: string, on: string, was: (under: string) => [string, string], floor: number) =>
@@ -119,7 +119,7 @@ function tones(vars: Record<string, string>, ground: string, before: string[], l
   const hint = least.hint(vars, out.box);
   out['box-hint'] = reach(hint, out['box-focus'], ink, LINK, hint);
   const floors: Record<string, number> = { bubble: BUBBLE[dark ? 'dark' : 'light'], card: PLAIN, step: PLAIN };
-  for (const [name, [colour, part]] of Object.entries(boxes(vars))) {
+  for (const [name, [colour, part]] of Object.entries({ ...boxes(vars), ...(mine && { bubble: mine }) })) {
     const was = (under: string) => mix(under, colour, part);
     const box = hold(mix(ground, colour, part), ground, (under) => [was(under), under], floors[name]);
     out[name] = box;
@@ -184,15 +184,16 @@ const named = (prefix: string, set: Record<string, string>) => Object.fromEntrie
  * held to a link's contrast on the background and the surface, and on each of the boxes (`-muted`, `-faint`), the
  * words an empty box shows on that box (`-box-hint`), and a green and a red (`--done`, `--danger`) on the page and on a tint of their own (`-tinted`):
  * most palettes' own grey is a comment's, too faint for a time or a label. Worked out once a theme, as the status
- * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts).
+ * colours are; tokens.css carries ah's own two (test/reading-tones.test.ts). `mine`: what your bubble has over its ground,
+ * where that isn't the text's colour (rooms.ts).
  */
-export function readingTones(vars: Record<string, string>): Record<string, string> {
+export function readingTones(vars: Record<string, string>, mine?: readonly [string, number]): Record<string, string> {
   const { '--bg': bg, '--surface': surface } = vars;
   const bright = (c: string) => contrast(c, '#000000');
   const dark = bright(bg) < contrast(bg, '#ffffff');
   const ground = !dark && bright(bg) > bright(surface) ? bg : surface;
   const asks = request(vars, dark);
-  const [desk, phone] = [tones(vars, surface, [bg, surface], DESKTOP, dark), tones(vars, ground, [bg, ground], PHONE, dark)];
+  const [desk, phone] = [tones(vars, surface, [bg, surface], DESKTOP, dark, mine), tones(vars, ground, [bg, ground], PHONE, dark, mine)];
   return {
     '--reading': ground,
     '--text-2': greyTone(vars, '--text-2'),

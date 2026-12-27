@@ -1510,9 +1510,6 @@ a.card-title::after {
   min-height: 44px;
   align-items: center;
 }
-.app .mission-inbox .requests :is(.ask-row, .ask-option) {
-  border-radius: var(--corner-code);
-}
 .app .mission-inbox .requests .ask-question:first-of-type > legend {
   padding-bottom: 12px;
 }

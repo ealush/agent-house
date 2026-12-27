@@ -1,4 +1,3 @@
-import { elapsed } from '../activity.ts';
 import { Stay } from '../stay.ts';
 // The session as a GUI: a separate component tree that never touches the terminal.
 // It renders the agent's typed event stream (server/feed) and talks back through
@@ -26,10 +25,12 @@ import { ahLabel, fromPeek, fromWhat, isUnknown } from '../messageFrom.ts';
 import { SENDER_UNKNOWN } from '../senderUnknown.ts';
 import { useFeed, type Older } from './useFeed.ts';
 import { useTurn, type Turn } from '../turn.ts';
+import { useStepsHidden } from './steps.ts';
 import { projector, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
 import { GroupView, PartView, UserParts, UserText, grouped, sameResults } from './router.tsx';
 import { AwaitingTool, TurnLive } from './tools.tsx';
+import { WorkingTime } from '../WorkingTime.tsx';
 import { callsAsked, NO_CALLS } from './callsAsked.ts';
 import { feedHeight, toFeedEnd } from './feedHeight.ts';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
@@ -197,15 +198,15 @@ const took = (ms: number) => {
   return s < 60 ? `${s}s` : `${Math.floor(s / 60)}m ${s % 60}s`;
 };
 
-type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number; landed?: boolean; /** The last thing said in a turn that's still going. */ newest?: boolean };
+type BlockProps = { block: Block; results: Record<string, ToolResult>; agent: string | null; snap?: SnapshotInfo; onRestore?: (snap: SnapshotInfo) => void; freshAfter: number; onMenu?: (block: Block, anchor: HTMLElement | null) => void; tookMs?: number; endedAt?: number; landed?: boolean; /** The last thing said in a turn that's still going. */ newest?: boolean; since?: number; asks?: string };
 
 /** A block draws again only when it, its calls' results or its snapshot changed: not on every state tick,
  *  which re-rendered every visible message, tool row and copy button each 1.5s. The snapshot list is
  *  polled into new objects, so it compares by value. */
 const BlockView = memo(BlockViewImpl, (a: BlockProps, b: BlockProps) =>
-  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && a.landed === b.landed && a.newest === b.newest && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
+  a.block === b.block && a.onMenu === b.onMenu && a.tookMs === b.tookMs && a.endedAt === b.endedAt && a.landed === b.landed && a.newest === b.newest && a.since === b.since && a.asks === b.asks && (a.block.kind !== 'agent' || a.block.items.every((item) => sameResults(item, a.results, b.results))) && a.agent === b.agent && a.freshAfter === b.freshAfter && a.onRestore === b.onRestore && (a.snap === b.snap || JSON.stringify(a.snap ?? null) === JSON.stringify(b.snap ?? null)));
 
-function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt, landed, newest }: BlockProps) {
+function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onMenu, tookMs, endedAt, landed, newest, since, asks }: BlockProps) {
   // data-seq is the search jump target (issue #9): the block key starts with
   // the seq of its first entry.
   const seq = parseInt(block.key, 10);
@@ -246,7 +247,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
       </span>
       <div className="turn">
         {groups.map((group, i) => (
-          <div key={group.key} data-seq={parseInt(group.key, 10)} className={['steps' in group ? 'steps' : '', parseInt(group.key, 10) > freshAfter ? 'fresh' : ''].join(' ').trim() || undefined}><GroupView group={group} results={results} newest={newest && i === groups.length - 1} /></div>
+          <div key={group.key} data-seq={parseInt(group.key, 10)} className={['steps' in group ? 'steps' : '', parseInt(group.key, 10) > freshAfter ? 'fresh' : ''].join(' ').trim() || undefined}><GroupView group={group} results={results} newest={newest && i === groups.length - 1} since={i === groups.length - 1 ? since : undefined} asks={i === groups.length - 1 ? asks : undefined} /></div>
         ))}
         {/* Under the last of a turn that ended: when, with the message's actions on the same line (a message
             without that line shows them in the gap under it). How long it took is in the message's menu. */}
@@ -386,21 +387,7 @@ function activity(detail: string | null): 'command' | 'files' | 'generic' {
  * doing when hooks say. Its turn over and agents it started still at it, that: a message goes in now.
  */
 function Working({ turn, detail }: { turn: Extract<Turn, { kind: 'working' | 'background' }>; detail: string | null }) {
-  const [, tick] = useState(0);
   const running = turn.kind === 'working';
-  useEffect(() => {
-    if (!running) return;
-    const t = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(t);
-  }, [running]);
-  // Never back: the send's own moment, then the host's word for it, can be a second apart.
-  const most = useRef({ since: 0, s: 0 });
-  let s = 0;
-  if (running) {
-    s = Math.max(0, Math.floor((Date.now() - turn.since) / 1000));
-    if (Math.abs(most.current.since - turn.since) < 5000) s = Math.max(s, most.current.s);
-    most.current = { since: turn.since, s };
-  }
   return (
     // Not a live region: its clock would be read out every second (GuiSurface's status says it once).
     <div className={`working ${turn.kind}`}>
@@ -409,7 +396,7 @@ function Working({ turn, detail }: { turn: Extract<Turn, { kind: 'working' | 'ba
         <i />
         <i />
       </span>
-      <span className="working-label">{running ? `Working · ${elapsed(s)}` : `Working in the background · ${turn.agents} subagent${turn.agents === 1 ? '' : 's'}`}</span>
+      <span className="working-label">{running ? <>Working · <WorkingTime since={turn.since / 1000} /></> : `Working in the background · ${turn.agents} subagent${turn.agents === 1 ? '' : 's'}`}</span>
       {/* A heredoc or a chained script is many lines; its first says what it is. */}
       {running && detail && <span className="working-detail mono" title={detail}>{detail.split('\n')[0].trim()}</span>}
       <span className="working-hint">{running ? 'Esc stops' : 'You can send a message now'}</span>
@@ -471,6 +458,10 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const feed = useFeed(client, w.uid);
   const { state, loadOlder, older, olderFrom } = feed;
   const turn = useTurn(w, w.uid);
+  // Its clock never goes back: the send's own moment, then the host's word for it, can be a second apart.
+  const stepsHidden = useStepsHidden();
+  const began = useRef(0);
+  if (turn.kind === 'working') began.current = Math.abs(began.current - turn.since) < 5000 ? Math.min(began.current, turn.since) : turn.since;
   // What was already there when the conversation opened draws still; what arrives after rises in.
   const freshAfter = useRef<number | null>(null);
   if (freshAfter.current === null && state.entries.length) freshAfter.current = state.entries.reduce((m, e) => Math.max(m, e.seq), 0);
@@ -1253,6 +1244,11 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // For a screen reader: working, once, as it starts. That it needs you or finished is said for
   // every session alike, this one too (App, announce.ts).
   const said = turn.kind === 'working' ? 'Working' : '';
+  // While its last step is the last thing here, that step's line says it works, and for how long: one line, not two.
+  const end = shown.at(-1);
+  const inStep = turn.kind === 'working' && !stepsHidden && end?.kind === 'agent' && end.items.at(-1)?.kind === 'tools' && !outgoing.length && !failed.length && !overAt(shown.length).length;
+  // A question the last reply ends in has its answers under it, until you've said something. Not in a session that's over (Ended.tsx).
+  const asksYou = w.id && turn.kind === 'idle' && !waiting && !outgoing.length && !failed.length ? w.uid : undefined;
   const empty = state.status !== 'unavailable' && !blocks.length;
   // A session nothing has been said in yet (its transcript starts with the first message).
   const blank = !!recent && !blocks.length && !asks.length && !outgoing.length && !failed.length && turn.kind === 'idle' && (state.status === 'live' || state.reason === 'no-transcript');
@@ -1448,7 +1444,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
             {shown.flatMap((b, i) => [
               ...overAt(i),
-              <BlockView key={b.key} block={b} newest={turn.kind === 'working' && i === shown.length - 1} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
+              <BlockView key={b.key} block={b} newest={turn.kind === 'working' && i === shown.length - 1} since={inStep && b === end ? began.current : undefined} asks={b === end ? asksYou : undefined} results={state.results} agent={w.agent} snap={snapFor.get(b)} onRestore={restoreSnap} freshAfter={freshAfter.current ?? Infinity} onMenu={openMenu} tookMs={turnEnds.get(b)?.tookMs} endedAt={turnEnds.get(b)?.endedAt} landed={Date.now() - (landedAt.current.get(b.key) ?? 0) < 2000} />
             ])}
 
             {overAt(shown.length)}
@@ -1472,7 +1468,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
             <NotSent uid={w.uid} failed={failed} />
 
-            {(turn.kind === 'working' || turn.kind === 'background') && <Working turn={turn} detail={w.status === 'busy' ? w.detail : null} />}
+            {((turn.kind === 'working' && !inStep) || turn.kind === 'background') && <Working turn={turn.kind === 'working' ? { ...turn, since: began.current } : turn} detail={w.status === 'busy' ? w.detail : null} />}
 
             {/* Its own request stays nearest the box: what it asks besides stands over it, and moves nothing there. */}
             <AskedHere uid={w.uid} open={asks} client={client} onReply={onReply} />

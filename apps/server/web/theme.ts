@@ -228,7 +228,8 @@ export function paintBar(): void {
   const meta = doc?.querySelector('meta[name="theme-color"]');
   if (!doc || !meta) return;
   const root = doc.documentElement;
-  const color = getComputedStyle(root).getPropertyValue(root.dataset.reading === undefined ? '--bg' : '--reading').trim();
+  const now = getComputedStyle(root);
+  const color = (root.dataset.reading === undefined ? '' : now.getPropertyValue('--room').trim() || now.getPropertyValue('--reading').trim()) || now.getPropertyValue('--bg').trim();
   meta.setAttribute('content', color || (root.dataset.theme === 'light' ? '#eef0f4' : '#191a25'));
 }
 

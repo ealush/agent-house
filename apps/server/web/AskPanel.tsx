@@ -2,7 +2,6 @@ import { PHONE } from './sheet.tsx';
 import { createContext, forwardRef, Suspense, useCallback, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { askMovedOn, type Gate, type HostApi, type Question, type QuestionAnswer, type Win } from './api.ts';
 import { AhMenu, type MenuAction } from './AhMenu.tsx';
-import { useAnswerShape } from './answerShape.ts';
 import { showError } from './ask.tsx';
 import { landing, mayAnswer, nameOf, readable, RESTS, useAskCame, useAskShown, useRests } from './askGuard.ts';
 import { asksAnew, byPointer, leftByPress, quiet, takesBack } from './pressAnswers.ts';
@@ -522,7 +521,6 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     }
   };
   useAskKeys(keys, onKey);
-  useAnswerShape(group);
   return (
     <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
@@ -710,7 +708,6 @@ export function QuestionForm({ keptAs, keys, may = () => true, onState, labelId,
     }
   };
   useAskKeys(keys, onKey);
-  useAnswerShape(form);
 
   if (state === 'sent') return <p className="muted small ask-sent">Answer sent.</p>;
 
