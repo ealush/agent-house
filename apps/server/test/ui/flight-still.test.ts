@@ -15,6 +15,7 @@ import { cleanup, http, until } from '../helpers.ts';
 import { launch, say, startBed, transcriptFile, windows } from '../fake-agents.ts';
 import { DEFAULT_PRESETS } from '../../server/config.ts';
 import { chrome } from './reviewHost.ts';
+import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const skip = chrome ? false : 'no Chromium';
@@ -54,7 +55,7 @@ await import(${JSON.stringify(new URL('../fixtures/picker.js', import.meta.url).
   const asking = { id: 'claude', name: 'Asks', command: `exec ${process.execPath} ${asks} permission ${scratch}/keys.log`, match: '^node$', waitingPatterns, questions: 'claude', feed: 'claude' };
   ah = await startBed({}, { AH_DIST: dist });
   askingHost = await startBed({ presets: [asking] }, { AH_DIST: dist });
-  browser = await chromium.launch({ executablePath: chrome });
+  browser = withoutWorker(await chromium.launch({ executablePath: chrome }));
   const w = await launch(ah, 'claude', ah.project, 'Orbit notes');
   uid = w.uid;
   await say(ah, uid, 'Hello');
