@@ -7,7 +7,7 @@
 // on a busy day; 3,300 dirs and 5 GB on 2026-12-03, from files that didn't import this),
 // filling a tmpfs other runs share. test/tmpLeaks.test.ts runs real suites and checks.
 import { mkdtempSync, readdirSync, rmSync, type Dirent } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -97,4 +97,48 @@ for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.kill(process.pid, signal);
   };
   process.on(signal, onSignal);
+}
+
+// None of that runs in a process killed outright, nor in one whose signal something else listens to without ending it (a page
+// test's browser library, for SIGTERM: it closes its browser and no more). So a shell of its own waits for the end of this
+// process, whatever ended it: the pipe it reads closes then. Each line of it is a host: its daemon and its tmux socket.
+const GUARD = `
+dir=$1; shift
+born() { ps -o lstart= -p "$1" 2>/dev/null; }
+tree() { for one in $(ps -A -o pid=,ppid= | awk -v of="$1" '$2 == of { print $1 }'); do tree "$one"; echo "$one"; done; }
+while read -r pid socket; do set -- "$@" "$pid" "$(born "$pid")" "$socket"; done
+[ -e "$dir" ] || exit 0 # torn down as it ended
+hosts=$#
+while [ "$hosts" -gt 0 ]; do
+  # Every daemon before any tmux server: its last calls would reach the developer's. Its number may be another's by now.
+  if [ -n "$2" ] && [ "$(born "$1")" = "$2" ]; then kill -9 "$1" $(tree "$1") 2>/dev/null; fi
+  set -- "$@" "$3"; shift 3; hosts=$((hosts - 3))
+done
+for socket in "$@"; do tmux -S "$socket" kill-server 2>/dev/null; done
+for try in 1 2 3 4 5 6 7 8 9 10; do rm -rf -- "$dir" 2>/dev/null; [ -e "$dir" ] || exit 0; sleep 0.2; done
+`;
+let guard: ReturnType<typeof spawn> | undefined;
+/** Ends this host too, should this process end without its teardown. */
+export function guarded(daemon: number, socket: string) {
+  if (!guard) {
+    const env = { ...process.env };
+    delete env.TMUX;
+    // In a group of its own, which a signal to the run's doesn't reach; it keeps nothing running.
+    guard = spawn('/bin/sh', ['-c', GUARD, 'ah-test-guard', dir], { cwd: '/', env, detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    guard.on('error', () => {});
+    guard.stdin!.on('error', () => {});
+    guard.unref();
+    (guard.stdin as unknown as { unref(): void }).unref();
+  }
+  guard.stdin!.write(`${daemon} ${socket}\n`);
+}
+
+// A test file whose runner is gone has nobody to tell, and would go on by itself: with a test that waits, for good.
+if (process.env.NODE_TEST_CONTEXT) {
+  const runner = process.ppid;
+  setInterval(() => {
+    if (process.ppid === runner) return;
+    teardown();
+    process.exit(1);
+  }, 1000).unref();
 }
