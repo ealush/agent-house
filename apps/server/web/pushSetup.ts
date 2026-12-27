@@ -39,14 +39,18 @@ export async function enablePush(choice: PushChoice): Promise<void> {
   if ((await Notification.requestPermission()) !== 'granted') throw new Error('Notifications are blocked for this site.');
   const { key } = await (await fetch('/api/push/key')).json();
   const worker = await reg;
-  const sub =
+  let sub: PushSubscription | null =
     (await worker.pushManager.getSubscription()) ??
     (await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(key) as BufferSource }));
   // Kept here first: a page that looks meanwhile (pushCare.ts renewPush) would put the last choice back.
   const was = chosen();
   choose({ ...events, preview });
   try {
-    await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+    // Moved to another address meanwhile, it may have taken the last choice along: said there too.
+    for (let said = ''; sub && sub.endpoint !== said; sub = await worker.pushManager.getSubscription()) {
+      said = sub.endpoint;
+      await post('/api/push/subscribe', { subscription: sub.toJSON(), events, preview, label: deviceLabel() });
+    }
   } catch (e) {
     choose(was);
     throw e;
@@ -56,10 +60,13 @@ export async function enablePush(choice: PushChoice): Promise<void> {
 export async function disablePush(): Promise<void> {
   choose(null);
   const reg = await registerWorker();
-  const sub = await reg?.pushManager.getSubscription();
-  if (!sub) return;
-  await post('/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
-  await sub.unsubscribe();
+  let sub = await reg?.pushManager.getSubscription();
+  // The one it moved to meanwhile, too.
+  for (let ended = ''; sub && sub.endpoint !== ended; sub = await reg?.pushManager.getSubscription()) {
+    ended = sub.endpoint;
+    await post('/api/push/unsubscribe', { endpoint: ended }).catch(() => {});
+    await sub.unsubscribe();
+  }
 }
 
 function deviceLabel(): string {

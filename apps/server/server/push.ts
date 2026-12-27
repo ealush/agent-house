@@ -211,8 +211,8 @@ export class Push {
    * One the host never had hears needs-you only, with no names: it may have asked for that.
    */
   renew(replaces: string, subscription: Subscription, label = '', signIn: string | null = null) {
-    // Or ah was opened there first, and has said it.
-    const was = this.devices.get(replaces) ?? this.gone.get(replaces) ?? this.devices.get(subscription.endpoint);
+    // What was said there already is the later word: this one may have been long on its way.
+    const was = this.devices.get(subscription.endpoint) ?? this.devices.get(replaces) ?? this.gone.get(replaces);
     this.gone.delete(replaces);
     this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was ? was.preview : 'private', signIn);
     if (replaces === subscription.endpoint) return;

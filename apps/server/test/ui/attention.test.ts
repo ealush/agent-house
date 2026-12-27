@@ -423,7 +423,7 @@ async function notifications(o: { permission?: NotificationPermission; chosen?: 
       const w = window as any;
       w.canSubscribe = o.subscribes !== false;
       w.subscribed = null;
-      const sub = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => ((w.subscribed = null), true) };
+      const sub = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => (w.subscribed?.endpoint === endpoint && (w.subscribed = null), true) };
       PushManager.prototype.getSubscription = async () => w.subscribed;
       PushManager.prototype.subscribe = async () => {
         if (!w.canSubscribe) throw new DOMException('push service unavailable', 'AbortError');
@@ -478,6 +478,48 @@ test('a subscription lost says so; Turn On Again subscribes with what was chosen
     await until(async () => !(await toggle(page, 'Hide what they say').isChecked()), 5000, 'the switch off');
   } finally {
     await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint } });
+    await ctx.close();
+  }
+});
+
+for (const [what, name, ends] of [
+  ['hide what they say', 'Hide what they say', { events: { waiting: true, done: false }, preview: 'private' }],
+  ['no alerts', 'Needs you', { events: null }],
+] as const)
+test(`a choice said just as the push service moves this browser holds at its new address: ${what}`, { skip, timeout: 40_000 }, async () => {
+  const { ctx, page, endpoint, host } = await notifications({ chosen: { waiting: true, done: false, preview: 'full' }, subscribes: true });
+  const moved = `${endpoint}-moved`;
+  const said = async () => (await http(ah, 'POST', '/api/push/status', { body: { endpoint: moved } })).json();
+  try {
+    // The page turns them on again by itself; Settings as it's opened after that.
+    await until(async () => !!(await host()).events, 10_000, 'on');
+    await page.evaluate(() => (location.hash = '#settings/appearance'));
+    await toggle(page, 'Needs you').waitFor({ state: 'detached' });
+    await page.evaluate(() => (location.hash = '#settings/notifications'));
+    await until(async () => await toggle(page, 'Needs you').isChecked(), 10_000, 'shown on');
+    // The next word to the host is overtaken by the worker's, that this browser has another address.
+    await page.evaluate((moved) => {
+      const real = window.fetch;
+      window.fetch = async (...a) => {
+        if (/\/api\/push\/(un)?subscribe$/.test(String(a[0]))) {
+          window.fetch = real;
+          const w = window as any;
+          const old = w.subscribed.endpoint;
+          const toJSON = () => ({ endpoint: moved, keys: { p256dh: 'p', auth: 'a' } });
+          w.subscribed = { endpoint: moved, toJSON, unsubscribe: async () => ((w.subscribed = null), true) };
+          await real('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify({ subscription: toJSON(), replaces: old }) });
+          // The browser ends the one it was asked to, which is no more.
+          w.overtaken = true;
+        }
+        return real(...a);
+      };
+    }, moved);
+    await toggle(page, name).click();
+    await page.waitForFunction(() => (window as any).overtaken);
+    let last: any;
+    await until(async () => JSON.stringify((last = await said()).events) === JSON.stringify(ends.events) && ('preview' in ends ? last.preview === ends.preview : true), 5000, 'said there').catch((e) => assert.fail(`${e.message}: ${JSON.stringify(last)}`));
+  } finally {
+    for (const e of [endpoint, moved]) await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint: e } });
     await ctx.close();
   }
 });
