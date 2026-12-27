@@ -280,7 +280,7 @@ export type Ask = {
   text: string;
   /** Whether the beginning of `text` may be missing, having scrolled off the agent's screen. Absent from older hosts, which cut at eight lines without a word. */
   cut?: boolean;
-  /** Its beginning is off the screen and nothing told it whole: a yes is given in its terminal. */
+  /** Not all of it is in sight, or the host can't tell: only you say yes, by its own row and with that said over it. */
   unseen?: true;
   /** One line that says all a yes would run, where the host can prove it: for alerts with Approve. */
   whole?: string;
