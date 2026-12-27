@@ -14,6 +14,9 @@ const HOUR = 3600;
 const now = () => Date.now() / 1000;
 const claude = (type: 'user' | 'assistant', text: string, error = false) =>
   JSON.stringify({ type, timestamp: new Date().toISOString(), isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+/** A turn of Codex's that failed, as 0.157 to 0.180 end it in its conversation: complete, with an error in it. */
+const failed = (message: string, codex_error_info = 'usage_limit_exceeded') =>
+  JSON.stringify({ timestamp: new Date().toISOString(), ordinal: 9, type: 'event_msg', payload: { type: 'task_complete', turn_id: 't', last_agent_message: null, error: { message, codex_error_info }, started_at: 1, completed_at: 2, duration_ms: 296 } });
 const codex = (role: 'user' | 'assistant', text: string) => JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload: { type: 'message', role, content: [{ type: 'text', text }] } });
 
 const SESSION = "You've hit your session limit · resets 3pm (Europe/Berlin)";
@@ -25,7 +28,7 @@ function clock(t: TestContext, iso = '2026-12-20T12:00:00Z') {
   return (hours: number) => t.mock.timers.setTime(Date.now() + hours * HOUR * 1000);
 }
 
-async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: boolean; /** Its conversation, when that's a database. */ entries?: Entry[] } = {}) {
+async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: boolean; /** Its conversation, when that's a database. */ entries?: Entry[]; /** Written to in the last hours. */ fresh?: boolean } = {}) {
   const { agent = 'claude', lines = [], auto = false } = o;
   const path = o.path ?? (await migrated());
   const did: string[] = [];
@@ -36,7 +39,7 @@ async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: 
     readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
     entries: async () => o.entries ?? null,
     version: async () => null,
-    fresh: async () => true,
+    fresh: async () => o.fresh ?? true,
     send: async (_uid, text) => (did.push(text), { outcome: 'sent' }),
     resume: async () => {},
     restartInPlace: async () => true,
@@ -62,7 +65,7 @@ async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: 
 
 test('held until the reset its agent names, also after a message it refused, and not once it has answered', async (t) => {
   const go = clock(t);
-  // Codex's conversation may not hold its refusals at all: then its screen alone says so.
+  // A preset of your own can run Codex where ah finds no conversation: then its screen alone says so.
   for (const kind of ['claude', 'codex', 'codex, on its screen only'] as const) {
     const agent = kind === 'claude' ? 'claude' : 'codex';
     const notice = kind === 'claude' ? SESSION : `■ You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at ${new Date(Date.now() + 2 * HOUR * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
@@ -70,7 +73,7 @@ test('held until the reset its agent names, also after a message it refused, and
     const b = await bed({ agent });
     const refuse = () => {
       if (kind === 'claude') b.lines.push(claude('assistant', notice, true));
-      if (kind === 'codex') b.lines.push(JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'error', message: notice.slice(2) } }));
+      if (kind === 'codex') b.lines.push(failed(notice.slice(2)));
     };
     b.lines.push(says('user', 'Fix it'), says('assistant', 'On it'));
     await b.tick(null, 'busy');
@@ -265,7 +268,7 @@ test('ah starting again ends nothing for an older error the agent had long gone 
   // A limit only its screen tells of, in a conversation that had a longer one before, and went on from it.
   const notice = `■ You've hit your usage limit. Try again at ${new Date(Date.now() + 2 * HOUR * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}.`;
   const a = await bed({ agent: 'codex' });
-  a.lines.push(JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'error', message: "You've hit your usage limit. Try again at Dec 25th, 2026 7:00 AM." } }), codex('user', 'again'), codex('assistant', 'On it'), codex('user', 'and the tests'));
+  a.lines.push(failed("You've hit your usage limit. Try again at Dec 25th, 2026 7:00 AM."), codex('user', 'again'), codex('assistant', 'On it'), codex('user', 'and the tests'));
   await a.tick(null, 'busy');
   await a.tick(notice);
   assert.equal(a.held(notice), 2.02);
@@ -277,7 +280,7 @@ test('ah starting again ends nothing for an older error the agent had long gone 
 
 /** A refusal, as its agent writes it into its conversation. */
 const refusal = (agent: string, notice: string) =>
-  agent === 'claude' ? claude('assistant', notice, true) : JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'error', message: notice } });
+  agent === 'claude' ? claude('assistant', notice, true) : failed(notice);
 const CODEX = (at: string) => `You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at ${at}.`;
 
 /** A time as each agent writes it, `at` (epoch seconds) said `from`: its day only where it names it. */
@@ -298,11 +301,11 @@ test('each agent’s own words, every one ah knows: held until the time they nam
     const words = like.replace('{time}', timeOf[agent](from + hours * HOUR, from));
     const says = agent === 'claude' ? claude : codex;
     const screen = `${agent === 'claude' ? '  ⎿  ' : '■ '}${words}\n\n${agent === 'claude' ? '❯' : '›'} \n  ? for shortcuts`;
-    // The minute it names counts to its end where the CLI's screen is all there is.
+    // The minute Codex names counts to its end: it cuts the seconds off.
     const right = (held: number | null) => held !== null && held >= hours && held <= hours + 0.02;
     const b = await bed({ agent, lines: [says('user', 'Fix it')] });
     await b.tick(null, 'busy');
-    if (agent === 'claude') b.lines.push(refusal(agent, words));
+    b.lines.push(refusal(agent, words));
     await b.tick(screen);
     assert.ok(right(b.held(screen)), `${agent}, ${words}: ${b.held(screen)} instead of ${hours}`);
     assert.equal(b.limit(screen)?.replace(/ · resets .*/, ''), limit);
@@ -310,13 +313,52 @@ test('each agent’s own words, every one ah knows: held until the time they nam
     const seen = await bed({ agent, lines: [says('user', 'Fix it')] });
     await seen.tick(screen);
     assert.ok(right(seen.held(screen)), `${agent}, on its screen alone, ${words}: ${seen.held(screen)}`);
-    if (agent === 'claude') {
-      const told = await bed({ agent, lines: [says('user', 'Fix it'), refusal(agent, words)] });
-      await told.tick(null);
-      assert.ok(right(told.held(null)), `${agent}, in its conversation alone, ${words}: ${told.held(null)}`);
-    }
+    const told = await bed({ agent, lines: [says('user', 'Fix it'), refusal(agent, words)] });
+    await told.tick(null);
+    assert.ok(right(told.held(null)), `${agent}, in its conversation alone, ${words}: ${told.held(null)}`);
     t.mock.timers.reset();
   }
+});
+
+test('Codex refused while its notice isn’t to be seen (under a panel, or ah was off) is held, and goes on at the reset, once', async (t) => {
+  for (const auto of [false, true]) for (const first of ['seen as it came', 'found so']) {
+    const go = clock(t);
+    const words = CODEX(new Date(Date.now() + 2 * HOUR * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
+    const how = `${first}, Keep going ${auto ? 'on' : 'off'}`;
+    const b = await bed({ agent: 'codex', auto, lines: [codex('user', 'Fix it')] });
+    if (first === 'seen as it came') await b.tick(null, 'busy');
+    b.lines.push(failed(words));
+    await b.tick(null);
+    assert.deepEqual([Math.round((b.held(null) ?? 0) * 10), b.state()], [20, auto ? 'scheduled' : 'waiting_capacity'], how);
+    go(2 + 61 / HOUR);
+    await b.tick(null);
+    await b.tick(null);
+    assert.deepEqual([b.held(null), b.did], [null, auto ? ['Go on'] : []], how);
+    t.mock.timers.reset();
+  }
+});
+
+test('Codex opened again a day later draws its old notice anew: its “11:33 AM” is yesterday’s, not today’s', async (t) => {
+  for (const auto of [false, true]) for (const fresh of [false, true]) {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 11, 14, 7, 52).getTime() });
+    const notice = `■ ${CODEX('11:33 AM')}`;
+    const lines = [codex('user', 'Fix it'), failed(notice.slice(2))];
+    t.mock.timers.setTime(new Date(2026, 11, 15, 8).getTime());
+    const b = await bed({ agent: 'codex', auto, lines, fresh });
+    await b.tick(notice);
+    // Written to in the last hours, it's a limit that ended while ah was off: it goes on where you said so.
+    assert.deepEqual([b.held(notice), b.did], [null, auto && fresh ? ['Go on'] : []], `Keep going ${auto ? 'on' : 'off'}, ${fresh ? 'just' : 'long'} written to`);
+    t.mock.timers.reset();
+  }
+});
+
+test('Codex cut off from its provider goes on by itself where you said so', async () => {
+  const b = await bed({ agent: 'codex', auto: true, lines: [codex('user', 'Fix it')] });
+  await b.tick(null, 'busy');
+  b.lines.push(failed('stream disconnected before completion: error sending request', 'other'));
+  await b.tick(null);
+  await b.tick(null);
+  assert.deepEqual(b.did, ['Go on']);
 });
 
 test('a refusal in words not known here holds until the time it names, and Claude Code’s fast mode running out holds nothing', async (t) => {
@@ -364,7 +406,7 @@ test('Codex refused after it quoted the very same notice, said or printed, is he
 });
 
 test('refused once more just after the minute its notice names, it’s held for minutes, not until tomorrow', async (t) => {
-  // Older Codexes wrote their refusal into the conversation, too. Theirs is over once the minute they name has ended.
+  // Codex's is over once the minute it names has ended.
   for (const agent of ['claude', 'codex']) for (const auto of [false, true]) for (const late of agent === 'claude' ? [4, 39] : [64, 99]) {
     const go = clock(t);
     const notice = agent === 'claude' ? SESSION : '■ ' + CODEX(new Date(Date.now() + 2 * HOUR * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
