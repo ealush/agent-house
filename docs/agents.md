@@ -43,9 +43,9 @@ shows every agent, its version, and a switch for whether New session offers it.
 ## Answering a request
 
 When an agent asks for a yes, its card has the answers the terminal shows, on every device you're signed in
-on. That works for answers numbered from 1, and for a list with a line such as "Enter to confirm" under it.
-Any other dialog, such as "Allow? (y/n)", answers with letters, or buttons side by side, has no answers on
-its card: give them in the terminal.
+on. That works for answers numbered from 1, for a list with a line such as "Enter to confirm" under it, and
+for Grok's own dialogs. Most others, such as "Allow? (y/n)" or buttons side by side, have no answers on their
+card: give them in the terminal.
 
 Where the card has the answers, Agent House also checks that all of the request is on the screen. When it
 can't tell, which is always so for an agent with a "no" under **Checked whole**, the card says "Part of this
@@ -53,8 +53,8 @@ may be missing. Read it in the terminal before you answer." The yes is still you
 another session can't give it for you.
 
 **Alerts with buttons.** In a browser, an alert for a request of Claude Code, Codex or Gemini has **Deny** and
-**Approve**; Approve opens the request. In the app, only an alert that shows a whole one-line command of
-Claude Code has them. For any other, open the alert to answer.
+**Approve**, unless part of the request may be missing; Approve opens the request. In the app, only an alert
+that shows a whole one-line command of Claude Code has them. For any other, open the alert to answer.
 
 ## Hooks
 
