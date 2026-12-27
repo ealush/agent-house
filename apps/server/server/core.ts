@@ -1936,6 +1936,11 @@ export class Core {
     return known && (known.outcome === 'queued' ? 'queued' : 'delivered');
   }
 
+  /** Whether the message its sender named `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. Not of another machine's session. */
+  messageWaits(ref: string, id: string): boolean {
+    return this.recordsOf(ref).some((r) => this.queues.waits(r.id, id));
+  }
+
   private applyLaunchChange(uid: string, change: LaunchChange) {
     if (change.model !== undefined) this.registry.setMeta(uid, 'ah.launch.model', change.model === 'default' ? undefined : change.model);
     if (change.effort !== undefined) this.registry.setMeta(uid, 'ah.launch.effort', change.effort === 'default' ? undefined : change.effort);

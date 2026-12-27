@@ -467,6 +467,11 @@ transcript's length as `mark`) → `acceptedAt` (Send answered) → `queuedAt` /
 ended with a reply). A run succeeds when the message was observed and the session
 settled with a reply (`until: finished`, default), or when observed (`until: delivered`).
 A session that ends first fails the run (retryable); so does the timeout.
+`timeoutSeconds` counts from when the agent took the message, or from when the try began while it hasn't.
+A try that ends with its message still on its way (queued, being typed in, or typed in and not in the
+conversation) leaves it there, and the next one asks for that very message: the queue holds and types an
+id once, on another machine and after a restart too. If it has arrived by then, that try has its answer.
+Nothing is taken out of a queue before what goes in its place is in one: twice in rare doubt, never lost.
 
 ### Never twice on a guess
 
@@ -477,7 +482,7 @@ A session that ends first fails the run (retryable); so does the timeout.
 - **One executor.** A run is claimed by a conditional update (eligible → running).
 - **Evidence after a crash.** Runs the previous process held are decided by what's there:
   a launch whose session never came to exist is launched again (same uid); a message in
-  the session's queue (its queue id is the run id) or in its transcript is on its way and
+  the session's queue (its queue id is the run id, or that of the try it asks for again) or in its transcript is on its way and
   watched; a launched session whose prompt is nowhere gets it queued again under the
   same id (a second copy can't be queued). A message that may have been typed without
   its arrival being recorded becomes **`uncertain`**: never re-sent on its own; *Send

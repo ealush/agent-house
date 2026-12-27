@@ -4,8 +4,13 @@
 // without anything polling from a page. And a scheduled job survives a restart.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cleanup, http, until } from './helpers.ts';
-import { startBed, transcriptOf, windows } from './fake-agents.ts';
+import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
+
+const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 
 const jobs = async (ah: { port: number }) => (await http(ah, 'GET', '/api/jobs')).json();
 
@@ -85,6 +90,34 @@ test('a scheduled job survives a restart and runs exactly once; bad jobs are ref
     await new Promise((r) => setTimeout(r, 4000));
     assert.equal((await http(ah, 'GET', `/api/jobs/${paused.id}`)).json().runs.length, 0, 'paused: it waits');
     assert.equal((await http(ah, 'POST', `/api/jobs/${paused.id}/cancel`)).json().state, 'cancelled');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a job that asks a session at work, and tries again while its message waits there, says it once', { timeout: 90_000 }, async () => {
+  const ah = await startBed();
+  try {
+    const { uid, id } = await launch(ah, 'claude', ah.project);
+    await say(ah, uid, 'Hello');
+    const [pane, pid] = ah.tmux('display-message', '-p', '-t', id, '#{pane_id} #{pid}').trim().split(' ');
+    const env: NodeJS.ProcessEnv = { ...ah.env, TMUX: `${join(ah.dir, 'tmux', `tmux-${process.getuid!()}`, 'default')},${pid},0`, TMUX_PANE: pane };
+    const session = (await windows(ah)).find((w) => w.uid === uid).harnessId;
+    const hook = (event: string) => assert.equal(spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: session, hook_event_name: event }), env, encoding: 'utf8' }).status, 0);
+    const now = async () => (await windows(ah)).find((w) => w.uid === uid);
+    hook('UserPromptSubmit');
+    await until(async () => (await now()).status === 'busy', 10_000, 'at work');
+
+    const job = (await http(ah, 'POST', '/api/jobs', { body: { name: 'Ask', action: { kind: 'send', target: uid, text: 'Run the checks' }, trigger: { kind: 'manual' }, policy: { retries: 8, backoffSeconds: 0, timeoutSeconds: 4 } } })).json();
+    assert.equal((await http(ah, 'POST', `/api/jobs/${job.id}/run`)).status, 200);
+    const runs = async () => (await http(ah, 'GET', `/api/jobs/${job.id}`)).json().runs;
+    await until(async () => (await runs()).length >= 3, 40_000, 'the third try');
+    assert.deepEqual([(await now()).status, (await now()).queued], ['busy', 1], JSON.stringify(await runs()));
+    hook('Stop');
+    const done = await until(async () => (await runs()).find((r: { state: string }) => r.state === 'succeeded'), 30_000, 'the try that’s on then has its answer');
+    assert.match(done.outcome.reply, /Got: Run the checks/);
+    assert.equal((await transcriptOf(ah, uid))!.split('\n').filter((l) => l.includes('"user"') && l.includes('Run the checks')).length, 1);
+    assert.equal((await now()).queued, 0);
   } finally {
     await cleanup(ah);
   }

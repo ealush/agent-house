@@ -497,6 +497,7 @@ const scheduler = new Scheduler(getDb(), {
   record: (uid) => core.registry.get(uid),
   freshUid: () => core.registry.freshId(),
   queueIds: (uid) => sessions.queueIds(uid),
+  waits: (uid, id) => core.messageWaits(uid, id),
   unqueue: (uid, id) => {
     if (!sessions.queueIds(uid).includes(id)) return false;
     void core.clearQueue(uid, id).catch((err) => console.warn(`taking a notice back from ${uid}'s queue:`, (err as Error).message));
