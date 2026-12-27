@@ -2,10 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, writeFile, readFile, rm, utimes } from 'node:fs/promises';
-import { existsSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createWorktree, listWorktrees, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
+import { addWorktree, createWorktree, listWorktrees, removeWorktree, removeWorktreesBulk, changes, listBranches, switchBranch, pullRequest, slugify, mainRepo, createSnapshot, restoreSnapshot, snapshotDiff, snapshotRef } from './git.ts';
+import { recreateWorktree } from './checkouts/git.ts';
 import { sameRemote } from './migrate/paths.ts';
 import { settleSizes } from './size.ts';
 import { repoInfo } from './sessions.ts';
@@ -158,6 +159,78 @@ test('branches: listBranches reports uncommitted file count as dirty', async () 
   assert.equal((await listBranches(dir)).dirty, 1);
   await writeFile(join(dir, 'new.txt'), 'untracked\n');
   assert.equal((await listBranches(dir)).dirty, 2);
+});
+
+/** A project's own hook, run by git as a checkout is made. */
+async function hook(dir: string, script: string, at = '.git/hooks') {
+  await mkdir(join(dir, at), { recursive: true });
+  await writeFile(join(dir, at, 'post-checkout'), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
+}
+/** What a try at a worktree left: nothing, unless this says so. */
+const left = (dir: string) => ({
+  folders: existsSync(join(dir, '..', '.worktrees')) ? readdirSync(join(dir, '..', '.worktrees'), { recursive: true }) : [],
+  branches: execFileSync('git', ['-C', dir, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).trim().split('\n'),
+  known: execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).match(/^worktree /gm)!.length,
+});
+const NOTHING = { folders: [], branches: ['main'], known: 1 };
+
+test('a worktree whose project installs as it’s made may take longer than any question to git', async () => {
+  const dir = await repo();
+  await hook(dir, 'sleep 17; echo installed > installed; (sleep 60 &) ');
+  const wt = await createWorktree(dir, 'Slow');
+  assert.equal(readFileSync(join(wt.path, 'installed'), 'utf8'), 'installed\n');
+});
+
+test('a worktree that can’t be made says which hook stopped it, and leaves nothing', async () => {
+  for (const [at, named] of [['.git/hooks', '.git/hooks/post-checkout'], ['.husky', '.husky/post-checkout']] as const) {
+    const dir = await repo();
+    await hook(dir, 'echo half > half; echo "no lockfile here" >&2; exit 3', at);
+    execFileSync('git', ['-C', dir, 'config', 'core.hooksPath', at]);
+    await assert.rejects(createWorktree(dir, 'Fails'), (err: Error) => {
+      assert.ok(err.message.includes(named), err.message);
+      assert.match(err.message, /post-checkout.*exit 3.*no lockfile here/s);
+      return true;
+    });
+    assert.deepEqual(left(dir), NOTHING, named);
+  }
+});
+
+test('a worktree’s hook that never ends is stopped with all it started, and nothing is left', async () => {
+  const dir = await repo();
+  const pids = join(dir, '..', 'pids');
+  await hook(dir, `trap '' TERM; sleep 300 & echo $! $$ > "${pids}"; wait; sleep 300`);
+  await assert.rejects(createWorktree(dir, 'Stuck', undefined, 1500), /post-checkout.*hadn’t finished/s);
+  assert.deepEqual(left(dir), NOTHING);
+  for (const pid of readFileSync(pids, 'utf8').trim().split(' ')) assert.throws(() => process.kill(Number(pid), 0), `${pid} is gone`);
+});
+
+test('a worktree git refuses leaves no branch, and never takes away what was there', async () => {
+  const dir = await repo();
+  await assert.rejects(createWorktree(dir, 'No such start', 'nowhere'), /nowhere/);
+  assert.deepEqual(left(dir), NOTHING);
+  const there = join(dir, '..', '.worktrees', 'proj', 'theirs');
+  await mkdir(there, { recursive: true });
+  await writeFile(join(there, 'mine'), 'x');
+  await assert.rejects(addWorktree(dir, there, { newBranch: 'main-2' }), /already exists/);
+  assert.deepEqual([readFileSync(join(there, 'mine'), 'utf8'), left(dir).branches], ['x', ['main']]);
+  execFileSync('git', ['-C', dir, 'branch', 'taken']);
+  await assert.rejects(addWorktree(dir, join(there, '..', 'new'), { newBranch: 'taken' }), /already exists/);
+  assert.deepEqual(left(dir).branches, ['main', 'taken'], 'nor a branch');
+});
+
+test('a worktree made again stays, also when the project’s hook fails; one that’s listed and away is nobody else’s to clear', async () => {
+  const dir = await repo();
+  const wt = await createWorktree(dir, 'Again');
+  await removeWorktree(wt.path, true);
+  await hook(dir, 'exit 2');
+  assert.deepEqual(await recreateWorktree(dir, wt.path, wt.branch, ''), { path: wt.path, branch: wt.branch, recreated: true });
+  assert.equal(readFileSync(join(wt.path, 'a.txt'), 'utf8'), 'hello\n');
+
+  execFileSync('git', ['-C', dir, 'worktree', 'lock', '--reason', 'on the other disk', wt.path], { stdio: 'pipe' });
+  rmSync(wt.path, { recursive: true });
+  await assert.rejects(recreateWorktree(dir, wt.path, wt.branch, ''), /missing but locked/);
+  assert.match(execFileSync('git', ['-C', dir, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }), /locked on the other disk/);
+  assert.ok(left(dir).branches.includes(wt.branch));
 });
 
 test('branches: a branch checked out in another worktree is marked and refuses to switch', async () => {

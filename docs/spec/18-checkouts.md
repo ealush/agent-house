@@ -54,6 +54,11 @@ Every new writable coding-agent session launched in a Git repository with at lea
 commit receives its own managed worktree checkout and `ah/<slug>` branch automatically
 when `checkouts.autoIsolate` is enabled (the default).
 
+Making it may take up to ten minutes: git runs the project's own `post-checkout` hook with it, and one
+that installs takes a while. One that can't be made is taken back, folder and branch, and the refusal
+names the hook when that's what failed or never ended. A checkout made again for a session that goes on
+stays also when its hook fails: all of it is there.
+
 Isolation is skipped automatically when:
 - the preset is a plain shell (`!preset.command` or `preset.id === "shell"`),
 - the target directory is not inside a Git repository, or the repository has no commits yet (`unborn`),

@@ -4,9 +4,9 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
+import { readFile, readdir, readlink, realpath, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { mainRepo, toplevel, worktreeRoot } from '../git.ts';
+import { addWorktree, mainRepo, toplevel, worktreeRoot } from '../git.ts';
 import { lsof, lsofNames } from '../procs.ts';
 import type { IntegrationStatus } from './model.ts';
 
@@ -311,19 +311,19 @@ export async function recreateWorktree(
   fallbackSha: string,
 ): Promise<{ path: string; branch: string | null; recreated: boolean }> {
   if (existsSync(targetPath)) return { path: targetPath, branch, recreated: false };
-  await mkdir(dirname(targetPath), { recursive: true });
+  // A session goes on in it: one the project's hook failed on is still all of the checkout.
   if (branch && (await hasBranch(repoRoot, branch))) {
-    await git(repoRoot, 'worktree', 'add', targetPath, branch);
+    await addWorktree(repoRoot, targetPath, { at: branch, keepWhole: true });
     return { path: targetPath, branch, recreated: true };
   }
   if (fallbackSha && /^[0-9a-f]{7,40}$/.test(fallbackSha)) {
     const hasCommit = await git(repoRoot, 'cat-file', '-e', `${fallbackSha}^{commit}`).then(() => true).catch(() => false);
     if (hasCommit) {
       if (branch) {
-        await git(repoRoot, 'worktree', 'add', '-b', branch, targetPath, fallbackSha);
+        await addWorktree(repoRoot, targetPath, { newBranch: branch, at: fallbackSha, keepWhole: true });
         return { path: targetPath, branch, recreated: true };
       }
-      await git(repoRoot, 'worktree', 'add', '--detach', targetPath, fallbackSha);
+      await addWorktree(repoRoot, targetPath, { at: fallbackSha, detach: true, keepWhole: true });
       return { path: targetPath, branch: null, recreated: true };
     }
   }
