@@ -1252,8 +1252,7 @@ export function App({ onLock }: { onLock: () => void }) {
       registerWorker();
       // Push on here and the host no longer knows this browser (a rotated subscription): made again.
       import('./pushCare.ts')
-        .then((m) => m.renewPush())
-        .then((e) => (pushActive.current = !!e))
+        .then((m) => m.keepPush((on) => (pushActive.current = on)))
         .catch(() => {});
     }
     return () => {

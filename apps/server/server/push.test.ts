@@ -799,3 +799,73 @@ test('another request, 5 seconds after the first, is told when the 30 seconds ar
     t.mock.timers.reset();
   }
 });
+
+test('a browser hears of sessions only while its sign-in holds; run out, it is told once, without a name, and goes on when ah is opened there', async (t) => {
+  const push = fresh();
+  const out = await carried(t, push);
+  const live = new Set(['in-1', 'in-2']);
+  push.holds = (id) => !!id && live.has(id);
+  push.subscribe(SUB(20), { waiting: true, done: false }, 'Phone', 'private', 'in-1');
+  push.subscribe(SUB(21), { waiting: true, done: true }, 'Laptop', 'full', 'in-2');
+  const w = { ...win('s', 'busy'), title: 'Rotate the keys', ask: { kind: 'command', text: 'Bash command\n  cat secrets.env\nDo you want to proceed?' } };
+  const asks = () => (push.observe([w]), push.observe([{ ...w, status: 'waiting' }]));
+  const to = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint).map((o) => o.payload);
+  asks();
+  await answered();
+  assert.deepEqual([to(20).length, to(21).length], [1, 1]);
+  // It runs out with an alert standing: not even what became of that one.
+  live.delete('in-2');
+  push.observe([w]);
+  await answered();
+  assert.deepEqual(to(20).map((p) => p.event), ['waiting', 'resolved']);
+  assert.equal(to(21).length, 1);
+  push.tellStopped();
+  push.tellStopped();
+  assert.equal(to(21).length, 2, 'told once');
+  assert.equal(to(21)[1].title, 'Open ah to keep alerts here');
+  assert.doesNotMatch(JSON.stringify(to(21)[1]), /Rotate|secrets/);
+  assert.equal(to(20).length, 2, 'one that is signed in is told nothing');
+  // Opened there again, signed in anew: with the choices it had.
+  live.add('in-3');
+  push.seen(SUB(21).endpoint, 'in-3');
+  assert.deepEqual([push.settings(SUB(21).endpoint), push.preview(SUB(21).endpoint)], [{ waiting: true, done: true }, 'full']);
+  push.observe([{ ...w, uid: 's2', status: 'busy' }]);
+  push.observe([{ ...w, uid: 's2', status: 'waiting' }]);
+  assert.equal(to(21).at(-1).title, 'Rotate the keys needs you');
+  // Signed out or revoked: gone at once, with no word.
+  const before = to(21).length;
+  push.forgetSession('in-3');
+  live.delete('in-3');
+  push.tellStopped();
+  push.observe([w]);
+  assert.equal(to(21).length, before);
+  assert.equal(push.settings(SUB(21).endpoint), null);
+  push.unsubscribe(SUB(20).endpoint);
+});
+
+test('a browser from before ah kept its sign-in is told so once an open page had time to come back, and again later if it was not reached', async (t) => {
+  const push = fresh();
+  const webpush = (await import('web-push')).default;
+  const tries: string[] = [];
+  let up = false;
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(webpush, 'sendNotification', async (_: unknown, payload: string) => {
+    tries.push(JSON.parse(payload).title);
+    if (!up) throw Object.assign(new Error('away'), { statusCode: 503 });
+  });
+  push.subscribe(SUB(22), { waiting: true, done: false }, 'Old');
+  delete (push as any).devices.get(SUB(22).endpoint).signIn;
+  push.holds = (id) => !!id;
+  const turn = () => new Promise((r) => setImmediate(r));
+  push.tellStopped();
+  assert.deepEqual(tries, [], 'ah may be open there: it has two minutes to say so');
+  (push as any).began -= 120_000;
+  push.tellStopped();
+  await turn();
+  up = true;
+  push.tellStopped();
+  await turn();
+  push.tellStopped();
+  assert.deepEqual(tries, ['Open ah to keep alerts here', 'Open ah to keep alerts here'], 'once more, then no more');
+  push.unsubscribe(SUB(22).endpoint);
+});

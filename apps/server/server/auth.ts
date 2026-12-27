@@ -162,8 +162,8 @@ export class Auth {
     return (this.store.nativeKeys ??= []);
   }
 
-  /** Called when a sign-in ends (signed out, revoked, expired), e.g. to forget its APNs token. */
-  onSessionEnd: (id: string) => void = () => {};
+  /** Called when a sign-in or a token ends (signed out, revoked, expired), e.g. to forget its APNs token. `expired`: it ran out, nobody ended it. */
+  onSessionEnd: (id: string, expired: boolean) => void = () => {};
 
   private save() {
     mkdirSync(dirname(FILE), { recursive: true, mode: 0o700 });
@@ -268,8 +268,13 @@ export class Auth {
    */
   holds(caller: Caller): boolean {
     if (caller.kind === 'open') return !this.enabled;
-    if (caller.kind === 'token') return caller.token.id === 'local' || this.store.tokens.some((t) => t.id === caller.token.id);
-    const s = this.store.sessions.find((x) => x.id === caller.session.id);
+    return this.stands(caller.kind === 'token' ? caller.token.id : caller.session.id);
+  }
+
+  /** Whether the sign-in or token `id` still lets anyone in. */
+  stands(id: string): boolean {
+    if (id === 'local' || this.store.tokens.some((t) => t.id === id)) return true;
+    const s = this.store.sessions.find((x) => x.id === id);
     const t = now();
     return !!s && t <= s.expiresAt && t - s.lastSeenAt <= this.config.idleHours * 3600_000;
   }
@@ -346,7 +351,7 @@ export class Auth {
       this.audit('auth.signout', { session: id, reason });
     }
     this.cut(id);
-    this.onSessionEnd(id);
+    this.onSessionEnd(id, reason === 'expired');
     // Sign-ins derived from this one (a native app's preview web view) end with it.
     for (const child of this.store.sessions.filter((s) => s.parent === id)) this.endSession(child.id, reason);
   }
@@ -707,6 +712,7 @@ export class Auth {
     this.save();
     this.audit('auth.token_removed', { id });
     this.cut(id);
+    this.onSessionEnd(id, false);
   }
 
   signOutEverywhere(except?: string) {
