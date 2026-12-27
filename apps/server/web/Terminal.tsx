@@ -11,6 +11,7 @@ import { copyText } from './selection.ts';
 import { autoCopySelection } from './copyOnSelect.ts';
 import { terminalArrow } from './terminalKeys.ts';
 import { optionWrites } from './shortcuts.ts';
+import { TerminalLook } from './terminalLook.ts';
 import { subscribeTheme, terminalFont, terminalTheme } from './theme.ts';
 
 // WebGL is fastest on desktop, but mobile Safari drops GL contexts when backgrounded
@@ -25,6 +26,8 @@ export type TerminalHandle = {
   send: (data: string) => void;
   paste: (data: string) => void;
   focus: () => void;
+  /** A card lies over its lowest `px`: its last words stand over the card. Never by its size, which the host is told. */
+  cover: (px: number) => void;
   /** The words selected on its screen, if any. */
   selection: () => string;
 };
@@ -66,6 +69,7 @@ type Live = {
   pasting: boolean;
   ws: () => WebSocket | null;
   send: (data: string) => void;
+  cover: (px: number) => void;
   dispose: () => void;
   timer?: number;
 };
@@ -137,6 +141,42 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   if (Webgl) webgl(Webgl);
   else void WEBGL?.then((m) => !disposed && webgl(m.WebglAddon)).catch(() => {});
 
+  let covered = 0;
+  const look = new TerminalLook();
+  const row = () => t.element!.querySelector<HTMLElement>('.xterm-screen')!.offsetHeight / t.rows;
+  const raise = () => {
+    const line = covered > 0 ? row() : 0;
+    if (line) {
+      const { active } = t.buffer;
+      let end = t.rows;
+      while (end > active.cursorY + 1 && !active.getLine(active.viewportY + end - 1)?.translateToString(true)) end--;
+      look.stand(Math.floor((el.clientHeight - covered) / line), end);
+    } else look.stand(null, 0);
+    const at = look.up ? `translateY(${-look.up * line}px)` : '';
+    if (el.style.transform !== at) el.style.transform = at;
+  };
+  t.onWriteParsed(raise);
+  t.onResize(raise);
+  /** The rows here first; what's left is the host's, to scroll its history by. */
+  const drag = (rows: number) => {
+    const rest = look.drag(rows);
+    raise();
+    return rest;
+  };
+  let wheeled = 0;
+  t.attachCustomWheelEventHandler((e) => {
+    if (covered <= 0 || !e.deltaY || e.ctrlKey || e.shiftKey) return true;
+    const rows = -e.deltaY / (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? row() : 1);
+    if (!look.goes(rows)) return true;
+    if (Math.sign(rows) !== Math.sign(wheeled)) wheeled = 0;
+    wheeled += rows;
+    const whole = Math.trunc(wheeled);
+    wheeled -= whole;
+    if (whole) drag(whole);
+    e.preventDefault();
+    return false;
+  });
+
   let ws: WebSocket | null = null;
   const live: Live = {
     windowId,
@@ -148,6 +188,10 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     ws: () => ws,
     send: (data) => {
       if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'i', d: data }));
+    },
+    cover: (px) => {
+      covered = px;
+      raise();
     },
     dispose: () => {},
   };
@@ -218,8 +262,9 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   const stopTouch = touchScroll(
     el,
     t,
-    (n, c, r) => {
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 's', n, c, r }));
+    (lines, c, r) => {
+      const n = drag(lines);
+      if (n && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 's', n, c, r }));
     },
     () => refit(30),
   );
@@ -306,6 +351,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ windowId, hidden, wsUrl, transformInput, onGone }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<Live | null>(null);
+  const covered = useRef(0);
   const [conn, setConn] = useState<Conn>('connecting');
   const handlers: Handlers = { wsUrl, transform: transformInput, gone: onGone, conn: setConn };
   if (live.current) live.current.on = handlers;
@@ -331,6 +377,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
       try { l.t.paste(data); } finally { l.pasting = false; }
     },
     focus: () => live.current?.t.focus(),
+    cover: (px) => {
+      covered.current = px;
+      live.current?.cover(px);
+    },
     selection: () => live.current?.t.getSelection() ?? '',
   }), []);
 
@@ -345,6 +395,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
       setConn(was.conn);
     }
     live.current = l;
+    l.cover(covered.current);
     return () => {
       live.current = null;
       park(l);

@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useContext, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useCallback, useContext, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { showError, showNotice } from './ask.tsx';
 import { clipboardFiles } from './clipboard.ts';
 import { readClipboard } from './clipboardRead.ts';
@@ -79,6 +79,27 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   // The agent's own picker is in the terminal, with the keyboard on it: nothing under it to say so again.
   const pickAbove = w.ask?.kind === 'choice' && !w.ask.options?.length && !w.ask.gate && !((w.ask.questions?.length || w.ask.dialog) && coarse());
 
+  const asking = questions > 0 && !!onQuestions;
+  const card = w.status === 'waiting' && !!w.ask && !pickAbove;
+  const room = useRef<HTMLDivElement>(null);
+  const over = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const [box, foot] = [room.current, over.current];
+    if (!box || !foot || !card) return term.current?.cover(0);
+    const measure = () => {
+      // What it asks gives way in a low window, not its answers, nor the terminal's last rows.
+      const said = foot.querySelector<HTMLElement>('.ask-command');
+      if (said) box.style.setProperty('--ask-room', `calc(${box.clientHeight - (foot.firstElementChild!.scrollHeight - said.offsetHeight)}px - var(--last-rows))`);
+      term.current?.cover(foot.offsetHeight - parseFloat(getComputedStyle(box).paddingBottom));
+    };
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(foot.firstElementChild!);
+    seen.observe(foot);
+    seen.observe(box);
+    return () => seen.disconnect();
+  }, [card, asking]);
+
   async function pasteClipboard() {
     if (pasting) return;
     setPasting(true);
@@ -107,47 +128,55 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       }}
       {...drop.handlers}
     >
-      <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
-      {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.runsOn?.name ?? w.host} and insert the path`}</div>}
+      <div className={`term-room ${asking ? 'asking' : ''}`} ref={room}>
+        <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
+        {/* Over the terminal's lower part, and no row of it: its height is the size the host is told, and the host reads the request off that window. */}
+        {(asking || card) && (
+          <div className="term-foot" ref={over}>
+            <div>
+              {/* What it asks you itself is answered in its chat. Over the request's own bar, which stays where it is. */}
+              {asking && (
+                <button type="button" className="asks-line" onClick={onQuestions}>
+                  <Icon name="flag" size={14} />
+                  <span>{questions === 1 ? 'It asks you something' : `It asks you ${questions} things`}</span>
+                  <Icon name="chevron-right" size={14} />
+                </button>
+              )}
 
-      {/* What it asks you itself is answered in its chat. Over the request's own bar, which stays where it is. */}
-      {questions > 0 && onQuestions && (
-        <button type="button" className="asks-line" onClick={onQuestions}>
-          <Icon name="flag" size={14} />
-          <span>{questions === 1 ? 'It asks you something' : `It asks you ${questions} things`}</span>
-          <Icon name="chevron-right" size={14} />
-        </button>
-      )}
-
-      {w.status === 'waiting' && w.ask && !pickAbove && (
-        <div className="ask-banner">
-          {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-          {w.ask.kind !== 'choice' && <AskSummary w={w} />}
-          {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
-            // A phone can't comfortably drive a picker through the key bar: answer it here.
-            <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
-          ) : (
-            <div ref={actions} {...standing}>
-              {w.denies ? <DenyOnly w={w} key={w.askId ?? ''} may={may} onDeny={() => onAnswer(w, 'deny')} /> : <div className="actions">
-                {w.answerable ? (
-                  <>
-                    <button className="btn primary" {...(rests && RESTS)} title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
-                      Approve
-                    </button>
-                    <button className="btn" {...(rests && RESTS)} title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
-                      Deny
-                    </button>
-                  </>
-                ) : (
-                  <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
-                    Reply
-                  </button>
-                )}
-              </div>}
+              {card && w.ask && (
+                <div className="ask-banner">
+                  {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
+                  {w.ask.kind !== 'choice' && <AskSummary w={w} />}
+                  {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
+                    // A phone can't comfortably drive a picker through the key bar: answer it here.
+                    <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
+                  ) : (
+                    <div ref={actions} {...standing}>
+                      {w.denies ? <DenyOnly w={w} key={w.askId ?? ''} may={may} onDeny={() => onAnswer(w, 'deny')} /> : <div className="actions">
+                        {w.answerable ? (
+                          <>
+                            <button className="btn primary" {...(rests && RESTS)} title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
+                              Approve
+                            </button>
+                            <button className="btn" {...(rests && RESTS)} title={shortcutTitle('Deny', 'deny')} onClick={() => may() && onAnswer(w, 'deny')}>
+                              Deny
+                            </button>
+                          </>
+                        ) : (
+                          <button className="btn primary" data-harmless title={shortcutTitle('Reply', 'reply')} onClick={onReply}>
+                            Reply
+                          </button>
+                        )}
+                      </div>}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      )}
+          </div>
+        )}
+      </div>
+      {drop.over && <div className="drop-hint">{noFiles ?? `Drop to upload to ${w.runsOn?.name ?? w.host} and insert the path`}</div>}
 
       {showKeys && (
         <KeyBar

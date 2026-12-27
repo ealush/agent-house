@@ -2283,6 +2283,53 @@ a.side-session {
   background: var(--surface);
 }
 
+/* The terminal and what lies over its foot: a request's card takes no row of it (TerminalSurface.tsx). The line that the
+   session asks you something does: it's one height, and may stand for hours. */
+.term-room {
+  --asks-line: 32px;
+  --last-rows: 36px;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+:root[data-touch] .term-room {
+  --asks-line: 44px;
+}
+
+.term-room.asking {
+  padding-bottom: calc(var(--asks-line) + 16px);
+}
+
+.term-foot {
+  position: absolute;
+  inset: auto 0 0;
+  /* About two of the terminal's rows stay in sight, and in reach of a finger. */
+  max-height: calc(100% - var(--last-rows));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Starts at its end: with no room for all of a card, its answers are what's in sight. */
+  display: flex;
+  flex-direction: column-reverse;
+  background: var(--canvas);
+}
+
+.term-foot > div {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.term-foot .ask-command {
+  max-height: min(8lh, max(2lh, var(--ask-room, 8lh)));
+}
+
+.term-foot .ask-command.open {
+  max-height: min(60vh, max(2lh, var(--ask-room, 60vh)));
+}
+
 .term-wrap {
   position: relative;
   flex: 1;
@@ -2307,6 +2354,8 @@ a.side-session {
 .term {
   width: 100%;
   height: 100%;
+  /* A terminal raised over a card goes under this edge (Terminal.tsx). */
+  overflow: clip;
   /* Our own touch handling: one finger scrolls tmux, two pinch the font. */
   touch-action: none;
 }
@@ -2458,7 +2507,7 @@ a.side-session {
   align-items: center;
   gap: 8px;
   max-width: calc(100% - 24px);
-  min-height: 32px;
+  height: var(--asks-line);
   margin: 8px 12px;
   padding: 0 8px;
   border: 0;
@@ -2466,10 +2515,6 @@ a.side-session {
   background: none;
   color: var(--text);
   font-size: var(--type-13);
-}
-
-:root[data-touch] .asks-line {
-  min-height: 44px;
 }
 
 :where(:root:not([data-touch])) .asks-line:hover {
