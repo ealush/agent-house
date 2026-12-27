@@ -82,10 +82,10 @@ private func box(_ host: DraftHost, keepsParts: Bool) -> ComposerModel {
 @MainActor
 @Test func aDraftIsKeptAsTheSharedListSays() async throws {
     struct Saved: Decodable { let text: String; let parts: [DraftPart]? }
-    for one in try QuoteCases.read().drafts {
+    for one in try QuotedMessageCases.read().drafts {
         let host = DraftHost(), composer = box(host, keepsParts: true)
         for chip in one.chips { composer.addSnippet(kind: ComposerModel.Snippet.Kind(rawValue: chip.kind)!, body: chip.body) }
-        let message = QuoteCases.box(one.message)
+        let message = QuotedMessageCases.box(one.message)
         let quotes = message.quotes.enumerated().map { ComposerModel.Snippet(id: 100 + $0, kind: .quote, body: $1) }
         composer.update(message.text, snippets: composer.snippets + quotes)
         await composer.background()
