@@ -98,10 +98,11 @@ jobs:
         env:
           TEST_SHARD: ${{ matrix.shard }}/3
 
-  # The real page in Playwright's matching browser, against a throwaway ah. Four shards in
-  # parallel, each file in exactly one, balanced by what each file took here
-  # (scripts/ui-shards.mjs, apps/server/test/ui/durations.json): in three, one came to 29 of
-  # a job's 30 minutes. ci-ok fails if any shard does.
+  # The real page in Playwright's matching browser, against a throwaway ah. Shards in parallel,
+  # each file in exactly one, balanced by what each file took here (scripts/ui-shards.mjs,
+  # apps/server/test/ui/durations.json). How many is said here alone: to add one, add its number.
+  # Four came to 37 minutes each, and every one was cut off at 30; --check fails at an estimate
+  # of 20. ci-ok fails if any shard does.
   server-ui:
     needs: changes
     if: needs.changes.outputs.server == 'true'
@@ -110,8 +111,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
-    name: server-ui (${{ matrix.shard }}/4)
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    name: server-ui (${{ matrix.shard }}/${{ strategy.job-total }})
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -129,9 +130,13 @@ jobs:
       - run: scripts/ci-browser.sh
         timeout-minutes: 12
       - run: pnpm build
-      # Every file in exactly one shard (and which, in the log); then this shard's files.
-      - run: node scripts/ui-shards.mjs --check 4
-      - run: pnpm --dir apps/server exec node --import ./test/scratch.ts --test --test-concurrency=1 $(node scripts/ui-shards.mjs ${{ matrix.shard }} 4)
+      # Every file in exactly one shard (and which, in the log); then this shard's files, and what each took.
+      - run: node scripts/ui-shards.mjs --check ${{ strategy.job-total }}
+      - run: >-
+          pnpm --dir apps/server exec node --import ./test/scratch.ts --test --test-concurrency=1
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=../../scripts/ui-times.mjs --test-reporter-destination=stdout
+          $(node scripts/ui-shards.mjs ${{ matrix.shard }} ${{ strategy.job-total }})
         env:
           AH_UI_DIST: dist
           AH_COMPOSER_SHOTS: ${{ runner.temp }}/ui-shots/composer
