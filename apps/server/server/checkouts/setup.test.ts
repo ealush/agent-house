@@ -10,7 +10,7 @@ import { copiedInto, noteCopied, partName } from '../copied.ts';
 import { changes } from '../git.ts';
 import { copyIn, setUpInto } from './copyIn.ts';
 import { CheckoutSetups } from './setup.ts';
-import { drawn, endedLine, LINE_MAX, proposedIn, refusedLine, rowSetup, setupFailedWords, stateOf, suggested, type Answered } from './setupModel.ts';
+import { drawn, endedLine, LINE_MAX, proposedIn, refusedLine, rowSetup, setupFailedWords, stateOf, suggested, typedLine, type Answered } from './setupModel.ts';
 
 test('a setup line is drawn whole, with a mark for whatever can’t be seen in it', () => {
   assert.deepEqual(drawn('pnpm install'), [{ text: 'pnpm install' }]);
@@ -23,8 +23,8 @@ test('a setup line is drawn whole, with a mark for whatever can’t be seen in i
 });
 
 test('a setup line is one that can be typed as it was seen', () => {
-  for (const ok of ['pnpm install', 'FOO="a b" make setup && ./bin/x | tee /dev/null', 'echo "שלום"', 'x'.repeat(LINE_MAX)]) assert.equal(refusedLine(ok), null, ok);
-  for (const [line, why] of [['', /empty/], ['  ', /empty/], ['a\nb', /line break/], ['a\rb', /line break/], ['a\u2028b', /line break/], ['ls\t', /TAB/], ['ls\x1b[8m', /ESC/], ['a\x00', /NUL/], ['a\x15rm -rf ~', /U\+0015/], ['a\u009b8m', /U\+009B/], ['a\u202eb', /U\+202E/], ['a\u200fb', /U\+200F/], ['a\u2066b', /U\+2066/], ['a\ud800', /U\+D800/], ['x'.repeat(LINE_MAX + 1), /longer/]] as const) assert.match(refusedLine(line) ?? 'fine', why, JSON.stringify(line).slice(0, 40));
+  for (const ok of ['pnpm install', 'FOO="a b" make setup && ./bin/x | tee /dev/null', 'echo "שלום"', 'echo a\\\\', '!echo && true', 'x'.repeat(LINE_MAX)]) assert.equal(refusedLine(ok), null, ok);
+  for (const [line, why] of [['', /empty/], ['  ', /empty/], ['a\nb', /line break/], ['a\rb', /line break/], ['a\u2028b', /line break/], ['ls\t', /TAB/], ['ls\x1b[8m', /ESC/], ['a\x00', /NUL/], ['a\x15rm -rf ~', /U\+0015/], ['a\u009b8m', /U\+009B/], ['a\u202eb', /U\+202E/], ['a\u200fb', /U\+200F/], ['a\u2066b', /U\+2066/], ['a\ud800', /U\+D800/], ['x'.repeat(LINE_MAX + 1), /longer/], ['pnpm install \\', /ends in a backslash/], ['echo a\\\\\\', /ends in a backslash/]] as const) assert.match(refusedLine(line) ?? 'fine', why, JSON.stringify(line).slice(0, 40));
 });
 
 test('what a project proposes is a line, to the letter, or nothing', () => {
@@ -40,6 +40,9 @@ test('a lockfile suggests what installs it', () => {
 
 test('a shell is asked in its own words how the setup ended, and sent to the session’s folder', () => {
   assert.deepEqual(endedLine('zsh', '/tmp/c/ended', "/w/it's here"), { line: " echo $? >/tmp/c/ended; cd '/w/it'\\''s here'", says: true });
+  assert.equal(typedLine('zsh', `echo "it's"; exit 1`), ` (eval 'echo "it'\\''s"; exit 1')`);
+  assert.equal(typedLine('fish', `echo 'a\\b'`), ` fish -c 'echo \\'a\\\\b\\''`);
+  assert.equal(typedLine('nu', 'make'), null);
   assert.equal(endedLine('bash', '/a b', '/w').line, " echo $? >'/a b'; cd /w");
   assert.equal(endedLine('fish', '/f', '/w').line, ' echo $status >/f; cd /w');
   assert.equal(endedLine('tcsh', '/f', '/w').line, ' echo $status >/f; cd /w');

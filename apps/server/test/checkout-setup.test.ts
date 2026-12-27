@@ -10,6 +10,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { ensureMigrated } from '../server/db.ts';
 import { cleanup, http, sleep, startAh, until, type Ah } from './helpers.ts';
+import { typedLine } from '../server/checkouts/setupModel.ts';
 import { bedDir, fakePresets, launch, say, transcriptOf, windows } from './fake-agents.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -222,7 +223,7 @@ test('a project’s setup runs in the session’s window before its agent, and w
     await until(async () => (await transcriptOf(ah, uid))?.includes('Got: Count the boats'), 20_000, 'the message went in');
     assert.equal((await transcriptOf(ah, uid))!.split('Got: ').length, 2, 'once, and nothing beside it');
     const screen = ah.tmux('capture-pane', '-p', '-J', '-S', '-200', '-t', ready.id);
-    assert.ok(screen.includes(WAITS), screen);
+    assert.ok(screen.includes(typedLine('bash', WAITS)!), screen);
   } finally {
     await cleanup(ah);
   }
@@ -314,11 +315,75 @@ test('a setup that fails or is stopped: the agent starts, and is told with its f
     assert.notEqual(said, 'sub', 'once the setup was over, in its own folder');
     assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-J', '-t', free.id), /ah-message/);
 
-    // A quote nobody closes: its shell waits for the rest, and takes ah's own words for it.
-    await set(ah, project, `echo 'never closed`);
-    const three = await open(ah, project, 'Left open');
-    await setting(three.row);
-    assert.notEqual((await up(three.row, 60_000)).setup.state, 'done');
+    // A quote nobody closes is an error, and takes nothing of what's typed after it. One that leaves its shell leaves its own.
+    for (const [command, exit] of [[`echo 'never closed`, 2], ['set -e; false || exit 5', 5]] as const) {
+      await set(ah, project, command);
+      const three = await up((await open(ah, project, `Ends in ${exit}`)).row);
+      assert.deepEqual([three.setup.state, three.setup.exit], ['failed', exit], command);
+    }
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a setup runs once for its checkout: a restart runs nothing, also when it’s no longer agreed to', { timeout: 90_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    const out = join(ah.dir, 'ran');
+    await set(ah, project, `echo "$PWD" >>'${out}'`);
+    const one = await open(ah, project, 'Once');
+    await up(one.row);
+    await say(ah, one.uid, 'hello');
+    const ran = () => readFileSync(out, 'utf8').trim().split('\n');
+    assert.deepEqual(ran(), [one.root]);
+    let uid = one.uid;
+    for (const agreed of [true, false]) {
+      if (!agreed) assert.equal((await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command: null, files: [], secrets: [], proposal: null } })).status, 200);
+      const again = await http(ah, 'POST', `/api/sessions/${uid}/relaunch`, { body: {} });
+      assert.equal(again.status, 200, again.body);
+      uid = again.json().uid;
+      const back = await up(async () => (await windows(ah)).find((w) => w.uid === uid));
+      assert.deepEqual([back.setup.state, back.setup.exit], ['done', 0], 'how its own went is still said');
+      await until(async () => (await windows(ah)).find((w) => w.uid === uid)?.status !== 'busy', 20_000, 'at rest');
+      await sleep(5500);
+      assert.deepEqual(ran(), [one.root], agreed ? 'agreed to still' : 'taken back');
+    }
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a setup’s line is read as it was shown, whatever its shell makes of one typed there', { timeout: 120_000 }, async () => {
+  const { ah, project } = await bed();
+  try {
+    const out = join(ah.dir, 'said');
+    // "!" would be an earlier command of that shell's, and with it nothing would run.
+    await set(ah, project, `sh -c 'printf "<%s>" "$@" >"$0"' '${out}' "it's" !! "!sh" '^a^b' && export FROM_SETUP=1`);
+    const one = await open(ah, project, 'To the letter');
+    const w = await up(one.row);
+    assert.deepEqual([w.setup.state, readFileSync(out, 'utf8')], ['done', '<it\'s><!!><!sh><^a^b>']);
+
+    // What it asks is asked of you, also with an editor of its shell's own: ah answers nothing there.
+    await set(ah, project, `read -e -p 'Name? ' x; echo "[$x]" >'${out}'`);
+    const two = await open(ah, project, 'Asks');
+    const asks = await setting(two.row);
+    await sleep(7000);
+    assert.equal((await two.row()).setup.state, 'running');
+    ah.tmux('send-keys', '-t', asks.id, 'orbit', 'Enter');
+    assert.deepEqual([(await up(two.row)).setup.state, readFileSync(out, 'utf8')], ['done', '[orbit]\n']);
+
+    // What it leaves running in the background ends with its session.
+    await set(ah, project, `sh -c 'echo $$ >"$0"; exec sleep 555' '${out}' &`);
+    const three = await open(ah, project, 'Serves');
+    assert.equal((await up(three.row)).setup.state, 'done');
+    const pid = Number(readFileSync(out, 'utf8'));
+    const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+    assert.ok(alive());
+    assert.equal((await http(ah, 'POST', `/api/sessions/${three.uid}/terminate`)).status, 200);
+    await until(() => !alive(), 5000, 'its server ended with it');
+
+    const refused = await http(ah, 'PUT', '/api/checkouts/setup', { body: { cwd: project, command: 'pnpm install \\', files: [], secrets: [], proposal: null } });
+    assert.ok(refused.status >= 400 && /ends in a backslash/.test(refused.body), refused.body);
   } finally {
     await cleanup(ah);
   }

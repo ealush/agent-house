@@ -281,3 +281,10 @@ export function afresh<T>(look: (key: string) => Promise<T>): (key: string) => P
     return mine;
   };
 }
+
+/** The processes on the terminal `tty` that aren't under its shell `root`: what a shell of its own left there running in the background. */
+export async function leftOnTerminal(tty: string, root: number): Promise<number[]> {
+  const { stdout } = await exec('ps', ['-o', 'pid=', '-t', tty.replace('/dev/', '')]).catch(() => ({ stdout: '' }));
+  const under = new Set(descendants(await procTree(), root).map((p) => p.pid));
+  return stdout.split('\n').map(Number).filter((pid) => pid > 1 && pid !== root && !under.has(pid));
+}

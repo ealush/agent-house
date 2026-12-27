@@ -271,16 +271,27 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   changes`) until you remove it yourself.
 - **One that's staged is said**: the agent's next commit takes it. The changes view names it under
   *Copied files about to be committed* (`copied: true` on its file), and never shows what's in it.
-- **The command runs in the session's own window, before its agent starts** (`server/setupRun.ts`): typed there to the
-  letter once the shell is ready, at the top of the checkout whichever folder of it the session is in, with the checkout's environment (`AH_DEV_PORT`), so its output is on screen, what it
-  asks can be answered and Stop is Ctrl-C. It has no time limit. Meanwhile the session is `busy`, its window's
-  `setup.state` is `running`, and what it's sent waits in its queue (`starting`): nothing is typed into the setup.
-- **However it ends, the agent starts**, in the session's own folder. Back at its prompt, the shell is asked by a second line
-  how it ended (`setup`: `done`, or `failed` with its `exit`; 130 is stopped; `unknown` where it can't say, as in a shell
-  ah doesn't know). A line that never ends (a quote left open) is broken off. An agent whose setup failed is told by ah in
-  front of the first message it gets, never by itself: that would begin a turn nobody asked for.
+- **The command runs in the session's own window, before its agent starts** (`server/setupRun.ts`), once the shell is
+  ready, at the top of the checkout whichever folder of it the session is in, with the checkout's environment
+  (`AH_DEV_PORT`), so its output is on screen, what it asks can be answered and Stop is Ctrl-C. It has no time limit.
+  Meanwhile the session is `busy`, its window's `setup.state` is `running`, and what it's sent waits in its queue
+  (`starting`): nothing is typed into the setup.
+- **Its shell reads the command as it was shown.** It's typed quoted, for a shell of its own beside the window's
+  (`(eval '…')`, `fish -c '…'`; one ah doesn't know the quotes of gets it with `sh -v` from a file). So "!" is no earlier
+  command of yours, a quote left open is an error and takes nothing typed after it, and `exit` ends only that shell. The
+  cost: what the command exports (a `PATH`, an activated environment) ends with it and doesn't reach the agent. What it
+  leaves running in the background (`server &`) goes on beside the agent and ends when ah closes that window: as the
+  session ends, and also as ah restarts it (with another model, say). It's missing from then on, for the setup isn't run
+  again. A window closed by anything but ah (tmux's own `kill-window`) leaves it running, its port taken. A command that
+  ends in a backslash is refused: the rest of it is missing.
+- **However it ends, the agent starts**, in the session's own folder. The window's shell notes how it ended, on the same
+  line, so nothing else that's run there is taken for it; after Ctrl-C, which has a shell leave the rest of its line, it's
+  asked by a second one (`setup`: `done`, or `failed` with its `exit`; 130 is stopped; `unknown` where the shell can't say, as
+  one ah doesn't know). An agent whose setup failed is told by ah in front of the first message it gets, never by itself: that
+  would begin a turn nobody asked for.
 - **It goes on while ah is stopped.** What comes after it is kept with its window; the next ah takes it up from there.
-- It runs once for a checkout that was made for a session: resumed or restarted there, it isn't run again.
+- It runs once, in the start its checkout was made for: only that start carries it. Resumed or restarted there, with another
+  model or none, nothing is run again, whatever is agreed to by then.
 - A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
   `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.

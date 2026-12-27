@@ -10,6 +10,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { DomainError } from './errors.ts';
 import { imagePieces } from './imagePaths.ts';
+import { leftOnTerminal } from './procs.ts';
 
 const run = promisify(execFile);
 /**
@@ -512,7 +513,9 @@ type NewWindow = { session: string; cwd: string; name: string; env?: Record<stri
 export const STARTING = '@ah-starting';
 /** On a window whose checkout is being set up: when its setup's line went in (epoch seconds). Its agent starts once that's over (setupRun.ts). */
 export const SETTING_UP = '@ah-setup';
-/** Beside it: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
+/** On a window from then on: a setup's line ran in it, in a shell of its own beside the window's. */
+const SET_UP = '@ah-set-up';
+/** Beside SETTING_UP: what comes then (`AfterSetup`). With the window, so that an ah that restarts in between goes on with it. */
 const AFTER_SETUP = '@ah-setup-then';
 
 /** The line that starts the agent ('' in a shell's session), the folder it starts in, and the file the shell says in how the setup ended (null: there's nowhere for one). */
@@ -684,7 +687,7 @@ export async function sendShellLine(target: string, text: string, ...then: strin
 
 /** The setup's line of a window's new checkout: from its Enter on the start isn't one cut short, but one being set up. */
 export const sendSetupLine = (target: string, text: string): Promise<void> =>
-  sendShellLine(target, text, ';', 'set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000)), ...unset(target, STARTING));
+  sendShellLine(target, text, ';', 'set-option', '-w', '-t', target, SETTING_UP, String(Math.floor(Date.now() / 1000)), ';', 'set-option', '-w', '-t', target, SET_UP, '1', ...unset(target, STARTING));
 
 /** The agent's line once its checkout is set up ('': a shell's session has none): it counts from here, as one that had no setup to wait for does. */
 export async function sendLineAfterSetup(target: string, text: string): Promise<void> {
@@ -865,7 +868,19 @@ export async function renameWindow(windowId: string, name: string): Promise<void
 }
 
 export async function killWindow(windowId: string): Promise<void> {
+  const left = await leftBySetup(windowId).catch(() => []);
   await tmux('kill-window', '-t', windowId);
+  for (const pid of left) {
+    try {
+      process.kill(pid, 'SIGHUP');
+    } catch {} // gone with it
+  }
+}
+
+/** What a setup's line left running in the background (`server &`). No job of the window's shell, it wouldn't hear that its terminal is gone. */
+async function leftBySetup(windowId: string): Promise<number[]> {
+  const [id, setUp, shell, tty] = (await tmux('display-message', '-p', '-t', windowId, `#{window_id}\t#{${SET_UP}}\t#{pane_pid}\t#{pane_tty}`)).trimEnd().split('\t');
+  return id === windowId && setUp && tty ? leftOnTerminal(tty, Number(shell)) : [];
 }
 
 /** What runs in the foreground of a window's pane ("claude", or "bash" back at its prompt). */

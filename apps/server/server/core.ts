@@ -85,6 +85,7 @@ import type { NotesState } from './notes/store.ts';
 import type { SpacesState } from './spaces/model.ts';
 import type { CheckoutsState } from './checkouts/model.ts';
 import { settingUp, setupFailedWords } from './checkouts/setupModel.ts';
+import type { SetUp } from './checkouts/copyIn.ts';
 import { SetupRuns } from './setupRun.ts';
 import type { AcquiredCheckout, AcquiredResume, AcquireLaunchInput, ResumeAcquireInput } from './checkouts/service.ts';
 import type { TranscriptSource } from './search.ts';
@@ -1075,13 +1076,15 @@ export class Core {
     env?: Record<string, string>;
     /** The Space whose folder the command gives the agent beside its own, by id (prepareSpaceContext). */
     addedSpace?: string | null;
+    /** How the checkout made for this very start is set up. No other start says it: resumed or restarted there, nothing is run again. */
+    setup?: SetUp | null;
     /** Runs once the window exists and is registered, just before the command is typed. */
     beforeCommand?: () => Promise<void>;
   }) {
     if (o.session.startsWith(t.TERMINAL_PREFIX)) throw new CoreError(400, 'reserved terminal session name');
     const uid = o.uid ?? this.registry.freshId();
     o.chose?.(uid);
-    let meta = o.meta;
+    let meta = o.setup ? { ...o.meta, 'ah.setup': o.setup } : o.meta;
     // A new agent conversation has no id yet: snapshot the transcript ids that
     // already exist so adoption binds by novelty (session identity), never by
     // recency. Taken before the agent starts, so its own transcript is novel.
@@ -1131,8 +1134,7 @@ export class Core {
       ...(told?.role ? { AH_ROLE: told.role } : {}),
       ...(told?.managedBy ? { AH_MANAGED_BY: told.managedBy } : {}),
     };
-    // Of this start alone: a checkout that was there already has had its setup.
-    const setup = (o.meta?.['ah.setup'] as { command?: string } | undefined)?.command;
+    const setup = o.setup && 'command' in o.setup ? o.setup.command : undefined;
     const setupSaid = o.env?.AH_TEMP_DIR ? join(o.env.AH_TEMP_DIR, 'setup-ended') : null;
     // tmux has the window before ah hears which it is: until its record is written, no pass lists it.
     this.launching.add(uid);
@@ -1175,7 +1177,7 @@ export class Core {
       // Before the old agent of a relaunch is stopped: refused here, it goes on.
       if (o.command) await t.readyForLine(windowId, o.command);
       await o.beforeCommand?.();
-      if (setup) await this.setups.begin({ id: windowId, uid }, setup, setupSaid);
+      if (setup) await this.setups.begin({ id: windowId, uid }, setup, { file: setupSaid, cwd: o.cwd });
       else if (o.command) {
         this.launchLine.set(windowId, o.command);
         await t.sendStartLine(windowId, o.command);
@@ -1461,8 +1463,8 @@ export class Core {
           ...trustAgain(rec?.meta),
           ...(chosen !== undefined ? { 'ah.space': chosen ?? '' } : {}),
           ...(acquired?.checkoutId ? { 'ah.checkoutId': acquired.checkoutId } : {}),
-          ...(acquired?.setup ? { 'ah.setup': acquired.setup } : {}),
         },
+        setup: acquired?.setup,
       });
       if (resumeSup?.role === 'chief') {
         void Promise.resolve(this.onChiefActive?.({ uid: out.uid, space: resumeSup.space ?? spaceLookup ?? null })).catch(() => {});
@@ -1688,13 +1690,13 @@ export class Core {
           ...launchMeta,
           'ah.worktree': wt,
           ...(checkoutId ? { 'ah.checkoutId': checkoutId } : {}),
-          ...(checkoutSetup ? { 'ah.setup': checkoutSetup } : {}),
           ...forked,
           ...(o.house ? { 'ah.house': o.house } : {}),
           ...(anew ? { 'ah.knownTranscripts': [given] } : {}),
           // ah's copy that Muse opened as a conversation of its own: the fork's, not History's.
           ...(copied && FORK_OPENS_ANEW.has(parent.harness) ? { 'ah.forkCopy': copied.harnessId } : {}),
         },
+        setup: checkoutSetup,
       });
     } catch (err) {
       if (copied) await removeCopiedTranscript(copied.file);

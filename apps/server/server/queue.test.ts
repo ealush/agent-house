@@ -814,6 +814,18 @@ test('at a usage limit what you say goes in ahead of what waits for the reset, i
   assert.deepEqual([typed, order(), w.queueHeld?.reason], [['say c', 'say d'], ['a', 'b', 'e'], 'limit']);
 });
 
+test('what is put in front of your words goes in right before them, at a usage limit too', async () => {
+  const typed: string[] = [];
+  const { q, win } = await setup(async (_id, text) => void typed.push(text as string), { limited: () => true });
+  const order = () => q.items('u1').map((i) => i.id);
+  // As core tells an agent that its checkout's setup failed: the note in front of all, then what you said.
+  q.enqueue('u1', { id: 'note', text: 'the setup failed', enter: true, at: 1, past: true }, true);
+  q.enqueue('u1', { id: 'yours', text: 'build it', enter: true, at: 1, past: true });
+  assert.deepEqual(order(), ['note', 'yours', 'a', 'b']);
+  for (let i = 0; i < 4; i++) await q.deliverDue([win()]);
+  assert.deepEqual([typed, order()], [['the setup failed', 'build it'], ['a', 'b']]);
+});
+
 test('at its agent’s usage limit a queue waits, but for a message that takes it to another model', async () => {
   let limited = true;
   const typed: unknown[] = [];

@@ -29,12 +29,14 @@ export function drawn(line: string): Drawn {
 /** The longest line that's typed: more belongs in a script of the project's. */
 export const LINE_MAX = 2000;
 
-/** Why `line` can't be a setup, in words for the person who set it; null when it can. It's typed into a shell to the byte, where a control character is a key. */
+/** Why `line` can't be a setup, in words for the person who set it; null when it can. It's typed into a shell, where a control character is a key. */
 export function refusedLine(line: string): string | null {
   if (!line.trim()) return 'the command is empty';
   if (/[\r\n\u2028\u2029]/.test(line)) return 'the command has a line break, and it’s typed as one line: put more than one in a script of the project’s';
   const hidden = [...line].find((c) => UNSEEN.test(c));
   if (hidden) return `the command has a character that can’t be seen (${nameOf(hidden)}): take it out, or put it in a script of the project’s`;
+  // One that ends an unfinished line: what it says next is missing, and it would be a word of the command.
+  if (/(^|[^\\])(\\\\)*\\$/.test(line)) return 'the command ends in a backslash, so there’s more of it: put all of it in this line';
   if (line.length > LINE_MAX) return `the command is longer than ${LINE_MAX} characters: put it in a script of the project’s`;
   return null;
 }
@@ -84,6 +86,18 @@ export function stateOf(answered: Answered | null, proposal: string | null): Set
 }
 
 const POSIX = /^(ba|z|da|k|mk)?sh$/;
+
+/**
+ * A setup's line as it's typed at the prompt of `shell`: its words quoted, to be read by a shell of its own beside that
+ * one. So they mean what they say: "!" is no earlier command, a quote left open is an error and doesn't wait for what's
+ * typed next, `exit` leaves only that shell. What the line exports, and a folder it goes to, end with it. Null: ah
+ * doesn't know the quotes of that shell. Pure.
+ */
+export function typedLine(shell: string, line: string): string | null {
+  if (POSIX.test(shell)) return ` (eval '${line.replace(/'/g, `'\\''`)}')`;
+  if (shell === 'fish') return ` fish -c '${line.replace(/[\\']/g, '\\$&')}'`;
+  return null;
+}
 
 /** The line that has a shell at its prompt write how its last command ended in `file`, and go to `cwd`. `says`: whether it will; only the second, in a shell ah doesn't know the words of. Pure. */
 export function endedLine(shell: string, file: string | null, cwd: string): { line: string; says: boolean } {
