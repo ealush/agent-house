@@ -559,7 +559,7 @@ test('desktop: a long paste is a chip, not a wall in the box; it opens to be cha
   await ctx.close();
 });
 
-test('desktop: quotes are cards, the same one once, sent as quoted lines; a draft keeps its chips across a reload', { skip, timeout: 90_000 }, async () => {
+test('desktop: quotes are cards in the text, the same one twice in a row once, sent as quoted lines; a draft keeps them and its chips across a reload', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Quotes');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -570,17 +570,17 @@ test('desktop: quotes are cards, the same one once, sent as quoted lines; a draf
   await page.locator('.snippet.quote').waitFor();
   assert.equal(await page.locator('.snippet.quote').count(), 1, 'the same quote is one');
   assert.equal(await page.locator('.snippet.quote').innerText(), 'Step 3 is done.\n• Memoized the selector');
-  await box.fill('Why?');
-  // Saved with its chips (draftParts), and back after a reload.
+  await box.pressSequentially('Why?');
+  // Saved with its chips (draftParts) and its quote in the text, and back after a reload.
   const saved = page.waitForRequest((r) => r.method() === 'PUT' && /\/draft$/.test(r.url()) && !!r.postDataJSON()?.parts, { timeout: 10_000 });
   const body = (await saved).postDataJSON();
-  assert.equal(body.text, '> Step 3 is done.\n>\n> - Memoized the selector\n\nPlease do step 2.\n\nWhy?');
-  assert.deepEqual(body.parts, [{ kind: 'quote', body: 'Step 3 is done.\n\n- Memoized the selector' }, { kind: 'reuse', body: 'Please do step 2.' }]);
+  assert.equal(body.text, 'Please do step 2.\n\n> Step 3 is done.\n>\n> - Memoized the selector\n\nWhy?');
+  assert.deepEqual(body.parts, [{ kind: 'reuse', body: 'Please do step 2.' }, { kind: 'quote', body: 'Step 3 is done.\n\n- Memoized the selector' }]);
   await page.waitForTimeout(500);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.snippet.quote').waitFor({ timeout: 15_000 });
   await page.locator('.snippet.pill[data-kind="reuse"]').waitFor();
-  assert.equal(await box.inputValue(), 'Why?');
+  assert.match(await box.inputValue(), /\nWhy\?$/, 'your words under the quote');
   const sent = nextSend(page);
   await box.press('Enter');
   assert.equal((await sent).text, body.text);
@@ -595,7 +595,7 @@ test("desktop: a draft the app left with chips opens with them; changed elsewher
   let { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
   await page.locator('.snippet.quote', { hasText: 'Use the second plan' }).waitFor({ timeout: 15_000 });
-  assert.equal(await box.inputValue(), 'Go ahead.');
+  assert.match(await box.inputValue(), /\nGo ahead\.$/, 'your words under the quote');
   assert.deepEqual(errors, []);
   await ctx.close();
   // Its text no longer starts with what the chip sends: all of it is words.
