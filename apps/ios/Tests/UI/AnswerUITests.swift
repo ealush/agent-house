@@ -658,6 +658,25 @@ final class AnswerUITests: XCTestCase {
         try await answered("3 in the empty box", .declined)
     }
 
+    /// Scrolled away, a request is answered by no key: it comes back into sight first.
+    func testADigitNeverAnswersWhatIsScrolledAway() async throws {
+        try await askWithKeyboard()
+        app.textViews["composer"].tap()
+        let yes = answer("Yes"), page = app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.25))
+        for _ in 0..<8 where yes.exists && yes.isHittable {
+            page.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.12, dy: 0.7)), withVelocity: .fast, thenHoldForDuration: 0.05)
+        }
+        guard !(yes.exists && yes.isHittable) else { throw Failure("too short a conversation to scroll the card away") }
+        attach("scrolled away")
+        app.typeKey("3", modifierFlags: [])
+        try await Task.sleep(for: .seconds(2))
+        guard try await host.isWaiting(Self.session) else { throw Failure("3 answered a request that was out of sight") }
+        guard yes.exists, yes.isHittable else { throw Failure("the request didn't come into sight") }
+        attach("back in sight")
+        app.typeKey("3", modifierFlags: [])
+        try await answered("3, with the request in sight", .declined)
+    }
+
     // MARK: Under the finger
 
     /// Stands before `lower` in the Inbox, whatever was asked first: the host's own order, its oldest first. Both

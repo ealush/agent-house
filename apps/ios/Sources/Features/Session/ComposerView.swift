@@ -385,17 +385,17 @@ struct ComposerView: View {
     private func send() {
         let trimmed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let shortText = !trimmed.isEmpty && trimmed.count <= 240 && trimmed.filter({ $0 == "\n" }).count <= 3
-        if !reduceMotion && !session.working && !session.isShell && composer.attachments.isEmpty && composer.snippets.isEmpty && shortText {
-            room.launchFlight?(trimmed, fieldGlobalFrame)
-        }
+        let flies = !reduceMotion && !session.working && !session.isShell && composer.attachments.isEmpty && composer.snippets.isEmpty && shortText
         // Felt as the finger lifts, as the bubble shows: the host's answer can be seconds away
         // (an upload first), and the tap came with it.
         if composer.submit(working: session.working) {
+            if flies { room.launchFlight?(trimmed, fieldGlobalFrame) }
             Haptics.tap()
         } else {
             blockedSendShake += 1
             Haptics.failure()
-            session.notify(composer.isUploading ? "Waiting for the upload to finish" : "Nothing to send yet", tone: .error)
+            // A number kept back has said why itself (`ComposerModel.submit`).
+            if composer.isEmpty { session.notify("Nothing to send yet", tone: .error) }
         }
     }
 
@@ -1740,8 +1740,20 @@ struct ComposerTextField: UIViewRepresentable {
                     if case .choose = answer { return false }
                     return true
                 }
-                // A key from before the prompt was up isn't an answer to it, nor anything else.
-                guard session.keyAnswers() else { return true }
+                // A key from before the prompt was up isn't an answer to it, nor anything else. Nor is one while the
+                // prompt is out of sight: that comes first.
+                let yes = switch answer {
+                case .approve: true
+                case .deny: false
+                case .choose(let option): AskParts.permits(option.label)
+                }
+                switch session.answersFromHere(yes: yes) {
+                case .answers: break
+                case .waits: return true
+                case .calls:
+                    session.sight.call()
+                    return true
+                }
                 Haptics.selection()
                 spent.acted()
                 let prompt = row.dto.askId

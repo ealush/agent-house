@@ -31,7 +31,7 @@ struct JobsView: View {
                     }
                     if !state.uncertain.isEmpty {
                         AhSection {
-                            ForEach(state.uncertain, id: \.runId) { run in uncertainRow(run) }
+                            ForEach(state.uncertain, id: \.runId) { run in UncertainRun(run: run, among: state.uncertain.map(\.runId), model: model) }
                         } header: {
                             AhSectionHeader(title: "Not sure it arrived", count: state.uncertain.count)
                         } footer: {
@@ -106,18 +106,6 @@ struct JobsView: View {
     /// which `Task.init` it means.
     private func retry() {
         Task { await model.load() }
-    }
-
-    private func uncertainRow(_ run: JobsStateDTO.Uncertain) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: "questionmark.circle").foregroundStyle(theme.limited).accessibilityHidden(true)
-            Text(run.name).font(.ah(.callout)).frame(maxWidth: .infinity, alignment: .leading)
-            Button("Send Again") { Task { _ = await model.resolve(run: run.runId, resend: true) } }
-                .buttonStyle(.bordered).controlSize(.small).takesSteadyTaps()
-            Button("Leave It") { Task { _ = await model.resolve(run: run.runId, resend: false) } }
-                .buttonStyle(.borderless).controlSize(.small).takesSteadyTaps()
-        }
-        .disabled(model.busy.contains(run.runId))
     }
 
     @ViewBuilder
@@ -437,6 +425,36 @@ struct JobDecisionCard: View {
             .answer(look: .filled, centered: true)
         Button { answer(.approve(false)) } label: { Text("Stop Here").lineLimit(1).frame(maxWidth: .infinity) }
             .answer(centered: true)
+    }
+}
+
+/// A run that may not have arrived: send it again, or leave it.
+private struct UncertainRun: View {
+    let run: JobsStateDTO.Uncertain
+    /// What it stands among: another one that goes may move it under a finger.
+    let among: [String]
+    let model: JobsModel
+    @Environment(\.theme) private var theme
+    @State private var door = AnswerDoor()
+
+    private var asked: String { ([run.runId] + among).joined(separator: " ") }
+
+    private func answer(resend: Bool) {
+        guard door.takes(asked) else { return }
+        Task { _ = await model.resolve(run: run.runId, resend: resend) }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "questionmark.circle").foregroundStyle(theme.limited).accessibilityHidden(true)
+            Text(run.name).font(.ah(.callout)).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Send Again") { answer(resend: true) }
+                .buttonStyle(.bordered).controlSize(.small).takesSteadyTaps()
+            Button("Leave It") { answer(resend: false) }
+                .buttonStyle(.borderless).controlSize(.small).takesSteadyTaps()
+        }
+        .settles(as: asked, by: door)
+        .disabled(model.busy.contains(run.runId))
     }
 }
 

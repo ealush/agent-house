@@ -16,7 +16,7 @@ struct AskSummaryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestMark()
+                RequestMark().modifier(BeginsRequest(on: parts.command == nil && parts.approves == nil))
                 Group {
                     if let title = parts.title { AskWords.text(title.question, theme, style: .callout, links: true) } else { Text(parts.kind) }
                 }
@@ -38,9 +38,9 @@ struct AskSummaryView: View {
             if parts.cut { CutNote(unread: parts.unread, terminal: overTerminal ? nil : terminal, overTerminal: overTerminal) }
             // Last, right above the answers: what "Yes" runs.
             if let command = parts.command {
-                CodeBlockView(code: "$ \(command)", tone: .command, whole: true)
+                CodeBlockView(code: "$ \(command)", tone: .command, whole: true).modifier(BeginsRequest())
             } else if let approves = parts.approves {
-                CodeBlockView(code: approves, tone: .command, whole: true)
+                CodeBlockView(code: approves, tone: .command, whole: true).modifier(BeginsRequest())
             }
             if !parts.review.isEmpty {
                 ReviewList(items: parts.review)
@@ -106,6 +106,8 @@ struct AskTarget {
     var forms: AskFormStore?
     /// Holds back a key pressed before the request was up (an Inbox card takes none).
     var gate: AnswerGate?
+    /// Where its session is told that the request is in sight; none for an Inbox card, which no key answers from elsewhere.
+    var sight: AskSight?
     /// The card's (`through`), which each press asks as it answers. Without one of its own it's shut to a first press.
     private(set) var door = AnswerDoor()
     /// What the card stands among (`EnvironmentValues.stands`).
@@ -122,6 +124,7 @@ struct AskTarget {
         self.init(row: session.row!, hub: session.hub) { text, error in session.notify(text, tone: error ? .error : .info) }
         forms = session.askForms
         gate = session.answerGate
+        sight = session.sight
     }
 
     /// Whether the key being pressed may answer this request.
@@ -129,6 +132,16 @@ struct AskTarget {
         guard let gate else { return true }
         gate.asks(row.asking)
         return gate.takes()
+    }
+
+    /// The same for a key on the card itself, which may have been scrolled out of sight since it took the keyboard: then
+    /// it comes back into it, and nothing is answered. A question's form has its own keys, and is picked in first.
+    func keyAnswersInSight(yes: Bool) -> Bool {
+        guard keyAnswers() else { return false }
+        guard let sight, let ask = row.dto.ask, !AskParts.isForm(ask) else { return true }
+        let verdict = sight.verdict(for: row.asked, yes: yes)
+        if verdict == .calls { sight.call() }
+        return verdict == .answers
     }
 
     /// Whether the press behind what happens now may answer: it came down after what's asked had stood for a moment.
@@ -142,13 +155,7 @@ struct AskTarget {
     }
 
     /// What its card asks, answers and all: another one is another request to the door.
-    var asked: String {
-        let ask = row.dto.ask
-        var asked: [(question: String, options: [String])] = [(question: ask?.text ?? "", options: (ask?.options ?? []).map(\.label))]
-        for question in ask?.questions ?? [] { asked.append((question: question.question, options: question.options.map(\.label))) }
-        if let dialog = ask?.dialog { asked.append((question: dialog.question, options: dialog.options.map(\.label))) }
-        return AskPanelView.form(row.asking, asked) + among
-    }
+    var asked: String { row.asked + among }
 
     /// The answer on its way to this request, from here or anywhere else in the app.
     var answering: String? { hub.answering(row) }
@@ -290,7 +297,7 @@ struct AskPanelView: View {
     /// Which form it is: the request, and every row an answer can name by its number (the host's id
     /// doesn't cover a dialog's rows). Another one starts with nothing picked.
     static func form(_ askId: String?, _ questions: [(question: String, options: [String])]) -> String {
-        ([askId ?? ""] + questions.flatMap { [$0.question] + $0.options }).joined(separator: "\n")
+        AskParts.form(askId, questions)
     }
 
     private let given: AskTarget
@@ -346,6 +353,7 @@ struct AskPanelView: View {
                     QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, takesPress: target.takesPress, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
+                    .modifier(BeginsRequest())
                     .modifier(CardScroll(on: room != nil, toTheFoot: true))
                     .id(id)
                 } else if let dialog {
@@ -368,6 +376,7 @@ struct AskPanelView: View {
                         guard let answer = answers.first else { return false }
                         return await target.answerDialog(question: dialog.question, answer: answer)
                     }
+                    .modifier(BeginsRequest())
                     .modifier(CardScroll(on: room != nil, toTheFoot: true))
                     .id(id)
                 } else if compact {
@@ -380,6 +389,8 @@ struct AskPanelView: View {
                     let asOne = stands?.yes == false
                     // Another request starts at its beginning, wherever the last one was scrolled to.
                     let request = row.dto.askId ?? ask.text
+                    // So does one that's called for (`AskSight`), where it scrolls in its card.
+                    let shown = "\(room == nil ? 0 : target.sight?.calls ?? 0) \(request)"
                     VStack(alignment: .leading, spacing: 12) {
                         AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil, terminal: onUseTerminal, overTerminal: room != nil)
                         if asOne {
@@ -392,7 +403,7 @@ struct AskPanelView: View {
                         }
                     }
                     .modifier(CardScroll(on: room != nil, toTheFoot: asOne) { commandTop = $0 })
-                    .id(request)
+                    .id(shown)
                     if !asOne {
                         // Its height is told from inside, as tall as it would be: 12 over it and 16 under it.
                         let under: CGFloat? = stands?.under.flatMap { $0 < Double(answersHeight) ? CGFloat($0) - 28 : nil }
@@ -403,6 +414,7 @@ struct AskPanelView: View {
                     }
                 }
             }
+            .environment(\.requestInSight, target.sight.map { RequestInSight(sight: $0, request: row.asked, among: among, door: door, yes: stands?.yes ?? true) })
             .settles(as: target.asked, by: door)
             // Its answers' column is narrower than the card on a Mac: the card keeps its width.
             .frame(maxWidth: MacCheck.on ? .infinity : nil, alignment: .leading)
@@ -418,7 +430,7 @@ struct AskPanelView: View {
                 if keyboard != nil { keys.press((note.object as? String) == "up" ? .up : .down) }
             }
             #endif
-            .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
+            .onChange(of: target.asked, initial: true) { keys.takes = { [target] in target.keyAnswersInSight(yes: false) } }
             .environment(\.theme, compact ? theme : theme.inRequest)
             // The keyboard's place is a ring on the answer it's at, never one around the card.
             .modifier(OwnGround(on: !compact))
@@ -523,6 +535,80 @@ private struct CardScroll: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// What a card tells its session of its place on screen (`AskSight`).
+struct RequestInSight {
+    let sight: AskSight
+    let request: String
+    let among: String
+    let door: AnswerDoor
+    /// Whether a yes stands on it.
+    let yes: Bool
+}
+
+extension EnvironmentValues {
+    @Entry var requestInSight: RequestInSight?
+}
+
+/// Where the beginning of what a yes would run stands: the command's first line, or a request's own mark without one.
+private struct BeginsRequest: ViewModifier {
+    var on = true
+    @Environment(\.requestInSight) private var told
+
+    func body(content: Content) -> some View {
+        content.background {
+            if on, let told { RequestBeginning(told: told).accessibilityHidden(true) }
+        }
+    }
+}
+
+private struct RequestBeginning: UIViewRepresentable {
+    let told: RequestInSight
+
+    func makeUIView(context: Context) -> RequestBeginningView { RequestBeginningView() }
+
+    func updateUIView(_ view: RequestBeginningView, context: Context) {
+        view.sight = told.sight
+        told.sight.stands(.init(request: told.request, among: told.among, door: told.door, yes: told.yes, begins: { [weak view] in view?.isInSight == true }), of: ObjectIdentifier(view))
+    }
+
+    static func dismantleUIView(_ view: RequestBeginningView, coordinator: ()) { view.sight?.left(ObjectIdentifier(view)) }
+}
+
+final class RequestBeginningView: UIView {
+    weak var sight: AskSight?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:)") }
+
+    static func inside(_ view: UIView) -> RequestBeginningView? {
+        if let view = view as? RequestBeginningView { return view }
+        for child in view.subviews { if let found = inside(child) { return found } }
+        return nil
+    }
+
+    /// Whether its first line is within everything that cuts it, and clear of what a page keeps for its bars. What lies
+    /// over the page for a while (the palette that has just been used) doesn't count.
+    var isInSight: Bool {
+        guard let window, bounds.width > 0, bounds.height > 0 else { return false }
+        let line = CGRect(x: bounds.minX, y: bounds.minY, width: min(bounds.width, 24), height: min(bounds.height, 20))
+        var view: UIView = self
+        while let above = view.superview {
+            if view.isHidden || view.alpha < 0.01 { return false }
+            if above.clipsToBounds || above is UIScrollView {
+                let seen = (above as? UIScrollView).map { $0.bounds.inset(by: $0.adjustedContentInset) } ?? above.bounds
+                // A line at the very edge, or a pixel over it, can be read.
+                guard seen.insetBy(dx: -1, dy: -4).contains(convert(line, to: above)) else { return false }
+            }
+            view = above
+        }
+        return view === window && window.bounds.contains(convert(line, to: window))
     }
 }
 

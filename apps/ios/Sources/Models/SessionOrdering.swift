@@ -350,4 +350,13 @@ extension SessionRow {
     /// Which request it waits on (the host's fingerprint of it, or its words from an older host);
     /// nil when it waits on none. The same request whose yes comes back, once all of it is in sight, is as new to a key as another.
     var asking: String? { dto.status == .waiting ? (dto.askId ?? dto.ask?.text ?? "waiting") + (dto.ask?.cut == true ? "\ncut" : "") : nil }
+
+    /// What its card asks, answers and all: another one is another request to its door (`AnswerDoor`, `AskSight`).
+    var asked: String {
+        let ask = dto.ask
+        var asked: [(question: String, options: [String])] = [(question: ask?.text ?? "", options: (ask?.options ?? []).map(\.label))]
+        for question in ask?.questions ?? [] { asked.append((question: question.question, options: question.options.map(\.label))) }
+        if let dialog = ask?.dialog { asked.append((question: dialog.question, options: dialog.options.map(\.label))) }
+        return AskParts.form(asking, asked)
+    }
 }

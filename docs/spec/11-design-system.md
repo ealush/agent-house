@@ -418,7 +418,8 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   same things (`HubStore.needsYou`), job decisions and cut-off sessions included.
 - **A key answers only what you could have read** (iPhone, iPad and Mac; the card, the empty message
   box and Approve/Deny's own keys): it must go down at least half a second after the request came
-  up. One held from before, or repeating, answers nothing until it's let go. No answer has the
+  up. One held from before, or repeating, answers nothing until it's let go; one whose release was never heard
+  (Command held, or two seconds without repeating) is a new press. No answer has the
   keyboard's cursor until an arrow puts it there, and each request starts without one.
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
@@ -432,6 +433,17 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   A press on a request its card hasn't shown yet is held too, and starts that one's moment.
   VoiceOver, Switch Control and Voice Control press without a finger: that press counts as coming now, so the
   first moment is all it ever waits. An alert's and a Live Activity's Approve names its request to the host instead.
+- **A key or a typed number answers only the request in sight** (`AskSight`; iPhone, iPad and Mac): Approve and Deny
+  by their keys, the menu or the palette, a key in the empty message box or on the card, and a number sent as a message.
+  In sight is the beginning of its command, or of its question without one, clear of the bars. Out of sight, or with its yes left
+  out (04), nothing is answered: the card comes into sight at its beginning, from another page with its session, and over the
+  terminal also one that was put aside. The next press, once it has stood there for a moment, answers. A number stays in the
+  box meanwhile, as does one written for the request before, and says "Read what it asks now, then send your answer."
+  It's sent with the name of its request, so a host that reads it (`answerOnce` 2) refuses it for another one (13); so is a reply to an
+  alert. A Shortcut sends no such number: nobody sees there what it would answer. **What's typed into the terminal
+  itself stays raw**, its key bar too: there a key goes to the agent as it's pressed, and what it answers is on the
+  terminal's own screen.
+- **Not sure it arrived** (Jobs): Send Again and Leave It ask the door too, and wait a moment as one of the runs beside them goes.
 - **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
   the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
   light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its

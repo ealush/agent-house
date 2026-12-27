@@ -263,6 +263,12 @@ struct TranscriptCollection: View {
                 await Task.yield()
                 scroll.controller?.toAsk(animated: false)
             }
+            // A key or a number meant for the request, with its beginning out of sight: that comes first.
+            .task(id: session.sight.calls) {
+                guard session.sight.takeCall() else { return }
+                await Task.yield()
+                scroll.controller?.toRequest()
+            }
             // A link to a message: once the transcript is here, page back to it, bring it to the
             // top and mark it a moment.
             .task(id: "\(session.pendingMessage ?? -1)/\(blocks.isEmpty)") {
@@ -1274,6 +1280,24 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             anchor = .end
         }
         go(animated: animated)
+    }
+
+    /// To the beginning of what the session asks now, whatever else waits under it.
+    func toRequest() {
+        guard content.cards.contains(.ask) else { return }
+        giveUpQuoted()
+        scroll.tell { $0.askOffscreen = false }
+        returning = nil
+        anchor = .row(.ask, 8)
+        go(animated: true)
+        // Under many words the command starts further down than the page is high: then from there.
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, case .row(.ask, _) = anchor, let path = dataSource.indexPath(for: .ask), let cell = collectionView.cellForItem(at: path),
+                  let beginning = RequestBeginningView.inside(cell), !beginning.isInSight else { return }
+            anchor = .row(.ask, 60 - beginning.convert(beginning.bounds, to: cell).minY)
+            go(animated: true)
+        }
     }
 
     /// The block holding `seq` near the top, marked with a two-beat highlight pulse when jumping to it.
