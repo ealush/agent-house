@@ -1773,7 +1773,7 @@ export class Core {
         // Yours from the command line waits in line behind a picker, as ah's own does: only what would answer it now is refused.
         if (actorUid || (asking && from0?.by !== 'ah')) this.guard(w, actorUid, owner);
       }
-      if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now())) throw new CoreError(409, 'that question was just answered', 'already_answered');
+      if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now(), { counts: toApprove(w.ask) })) throw new CoreError(409, 'that question was just answered', 'already_answered');
       const answering = asking;
       // One not yet seen in the conversation goes first: this one waits its turn behind it.
       const ready = free && !gone && (answering || queued.length === 0) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
@@ -2499,7 +2499,7 @@ export class Core {
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
     await this.withInput(uid, async () => {
-      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
+      await this.answerOnce(w, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
         // The rule it was offered by (WindowView.answerable), on what stands there now.
         if (answer === 'approve') {
           this.guard({ ...w, ask: asks }, actorUid, owner);
@@ -2592,8 +2592,8 @@ export class Core {
   }
 
   /** Types an answer to the prompt `askId` unless it was just answered (answers.ts). */
-  private async answerOnce(uid: string, askId: string | null, type: () => Promise<unknown>): Promise<void> {
-    if (!this.answers.claim(uid, askId, Date.now(), true)) throw new CoreError(409, 'that prompt was just answered', 'already_answered');
+  private async answerOnce({ uid, askId, ask }: WindowView, type: () => Promise<unknown>): Promise<void> {
+    if (!this.answers.claim(uid, askId, Date.now(), { typing: true, counts: toApprove(ask) })) throw new CoreError(409, 'that prompt was just answered', 'already_answered');
     try {
       await type();
       this.answers.typed(uid, askId, Date.now());
@@ -2647,7 +2647,7 @@ export class Core {
       // The folder of its Space, as it was when you said yes to it.
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
-      await this.answerOnce(uid, w.askId, async () => {
+      await this.answerOnce(w, async () => {
         await this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key));
         if (w.ask?.gate) await this.pickMoved(w, picker, key);
       });

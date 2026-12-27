@@ -11,7 +11,8 @@
 // things. Nothing on the screen tells them apart, but that the first was answered: so a
 // session's answers are counted, and the count is part of a request's id. It moves on only
 // after an answer went in, once a pass sees the request gone or the hold is over; never for
-// a redraw, however often. An id from before is no request's any more. One the agent took
+// a redraw, however often. An id from before is no request's any more, and stays refused, also
+// for a tap that was looked at while the hold stood and is checked once it's over. One the agent took
 // no notice of gets a new id too: whoever sees it there still can answer it again.
 //
 // Pure state: the caller passes the time and the windows it read, and keeps the count.
@@ -20,8 +21,8 @@ import { createHash } from 'node:crypto';
 /** How long an answer holds without a pass seeing the prompt go. */
 export const ANSWER_HOLD_MS = 4_000;
 
-/** `typing`: its keys are still going in, and the screen may be anything. */
-type Held = { askId: string | null; at: number; typing?: true };
+/** `typing`: its keys are still going in, and the screen may be anything. `counts`: a request to approve, whose id is never good again. */
+type Held = { askId: string | null; at: number; typing?: true; counts?: true };
 
 /** Where a session's count is kept over a restart. */
 export type Count = { get(uid: string): number; set(uid: string, n: number): void };
@@ -31,6 +32,8 @@ const counted = (askId: string | null, n: number) => (askId === null || !n ? ask
 export class AnswerGuard {
   private held = new Map<string, Held>();
   private counts = new Map<string, number>();
+  /** The ids of requests that were answered: spent, whatever a pass read before the count went on. */
+  private spent = new Map<string, Set<string>>();
   private kept?: Count;
   constructor(kept?: Count) {
     this.kept = kept;
@@ -42,12 +45,18 @@ export class AnswerGuard {
     return n;
   }
 
-  /** True, and the prompt counts as answered, if it hasn't been answered already. `typing`: until `typed` is told, or it's released. */
-  claim(uid: string, askId: string | null, now: number, typing = false): boolean {
+  /**
+   * True, and the prompt counts as answered, if it hasn't been answered already. `typing`: until `typed` is told, or it's
+   * released. `counts`: as for `id`. Of those an answered id stays refused after the hold too: whoever brings it looked
+   * before the count went on, and what's there by now is another request.
+   */
+  claim(uid: string, askId: string | null, now: number, { typing = false, counts = true } = {}): boolean {
     if (askId === null) return true;
     const h = this.held.get(uid);
-    if (h && h.askId === askId && (h.typing || now - h.at < ANSWER_HOLD_MS)) return false;
-    this.held.set(uid, { askId, at: now, ...(typing ? { typing: true as const } : {}) });
+    if (h && h.askId === askId && (h.typing || h.counts || now - h.at < ANSWER_HOLD_MS)) return false;
+    if (counts && this.spent.get(uid)?.has(askId)) return false;
+    if (h) this.spend(uid, h);
+    this.held.set(uid, { askId, at: now, ...(typing ? { typing: true as const } : {}), ...(counts ? { counts: true as const } : {}) });
     // A restart in between doesn't bring the answered one's id back.
     this.kept?.set(uid, this.count(uid) + 1);
     return true;
@@ -56,7 +65,9 @@ export class AnswerGuard {
   /** Its keys are in: from now on it may be seen to go. */
   typed(uid: string, askId: string | null, now: number): void {
     const h = this.held.get(uid);
-    if (h?.askId === askId) this.held.set(uid, { askId, at: now });
+    if (h?.askId !== askId) return;
+    const { typing: _, ...held } = h;
+    this.held.set(uid, { ...held, at: now });
   }
 
   /** The keys never went out: the prompt is still unanswered. */
@@ -71,9 +82,14 @@ export class AnswerGuard {
     const h = this.held.get(uid);
     if (h && !h.typing && (this.idNow(uid, asks, counts) !== h.askId || now - h.at >= ANSWER_HOLD_MS)) {
       this.held.delete(uid);
+      this.spend(uid, h);
       this.counts.set(uid, this.count(uid) + 1);
     }
     return this.idNow(uid, asks, counts);
+  }
+
+  private spend(uid: string, { askId, counts }: Held): void {
+    if (counts && askId !== null) this.spent.set(uid, (this.spent.get(uid) ?? new Set()).add(askId));
   }
 
   /** The same for a look between two passes: it changes nothing. */
@@ -83,6 +99,6 @@ export class AnswerGuard {
 
   /** The sessions that have a window: what is known of any other goes. */
   forget(live: ReadonlySet<string>): void {
-    for (const known of [this.held, this.counts]) for (const uid of known.keys()) if (!live.has(uid)) known.delete(uid);
+    for (const known of [this.held, this.counts, this.spent]) for (const uid of known.keys()) if (!live.has(uid)) known.delete(uid);
   }
 }

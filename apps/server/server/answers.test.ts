@@ -45,7 +45,7 @@ test('nobody saw it go: once the hold is over it is another one, and only an ans
 
 test('while its keys go in, whatever the screen shows, it stays the one that is answered', () => {
   const g = new AnswerGuard();
-  g.claim('u1', 'ask-a', 0, true);
+  g.claim('u1', 'ask-a', 0, { typing: true });
   assert.equal(g.id('u1', null, 50), null);
   assert.equal(g.id('u1', 'ask-a', ANSWER_HOLD_MS * 3), 'ask-a', 'a slow machine');
   assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS * 3), false);
@@ -66,18 +66,23 @@ test('the count outlives a restart, and keys that never went out leave it', () =
 
 test("a question's steps are one question: its id has no count", () => {
   const g = new AnswerGuard();
-  g.claim('u1', 'ask-q', 0);
+  const step = { counts: false };
+  g.claim('u1', 'ask-q', 0, step);
   assert.equal(g.id('u1', 'ask-q', ANSWER_HOLD_MS, false), 'ask-q');
-  g.claim('u1', 'ask-q', ANSWER_HOLD_MS);
+  assert.equal(g.claim('u1', 'ask-q', ANSWER_HOLD_MS, step), true);
   assert.equal(g.id('u1', 'ask-q', ANSWER_HOLD_MS + 1, false), 'ask-q');
-  assert.equal(g.claim('u1', 'ask-q', ANSWER_HOLD_MS + 2), false, 'and it is held as before');
+  assert.equal(g.claim('u1', 'ask-q', ANSWER_HOLD_MS + 2, step), false, 'and it is held as before');
 });
 
-test('an answer holds only so long without a pass seeing it land', () => {
+test("an answer to a question holds only so long without a pass seeing it land; a request's until a pass gives what's there its own id", () => {
   const g = new AnswerGuard();
-  g.claim('u1', 'ask-a', 0);
-  assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS - 1), false);
-  assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS), true);
+  const step = { counts: false };
+  g.claim('u1', 'ask-q', 0, step);
+  assert.equal(g.claim('u1', 'ask-q', ANSWER_HOLD_MS - 1, step), false);
+  assert.equal(g.claim('u1', 'ask-q', ANSWER_HOLD_MS, step), true);
+  g.claim('u2', 'ask-a', 0);
+  assert.equal(g.claim('u2', 'ask-a', ANSWER_HOLD_MS), false);
+  assert.equal(g.claim('u2', g.id('u2', 'ask-a', ANSWER_HOLD_MS)!, ANSWER_HOLD_MS), true);
 });
 
 test('keys that never went out leave the prompt unanswered', () => {
@@ -93,4 +98,22 @@ test('a prompt ah couldn’t read (no fingerprint) is never held: the next one m
   const g = new AnswerGuard();
   assert.equal(g.claim('u1', null, 0), true);
   assert.equal(g.claim('u1', null, 10), true);
+});
+
+test('an answered id is never good again, whenever it was looked at: the hold over, a pass between, others answered since', () => {
+  const g = new AnswerGuard();
+  g.claim('u1', 'ask-a', 0);
+  // Looked at while the hold stood, checked when it was over, and no pass between.
+  assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS), false);
+  assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS * 100), false);
+  // A pass between.
+  const next = g.id('u1', 'ask-a', ANSWER_HOLD_MS * 100)!;
+  assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS * 101), false);
+  assert.equal(g.claim('u1', next, ANSWER_HOLD_MS * 101), true, 'the one that is there takes its own');
+  assert.equal(g.claim('u1', 'ask-a', ANSWER_HOLD_MS * 102), false);
+  g.release('u1', next);
+  assert.equal(g.claim('u1', next, ANSWER_HOLD_MS * 103), true, 'its keys never went in');
+  assert.equal(g.claim('u2', 'ask-a', 0), true);
+  g.forget(new Set(['u2']));
+  assert.equal(g.claim('u1', 'ask-a', 0), true, 'a session that has gone leaves nothing');
 });
