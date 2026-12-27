@@ -252,8 +252,14 @@ type Reading = { words: string; pictures: Array<string | null> };
  */
 function reading(text: string, mails?: Mails): Reading {
   const known = readMessage(text);
-  return known ? read(known.body, envelopeKey(known.from)) : read(text, '', mails);
+  if (!known) return read(text, '', mails);
+  const said = read(known.body, envelopeKey(known.from));
+  // A picture its tag names (in the question an answer is to, in a title) is swapped like one in its words.
+  return { ...said, pictures: [...said.pictures, ...read(tagOf(text)).pictures] };
 }
+
+/** The first line of a message ah typed for a session: its tag. */
+const tagOf = (text: string) => text.trimStart().split('\n', 1)[0];
 
 /** What ah typed for a session, by its tag, signature and words without its pictures: who each is from. */
 type Mails = Map<string, string>;
