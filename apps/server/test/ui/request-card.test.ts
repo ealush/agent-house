@@ -54,6 +54,11 @@ const ASKS = {
   // Only its end is on its screen: as that is drawn, and said whole once that's proven (server/wholeCommand.ts).
   part: { ask: { kind: 'tool', text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  --step 12\nDo you want to proceed?', cut: true, unseen: true, options: YES }, detail: null, answerable: false },
   whole: { ask: { ...run(LONG, 'Rotate the API signing keys'), cut: false, unseen: true, options: YES }, detail: `$ ${LONG}`, answerable: false },
+  // The host sees all of it, or can't tell for a moment (its window has a new width, and it isn't drawn anew yet).
+  claudePart: { ask: { kind: 'tool', text: '(Part of this may be missing: read it in the terminal before you answer.)\nBash command\n  ./keys/rotate.sh\n  Rotate the API signing keys\nDo you want to proceed?', cut: true, unseen: true, options: YES }, detail: null, answerable: false },
+  claudeAll: { ask: { kind: 'tool', text: 'Bash command\n  ./keys/rotate.sh\n  Rotate the API signing keys\nDo you want to proceed?', cut: false, options: YES }, detail: null },
+  codexPart: { agent: 'codex', launch: 'codex', ask: { kind: 'tool', text: '(Part of this may be missing: read it in the terminal before you answer.)\nWould you like to run the following command?\n\n  $ ./keys/rotate.sh', cut: true, unseen: true, options: YES }, detail: null, answerable: false },
+  codexAll: { agent: 'codex', launch: 'codex', ask: { kind: 'tool', text: 'Would you like to run the following command?\n\n  $ ./keys/rotate.sh', cut: false, options: YES }, detail: null },
   question: { ask: { kind: 'choice', text: 'Where should sessions live?', questions: [{ question: 'Where should sessions live?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite (Recommended)', description: 'One file beside the others' }, { label: 'Redis', description: 'Shared by every host' }] }] }, detail: undefined },
 } as const;
 type Kind = keyof typeof ASKS;
@@ -272,7 +277,7 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: fol
   const { ctx, page, card, becomes } = await open('light', desktop, 'terminal', 'part');
   const says = async (what: string, notes: number, command: RegExp) => {
     await card.locator('.ask-option').nth(2).waitFor();
-    assert.equal(await card.locator('.ask-cut').count(), notes, what);
+    assert.equal(await card.locator('.ask-cut:visible').count(), notes, what);
     assert.match((await card.locator('.ask-command').first().textContent())!, command, what);
   };
   await says('in part', 1, /^\W*--step 12$/);
@@ -287,7 +292,26 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: fol
   }
   // Open all along, too.
   await becomes('whole');
-  await card.locator('.ask-cut').waitFor({ state: 'detached' });
+  await card.locator('.ask-cut').waitFor({ state: 'hidden' });
   await says('whole, never folded', 0, /--step 1\n[^]*--step 12$/);
   await ctx.close();
+});
+
+for (const agent of ['claude', 'codex'] as const) test(`${agent}: the note that part may be missing goes without moving an answer, in the Inbox, the conversation and over the terminal`, { skip, timeout: 60_000 }, async () => {
+  for (const [desktop, size] of [[true, null], [false, null], [false, { width: 844, height: 390 }]] as const) for (const where of ['inbox', 'gui', 'terminal'] as const) {
+    const { ctx, page, card, becomes } = await open('light', desktop, where, `${agent}Part`);
+    if (size) await page.setViewportSize(size);
+    await page.waitForTimeout(500);
+    const what = `${desktop ? 'desktop' : size ? 'phone on its side' : 'phone'}, ${where}`;
+    const places = () => card.locator('.ask-option').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
+    const before = await places();
+    assert.equal(before.length, 3, what);
+    assert.equal(await card.locator('.ask-cut:visible').count(), 1, `${what}: it says so`);
+    await becomes(`${agent}All`);
+    await card.locator('.ask-cut').waitFor({ state: 'hidden' });
+    await page.waitForTimeout(300);
+    assert.deepEqual(await places(), before, what);
+    assert.doesNotMatch(await card.innerText(), /may be missing/, what);
+    await ctx.close();
+  }
 });

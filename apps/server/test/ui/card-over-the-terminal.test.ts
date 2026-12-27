@@ -5,7 +5,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -36,8 +36,12 @@ const NOTICED: [string, number, number, number][] = [['noticed on its side', 844
 const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a desktop', 1280, 720, {}], ['cut in a low window', 1280, 420, {}], ['cut on a phone', 390, 676, PHONE], ['cut on its side', 844, 390, PHONE]];
 /** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
 const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
+/** The window changes as the request is drawn: until it's drawn anew the host sees no beginning, and says that part may be missing. */
+const NOTES: [string, number, number, BrowserContextOptions][] = [['noted on its side', 844, 460, PHONE], ['noted low on its side', 844, 390, PHONE], ['noted on a phone', 390, 676, PHONE], ['noted on a desktop', 1280, 720, {}], ['noted in a low window', 1280, 420, {}]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), ...[900, 1280, 1600].flatMap((wide) => ['', ' and 1', ' and 2', ' and 3'].map((n) => `beside ${wide}${n}`)), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+/** The same, for what comes after: every height, the next request, the card put aside. */
+const NOTED_ON: [string, number, BrowserContextOptions][] = [['noted at any height on its side', 844, PHONE], ['noted at any height on a phone', 390, PHONE], ['noted at any height on a desktop', 1280, {}]];
+const MORE = [...NOTES.map(([name]) => name), ...NOTED_ON.map(([name]) => name), 'noted, then the next', 'noted, then folded', ...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), ...[900, 1280, 1600].flatMap((wide) => ['', ' and 1', ' and 2', ' and 3'].map((n) => `beside ${wide}${n}`)), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -66,7 +70,7 @@ before(async () => {
     `#!/bin/bash
 ${ASKS}draw() { size=$(stty size); { for i in $(seq 60); do echo "earlier words $i"; done; [ -e "$file.go" ] && { edge; cat "$file"; }; } > "$file.all"; printf '\\033[H\\033[2J%s' "$(tail -n "\${size% *}" "$file.all")"; }
 file=$1; draw; while [ ! -e "$file.go" ]; do sleep 0.1; done; draw
-while true; do IFS= read -rsn1 -t 0.2 key; heard=$?; [ $heard -eq 0 ] && { touch "$file.got"; break; }; [ $heard -le 128 ] && exit; [ -e "$file.next" ] && { mv "$file.next" "$file"; draw; }; [ "$(stty size)" = "$size" ] || draw; done
+while true; do IFS= read -rsn1 -t 0.2 key; heard=$?; [ $heard -eq 0 ] && { printf %s "$key" > "$file.got"; break; }; [ $heard -le 128 ] && exit; [ -e "$file.next" ] && { mv "$file.next" "$file"; draw; }; [ -e "$file.hold" ] || [ "$(stty size)" = "$size" ] || draw; done
 sleep 600
 `,
   );
@@ -84,7 +88,7 @@ sleep 600
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle', '-x', '120', '-y', '60');
   const all: [string, string][] = [
     ...CASES.map(([name, , , needs]): [string, string] => [name, command(needs - 6)]),
-    ...MORE.map((name): [string, string] => [name, command(name.startsWith('cut') ? 70 : 8, /moved|another/.test(name) ? 4 : name.startsWith('cut') ? 3 : 2)]),
+    ...MORE.map((name): [string, string] => [name, command(name.startsWith('cut') ? 70 : 8, /moved|another|noted/.test(name) ? 4 : name.startsWith('cut') ? 3 : 2)]),
     ...SWEEPS.flatMap(([size]) => KINDS.map(({ kind, answers }): [string, string] => [`${size} ${kind} ${answers}`, kind === 'edit' ? edit(8, answers) : command(8, answers)])),
   ];
   for (const [i, [name, words]] of all.entries()) {
@@ -582,6 +586,111 @@ for (const [engine, type, path] of ENGINES)
     await until(() => existsSync(`${files.get(name)![0]}.got`), 5000, 'with nothing over it one press answers');
     await ctx.close();
   });
+
+const placesOf = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.ask-banner .ask-option')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; })));
+
+/** Its request with the note that part may be missing, and `drawnAnew`: the agent draws it at the window's new width, and the host sees all of it. */
+async function noted(name: string, width: number, height: number, options: BrowserContextOptions) {
+  const { ctx, page } = await open(name, width, height, 14, options);
+  await steady(name);
+  const file = files.get(name)![0];
+  const id = (await windows()).find((w) => w.name === files.get(name)![1])!.id;
+  // It draws nothing anew while this is there: the moment between the window's new width and the agent's next drawing.
+  writeFileSync(`${file}.hold`, '');
+  asks(name);
+  await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('Do you want to proceed?'), 5000, 'it is drawn');
+  ah.tmux('resize-window', '-t', id, '-x', '118', '-y', '60');
+  const note = page.locator('.ask-banner .ask-cut');
+  await note.waitFor();
+  await page.waitForTimeout(1000);
+  const drawnAnew = async () => {
+    rmSync(`${file}.hold`);
+    await note.waitFor({ state: 'hidden' });
+  };
+  return { ctx, page, file, note, drawnAnew };
+}
+
+for (const [name, width, height, options] of NOTES)
+  test(`${name}: the note that part may be missing goes, no answer moves into its place, and a press on Yes is a Yes`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, file, drawnAnew } = await noted(name, width, height, options);
+    const before = await placesOf(page);
+    const [[top, bottom]] = JSON.parse(before) as [number, number][];
+    const left = (await page.locator('.ask-banner .ask-option').first().boundingBox())!.x;
+    // Every place they take from here on, frame by frame.
+    await page.evaluate(() => {
+      const w = window as unknown as { places: string[] };
+      w.places = [];
+      const look = () => {
+        const at = JSON.stringify([...document.querySelectorAll('.ask-banner .ask-option')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }));
+        if (w.places.at(-1) !== at) w.places.push(at);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await drawnAnew();
+    // Longer than a press that was under way is held back.
+    await page.waitForTimeout(600);
+    const places = await page.evaluate(() => (window as unknown as { places: string[] }).places);
+    const [x, y] = [left + 40, (top + bottom) / 2];
+    await (options.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    await until(() => existsSync(`${file}.got`), 5000, 'the press on the old Yes answers');
+    await page.waitForTimeout(100);
+    assert.deepEqual([readFileSync(`${file}.got`, 'utf8'), places], ['1', [before]], 'a Yes, and they stood still');
+    await ctx.close();
+  });
+
+for (const [name, width, options] of NOTED_ON)
+  test(`${name}: with the note's place left empty, a Yes still has the beginning of what it's for over it`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, note, drawnAnew } = await noted(name, width, 760, options);
+    await drawnAnew();
+    // Nothing to read, to press or to reach by key.
+    assert.doesNotMatch(await page.locator('.ask-banner').innerText(), /may be missing/);
+    assert.equal(await page.locator('.ask-banner').getByText(/may be missing/).and(page.locator(':visible')).count(), 0);
+    assert.equal(await page.locator('.ask-banner').getByRole('button', { name: /Read it in the terminal/ }).count(), 0);
+    assert.equal(await note.evaluate((e) => { (e as HTMLElement).focus(); return document.activeElement === e; }), false);
+    const wrong: string[] = [];
+    let yes = 0;
+    for (const at of [760, 520, 460, 430, 400, 390, 370, 340, 320, 300, 280, 260, 220, 260, 300, 340, 390, 430, 520, 760]) {
+      await page.setViewportSize({ width, height: at });
+      await page.waitForTimeout(150);
+      const moves = await restless(page);
+      const seen = await card(page);
+      if (seen.yes) yes++;
+      if (moves.length || seen.wrong.length || (seen.none ? !seen.says : seen.reached < seen.answers)) wrong.push(`${at} px: ${JSON.stringify(seen)} ${moves.join(' ')}`);
+    }
+    assert.deepEqual(wrong, []);
+    assert.ok(yes >= 8, `a Yes at ${yes} heights`);
+    assert.equal(await note.count(), 1, 'its place was there all along');
+    await ctx.close();
+  });
+
+test('the next request has no empty place for a note it never had', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, file, note, drawnAnew } = await noted('noted, then the next', 844, 460, PHONE);
+  await drawnAnew();
+  assert.equal(await note.count(), 1, 'its place is left');
+  writeFileSync(`${file}.next`, command(9, 4));
+  await page.locator('.ask-banner .ask-command', { hasText: '--step 9' }).waitFor();
+  assert.equal(await note.count(), 0);
+  await ctx.close();
+});
+
+test("a card put aside after its note went comes back without the empty place", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, file, note, drawnAnew } = await noted('noted, then folded', 844, 460, PHONE);
+  await drawnAnew();
+  assert.equal(await note.count(), 1, 'its place is left');
+  await page.getByRole('button', { name: 'Fold this card' }).click();
+  await page.locator('.ask-folded').waitFor();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Answer', exact: true }).tap();
+  const yes = page.locator('.ask-banner .ask-option').first();
+  await yes.waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(await note.count(), 0, 'no place is kept');
+  await yes.tap();
+  await until(() => existsSync(`${file}.got`), 5000, 'its Yes answers');
+  assert.equal(readFileSync(`${file}.got`, 'utf8'), '1');
+  await ctx.close();
+});
 
 for (const [name, width, height, options] of CUT)
   test(`${name}: a request the host sees only the end of says so, and offers every answer its terminal shows, Yes and No`, { skip, timeout: 60_000 }, async () => {

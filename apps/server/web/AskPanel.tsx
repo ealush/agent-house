@@ -108,7 +108,18 @@ import { GATE_LABEL, GateActions, GateBack, GateText } from './GateView.tsx';
  * under the terminal): what it wants, then the command it wants to run (as code,
  * with its own description) or its question.
  */
-export function AskSummary({ w, id, onRead }: { w: Win; id?: string; /** Puts the card aside, where it's over the terminal it speaks of. */ onRead?: () => void }) {
+export function AskSummary({ w, id, onRead, aside }: { w: Win; id?: string; /** Puts the card aside, where it's over the terminal it speaks of. */ onRead?: () => void; /** It is aside: nobody sees it, or presses there. */ aside?: boolean }) {
+  // The request it said that part of may be missing. Once that's no longer so its place stays empty, until the request
+  // ends or is put aside: the answers right under it would all move up a row, and a press meant for one would give another.
+  // By when it was asked, as another size of the window may give the same request another id.
+  const [noted, setNoted] = useState<number | string | null>(null);
+  const request = w.lastAskAt ?? w.askId ?? null;
+  const parts = w.ask && !w.ask.gate ? readAsk(w.ask, w.detail, w.agent) : null;
+  // With none of its answers in sight, DenyOnly says where to give one.
+  // (`unseen` and not `cut`: only its end is on the screen, and all of it stands here.)
+  const missing = !!w.ask && !!parts && (!!parts.cut || (!!w.ask.unseen && w.ask.cut !== false)) && !(w.denies && w.ask.unseen && !w.ask.options?.length);
+  const now = missing ? request : aside ? null : noted;
+  if (now !== noted) setNoted(now);
   if (!w.ask) return null;
   // A screen in front of the prompt is read whole: its words are the instructions.
   if (w.ask.gate)
@@ -118,7 +129,7 @@ export function AskSummary({ w, id, onRead }: { w: Win; id?: string; /** Puts th
         <GateText text={w.ask.text} gate={w.ask.gate} />
       </div>
     );
-  const parts = readAsk(w.ask, w.detail, w.agent);
+  if (!parts) return null;
   return (
     <div className="ask-summary" id={id}>
       {/* The question says it all when it asks to send what's listed under it. */}
@@ -136,19 +147,18 @@ export function AskSummary({ w, id, onRead }: { w: Win; id?: string; /** Puts th
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {/* With none of its answers in sight, DenyOnly says where to give one. */}
-      {/* (`unseen` and not `cut`: only its end is on the screen, and all of it stands here.) */}
-      {(parts.cut || (w.ask.unseen && w.ask.cut !== false)) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && <CutNote onRead={onRead} />}
+      {(missing || (request !== null && noted === request)) && <CutNote onRead={onRead} gone={!missing} />}
     </div>
   );
 }
 
 /** Where the card is over the terminal it speaks of, the line itself makes way there. */
-function CutNote({ onRead }: { onRead?: () => void }) {
+function CutNote({ onRead, gone }: { onRead?: () => void; /** Only its place: hidden from eyes, keys and screen readers alike. */ gone?: boolean }) {
   const icon = <Icon name="alert" size={16} />;
-  if (!onRead) return <p className="ask-cut">{icon}Part of this may be missing. Read it in the terminal before you answer.</p>;
+  const className = `ask-cut${gone ? ' gone' : ''}`;
+  if (!onRead) return <p className={className}>{icon}Part of this may be missing. Read it in the terminal before you answer.</p>;
   return (
-    <button type="button" className="ask-cut" data-harmless onClick={onRead}>
+    <button type="button" className={className} data-harmless onClick={onRead}>
       {icon}
       <span>Part of this may be missing. <u>Read it in the terminal</u></span>
     </button>

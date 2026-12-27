@@ -80,7 +80,8 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   with it up), over a button to answer in the terminal. **The card folds**, to read the terminal it lies over: to one low bar, *Waiting for
   you* and **Answer**, which brings it back as it was. The terminal then has its room. The keyboard stays on the bar, so the key that folds, held or pressed twice, never answers in the terminal: a click or Shift+Tab goes there. As the request ends the terminal has the keyboard again, but for a key still down. Where part of a
   request may be missing and fewer than six rows are in sight, the line that says so is the button for it, *Read it in the terminal*;
-  elsewhere a small arrow in the heading's row is. Folded, no key approves; back again, its answers rest 400 ms, as a second press on
+  elsewhere a small arrow in the heading's row is. Once that line has stood there and all of it is in sight again, its place stays empty
+  until the request ends or is folded, on every card: the answers under it don't move up below a finger. Folded, no key approves; back again, its answers rest 400 ms, as a second press on
   Answer lands on one. The next request comes with its card (told in the same second, it stays folded). Nor does the card give an answer while
   anything lies over what it asks (`inSight.ts`: a menu, a notice, a phone's keyboard, by what is on top there), and for
   400 ms after: its answers are faded, and no press or key gives one. A phone's notices keep off it, a wide window's stand above its folded bar (`corner.ts`). Typing and

@@ -319,7 +319,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
                     <Icon name="chevron-down" size={16} />
                   </button>
                 {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-                  {w.ask.kind !== 'choice' && <AskSummary w={w} key={w.askId ?? ''} onRead={few === at ? fold : undefined} />}
+                  {w.ask.kind !== 'choice' && <AskSummary w={w} key={at} onRead={few === at ? fold : undefined} aside={folded} />}
                   {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
                     // A phone can't comfortably drive a picker through the key bar: answer it here.
                     <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
