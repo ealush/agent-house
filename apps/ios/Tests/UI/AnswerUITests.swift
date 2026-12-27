@@ -242,6 +242,49 @@ final class AnswerUITests: XCTestCase {
         }
     }
 
+    /// The host reads a request off the terminal the card lies over. At the largest text the two chased each other,
+    /// every second and a half: the card with its Yes left the terminal too short to show all of the request, the one
+    /// without gave it the room back. At every size the card holds still.
+    func testTheCardOverTheTerminalStandsStill() async throws {
+        // Paired at an ordinary size, where all of the form is on the screen.
+        try launch(touch: true)
+        let arguments = app.launchArguments
+        for size in ["AccessibilityXXXL", "XXXL", "L"] {
+            app.terminate()
+            app.launchArguments = arguments + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategory\(size)"]
+            try launch(touch: true)
+            try await ask("/rotate")
+            let uid = try await host.uid(Self.session)
+            app.open(URL(string: "agenthub://local/\(uid)?view=terminal")!)
+            let card = app.buttons["Copy code"].firstMatch.waitForExistence(timeout: 15)
+            // Its window is the phone's now, and the host has read the request off it again.
+            try await Task.sleep(for: .seconds(8))
+            let seen = await cardsSeen(for: 10)
+            attach("card over the terminal, \(size)")
+            // The session goes back to its messages first, whatever was seen: the next test opens it there.
+            app.open(URL(string: "agenthub://local/\(uid)?view=gui")!)
+            try await host.reset(Self.session)
+            guard try await host.waits(Self.session, false) else { throw Failure("\(size): it still waits") }
+            guard card, seen.first != "no card" else { throw Failure("\(size): no card over the terminal") }
+            guard seen.count == 1 else { throw Failure("\(size): the card changed \(seen.count - 1) times in 10 s: \(seen.prefix(4).joined(separator: ", then "))") }
+        }
+    }
+
+    /// The card over the terminal as it stood, one entry each time it changed: where its command and its answers are.
+    /// Read as they're drawn, never asked whether they can be tapped: of one that's just gone that's a failure.
+    private func cardsSeen(for seconds: TimeInterval) async -> [String] {
+        let parts = [("command", app.buttons["Copy code"].firstMatch), ("Yes", answer("Yes")), ("No", answer("No, and tell"))]
+        let end = Date(timeIntervalSinceNow: seconds)
+        var seen: [String] = []
+        repeat {
+            let now = parts.compactMap { name, element in (try? element.snapshot()).map { "\(name) at \(Int($0.frame.minY.rounded()))" } }
+            let card = now.isEmpty ? "no card" : now.joined(separator: " ")
+            if seen.last != card { seen.append(card) }
+            try? await Task.sleep(for: .milliseconds(200))
+        } while Date() < end
+        return seen
+    }
+
     /// On the screen and tappable, after scrolling at most as a person would.
     private func reach(_ answer: XCUIElement, _ place: String) throws {
         guard answer.waitForExistence(timeout: 10) else { throw Failure("\(place): no \(answer)") }
