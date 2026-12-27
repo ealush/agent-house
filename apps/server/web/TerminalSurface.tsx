@@ -20,10 +20,13 @@ import { noFilesFor } from './machines.ts';
 import { toast } from './toast.tsx';
 import { useAsked } from './asked.ts';
 import { Icon } from './icons.tsx';
+import { keyboardFirst } from './hardwareKeyboard.ts';
 
 /** What answers a request on its card, and the keys that only move you there. */
 const ANSWERS = '.ask-option, .actions .btn:not([data-harmless])';
 const MOVES = /^(Tab|Escape|Arrow.*|Shift|Control|Alt|Meta)$/;
+/** Fewer rows of the terminal than this over the card, and reading there starts with putting the card aside. */
+const FEW_ROWS = 6;
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
@@ -51,7 +54,12 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       term.current?.focus();
     },
     focus: () => term.current?.focus(),
-    focusAsk: () => askRef.current?.focus() ?? false,
+    focusAsk: () => {
+      if (!askRef.current) return false;
+      if (!folded) return askRef.current.focus();
+      unfold();
+      return true;
+    },
     seesAsk: () => sees.current(),
     selection: () => term.current?.selection() ?? '',
   }));
@@ -92,12 +100,30 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const over = useRef<HTMLDivElement>(null);
   const asked = useRef<string | null | undefined>(null);
   const sees = useRef((): boolean => true);
+  // Put aside to read the terminal under it, this request's card is one low bar. By when it was asked: another size of the
+  // window (a phone's keyboard coming up to scroll or type there) may give the same request another id. The next one comes unfolded.
+  const at = w.lastAskAt ?? w.askId ?? '';
+  const [aside, setAside] = useState<{ at: number | string; folded: boolean } | null>(null);
+  /** The request whose card left few rows of the terminal once: its way there stays, whatever the size does next. */
+  const [few, setFew] = useState<number | string | null>(null);
+  const folded = card && aside?.at === at && aside.folded;
+  const put = useRef(false);
+  put.current = folded;
+  const fold = () => setAside({ at, folded: true });
+  const unfold = () => setAside({ at, folded: false });
+  useLayoutEffect(() => {
+    if (!card || aside?.at !== at || !keyboardFirst()) return;
+    // The terminal's while it's read; the question's again with its card. No finger here, whose keyboard would take the room.
+    if (aside.folded || !askRef.current?.focus()) term.current?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [aside]);
   // No answer to what you can't see: a notice, a menu, a phone's keyboard, whatever is over it. Looked at as you press, and
   // now and then for how the answers look.
   useLayoutEffect(() => {
     const foot = over.current;
     if (!foot || !card) return;
     const steady = steadily(() => {
+      if (put.current) return false;
       const said = foot.querySelector('.ask-command');
       return !said || inSight(said, foot);
     });
@@ -112,7 +138,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     const down = () => void (blind = !look());
     const stop = (e: Event) => {
       const key = e instanceof KeyboardEvent;
-      if (key ? MOVES.test(e.key) : !(e.target as Element).closest(ANSWERS)) return;
+      const target = e.target as Element;
+      if (key ? MOVES.test(e.key) || (/^( |Enter)$/.test(e.key) && target.closest('[data-harmless]')) : !target.closest(ANSWERS)) return;
       if (look() && !(blind && (e as MouseEvent).detail > 0)) return;
       e.preventDefault();
       e.stopPropagation();
@@ -136,16 +163,19 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     // Another request begins at its beginning, wherever the one before it was scrolled to.
     if (asked.current !== w.askId) foot.scrollTop = 0;
     asked.current = w.askId;
-    let put = foot.scrollTop;
+    let begins = foot.scrollTop;
     /** More of its answers is below: a fade over its edge says so. */
     const sign = () => foot.classList.toggle('more-below', foot.scrollTop < foot.scrollHeight - foot.clientHeight - 4);
     const measure = () => {
       const all = foot.firstElementChild as HTMLElement;
       const said = foot.querySelector<HTMLElement>('.ask-command');
       const answers = [...foot.querySelectorAll<HTMLElement>('.ask-option, .ask-banner .actions .btn')];
-      const moved = Math.abs(foot.scrollTop - Math.min(put, foot.scrollHeight - foot.clientHeight)) > 1;
+      const moved = Math.abs(foot.scrollTop - Math.min(begins, foot.scrollHeight - foot.clientHeight)) > 1;
       const was = foot.scrollTop;
-      if (said && answers.length) {
+      if (folded) {
+        foot.classList.remove('no-room');
+        box.style.setProperty('--last-rows', '0px');
+      } else if (said && answers.length) {
         // As it all stands with room for it: then what of it gives way.
         foot.scrollTop = 0;
         foot.classList.remove('no-room');
@@ -173,11 +203,14 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
         box.style.setProperty('--last-rows', `${fits?.free ?? 0}px`);
         foot.style.scrollPaddingTop = `${end - first}px`;
         // It begins with what it asks where there's no room for all of it.
-        put = Math.min(first - top, foot.scrollHeight - foot.clientHeight);
-        foot.scrollTop = moved ? was : put;
+        begins = Math.min(first - top, foot.scrollHeight - foot.clientHeight);
+        foot.scrollTop = moved ? was : begins;
       } else for (const own of ['--ask-room', '--last-rows']) box.style.removeProperty(own);
       sign();
-      term.current?.cover(foot.offsetHeight - parseFloat(getComputedStyle(box).paddingBottom));
+      const covers = foot.offsetHeight - parseFloat(getComputedStyle(box).paddingBottom);
+      term.current?.cover(covers);
+      const row = term.current?.row() ?? 0;
+      if (!folded && row && box.clientHeight - foot.offsetHeight < FEW_ROWS * row) setFew(at);
     };
     measure();
     foot.addEventListener('scroll', sign, { passive: true });
@@ -195,7 +228,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
       // The next request's card begins at the agent's last words again.
       term.current?.cover(0);
     };
-  }, [card, asking, w.askId]);
+  }, [card, asking, w.askId, folded]);
 
   async function pasteClipboard() {
     if (pasting) return;
@@ -229,7 +262,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
         <Terminal ref={term} key={w.key} hidden={hidden} windowId={w.id} wsUrl={client.wsUrl} transformInput={transform} onGone={refresh} />
         {/* Over the terminal's lower part, and no row of it: its height is the size the host is told, and the host reads the request off that window. */}
         {(asking || card) && (
-          <div className="term-foot" ref={over}>
+          <div className={`term-foot ${folded ? 'folded' : ''}`} ref={over}>
             <div>
               {/* What it asks you itself is answered in its chat. Over the request's own bar, which stays where it is. */}
               {asking && (
@@ -240,11 +273,30 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
                 </button>
               )}
 
+              {folded && (
+                <div className="ask-folded">
+                  <span>Waiting for you</span>
+                  <button type="button" className="btn small" data-harmless aria-expanded={false} onClick={unfold}>
+                    Answer
+                  </button>
+                </div>
+              )}
               {card && w.ask && (
                 <div className="ask-banner">
-                  <p className="no-room-words">No room here to show what it asks beside its answers. Answer it in the terminal, or make this window taller.</p>
+                  <div className="no-room-words">
+                    <p>
+                      No room here to show what it asks beside its answers.
+                      {coarse() ? <span className="with-keyboard"> Close the keyboard for more.</span> : ' Make this window taller for more.'}
+                    </p>
+                    <button type="button" className="to-terminal" data-harmless onClick={fold}>
+                      Answer it in the terminal
+                    </button>
+                  </div>
+                  <button type="button" className="icon-btn ask-fold" data-harmless aria-label="Fold this card" title="Fold this card" aria-expanded onClick={fold}>
+                    <Icon name="chevron-down" size={16} />
+                  </button>
                 {/* The same summary as the Inbox and the GUI; the screen itself is right above. */}
-                  {w.ask.kind !== 'choice' && <AskSummary w={w} key={w.askId ?? ''} />}
+                  {w.ask.kind !== 'choice' && <AskSummary w={w} key={w.askId ?? ''} onRead={few === at ? fold : undefined} />}
                   {w.ask.options?.length || w.ask.gate || ((w.ask.questions?.length || w.ask.dialog) && coarse()) ? (
                     // A phone can't comfortably drive a picker through the key bar: answer it here.
                     <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />

@@ -34,8 +34,10 @@ const ANOTHER: [string, number, number, BrowserContextOptions][] = [['another on
 const NOTICED: [string, number, number, number][] = [['noticed on its side', 844, 390, 1], ['noticed on a phone', 390, 440, 1], ['noticed on a low phone', 390, 370, 1], ['noticed by three', 844, 390, 3], ['noticed by three on a phone', 390, 440, 3]];
 /** Longer than the terminal: its beginning is out of the host's sight. */
 const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a desktop', 1280, 720, {}], ['cut in a low window', 1280, 420, {}], ['cut on a phone', 390, 676, PHONE], ['cut on its side', 844, 390, PHONE]];
+/** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
+const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = [...CUT.map(([name]) => name), 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -146,7 +148,7 @@ const cards = (page: Page, ms: number) => page.evaluate((ms) => new Promise<stri
 
 /** The words of the terminal in sight: under its room's top edge and over the card, whole rows only. */
 const inSight = (page: Page) => page.evaluate(() => {
-  const [top, foot] = [document.querySelector('.term')!.getBoundingClientRect().top, document.querySelector('.ask-banner')!.getBoundingClientRect().top];
+  const [top, foot] = [document.querySelector('.term')!.getBoundingClientRect().top, document.querySelector('.ask-folded, .ask-banner')!.getBoundingClientRect().top];
   return [...document.querySelectorAll<HTMLElement>('.xterm-rows > div')].filter((r) => { const at = r.getBoundingClientRect(); return at.top >= top - 1 && at.bottom <= foot; }).map((r) => r.innerText.trimEnd()).filter(Boolean);
 });
 
@@ -578,7 +580,121 @@ for (const [name, width, height, options] of CUT)
     assert.deepEqual([seen.none, seen.wrong, seen.reached], [false, [], 3], JSON.stringify(seen));
     const [note, foot] = await Promise.all(['.ask-cut', '.term-foot'].map(async (q) => (await page.locator(q).boundingBox())!));
     assert.ok(note.y >= foot.y - 1 && note.y + note.height <= foot.y + foot.height + 1, 'the note is in sight');
-    await page.locator('.ask-banner .ask-option').first().click();
+    const yes = page.locator('.ask-banner .ask-option').first();
+    // A mouse on a phone makes everything mouse-sized as it comes: the card moves, and that press rightly gives nothing.
+    await (options.hasTouch ? yes.tap() : yes.click());
     await until(async () => existsSync(`${files.get(name)![0]}.got`), 5000, 'its Yes answers');
     await ctx.close();
   });
+
+/** What's in sight of the card, and of the terminal over it. */
+const over = (page: Page) => page.evaluate(() => {
+  const at = (q: string) => [...document.querySelectorAll<HTMLElement>(q)].filter((e) => e.offsetHeight).map((e) => e.getBoundingClientRect());
+  const [foot, room, row] = [at('.term-foot')[0], at('.term-room')[0], at('.xterm-rows > div')[0]];
+  return { answers: at('.term-foot .ask-option').length, bar: foot.height, rows: Math.floor((foot.top - room.top) / row.height), keyboard: document.activeElement?.className ?? '' };
+});
+
+for (const [name, width, height, options] of FOLDS) {
+  const [engine, type, path] = ENGINES.find(([e]) => name.endsWith(e)) ?? ENGINES[0];
+  test(`${name}: at ${width}x${height} "Read it in the terminal" puts the card aside for it, and Answer brings it back`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const { ctx, page, told } = await open(name, width, height, 12, options, own ?? browser);
+    asks(name);
+    const phone = !!options.hasTouch;
+    const press = (at: { x: number; y: number }) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+    const middle = async (l: ReturnType<Page['locator']>) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const got = () => existsSync(`${files.get(name)![0]}.got`);
+    const read = page.locator('button.ask-cut', { hasText: 'Read it in the terminal' });
+    await read.waitFor();
+    await page.waitForTimeout(900);
+    const before = await over(page);
+    assert.ok(before.rows < 6 && before.answers === 3, JSON.stringify(before));
+    if (phone) assert.ok((await read.boundingBox())!.height >= 44, 'a finger finds it');
+    const sizes = told.length;
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-1.png`) });
+    await press(await middle(read));
+    const bar = page.locator('.ask-folded');
+    await bar.waitFor();
+    await page.waitForTimeout(700);
+    const aside = await over(page);
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-2.png`) });
+    assert.ok(aside.answers === 0 && aside.bar <= 56 && aside.rows >= before.rows + 6, JSON.stringify([before, aside]));
+    assert.equal(/xterm-helper/.test(aside.keyboard), !phone, 'the terminal has the keyboard, where no finger would raise one over it');
+    assert.ok((await inSight(page)).some((l) => l.includes('No, and tell Claude')), (await inSight(page)).slice(-3).join(' | '));
+    // Pressed twice, the second press lands where the card has just come back.
+    const answer = await middle(bar.getByRole('button', { name: 'Answer' }));
+    await press(answer);
+    await press(answer);
+    await page.waitForTimeout(100);
+    await press(answer);
+    await page.waitForTimeout(900);
+    const back = await over(page);
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-3.png`) });
+    assert.deepEqual([back.answers, back.bar, got()], [3, before.bar, false], 'as it was, and nothing answered');
+    assert.equal(told.length, sizes, 'the host is told no size for it');
+    const yes = page.locator('.ask-banner .ask-option').first();
+    await (phone ? yes.tap() : yes.click());
+    await until(got, 5000, 'its Yes answers');
+    await bar.waitFor({ state: 'detached' });
+    await ctx.close();
+  });
+}
+
+test('a card with room can be folded too, at no cost of a row; the next request comes with its card', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded anywhere';
+  const { ctx, page } = await open(name, 1280, 720, 12, {});
+  asks(name);
+  const small = page.getByRole('button', { name: 'Fold this card' });
+  await small.waitFor();
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator('button.ask-cut', { hasText: 'Read it in the terminal' }).count(), 0, 'all of it is there');
+  const high = () => page.evaluate(() => document.querySelector<HTMLElement>('.ask-banner')!.offsetHeight);
+  const was = await high();
+  await page.addStyleTag({ content: '.ask-fold { display: none !important; }' }).then(async (tag) => { assert.equal(await high(), was, 'no row of its own'); await tag.evaluate((el) => el.remove()); });
+  await small.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.ask-folded').waitFor();
+  assert.match((await over(page)).keyboard, /xterm-helper/);
+  // The key that approves gives no answer that isn't in sight.
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Control+Alt+Enter');
+  await page.waitForTimeout(600);
+  const got = () => existsSync(`${files.get(name)![0]}.got`);
+  assert.ok(!got(), 'the agent heard nothing');
+  // By key it comes back with the keyboard on the question; held down, that key answers nothing.
+  await page.getByRole('button', { name: 'Answer', exact: true }).focus();
+  for (let i = 0; i < 20; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(50); }
+  await page.keyboard.up('Enter');
+  await page.waitForFunction(() => document.activeElement?.closest('.ask-panel'));
+  await page.waitForTimeout(300);
+  assert.ok(!got(), 'a key held down answers nothing');
+  await small.click();
+  await page.locator('.ask-folded').waitFor();
+  writeFileSync(`${files.get(name)![0]}.next`, command(8).replaceAll('rotate', 'publish'));
+  await page.locator('.ask-banner', { hasText: 'publish' }).waitFor();
+  assert.equal(await page.locator('.ask-folded').count(), 0);
+  assert.ok(!got(), 'and nothing was answered');
+  await ctx.close();
+});
+
+test('where the card has no room for its answers, it can be put aside to give them in the terminal', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded without room';
+  const { ctx, page } = await open(name, 390, 300, 12, PHONE);
+  asks(name);
+  await page.locator('.term-foot.no-room').waitFor();
+  await page.waitForTimeout(500);
+  const before = await over(page);
+  if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-1.png`) });
+  assert.ok(!(await page.locator('.with-keyboard').isVisible()), 'no keyboard to close');
+  await page.evaluate(() => (document.documentElement.dataset.keyboard = ''));
+  assert.equal((await page.locator('.no-room-words > p').innerText()).trim(), 'No room here to show what it asks beside its answers. Close the keyboard for more.');
+  await page.evaluate(() => delete document.documentElement.dataset.keyboard);
+  await page.getByRole('button', { name: 'Answer it in the terminal' }).tap();
+  await page.locator('.ask-folded').waitFor();
+  await page.waitForTimeout(500);
+  if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-2.png`) });
+  const aside = await over(page);
+  assert.ok(aside.rows > before.rows, JSON.stringify([before, aside]));
+  await ctx.close();
+});
