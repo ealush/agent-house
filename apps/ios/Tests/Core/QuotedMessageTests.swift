@@ -51,6 +51,24 @@ private func box(_ drawing: String, _ quotes: String...) -> (QuotedMessage, Int)
     #expect(shown(message, caret) == "¶\n\n¶\n|\nBelow" && message.quotes == ["first", "second"], "behind it, under it")
 }
 
+@Test func aQuoteTakesTheEmptyLinesRightAboveIt() {
+    var (message, caret) = box("One\n\n\nTwo\n\n \n|")
+    caret = message.insert("q", at: caret)
+    #expect(shown(message, caret) == "One\n\n\nTwo\n¶\n|", "those between words stay")
+
+    (message, caret) = box("One\n\n\n|Two")
+    caret = message.insert("q", at: caret)
+    #expect(shown(message, caret) == "One\n¶\n|\nTwo", "over a line as well")
+
+    (message, caret) = box("¶\n\n\n|", "first")
+    caret = message.insert("second", at: caret)
+    #expect(shown(message, caret) == "¶\n\n¶\n|" && message.quotes == ["first", "second"], "one stays between two quotes")
+
+    (message, caret) = box("\n\n|")
+    caret = message.insert("q", at: caret)
+    #expect(shown(message, caret) == "¶\n|")
+}
+
 @Test func aQuoteGoesInAtTheRightLetterPastEmojiAndHebrew() {
     var (message, caret) = box("👩‍👩‍👧 שלום|\nעוד")
     caret = message.insert("q", at: caret)

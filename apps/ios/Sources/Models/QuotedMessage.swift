@@ -102,8 +102,9 @@ struct QuotedMessage: Equatable, Sendable {
 
     /// Puts a quote in where you write, and says where the caret goes: the empty line under it.
     /// On an empty line it takes that line; at the start of one it goes over it, further in under
-    /// it, and from anywhere in a fence of code under the fence. Two quotes keep an empty line
-    /// between them. Quoted twice with nothing between, it's the quote already there.
+    /// it, and from anywhere in a fence of code under the fence. The empty lines right above it go,
+    /// as they would when it's sent; two quotes keep one between them. Quoted twice with nothing
+    /// between, it's the quote already there.
     mutating func insert(_ body: String, at caret: Int) -> Int {
         let quote = body.trimmingCharacters(in: .whitespacesAndNewlines)
         var units = Array(text.utf16)
@@ -125,13 +126,23 @@ struct QuotedMessage: Equatable, Sendable {
         }
         let mark: Int
         if takes || over {
-            let follows = start >= 2 && units[start - 2] == Self.markUnit
-            units.replaceSubrange(start..<(takes ? end : start), with: (follows ? [Self.newline] : []) + [Self.markUnit] + (over ? [Self.newline] : []))
-            mark = follows ? start + 1 : start
+            // Where the line starts that the first of the empty ones above is on.
+            var top = start
+            while top > 0 {
+                let line = (units[..<(top - 1)].lastIndex(of: Self.newline) ?? -1) + 1
+                guard Self.isBlank(units[line..<(top - 1)]) else { break }
+                top = line
+            }
+            let follows = top >= 2 && units[top - 2] == Self.markUnit
+            units.replaceSubrange(top..<(takes ? end : start), with: (follows ? [Self.newline] : []) + [Self.markUnit] + (over ? [Self.newline] : []))
+            mark = follows ? top + 1 : top
         } else {
-            let follows = end > 0 && units[end - 1] == Self.markUnit
-            units.insert(contentsOf: (follows ? [Self.newline] : []) + [Self.newline, Self.markUnit], at: end)
-            mark = end + (follows ? 2 : 1)
+            // Only a fence nothing closes can end in empty lines.
+            var last = end
+            while let line = units[..<last].lastIndex(of: Self.newline), Self.isBlank(units[(line + 1)..<last]) { last = line }
+            let follows = last > 0 && units[last - 1] == Self.markUnit
+            units.replaceSubrange(last..<end, with: (follows ? [Self.newline] : []) + [Self.newline, Self.markUnit])
+            mark = last + (follows ? 2 : 1)
         }
         quotes.insert(quote, at: before)
         return under(mark, in: &units)

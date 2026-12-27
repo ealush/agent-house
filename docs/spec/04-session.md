@@ -363,7 +363,8 @@ conversation's "Working" line say so.
 - **Quotes** stand in the message where you write them, as many as you like: a
   quote goes in under the line the caret is on (over it from the line's very
   start, under a fence of code from anywhere in it; a box never focused: at the
-  end), and the caret stands on an empty line under it. In the box it's a
+  end), and the caret stands on an empty line under it. The empty lines right
+  above it go; those between words stay. In the box it's a
   quotation, its first lines beside a bar: a tap edits it (app), its × takes all
   of it out, as Backspace right under it does (the first press marks it), and
   Undo brings it back. The message carries each as `> ` lines in its place, a
