@@ -199,6 +199,25 @@ test('at its limit when the machine stops, its reset passes while it’s off: it
   }
 });
 
+test('at its limit when tmux stops, and restored by you before the reset: it goes on at the reset, once', async () => {
+  const ah = await startBed({ recovery: { ...fast, auto: true }, interruptions: { autoRestore: false } });
+  try {
+    const s = await launch(ah, 'claude', ah.project, 'By hand');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 25 exact' } });
+    const reset = await atLimit(ah, s.uid);
+    ah.tmux('kill-server');
+    await until(async () => (await http(ah, 'POST', '/api/interruptions/restore', { body: { uids: [s.uid] } })).json().restored?.length === 1, 15000, 'restored');
+    assert.ok(Date.now() / 1000 < reset - 3, 'before its reset');
+    const times = async () => ((await transcriptOf(ah, s.uid)) ?? '').split(`Got: ${CONT}`).length - 1;
+    await until(async () => (await times()) > 0, reset * 1000 - Date.now() + 20000, 'gone on').catch(async (e) => assert.fail(`${e.message}: ${await answers(ah, s.uid)}`));
+    assert.ok(Date.now() / 1000 >= reset, 'not before it');
+    await new Promise((res) => setTimeout(res, 5000));
+    assert.equal(await times(), 1);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('ended twice at once while it works, with "Keep going" on: both are answered, and it stays ended', async () => {
   const ah = await startBed({ recovery: fast });
   try {

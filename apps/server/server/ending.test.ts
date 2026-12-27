@@ -443,8 +443,8 @@ test('and it can’t be brought back then: said once', async (t) => {
   assert.deepEqual([s.did.length, s.alerts, s.state()], [3, ['A session couldn’t be brought back'], 'failed']);
 });
 
-for (const [at, limited] of [['at its limit', true], ['mid-turn', false]] as const)
-  test(`cut off ${at} and brought back by ah itself: ${limited ? 'the limit still stands, and it goes on at its reset, once' : 'its note told it, and nothing more is sent'}`, async (t) => {
+for (const [at, limited, by] of [['at its limit', true, 'ah'], ['at its limit', true, 'you'], ['mid-turn', false, 'ah'], ['mid-turn', false, 'you']] as const)
+  test(`cut off ${at} and brought back by ${by === 'ah' ? 'ah itself' : 'you'}: ${limited ? 'the limit still stands, and it goes on at its reset, once' : 'its note told it, and nothing more is sent'}`, async (t) => {
     let x: Interruptions;
     const s = await bed(t, {});
     await s.tick({ status: 'busy' });
@@ -470,10 +470,10 @@ for (const [at, limited] of [['at its limit', true], ['mid-turn', false]] as con
       queue: { items: () => [], first: (_uid: string, i: { id: string }) => void notes.push(i.id), clear: () => {} },
       resume: async (uid: string) => (s.back(), { uid, windowId: '@2', resumed: true }),
       transcript: async () => null,
-      settle: (uid: string, why: string, byAh: boolean) => s.engine.settle(uid, why, byAh),
+      settle: (uid: string, why: string) => s.engine.settle(uid, why),
       changed: () => {},
     } as never);
-    await x.restore('u1', { by: 'ah', incident: 'x' });
+    await x.restore('u1', by === 'ah' ? { by, incident: 'x' } : {});
     assert.deepEqual([s.state(), notes.length], limited ? ['scheduled', 0] : [undefined, 1]);
     s.at('08:59:00');
     await s.tick({});
