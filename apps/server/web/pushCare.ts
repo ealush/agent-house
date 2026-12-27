@@ -18,6 +18,26 @@ export async function renewPush(): Promise<PushEvents | null> {
   return want;
 }
 
+let tell: (on: boolean) => void = () => {};
+let keeping = false;
+
+/**
+ * Asked now, and again whenever this page comes back: the host answers after having been away (it may
+ * have forgotten whose alerts these are), the page is shown, an alert is tapped. `on`: whether they're on.
+ */
+export function keepPush(on: (on: boolean) => void) {
+  tell = on;
+  const ask = () => void renewPush().then((e) => tell(!!e), () => {});
+  ask();
+  // Where an alert took a page there anew (server/push.ts STOPPED): ah's own address again.
+  if (location.pathname === '/index.html') history.replaceState(history.state, '', `/${location.search}${location.hash}`);
+  if (keeping) return;
+  keeping = true;
+  addEventListener('ah:host-back', ask);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && ask());
+  navigator.serviceWorker.addEventListener('message', (e) => e.data?.type === 'ah:open' && ask());
+}
+
 /**
  * Alerts that are done with: needing you once the session moved on, one saying it no longer needs
  * you (sw.js resolved) once you're back, any about a session once it's on screen.

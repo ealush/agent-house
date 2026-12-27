@@ -124,8 +124,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {/* Where a yes is withheld, DenyOnly says where to give it. */}
-      {parts.cut && !(w.denies && w.ask.unseen) && (
+      {/* With none of its answers in sight, DenyOnly says where to give one. */}
+      {(parts.cut || w.ask.unseen) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
@@ -222,8 +222,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const asking = nameOf(w);
   useLayoutEffect(() => asksAnew(root.current), [asking]);
   if (!ask) return null;
-  // Its No is Deny's, where a yes is for the terminal.
-  const options = ask.unseen && w.denies ? [] : (ask.options ?? []);
+  const options = ask.options ?? [];
+  // It has a way to the terminal of its own.
+  const denyOnly = !options.length && w.denies;
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
   // Declines the question; the conversation goes on in words, so the box gets the keyboard.
   const asks = dialog?.question ?? ask.questions?.[0]?.question;
@@ -331,10 +332,10 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
               </div>
             )
           )}
-          {ask.gate?.back || (onUseTerminal && !w.denies) || !compact ? (
+          {ask.gate?.back || (onUseTerminal && !denyOnly) || !compact ? (
             <div className="actions">
               {ask.gate?.back && <GateBack w={w} client={client} rests={rests ? RESTS : {}} />}
-              <MoreWays onUseTerminal={w.denies ? undefined : onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
+              <MoreWays onUseTerminal={denyOnly ? undefined : onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
             </div>
           ) : null}
         </>

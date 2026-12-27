@@ -526,7 +526,7 @@ test('a browser hears of sessions only while its sign-in holds; run out, it is t
   push.unsubscribe(SUB(20).endpoint);
 });
 
-test('a browser from before ah kept its sign-in is told so as ah starts, and again later if it was not reached', async (t) => {
+test('a browser from before ah kept its sign-in is told so once an open page had time to come back, and again later if it was not reached', async (t) => {
   const push = fresh();
   const webpush = (await import('web-push')).default;
   const tries: string[] = [];
@@ -540,6 +540,9 @@ test('a browser from before ah kept its sign-in is told so as ah starts, and aga
   delete (push as any).devices.get(SUB(22).endpoint).signIn;
   push.holds = (id) => !!id;
   const turn = () => new Promise((r) => setImmediate(r));
+  push.tellStopped();
+  assert.deepEqual(tries, [], 'ah may be open there: it has two minutes to say so');
+  (push as any).began -= 120_000;
   push.tellStopped();
   await turn();
   up = true;
