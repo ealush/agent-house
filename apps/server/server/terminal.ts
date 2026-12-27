@@ -88,6 +88,29 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.floor(n))) : fallback;
 }
 
+/**
+ * Opens the viewer on its window, and ends it with that window. The windows of a group are all its
+ * sessions', so tmux moved a viewer whose window closed on to the next one: another session's agent
+ * got what was typed for the closed one, and its size. tmux runs the hook in the step that moved the
+ * viewer, before it reads another key or gives the next window a size, which nothing out here could.
+ * (The session goes, not only its client: one that is leaving would still give its size.)
+ *
+ * A window you go to with tmux's own keys (prefix n) is yours to be on: `@ah-on` follows, and it's
+ * that one's end that counts from there.
+ */
+export function staysOn(viewer: string, windowId: string): string[] {
+  const here = `=${viewer}`;
+  const there = (id: string) => `#{W:#{?#{==:#{window_id},${id}},1,}}`;
+  const end = `kill-session -t '${here}'`;
+  return [
+    ';', 'set-option', 'detach-on-destroy', 'on',
+    ';', 'set-option', '@ah-on', windowId,
+    ';', 'set-hook', 'session-window-changed', `if-shell -F -t '${here}:' '${there('#{@ah-on}')}' "set-option -F -t '${here}' @ah-on '#{window_id}'" "${end}"`,
+    // Closed since we looked: never left on whichever window the group had open.
+    ';', 'if-shell', '-F', there(windowId), `select-window -t '${viewer}:${windowId}'`, end,
+  ];
+}
+
 export async function attach(ws: WebSocket, windowId: string, cols: number, rows: number, device: string, client: string | null = null): Promise<void> {
   // Held until it's listened to: keys typed while we look aren't lost.
   ws.pause();
@@ -116,7 +139,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
       // Let TUI apps copy to the browser clipboard via OSC 52: tmux forwards the
       // sequence to the viewer PTY, where xterm's ClipboardAddon writes it out.
       ';', 'set-option', 'set-clipboard', 'on',
-      ';', 'select-window', '-t', `${viewer}:${windowId}`,
+      ...staysOn(viewer, windowId),
     ],
     {
       name: 'xterm-256color',
@@ -161,7 +184,10 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   term.onExit(() => {
     flush();
     cleanup();
-    if (ws.readyState === ws.OPEN) ws.close(1000, 'detached');
+    // Its window went (4404: a page doesn't ask for it again), or only this terminal did.
+    void windowExists(windowId).catch(() => true).then((there) => {
+      if (ws.readyState === ws.OPEN) there ? ws.close(1000, 'detached') : ws.close(4404, 'window not found');
+    });
   });
 
   ws.on('message', (raw, isBinary) => {
