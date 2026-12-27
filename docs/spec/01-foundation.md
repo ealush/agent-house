@@ -188,6 +188,14 @@ counted, and the count is part of `askId` (`server/answers.ts`). It moves on onl
 was seen to go, or four seconds passed; no redraw moves it. So the same tap again never answers the next request. An
 answer typed in the terminal itself isn't counted: there, only a hook's report tells the two apart.
 
+Where only a command's end is in sight (a phone's narrow terminal), the request is said with all of it, from
+the conversation, once that's proven to be this one: the hook told of one request that waits, the call is that one to
+the letter, its spaces and line breaks too, and the rows in sight are its end and not that of another that asked before
+or may ask yet. It's proven anew at every look. Then the card doesn't say that part is missing (`ask.unseen` without
+`ask.cut`). `ask.unseen` stays, and with it everything about Approve and other sessions; an alert and an event to
+another session say no more of it than the screen had. Without that proof, or for a command of more than 16,000
+characters, it stands as the screen has it, with the note.
+
 Nothing inside a request is ever taken for something that moves: only a spinner over it or
 under it, and the countdown under the line that ends Claude Code's command. (On a sign-in there's nothing
 to approve: a spinner is that wherever it stands alone, beside the field too.) Right before
