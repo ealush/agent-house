@@ -121,7 +121,7 @@ if (!STATIC[mode]) draw(screen());
 process.on('SIGUSR2', () => {
   replaced = true;
   if (mode === 'rows') COLORS = ['Blue', 'Red', 'Green'];
-  draw(STATIC[mode] ? AFTER : screen());
+  draw(mode === 'words' ? ['READY', 'Which size do you want?'] : STATIC[mode] ? AFTER : screen());
 });
 
 process.stdin.on('data', (chunk) => {

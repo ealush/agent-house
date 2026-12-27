@@ -2,7 +2,7 @@
   "api": 28,
   "features": {
     "activityPush": 1,
-    "answerOnce": 1,
+    "answerOnce": 2,
     "askUser": 2,
     "attachedTerminal": 2,
     "capabilities": 1,
