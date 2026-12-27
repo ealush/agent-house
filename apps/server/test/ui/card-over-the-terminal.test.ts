@@ -522,9 +522,9 @@ for (const [engine, type, path] of ENGINES)
     const yes = page.locator('.ask-banner .ask-option').first();
     await yes.waitFor();
     await page.waitForTimeout(1200);
-    const heard = async (what: string, want = false) => {
+    const heard = async (what: string) => {
       await page.waitForTimeout(700);
-      assert.equal(existsSync(`${files.get(name)![0]}.got`), want, what);
+      assert.equal(existsSync(`${files.get(name)![0]}.got`), false, what);
     };
     const at = (await yes.boundingBox())!;
     const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
@@ -565,8 +565,9 @@ for (const [engine, type, path] of ENGINES)
     await page.waitForTimeout(400);
     await press();
     await heard('the press that takes it away');
+    await until(async () => !(await faded()), 5000, 'it looks itself again');
     await press();
-    await heard('with nothing over it', true);
+    await until(() => existsSync(`${files.get(name)![0]}.got`), 5000, 'with nothing over it one press answers');
     await ctx.close();
   });
 
