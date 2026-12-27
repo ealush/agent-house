@@ -482,7 +482,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
         <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} {...rests} onClick={() => void pick(o.key)}>
-          <kbd>{byDigit(`${i + 1}`) === o ? i + 1 : o.key.toUpperCase()}</kbd>
+          <kbd>{o.key.startsWith('nav:') || byDigit(`${i + 1}`) === o ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
             <span className="ask-label" dir="auto"><Coded text={o.label.replace(TERMINAL_KEY, '')} /></span>
             {o.description && <span className="ask-desc" dir="auto"><Coded text={o.description} /></span>}

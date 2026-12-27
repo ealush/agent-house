@@ -36,11 +36,12 @@ const engineOf = async (name: string) => {
 };
 
 type Status = 'waiting' | 'busy' | 'idle';
-type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; /** Its answers have letters. */ lettered?: boolean; chat?: boolean };
+type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; /** Its answers have letters. */ lettered?: boolean; /** A list without numbers, of more than nine. */ long?: boolean; chat?: boolean };
 const now = Math.floor(Date.now() / 1000);
 const ANSWERS = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
 /** Codex's, whose answers have letters. */
 const LETTERED = [{ key: 'y', label: 'Yes, proceed' }, { key: 'p', label: "Yes, and don't ask again for commands that start with `./keys`" }, { key: 'a', label: 'Always allow' }, { key: 'n', label: 'No, use something else' }, { key: 'esc', label: 'No, and tell Codex what to do differently' }];
+const LONGER = Array.from({ length: 11 }, (_, i) => ({ key: `nav:${i}`, label: `Harbour ${i + 1}` }));
 const OPTIONS = [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }];
 
 function stateOf(c: Change) {
@@ -50,7 +51,7 @@ function stateOf(c: Change) {
   state.jobs = c.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'j', runId: 'r', name: 'Nightly', title: c.decision, body: 'It would go out.', askedAt: now, options: ['Deploy', 'Skip'], freeText: true }] } : null;
   state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: c.from ? { uid: c.from, title: 'B', agent: 'claude' } : null })), count: c.notices.length } : null;
   const ask = c.approve ? { kind: 'approval', text: 'May I go on?' } : c.one ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which key?', multiSelect: false, options: OPTIONS, total: 1, answered: 0 } } : c.pick ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which of these?', multiSelect: true, options: OPTIONS, total: 1, answered: 0 } }
-    : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: c.lettered ? LETTERED : ANSWERS };
+    : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: c.long ? LONGER : c.lettered ? LETTERED : ANSWERS };
   state.windows = Object.entries(c.sessions ?? { A: 'waiting' }).map(([name, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name, title: name, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`, status, limit: null,
     queued: 0, unsent: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1), busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'idle' ? null : now - 300,
@@ -1353,6 +1354,20 @@ for (const [name, , path] of ENGINES) for (const [place, view, at] of [['the con
     assert.deepEqual(given, gives ? [gives] : [], where);
     await ctx.close();
   }));
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: a list of more than nine answers without numbers counts them all, and a digit gives the one it stands on`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open(name, { long: true }, '#bbe90020', '.gui .approval .ask-option');
+  const given: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/choose')) given.push(JSON.parse(r.postData()!).key); });
+  await page.waitForTimeout(1200);
+  assert.deepEqual(await page.locator('.gui .approval kbd').allInnerTexts(), LONGER.map((_, i) => `${i + 1}`));
+  await page.locator('.gui .approval .ask-panel').focus();
+  await page.waitForTimeout(700);
+  await page.keyboard.press('9');
+  await page.waitForTimeout(300);
+  assert.deepEqual(given, ['nav:8']);
+  await ctx.close();
 });
 
 for (const [name, , path] of ENGINES) test(`${name}: Reply's own key held a little long, its Ctrl and Alt let go first, writes nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
