@@ -6967,7 +6967,8 @@ ul.queue-items {
   bottom: 100%;
   min-width: 0;
   max-width: none;
-  max-height: min(var(--lid, 420px), calc(var(--keyboard-vh, 100dvh) - var(--mobile-header-height, 64px) - 150px));
+  /* `--under`: how high the box is, or what of it stays in sight under this (Composer.tsx). */
+  max-height: min(var(--lid, 420px), calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 64px) - var(--under, 126px) - 24px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 0;
@@ -6982,7 +6983,21 @@ ul.queue-items {
   animation: box-opens var(--dur-2) var(--ease);
 }
 
-.composer.message-box[data-lid] {
+/* Too little room over the box, or none: over its words, on its bottom line. */
+.composer.message-box[data-over] :is(.popover.up, .suggest) {
+  bottom: var(--under);
+}
+
+/* What you're naming takes its room from the words. */
+.composer.message-box[data-whole][data-naming] {
+  --lid: var(--named);
+}
+
+.message-box[data-whole][data-naming] .composer-row > .composer-input {
+  margin-bottom: var(--named);
+}
+
+.composer.message-box[data-lid]:not([data-over]) {
   border-start-start-radius: 0;
   border-start-end-radius: 0;
 }
@@ -7076,8 +7091,12 @@ ul.queue-items {
 
 /* The session's settings (ComposerOptions.tsx): each with what it's at, and its page in the same place. */
 .box-rows > .composer-options-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
   justify-content: flex-start;
   padding: 0;
+  background: var(--fill);
 }
 
 /* In line with the settings' signs under it. */
@@ -8027,6 +8046,54 @@ ul.queue-items {
   font-size: var(--type-12);
 }
 
+/* A long paste, in a session's box: its first lines on a dark tile, and how many there are. */
+.snippet.tile {
+  width: 132px;
+  height: 88px;
+  overflow: hidden;
+  background: var(--sunken);
+}
+
+.snippet.tile > .snippet-open {
+  position: relative;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-end;
+  gap: 0;
+  padding: 8px 10px;
+  color: var(--text);
+}
+
+.snippet-lines {
+  position: absolute;
+  inset: 8px 10px 30px;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: 0.6rem;
+  line-height: 1.5;
+  white-space: pre;
+  mask-image: linear-gradient(#000 40%, transparent);
+}
+
+.snippet.tile > .snippet-open > strong {
+  font-size: var(--type-13);
+  font-weight: 600;
+}
+
+.snippet.tile > .snippet-remove {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  width: 24px;
+  height: 24px;
+  background: var(--text);
+  color: var(--canvas, var(--bg));
+}
+
+:where([data-touch]) .snippet.tile > .snippet-remove::before {
+  inset: -10px;
+}
+
 .snippet-remove {
   position: relative;
   flex: none;
@@ -8139,22 +8206,76 @@ ul.queue-items {
   outline-offset: 2px;
 }
 
-/* A long draft: the larger editor's button, in the box's corner; the box fades where more text lies. */
+/* A long message: its button for all the height there is, in the box's corner; the box fades where more text lies. */
 .composer-expand {
   position: absolute;
   top: 0;
-  right: 0;
+  inset-inline-end: 0;
   z-index: 2;
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: 0;
-  border-radius: var(--corner-icon);
-  background: var(--raised);
-  color: var(--muted);
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--text-2);
   cursor: pointer;
+}
+
+/* A finger's target reaches 44 px, and the words stay clear of it. */
+:where([data-touch]) .composer-expand::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.message-box[data-long] textarea {
+  padding-inline-end: 40px;
+}
+
+/* A session's box grows to 13 lines, where there's room: under a finger what the keyboard and the header leave, and three
+   names over it (Finder.tsx); three lines all the same, while the box itself fits. */
+.message-box:not(.mobile) textarea {
+  max-height: min(calc(13 * 22rem / 14 + 10px), 50vh);
+}
+
+.composer.message-box.mobile textarea,
+:root[data-keyboard] .mobile-composer-dock.floating .composer.message-box.mobile textarea {
+  --box-room: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 120px));
+  max-height: min(calc(13 * 24rem / 14 + 20px), max(48px, min(84px, calc(var(--box-room) - 150px)), calc(var(--box-room) - 230px)));
+}
+
+/* All the height there is (wholeBox.ts): the words have what the bottom line leaves. */
+.message-box[data-whole] {
+  z-index: 3;
+}
+
+.message-box[data-whole] .composer-row {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / auto auto minmax(0, 1fr) auto;
+}
+
+.message-box[data-whole] .composer-row > * {
+  grid-row: 2;
+}
+
+.message-box[data-whole] .composer-row > .composer-input {
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: stretch;
+  min-height: 0;
+}
+
+.message-box[data-whole] .composer-row > .composer-actions {
+  grid-column: 4;
+}
+
+.composer.message-box[data-whole][data-whole] textarea {
+  height: 100% !important;
+  max-height: none;
 }
 
 .composer textarea.fade-top {
@@ -8167,38 +8288,6 @@ ul.queue-items {
 
 .composer textarea.fade-top.fade-bottom {
   mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
-}
-
-.draft-editor {
-  width: min(760px, calc(100vw - 32px));
-  height: min(86dvh, 900px);
-}
-
-.draft-editor[open] {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.draft-editor-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.draft-editor-head h2 {
-  flex: 1;
-  margin: 0;
-  font-size: var(--type-15);
-}
-
-.draft-editor textarea {
-  flex: 1;
-  width: 100%;
-  resize: none;
-  font: inherit;
-  font-size: var(--type-15);
-  line-height: 1.5;
 }
 
 .composer-file img {

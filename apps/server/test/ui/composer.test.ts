@@ -116,8 +116,13 @@ test('mobile: the box fits narrow phones, landscape and iPad; drafts grow withou
     assert.ok(after.width >= 44 && after.height >= 44, 'Send is a full touch target');
     assert.ok((await input.boundingBox())!.height >= 72, 'multiline input grows');
     await input.fill(Array.from({ length: 40 }, (_, i) => `Line ${i + 1}`).join('\n'));
-    const height = await input.evaluate((el) => ({ height: el.clientHeight, scroll: el.scrollHeight, max: innerHeight * .28 }));
-    assert.ok(height.height <= height.max + 2 && height.scroll > height.height, 'long drafts scroll within a bounded input');
+    const height = await input.evaluate((el) => ({ height: el.clientHeight, scroll: el.scrollHeight, line: parseFloat(getComputedStyle(el).lineHeight) }));
+    assert.ok(height.height <= 13 * height.line + 22 && height.scroll > height.height, `${name}: long drafts scroll within 13 lines: ${JSON.stringify(height)}`);
+    const grown = (await composer.boundingBox())!;
+    const under = await page.evaluate(() => (document.querySelector('.mobile-session-chrome') ?? document.querySelector('.session-head'))!.getBoundingClientRect().bottom);
+    assert.ok(grown.y >= under && grown.y + grown.height <= page.viewportSize()!.height, `${name}: and the box stays between the header and the foot: ${JSON.stringify({ grown, under })}`);
+    const send = (await action.boundingBox())!;
+    assert.ok(Math.abs(initial.y - send.y) < 1 && Math.abs(initial.x - send.x) < 1, 'Send still where it was');
     await input.fill('');
     if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
     assert.deepEqual(errors, []);

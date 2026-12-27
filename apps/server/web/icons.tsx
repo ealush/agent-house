@@ -54,6 +54,8 @@ export const PATHS: Record<string, string> = {
   view: 'M4 4h16v16H4zM4 12h16M7.5 7.2l2.4 1.6-2.4 1.6M8 15.5h8',
   // Two corners out: a larger editor.
   expand: 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7',
+  // The same two, back in.
+  shrink: 'M20 10h-6V4M4 14h6v6M14 10l7-7M3 21l7-7',
   'split-right': 'M4 5h16v14H4zM12 5v14',
   'split-below': 'M4 5h16v14H4zM4 12h16',
   'split-flip': 'M4 5h16v14H4zM12 5v14M4 12h16',

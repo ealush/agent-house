@@ -245,7 +245,7 @@ async function timed(page: Page, action: Action, session: string, n = 0): Promis
           at: () => !!document.querySelector('[role=listbox] [role=option]'),
           slash: () => !!document.querySelector('[role=listbox] [role=option]'),
           chip: () => document.querySelectorAll('.snippet.quote').length > quotes,
-          paste: () => !!document.querySelector('.snippet.pill'),
+          paste: () => !!document.querySelector('.snippet.tile'),
         }[action];
         const t0 = performance.now();
         if (action === 'at') type('Read @src/');

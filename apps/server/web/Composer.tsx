@@ -70,8 +70,9 @@ whenIdle(Finder.fetch);
 /** The same for a Chief's box. */
 const SuggestList = lazyPage(() => import('./SuggestList.tsx').then((m) => ({ default: m.SuggestList })));
 whenIdle(SuggestList.fetch);
-/** The larger editor for a long draft (CMP-07), loaded when first opened. */
-const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
+/** The box over the whole conversation, for a long message (CMP-07). */
+const wholeBox = () => import('./wholeBox.ts');
+whenIdle(() => void wholeBox().catch(() => {}));
 const SnippetChips = lazyPage(() => import('./SnippetChips.tsx').then((m) => ({ default: m.SnippetChips })));
 whenIdle(SnippetChips.fetch);
 /** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
@@ -80,9 +81,8 @@ const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ defau
 /** A file an attachment opens: on the first open. */
 const FilePreview = lazyRetry(() => withGuiStyles(import('./FilePreview.tsx')).then((m) => ({ default: m.FilePreview })));
 
-/** A draft this long (characters, or lines) offers the larger editor, as the app's does. */
-const OUTGROWN_CHARS = 600;
-const OUTGROWN_LINES = 7;
+/** From this many lines on, the box can have all the height there is. */
+const LONG_LINES = 6;
 
 /** The app's blocked-send shake: 7 px, three times, dying away. */
 const SHAKE = Array.from({ length: 19 }, (_, i) => {
@@ -109,6 +109,8 @@ function useCommits(client: HostApi, uid: string | undefined, working: boolean):
 
 /** The browser grows a text box to its text (CSS field-sizing). */
 const SIZES_ITSELF = typeof CSS !== 'undefined' && CSS.supports('field-sizing', 'content');
+/** One line of a field, as its styles say it. */
+const lineHeight = (el: HTMLElement) => parseFloat(getComputedStyle(el).lineHeight) || 24;
 
 /** Touch only (a phone, an iPad without a pointer): no keys to name in hints, as keycaps drop there. */
 const TOUCH_SCREEN = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -689,14 +691,17 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
 
   // Grow with the text, up to the CSS max-height: by the stylesheet's field-sizing where the browser
   // has it (one layout a line), else measured here (setting auto, then the height, lays out twice).
+  const [long, setLong] = useState(false);
+  const [filling, setFilling] = useState(false);
   const fitHeight = () => {
     const el = area.current;
-    if (!el || SIZES_ITSELF) return;
+    if (!el || SIZES_ITSELF || form.current?.hasAttribute('data-whole')) return;
     el.style.height = 'auto';
     el.style.height = `${el.scrollHeight}px`;
   };
   useLayoutEffect(() => {
     fitHeight();
+    if (box) setLong((is) => (filling ? is && !!text : area.current!.scrollHeight >= LONG_LINES * lineHeight(area.current!)));
     // Past one line, an upright phone's words take the box's whole width over its buttons (styles.css,
     // data-tall). It stays that way until the box is empty: back and forth at the line's end would jump.
     const past = !!text && area.current!.scrollHeight > 50;
@@ -711,6 +716,22 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     form.current!.toggleAttribute('data-tall', tall);
     fitHeight();
   }, [text, compact]);
+  // Emptied, sent or in another session, it's small again. The words keep the keyboard, and their place.
+  useEffect(() => {
+    if (!text) setFilling(false);
+  }, [text]);
+  useEffect(() => setFilling(false), [target]);
+  useLayoutEffect(() => {
+    if (!filling) return;
+    let undo: (() => void) | undefined;
+    let over = false;
+    wholeBox().then((m) => void (over || (undo = m.fill(form.current!))), () => setFilling(false));
+    return () => {
+      over = true;
+      undo?.();
+      fitHeight();
+    };
+  }, [filling]);
   // Rotation and a split-view resize can both rewrap a draft. One observer for the field's life,
   // not a new one per keystroke.
   useLayoutEffect(() => {
@@ -987,13 +1008,17 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
   const onUseOther = useCallback((o: Words) => latest.current.takeOther(o), []);
   const onOpenFile = useCallback((id: number) => latest.current.openFile(id), []);
+  // A long paste pressed: its words, where it stood, before yours.
+  const pastedToWords = useCallback((s: Snippet) => {
+    const { editSnippets, target } = latest.current;
+    editSnippets(target, (list) => list.filter((x) => x.id !== s.id));
+    withCaret(area, () => setText((t) => (t ? `${s.body}\n\n${t}` : s.body)), s.body.length);
+    area.current?.focus({ preventScroll: true });
+  }, []);
   const onSnippets = useCallback((edit: (list: Snippet[]) => Snippet[]) => latest.current.editSnippets(latest.current.target, edit), []);
   useLaunchPalette(launch, active && !!w);
 
   const empty = !text.trim() && !files.length && !snippets.length;
-  // A long draft offers the larger editor (the app's 600 characters or 7 lines).
-  const outgrown = !isShell && !chief && (text.length > OUTGROWN_CHARS || text.split('\n').length > OUTGROWN_LINES);
-  const [editorOpen, setEditorOpen] = useState(false);
   // Faded at whichever edge has more text beyond it (the app's fadeEdges).
   const [fades, setFades] = useState('');
   const fadeEdges = () => {
@@ -1009,6 +1034,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const whole = failures.length && files.every((file) => file.path) ? combine(snippets, withFiles(files, text)) : null;
   const showStop = !isShell && working && empty && !justSent;
   const box = !isShell && !chief;
+  // What opens stands on the box. Where that leaves it little room, or none (all the height), it opens over the words, on the
+  // bottom line. What you're naming never covers what you write: with all the height, the words' field ends over it.
+  const naming = box && suggesting && !!trigger;
+  useLayoutEffect(() => {
+    if (!lid && !naming) return;
+    const el = form.current!;
+    const { top, bottom, height } = el.getBoundingClientRect();
+    const head = parseFloat(getComputedStyle(el).getPropertyValue('--mobile-header-height')) || 64;
+    const over = filling || (!!lid && box && height > 150 && top - head < 240);
+    el.toggleAttribute('data-over', over);
+    el.style.setProperty('--under', `${over ? bottom - el.querySelector('.composer-actions')!.getBoundingClientRect().top : height}px`);
+    if (filling && naming) void wholeBox().then((m) => m.caretInSight(area.current!));
+  }, [lid, naming, filling, text]);
   // Your words wait for the turn's end unless you choose otherwise, for this message and this turn only: the page may
   // not see the session idle between one turn and the next.
   const began = w?.turnSince ?? w?.busySince ?? null;
@@ -1245,7 +1283,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       data-stop={showStop ? '' : undefined}
       data-open={open ? '' : undefined}
       data-stops={stops ? '' : undefined}
-      data-lid={box && (lid || (suggesting && trigger)) ? '' : undefined}
+      data-long={long ? '' : undefined}
+      data-lid={box && (lid || naming) ? '' : undefined}
+      data-naming={naming ? '' : undefined}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
@@ -1284,7 +1324,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       )}
       {!isShell && snippets.length > 0 && (
         <Suspense fallback={null}>
-          <SnippetChips snippets={snippets} onChange={onSnippets} />
+          <SnippetChips snippets={snippets} onChange={onSnippets} onWords={box ? pastedToWords : undefined} />
         </Suspense>
       )}
       <AttachmentTiles files={files} onRemove={onRemoveFile} onOpen={onOpenFile} />
@@ -1364,6 +1404,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
                 e.preventDefault();
                 return setLid(null);
               }
+              if (e.key === 'Escape' && filling) {
+                e.preventDefault();
+                return setFilling(false);
+              }
               if (e.key === 'Escape' && !text && !files.length && !snippets.length && working && !isShell) {
                 // Like the agent's own Esc: an empty composer stops the turn.
                 e.preventDefault();
@@ -1390,9 +1434,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             }}
             onPaste={(e) => q?.pasteQuotes(e, e.currentTarget, setText) || pasteFiles(attach, isShell ? undefined : (pasted) => editSnippets(target, (list) => addSnippet(list, 'paste', pasted)))(e)}
           />
-          {outgrown && (
-            <button type="button" className="composer-expand" aria-label="Open the message in a larger editor" title="Open the message in a larger editor" onClick={() => setEditorOpen(true)}>
-              <Icon name="expand" size={13} />
+          {long && (
+            <button type="button" className="composer-expand" aria-pressed={filling} aria-label="All the height for your message" title={filling ? 'Back to a small box (Esc)' : 'All the height for your message'} onMouseDown={(e) => e.preventDefault()} onClick={() => setFilling(!filling)}>
+              <Icon name={filling ? 'shrink' : 'expand'} size={15} />
             </button>
           )}
           {drawn && <q.MentionLayer area={area} text={text} mentions={chips} quotes={quotes} card={(n, lines) => <q.QuoteCard body={quotes[n].body} lines={lines} marked={marked === n} onChange={(body) => setQuote(n, body)} />} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
@@ -1433,24 +1477,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     {preview && (
       <Suspense fallback={null}>
         <FilePreview {...preview} onClose={() => setPreviewAt(null)} />
-      </Suspense>
-    )}
-    {editorOpen && (
-      <Suspense fallback={null}>
-        <DraftEditor
-          // The same words, a quote as the "> " lines it's sent as.
-          text={full(text)}
-          onChange={(t) => setText(shown(t))}
-          canSend={canSend}
-          onSend={() => {
-            setEditorOpen(false);
-            submit(stops);
-          }}
-          onClose={() => {
-            setEditorOpen(false);
-            requestAnimationFrame(() => area.current?.focus());
-          }}
-        />
       </Suspense>
     )}
     </>

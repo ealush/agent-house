@@ -483,6 +483,10 @@ still: the header's ring and the conversation's "Working" line say so.
   or when your words go stands beside it) it's the sliders alone, with the same name for a screen reader.
   In the app, on an upright phone, one line of words takes the button's room; past a line the words have the box's
   whole width, over a row of all its buttons, until it's empty.
+- **A long message** (web, `wholeBox.ts`): the box grows to 13 lines, less where the keyboard leaves less. From the sixth a
+  button in its corner gives it all the height up to the session's header, in place, also over the keyboard: the bottom line
+  and the conversation stay where they are, everything else works as before, and the button, Escape or sending makes it small
+  again. In the app it opens in a larger editor.
 - **Send** is the box's one pink thing; **Stop** stands in its place, neutral, while there's
   nothing to send.
 - **Attach** (paperclip), paste a screenshot, or drop files: uploaded to the
@@ -532,8 +536,9 @@ still: the header's ring and the conversation's "Working" line say so.
     list of cases, `packages/protocol/quotes-in-place-cases.json`.
   - A quote is in the text the moment you let go: what you type next is under it. On
     a page just opened, which can't draw cards yet, it's its `> ` lines until it can.
-  - A reused prompt or a long paste is a chip in a row over the message, and goes
-    first in it.
+  - A reused prompt or a long paste (8 lines, or 300 letters) is a chip in a row over the message, and goes
+    first in it. On the web a paste is a dark tile with its first lines and how many there are; pressed, its words are in
+    the message instead.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
   did something (sent, answered, closed a menu or a dialog), nor as that key repeats.

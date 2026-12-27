@@ -13,12 +13,29 @@ const GLYPH = { reuse: 'recall', paste: 'file', quote: 'reply' } as const;
  * A box's chips over its words (snippets.ts): a reused prompt or a long paste as a pill with its size
  * and first words. A chip opens to be changed; ✕ takes it out. (A quote stands in the text: QuoteCard.tsx.)
  */
-export const SnippetChips = memo(function SnippetChips({ snippets, onChange }: { snippets: Snippet[]; onChange: (edit: (list: Snippet[]) => Snippet[]) => void }) {
+export const SnippetChips = memo(function SnippetChips({ snippets, onChange, onWords }: { snippets: Snippet[]; onChange: (edit: (list: Snippet[]) => Snippet[]) => void; /** A long paste pressed: its words in the message instead (a session's box). */ onWords?: (s: Snippet) => void }) {
   const [open, setOpen] = useState<number | null>(null);
   if (!snippets.length) return null;
   const editing = snippets.find((s) => s.id === open);
   const remove = (id: number) => onChange((list) => list.filter((s) => s.id !== id));
+  const tile = (s: Snippet, onWords: (s: Snippet) => void) => {
+    const lines = s.body.trimEnd().split('\n');
+    const size = lines.length > 1 ? `${lines.length} lines` : `${s.body.length} letters`;
+    return (
+      <div key={s.id} className="snippet tile" data-kind="paste">
+        <button type="button" className="snippet-open" aria-label={`Pasted, ${size}: ${preview(s.body)}. Put the words in your message`} title="Put the words in your message" onMouseDown={(e) => e.preventDefault()} onClick={() => onWords(s)}>
+          <span className="snippet-lines mono" aria-hidden>{lines.slice(0, 5).map((l) => l.slice(0, 60)).join('\n')}</span>
+          <strong>{size}</strong>
+        </button>
+        <button type="button" className="snippet-remove" aria-label="Remove what you pasted" title="Remove" onClick={() => remove(s.id)}>
+          <Icon name="close" size={12} />
+        </button>
+      </div>
+    );
+  };
   const chip = (s: Snippet) => {
+    // What came from a terminal is a paste with a name ("Last command"): it keeps that, and opens to be changed.
+    if (onWords && s.kind === 'paste' && !s.source) return tile(s, onWords);
     const title = s.source ?? SNIPPET_TITLE[s.kind];
     const label = `${title}, ${s.body.length} characters, ${preview(s.body)}`;
     return (

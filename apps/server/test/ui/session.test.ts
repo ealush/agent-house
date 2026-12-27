@@ -524,7 +524,7 @@ function nextSend(page: Page) {
 
 const LONG = Array.from({ length: 12 }, (_, i) => `line ${i + 1} of the log: everything is fine here`).join('\n');
 
-test('desktop: a long paste is a chip, not a wall in the box; it opens to be changed and goes first in what is sent', { skip, timeout: 90_000 }, async () => {
+test('desktop: a long paste is a tile, not a wall in the box; it goes first in what is sent, and its words can be had to change them', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Pastes');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
@@ -535,25 +535,26 @@ test('desktop: a long paste is a chip, not a wall in the box; it opens to be cha
   assert.equal(await page.locator('.snippet').count(), 0);
   await box.fill('');
   await paste(page, LONG);
-  const chip = page.getByRole('button', { name: new RegExp(`^Pasted text, ${LONG.length} characters, line 1 of the log`) });
-  await chip.waitFor({ timeout: 5000 });
+  const lines = LONG.trimEnd().split('\n').length;
+  const tile = page.getByRole('button', { name: new RegExp(`^Pasted, ${lines > 1 ? `${lines} lines` : `${LONG.length} letters`}: line 1 of the log`) });
+  await tile.waitFor({ timeout: 5000 });
   assert.equal(await box.inputValue(), '', 'the box keeps its room');
-  assert.match(await page.locator('.snippet.pill').innerText(), new RegExp(`Pasted text · ${LONG.length} chars`));
-  // Its two lines fit (a status .pill's 22 px height doesn't reach it).
-  assert.ok(await page.locator('.snippet.pill').evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.clientHeight >= 36), 'the pill holds its name and first words');
-  // Opened, changed, done.
-  await chip.click();
-  const editor = page.getByRole('dialog', { name: 'Pasted text' });
-  await editor.waitFor();
-  await editor.getByRole('textbox').fill('only the error line');
-  await editor.getByRole('button', { name: 'Done' }).click();
-  await editor.waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: /^Pasted text, 19 characters, only the error line/ }).waitFor();
-  // Sent: the chip, a blank line, the words.
+  // Sent: the paste, a blank line, the words.
   await box.fill('What does this mean?');
+  const first = nextSend(page);
+  await box.press('Enter');
+  assert.equal((await first).text, `${LONG.trim()}\n\nWhat does this mean?`);
+  await page.locator('.snippet').waitFor({ state: 'detached' });
+  await until(async () => (await windowOf(uid))?.status !== 'busy', 20_000, 'answered');
+  // Its words in the message, changed there, sent.
+  await paste(page, LONG);
+  await tile.click();
+  await page.locator('.snippet').waitFor({ state: 'detached' });
+  assert.equal(await box.inputValue(), LONG);
+  await box.fill('only the error line');
   const sent = nextSend(page);
   await box.press('Enter');
-  assert.equal((await sent).text, 'only the error line\n\nWhat does this mean?');
+  assert.equal((await sent).text, 'only the error line');
   await page.locator('.snippet').waitFor({ state: 'detached' });
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -680,27 +681,26 @@ test('desktop: Ctrl+Enter sends now while the agent works, and Send’s tooltip 
   await ctx.close();
 });
 
-test('desktop: a long draft opens in a larger editor, fades where more lies, and sends from there', { skip, timeout: 90_000 }, async () => {
+test('desktop: a long draft has all the height there is, in place, fades where more lies, and sends from there', { skip, timeout: 90_000 }, async () => {
   const uid = await session('Long draft');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
-  const expand = page.getByRole('button', { name: 'Open the message in a larger editor' });
+  const expand = page.getByRole('button', { name: 'All the height for your message' });
   await box.fill('A short one');
   assert.equal(await expand.count(), 0);
-  const long = Array.from({ length: 14 }, (_, i) => `Point ${i + 1}: keep the ranking quick.`).join('\n');
+  const long = Array.from({ length: 24 }, (_, i) => `Point ${i + 1}: keep the ranking quick.`).join('\n');
   await box.fill(long);
   assert.match(String(await box.getAttribute('class')), /fade-bottom/, 'faded where more text lies below');
   await expand.click();
-  const editor = page.getByRole('dialog', { name: 'Message' });
-  await editor.waitFor();
-  const field = editor.getByRole('textbox', { name: 'Message' });
-  assert.equal(await field.inputValue(), long);
-  await field.press('End');
-  await field.pressSequentially(' Done.');
+  await page.locator('.composer[data-whole]').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0, 'no other window: the same box');
+  await until(async () => !/fade/.test(String(await box.getAttribute('class'))) || (await box.evaluate((el) => el.scrollHeight > el.clientHeight)), 3000, 'all of it in sight, or faded where it is not');
+  await box.press('Control+End');
+  await box.pressSequentially(' Done.');
   const sent = nextSend(page);
-  await field.press('Control+Enter');
+  await box.press('Enter');
   assert.equal((await sent).text, `${long} Done.`);
-  await editor.waitFor({ state: 'detached' });
+  await page.locator('.composer:not([data-whole])').waitFor();
   assert.equal(await box.inputValue(), '');
   assert.deepEqual(errors, []);
   await ctx.close();
