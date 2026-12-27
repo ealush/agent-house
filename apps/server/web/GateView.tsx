@@ -13,12 +13,6 @@ import { useBriefly } from './useBriefly.ts';
 // in place, a button to open its link, a box for what it asks to have typed, and
 // Back where Esc goes back. A message sent meanwhile waits in the queue.
 
-export const GATE_LABEL: Record<Gate['kind'], string> = {
-  trust: 'Asks to trust this folder',
-  signin: 'Needs you to sign in',
-  setup: 'Needs setting up',
-};
-
 /**
  * A terminal's own key hints ("Press esc to cancel", "↑↓ navigate  enter select",
  * "(escape/ctrl+c to cancel)", "c copy code • u copy url"): the card has buttons for those.

@@ -142,6 +142,37 @@ async function standsOn(page: Page, name: '--bg' | '--reading', where: string, f
 const light = (c: number[]) => { const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const contrast = (a: number[], b: number[]) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
 
+// What's worked out from a palette is a part of its own (web/fitted.ts), kept from the last visit: the page never opens in one color and goes on in another.
+test("a palette's worked-out colors are there from the first frame of the next visit, though their part never comes", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors } = await phone('gruvbox-dark');
+  const kept = (await page.waitForFunction(() => JSON.parse(localStorage.getItem('ah.palette.fitted') ?? 'null')?.colors)).jsonValue() as Promise<Record<string, string>>;
+  const want = await kept;
+  assert.ok(want['--reading'], Object.keys(want).join(' '));
+  const now = () => page.evaluate((names) => Object.fromEntries(names.map((n) => [n, document.documentElement.style.getPropertyValue(n)])), Object.keys(want));
+  assert.deepEqual(await now(), want, 'the first visit, once that part is here');
+  await page.addInitScript((names) => {
+    const look = () => {
+      if (!document.querySelector('#root > *')) return void requestAnimationFrame(look);
+      (window as unknown as { first: unknown }).first = Object.fromEntries(names.map((n) => [n, document.documentElement.style.getPropertyValue(n)]));
+    };
+    look();
+  }, Object.keys(want));
+  await page.route(/\/fitted-[^/]*\.js$/, () => {});
+  const asked = page.waitForRequest(/\/fitted-/);
+  await page.reload();
+  await page.locator('.rows .row', { hasText: chat.title }).first().waitFor();
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { first: unknown }).first), want, 'the first frame of the next');
+  await asked;
+  assert.deepEqual(await now(), want, 'and it stays');
+  // Another palette has none of this one's.
+  await page.addInitScript((p) => localStorage.setItem('ah.palette', JSON.stringify(p)), palettes.find((p) => p.id === 'nord'));
+  await page.reload();
+  await page.locator('.rows .row', { hasText: chat.title }).first().waitFor();
+  assert.deepEqual(Object.entries(await now()).filter(([n, v]) => v === want[n]), []);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 // ah's own two, and two built-in palettes: those paint the document before the page loads (theme-boot.js).
 for (const theme of ['light', 'dark', 'tokyo-night', 'catppuccin-latte']) {
   test(`phone, ${theme}: lists stand on the ground; a conversation, a note and New session on the reading ground`, { skip, timeout: 60_000 }, async () => {
