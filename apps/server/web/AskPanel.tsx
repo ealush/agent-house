@@ -435,7 +435,8 @@ const TERMINAL_KEY = /\s*\(esc\)$/i;
 const AGREES = /^(yes|allow|approve|accept|proceed|continue|run|trust|submit)\b/i;
 
 /**
- * A permission picker's rows as buttons. Digits (or the row's own hotkey) pick while focus is here.
+ * A permission picker's rows as buttons. Digits pick while focus is here, by the row's place where its own key is a letter
+ * (Codex's "Yes, proceed (y)"). That letter picks only from a row: on the question it's the first of a message.
  * Once one is sent the rows are aria-disabled, not disabled: focus stays on the answer
  * instead of falling to the page until the prompt goes.
  */
@@ -462,9 +463,10 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
   };
   // A click answers at once, so an answer looks like what it is: a button. A yes is the card's one filled one.
   const lead = AGREES.test(options[0]?.label ?? '');
+  const byDigit = (key: string) => (/^\d$/.test(key) ? options.find((o) => o.key === key) ?? options[Number(key) - 1] : undefined);
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !group.current) return;
-    const hit = options.find((o) => o.key === e.key.toLowerCase()) ?? options[Number(e.key) - 1];
+    const hit = byDigit(e.key) ?? (group.current.contains(e.target as Node) ? options.find((o) => o.key === e.key.toLowerCase()) : undefined);
     if (hit) {
       e.preventDefault();
       void pick(hit.key);
@@ -480,7 +482,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
         <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} {...rests} onClick={() => void pick(o.key)}>
-          <kbd>{o.key.startsWith('nav:') ? i + 1 : o.key.toUpperCase()}</kbd>
+          <kbd>{byDigit(`${i + 1}`) === o ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
             <span className="ask-label" dir="auto"><Coded text={o.label.replace(TERMINAL_KEY, '')} /></span>
             {o.description && <span className="ask-desc" dir="auto"><Coded text={o.description} /></span>}

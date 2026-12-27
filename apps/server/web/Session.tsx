@@ -555,12 +555,13 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   }
 
   // A question with the keyboard, on none of its answers yet: a letter is no answer, so it begins your message, and the
-  // rest goes on there. A digit is the question's, too early or not. (Its own keys and shortcuts are taken by now.)
+  // rest goes on there. A digit is the question's, too early or not. (Its own keys and shortcuts are taken by now; one still
+  // held, as Reply's after its Ctrl and Alt, writes nothing.)
   // Not where a mouse left the keyboard: no key does anything there (pressAnswers.ts).
   useEffect(() => {
     const begin = (e: KeyboardEvent) => {
       const at = document.activeElement;
-      if (e.defaultPrevented || !(writes(e) || pastes(e)) || /^\d$/.test(e.key)) return;
+      if (e.defaultPrevented || e.repeat || !(writes(e) || pastes(e)) || /^\d$/.test(e.key)) return;
       if (live.current.view === 'gui' && at?.matches('.ask-panel') && !quiet(at) && body.current?.contains(at)) composer.current?.write();
     };
     window.addEventListener('keydown', begin);

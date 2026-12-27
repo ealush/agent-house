@@ -36,9 +36,11 @@ const engineOf = async (name: string) => {
 };
 
 type Status = 'waiting' | 'busy' | 'idle';
-type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; chat?: boolean };
+type Change = { sessions?: Record<string, Status>; decision?: string; notices?: string[]; /** The session its notices are from. */ from?: string; approve?: boolean; pick?: boolean; one?: boolean; /** Its answers have letters. */ lettered?: boolean; chat?: boolean };
 const now = Math.floor(Date.now() / 1000);
 const ANSWERS = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask again for ./keys commands" }, { key: '3', label: 'No, and tell Claude what to do differently (esc)' }];
+/** Codex's, whose answers have letters. */
+const LETTERED = [{ key: 'y', label: 'Yes, proceed' }, { key: 'p', label: "Yes, and don't ask again for commands that start with `./keys`" }, { key: 'a', label: 'Always allow' }, { key: 'n', label: 'No, use something else' }, { key: 'esc', label: 'No, and tell Codex what to do differently' }];
 const OPTIONS = [{ label: 'Red' }, { label: 'Green' }, { label: 'Blue' }];
 
 function stateOf(c: Change) {
@@ -48,7 +50,7 @@ function stateOf(c: Change) {
   state.jobs = c.decision ? { next: [], running: [], uncertain: [], waiting: [{ id: 'j', runId: 'r', name: 'Nightly', title: c.decision, body: 'It would go out.', askedAt: now, options: ['Deploy', 'Skip'], freeText: true }] } : null;
   state.notices = c.notices?.length ? { open: c.notices.map((text, i) => ({ id: text, text, level: 'info', at: now - i, from: c.from ? { uid: c.from, title: 'B', agent: 'claude' } : null })), count: c.notices.length } : null;
   const ask = c.approve ? { kind: 'approval', text: 'May I go on?' } : c.one ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which key?', multiSelect: false, options: OPTIONS, total: 1, answered: 0 } } : c.pick ? { kind: 'choice', text: 'Which?', dialog: { question: 'Which of these?', multiSelect: true, options: OPTIONS, total: 1, answered: 0 } }
-    : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: ANSWERS };
+    : { kind: 'command', text: 'Bash command\n\n  ./keys/rotate.sh\n  Rotate the keys\n\nDo you want to proceed?', options: c.lettered ? LETTERED : ANSWERS };
   state.windows = Object.entries(c.sessions ?? { A: 'waiting' }).map(([name, status], i) => ({
     ...one, uid: `bbe9002${i}`, id: `@2${i}`, name, title: name, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: `bbe9002${i}`, status, limit: null,
     queued: 0, unsent: 0, draft: null, supervision: null, pinned: false, lastActive: now - 60 * (i + 1), busySince: status === 'busy' ? now - 5 : null, turnSince: status === 'idle' ? null : now - 300,
@@ -1303,6 +1305,68 @@ for (const [name, , path] of ENGINES) for (const [when, by] of [['at a person\'s
   await page.keyboard.press('1');
   await answered(sent, 1);
   assert.deepEqual(sent, ['choose']);
+  await ctx.close();
+});
+
+const MESSAGES = ['yes but use pnpm', 'please wait', 'always ask me first', 'no, use yarn', 'hold on'];
+for (const [name, , path] of ENGINES) for (const slow of [true, false]) test(`${name}: on answers that have letters, a message typed ${slow ? 'after reading the question' : 'at once'} is all in the box and gives none of them`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  const { ctx, page, sent } = await open(name, { sessions: { A: 'idle', B: 'waiting' }, lettered: true }, '#bbe90020', '.composer textarea');
+  const box = page.locator('.composer textarea').first();
+  for (const words of MESSAGES) {
+    await page.keyboard.press('Alt+ArrowDown');
+    if (slow) {
+      await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+      await page.waitForTimeout(1200);
+    }
+    await page.keyboard.type(words, { delay: slow ? 70 : 0 });
+    await page.locator('.gui .approval .ask-option').first().waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual([await box.inputValue(), sent], [words, []]);
+    await box.fill('');
+    await page.keyboard.press('Alt+ArrowUp');
+    await page.locator('.gui .approval').waitFor({ state: 'detached' });
+    await page.waitForTimeout(700);
+  }
+  await ctx.close();
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: answers that have letters show their digits, and take them from the question; a letter only once the keyboard is on an answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  for (const [view, at, inbox] of [['gui', '#bbe90020', false], ['terminal', '#bbe90020', false], ['gui', '', true]] as const) for (const [keys, gives] of [['2', 'p'], ['4', 'n'], ['5', 'esc'], ['ArrowDown y', 'y'], ['Tab y', 'y'], ['ArrowDown p', 'p'], ['Escape', null]] as const) {
+    const where = `${view} ${at || 'the Inbox'}, ${keys}`;
+    const { ctx, page, sent } = await open(name, { lettered: true }, at, '.ask-panel .ask-option', view);
+    const given: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/choose')) given.push(JSON.parse(r.postData()!).key); });
+    await page.waitForTimeout(1200);
+    const panel = page.locator('.ask-panel').first();
+    assert.deepEqual(await panel.locator('kbd').allInnerTexts(), ['1', '2', '3', '4', '5'], where);
+    await panel.focus();
+    await page.waitForTimeout(700);
+    if (inbox || view === 'terminal') {
+      // No message box beside it: a letter is for nobody.
+      for (const letter of ['y', 'p', 'a', 'n']) await page.keyboard.press(letter, { delay: 20 });
+      await page.waitForTimeout(700);
+      assert.deepEqual(sent, [], `${where}: a letter`);
+    }
+    for (const key of keys.split(' ')) await page.keyboard.press(key), await page.waitForTimeout(700);
+    assert.deepEqual(given, gives ? [gives] : [], where);
+    await ctx.close();
+  }
+});
+
+for (const [name, , path] of ENGINES) test(`${name}: Reply's own key held a little long, its Ctrl and Alt let go first, writes nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.gui .approval .ask-option');
+  await page.waitForTimeout(1200);
+  for (const key of ['Control', 'Alt', 'r']) await page.keyboard.down(key);
+  await page.waitForFunction(() => document.activeElement?.matches('.gui .approval .ask-panel'));
+  for (const key of ['Alt', 'Control']) await page.keyboard.up(key);
+  for (let i = 0; i < 4; i++) await page.keyboard.down('r'), await page.waitForTimeout(40);
+  await page.keyboard.up('r');
+  await page.waitForTimeout(300);
+  const box = page.locator('.composer textarea').first();
+  assert.deepEqual([await box.inputValue(), sent], ['', []]);
+  // Pressed anew it's a message.
+  await page.keyboard.type('red');
+  assert.equal(await box.inputValue(), 'red');
   await ctx.close();
 });
 
