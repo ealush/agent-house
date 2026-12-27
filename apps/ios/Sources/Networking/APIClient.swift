@@ -248,7 +248,7 @@ struct APIClient: Sendable {
     /// `id`: this message's name. Asked again with it, a host with `sendId` answers and types nothing twice; an older one
     /// doesn't read it. Every message has one: who may ask again keeps it (`MessageID`, `UnsentWords.id`).
     /// `prompt`: the request its sender saw (`askId`). As an answer it goes to that one or to none (`promptChanged`,
-    /// `notWaiting`); a host before `answerOnce` 2 doesn't read it.
+    /// `notWaiting`), by a host with `answerOnce` 2 (`HubStore.named`).
     func send(_ ref: String, text: String, enter: Bool = true, id: String = MessageID.new(), prompt: String? = nil) async throws -> SendResult {
         do {
             let request = await request("POST", "\(s(ref))/send", body: try JSONEncoder().encode(SendBody(text: text, enter: enter, id: id, prompt: prompt)))

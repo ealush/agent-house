@@ -439,7 +439,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   out (04), nothing is answered: the card comes into sight at its beginning, from another page with its session, and over the
   terminal also one that was put aside. The next press, once it has stood there for a moment, answers. A number stays in the
   box meanwhile, as does one written for the request before, and says "Read what it asks now, then send your answer."
-  It's sent with the name of its request, so the host refuses it for another one (13); so is a reply to an
+  It's sent with the name of its request, so a host that reads it (`answerOnce` 2) refuses it for another one (13); so is a reply to an
   alert. A Shortcut sends no such number: nobody sees there what it would answer. **What's typed into the terminal
   itself stays raw**, its key bar too: there a key goes to the agent as it's pressed, and what it answers is on the
   terminal's own screen.

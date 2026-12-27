@@ -1395,6 +1395,8 @@ final class ComposerModel {
     /// The request it waits on now (the host's `askId`), and the one that was up as the box was written in last.
     @ObservationIgnored var request: @MainActor () -> String? = { nil }
     @ObservationIgnored private var writtenFor: String?
+    /// That request as its host reads it (`HubStore.named`).
+    @ObservationIgnored var naming: @MainActor (String?) -> String? = { $0 }
     /// Whether a number that picks a row may go now: only to a request in sight (`AskSight`).
     @ObservationIgnored var mayChoose: @MainActor (String) -> Bool = { _ in true }
     private var chain: Task<Void, Never>?
@@ -1615,7 +1617,7 @@ final class ComposerModel {
         let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
         let waits = zip(tasks, uploads).compactMap { task, upload in task == nil ? nil : upload }
         let id = outbox.add(key: key, text: sent.text, state: state, waitingOn: waits, message: sent.id)
-        let previous = chain, asking = asking, asked = asking(), prompt = isShell ? nil : request()
+        let previous = chain, asking = asking, asked = asking(), prompt = isShell ? nil : naming(request())
         chain = Task { [weak self, api, uid, outbox, isShell] in
             // The bubble is the outbox's, not this box's: its state is set through the outbox
             // whether or not the box is still here. A session's box goes with its screen (left

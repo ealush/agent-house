@@ -317,7 +317,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             // "2" is an answer to what it asks now, and to nothing it asks later.
             let keeps = account.hub.row(key)?.dto.ask?.picks(text) != true
             do {
-                _ = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key), keeps: keeps, prompt: prompt)
+                _ = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key), keeps: keeps, prompt: account.hub.named(prompt, for: key))
                 SessionActivities.began(key: key, app: app)
             } catch {
                 // Not delivered (ended, signed out, unreachable): a note that opens it, where the words
