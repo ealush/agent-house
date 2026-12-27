@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Win } from './api.ts';
-import { handTo } from './rove.ts';
+import { handTo, keepInSight } from './rove.ts';
 import { statusWord } from './status.ts';
 
 /** Where the Inbox shows a session: as a card that waits on you, or in one of its lists. */
@@ -109,8 +109,11 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
     const to = box.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(on.current)}"], [data-holds~="${CSS.escape(on.current)}"]`);
     // A row, a card's title, or a line that is itself the button.
     const stop = to?.matches('button') ? to : to?.querySelector<HTMLElement>('a.row, .card-title');
-    if (stop) handTo(stop, { preventScroll: true });
+    if (stop) handTo(stop);
   }, [box]);
-  useLayoutEffect(follow, [follow, order]);
+  useLayoutEffect(() => {
+    follow();
+    keepInSight();
+  }, [follow, order]);
   return follow;
 }

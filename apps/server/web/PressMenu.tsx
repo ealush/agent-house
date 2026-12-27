@@ -1,4 +1,4 @@
-import { createContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { RunsOn, Win } from './api.ts';
 import { contextMenu } from './contextMenu.ts';
@@ -126,7 +126,8 @@ function PressMenu({ anchor, items, onClose }: { anchor: HTMLElement; items: Pre
     };
   }, [anchor]);
 
-  useEffect(() => {
+  // Before it's painted: a hold's timer opens it, and an effect that waits would miss the first Escape.
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();

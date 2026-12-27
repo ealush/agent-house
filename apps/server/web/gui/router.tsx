@@ -16,7 +16,7 @@ type PartOf<T extends Part['type']> = Extract<Part, { type: T }>;
 type PartRenderers = { [T in Part['type']]: (p: PartOf<T>) => ReactNode };
 
 const PARTS: PartRenderers = {
-  text: (p) => <Markdown text={p.text} />,
+  text: (p) => <Markdown text={p.text} points />,
   reasoning: (p) => <Reasoning text={p.text} />,
   media: (p) => <Pictures pictures={[{ src: p.src, name: p.alt || 'Picture' }]} natural />,
   widget: (p) => <WidgetView widget={p.widget} />,

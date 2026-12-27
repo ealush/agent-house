@@ -129,6 +129,22 @@ older pages on demand). Same live session; switching views restarts nothing.
   those folders aren't browsed. Raw HTML never renders. A picture on the host
   (`![…](shot.png)`, relative to the session's folder, or a path) draws in the
   message and opens in the viewer; one on the web stays its name.
+- **Points**: a list in an agent's answer whose every item opens in bold, or with a pull request's
+  name (two items or more; no boxes to tick). Where the bullet was stands a mark; a numbered list keeps its
+  numbers. What follows an item's opening stands beside it when it fits on that line, else under it. The words
+  are the agent's, all of them, in their order: a mark is a picture with a label, so quoting an item, finding it
+  and selecting its words are as in any list. An item about one pull request shows how it stands now: checks
+  passed, running or failed, merged, closed, a draft, that no pull request has its number, or, when there's no
+  word from GitHub, what was last known and when. Each mark has a shape of its own, without its color.
+  Asked for a whole reply at a time, again each minute while it's on screen, and in seconds when there was no word
+  (`GET /api/review/pulls/states`, feature `reviewPullStates`); three minutes without news, and what's shown says
+  how old it is. **A pull request's name**, there or in a sentence, opens a small card: its title, how it stands,
+  and **Review** (or its page on GitHub, when it's no pull request). It stays by the name as the chat moves, and
+  closes once the name is out of sight; Tab goes into it from the name, and on. Nothing here changes a pull
+  request. An older host can't say how one stands: a plain dot, and the name opens the review at once. Both
+  clients follow one list of cases for each:
+  [`points-cases.json`](../../packages/protocol/points-cases.json) and
+  [`pull-stands.json`](../../packages/protocol/pull-stands.json).
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
   full width under them. The first cell is the row's heading. Every other one stands after its column's name: beside
   it where both fit on a line, else under it. An empty cell isn't there, nor its name, and a column without a name has
@@ -159,7 +175,10 @@ older pages on demand). Same live session; switching views restarts nothing.
   on a block shows two small buttons at its end: **Quote** (into the box, as a
   swipe right does) and **React** (the reactions, right over that button, which stays
   and puts them away again); on a line of
-  code they stand beside its Copy and Send to terminal, never over them. In the app a
+  code they stand beside its Copy and Send to terminal, never over them. As the
+  conversation moves on, they stay where they are under a pointer that's on them, and else
+  go along with the words it rests on, or come for the ones it's on once the feed is still;
+  open reactions stay too, until your own scroll. In the app a
   message's menu and selected words' menu have **React** too, for all of it
   (or the words), as do VoiceOver's actions. Your own bubble and a tool's step
   have no reactions. Not in a session that has ended.
@@ -417,11 +436,31 @@ conversation's "Working" line say so.
   lone one), which opens it among the message's pictures. Any
   chip drags to another place in the text (a press past a few points, a caret
   where it lands); a drag doesn't open it.
-- **Quotes** (app): a quoted reply sits over the words as a quotation, its
-  first lines beside a bar, never as `> ` lines in the text: a tap edits it, its
-  × takes all of it out. The message carries it as `> ` lines ahead of the
-  words. The same block quoted twice is one quote. A reused prompt or a long
-  paste is a chip in a row under the quotes.
+- **Quotes** stand in the message where you write, as many as you like, each a
+  card with a bar and its first lines, never as `> ` lines: drag to reply, write
+  your reply under the quote, drag the next paragraph, write under that one. A
+  quote goes in on a line of its own under the line the caret is in (over it with
+  the caret at its very start; under a block of code, never into it), and the
+  caret stands on an empty line under it with the keyboard up. In a box you
+  aren't writing in, that's where you last were, else the end. What's sent is
+  what you see, in that order: `> ` lines, a blank line, your words, a blank
+  line, the next quote. The same block quoted twice in a row is one quote;
+  further down it may stand again.
+  - A tap on a quote edits it, its × takes it out. Backspace right under it (or
+    Delete right over it) marks it, a second takes it out; your words on either
+    side are joined with a line break. Undo brings it back in its place.
+  - The caret, a selection, copy, cut, undo, dictation and input methods go on
+    through the whole message: the caret never stands in a quote, a selection
+    takes it whole, and it's copied as `> ` lines, whole.
+  - A draft keeps no more than its text: a run of `> ` lines with a blank line or
+    the text's end on either side is a quote when it's opened (on another device,
+    from the queue, back from "Not sent"), unless it's in a block of code, or the
+    draft wouldn't be sent as the same text again. Both clients are held to one
+    list of cases, `packages/protocol/quotes-in-place-cases.json`.
+  - A quote is in the text the moment you let go: what you type next is under it. On
+    a page just opened, which can't draw cards yet, it's its `> ` lines until it can.
+  - A reused prompt or a long paste is a chip in a row over the message, and goes
+    first in it.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
   did something (sent, answered, closed a menu or a dialog), nor as that key repeats.

@@ -366,6 +366,25 @@ for (const gives of GIVES)
     await ctx.close();
   });
 
+test('desktop: Escape as soon as New session is drawn, opened by an answer, closes it', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, answer } = await continuedHere('At once');
+  // Pressed as it comes into the page, before the page does anything else.
+  await page.evaluate(() => {
+    const seen = new MutationObserver(() => {
+      if (!document.querySelector('#ns-prompt')) return;
+      seen.disconnect();
+      (window as unknown as { pressed: boolean }).pressed = true;
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    seen.observe(document.body, { subtree: true, childList: true });
+  });
+  answer();
+  await page.waitForFunction(() => (window as unknown as { pressed?: boolean }).pressed, null, { timeout: 10_000 });
+  await words(page).waitFor({ state: 'detached', timeout: 5_000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('desktop: one opened with words of its own over a message left in New session, changed and closed, comes back from its notice as it was', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors } = await withLeft('Paint the buoys');
   await sendTo(page);
