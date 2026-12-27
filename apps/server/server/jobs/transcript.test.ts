@@ -187,3 +187,22 @@ test('from where its agent was gone, a turn is broken off, also when nothing was
   c.add(agent('All green'));
   assert.equal(said(await c.own(c.at(0), { gone })), 'All green');
 });
+
+test('typed into a conversation its session has left since, it’s looked for there first, then in the new one, by when it was typed', async () => {
+  const typed = Date.parse(at);
+  const ask = (now: string | null, left: { file: string | null; at: number }) => ownAfter(now, 'claude', 0, { id: 'run-1', want: 'Run the checks' }, 'typed', left);
+  const first = conversation(you('Run the checks'), agent('All green'));
+  const next = conversation(you('Count the boats'), agent('Nine boats'));
+  const there = (await ask(next.file, { file: first.file, at: typed }))!.own!;
+  assert.deepEqual([there.moved, there.reply?.text], [true, 'All green']);
+  assert.equal((await ask(null, { file: first.file, at: typed }))!.own!.moved, true, 'the new one has no file yet');
+  // The first one's file isn't found yet: in neither, as far as anybody can tell.
+  assert.equal((await ask(next.file, { file: null, at: typed }))!.own, null);
+  assert.equal((await ask(null, { file: null, at: typed }))!.own, null);
+  // The agent held it, and took it into the new one.
+  const held = conversation(you('Run the checks'), agent('Green here'));
+  const here = (await ask(held.file, { file: next.file, at: typed }))!.own!;
+  assert.deepEqual([here.moved, here.reply?.text], [undefined, 'Green here']);
+  // The same words from before it was typed, in a copy that has the earlier conversation in it.
+  assert.equal((await ask(held.file, { file: next.file, at: typed + 60_000 }))!.own, null);
+});

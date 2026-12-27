@@ -1412,3 +1412,70 @@ test('each message watched for is in hand, not only the first', async () => {
   for (const id of ['a', 'b', 'c']) q.join('u1', item(id), mark);
   assert.deepEqual(['a', 'b', 'c', 'd'].map((id) => q.inHand('u1', id)), [true, true, true, false]);
 });
+
+// ---------- whether a message may have gone in, for whoever would say it again (docs/spec/13-conductor.md)
+
+/** One message its sender named, first in line. */
+async function named(paste: () => Promise<void>, rt: Partial<QueueRuntime> = {}) {
+  const b = await setup(paste, { transcriptMark: async () => ({ adapter: 'claude', file: '/c1.jsonl', size: 7, seq: 0, at: 5, conversation: 'c1' }), ...rt });
+  for (const { id } of b.q.items('u1')) b.q.clear('u1', id);
+  b.q.enqueue('u1', { id: 'run-1', named: true, text: 'Run the checks', enter: true, at: 0 });
+  return { ...b, known: () => [b.q.waits('u1', 'run-1'), b.q.wentIn('u1', 'run-1'), b.q.intoOf('u1', 'run-1')] };
+}
+const INTO = { conversation: 'c1', at: 5, size: 7 };
+
+test('a message that only waits never went in; typed in, it may have, and into which conversation is kept with the session', async () => {
+  const b = await named(async () => {});
+  assert.deepEqual(b.known(), [true, false, null]);
+  await b.q.deliverDue([b.win()]);
+  assert.deepEqual(b.known(), [true, true, INTO]);
+  assert.deepEqual(b.restart().intoOf('u1', 'run-1'), INTO, 'after a restart too');
+  // Its window closed before the conversation had it.
+  b.q.forget('u1');
+  assert.deepEqual(b.known(), [false, true, INTO]);
+});
+
+test('typing that failed before a letter of it was in: it waits as before; halfway, it may have gone in', async () => {
+  for (const [typed, went] of [[false, null], [true, INTO]] as const) {
+    const b = await named(async () => {
+      throw new PasteError('tmux went away', typed);
+    });
+    await b.q.deliverDue([b.win()]);
+    assert.deepEqual(b.known(), [true, typed, went]);
+  }
+});
+
+test('its words still in the box, it’s taken back out and never went in; gone from the box and not in its conversation, it may have', async () => {
+  let box = 'Run the checks';
+  const b = await named(async () => {}, { inputBox: async () => box });
+  await b.q.deliverDue([b.win()]);
+  await b.q.confirmDeliveries([b.win()]);
+  assert.deepEqual([b.q.items('u1').length, ...b.known()], [1, true, false, null]);
+  await b.q.deliverDue([b.win()]);
+  box = '';
+  await b.q.confirmDeliveries([b.win()]);
+  assert.deepEqual([b.q.items('u1').map((i) => i.retyped), ...b.known()], [[1], true, true, INTO]);
+});
+
+test('its session gone on in another conversation, and in neither: not typed again, unless its words stand in the box', async () => {
+  for (const box of ['', 'Run the checks']) {
+    const pasted: number[] = [];
+    const b = await named(async () => void pasted.push(1), { inputBox: async () => box, landed: async (_uid, sought) => sought.map(() => ({ landed: 'unsure', elsewhere: true })) });
+    await b.q.deliverDue([b.win()]);
+    await b.q.confirmDeliveries([b.win()]);
+    await b.q.deliverDue([b.win()]);
+    assert.deepEqual([pasted.length, b.q.unsent('u1').length], box ? [2, 0] : [1, 1], box || 'an empty box');
+  }
+});
+
+test('typed in before its agent said which conversation it’s in, a message is in the one it says next', async () => {
+  const b = await named(async () => {}, { transcriptMark: async () => ({ adapter: 'claude', file: null, size: 0, seq: 0, at: 5 }) });
+  const { harnessId } = b.registry.get('u1')!;
+  b.registry.get('u1')!.harnessId = undefined;
+  await b.q.deliverDue([b.win()]);
+  assert.deepEqual(b.q.intoOf('u1', 'run-1'), { conversation: null, at: 5, size: 0 });
+  b.registry.get('u1')!.harnessId = harnessId;
+  b.q.intoOf('u1', 'run-1');
+  b.registry.get('u1')!.harnessId = 'c2';
+  assert.deepEqual(b.q.intoOf('u1', 'run-1'), { conversation: harnessId, at: 5, size: 0 }, 'not the one after it');
+});

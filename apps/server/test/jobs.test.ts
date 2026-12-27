@@ -5,13 +5,31 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { cleanup, http, until } from './helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
-import { startHouse, windowOf } from './hosts-bed.ts';
+import { startHouse, windowOf, type House } from './hosts-bed.ts';
 
 const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
+
+type Where = 'here' | 'there';
+/** Where a session starts: on the hub, or on the other machine of the House. */
+const placed = (house: House, where: Where) => (where === 'here' ? { cwd: house.project } : { cwd: house.farProject, placement: { hostId: house.farId } });
+/** The lines of every conversation on that machine that has `text`. */
+function linesWith(ah: { dir: string }, text: string): string[] {
+  const files = (d: string): string[] => (existsSync(d) ? readdirSync(d, { withFileTypes: true, recursive: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name)) : []);
+  return [...files(join(ah.dir, 'claude', 'projects')), ...files(join(ah.dir, 'codex', 'sessions'))].map((f) => readFileSync(f, 'utf8')).filter((c) => c.includes(text)).flatMap((c) => c.split('\n'));
+}
+/** How often an agent of that machine was told `text`, by all its conversations. */
+const told = (ah: { dir: string }, text: string): number => linesWith(ah, text).filter((l) => l.includes(text) && l.includes('"role":"user"')).length;
+
+/** Longer than any test here: a command that doesn't end by itself. */
+const ENDLESS = 'SLOW 3600000';
+/** Only so that a test that hangs ends. What each step waits for is the thing itself, however busy this machine is. */
+const HUNG = 300_000;
 
 const jobs = async (ah: { port: number }) => (await http(ah, 'GET', '/api/jobs')).json();
 
@@ -167,60 +185,132 @@ test('a job has the answer to its own message, never one from before it: stopped
   }
 });
 
-test('a job whose agent crashes, or whose turn an error broke off, is not sure, and a quiet command is awaited, here and on another machine', { timeout: 150_000 }, async () => {
+test('a job whose agent crashes, or whose turn an error broke off, is not sure, and a quiet command is awaited, here and on another machine', { timeout: 900_000 }, async () => {
   // Agents that say when a turn ends, as today's do, and there ones that don't, as older ones.
   const house = await startHouse({ config: { recovery: { auto: false }, jobs: { maxConcurrent: 20 } }, env: { hub: { FAKE_HARNESS_MARKS: '1' } } });
   try {
     const { hub } = house;
     const last = async (id: string) => (await http(hub, 'GET', `/api/jobs/${id}`)).json().runs[0];
-    const over = (id: string, what: string) => until(async () => ((r) => ['succeeded', 'failed', 'uncertain'].includes(r?.state) && r)(await last(id)), 80_000, what);
-    const cases: Array<[string, string, (uid: string, job: string) => Promise<unknown>, [string, string | undefined, RegExp | null], object?]> = [
+    const over = (id: string, what: string) => until(async () => ((r) => ['succeeded', 'failed', 'uncertain'].includes(r?.state) && r)(await last(id)), HUNG, what);
+    const goneAt = (run: string): number | undefined => {
+      const db = new DatabaseSync(join(hub.dir, 'state', 'ah', 'ah.db'), { readOnly: true, timeout: 5000 });
+      try {
+        return JSON.parse((db.prepare('SELECT deliveryJson FROM "JobRun" WHERE id = ?').get(run) as { deliveryJson: string }).deliveryJson).own?.gone?.at;
+      } catch {
+        return undefined; // ah is writing to it
+      } finally {
+        db.close();
+      }
+    };
+    const taken = (job: string) => until(async () => (await last(job)).delivery.observedAt, HUNG, 'taken');
+    // Each step waits for what the one before it did, never for a number of seconds: this runs beside others.
+    const cases: Array<[string, string, (uid: string, job: string, on: { dir: string }, text: string) => Promise<unknown>, [string, string | undefined, RegExp | null], object?]> = [
       ['crashed', 'CRASH 2500 COMMAND Run the checks', async () => {}, ['uncertain', undefined, /its agent went away in the middle of its turn/]],
-      ['crashed after a word, and resumed by hand', 'CRASH 2500 COMMAND TALKING Run the checks', async (uid) => {
-        await until(async () => ((w) => w && !w.agent)(await windowOf(hub, uid)), 20_000, 'its agent gone');
-        await new Promise((r) => setTimeout(r, 4000));
+      ['crashed after a word, and resumed by hand', 'CRASH 2500 COMMAND TALKING Run the checks', async (uid, job) => {
+        // Long enough for ah to count it as gone (GONE_SECONDS), by its own note of since when.
+        await until(async () => ((at) => at && Date.now() / 1000 - at > 4)(goneAt((await last(job)).id)), HUNG, 'its agent gone');
         await http(hub, 'POST', `/api/sessions/${uid}/resume`, { body: {} });
       }, ['uncertain', undefined, /its agent went away in the middle of its turn/]],
       ['signed out, then asked something else', 'AUTHFAIL Run the checks', async (uid, job) => {
-        await until(async () => (await last(job)).delivery.observedAt, 20_000, 'taken');
-        await new Promise((r) => setTimeout(r, 4000));
+        await taken(job);
+        await until(async () => ['idle', 'attention'].includes((await windowOf(hub, uid))?.status), HUNG, 'at rest');
         assert.equal((await last(job)).state, 'running');
         await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Count the boats' } });
       }, ['uncertain', undefined, /its turn broke off, and another message came before it went on/]],
       // Taken, it's never said again by itself.
-      ['stopped, and its window closed', 'SLOW 1500 STOPPED Run the checks', async (uid, job) => {
-        await until(async () => (await last(job)).delivery.observedAt, 20_000, 'taken');
-        await new Promise((r) => setTimeout(r, 2000));
+      ['stopped, and its window closed', 'SLOW 1500 STOPPED Run the checks', async (uid, job, on, text) => {
+        await taken(job);
+        await until(async () => linesWith(on, text).some((l) => /Request interrupted|turn_aborted/.test(l)), HUNG, 'stopped');
         await http(hub, 'POST', `/api/sessions/${uid}/terminate`);
       }, ['uncertain', undefined, /its turn was stopped before it was done/], { retries: 2, backoffSeconds: 0 }],
-      ['its window closed in a command', 'SLOW 60000 COMMAND Run the checks', async (uid, job) => {
-        await until(async () => (await last(job)).delivery.observedAt, 20_000, 'taken');
+      ['its window closed in a command', `${ENDLESS} COMMAND Run the checks`, async (uid, job) => {
+        await taken(job);
         await http(hub, 'POST', `/api/sessions/${uid}/terminate`);
       }, ['uncertain', undefined, /the session ended before its turn finished/], { retries: 2, backoffSeconds: 0 }],
-      ['over its time limit', 'SLOW 60000 COMMAND Run the checks', async () => {}, ['uncertain', undefined, /it didn't finish within 6 seconds/], { retries: 2, backoffSeconds: 0, timeoutSeconds: 6 }],
-      ['its conversation cleared', 'SLOW 2500 CLEARED Run the checks', async () => {}, ['uncertain', undefined, /its conversation went on in another file in the middle of its turn/], { retries: 2, backoffSeconds: 0 }],
-      ['a quiet command', 'SLOW 40000 COMMAND Run the checks', async () => {}, ['succeeded', 'Got: SLOW 40000 COMMAND Run the checks', null]],
+      ['over its time limit', `${ENDLESS} COMMAND Run the checks`, async () => {}, ['uncertain', undefined, /it didn't finish within 30 seconds/], { retries: 2, backoffSeconds: 0, timeoutSeconds: 30 }],
+      ['its conversation cleared', 'SLOW 2500 CLEARED Run the checks', async () => {}, ['uncertain', undefined, /its conversation went on in another file/], { retries: 2, backoffSeconds: 0 }],
+      ['a quiet command', 'SLOW 40000 COMMAND Run the checks', async () => {}, ['succeeded', 'Got: SLOW 40000 COMMAND Run the', null]],
     ];
     const failed: string[] = [];
-    await Promise.all((['here', 'there'] as const).flatMap((where) => (['claude', 'codex'] as const).flatMap((preset) => cases.map(async ([what, text, then, want, policy = { retries: 0 }]) => {
+    for (const where of ['here', 'there'] as const) await Promise.all((['claude', 'codex'] as const).flatMap((preset) => cases.map(async ([what, says, then, want, policy = { retries: 0 }]) => {
       const which = `${preset} ${where}, ${what}`;
+      const text = `${says} (${which})`;
+      const on = where === 'here' ? hub : house.far;
       try {
-        const made = await http(hub, 'POST', '/api/windows', { body: { preset, label: what, cwd: where === 'here' ? house.project : house.farProject, ...(where === 'here' ? {} : { hostId: house.farId }) } });
+        const made = await http(hub, 'POST', '/api/windows', { body: { preset, label: what, ...placed(house, where) } });
         assert.equal(made.status, 201, made.body);
         const { uid } = made.json();
-        await until(async () => ((w) => w?.agent === preset && w.harnessId && w.status !== 'busy')(await windowOf(hub, uid)), 40_000, 'up');
+        const up = await until(async () => ((w) => w?.agent === preset && w.harnessId && w.status !== 'busy' && w)(await windowOf(hub, uid)), HUNG, 'up');
+        assert.equal(up.host?.id, where === 'here' ? undefined : house.farId, 'the machine it runs on');
         const job = (await http(hub, 'POST', '/api/jobs', { body: { name: which, action: { kind: 'send', target: uid, text }, trigger: { kind: 'manual' }, policy } })).json().id;
         assert.equal((await http(hub, 'POST', `/api/jobs/${job}/run`)).status, 200);
-        await then(uid, job);
+        await then(uid, job, on, text);
         const run = await over(job, 'over');
-        assert.deepEqual([run.state, run.outcome.reply], want.slice(0, 2), JSON.stringify(run));
+        assert.deepEqual([run.state, run.outcome.reply?.slice(0, 31)], want.slice(0, 2), JSON.stringify(run));
         if (want[2]) assert.match(run.error, want[2]);
-        assert.equal((await http(hub, 'GET', `/api/jobs/${job}`)).json().runs.length, 1, 'said once');
+        assert.equal((await http(hub, 'GET', `/api/jobs/${job}`)).json().runs.length, 1, 'tried once');
+        assert.equal(told(on, text), 1, 'said once, on that machine');
+      } catch (err) {
+        failed.push(`${which}: ${(err as Error).message}`);
+      }
+    })));
+    assert.deepEqual(failed, []);
+  } finally {
+    await house.close();
+  }
+});
+
+test('a first message whose conversation goes on in another file, or whose window closes, within seconds is said once: not sure, here and on another machine', { timeout: 900_000 }, async () => {
+  const house = await startHouse({ config: { recovery: { auto: false }, jobs: { maxConcurrent: 40, maxLaunchesPerHour: 100 } } });
+  try {
+    const { hub, far } = house;
+    const moved = /its conversation went on in another file/;
+    // Said again by itself, it'd be at once, twice.
+    const again = { retries: 2, backoffSeconds: 0 };
+    const cases: Array<{ what: string; says: string; launched?: boolean; closed?: boolean; policy: object; why: RegExp }> = [
+      { what: 'moved at once', says: 'SLOW 200 CLEARED', policy: again, why: moved },
+      { what: 'moved after a second', says: 'SLOW 1200 CLEARED', policy: again, why: moved },
+      { what: 'moved, with a short time limit', says: 'SLOW 700 CLEARED', policy: { ...again, timeoutSeconds: 12 }, why: /its conversation went on in another file|its message was sent, and wasn’t seen in the conversation within 12 seconds/ },
+      { what: 'moved, in a session it started', says: 'SLOW 700 CLEARED', launched: true, policy: again, why: moved },
+      { what: 'never written down, moved', says: 'SLOW 700 CLEARED UNWRITTEN', policy: again, why: /its message was sent, and its conversation went on in another file before it was seen there/ },
+      { what: 'never written down, with a short time limit', says: `${ENDLESS} UNWRITTEN`, policy: { ...again, timeoutSeconds: 12 }, why: /its message was sent, and wasn’t seen in the conversation within 12 seconds/ },
+      { what: 'its window closed as it was typed in', says: `${ENDLESS} COMMAND`, closed: true, policy: again, why: /the session ended before (its turn finished|it was seen in the conversation)/ },
+    ];
+    const failed: string[] = [];
+    const over: Array<() => Promise<void>> = [];
+    await Promise.all((['here', 'there'] as const).flatMap((where) => (['claude', 'codex'] as const).flatMap((preset) => cases.map(async (c, i) => {
+      const which = `${preset} ${where}, ${c.what}`;
+      const text = `${c.says} Run check ${where} ${preset} ${i}`;
+      try {
+        let action: object = { kind: 'launch', preset, cwd: where === 'here' ? house.project : house.farProject, prompt: text, ...(where === 'here' ? {} : { hostId: house.farId }) };
+        if (!c.launched) {
+          const made = await http(hub, 'POST', '/api/windows', { body: { preset, label: c.what, ...placed(house, where) } });
+          assert.equal(made.status, 201, made.body);
+          await until(async () => ((w) => w?.agent === preset && w.harnessId && w.status !== 'busy')(await windowOf(hub, made.json().uid)), HUNG, 'up');
+          action = { kind: 'send', target: made.json().uid, text };
+        }
+        const { id } = (await http(hub, 'POST', '/api/jobs', { body: { name: which, action, trigger: { kind: 'manual' }, policy: c.policy } })).json();
+        const all = async () => (await http(hub, 'GET', `/api/jobs/${id}`)).json().runs;
+        assert.equal((await http(hub, 'POST', `/api/jobs/${id}/run`)).status, 200);
+        const on = where === 'here' ? hub : far;
+        if (c.closed) {
+          await until(async () => told(on, text) > 0, HUNG, 'typed in');
+          await http(hub, 'POST', `/api/sessions/${(await all())[0].sessionUid}/terminate`);
+        }
+        const run = await until(async () => ((r) => ['succeeded', 'failed', 'uncertain'].includes(r?.state) && r)((await all()).at(-1)), HUNG, 'over');
+        assert.equal(run.state, 'uncertain', JSON.stringify(run));
+        assert.match(run.error, c.why);
+        // Once all of them are over: another try would have been made and typed in by then.
+        over.push(async () => {
+          assert.equal((await all()).length, 1, `${which}, tried again: ${JSON.stringify(await all())}`);
+          assert.equal(told(on, text), / UNWRITTEN/.test(text) ? 0 : 1, `${which}: how often it was said, on that machine`);
+        });
       } catch (err) {
         failed.push(`${which}: ${(err as Error).message}`);
       }
     }))));
     assert.deepEqual(failed, []);
+    for (const check of over) await check();
   } finally {
     await house.close();
   }

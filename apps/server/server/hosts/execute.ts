@@ -331,7 +331,7 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
       const got = await d.said(known(a.uid).id, from, ownAsked(a.own));
       const cut = (t: string) => t.slice(0, 40_000);
       const own = got?.own;
-      return { status: 200, body: got && { size: got.size, user: got.user.slice(-50).map(cut), replies: got.replies.slice(-3).map((r) => ({ ...r, text: cut(r.text) })), ...(own === undefined ? {} : { own: own?.reply ? { ...own, reply: { ...own.reply, text: cut(own.reply.text) } } : own }), ...(got.gone ? { gone: true } : {}) } };
+      return { status: 200, body: got && { size: got.size, user: got.user.slice(-50).map(cut), replies: got.replies.slice(-3).map((r) => ({ ...r, text: cut(r.text) })), ...(own === undefined ? {} : { own: own?.reply ? { ...own, reply: { ...own.reply, text: cut(own.reply.text) } } : own }), ...(got.gone ? { gone: true } : {}), ...(got.went ? { went: got.went } : {}) } };
     },
 
     // The hub's sessions here, by what was said in them: it names which are its own.

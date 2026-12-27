@@ -488,10 +488,9 @@ line). *At rest* is the session neither working nor waiting for you.
 
 - *Done* carries the last the agent said in that turn after the message. *Not sure* is **`uncertain`**, with why: never done, and
   not said again by itself. Only this one alerts you.
-- *Awaited* goes on till the run's time limit. An agent that has taken the message by then may have done half of it: not sure. Only a
-  message it never took fails the run, and is tried again.
+- *Awaited* goes on till the run's time limit. An agent that has taken the message by then may have done half of it: not sure.
 - The whole window closed, or its machine restarted, says no more than its agent gone: done when the turn had ended by itself, not
-  sure in the middle of it, at once. Closed before the agent took the message, the run fails and is tried again.
+  sure in the middle of it, at once.
 - *Gone* counts after 10 s, and not while ah is about to start that agent again and have it go on (automatic recovery).
 - Another message is in the same turn when it comes before the agent has done anything, or behind a command's result: that's
   where agents take one while at work. That turn's last words answer both, so the run is done all the same, and wherever its
@@ -505,16 +504,34 @@ line). *At rest* is the session neither working nor waiting for you.
   once that comes back is another turn's.
 - Compacting stays in the same file. Only a conversation that was cleared, or was resumed as a copy, goes on in another.
 
+While the message isn't in the conversation, what counts is how far ah got it (`Went` in `server/jobs/turn.ts`, noted with
+the session as it's typed). **A job says its message again by itself only when ah knows it never went in.** Typed in and
+not found, for whatever reason, it's not sure, and yours to send again.
+
+| How far it got | Meanwhile | At the time limit | The session ended |
+|---|---|---|---|
+| **It waits**: in the session's queue, never typed, or its words taken back out of the agent's box | awaited | the run fails, and the next try asks for that very message | the run fails and is tried again |
+| **It's out of the queue, never typed**: taken out by hand, say | awaited | the run fails and is tried again | the run fails and is tried again |
+| **It was refused**: nothing was typed or started | the run fails and is tried again | | |
+| **Typed in**, or about to be as ah stopped, and not in the conversation | awaited, and looked for | not sure | not sure |
+| **Typed in, and the session went on in another conversation** since | looked for in both; in neither after 30 s, not sure | not sure | not sure |
+
+- It's looked for in the conversation it was typed into and, when the session has gone on in another, there too: a new
+  session's file is found seconds late, and by then it may have been cleared.
+- A launch's prompt that still waits comes out of the old session's queue before a new session is started for it. When that
+  can't be said (it's being typed in by then, its machine doesn't answer), it's followed where it is.
+
 On another machine that machine says all this. An older ah there can't: only what came after the message was
-first seen there counts, and only while no other message came; that its agent went isn't known then.
+first seen there counts, and only while no other message came; that its agent went isn't known then, nor how far a message
+got, so one it doesn't show is asked for under its id, which is typed once there, and never in a new session.
 An agent whose conversation ah can't read has done it once its session is at rest, and is not sure when it's gone by then.
-`timeoutSeconds` counts from when the agent took the message, or from when the try began while it hasn't.
-A try that ends with its message still on its way (queued, being typed in, or typed in and not in the
-conversation) leaves it there, and the next one asks for that very message: the queue holds and types an
-id once, on another machine and after a restart too. If it has arrived by then, that try has its answer, also one given
-while that machine was away. One that asks for something else by then (the job was edited) has the old one taken out.
+`timeoutSeconds` counts from when the agent took the message, from when it was typed in while that isn't seen, and from
+when the try began while it waits.
+A try that ends with its message still waiting leaves it there, and the next one asks for that very message: the queue
+holds and types an id once, on another machine and after a restart too. If it has gone in by then, that try only follows it,
+and has its answer, also one given while that machine was away. One that asks for something else by then (the job was edited)
+has the old one taken out, once the new one is in a queue.
 While it's in the queue, or taken out of it, the same words in the conversation are another message's, and so is their answer.
-Nothing is taken out of a queue before what goes in its place is in one: twice in rare doubt, never lost.
 
 ### Never twice on a guess
 

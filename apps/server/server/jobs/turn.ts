@@ -52,14 +52,23 @@ export type Own = {
 export type Place = { file: string; turn: number } | 'waits' | 'typed' | null;
 
 /**
+ * How far a message got, as the session's own machine knows it. `waits`: in the queue, and it never went in (or its
+ * words were taken back out of the box); `sent`: typed in, or that may have been; `moved`: the same, and the session has
+ * gone on in another conversation since; `none`: it isn't known there, neither waiting nor typed.
+ * Only the first is said again by itself, and the last of a session that ended.
+ */
+export const WENT = ['waits', 'sent', 'moved', 'none'] as const;
+export type Went = (typeof WENT)[number];
+
+/**
  * As far as a conversation was followed. `turn`: how the latest turn stands; `calls`: its commands without a result;
  * `begins`: another has begun, its message is still to come; `said`: the latest message's words; `cut`: that its
  * agent was gone is taken in.
  */
 export type Following = { own: Own | null; turn?: Turn; calls?: string[]; begins?: boolean; said?: string; cut?: boolean };
 type Line = Pick<Entry, 'role' | 'parts' | 'from' | 'at'>;
-/** `at`: its line, by its id (`sure`) or as found before. */
-export type Sought = { want: string | null; at?: number; sure?: boolean; gone?: number };
+/** `at`: its line, by its id (`sure`) or as found before. `since`: when it was typed, where the conversation may hold older ones. */
+export type Sought = { want: string | null; at?: number; sure?: boolean; gone?: number; since?: number };
 
 /** How to look for the message `own`, by where the queue says it is; null: it isn't in the conversation. */
 export function seek(own: OwnAsk, place: Place): Sought | null {
@@ -110,6 +119,9 @@ function onward(f: Following, e: Line, mark: TurnMark | null): Pick<Following, '
   return { turn: mark === 'ends' ? 'ended' : 'said', calls: [] };
 }
 
+/** How much earlier than ah noted it a message's own time may be: agents write theirs from their own start of it. */
+const CLOCK_MS = 2000;
+
 /** Whether a message that comes now is in the turn there is. One is never given to an agent whose command has no result: that turn broke off. */
 const joins = (f: Following, mark: TurnMark | null): boolean => !f.begins && (f.turn === 'taken' || (f.turn === 'did' && mark !== 'opens'));
 
@@ -121,7 +133,7 @@ export function follow(f: Following, e: Line, key: number, o: Sought, mark: Turn
   if (o.gone !== undefined && key >= o.gone) f = brokenOff(f);
   const text = wordsOf(e);
   const message = isMessage(e, text);
-  const itsWords = message && !!o.want && text.includes(o.want);
+  const itsWords = message && !!o.want && text.includes(o.want) && !(o.since !== undefined && e.at && e.at < o.since - CLOCK_MS);
   const { own } = f;
   if (own?.at === null) return f;
   // Typed in twice, with nothing in between, is one question.

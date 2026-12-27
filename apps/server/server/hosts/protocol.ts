@@ -5,7 +5,7 @@
 import { continuedAs, INT32, parseWindow, text as plain } from './window.ts';
 import type { Interrupted } from '../interruptions.ts';
 import { continuedOf } from '../continued.ts';
-import { TURNS, type Own } from '../jobs/turn.ts';
+import { TURNS, type Own, type Went } from '../jobs/turn.ts';
 import type { HistoryItem } from '../sessions.ts';
 import { parseOffers, type HostPreset } from './offers.ts';
 
@@ -70,9 +70,10 @@ export type Inventory = { t: 'state'; epoch: string; windows: Array<Record<strin
 /**
  * What was said in a conversation after some point: how far it is now, the messages to the agent, its replies.
  * `own`: where the one message asked about stands and what came after it; null: it isn't there. Absent from a
- * host too old to say. `gone`: its agent isn't in its window any more.
+ * host too old to say. `gone`: its agent isn't in its window any more. `went`: how far that message got; absent
+ * from a host too old to say.
  */
-export type Said = { size: number; user: string[]; replies: Array<{ text: string; at: number }>; own?: Own | null; gone?: true };
+export type Said = { size: number; user: string[]; replies: Array<{ text: string; at: number }>; own?: Own | null; gone?: true; went?: Went };
 
 /** A host's word on that one message; undefined when it says nothing ah can read, as from one too old to say. */
 export function parseOwn(v: unknown): Own | null | undefined {

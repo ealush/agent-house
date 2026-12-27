@@ -51,13 +51,13 @@ import { recallPlain } from './envelope.ts';
 import { ADAPTERS } from './feed/feed.ts';
 import { linesFor } from './feed/landed.ts';
 import type { Entry, Part } from './feed/schema.ts';
-import { brokenOff, follow, seek, type Following, type Place } from './jobs/turn.ts';
+import { brokenOff, follow, seek, type Following, type Place, type Went } from './jobs/turn.ts';
 import { Scheduler, type SchedulerDeps } from './jobs/scheduler.ts';
 import { readRequest, type WindowView } from './sessions.ts';
 import { beginsOn, screenLines } from './choices.ts';
 import type { GateRead } from './agentgate.ts';
 
-type FakeSession = { uid: string; status: WindowView['status']; queue: string[]; transcript: Array<{ role: 'user' | 'assistant' | 'call' | 'tool' | 'cut' | 'error' | 'end'; text: string; at: number; from?: Entry['from'] }>; ended?: boolean; /** Its agent isn't in its window. */ gone?: boolean; /** Its conversation is another file by now. */ moved?: boolean; recovery?: WindowView['recovery']; box?: string; /** Where its queue saw each message land; without, it knows of none that it was typed in elsewhere. */ stands?: Map<string, number> };
+type FakeSession = { uid: string; status: WindowView['status']; queue: string[]; transcript: Array<{ role: 'user' | 'assistant' | 'call' | 'tool' | 'cut' | 'error' | 'end'; text: string; at: number; from?: Entry['from'] }>; ended?: boolean; /** Its agent isn't in its window. */ gone?: boolean; /** Its conversation is another file by now. */ moved?: boolean; /** The session has gone on in another conversation than the one its messages went into. */ left?: boolean; recovery?: WindowView['recovery']; box?: string; /** Where its queue saw each message land; without, it knows of none that it was typed in elsewhere. */ stands?: Map<string, number> };
 
 /** One message in a stand-in conversation, as a session's host reads it (jobs/transcript.ts). */
 function ownIn(s: FakeSession, from: number, own: NonNullable<Parameters<SchedulerDeps['readTranscript']>[2]>, waits = s.queue.includes(own.id)) {
@@ -114,6 +114,7 @@ async function bed(limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetri
     record: (uid) => (sessions.has(uid) ? ({ id: uid, lifecycle: sessions.get(uid)!.ended ? 'ended' : 'live', endedAt: sessions.get(uid)!.ended ? Math.floor(Date.now() / 1000) : undefined } as never) : undefined),
     freshUid: () => `u${++next}`,
     queueIds: (uid) => sessions.get(uid)?.queue ?? [],
+    went: (uid, id) => (sessions.get(uid)?.queue.includes(id) ? 'waits' : sent.some((x) => x.uid === uid && x.id === id) ? 'sent' : 'none'),
     readTranscript: async (uid, from, own) => {
       const s = sessions.get(uid);
       if (!s) return null;
@@ -187,10 +188,12 @@ test('scheduler: duplicate triggers and a second worker on the same database nev
 
 test('scheduler: dependents run after success, are skipped after failure, and retries are bounded', async () => {
   const b = await bed();
-  b.setBehave((s, text) => {
-    if (text.includes('FAIL')) s.ended = true; // the agent dies on it
-    else s.transcript.push({ role: 'user', text, at: Date.now() }, { role: 'assistant', text: `Got: ${text}`, at: Date.now() });
-  });
+  b.setBehave((s, text) => void s.transcript.push({ role: 'user', text, at: Date.now() }, { role: 'assistant', text: `Got: ${text}`, at: Date.now() }));
+  const { launch } = b.deps;
+  b.deps.launch = async (o) => {
+    if (o.prompt.includes('FAIL')) throw new Error('claude can’t be started');
+    return launch(o);
+  };
   const impl = await b.sched.create({ name: 'Implement', action: { ...launchAction, prompt: 'Build it' }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' });
   const review = await b.sched.create({ name: 'Review', action: { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'Review what {{trigger.session}} did' }, trigger: { kind: 'after', job: impl.id, on: 'success' }, createdBy: 'device:Mac' });
   await b.sched.runNow(impl.id);
@@ -2130,7 +2133,7 @@ test('scheduler: an answer told in plain words before ah signed them is known by
 
 // ---------- a try that ends before its message is seen to arrive
 
-type Waiting = { retries?: number; timeout?: number; away?: boolean; noTranscript?: boolean };
+type Waiting = { retries?: number; timeout?: number; away?: boolean; /** An older ah there, that doesn't say how far a message got. */ older?: boolean; noTranscript?: boolean };
 /**
  * A session at work, with a queue as ah's is: what's sent waits in its list, is typed in, and is in the conversation
  * a while after. It holds an id once and types it once (queue.test.ts, and test/started-not-finished on a real host).
@@ -2157,6 +2160,11 @@ async function waitingBed(t: TestContext, o: Waiting = {}) {
   b.deps.queueIds = (uid) => (o.away ? [] : (b.sessions.get(uid)?.queue ?? []));
   b.deps.waits = (uid, id) => !o.away && uid === 'one' && (s.queue.includes(id) || typed.has(id));
   b.deps.away = (uid) => !!o.away && uid === 'one';
+  // Its own machine says how far a message got.
+  const went = (id: string): Went => (s.queue.includes(id) ? 'waits' : !typed.has(id) && !heard.includes(id) ? 'none' : s.left ? 'moved' : 'sent');
+  b.deps.went = (uid, id) => (o.away || uid !== 'one' ? 'none' : went(id));
+  const { readTranscript } = b.deps;
+  if (o.away && !o.older) b.deps.readTranscript = async (uid, from, own) => ((t) => t && (own && uid === 'one' ? { ...t, went: went(own.id) } : t))(await readTranscript(uid, from, own));
   s.stands = new Map();
   b.deps.unqueue = (uid, id) => {
     const q = b.deps.queueIds(uid);
@@ -2244,15 +2252,73 @@ test('scheduler: the try that’s on when the message goes in has its answer, wh
   assert.equal((await b.runs())[1].outcome.reply, 'Done');
 });
 
-test('scheduler: a message typed in as the limit passes, or held by the agent long after, is sent once', async (t) => {
-  for (const [after, limit, typedAt] of [[4, 60, 57], [70, 60, 30]] as const) {
-    const b = await waitingBed(t, { timeout: limit });
-    await b.go(typedAt);
+test('scheduler: a message typed in as the limit passes has the limit from there on; one the agent holds longer is not sure, and sent once', async (t) => {
+  for (const [after, state, alerts] of [[4, 'succeeded', []], [70, 'uncertain', ['Ask: not sure']]] as const) {
+    const b = await waitingBed(t);
+    await b.go(57);
     b.goesIn(after);
-    await b.go(limit + after);
-    assert.deepEqual([(await b.states()).at(-1), b.heard(), b.words.size], ['succeeded', ONCE, 1], `in the conversation ${after} s after it was typed`);
+    await b.go(200);
+    assert.deepEqual([await b.states(), b.heard(), b.words.size, b.alerts], [[state], ONCE, 1, alerts], `in the conversation ${after} s after it was typed`);
+    if (state === 'uncertain') assert.match((await b.runs())[0].error!, /^its message was sent, and wasn’t seen in the conversation within 1 minute \(check the session/);
     t.mock.timers.reset();
   }
+});
+
+// The table in docs/spec/13-conductor.md: said again by itself only when it's known that it never went in.
+for (const away of [false, true]) {
+  const where = away ? 'there' : 'here';
+  test(`scheduler: a message that was typed in and isn’t found is not sure, whatever became of it, and never said again, ${where}`, async (t) => {
+    const cases: Array<[string, (b: Awaited<ReturnType<typeof waitingBed>>) => unknown, RegExp]> = [
+      ['never written down', () => {}, /^its message was sent, and wasn’t seen in the conversation within 1 minute/],
+      ['its conversation went on in another file', (b) => (b.s.left = true), /^its message was sent, and its conversation went on in another file before it was seen there/],
+      ['its window closed', (b) => (b.s.ended = true), /^its message was sent, and the session ended before it was seen in the conversation/],
+    ];
+    for (const [what, then, why] of cases) {
+      const b = await waitingBed(t, { away });
+      const { send } = b.deps;
+      let asked = 0;
+      b.deps.send = async (...a) => (asked++, send(...a));
+      await b.go(20);
+      b.goesIn(9999);
+      await b.go(3);
+      then(b);
+      await b.go(300);
+      assert.deepEqual([await b.states(), b.alerts, asked, b.words.size], [['uncertain'], ['Ask: not sure'], 0, 1], what);
+      assert.match((await b.runs())[0].error!, why, what);
+      t.mock.timers.reset();
+    }
+  });
+
+  test(`scheduler: a message found late, its conversation gone on in another file by then, has the turn it began, ${where}`, async (t) => {
+    const b = await waitingBed(t, { away });
+    await b.go(20);
+    b.goesIn(25);
+    b.s.left = true;
+    await b.go(24);
+    assert.deepEqual(await b.states(), ['running'], 'still looked for');
+    await b.go(5);
+    assert.deepEqual([await b.states(), (await b.runs())[0].outcome.reply, b.heard(), b.alerts], [['succeeded'], 'Done', ONCE, []]);
+  });
+
+  test(`scheduler: one that still waits as its session ends never went in: it’s said again, ${where}`, async (t) => {
+    const b = await waitingBed(t, { away });
+    await b.go(20);
+    b.s.ended = true;
+    await b.go(3);
+    assert.match((await b.runs())[0].error!, /^the session ended before it took the message/);
+    b.goesIn();
+    await b.go(5);
+    assert.deepEqual([await b.states(), b.heard(), b.words.size, b.alerts], [['failed', 'succeeded'], ONCE, 1, []]);
+  });
+}
+
+test('scheduler: an older ah on another machine doesn’t say how far a message got: it’s asked for there under its id, and typed once', async (t) => {
+  const b = await waitingBed(t, { away: true, older: true });
+  await b.go(70);
+  assert.match((await b.runs())[0].error!, /may still wait/);
+  b.goesIn();
+  await b.go(5);
+  assert.deepEqual([(await b.states()).at(-1), b.heard(), b.words.size], ['succeeded', ONCE, 1]);
 });
 
 test('scheduler: one that arrived between two tries is answered already: the next sends nothing', async (t) => {
@@ -2330,7 +2396,7 @@ test('scheduler: on another machine the message is asked for again under its own
   const b = await waitingBed(t, { away: true });
   await b.go(70);
   assert.deepEqual([(await b.states()).slice(0, 1), b.s.queue.length], [['failed'], 1]);
-  assert.match((await b.runs())[0].error!, /may still wait/);
+  assert.match((await b.runs())[0].error!, /waited 1 minute in the session’s queue/);
   b.s.ended = true;
   await b.go(3);
   b.goesIn();
@@ -2797,16 +2863,19 @@ for (const away of [false, true]) {
   });
 }
 
-test('scheduler: a message you took out of the queue isn’t the one you say by hand then', async (t) => {
-  const b = await waitingBed(t, { retries: 0 });
-  await b.go(20);
-  b.s.queue.length = 0;
-  b.says('user', 'Run the checks');
-  b.says('assistant', 'Yours');
-  b.s.status = 'idle';
-  await b.go(50);
-  assert.deepEqual(await ended(b), ['failed', null, 1]);
-});
+for (const away of [false, true]) {
+  test(`scheduler: a message you took out of the queue ${away ? 'there' : 'here'} isn’t the one you say by hand then`, async (t) => {
+    const b = await waitingBed(t, { away, retries: 0 });
+    await b.go(20);
+    b.s.queue.length = 0;
+    b.says('user', 'Run the checks');
+    b.says('assistant', 'Yours');
+    b.s.status = 'idle';
+    await b.go(50);
+    assert.deepEqual(await ended(b), ['failed', null, 1]);
+    assert.match((await b.runs())[0].error!, /^its message isn’t in the session’s queue any more, and never went in/);
+  });
+}
 
 test('scheduler: an older ah on the other machine can’t say where a message stands: only what came after it was seen there is its answer', async (t) => {
   const older = async () => {

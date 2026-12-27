@@ -78,9 +78,24 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
   return f.own;
 }
 
-/** Where the message `own` stands in a session's conversation (null: it isn't in it), and what came after it. `file`: the one it's in now; null: it was cleared, and has none yet. */
-export async function ownAfter(file: string | null, adapter: string, from: number, own: OwnAsk, place: Place): Promise<(AfterMark & { own: Own | null }) | null> {
+/** The conversation a message was typed into, which its session has left since: its file, once ah has found it, and when that was. */
+export type Left = { file: string | null; at: number };
+
+/**
+ * Where the message `own` stands in a session's conversation (null: it isn't in it), and what came after it. `file`: the
+ * one it's in now; null: it was cleared, and has none yet. `left`: the one it was typed into, when that's another.
+ */
+export async function ownAfter(file: string | null, adapter: string, from: number, own: OwnAsk, place: Place, left: Left | null = null): Promise<(AfterMark & { own: Own | null }) | null> {
   const o = seek(own, place);
+  if (o && !o.sure && left && ADAPTERS[adapter]) {
+    const size = async (f: string | null) => (f ? ((await stat(f).catch(() => null))?.size ?? 0) : 0);
+    // First where it was typed in; or it waited in the agent's own hands, and went into the new one.
+    const there = left.file && (await ownIn(left.file, adapter, from, o));
+    if (there && there.at !== null) return { size: await size(file), user: [], replies: [], own: { ...there, moved: true } };
+    const here = file && (await ownIn(file, adapter, 0, { ...o, since: left.at }));
+    const either = here && here.at !== null ? here : there ? { ...there, moved: true as const } : here || null;
+    return { size: await size(file), user: [], replies: [], own: either };
+  }
   // In the file it was found in: the session may have begun another conversation since.
   const where = o?.sure && place && typeof place === 'object' ? place.file : file;
   const size = where === null ? undefined : (await stat(file ?? where).catch(() => null))?.size;

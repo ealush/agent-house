@@ -23,7 +23,7 @@ import type { WindowView } from '../sessions.ts';
 import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
 import type { AfterMark } from './transcript.ts';
-import { comesTo, type Own, type OwnAsk } from './turn.ts';
+import { comesTo, type Own, type OwnAsk, type Went } from './turn.ts';
 import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, takenBack, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
@@ -115,8 +115,10 @@ export type SchedulerDeps = {
   queueIds: (uid: string) => string[];
   /** Whether message `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. Without it, only what's in the queue's list. */
   waits?: (uid: string, id: string) => boolean;
+  /** How far message `id` got in a session of this machine: whether it only waits, or may have reached the agent. Of another's, `readTranscript` says it. */
+  went: (uid: string, id: string) => Went;
   /** Messages and replies in the session's transcript after byte `from`. `own`: also where that one message stands and what came after it (null: it isn't there); an older ah on another machine leaves that out. */
-  readTranscript: (uid: string, from: number, own?: OwnAsk) => Promise<(AfterMark & { own?: Own | null }) | null>;
+  readTranscript: (uid: string, from: number, own?: OwnAsk) => Promise<(AfterMark & { own?: Own | null; went?: Went }) | null>;
   /** Whether the agent of a session on this machine isn't in its window any more. */
   agentGone?: (w: WindowView) => boolean;
   /** What sits unsent in the session's input box ('' empty, null unknown). */
@@ -225,6 +227,9 @@ const REST_SECONDS = 10;
 /** How often a run another machine was asked for, and didn't answer, is asked about again. */
 const ASK_AGAIN_SECONDS = 5;
 
+/** How long a message that isn't in the conversation it was typed into, nor in the one its session went on in, is looked for still: ah finds a new file late. */
+const LOST_SECONDS = 30;
+
 /** How long an agent is gone from its window before that's more than a pass that caught it half way. */
 const GONE_SECONDS = 3;
 
@@ -275,8 +280,12 @@ type Kept = Delivery & {
    * Where its message stands in the conversation (`at`). `from`: of an older ah on another machine, that doesn't
    * say; its words were there by then, so what comes after stands after them. `early`: the agent had said something by then.
    */
+  /** Since when its session goes on in another conversation, and it's in neither. */
+  lostAt?: number;
   own?: { at?: number; from?: number; early?: true; /** At rest though the last it did wasn't to say something: how far the conversation was, and since when. */ rest?: Since; /** The same of its agent, gone from the window in the middle of the turn. */ gone?: Since };
 };
+/** Whether a run's message was typed in, as far as it was told. */
+const typedIn = (d: Delivery): boolean => d.typedAt !== undefined || d.outcome === 'delivered' || d.outcome === 'typed';
 /** The id a run's message goes under, in its session's queue. */
 const messageOf = (run: RunRow): string => parse<Kept>(run.deliveryJson, {}).message ?? run.id;
 /** What a decision put to you, which is what your yes is to: a job changed while it waits is changed for its next run. */
@@ -285,7 +294,7 @@ const askedOf = (run: RunRow): Asked | undefined => parse<Kept>(run.deliveryJson
 /** Its follow-up, once you said yes: a failure isn't tried again by itself. */
 const decided = (run: RunRow): boolean => !!parse<{ decision?: string }>(run.outcomeJson, {}).decision;
 /** A message a try sent and never saw arrive. */
-type Unseen = { uid: string; id: string; mark: number; asked: Asked; outcome?: string; /** What to look for in the conversation. */ want: string | null };
+type Unseen = { uid: string; id: string; mark: number; asked: Asked; typed: boolean; /** What to look for in the conversation. */ want: string | null };
 /** What a session asks you (`ah ask`, `ask_user`). */
 type Asking = { question: string; context?: string; options?: string[]; expiresSeconds?: number; createdBy: string };
 /** Why a session can't be told something yet, and can later: a prompt it has up, its machine away or taking it over. */
@@ -1089,13 +1098,11 @@ export class Scheduler {
     const asked = before.asked ?? (await this.resolve(run, job, action!));
     const older = await this.unseenBefore(run);
     // Once it has begun, what it asked for is settled: an answer that never came is asked for again as it was.
-    const same = older && before.dispatchingAt === undefined ? await this.sameAgain(older, asked) : null;
+    let same = older && before.dispatchingAt === undefined ? await this.sameAgain(older, asked) : null;
+    if (older && same === 'elsewhere') same = (await this.takenOut(older)) ? null : 'went';
+    if (older && same === 'went') return this.follow(run, older, asked);
     if (asked.action.kind === 'launch') {
       const a = asked.action;
-      if (older && same) {
-        run = await this.setRun(run.id, { sessionUid: older.uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), message: older.id, mark: older.mark }) });
-        return this.accepted(run, { outcome: 'queued' });
-      }
       // The uid first: a restart finds out whether the launch happened by looking for it.
       const uid = run.sessionUid ?? this.deps.freshUid();
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark: 0 }) });
@@ -1109,7 +1116,6 @@ export class Scheduler {
       // Asked again: what it looks for may have come since it was first asked.
       const mark = again ? (before.mark ?? 0) : older && same ? older.mark : ((await this.deps.readTranscript(uid, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0);
       run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark, text: from?.run ?? needle(text), ...(older && same ? { message: older.id } : {}) }) });
-      if (same === 'arrived') return this.accepted(run, { outcome: 'delivered', typedAt: now() });
       const jobActor = jobSession(asked.createdBy);
       // The same "finished" as the last one told about that session, and nothing said there since
       // (an agent pausing for its own subagents, a wake ah can't tell from a turn): not told again.
@@ -1130,6 +1136,15 @@ export class Scheduler {
     }
   }
 
+  /** Follows a message that went in, or may have, and doesn't ask for it: it's never said a second time. */
+  private async follow(run: RunRow, older: Unseen, asked: Asked): Promise<void> {
+    const act = asked.action;
+    const uid = act.kind === 'send' && this.sameSession(act.target, older) ? act.target : older.uid;
+    const text = act.kind === 'send' ? { text: asked.from?.run ?? needle(act.text) } : {};
+    run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...parse<Kept>(run.deliveryJson, {}), asked, dispatchingAt: now(), message: older.id, mark: older.mark, ...text }) });
+    await this.accepted(run, { outcome: 'delivered', typedAt: now() });
+  }
+
   /** What a try asked for before, once something else is asked in its place: out of the queue it still waits in. */
   private async takeOut(older: Unseen): Promise<void> {
     if (this.deps.unqueue?.(older.uid, older.id) || !this.deps.away?.(older.uid)) return;
@@ -1145,27 +1160,50 @@ export class Scheduler {
     const d = parse<Kept>(older.deliveryJson, {});
     // One that couldn't ask passes on the message it was asking for.
     if (!(d.acceptedAt ?? (d.message ? d.dispatchingAt : undefined)) || d.observedAt || !d.asked) return null;
-    return { uid: older.sessionUid, id: messageOf(older), mark: d.mark ?? 0, asked: d.asked, outcome: d.outcome, want: await this.textOf(older, await this.job(older.jobId)) };
+    return { uid: older.sessionUid, id: messageOf(older), mark: d.mark ?? 0, asked: d.asked, typed: typedIn(d), want: await this.textOf(older, await this.job(older.jobId)) };
   }
 
   /**
-   * Whether what a try asks for is that very message, still on its way or arrived since: then it's asked for again
-   * under its id, which a queue holds and types once, after a restart and on another machine too. Nothing is taken
-   * out of a queue before what goes in its place is in one: words said twice are better than words never said.
+   * Where the message of the try before this one is, when this one asks for the very same:
+   * - `waits`: in its session's queue, and never went in. It's asked for under its id, which a queue holds and types
+   *   once, after a restart and on another machine too;
+   * - `went`: it has arrived since, or may have: it's followed, and never said again;
+   * - `elsewhere`: it never went in, and is for another session now (a launch starts a new one): out of that queue first.
+   * Null: something else is asked for by now, or that message is nowhere any more.
    */
-  private async sameAgain(older: Unseen, asked: Asked): Promise<'waits' | 'arrived' | null> {
+  private async sameAgain(older: Unseen, asked: Asked): Promise<'waits' | 'went' | 'elsewhere' | null> {
     const now = asked.action;
     const was = older.asked.action;
     if (now.kind === 'launch' ? was.kind !== 'launch' || JSON.stringify(now) !== JSON.stringify(was) : was.kind !== 'send' || now.text !== was.text) return null;
-    const uid = now.kind === 'send' ? now.target : older.uid;
-    const waits = this.waits(uid, older.id);
-    if (uid !== older.uid && !waits) return null;
-    const t = await this.deps.readTranscript(older.uid, older.mark, { id: older.id, want: older.want }).catch(() => null);
-    if (t && (t.own === undefined ? !!older.want && t.user.some((u) => u.includes(older.want!)) : t.own)) return 'arrived';
-    // A new session starts for a launch whose prompt only waits in the old one's queue: its agent may never take it.
-    if (now.kind === 'launch') return waits && !this.deps.queueIds(uid).includes(older.id) ? 'waits' : null;
-    // Another machine says whether it has it. One that said it was typed in, with no sign of it since, is told anew.
-    return waits || (this.deps.away?.(uid) && older.outcome !== 'delivered') ? 'waits' : null;
+    const t = await this.lookFor(older);
+    if (t && (t.own === undefined ? !!older.want && t.user.some((u) => u.includes(older.want!)) : t.own)) return 'went';
+    const here = now.kind === 'send' && this.sameSession(now.target, older);
+    const went = this.wentOf(older.uid, older.id, t);
+    // An older ah there, or one that doesn't answer, can't say: the same id is typed once there, and a new session would be told it anew.
+    if (!went) return here && !older.typed ? 'waits' : 'went';
+    if (went === 'none') return null;
+    return went === 'waits' ? (here ? 'waits' : 'elsewhere') : 'went';
+  }
+
+  /** Whether `target` is the session that message went to: itself, or what it goes on as here. */
+  private sameSession(target: string, older: Unseen): boolean {
+    return target === older.uid || (!this.deps.away?.(target) && this.deps.went(target, older.id) !== 'none');
+  }
+
+  private lookFor(older: Unseen): ReturnType<SchedulerDeps['readTranscript']> {
+    return this.deps.readTranscript(older.uid, older.mark, { id: older.id, want: older.want }).catch(() => null);
+  }
+
+  /** How far a message got: by this machine's own word, or by what its session's said in `t`. Undefined: that one is too old to say, or didn't answer. */
+  private wentOf(uid: string, id: string, t: { went?: Went } | null): Went | undefined {
+    return this.deps.away?.(uid) ? t?.went : this.deps.went(uid, id);
+  }
+
+  /** Takes a message that never went in out of the queue it waits in, so that another session can be told it. False when that can't be said: it may be typed in by now. */
+  private async takenOut(older: Unseen): Promise<boolean> {
+    const went = async () => this.wentOf(older.uid, older.id, await this.lookFor(older));
+    if ((await went()) === 'waits') await this.takeOut(older);
+    return (await went()) === 'none';
   }
 
   /** Whether message `id` is no turn yet, as far as this machine can tell. */
@@ -1210,9 +1248,11 @@ export class Scheduler {
     const rec = this.deps.record(uid);
     const noTranscript = this.deps.hasTranscript ? !this.deps.hasTranscript(uid) : false;
     const waits = this.waits(uid, messageOf(run));
-    const t = noTranscript || waits ? null : await this.deps.readTranscript(uid, d.mark ?? 0, { id: messageOf(run), want: await this.textOf(run, job), ...(d.own?.at === undefined ? {} : { at: d.own.at }), ...(d.own?.gone && now() - d.own.gone.at >= GONE_SECONDS ? { gone: d.own.gone.size } : {}), ...(d.outcome === 'typed' ? { words: true } : {}) }).catch(() => null);
-    // Which messages wait on another machine isn't known here, only how many.
-    const waitsThere = !!w?.host && w.queued > 0;
+    let silent = false;
+    const t = noTranscript || waits ? null : await this.deps.readTranscript(uid, d.mark ?? 0, { id: messageOf(run), want: await this.textOf(run, job), ...(d.own?.at === undefined ? {} : { at: d.own.at }), ...(d.own?.gone && now() - d.own.gone.at >= GONE_SECONDS ? { gone: d.own.gone.size } : {}), ...(d.outcome === 'typed' ? { words: true } : {}) }).catch(() => ((silent = true), null));
+    const went = this.wentOf(uid, messageOf(run), t);
+    // Which messages wait on a machine with an older ah isn't known here, only how many.
+    const waitsThere = t?.went ? t.went === 'waits' : !!w?.host && w.queued > 0 && (noTranscript || d.outcome !== 'delivered');
     // Only its own place says which answer is its own: neither the time of one, nor that the session is at rest.
     let own = t?.own ?? null;
     if (t && t.own === undefined) [run, own] = await this.fromOlder(run, job, t, waitsThere);
@@ -1237,22 +1277,36 @@ export class Scheduler {
     }
     if (end && end !== 'done') return this.doubt(run, job, end.why);
     if (noTranscript && gone && left) return this.doubt(run, job, 'its agent went away before it was seen to be done');
+    // The session went on in another conversation, and it's in neither: a new one's file may only be found late.
+    const lost = !observed && went === 'moved';
+    if (lost !== (d.lostAt !== undefined)) run = await this.setDelivery(run, { lostAt: lost ? now() : undefined });
+    if (lost && d.lostAt && now() - d.lostAt >= LOST_SECONDS) return this.doubt(run, job, 'its message was sent, and its conversation went on in another file before it was seen there');
+    if (d.typedAt === undefined && (went === 'sent' || went === 'moved')) run = await this.setDelivery(run, { typedAt: now() });
+    // Said again by itself only when it's known not to have gone in. Not known of another machine (its ah is older, or it
+    // doesn't answer): asked for there under its id, which is typed once, and never of another session (`sameAgain`).
+    const never = went ? went === 'waits' : !typedIn(d);
+    // Out of the queue, never typed: taken out by hand, say.
+    const dropped = went === 'none' && !typedIn(d);
     const timeout = policy.timeoutSeconds ?? 6 * 3600;
-    // From when the agent took it: a message that waited long isn't sent again while it's worked on.
-    const from = parse<Delivery>(run.deliveryJson, {}).observedAt ?? run.startedAt;
+    // From when the agent took it, or it was typed in: a message that waited long isn't given up while it's worked on.
+    const { observedAt, typedAt } = parse<Delivery>(run.deliveryJson, {});
+    const from = observedAt ?? typedAt ?? run.startedAt;
     if (from && now() - from > timeout) {
       const n = Math.round(timeout / 60);
       const minutes = timeout < 60 ? `${timeout} seconds` : `${n} minute${n === 1 ? '' : 's'}`;
       // Its agent has it: said again it might be done twice.
       if (observed) return this.doubt(run, job, `it didn't finish within ${minutes}`);
-      if (!stillQueued) return this.fail(run.id, `its message wasn’t seen in the conversation within ${minutes}`, true);
+      if (dropped) return this.fail(run.id, 'its message isn’t in the session’s queue any more, and never went in', true);
+      if (!never) return this.doubt(run, job, `its message was sent, and wasn’t seen in the conversation within ${minutes}`);
       // It stays in the queue and goes in once: the next try asks for that very one.
-      return this.fail(run.id, w?.host ? `its message wasn’t seen to go in within ${minutes}: it may still wait in the session’s queue there` : `its message waited ${minutes} in the session’s queue: it goes in when its turn comes`, true);
+      return this.fail(run.id, !went && !waits ? `its message wasn’t seen to go in within ${minutes}: it may still wait in the session’s queue there` : `its message waited ${minutes} in the session’s queue: it goes in when its turn comes`, true);
     }
-    if (!w && rec && (rec.lifecycle === 'ended' || rec.lifecycle === 'unavailable')) {
+    // What another machine hasn't said yet is awaited.
+    if (!silent && !w && rec && (rec.lifecycle === 'ended' || rec.lifecycle === 'unavailable')) {
       const last = own ? comesTo(own, { settled: true, quiet: false, gone: false, left: false }) : null;
       if (last === 'done') return this.succeed(run, answerOf(own));
       if (last || observed) return this.doubt(run, job, last?.why ?? 'the session ended before its turn finished');
+      if (!never && !dropped) return this.doubt(run, job, 'its message was sent, and the session ended before it was seen in the conversation');
       return this.fail(run.id, 'the session ended before it took the message', true);
     }
   }

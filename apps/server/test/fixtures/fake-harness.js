@@ -20,6 +20,7 @@
 //                        STOPPED: says one thing, and then its turn is stopped, as Escape does
 //                        JOINED: another message comes in the same turn, before it answers
 //                        CLEARED: it has another conversation from there on, empty until the next message
+//                        (with UNWRITTEN: before it had written this one down)
 //   SPAWN <n> <ms> [BG] [NEST]  spawns n subagents in the harness's own format (Claude Code:
 //                        subagents/agent-<id>.jsonl + .meta.json; Codex: a rollout per
 //                        thread) that work for ms each, or with HOLD until the test makes
@@ -297,8 +298,8 @@ function submit(text) {
   if (busy) return void queue.push(text);
   busy = true;
   state('working');
-  prompt(text);
   const first = firstLine(text);
+  if (!/ UNWRITTEN\b/.test(first)) prompt(text);
   const slow = first.match(/^SLOW (\d+)/);
   const limit = first.match(/^RATELIMIT (\d+)( exact)?( hidden)?/);
   const crash = first.match(/^CRASH(?: (\d+))?/);
