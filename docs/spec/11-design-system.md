@@ -217,7 +217,9 @@ The parts every page is made of, one component each:
     Those past the third are a quiet line after the last card, *2 more in the Inbox*: a press opens the Inbox, and the
     stack goes. When a card is put away, the next of them takes the end.
   - **It folds** as the mouse or the keyboard leaves, on Escape and on a tap elsewhere. That key and that tap do nothing
-    else: no agent is stopped, and a request's Yes under the finger isn't pressed.
+    else: no agent is stopped, and a request's Yes under the finger isn't pressed. As they start to fold, the
+    page has its touches again; an answer that lay under them takes a press
+    once they have faded and 0.4 s more.
   - **Folded, × and a swipe put away the whole stack**, every one it counts; everything is in the Inbox still. What came
     less than 0.4 s before the press stays: it isn't what was put away.
   - Finished ones go together, 4 s after the last one came (6 on iPhone and iPad), and not while it's fanned out, under a
