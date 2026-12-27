@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import type { ReviewState } from './api.ts';
+import { ApiError, type ReviewState } from './api.ts';
+import { every } from './poll.ts';
 import { reviewCalls } from './reviewCalls.ts';
 
 // A link to a pull request on GitHub, in a message or a box, is a chip that opens its review
@@ -37,30 +38,47 @@ export function pullLabel(p: PullRef): string {
 }
 
 type ReviewRepo = { repo: string; root: string };
-let repos: { at: number; list: Promise<ReviewRepo[]> } | null = null;
 const REPOS_KEEP_MS = 5 * 60_000;
+/** What the host said last, also while it's asked again. */
+let known: ReviewRepo[] | null = null;
+let asked: Promise<ReviewRepo[] | null> | null = null;
+/** Till when that question does; one that failed, longer each time, up to a minute. */
+let until = 0;
+let wait = 2_000;
 
-function reviewRepos(): Promise<ReviewRepo[]> {
-  if (!repos || Date.now() - repos.at > REPOS_KEEP_MS) {
-    const list = reviewCalls()
-      .repos()
-      .then((all) => all.map((r) => ({ repo: r.repo, root: r.root })))
-      .catch(() => []);
-    repos = { at: Date.now(), list };
+/** Null when it failed: that doesn't say there are none. */
+async function askRepos(): Promise<ReviewRepo[] | null> {
+  try {
+    known = (await reviewCalls().repos()).map((r) => ({ repo: r.repo, root: r.root }));
+  } catch (e) {
+    // A no is an answer (an older host has no reviews); signed out isn't one.
+    if (!(e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401)) {
+      until = Date.now() + (wait = Math.min(60_000, wait * 2));
+      return null;
+    }
+    known = [];
   }
-  return repos.list;
+  wait = 2_000;
+  until = Date.now() + REPOS_KEEP_MS;
+  return known;
+}
+
+function reviewRepos(): Promise<ReviewRepo[] | null> {
+  if (asked && Date.now() < until) return asked;
+  until = Infinity;
+  return (asked = askRepos());
 }
 
 /** The repositories this host reviews, with their checkouts: null until they're known. */
 export function useReviewRepoList(on = true): ReviewRepo[] | null {
-  const [list, setList] = useState<ReviewRepo[] | null>(null);
+  const [list, setList] = useState(on ? known : null);
   useEffect(() => {
     if (!on) return;
-    let live = true;
-    void reviewRepos().then((l) => live && setList(l));
-    return () => {
-      live = false;
-    };
+    // Till it's answered, as long as this is on a page in sight.
+    const ask = () => void reviewRepos().then((l) => l && (stop(), setList(l)));
+    const stop = every(5_000, ask);
+    ask();
+    return stop;
   }, [on]);
   return list;
 }

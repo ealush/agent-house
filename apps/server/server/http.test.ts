@@ -98,3 +98,24 @@ test('a compressed event stream gives out each event whole as it is sent, with n
     mock.timers.reset();
   }
 });
+
+// Signed out, a stream is ended; a page that reads slowly still holds it as the next event comes.
+test('an event for a stream that has ended goes nowhere', async () => {
+  const errors: Error[] = [];
+  const server = createServer((req, res) => {
+    res.on('error', (err) => errors.push(err));
+    const stream = eventStream(req, res);
+    stream.send('data: one\n\n');
+    stream.end();
+    stream.send('data: late\n\n');
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const { body } = await get((server.address() as AddressInfo).port, '/');
+    assert.equal(body.toString(), 'data: one\n\n');
+    assert.deepEqual(errors, []);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

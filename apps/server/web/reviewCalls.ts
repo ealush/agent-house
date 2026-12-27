@@ -16,7 +16,7 @@ export function reviewCalls(base = '') {
     /** A pull request's review from a link to it (`owner/name`, its number): the stack it's in, else a new one from its chain. */
     openPull: (repo: string, pr: number, from?: string) => r<{ stack: Stack; pr: number; created: boolean }>('POST', '/pulls/open', { repo, pr, ...(from ? { from } : {}) }),
     /** Which of these numbers are pull requests in `repo` (`reviewKnownPulls`), at most 50 at a time. */
-    knownPulls: (repo: string, numbers: number[]) => r<{ repo: string; pulls: number[] }>('GET', `/pulls/known?repo=${enc(repo)}&n=${numbers.join(',')}`),
+    knownPulls: (repo: string, numbers: number[]) => r<{ repo: string; pulls: number[]; /** Which aren't; one in neither is one GitHub gave no word on. An older host doesn't say. */ none?: number[] }>('GET', `/pulls/known?repo=${enc(repo)}&n=${numbers.join(',')}`),
   };
 }
 

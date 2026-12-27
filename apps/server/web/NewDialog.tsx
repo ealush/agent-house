@@ -597,7 +597,8 @@ function NewForm({ hosts, initialHost, hostState, clientFor, initialCwd, initial
     });
     return () => cancelAnimationFrame(raf);
   }, []);
-  useEffect(() => {
+  // Before it's painted: opened by an answer, an effect that waits would miss an Escape pressed right away.
+  useLayoutEffect(() => {
     // A screen has no dialog to catch Escape, and focus may be anywhere: listen
     // on the window, after anything open inside it (a picker) had its turn. A dialog
     // over it (New Space, the palette) has its own Escape, and leaves this page be.

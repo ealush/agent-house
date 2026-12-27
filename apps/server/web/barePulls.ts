@@ -1,5 +1,8 @@
 // A pull request said as a bare number (#123): whether it is one, asked of the host, and its link. Loaded with conversations.
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { ApiError } from './api.ts';
+import { every } from './poll.ts';
+import { SILENT_MS } from './pullStands.ts';
 import { reviewCalls } from './reviewCalls.ts';
 import type { MdNode, PullLink } from './pullLinks.ts';
 
@@ -20,7 +23,8 @@ export function findBarePulls(text: string, repo: string): PullLink[] {
 
 // Which "#<n>" are pull requests in a repository, as the host says (GET …/pulls/known): a chip
 // only for one, so "#1324" meant for another repository stays words. Asked in batches as
-// messages draw, kept for the page's life (a "not one" asked again after a while).
+// messages draw, kept for the page's life (a "not one" asked again after a while, and one there was
+// no word on in seconds).
 const KNOWN_ASK_MAX = 50;
 
 const NOT_PULL_KEEP_MS = 10 * 60_000;
@@ -60,20 +64,50 @@ function askKnown(repo: string, numbers: number[]) {
         const batch = all.slice(i, i + KNOWN_ASK_MAX);
         void reviewCalls()
           .knownPulls(r, batch)
-          .then(({ pulls }) => {
+          .then(({ pulls, none }) => {
             const kk = repoKnown(r);
             for (const n of pulls) kk.yes.add(n);
+            unsaid(r, none ? batch.filter((n) => !pulls.includes(n) && !none.includes(n)) : []);
             if (pulls.length) {
               knownVersion++;
               for (const w of knownWatchers) w();
             }
           })
-          // Unanswered: asked again on the next draw.
-          .catch(() => batch.forEach((n) => repoKnown(r).asked.delete(n)));
+          // Unanswered: asked again; refused, on the next draw.
+          .catch((e) => {
+            batch.forEach((n) => repoKnown(r).asked.delete(n));
+            if (!(e instanceof ApiError && e.status < 500)) unsaid(r, batch);
+          });
       }
     }
     knownWaiting.clear();
   }, 30);
+}
+
+/** Those there was no word on: asked again as long as there is none, as how they stand is (pullStands.ts). */
+const silent = new Map<string, Set<number>>();
+let silentFor = 0;
+let silentTill = 0;
+let stopAsking: (() => void) | null = null;
+
+function unsaid(repo: string, numbers: number[]) {
+  if (numbers.length) {
+    if (!silent.size) silentTill = Date.now() + SILENT_MS[Math.min(silentFor++, SILENT_MS.length - 1)] - 1_000;
+    silent.set(repo, new Set([...(silent.get(repo) ?? []), ...numbers]));
+    stopAsking ??= every(5_000, () => {
+      if (!silent.size || Date.now() < silentTill) return;
+      const all = [...silent];
+      silent.clear();
+      for (const [r, ns] of all) {
+        for (const n of ns) repoKnown(r).asked.delete(n);
+        askKnown(r, [...ns]);
+      }
+    });
+  } else if (!silent.size) {
+    silentFor = 0;
+    stopAsking?.();
+    stopAsking = null;
+  }
 }
 
 /**
