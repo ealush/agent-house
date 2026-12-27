@@ -1117,7 +1117,9 @@ export class Scheduler {
       const a = asked.action;
       const by = saysOf(asked.wordsBy || asked.createdBy);
       if (older && same) run = await this.setRun(run.id, { sessionUid: older.uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), message: older.id, mark: older.mark }) });
-      const took = same || before.message ? run.sessionUid : null;
+      // Asked to start again, this ah would open a second window for the session it had opened: that one is asked for the prompt.
+      const begun = before.unsureAt !== undefined && !!run.sessionUid && !this.deps.away?.(run.sessionUid) && !!this.deps.record(run.sessionUid);
+      const took = same || before.message || begun ? run.sessionUid : null;
       if (took) {
         // Its session is there and may have the prompt already: asked under the prompt's own id, it's there once.
         const out = await this.deps.send(took, a.prompt, messageOf(run), null, by).catch((err: unknown) => {

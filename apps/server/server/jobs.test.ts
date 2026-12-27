@@ -3156,6 +3156,30 @@ for (const queued of [true, false]) {
   });
 }
 
+for (const queued of [true, false]) {
+  test(`scheduler: a session that started here, its prompt ${queued ? 'in' : 'not in'} a queue that couldn’t be saved, isn’t started a second time`, async (t) => {
+    const b = await launchBed(t, false);
+    await b.sched.cancel(b.job.id);
+    const [start, before] = [b.deps.launch, b.launched.length];
+    let fails = true;
+    // As the real one here: each time it's asked, it opens a window.
+    b.deps.launch = async (o) => {
+      await start(o);
+      if (!fails) return;
+      fails = false;
+      if (!queued) b.sessions.get(o.uid)!.queue.length = 0;
+      throw Object.assign(new Error('it’s queued, and couldn’t be saved yet'), { status: 503, code: 'launch_uncertain' });
+    };
+    const job = await b.sched.create({ name: 'Check', action: b.job.action, trigger: { kind: 'manual' }, policy: { retries: 2, backoffSeconds: 0, timeoutSeconds: 60 }, createdBy: 'device:Mac' });
+    await b.sched.runNow(job.id);
+    await b.go(30);
+    assert.deepEqual([b.launched.length - before, b.heard().slice(before)], [1, [1]]);
+    b.goesIn(b.launched.at(-1)!);
+    await b.go(10);
+    assert.deepEqual((await b.sched.get(job.id)).runs.map((r) => [r.attempt, r.state, r.outcome.reply]), [[1, 'succeeded', 'Done']]);
+  });
+}
+
 test('scheduler: a start that failed on another machine with nothing started is tried anew', async (t) => {
   const b = await launchBed(t, true);
   b.deps.away = (uid) => b.sessions.has(uid);
