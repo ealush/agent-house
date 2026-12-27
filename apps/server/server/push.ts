@@ -59,13 +59,17 @@ const BACK_S = 120;
 const BACK_TRIES = 100;
 /** What a push service says that it will say again: this isn't for it (400), or not from here (401, 403); or it's gone (404, 410). */
 const NEVER = new Set([400, 401, 403, 404, 410]);
+/** No way to the push service: it has nothing. */
+const NO_WAY = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']);
+/** One that may have it each time is told so often at most: its alert, and what takes that back. */
+const UNSURE_TRIES = 3;
 /** `unsure`: it didn't answer, so it may have it. */
 type Went = 'taken' | 'later' | 'never' | 'unsure';
 /**
  * The last a browser is to hear about a session's request: that it needs you, or (`over`) no longer does.
  * `say`: in what words, for the browser as it is by then; null when it no longer wants it.
  */
-type Word = { uid: string; endpoint: string; over: boolean; say: (d: Device) => string | null; tries: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<Went>; /** One stood there before it. */ stood: boolean };
+type Word = { uid: string; endpoint: string; over: boolean; say: (d: Device) => string | null; tries: number; /** Of those, how many had no answer. */ unsure?: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<Went>; /** One stood there before it. */ stood: boolean };
 /** That alerts stopped is news for longer: a week. */
 const STOPPED_TTL_S = 7 * 86_400;
 /** How long pages that are open have, as ah starts, to come back and ask for their alerts (web/pushCare.ts keepPush). */
@@ -100,7 +104,7 @@ export class Push {
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
   /** Where a session's alert stands, or may (its title, the browsers' endpoints): told again when it no longer needs you, until they have it. */
-  private webAlerted = new Map<string, { title: string; endpoints: Set<string>; /** Those whose push service never answered: taken back with one try. */ unsure?: Set<string> }>();
+  private webAlerted = new Map<string, { title: string; endpoints: Set<string>; /** Those whose push service never answered. */ unsure?: Set<string> }>();
   /** Of those, the ones from before ah started that it hasn't seen since. */
   private unseen = new Set<string>();
   private started = Date.now() / 1000;
@@ -525,13 +529,18 @@ export class Push {
     void word.going.then((went) => {
       delete word.going;
       const told = this.webAlerted.get(word.uid);
-      const done = went === 'never' || (word.over && (went === 'taken' || !!told?.unsure?.has(word.endpoint) || ++word.tries >= BACK_TRIES));
+      const { tries } = word;
+      word.tries++;
+      if (went === 'unsure') word.unsure = (word.unsure ?? 0) + 1;
+      // It rings each time where only the answer is late; and what may not be there isn't taken back for a day.
+      const enough = word.over ? word.tries >= (told?.unsure?.has(word.endpoint) ? UNSURE_TRIES : BACK_TRIES) : (word.unsure ?? 0) >= UNSURE_TRIES;
+      const done = went === 'taken' || went === 'never' || enough;
       if (!word.over && went === 'taken') told?.unsure?.delete(word.endpoint);
       if (!word.over && went === 'unsure' && !word.stood && told) (told.unsure ??= new Set()).add(word.endpoint);
       if (word.over ? done : went !== 'taken' && went !== 'unsure' && !word.stood) this.stands(word.uid, word.endpoint, false);
       if (this.owed.get(key) !== word) return;
-      if (done || went === 'taken') this.owed.delete(key);
-      else word.next = Date.now() / 1000 + Math.min(AGAIN_MAX_S, AGAIN_S * 2 ** (word.over ? word.tries - 1 : word.tries++));
+      if (done) this.owed.delete(key);
+      else word.next = Date.now() / 1000 + Math.min(AGAIN_MAX_S, AGAIN_S * 2 ** tries);
     });
   }
 
@@ -545,7 +554,7 @@ export class Push {
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
         if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
         else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-        return !err?.statusCode ? 'unsure' : NEVER.has(err.statusCode) ? 'never' : 'later';
+        return !err?.statusCode ? (NO_WAY.has(err?.code) ? 'later' : 'unsure') : NEVER.has(err.statusCode) ? 'never' : 'later';
       },
     );
   }

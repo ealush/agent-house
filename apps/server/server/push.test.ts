@@ -559,15 +559,15 @@ test('how long a queue on another host has waited is counted here, whatever its 
   assert.match(sent[0], /waited 10 min/);
 });
 
-/** What each send comes to: `fails` says why one isn't taken (a status, or null for no answer), or undefined. */
+/** What each send comes to: `fails` says why one isn't taken (a status, null for no answer, or why there was no way there), or undefined. */
 async function pushed(t: any, push: InstanceType<typeof Push>) {
   const webpush = (await import('web-push')).default;
   const out: Array<{ endpoint: string; payload: any; ttl: number; topic?: string; timeout?: number }> = [];
-  const how: { fails: (endpoint: string) => number | null | undefined } = { fails: () => undefined };
+  const how: { fails: (endpoint: string) => number | string | null | undefined } = { fails: () => undefined };
   t.mock.method(webpush, 'sendNotification', async (sub: any, payload: string, o: any) => {
     out.push({ endpoint: sub.endpoint, payload: JSON.parse(payload), ttl: o.TTL, topic: o.topic, timeout: o.timeout });
     const status = how.fails(sub.endpoint);
-    if (status !== undefined) throw Object.assign(new Error('not taken'), status === null ? {} : { statusCode: status });
+    if (status !== undefined) throw Object.assign(new Error('not taken'), status === null ? {} : typeof status === 'string' ? { code: status } : { statusCode: status });
     return {} as any;
   });
   t.mock.method(console, 'error', () => {});
@@ -612,7 +612,7 @@ test("a needs-you its push service didn't take is tried again while it waits, le
   push.subscribe(SUB(22), { waiting: true, done: false }, 'Mac');
   const a = { ...win('again', 'busy'), title: 'Bump the deps' };
   const see = async (s: number, w: object) => (at(s), push.observe([{ ...a, ...w }]), await answered());
-  how.fails = (e) => (e === SUB(21).endpoint ? null : undefined);
+  how.fails = (e) => (e === SUB(21).endpoint ? 503 : undefined);
   await see(0, {});
   await see(1, { status: 'waiting', askId: 'a1' });
   const tries: number[] = [];
@@ -757,18 +757,44 @@ test('nothing is taken back that never got there, a refusal that will not change
   for (let s = 40; s < 2000; s += 10) await see(s, 'waiting');
   assert.equal(count(45), 1, 'not asked again');
   assert.equal(count(46), 1);
-  assert.ok(count(44) > 3);
+  assert.equal(count(44), 3, 'it may have had all three');
   how.fails = () => 503;
   out.length = 0;
   for (let s = 2000; s < 3 * 86_400; s += 300) await see(s, 'busy');
   assert.equal(count(45), 0, 'nothing stands there');
-  assert.equal(count(44), 1, 'one that never answered may have it: one try');
+  assert.equal(count(44), 3, 'one that never answered may have it: three tries');
   assert.ok(count(46) > 20 && count(46) <= 100, `tried ${count(46)} times`);
   assert.ok(out.at(-1)!.payload.at < Date.now() - 86_400_000, 'and no more');
   how.fails = () => undefined;
   out.length = 0;
   await see(3 * 86_400 + 1000, 'busy');
   assert.equal(out.length, 0);
+});
+
+test('one request rings three times at most where no answer comes in time, the next one rings anew; with no way to the push service it goes on trying', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const n of [51, 52]) push.subscribe(SUB(n), { waiting: true, done: false }, `n${n}`);
+  const a = win('late', 'busy');
+  const see = async (s: number, status: string, asked?: number) => (at(s), push.observe([{ ...a, status, waitingSince: asked, lastAskAt: asked } as any]), await answered());
+  const rings = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint && o.payload.event === 'waiting').length;
+  await see(0, 'busy');
+  how.fails = (e) => (e === SUB(51).endpoint ? null : 'ENOTFOUND');
+  for (let s = 10; s < 7200; s += 10) await see(s, 'waiting', 10);
+  assert.equal(rings(51), 3);
+  assert.ok(rings(52) > 8, `tried ${rings(52)} times`);
+  how.fails = (e) => (e === SUB(51).endpoint ? null : undefined);
+  out.length = 0;
+  for (let s = 7200; s < 9000; s += 10) await see(s, 'waiting', 10);
+  assert.deepEqual([rings(51), rings(52)], [0, 1]);
+  out.length = 0;
+  for (let s = 9000; s < 12_000; s += 10) await see(s, 'waiting', 9000);
+  assert.deepEqual([rings(51), rings(52)], [3, 1], 'something else is asked');
+  how.fails = () => undefined;
+  out.length = 0;
+  await see(12_000, 'busy');
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.event]), [[SUB(51).endpoint, 'resolved'], [SUB(52).endpoint, 'resolved']]);
 });
 
 test('an answer cut off in the middle holds up nothing: web-push never ends that one, ah does', async (t) => {
