@@ -217,8 +217,14 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         if (!to) return <>{children}</>;
         // Where it goes, before its words: GitHub, the web, a file.
         const mark = path ? 'file' : linkMark(href);
+        // A pull request before the host has said which repositories it reviews: a click asks it for this one.
+        const ask = pull && gui.pulls && !gui.pulls.repos ? gui.pulls.open : null;
         return (
-          <a dir="auto" href={to} target="_blank" rel="noreferrer noopener">
+          <a dir="auto" href={to} target="_blank" rel="noreferrer noopener" onClick={(e) => {
+            if (!ask || !pull || e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+            e.preventDefault();
+            ask(pull);
+          }}>
             {mark && <LinkMarkIcon mark={mark} />}
             {children}
           </a>

@@ -161,6 +161,124 @@ test('desktop: the session’s pull request in its header and its stack panel op
   await ctx.close();
 });
 
+// Which repositories the host reviews takes it seconds when it has to ask GitHub again: a click before then went to GitHub.
+test('desktop: a click before the host has said which repositories it reviews opens the review too, not GitHub', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!, 'dark');
+  await ctx.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }));
+  let asked = 0;
+  let answer!: () => void;
+  const answered = new Promise<void>((r) => (answer = r));
+  await page.route('**/api/review/repos', async (route) => {
+    asked++;
+    await answered;
+    await route.continue();
+  });
+  // #1 is in review here; #5 is in a repository this host doesn't have.
+  const stack = stackOf(host.stackId);
+  const [base] = stack.branches;
+  const other = { ...base!, branch: 'other', pr: { ...base!.pr, number: 5, title: 'Not ours', url: 'https://github.com/someone/else/pull/5' }, layer: null };
+  await page.route(`**/api/review/sessions/${host.agentUid}/stack`, (route) => route.fulfill({ json: { ...stack, branches: [...stack.branches, other] } }));
+  await page.evaluate(() => localStorage.setItem('ah.panel', 'stack'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const opened = (pr: number) => until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/${pr}`, 10_000, 'its review').catch((e) => {
+    throw new Error(`${e.message}; the tabs: ${ctx.pages().map((p) => new URL(p.url()).host + new URL(p.url()).pathname).join(', ')}`);
+  });
+  const title = (name: RegExp) => page.locator('.ss-row').getByRole('link', { name });
+
+  await title(/#1 Add b/).click({ timeout: 20_000 });
+  await opened(1);
+
+  // Its address in an answer, which looks like a link until the host has said.
+  await page.evaluate((uid) => void (location.hash = `#${uid}`), host.agentUid!);
+  await page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a[href="https://github.com/me/proj/pull/2"]').first().click();
+  await opened(2);
+
+  // A repository it doesn't have: the host says so, with the way on to GitHub.
+  await page.evaluate((uid) => void (location.hash = `#${uid}`), host.agentUid!);
+  await title(/#5 Not ours/).click();
+  const dialog = page.locator('dialog.creating-review');
+  await dialog.getByText('someone/else is not a repository on this host').waitFor({ timeout: 10_000 });
+  assert.equal(await dialog.getByRole('link', { name: 'Open on GitHub' }).getAttribute('href'), 'https://github.com/someone/else/pull/5');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  assert.equal(ctx.pages().length, 1, 'no tab of GitHub');
+  assert.ok(asked > 0, 'the page asked, and was still waiting');
+
+  // Once it's said, a repository it doesn't review is a plain link to GitHub.
+  answer();
+  await until(async () => (await title(/#5 Not ours/).getAttribute('target', { timeout: 10_000 })) === '_blank', 10_000, 'a link to GitHub');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: the host not saying once which repositories it reviews leaves what was known, and it is asked again', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!, 'dark');
+  // Refused, then answered with something that is no list (a proxy's own words).
+  let failed = 0;
+  let down = true;
+  await page.route('**/api/review/repos', (route) => (down ? route.fulfill(failed++ ? { json: {} } : { status: 502, body: 'down' }) : route.continue()));
+  const stack = stackOf(host.stackId);
+  const [base] = stack.branches;
+  const other = { ...base!, branch: 'other', pr: { ...base!.pr, number: 5, title: 'Not ours', url: 'https://github.com/someone/else/pull/5' }, layer: null };
+  // The panel's rows come later than the conversation, so it looks at another moment, and hears the answer after it.
+  await page.route(`**/api/review/sessions/${host.agentUid}/stack`, async (route) => {
+    await new Promise((r) => setTimeout(r, 2_500));
+    await route.fulfill({ json: { ...stack, branches: [...stack.branches, other] } });
+  });
+  await page.evaluate(() => localStorage.setItem('ah.panel', 'stack'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const link = (name: RegExp) => page.locator('.ss-row').getByRole('link', { name });
+  const target = (name: RegExp) => link(name).getAttribute('target', { timeout: 20_000 });
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip', { hasText: 'proj#2' });
+  // It failed: that isn't "none". Out of sight it isn't asked again; back, it is, with nothing pressed.
+  const inSight = (state: string) => page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
+  await until(() => failed > 0, 10_000, 'the question');
+  assert.equal(await target(/#1 Add b/), null, 'its review, not GitHub');
+  assert.equal(await chip.count(), 0);
+  await inSight('hidden');
+  await page.waitForTimeout(7_500);
+  assert.equal(failed, 1, 'one question for all that need it, and none out of sight');
+  await inSight('visible');
+  await until(() => failed > 1, 3_000, 'the question again, once in sight');
+  down = false;
+  await chip.waitFor({ timeout: 20_000 });
+  // Each part of the page looks every five seconds, on its own.
+  await until(async () => (await target(/#5 Not ours/)) === '_blank', 10_000, 'the panel hears it too');
+
+  // Minutes later it's asked anew, and fails: a panel opened then still knows which are the host's, and which aren't.
+  down = true;
+  failed = 0;
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 6 * 60_000;
+  });
+  await page.evaluate((id) => void (location.hash = `#review/${id}/1`), host.stackId);
+  await page.locator('.layer-title').getByText('Add b').first().waitFor({ timeout: 20_000 });
+  await page.evaluate((uid) => void (location.hash = `#${uid}`), host.agentUid!);
+  await until(() => failed > 0, 10_000, 'the question again');
+  assert.equal(await target(/#1 Add b/), null);
+  assert.equal(await target(/#5 Not ours/), '_blank');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: an older host, without reviews to ask about, is asked once, and its links go to GitHub', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!, 'dark');
+  let asked = 0;
+  await page.route('**/api/review/repos', (route) => (asked++, route.fulfill({ status: 404, json: { error: 'not found' } })));
+  await page.route(`**/api/review/sessions/${host.agentUid}/stack`, (route) => route.fulfill({ json: stackOf(host.stackId) }));
+  await page.evaluate(() => localStorage.setItem('ah.panel', 'stack'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const title = page.locator('.ss-row').getByRole('link', { name: /#1 Add b/ });
+  await until(async () => (await title.getAttribute('target', { timeout: 20_000 })) === '_blank', 10_000, 'a link to GitHub');
+  await page.waitForTimeout(11_000);
+  assert.equal(asked, 1, 'a no is an answer');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('phone: the branch sheet opens the review of the session’s pull request; GitHub stays a link of its own', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(devices['iPhone 13'], host.agentUid!, 'dark');
   await page.route(`**/api/sessions/${host.agentUid}/pull`, (route) => route.fulfill({ json: PR2 }));
