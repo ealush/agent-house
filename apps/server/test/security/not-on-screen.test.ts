@@ -53,7 +53,9 @@ async function asking(preset: string, screens: string[], command?: string, agent
   await until(async () => (await window())?.agent === preset, 15_000, 'its agent is up');
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
   const hook = (payload: object) => spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+  let told = false;
   const asks = (cmd: string, call = 't1', by = agent) => {
+    told = preset === 'claude';
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: call, ...(by ? { agent_id: by } : {}) });
     tellsOf(ah, id, cmd, by);
     hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
@@ -63,7 +65,8 @@ async function asking(preset: string, screens: string[], command?: string, agent
   let yes = '1';
   const waiting = () => until(async () => {
     const w = await window();
-    return w?.status === 'waiting' && w.ask?.options?.length && w.askId !== last ? ((last = w.askId), (yes = w.ask.options.find((o: any) => /^yes/i.test(o.label))?.key ?? '1'), w) : null;
+    // Told of by its hook: the pass before that read it off the screen alone, under another id.
+    return w?.status === 'waiting' && (!told || w.statusSource === 'hook') && w.ask?.options?.length && w.askId !== last ? ((last = w.askId), (yes = w.ask.options.find((o: any) => /^yes/i.test(o.label))?.key ?? '1'), w) : null;
   }, 15_000, 'it asks');
   const say = (who: 'owner' | 'chief' | 'nobody', path: string, body: object) =>
     http(ah, 'POST', `/api/sessions/${uid}/${path}`, { body, ...(who === 'owner' ? { cookie } : { token: ah.localToken(), ...(who === 'chief' ? { headers: asChief } : {}) }) } as any);
@@ -334,7 +337,7 @@ test('a no that came before ah looked holds up a yes until the box is seen, or i
   }
 });
 
-test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 60_000 }, async () => {
+test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 120_000 }, async () => {
   const works = '● Reading the notes.\n\n✻ Working…';
   const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
   const secret = `deploy --key=orbit-secret-${'9'.repeat(8)} ${'--part=x '.repeat(40)}--tail=last-words`;
@@ -360,7 +363,8 @@ test('what a hook told of a request is in no answer, no file of ah and no log, a
   await new Promise((r) => setTimeout(r, 4500));
   assert.match(told(), /^tells main:\d+:/, 'something may lie over it');
   s.next();
-  await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once its input box is back');
+  // Two passes that see it: some 3 s, and four times that on a busy machine.
+  await until(() => (told() === 'tells' ? true : null), 45_000, 'forgotten once its input box is back');
   await s.end();
 });
 
