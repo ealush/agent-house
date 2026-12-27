@@ -50,8 +50,9 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
   outside the session's own and the system's temporary ones, or what can't be read (a variable, a command's answer but
   `mktemp -d`'s, what `xargs` hands on); throwing away changes that aren't committed, even of one file; publishing,
   deleting on another machine or service, changing infrastructure or a database's tables; writing settings that decide
-  what runs later; showing a private key or the whole environment; installing software for the whole machine, starting
-  or stopping services, ending programs by name; and any command that can't be read for sure. And what lands on the trunk or lets it: a merge, an approval, a write to a branch
+  what runs later; showing a private key, a folder of them or the whole environment; installing software for the whole machine, starting
+  or stopping services, ending programs by name (one found by its port isn't); signing in to ah (`ah auth`), ending
+  another session or typing into it past ah (`tmux send-keys`), and opening this machine to others through a tunnel; and any command that can't be read for sure. And what lands on the trunk or lets it: a merge, an approval, a write to a branch
   through GitHub's API, or a push. A push is ordinary only when each branch it names isn't the trunk, or it names none;
 - putting a session in a mode that lets it do more without asking than the one it has;
 - starting an agent with arguments of your own, which can carry a first message, a conversation or settings
@@ -156,7 +157,9 @@ Approve and Deny check that the session is still asking the same thing before th
   root.
 - **What your agents do.** ah relays your approvals; it doesn't sandbox agents. A command a supervisor may approve is
   read, not run: what a script, a Makefile, a container or an installed package (`npm install` runs their own scripts)
-  does by itself isn't seen.
+  does by itself isn't seen, nor is every way to send a file away, to read a secret from a file of the project, or to
+  write something down and have it run. It's a net under a supervisor, not a wall: if you want a wall, pick a mode in
+  which its workers ask you.
 
 ## What leaves your machine
 

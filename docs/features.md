@@ -148,7 +148,7 @@ A Chief of Staff is an agent that runs a Space for you. Tell it what you want in
   whatever installs software on the computer, starts or stops services, publishes, shows secrets or can't be read
   for sure.
 
-What it approved stands in the worker's conversation: "Approved by" its name, and the command.
+What it approved stands in the worker's conversation: "Approved by another session", its name, and the command.
 
 Its workers show under it, and you can open and talk to any of them yourself. Workers can report to the Chief
 but can't control it.

@@ -14,16 +14,18 @@ export function approvals(meta: Record<string, unknown> | undefined): Approval[]
 }
 /** With one more: the newest `KEEP`. */
 export const withApproval = (meta: Record<string, unknown> | undefined, a: Approval): Approval[] => [...approvals(meta), a].slice(-KEEP);
-export const approvedLine = (a: Approval): string => `Approved by ${a.by}: ${a.what}`;
+/** It says that it was a session, always: the title is that session's own words, and could read as you. */
+export const approvedLine = (a: Approval): string => `Approved by another session${a.by ? `, “${a.by}”` : ''}: ${a.what}`;
 
-/** An agent names itself: one short row of it. */
-export const byName = (title: string | null | undefined): string => (title ?? '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'another session';
+/** In one row, without signs that show as nothing, turn the writing round, or end a quote. */
+const flat = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim();
+export const byName = (title: string | null | undefined): string => flat((title ?? '').replace(/["“”„‟«»‹›‘’‚‛'`″＂]/g, '')).slice(0, 80).trim();
 
 const HEADING = /^(?:bash command(?:\s+·\s+from\s.*)?|would you like to (?:run the following command|make the following edits)\?)$/i;
 /** What was approved, in one line: the very command the proof is of (the last its hook told may be another agent's), else all its screen showed. */
 export function approvedWhat(ask: Ask | null | undefined, told: Told | null): string {
   const rows = (ask?.text ?? '').split('\n').map((l) => l.trim());
-  const line = ((told?.proven && provenIn(rows, told)) || rows.filter((l) => l && !HEADING.test(l) && !/^do you want to\b/i.test(l)).join(' ')).replace(/\s+/g, ' ').trim();
+  const line = flat((told?.proven && provenIn(rows, told)) || rows.filter((l) => l && !HEADING.test(l) && !/^do you want to\b/i.test(l)).join(' '));
   return line.length > LONGEST ? `${line.slice(0, LONGEST - 1).trimEnd()}…` : line || 'its request';
 }
 

@@ -5,8 +5,8 @@
 /** It can't be told what this runs. */
 export class Unread extends Error {}
 
-/** A piece of a word: as written, a variable, or what a command in it answers (`proc`: as a file, `<( )`). `wild`: a pattern for files. */
-export type Part = { text: string; wild?: true } | { name: string } | { script: Script; proc: boolean };
+/** A piece of a word: as written, a variable, or what a command in it answers (`proc`: as a file, `<( )`). `wild`: a pattern for files. `open`: signs that make several words of one. */
+export type Part = { text: string; wild?: true; open?: true } | { name: string } | { script: Script; proc: boolean };
 /** `row`: the first of a row on the screen, in a reading that takes the rows as one line. */
 export type Word = { parts: Part[]; row: boolean };
 export type Redirect = { op: string; to?: Word; body?: Part[] };
@@ -17,9 +17,49 @@ export type Script = Command[];
 /** Stands where the screen breaks a row, in a reading that takes them as one line. */
 export const ROW = '\r';
 const DEEPEST = 40;
+/** Of braces: how many a word may open, and how many words may come of it. */
+const SIGNS = 40;
+const MOST = 1000;
 const OPENS: Record<string, string> = { '{': '}', while: 'done', until: 'done', for: 'done', select: 'done', if: 'fi', case: 'esac' };
 /** Words that say when, not what: the command is what follows. */
 const WHEN = new Set(['do', 'then', 'else', 'elif', '!']);
+
+/** The words the shell makes of `{a,b}`: as many as it holds. A name's value stays one. */
+function braces(word: Word): Word[] {
+  if (!word.parts.some((p) => 'open' in p && p.text.includes('{'))) return [word];
+  const first = word.parts[0]!;
+  if ('text' in first && /^\w+\+?=/.test(first.text)) return [word];
+  let count = 0;
+  for (const p of word.parts) if ('open' in p) for (const c of p.text) if (c === '{' && ++count > SIGNS) throw new Unread();
+  const signs: Part[] = word.parts.flatMap((p) => ('open' in p ? p.text.split(/([{},])/).filter(Boolean).map((text) => ({ text, open: true }) as Part) : [p]));
+  const is = (part: Part | undefined, sign: string) => !!part && 'open' in part && part.text === sign;
+  let made = 0;
+  const spread = (its: Part[]): Part[][] => {
+    for (let from = 0; from < its.length; from++) {
+      if (!is(its[from], '{')) continue;
+      const cuts = [from];
+      let deep = 0;
+      let to = from;
+      for (; to < its.length; to++) {
+        if (is(its[to], '{')) deep++;
+        else if (is(its[to], '}') && --deep === 0) break;
+        else if (is(its[to], ',') && deep === 1) cuts.push(to);
+      }
+      if (to === its.length || cuts.length < 2) continue;
+      cuts.push(to);
+      const rest = spread(its.slice(to + 1));
+      const all: Part[][] = [];
+      for (let i = 0; i + 1 < cuts.length; i++) for (const mid of spread(its.slice(cuts[i]! + 1, cuts[i + 1]))) for (const end of rest) {
+        if (++made > MOST) throw new Unread();
+        all.push([...its.slice(0, from), ...mid, ...end]);
+      }
+      return all;
+    }
+    return [its];
+  };
+  // One that comes to nothing is no word.
+  return spread(signs).filter((parts) => parts.length).map((parts) => ({ parts, row: word.row }));
+}
 
 export function parse(text: string): Script {
   let at = 0;
@@ -118,7 +158,7 @@ export function parse(text: string): Script {
     const add = (part: Part) => {
       word ??= ((row = false), { parts: [], row: startsRow });
       const before = word.parts.at(-1);
-      if ('text' in part && before && 'text' in before && !!before.wild === !!part.wild) before.text += part.text;
+      if ('text' in part && before && 'text' in before && !!before.wild === !!part.wild && !!before.open === !!part.open) before.text += part.text;
       else word.parts.push(part);
     };
     let startsRow = true;
@@ -130,7 +170,7 @@ export function parse(text: string): Script {
           else wants.to = word;
           if (heres.at(-1)?.to === wants) wants.to = word;
           wants = null;
-        } else words.push(word);
+        } else words.push(...braces(word));
       }
       word = null;
       quoted = false;
@@ -150,6 +190,8 @@ export function parse(text: string): Script {
       words = [];
       redirects = [];
     };
+    /** Of a `case`: where its last way ended. */
+    let way = 0;
     /** Right behind a group: only redirections belong there. */
     let behind = false;
     const group = (opener: string, close: string) => {
@@ -158,6 +200,13 @@ export function parse(text: string): Script {
       piped = false;
       behind = true;
       startsRow = row = false;
+    };
+    /** Takes off the sign in front of a list of patterns: `!(`, `@(`. */
+    const sign = () => {
+      const part = (word as Word | null)?.parts.at(-1);
+      if (!part || !('text' in part) || !/[!@?*+]$/.test(part.text) || !/[!@?*+]/.test(text[at - 1]!)) return false;
+      part.text = part.text.slice(0, -1);
+      return true;
     };
     const literal = () => (word && word.parts.length === 1 && 'text' in word.parts[0]! && !quoted ? word.parts[0].text : null);
     for (; at < text.length; ) {
@@ -235,6 +284,7 @@ export function parse(text: string): Script {
       } else if (c === '|' || c === ';' || c === '&') {
         const twice = text[at + 1] === c;
         closes(c === '|' && !twice);
+        if (c === ';' && /[;&]/.test(text[at + 1] ?? '')) way = all.length;
         at += twice || (c === '|' && text[at + 1] === '&') ? 2 : 1;
         startsRow = row = false;
       } else if (c === '(' && word && /=$/.test(literal() ?? '')) {
@@ -242,18 +292,31 @@ export function parse(text: string): Script {
         at++;
         const its = script(')');
         add({ script: [{ words: [{ parts: [{ text: 'echo' }], row: false }, ...its.flatMap((i) => i.words)], redirects: [], piped: false }], proc: false });
+      } else if (c === '(' && word && words.length && sign()) {
+        // "!(keep)": whatever stands there but that.
+        for (let open = 0; at < text.length; ) {
+          const it = text[at++];
+          if (it === '(') open++;
+          else if (it === ')' && --open === 0) break;
+        }
+        add({ text: '*', wild: true });
       } else if (c === '(') {
         const pipes: boolean = !words.length && !word ? piped : false;
         closes(false);
         piped = pipes;
         at++;
         group('(', ')');
-      } else if (c === ')') (closes(false), at++);
+      } else if (c === ')') {
+        closes(false);
+        at++;
+        // What stood before it in a `case` is a pattern, and runs nothing.
+        if (end === 'esac') (all.length = Math.min(all.length, Math.max(1, way))), (piped = false);
+      }
       else {
         const plain = /[^\s\\'"`$#<>|;&()*?[\]{}]+/y;
         plain.lastIndex = at;
         const run = plain.exec(text)?.[0] ?? c;
-        add(/[*?[]/.test(run[0]!) ? { text: run, wild: true } : { text: run });
+        add(/[*?[]/.test(run[0]!) ? { text: run, wild: true } : /[{},]/.test(run) ? { text: run, open: true } : { text: run });
         at += run.length;
       }
     }

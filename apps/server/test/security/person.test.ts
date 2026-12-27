@@ -340,7 +340,7 @@ test("what a Chief approved stands in its worker's conversation; the security lo
     { ...row, type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: new Date(Date.now() + 1000).toISOString(), message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Made.' }] } },
   ].map((l) => JSON.stringify(l)).join('\n') + '\n');
   const entries = await until(async () => { const e = (await http(ah, 'GET', at('feed'), { cookie })).json().entries as any[] | undefined; return e?.length === 2 && e; }, 20_000, 'its conversation read');
-  assert.deepEqual(entries.map((e) => e.parts.map((p: any) => [p.type, p.text])), [[['text', 'Make the folder']], [['notice', `Approved by ${title}: ${PLAIN}`], ['text', 'Made.']]]);
+  assert.deepEqual(entries.map((e) => e.parts.map((p: any) => [p.type, p.text])), [[['text', 'Make the folder']], [['notice', `Approved by another session, “${title}”: ${PLAIN}`], ['text', 'Made.']]]);
 
   // Refused: the log says by which rule.
   const drawn = () => ah.tmux('capture-pane', '-p', '-J', '-t', s.id);

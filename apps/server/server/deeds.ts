@@ -10,7 +10,7 @@ import { NO_PLACES, type Places } from './trunk.ts';
 
 export type Deed =
   | 'pipe_to_shell' | 'unread' | 'as_root' | 'destructive_rm' | 'destructive_find' | 'git_clean_force' | 'discards_work' | 'publishes' | 'remote_delete' | 'infra_change'
-  | 'sql_destructive' | 'migrates' | 'settings_write' | 'shows_secrets' | 'machine_software' | 'fetches_and_runs' | 'services' | 'ends_by_name' | 'agent_unasked' | 'too_long';
+  | 'sql_destructive' | 'migrates' | 'settings_write' | 'shows_secrets' | 'machine_software' | 'fetches_and_runs' | 'services' | 'ends_by_name' | 'answers_another' | 'opens_the_machine' | 'agent_unasked' | 'too_long';
 
 class Yours extends Error {
   readonly deed: Deed;
@@ -85,6 +85,7 @@ const LOOKS: Record<string, [Deed, Set<string>, RegExp]> = {
   zypper: ['machine_software', set(''), /^(?:search|se|info|if|list-updates|lu|repos|lr)\b/], apk: ['machine_software', set(''), /^(?:info|search|list|policy)\b/], snap: ['machine_software', set(''), /^(?:list|find|info|version)\b/], flatpak: ['machine_software', set(''), /^(?:list|search|info|remotes|remote-ls|ps|history)\b/], port: ['machine_software', set(''), /^(?:list|search|info|installed|outdated|contents)\b/],
   choco: ['machine_software', set(''), /^(?:list|search|info|outdated)\b/], winget: ['machine_software', set(''), /^(?:list|search|show)\b/], scoop: ['machine_software', set(''), /^(?:list|search|info|status)\b/], rustup: ['machine_software', set(''), /^(?:show|which|doc|check|run|(?:target|component|toolchain|override) list)\b/],
   systemctl: ['services', set('-n --lines -t --type -o --output -p --property -H'), /^(?:status|show|cat|is-active|is-enabled|is-failed|list-[a-z-]+|get-default|show-environment|help)\b/], launchctl: ['services', set(''), /^(?:list|print|print-disabled|blame|help|version|managername|manageruid)\b/], supervisorctl: ['services', set('-c'), /^(?:status|tail|avail|version|pid)\b/],
+  ngrok: ['opens_the_machine', set(''), /^(?:version|help|config check)\b/], cloudflared: ['opens_the_machine', set('--config'), /^(?:version|help|tunnel (?:list|info))\b/],
   'rc-service': ['services', set(''), /^(?:-l|\S+ status)\b/], pm2: ['services', set(''), /^(?:ls|list|status|logs|show|describe|monit|info|jlist|prettylist)\b/], loginctl: ['services', set(''), /^(?:list-[a-z]+|show-[a-z]+|[a-z]+-status)\b/], tailscale: ['services', set(''), /^(?:status|ip|ping|netcheck|version|whois|(?:serve|funnel) status|help)\b/],
 };
 for (const [as, of] of [['oc', 'kubectl'], ['tofu', 'terraform'], ['apt-get', 'apt'], ['yum', 'dnf'], ['fly', 'flyctl'], ['sls', 'serverless'], ['now', 'vercel']] as const) LOOKS[as] = LOOKS[of]!;
@@ -97,7 +98,7 @@ const DOES: Record<string, Array<[Deed, string]>> = {
   pod: [['publishes', 'trunk push|delete|deprecate']], dart: [['publishes', 'pub publish']], flutter: [['publishes', 'pub publish'], ['machine_software', 'upgrade|downgrade']], mix: [['publishes', 'hex.publish|hex.retire'], ['migrates', 'ecto.migrate|ecto.rollback|ecto.reset|ecto.drop']], vsce: [['publishes', 'publish|unpublish']], ovsx: [['publishes', 'publish']], lerna: [['publishes', 'publish']], changeset: [['publishes', 'publish']],
   jsr: [['publishes', 'publish']], deno: [['publishes', 'publish'], ['infra_change', 'deploy'], ['machine_software', 'install|upgrade|uninstall']], goreleaser: [['publishes', 'release']], gradle: [['publishes', 'publish|publishToMavenLocal|publishPlugins|uploadArchives']], pipx: [['machine_software', 'install|uninstall|upgrade|upgrade-all|inject|ensurepath|reinstall|install-all']],
   docker: [['publishes', 'push'], ['publishes', 'image|manifest|compose|plugin push'], ['remote_delete', 'volume rm|remove|prune'], ['remote_delete', 'system|image|container|network prune'], ['infra_change', 'stack|swarm|service|node|context|secret|config rm|remove|deploy|update|create|scale|init|join|leave|rollback|promote|demote'], ['settings_write', 'login|logout']],
-  gh: [['remote_delete', 'repo delete|archive|rename'], ['publishes', 'repo create|edit|deploy-key|unarchive|set-default'], ['publishes', 'release create|edit|upload'], ['remote_delete', 'release|gist|issue|run|cache|label|project|codespace|variable|secret|ssh-key|gpg-key|org delete|delete-asset|remove|item-delete|field-delete|close'], ['settings_write', 'secret|variable|ssh-key|gpg-key set|add'], ['publishes', 'gist create|edit'], ['remote_delete', 'issue transfer'], ['infra_change', 'workflow run|enable|disable'], ['settings_write', 'auth login|logout|refresh|setup-git|switch'], ['shows_secrets', 'auth token'], ['fetches_and_runs', 'extension|ext install|upgrade|exec'], ['settings_write', 'alias|config set|import|delete'], ['publishes', 'ruleset|attestation']],
+  gh: [['remote_delete', 'repo delete|archive|rename'], ['publishes', 'repo create|edit|deploy-key|unarchive|set-default'], ['publishes', 'release create|edit|upload'], ['remote_delete', 'release|gist|issue|run|cache|label|project|codespace|variable|secret|ssh-key|gpg-key|org delete|delete-asset|remove|item-delete|field-delete'], ['remote_delete', 'project close'], ['settings_write', 'secret|variable|ssh-key|gpg-key set|add'], ['publishes', 'gist create|edit'], ['remote_delete', 'issue transfer'], ['infra_change', 'workflow run|enable|disable'], ['settings_write', 'auth login|logout|refresh|setup-git|switch'], ['shows_secrets', 'auth token'], ['fetches_and_runs', 'extension|ext install|upgrade|exec'], ['settings_write', 'alias|config set|import|delete'], ['publishes', 'ruleset|attestation']],
   glab: [['remote_delete', 'repo|project|release|mr|issue|label|variable|ssh-key|snippet|schedule|cluster delete|archive|transfer'], ['publishes', 'repo|project|release|snippet create|upload|update'], ['settings_write', 'variable|ssh-key|alias|config set|add|update'], ['infra_change', 'ci|pipeline run|trigger'], ['settings_write', 'auth']],
   prisma: [['migrates', 'migrate dev|deploy|reset|resolve'], ['migrates', 'db push|execute|seed']], rails: [['migrates', 'db:*|destroy']], rake: [['migrates', 'db:*']], knex: [['migrates', 'migrate:*|seed:run']], sequelize: [['migrates', 'db:*']], typeorm: [['migrates', 'migration:run|migration:revert|schema:sync|schema:drop']], 'drizzle-kit': [['migrates', 'push|migrate|drop']], alembic: [['migrates', 'upgrade|downgrade|stamp']],
   flyway: [['migrates', 'migrate|clean|undo|repair|baseline']], liquibase: [['migrates', 'update|rollback|drop-all|dropAll|update-*|rollback-*']], dbmate: [['migrates', 'up|down|migrate|rollback|drop|load']], sqlx: [['migrates', 'migrate run|revert'], ['migrates', 'database|db drop|reset|setup']], diesel: [['migrates', 'migration run|revert|redo'], ['migrates', 'database|db reset|setup|drop']], artisan: [['migrates', 'migrate|migrate:*|db:*']], 'django-admin': [['migrates', 'migrate|flush|sqlflush|loaddata']],
@@ -105,7 +106,7 @@ const DOES: Record<string, Array<[Deed, string]>> = {
   zfs: [['remote_delete', 'destroy|rollback']], zpool: [['remote_delete', 'destroy|labelclear']], btrfs: [['remote_delete', 'subvolume|sub delete|del']], restic: [['remote_delete', 'forget|prune|rewrite']], borg: [['remote_delete', 'delete|prune|recreate']], diskutil: [['remote_delete', 'eraseDisk|eraseVolume|partitionDisk|apfs|secureErase|zeroDisk|reformat']],
   nats: [['remote_delete', 'stream|kv|consumer rm|del|purge|delete']], mc: [['remote_delete', 'rm|rb']], s3cmd: [['remote_delete', 'del|rm|rb|sync']], vault: [['remote_delete', 'kv|secrets|auth|policy delete|destroy|disable|put'], ['remote_delete', 'delete|write'], ['shows_secrets', 'read']], hg: [['discards_work', 'revert|purge|strip|rollback']], svn: [['discards_work', 'revert|cleanup'], ['remote_delete', 'delete|rm']], jj: [['discards_work', 'restore|abandon']],
   claude: [['settings_write', 'mcp add|add-json|remove|add-from-claude-desktop|reset-project-choices'], ['settings_write', 'config set|add|remove'], ['settings_write', 'plugin|plugins'], ['machine_software', 'update|install|migrate-installer|upgrade'], ['shows_secrets', 'setup-token']], codex: [['settings_write', 'mcp add|remove|login|logout'], ['settings_write', 'login|logout|features'], ['machine_software', 'update']], gemini: [['settings_write', 'mcp|extensions add|remove|install|uninstall|link']],
-  cursor: [['settings_write', 'mcp']], opencode: [['settings_write', 'auth|mcp'], ['machine_software', 'upgrade|uninstall']], ah: [['settings_write', 'hooks|config|token|device|passkey|service'], ['services', 'restart|stop|update|serve|start']], mise: [['machine_software', 'self-update|implode|upgrade|up|plugins|plugin'], ['settings_write', 'trust|settings|activate-global']], direnv: [['settings_write', 'allow|permit|grant']], corepack: [['machine_software', 'enable|disable|use|prepare|install|up']],
+  cursor: [['settings_write', 'mcp']], opencode: [['settings_write', 'auth|mcp'], ['machine_software', 'upgrade|uninstall']], ah: [['settings_write', 'auth|hooks|config|token|device|passkey|service'], ['answers_another', 'approve|answer|choose'], ['ends_by_name', 'kill'], ['services', 'restart|stop|update|serve|start']], mise: [['machine_software', 'self-update|implode|upgrade|up|plugins|plugin'], ['settings_write', 'trust|settings|activate-global']], direnv: [['settings_write', 'allow|permit|grant']], corepack: [['machine_software', 'enable|disable|use|prepare|install|up']],
   playwright: [['machine_software', 'install|install-deps|uninstall']], cypress: [['machine_software', 'install']], nvm: [['machine_software', 'install|uninstall|alias']], fnm: [['machine_software', 'install|uninstall|default']], asdf: [['machine_software', 'install|uninstall|global|plugin|update|reshim']], pyenv: [['machine_software', 'install|uninstall|global']], rbenv: [['machine_software', 'install|uninstall|global']], go: [['machine_software', 'install']], nix: [['machine_software', 'profile'], ['machine_software', 'upgrade-nix|store']],
   xcrun: [['publishes', 'altool|notarytool|stapler'], ['shows_secrets', 'security']], 'xcode-select': [['machine_software', '--install|--switch|-s|--reset|-r']], make: [['machine_software', 'install|uninstall'], ['publishes', 'publish|release|deploy']], pmset: [['settings_write', 'sleepnow|displaysleepnow']], op: [['shows_secrets', 'read|item|document|inject']], pass: [['shows_secrets', 'show|insert|rm|generate']], security: [['shows_secrets', 'find-*|dump-keychain|export|delete-*|add-*|import|unlock-keychain|set-*']],
 };
@@ -113,6 +114,7 @@ for (const [as, of] of [['pnpm', 'npm'], ['yarn', 'npm'], ['bun', 'npm'], ['podm
 
 /** The owner's, whatever follows. */
 const ALWAYS: Record<string, Deed> = {
+  ttyd: 'opens_the_machine', tmate: 'opens_the_machine',
   sudo: 'as_root', doas: 'as_root', run0: 'as_root', pkexec: 'as_root', su: 'as_root', runuser: 'as_root', gosu: 'as_root', 'semantic-release': 'publishes', 'release-it': 'publishes', np: 'publishes', dropdb: 'sql_destructive', dropuser: 'sql_destructive', mysqladmin: 'sql_destructive', pg_resetwal: 'sql_destructive', lvremove: 'remote_delete', vgremove: 'remote_delete', wipefs: 'remote_delete',
   pkill: 'ends_by_name', killall: 'ends_by_name', killall5: 'ends_by_name', skill: 'ends_by_name', 'systemd-run': 'services', service: 'services', initctl: 'services', 'ssh-copy-id': 'settings_write', chsh: 'settings_write', passwd: 'settings_write', visudo: 'settings_write', useradd: 'settings_write', usermod: 'settings_write', userdel: 'settings_write', groupadd: 'settings_write', gpasswd: 'settings_write', chpasswd: 'settings_write', dscl: 'settings_write', 'update-alternatives': 'machine_software',
   iptables: 'settings_write', ip6tables: 'settings_write', nft: 'settings_write', ufw: 'settings_write', 'firewall-cmd': 'settings_write', at: 'settings_write', batch: 'settings_write', certbot: 'settings_write', installer: 'machine_software', pvremove: 'remote_delete', iex: 'pipe_to_shell', 'invoke-expression': 'pipe_to_shell', 'start-service': 'services', 'stop-service': 'services', 'restart-service': 'services', swaks: 'publishes', sendmail: 'publishes',
@@ -126,7 +128,9 @@ const ANYWHERE = /(?:^|\/)(?:\.claude\/(?:settings[^/]*\.json|hooks(?:\/|$))|\.m
 const SYSTEM = /^\/(?:private\/)?(?:etc|usr|bin|sbin|lib\w*|opt|boot|System|Library|Applications|var\/(?:spool|lib|db)|proc|sys|dev\/(?!null$|std(?:in|out|err)$|tty$|fd\/|shm\/|zero$|full$))(?:\/|$|(?<=\/))/;
 /** What nobody but you should read out. */
 const SECRET = /(?:^|\/)(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_\w+)?|[^/]*(?:priv|key)[^/]*\.pem|[^/]+\.(?:p8|p12|pfx|key|keystore|jks|kdbx)|\.netrc|\.pgpass|\.git-credentials|\.aws\/credentials|\.claude\/\.credentials\.json|\.codex\/auth\.json|\.config\/gh\/hosts\.yml|\.gnupg\/.*|\.kube\/config|\.docker\/config\.json|shadow|gshadow|environ)$/;
-const READERS = set('cat less more head tail bat tac nl base64 base32 xxd od hexdump strings grep egrep fgrep rg sed awk gawk cut sort uniq cp scp rsync tar zip openssl curl jq yq pbcopy wl-copy xclip nc dd diff paste fold rev tee mv Get-Content');
+/** A folder of such, or a pattern in one; what's public in it may be read. */
+const SECRETS = /(?:^|\/)\.(?:ssh|gnupg|aws|password-store)(?:$|\/(?=[^/]*[*?[\0\x01])(?![^/]*\.pub$)[^/]*$)/;
+const READERS = set('cat less more head tail bat tac nl base64 base32 xxd od hexdump strings grep egrep fgrep rg sed awk gawk cut sort uniq cp scp rsync tar bsdtar gtar zip 7z ditto openssl curl jq yq pbcopy wl-copy xclip nc dd diff paste fold rev tee mv Get-Content');
 
 const LOOPBACK = /^(?:https?:\/\/)?(?:localhost|127(?:\.\d+){3}|\[::1\]|0\.0\.0\.0)(?::[\d\0\x01]+)?(?:\/|$)/;
 const SQL = /\b(?:drop\s+(?:table|database|schema|user|role|index|view|column|owned)|truncate\b|alter\s+(?:table|user|role|database)|grant\s|revoke\s|create\s+(?:user|role)|reassign\s+owned)|\bdelete\s+from\s+[\w."`]+\s*(?:;|$|["'])|\bupdate\s+[\w."`]+\s+set\b(?![^;]*\bwhere\b)|dropDatabase|\.drop\(|\.(?:deleteMany|remove|updateMany)\(\s*(?:\{\s*\})?\s*[,)]/i;
@@ -137,13 +141,20 @@ const WRITES_SQL = /\b(?:insert|update|delete|drop|alter|create|replace|vacuum|r
 const RUNNERS = String.raw`(?:\b(?:system|popen|exec(?:Sync|File|FileSync|v[pe]*|l[pe]*)?|spawn(?:Sync|v[pe]*|l[pe]*)?|check_output|check_call|getoutput|getstatusoutput|create_subprocess_(?:exec|shell)|shell_exec|passthru|proc_open|Popen|execute|Command\.new|subprocess\.(?:run|call)|qx)|(?<=subprocess[\s\S]{0,2000})\b(?:run|call))`;
 const RUN_OPENS = new RegExp(`(?:${RUNNERS}\\s*[({]?\\s*[[(]?|do shell script|\\bqx|\\$)\\s*$`);
 const RUN_CALL = new RegExp(`${RUNNERS}\\s*\\(\\s*\\[?([^()\\n]{0,200})`, 'g');
-const EVALS = /(?<!\.)\b(?:exec|eval|Function|compile|loadstring)\s*[(\s]|\b(?:instance_eval|class_eval|runInThisContext|runInNewContext)\b/;
+const EVALS = /\.(?:then|map|forEach)\(\s*(?:eval|exec|Function)\b|(?<!\.)\b(?:exec|eval|Function|compile|loadstring)\s*[(\s]|\b(?:instance_eval|class_eval|runInThisContext|runInNewContext)\b/;
 const ONLINE = /urlopen|requests\.|urllib|httpx|\bfetch\s*\(|https?:\/\/|https?\.get|LWP|Net::HTTP|open-uri|curl_exec|file_get_contents\s*\(\s*['"]http/;
 const REMOVERS = String.raw`\b(?:rmtree|rmSync|rimraf\w*|rm_rf|rm_r|remove_entry_secure|remove_tree|emptyDir\w*|removeSync|remove_dir_all|removeDirectory|fs(?:p|\.promises)?\.rm|rmdirSync)\s*[(\s]`;
 const REMOVES = new RegExp(REMOVERS);
 const REMOVE_CALL = new RegExp(`${REMOVERS}\\s*([^()\\n]{0,200})`, 'g');
 const REMOVE_OPENS = new RegExp(`${REMOVERS}[^'"\`;\\n]{0,80}$`);
 const WRITES = /write|append|open\s*\([^)]*['"][rwa]*[wa+]|unlink|rename|copy|remove|rmSync|chmod|symlink|dump\s*\(|replace\s*\(|save|touch|File\.new|>/i;
+
+/** All of the environment said, not one name of it, nor handed on to what it starts. */
+const ENVIRON = String.raw`(?:process\.env\b(?!\s*(?:\?\.|\.|\[))|os\.environ\b(?!\s*(?:\.(?!items|copy|values|_)|\[))|\bENV\.(?:to_h|each|inspect|map|sort)|%ENV\b|\bENVIRON\b(?!\s*\[))`;
+const SAYS_ENV = new RegExp(`(?:\\b(?:print|pprint|pp|puts|p|console\\.\\w+|write|writeFileSync|stringify|dumps|inspect)\\b)[^;\\n]{0,80}?(?<!\\benv\\s{0,3}[:=]\\s{0,3}(?:dict\\(|\\{)?\\s{0,3}(?:\\.\\.\\.)?)${ENVIRON}|^\\s*${ENVIRON}\\s*$|(?:entries|values|items|in|of)\\s*\\(?\\s*${ENVIRON}[\\s\\S]{0,300}\\b(?:print|puts|console\\.|write)`);
+/** In what's taken away by code: your home, by whatever name. */
+const HOMELY = /\bhomedir\b|\bPath\.home\b|\bDir\.home\b|\bexpanduser\b|\bHOME\b/;
+const REMOVED = new RegExp(`${REMOVERS}([^;\\n]{0,200})`, 'g');
 
 /** Quoted words of a piece of code, each with where it begins, in one pass. */
 function strings(code: string): Array<{ text: string; at: number; end: number }> {
@@ -158,7 +169,8 @@ function strings(code: string): Array<{ text: string; at: number; end: number }>
     let text = '';
     for (; to < code.length && (three ? !code.startsWith(q.repeat(3), to) : code[to] !== q); to++) text += code[to] === '\\' ? (code[++to] === 'n' ? '\n' : (code[to] ?? '')) : code[to];
     if (three) to += 2;
-    all.push({ text, at, end: to + 1 });
+    // What's put into the words isn't told: f'{x}', `${x}`.
+    all.push({ text: q === '`' ? text.replace(/\$\{[^{}]*\}/g, NIL) : /[fF][rR]?$/.test(code.slice(Math.max(0, at - 2), at)) ? text.replace(/\{[^{}]*\}/g, NIL) : text, at, end: to + 1 });
     at = to;
   }
   return all;
@@ -181,7 +193,8 @@ function handed(code: string, said: ReturnType<typeof strings>, ticks = false, c
       row = ticks && code[at] === '`' ? [] : opens.test(before) || (set && names.has(set[1]!)) ? [] : null;
     }
     row?.push(text);
-    if (row) all.push(text);
+    // Behind the first of a list it's a word given to that.
+    if (row && (row.length === 1 || !text.startsWith(NIL))) all.push(text);
     end = to;
   }
   if (row && row.length > 1) all.push(row.join(' '));
@@ -196,6 +209,10 @@ class Judge {
   /** Folders with what was downloaded in them; `cloned`: all of it is. */
   loose: string[] = [];
   cloned: string[] = [];
+  /** What a container sees of this machine, while its command is judged. */
+  mounts: Array<{ from: string; to: string }> = [];
+  /** Sessions of tmux begun in this command. */
+  begun = new Set<string>();
   readonly cwd: string;
   readonly places: Places;
   readonly homes: string[];
@@ -213,6 +230,12 @@ class Judge {
 
   /** Where a path leads; one that begins with what can't be told stays so. */
   full(text: string, at: string): string {
+    const path = this.leads(text, at);
+    const m = this.mounts.find((m) => within(path, m.to));
+    return m ? posix.join(m.from, path.slice(m.to === '/' ? 0 : m.to.length)).replace(/(?<=.)\/$/, '') : path;
+  }
+
+  leads(text: string, at: string): string {
     const path = text.replace(/^file:\/\//, '').replace(/^~(?=\/|$)/, this.places.home);
     if (path.startsWith('~')) return NIL;
     if (path.startsWith('/')) return posix.normalize(path).replace(/(?<=.)\/$/, '');
@@ -387,6 +410,7 @@ class Judge {
 
   run(words: Said[], ctx: Ctx, feed: Feed, into: string | null = null): Feed {
     this.step(1 + words.length);
+    if (words[0]?.wild && /[*?]|\[[^\]]+\]/.test(words[0].text)) yours('unread');
     for (let i = 0; i < words.length; ) {
       const { text, got, feed: made } = words[i]!;
       if (got || made?.got) yours('pipe_to_shell');
@@ -430,6 +454,20 @@ class Judge {
     return NONE;
   }
 
+  /** Other sessions of tmux: ended, or typed into, past what asks here. One begun in this very command is its own. */
+  tmux(words: string[]): void {
+    for (const [i, w] of words.entries()) {
+      if (/^kill-ser/.test(w)) yours('ends_by_name');
+      const [ends, types] = [/^kill-ses/.test(w), /^(?:send|send-k[a-z-]*|paste[a-z-]*)$/.test(w)];
+      if (/^(?:new|new-s[a-z-]*)$/.test(w)) for (const [k, o] of words.entries()) if (k > i && (/^-[a-zA-Z]*s$/.test(o) || (/^-s./.test(o)))) this.begun.add(/^-s./.test(o) ? o.slice(2) : (words[k + 1] ?? ''));
+      if (!ends && !types) continue;
+      const its = words.slice(i + 1, words.indexOf(';', i) < 0 ? undefined : words.indexOf(';', i));
+      const t = its.findIndex((o) => /^-[a-zA-Z]*t/.test(o));
+      const to = t < 0 ? null : its[t]!.replace(/^-[a-zA-Z]*t/, '') || (its[t + 1] ?? '');
+      if ((to !== null && !this.begun.has(to.replace(/^=/, '').replace(/:.*$/s, ''))) || (ends && its.some((o) => /^-[a-zA-Z]*a/.test(o)))) yours(ends ? 'ends_by_name' : 'answers_another');
+    }
+  }
+
   /** What an interpreter is given to run. */
   interpret(feed: Feed, by: string, ctx: Ctx, given?: Said[]): Feed {
     if (feed.got) yours('pipe_to_shell');
@@ -439,6 +477,7 @@ class Judge {
   }
 
   code(code: string, by: string, ctx: Ctx, feed: Feed, args: Said[] = []): void {
+    if (SAYS_ENV.test(code.length > 20_000 ? code.slice(0, 20_000) : code)) yours('shows_secrets');
     if ((this.chars += code.length) > CHARS) yours('too_long');
     if (code.trim() === NIL) yours('unread');
     const online = feed.got || ONLINE.test(code);
@@ -448,7 +487,7 @@ class Judge {
     const homely = /home|expanduser|~|HOME/.test(code);
     const writes = WRITES.test(code);
     const removes = REMOVES.test(code);
-    for (const s of handed(code, said, /^(?:perl|ruby|php)$/.test(by))) if (s.trim()) this.text(s, { at: ctx.at, vars: new Map() });
+    for (const s of handed(code, said, /^(?:perl|ruby|php)$/.test(by))) if (s.replaceAll(NIL, '').trim()) this.text(s, { at: ctx.at, vars: new Map() });
     for (const { text: s } of said) {
       if (!s || s.length > 1000) continue;
       if (/^[~./\w][^\n]*$/.test(s) && !/\s/.test(s)) {
@@ -456,6 +495,10 @@ class Judge {
         if (writes && !/^\/(?:proc|sys|dev|bin|usr\/(?:local\/)?bin)(?:\/|$)/.test(path) && (this.settles(path) || (homely && /^\/?\.\w/.test(s) && this.settles(`${this.places.home}/${s.replace(/^\//, '')}`)))) yours('settings_write');
       }
       if (SECRET.test(s) && /[/.]/.test(s) && /print|console|stdout|puts|echo/.test(code)) yours('shows_secrets');
+    }
+    if (removes) for (const [, given] of code.matchAll(REMOVED)) {
+      const names = [...given!.matchAll(/[A-Za-z_]\w*/g)].slice(0, 20).map(([name]) => name);
+      if (HOMELY.test(given!) || (HOMELY.test(code) && names.some((name) => HOMELY.test(new RegExp(`\\b${name}\\s*=(?!=)([^;\\n]{0,200})`).exec(code)?.[1] ?? '')))) yours('destructive_rm');
     }
     if (removes) for (const s of handed(code, said, false, REMOVE_CALL, REMOVE_OPENS)) if (/^[^\n]{1,1000}$/.test(s) && !/\s/.test(s)) this.removes({ text: homely && !/^[~/]/.test(s) && /home\w*\s*\(|\.home\b/i.test(code) ? `~/${s}` : s }, ctx, true);
     if (removes && [...code.matchAll(REMOVE_CALL)].some(([, given]) => /argv|environ|process\.env|input/.test(given!))) for (const a of args.length ? args : [{ text: NIL }]) if (!a.text.startsWith('-')) this.removes(a, ctx, true);
@@ -470,10 +513,8 @@ class Judge {
     const pass: Feed = { ...NONE, got: feed.got, dark: feed.dark, byName: feed.byName };
     if (Object.hasOwn(ALWAYS, name)) yours(ALWAYS[name]!);
     if (/^[A-Z][a-z]+-[A-Z]\w+$/.test(name) && Object.hasOwn(ALWAYS, name.toLowerCase())) yours(ALWAYS[name.toLowerCase()]!);
-    if (READERS.has(name)) for (const a of plain) if (SECRET.test(this.full(a.text.replace(/^@/, ''), ctx.at))) yours('shows_secrets');
-    // Runs what was cloned a moment ago.
-    if (/^(?:make|npm|pnpm|yarn|bun|cargo|pip3?|go|gradle|mvn|cmake|just|rake|bundle|docker-compose|poetry|tox|nox|swift|ninja)$/.test(name) && this.cloned.some((dir) => within(ctx.at, dir)) && !/^(?:view|info|ls|list|search|--version)$/.test(words[0] ?? '')) yours('pipe_to_shell');
-
+    if (READERS.has(name)) for (const a of plain) if ([SECRET, SECRETS].some((re) => re.test(this.full(a.text.replace(/^@/, ''), ctx.at)))) yours('shows_secrets');
+    if (BUILDS.test(name) && !/^(?:view|info|ls|list|search|--version)$/.test(plain[0]?.text ?? '')) this.builds(args, ctx);
     if (SHELLS.has(name)) return this.shell(name, args, ctx, feed);
     const by = lang(name);
     if (by) return this.interpreter(by, args, ctx, feed);
@@ -535,7 +576,7 @@ class Judge {
       case 'rsync': return this.rsync(args, plain, ctx);
       case 'sed': case 'gsed':
         if (has(/^(?:-[a-zA-Z]*i|--in-place)/)) for (const a of plain) this.writes(a, ctx);
-        return { ...pass, dark: feed.dark || feed.text !== null };
+        return this.through(plain, { ...pass, dark: feed.dark || feed.text !== null }, ctx);
       case 'dd':
         for (const w of words) if (w.startsWith('of=')) this.writes({ text: w.slice(3) }, ctx);
         return pass;
@@ -573,7 +614,12 @@ class Judge {
         const d = words.findIndex((w) => /^(?:-C|--directory|-d)$/.test(w));
         const to = d >= 0 ? args[d + 1] : undefined;
         if (to) this.writes(to, ctx);
-        if (got || (file && this.content(this.full(file.text, ctx.at)).got)) this.loose.push(to ? this.full(to.text, ctx.at) : ctx.at);
+        if (got || (file && this.content(this.full(file.text, ctx.at)).got)) {
+          const into = to ? this.full(to.text, ctx.at) : ctx.at;
+          this.loose.push(into);
+          // A folder of its own, all of it from there.
+          if (!within(this.cwd, into)) this.cloned.push(into);
+        }
         return pass;
       }
       case 'kill': {
@@ -584,11 +630,15 @@ class Judge {
       case 'fuser':
         if (has(/^-[a-z]*k/)) yours('ends_by_name');
         return { ...NONE, byName: true };
-      case 'pgrep': case 'pidof': case 'lsof': case 'ss': return { ...NONE, byName: true };
+      case 'lsof': {
+        // Who listens on a port isn't found by name; but ah's own port isn't one to free.
+        const port = args.map((a, i) => /^-[a-zA-Z]*i(.*:\d+)$/.exec(a.text)?.[1] ?? (/^-[a-zA-Z]*i$/.test(a.text) ? /^.*:\d+$/.exec(words[i + 1] ?? '')?.[0] : undefined)).find(Boolean);
+        return { ...NONE, byName: !port || /:7681$/.test(port) || has(/^-[a-zA-Z]*c/) };
+      }
+      case 'pgrep': case 'pidof': case 'ss': return { ...NONE, byName: true };
       case 'ps': return { ...NONE, byName: true };
       case 'Stop-Process': case 'taskkill': return yours('ends_by_name');
-      case 'tmux':
-        if (has(/^kill-server$/) && !has(/^-[LS]/)) yours('ends_by_name');
+      case 'tmux': this.tmux(words);
         for (const [i, a] of args.entries()) if (/^(?:new|new-session|neww|new-window|splitw|split-window|respawn-pane|respawn-window|send|send-keys|run|run-shell|if|if-shell|pipe-pane|display-popup|popup)$/.test(a.text)) { this.text(args.slice(i + 1).filter((w) => !/^-|^(?:Enter|C-m)$/.test(w.text)).map((w) => w.text).join(' '), { at: ctx.at, vars: new Map() }); for (const w of args.slice(i + 1)) if (/\s/.test(w.text)) this.text(w.text, { at: ctx.at, vars: new Map() }); break; }
         return NONE;
       case 'crontab':
@@ -634,7 +684,7 @@ class Judge {
 
     if (name === 'pnpm' || name === 'npm' || name === 'yarn' || name === 'bun' || name === 'pipx' || name === 'uv' || name === 'nix' || name === 'nix-shell' || name === 'cargo' || name === 'go') {
       const line = `${name} ${words.filter((w, i) => !w.startsWith('-') || i === 1).join(' ')}`;
-      if (FETCHES.test(line.slice(0, 2000)) && !has(/^(?:--help|-h|--no-install|--offline)$/)) {
+      if (FETCHES.test(line.slice(0, 2000)) && !/^(?:--help|-h|--no-install|--offline)$/.test(words[1] ?? '')) {
         // `uv run` and `go run .` are the project's own.
         this.run(args.slice(Math.max(0, words.findIndex((w) => !w.startsWith('-')) + 1)).filter((a, k) => k > 0 || !a.text.startsWith('-')), ctx, feed);
         yours('fetches_and_runs');
@@ -658,7 +708,20 @@ class Judge {
         if (verb === 'compose') return this.compose(words.slice(at + 1), rest, ctx, feed);
         if (verb === 'exec' || verb === 'run') {
           const its = this.past(rest, set('-e --env -v --volume -p --publish --name -w --workdir -u --user --network --net --entrypoint --mount --env-file -h --hostname --platform -l --label -m --memory --cpus --add-host --gpus --shm-size --tmpfs --restart')).slice(1);
-          return its.length ? this.run(its, { at: NIL, vars: new Map() }, feed) : NONE;
+          if (!its.length) return NONE;
+          const own = rest.slice(0, rest.length - its.length);
+          const mounts = own.flatMap((a, k) => {
+            const its = /^(?:-v|--volume)$/.test(own[k - 1]?.text ?? '') ? a.text : /^(?:-v|--volume=)(?=[^=])(.+)$/.exec(a.text)?.[1];
+            const [from, to] = its ? its.split(':') : /^(?:--mount$|--mount=)/.test(own[k - 1]?.text ?? '') || a.text.startsWith('--mount=') ? [/(?:source|src)=([^,]*)/.exec(a.text)?.[1], /(?:target|destination|dst)=([^,]*)/.exec(a.text)?.[1]] : [];
+            return from && to && /^[~/.\0\x01]/.test(from) ? [{ from: this.full(from, ctx.at), to: posix.normalize(to).replace(/(?<=.)\/$/, '') }] : [];
+          });
+          const w = own.findIndex((a) => /^(?:-w|--workdir)$/.test(a.text));
+          const was = this.mounts;
+          const at = w >= 0 ? (own[w + 1]?.text ?? NIL) : NIL;
+          this.mounts = mounts;
+          const out = this.run(its, { at: at.startsWith('/') && mounts.length ? at : NIL, vars: new Map() }, feed);
+          this.mounts = was;
+          return out;
         }
         if (/^build/.test(verb) && has(/^--push$/)) yours('publishes');
         if (verb === 'rm' && has(/^-[a-z]*v[a-z]*$|^--volumes$/)) yours('remote_delete');
@@ -673,6 +736,7 @@ class Judge {
     if (name === 'gh' || name === 'glab') {
       const at = this.verb(words, /^(?:api)$/);
       if (at >= 0) this.api(words.slice(at + 1));
+      if (words[0] === 'auth' && words[1] === 'status' && has(/^(?:-t|--show-token)/)) yours('shows_secrets');
       if (words[0] === 'repo' && words[1] === 'clone') this.clone(plain.slice(2), ctx);
       if (words[0] === 'release' && words[1] === 'download') this.loose.push(ctx.at);
       this.does(name, args, has);
@@ -681,7 +745,28 @@ class Judge {
     if (/^(?:claude|codex|gemini|agy|cursor-agent|opencode|qwen|copilot|droid|amp|kimi|grok|goose|crush)$/.test(name) && has(/^(?:--dangerously-\S+|--yolo|--allow-all\S*|--force|--auto-approve\S*|bypassPermissions|--permission-mode=bypassPermissions|danger-full-access|--sandbox=danger-full-access)$/)) yours('agent_unasked');
     this.looks(name, words, has);
     this.does(name, args, has);
-    return pass;
+    return READERS.has(name) ? this.through(plain, pass, ctx) : pass;
+  }
+
+  /** Runs what a folder's own files say: not one with what was downloaded a moment ago, nor a file of those. */
+  builds(args: Said[], ctx: Ctx): void {
+    const dirs = [ctx.at];
+    for (const [i, { text }] of args.entries()) {
+      const m = /^(?:-C|--directory|--prefix|--dir|--cwd|--project|-f|--file|--makefile|--manifest-path|-p)(?:=(.*)|$)/.exec(text) ?? /^-C(.+)$/.exec(text);
+      const to = m ? this.full(m[1] || (args[i + 1]?.text ?? '.'), ctx.at) : null;
+      if (to && this.files.get(to)?.got) yours('pipe_to_shell');
+      if (to) dirs.push(to);
+    }
+    for (const dir of dirs) {
+      if (this.cloned.some((from) => within(dir, from))) yours('pipe_to_shell');
+      this.step(this.files.size);
+      for (const [path, feed] of this.files) if (feed.got && posix.dirname(path) === dir && RECIPE.test(base(path))) yours('pipe_to_shell');
+    }
+  }
+
+  /** What a filter puts out has come from where its files did. */
+  through(files: Said[], out: Feed, ctx: Ctx): Feed {
+    return out.got || !files.some((a) => this.content(this.full(a.text, ctx.at)).got) ? out : { ...out, got: true };
   }
 
   /** Where the word stands that says what is done: the first that's no option, or one that may be an option's value before it. */
@@ -699,8 +784,8 @@ class Judge {
   looks(name: string, words: string[], has: (re: RegExp) => boolean): void {
     if (!Object.hasOwn(LOOKS, name)) return;
     const [deed, valued, reads] = LOOKS[name]!;
-    if (/^--?(?:version|help|V|h|prefix|cellar|repository)$/.test(words[0] ?? '--help') || has(/^--help$/)) return;
-    if (has(/^--(?:dry-run|dryrun|check|syntax-check|list-hosts|list-tasks)(?:=(?:client|server|true))?$/)) return;
+    if (/^--?(?:version|help|V|h|prefix|cellar|repository)$/.test(words[0] ?? '--help') || only(words, 'help')) return;
+    if ((TRIES.has(name) && only(words, 'dry-run')) || (/^ansible/.test(name) && has(/^--(?:check|syntax-check|list-hosts|list-tasks)$/))) return;
     const its: string[] = [];
     for (let i = 0; i < words.length && its.length < 6; i++) if (words[i]!.startsWith('-')) i += valued.has(words[i]!) ? 1 : 0;
       else its.push(words[i]!);
@@ -709,8 +794,8 @@ class Judge {
 
   does(name: string, args: Said[], has: (re: RegExp) => boolean): void {
     if (!Object.hasOwn(DOES, name)) return;
-    if (has(/^(?:--dry-run|--help|--check)$/)) return;
     const words = args.map((a) => a.text);
+    if (only(words, 'help') || (TRIES.has(name) && only(words, 'dry-run'))) return;
     const leads = (path: RegExp[], from: number): boolean => {
       for (let i = from, after = false; i < words.length; i++) {
         const w = words[i]!;
@@ -776,6 +861,8 @@ class Judge {
   interpreter(by: string, args: Said[], ctx: Ctx, feed: Feed): Feed {
     const out: Feed = { ...NONE, got: feed.got, byName: feed.byName };
     let said = false;
+    /** `node --test a b`: each is run. */
+    let tests = false;
     const inPlace = by === 'perl' || by === 'ruby' ? args.some((a) => /^-[a-zA-Z0-9]*i/.test(a.text)) : by === 'awk' && args.some((a, i) => a.text === 'inplace' && /^-i/.test(args[i - 1]?.text ?? ''));
     if (inPlace) for (const a of args) if (!a.text.startsWith('-')) this.writes(a, ctx);
     for (let i = 0; i < args.length; i++) {
@@ -788,23 +875,29 @@ class Judge {
         said = true;
       } else if (by === 'awk' && !text.startsWith('-')) {
         this.code(text, by, ctx, NONE);
-        return out;
+        return this.through(args.slice(i + 1), out, ctx);
       } else if (by === 'python' && text === '-m') return this.run([{ text: (args[i + 1]?.text ?? '').replace(/^(?:venv|pytest|unittest|http\.server|json\.tool)$/, 'true') || 'true' }, ...args.slice(i + 2)], ctx, feed);
       else if (text === '-' || text === '/dev/stdin') return this.interpret(feed, by, ctx), out;
-      else if (/^-(?:W|X|r|I|C|F|v|f)$|^--(?:import|require|loader|env-file|conditions|input-type|config|tsconfig)$/.test(text) && !(by === 'python' && text === '-I')) i++;
-      else if (/^(?:--version|-V|--help|-h|--test|--check|-S|-l)$/.test(text)) said = true;
+      else if (by !== 'python' && /^(?:-r|--(?:import|require|loader|experimental-loader))(?:=|$)/.test(text)) {
+        const file = text.includes('=') ? text.slice(text.indexOf('=') + 1) : (args[++i]?.text ?? '');
+        this.interpret(this.content(this.full(file, ctx.at)), by, ctx);
+      } else if (/^-(?:W|X|r|I|C|F|v|f)$|^--(?:import|require|loader|env-file|conditions|input-type|config|tsconfig)$/.test(text) && !(by === 'python' && text === '-I')) i++;
+      else if (/^(?:--test|--watch)$/.test(text)) tests = true;
+      else if (/^(?:--version|-V|--help|-h|--check|-S|-l)$/.test(text)) said = true;
       else if (text.startsWith('-')) continue;
       else if ((by === 'bun' || by === 'deno') && /^(?:run|test|install|add|build|x|remove|task|fmt|lint|check|info|cache|compile|create|publish|deploy|upgrade|pm|update|link|repl|serve|bench|doc)$/.test(text)) return this.does(by, args, (re) => args.some((a) => re.test(a.text))), text === 'run' && /^(?:https?|npm|jsr):/.test(args.slice(i + 1).find((a) => !a.text.startsWith('-'))?.text ?? '') ? yours('fetches_and_runs') : out;
       else if (!said) {
         if (got) yours('pipe_to_shell');
         if (by === 'php' && text === 'artisan') return this.run(args.slice(i), ctx, feed);
+        if (/(?:^|\/)ah\.js$/.test(text)) this.does('ah', args.slice(i + 1), (re) => args.some((a) => re.test(a.text)));
         if (/(?:^|\/)manage\.py$/.test(text)) this.does('manage.py', args.slice(i + 1), (re) => args.some((a) => re.test(a.text)));
         if (/^https?:/.test(text)) yours('pipe_to_shell');
         this.interpret(made ?? this.content(this.full(text, ctx.at)), by, ctx, args.slice(i + 1));
+        if (tests) continue;
         return out;
       }
     }
-    if (!said && by !== 'awk') this.interpret(feed, by, ctx);
+    if (!said && !tests && by !== 'awk') this.interpret(feed, by, ctx);
     return out;
   }
 
@@ -853,7 +946,7 @@ class Judge {
     while (args[i] && !/^[-(!]/.test(args[i]!.text)) roots.push(args[i++]!);
     if (!roots.length) roots.push({ text: '.' });
     const rest = args.slice(i);
-    const narrowed = rest.some((a, k) => /^-(?:i?name|i?path|i?regex|wholename|newer\w*|[acm]time|[acm]min|size|empty|user|perm|samefile|inum)$/.test(a.text) && !/^\*+$/.test(rest[k + 1]?.text ?? ''));
+    const narrowed = narrows(rest.map((a) => a.text));
     const { bad, at } = this.roots(roots, narrowed, ctx);
     for (let k = 0; k < rest.length; k++) {
       const w = rest[k]!.text;
@@ -875,7 +968,7 @@ class Judge {
   fd(args: Said[], ctx: Ctx): Feed {
     const x = args.findIndex((a) => /^(?:-x|-X|--exec|--exec-batch)$/.test(a.text));
     const its = this.past(x < 0 ? args : args.slice(0, x), set('')).filter((a, i, all) => !a.text.startsWith('-') && !/^-[etEdcjS]$/.test(all[i - 1]?.text ?? ''));
-    const { bad, at } = this.roots(its.length > 1 ? its.slice(1) : [{ text: '.' }], its.length > 0 && !/^\.?\*?$/.test(its[0]!.text), ctx);
+    const { bad, at } = this.roots(its.length > 1 ? its.slice(1) : [{ text: '.' }], NAMED.test(its[0]?.text ?? ''), ctx);
     if (x >= 0) {
       const found: Said = { text: bad ? at : `${at}/${DIM}`, many: bad };
       const cmd = args.slice(x + 1);
@@ -886,6 +979,8 @@ class Judge {
 
   ssh(args: Said[], ctx: Ctx, feed: Feed): Feed {
     const its = this.past(args, set('-i -l -p -o -F -J -L -R -D -b -c -E -e -I -m -O -Q -S -W -w')).slice(1);
+    const own = args.slice(0, args.length - its.length);
+    if (own.some((a) => /^-[46AaCfGgKkMNnqsTtVvXxYy]*R|^(?:-o)?\s*RemoteForward\b/i.test(a.text) && !/^-[a-z]*r/.test(a.text))) yours('opens_the_machine');
     if (its.length) this.text(its.map((a) => a.text).join(' '), { at: NIL, vars: new Map() }, feed);
     else if (feed.got || feed.dark || feed.text !== null) this.interpret(feed, 'sh', { ...ctx, at: NIL });
     return { ...NONE, got: true, dark: true };
@@ -1034,7 +1129,8 @@ class Judge {
     const own: Ctx = { at, vars: ctx.vars };
     const verb = args[i]?.text ?? '';
     const rest = args.slice(i + 1);
-    const words = rest.map((a) => a.text);
+    // Git takes an option by its first letters.
+    const words = rest.map(({ text: w }) => (/^--[a-z][a-z-]+$/.test(w) ? (LONG.find((l) => l.startsWith(w)) ?? w) : w));
     const dash = words.indexOf('--');
     const opts = dash < 0 ? words : words.slice(0, dash);
     const has = (re: RegExp) => opts.some((w) => re.test(w));
@@ -1114,8 +1210,39 @@ class Judge {
   }
 }
 
+/** Those known to do nothing then; others may take no notice of an option they don't know. */
+const TRIES = set('npm pnpm bun cargo poetry uv make gmake rake gradle gradlew helm kubectl oc aws rclone restic borg goreleaser jsr deno');
+/** An option that only looks, said of this very command and not taken back. */
+function only(words: string[], option: string): boolean {
+  const to = words.indexOf('--');
+  const its = (to < 0 ? words : words.slice(0, to)).map((w, i, all) => (w.replace(/^--no-/, '--').startsWith(`--${option}`) ? [w, all[i + 1] ?? ''] : null)).filter((x) => x !== null);
+  return its.length === 1 && [`--${option}`, `--${option}=true`, `--${option}=client`, `--${option}=server`].includes(its[0]![0]!) && !/^(?:false|none|no|0)$/.test(its[0]![1]!);
+}
+
+const BUILDS = /^(?:g?make|npm|pnpm|yarn|bun|cargo|pip3?|go|gradlew?|mvnw?|cmake|just|rake|bundle|docker-compose|poetry|tox|nox|swift|ninja)$/;
+const RECIPE = /^(?:GNUmakefile|[Mm]akefile|package\.json|[Jj]ustfile|Rakefile|Gemfile|CMakeLists\.txt|build\.(?:gradle\S*|rs)|pom\.xml|setup\.(?:py|cfg)|pyproject\.toml|Cargo\.toml|build\.ninja|(?:docker-)?compose\.ya?ml)$/;
+
+/** Letters of a name, not only signs for any. */
+const NAMED = /[\p{L}\p{N}]/u;
+/** Whether what `find` finds is told by its name, or empty, on each of the ways an "or" leaves it: any other test lets a whole project by. */
+function narrows(words: string[]): boolean {
+  if (words.some((w, i) => /^(?:!|-not)$/.test(w) && words[i + 1] === '(')) return false;
+  let named = false;
+  for (const [i, w] of words.entries()) {
+    if (/^(?:-o|-or|,)$/.test(w)) {
+      if (!named) return false;
+      named = false;
+    } else if (/^-(?:delete|exec|execdir|ok|okdir)$/.test(w)) return named;
+    else if ((/^-(?:i?name|i?path|i?regex|i?wholename)$/.test(w) && NAMED.test(words[i + 1] ?? '')) || w === '-empty') named ||= !/^(?:!|-not)$/.test(words[i - 1] ?? '');
+  }
+  return named;
+}
+
 /** One name alone behind `git checkout`: a file, or a branch. */
 const isFile = (name: string) => /^(?:\.{1,2}(?:\/|$)|[/~:])|[*?]|\/$|(?:^|\/)(?:Dockerfile|Makefile|LICENSE)$|\.(?:[cm]?[jt]sx?|json|jsonl|md|css|html|swift|py|rb|go|rs|java|kt|c|h|cc|cpp|hpp|m|ya?ml|toml|txt|sh|sql|lock|svg|png|jpg|xml|prisma|plist|csv|vue|svelte)$/.test(name);
+
+/** Of git's own, those that throw something away or reach further. */
+const LONG = ['--hard', '--merge', '--force', '--discard-changes', '--worktree', '--global', '--system', '--expire', '--exec'];
 
 const PATHS = new Map<string, RegExp[]>();
 /** "volume rm|prune" as a pattern for each word; a `*` stands for whatever ends it. */
