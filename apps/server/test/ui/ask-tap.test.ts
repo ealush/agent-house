@@ -267,6 +267,8 @@ test('questions: the press that answers the last isn’t the one that sends them
   await press(...((await send.jsonValue()) as [number, number]));
   await page.waitForTimeout(900);
   assert.deepEqual(answers(), ['1:1', '2:1'], 'not sent');
+  // The look back comes after your answer, and sends it all: it rests a second.
+  await page.waitForTimeout(250);
   await choice('Submit answers').tap();
   await until(() => answers().length > 2, 5000, 'sent by the next press');
   await page.context().close();
@@ -324,8 +326,8 @@ test('two questions and their review are answered with the keyboard alone, and n
   await page.keyboard.press('Control+Alt+r');
   for (const [asked, key] of [['Pick a color', '1'], ['Pick a size', '2'], ['Ready to submit', '1']]) {
     await page.locator('.approval', { hasText: asked }).waitFor({ timeout: 20_000 });
-    // Read, then answered.
-    await page.waitForTimeout(700);
+    // Read, then answered. (The look back sends it all, and rests a second after your answer.)
+    await page.waitForTimeout(asked === 'Ready to submit' ? 1200 : 700);
     assert.equal(await keyboard(page), 'the request', asked);
     // On a choice, which goes with its question.
     await page.keyboard.press('ArrowDown');
