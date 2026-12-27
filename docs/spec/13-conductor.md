@@ -639,11 +639,18 @@ the only use of limits is that **jobs wait** for an agent whose provider stated 
 Nothing switches provider or model.
 
 **Bounded.** Daily rows per conversation and model (`usage.retentionDays`, 400); limit
-samples kept when they change, 30 days. A pass reads at most 64 MB, from where the last
-one stopped, so a long transcript is read once. A rewritten transcript is recounted, not
+samples kept when they change, 30 days. A pass reads at most 64 MB of what's new, from where
+the last one stopped, so a long transcript is read once. A rewritten transcript is recounted, not
 added; a transcript ah copied (a fork, a native continuation, a move from another host)
 counts only what's written to it after the copy, since its history counted where it
 happened.
+
+**Counted before an hour's cache writes were told apart.** Every cache write was priced as a
+five-minute one. Each Claude transcript counted then is read once more, for those alone. That
+reading counts against the 64 MB, but takes a transcript whole: one longer than that goes in a
+single pass. So the estimates of past days rise, the more the larger the share for an hour
+(12 % in a test where it was half of the writes); their tokens and messages don't change. A
+day whose transcript is gone stays as it was, too low beside the others.
 
 Config: `usage: { retentionDays, prices: { "<model id>": { input, output, cacheRead?, cacheWrite?, cacheWrite1h? } }, billing: { anthropic: 'subscription', openai: 'api' } }` (USD per million tokens; `cacheWrite` is for an hour's too unless `cacheWrite1h` is given).
 
