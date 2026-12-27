@@ -4,7 +4,6 @@ import { answersAsk, cameWith, mayAnswerFromAfar, useAskCame, useAskShown } from
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
-import { keepsFirstLetter } from './firstLetter.ts';
 import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { canUndoDelete, errorToast, offerUndo, showError } from './ask.tsx';
@@ -268,7 +267,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     placedCaret.current = null;
     area.current?.setSelectionRange(caret, caret);
   }, [text]);
-  useEffect(() => keepsFirstLetter(area.current!), []);
   const [snippets, setSnippets] = useState(() => snippetsBy.get(target) ?? []);
   function editSnippets(uid: string, edit: (list: Snippet[]) => Snippet[]) {
     const next = edit(snippetsBy.get(uid) ?? []);

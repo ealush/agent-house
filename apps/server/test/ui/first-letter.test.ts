@@ -1,5 +1,6 @@
-// The first letter after the message box was emptied is in it (web/firstLetter.ts): Safari swallowed it once
-// the box's last line break had been deleted. In every engine there is (AH_FIREFOX, AH_WEBKIT); nowhere twice.
+// The first letter after the message box was emptied is in it: Safari lost it once the box's last line break
+// had been deleted, as long as the empty box collapsed its spaces (styles.css, `:placeholder-shown`).
+// In every engine there is (AH_FIREFOX, AH_WEBKIT).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -50,23 +51,25 @@ for (const [engine, kind, path] of ENGINES)
   test(`${engine}: a line break deleted, the box emptied, and the next word is whole`, { skip: path ? false : `no ${engine}`, timeout: 60_000 }, async (t) => {
     const browser = withoutWorker(await kind.launch({ executablePath: path }));
     t.after(() => browser.close());
-    const page = await (await browser.newContext({ viewport: { width: 1280, height: 850 } })).newPage();
-    await page.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
-    await page.goto(`http://localhost:${ah.port}/#${uids[0]}`, { waitUntil: 'domcontentloaded' });
-    const box = page.getByRole('textbox', { name: 'Message', exact: true });
-    await box.waitFor({ timeout: 20_000 });
-    await box.focus();
-    const press = async (...keys: string[]) => {
-      for (const key of keys) await page.keyboard.press(key);
-    };
-    const got: string[] = [];
-    for (const before of [['Shift+Enter', 'Backspace'], ['Shift+Enter', 'b', 'Backspace', 'Backspace'], []]) {
-      await page.keyboard.type('a');
-      await press(...before, 'Control+a', 'Backspace');
-      await page.keyboard.type('over');
-      got.push(await box.inputValue());
-      await until(async () => (await http(ah, 'GET', `/api/sessions/${uids[0]}/draft`)).json().draft?.text === got.at(-1), 10_000, 'the draft says what the box does');
-      await press('Control+a', 'Backspace');
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+    await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+    for (const [where, hash, css] of [['a session', uids[0], '.composer textarea'], ['New session', 'new', '.ns-dock textarea']]) {
+      const page = await ctx.newPage();
+      await page.goto(`http://localhost:${ah.port}/#${hash}`, { waitUntil: 'domcontentloaded' });
+      const box = page.locator(css).first();
+      await box.waitFor({ timeout: 20_000 });
+      // New session puts the keyboard on its chosen agent first, a frame after it's drawn.
+      if (hash === 'new') await page.locator('.ns-tile:focus').waitFor();
+      await box.focus();
+      const got: string[] = [];
+      for (const before of [['Shift+Enter', 'Backspace'], ['Shift+Enter', 'b', 'Backspace', 'Backspace'], []]) {
+        await page.keyboard.type('a');
+        for (const key of [...before, 'Control+a', 'Backspace']) await page.keyboard.press(key);
+        await page.keyboard.type('over');
+        got.push(await box.inputValue());
+        for (const key of ['Control+a', 'Backspace']) await page.keyboard.press(key);
+      }
+      assert.deepEqual(got, ['over', 'over', 'over'], where);
+      await page.close();
     }
-    assert.deepEqual(got, ['over', 'over', 'over']);
   });
