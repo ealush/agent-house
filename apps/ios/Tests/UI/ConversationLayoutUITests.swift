@@ -1613,13 +1613,15 @@ final class ConversationLayoutUITests: XCTestCase {
             try await host.send(Self.main, ["> - \(point)\n\nWhy this one?"])
             let said = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: ' AND label CONTAINS %@", "request \(request).")).firstMatch
             XCTAssertTrue(said.waitForExistence(timeout: 20), "the message with the quote isn't there")
+            // Its answer says the words again; until it's in, the message moves up under the finger.
+            XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Done: noted' AND value CONTAINS %@", point)).firstMatch.waitForExistence(timeout: 40), "\(request): no answer")
             let latest = app.buttons["jump-to-latest"].firstMatch
-            if latest.exists { latest.tap() }
             settle(2)
+            if latest.exists { latest.tap(); settle(1.5) }
             keep("quote \(request), before")
             // Its first lines are the quote's, your words are under them.
             said.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0)).withOffset(CGVector(dx: 0, dy: 22)).tap()
-            let list = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", point)).firstMatch
+            let list = app.textViews.matching(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS 'Point 1:'", point)).firstMatch
             XCTAssertTrue(list.waitForExistence(timeout: 60), "\(request): the conversation didn't go there")
             settle(2.5)
             keep("quote \(request), gone to")

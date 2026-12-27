@@ -810,6 +810,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             aliases[into.id] = item(first.id).blockID
             merged = .block(aliases[into.id]!)
         }
+        // The message being read stays the one, whatever came in above it.
+        let reading = browsing.flatMap { old.blocks.indices.contains($0) ? item(old.blocks[$0].id) : nil }
         content = new
         older.connection(live: new.live, losses: new.losses)
         if scroll.told.older != older.phase { scroll.tell { $0.older = older.phase } }
@@ -817,7 +819,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         // A drag down the transcript takes the keyboard with it, under the finger; the dock rides
         // its top (the keyboard layout guide follows the drag).
         collectionView.keyboardDismissMode = scene.hardwareKeyboard ? .none : .interactive
-        if let index = browsing, index >= new.blocks.count { browsing = new.blocks.indices.last }
+        if browsing != nil { browsing = new.blocks.firstIndex { item($0.id) == reading } ?? new.blocks.indices.last }
 
         // Reading back, the anchor is where the finger left the view (a page may go in above). Only
         // a finger that moves it reads: under one that rests, what came in since put the end out of
@@ -1313,14 +1315,14 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     /// To the block a quote in your message is from, marked a moment as a search's hit is. The quote is only words,
     /// looked for in the messages before that one (`QuotedWords`), and in earlier ones read in from the host while
-    /// it isn't found. A tap that let go of a selection or closed a menu did that and no more.
+    /// it isn't found. A tap that let go of a selection, closed a menu or stopped a search did that and no more.
     private func goToQuoted(_ quote: [MarkdownBlock], from item: TranscriptItem) {
         if quoted != nil { return giveUpQuoted() }
         // Once the transcript's own handler of this tap has run: it says what the tap put away.
         quoted = Task { [weak self] in
             await Task.yield()
             guard let self, !Task.isCancelled else { return }
-            if Date.now.timeIntervalSince(letGoAt ?? .distantPast) < 0.4 { return quoted = nil }
+            if Date.now.timeIntervalSince(letGoAt ?? .distantPast) < 0.7 { return quoted = nil }
             await findQuoted(quote, from: item)
             if !Task.isCancelled { quoted = nil }
         }
@@ -1328,6 +1330,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     private func findQuoted(_ quote: [MarkdownBlock], from item: TranscriptItem) async {
         var read: [String: QuotedMessage] = [:]
+        var sign: Task<Void, Never>?
+        defer { sign?.cancel() }
         // As far back as a link to a message goes.
         for page in 0...20 {
             let before = blocks(before: item).filter { $0.block.isAgent || $0.block.isYours }
@@ -1342,12 +1346,19 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             read = looked.messages
             if let place = looked.place { return await arrive(at: place, in: before[place.message].block) }
             guard page < 20, session.feed.hasOlder else { break }
-            if page == 0 { scene.toast("Looking through earlier messages…") }
+            // Said once it takes a while.
+            if page == 0 {
+                sign = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    if !Task.isCancelled { self?.scene.toast("Looking through earlier messages…") }
+                }
+            }
             guard await session.loadOlder() == .added else { break }
             // The page is in the rows once SwiftUI has handed it over.
             for _ in 0..<20 where content.blocks.first?.seq != session.blocks.first?.seq { try? await Task.sleep(for: .milliseconds(25)) }
             guard !Task.isCancelled else { return }
         }
+        guard !Task.isCancelled else { return }
         // Further back than was looked, or the host didn't answer: that isn't "not there".
         scene.toast(session.feed.hasOlder ? "Not found in the messages loaded so far" : "Not found in this conversation")
     }
@@ -1606,6 +1617,12 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
         let point = tap.location(in: collectionView)
         var dismissed = false
+        // On the way to what was quoted: a tap stops that, and does no more. Here, at once: SwiftUI has the tap a
+        // third of a second later, and not at all when a page came in meanwhile.
+        if quoted != nil {
+            giveUpQuoted()
+            dismissed = true
+        }
         // A tap on the conversation folds what floats over it, as it puts the keyboard away.
         if session.composer.trayOpen {
             withAnimation(ComposerFloat.motion(opening: false, reduceMotion: reduceMotion)) { session.composer.trayOpen = false }
