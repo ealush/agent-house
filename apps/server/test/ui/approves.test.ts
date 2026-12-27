@@ -22,6 +22,8 @@ const CODEX = ['', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for
 const LONG = Array.from({ length: 5 }, (_, i) => `   ./keys/rotate.sh --step ${i + 1} --because "the old key of service ${i + 1} ran out"`);
 const PROMPTS: Record<string, { screen: string[]; shows: RegExp[] }> = {
   command: { screen: [' Bash command', '   ./keys/rotate.sh', '   Rotate the keys', ' Do you want to proceed?'], shows: [/^\$ \.\/keys\/rotate\.sh\nRotate the keys$/] },
+  // A command's own row with Codex's mark: what's over it is still the command.
+  marked: { screen: [' Bash command', '   rm -rf ~/work', '   $ ls', ' Do you want to proceed?'], shows: [/^\$ rm -rf ~\/work\n\$ ls$/] },
   codex: { screen: ['  Would you like to run the following command?', '  Reason: it needs the network', '  $ ./keys/rotate.sh --all'], shows: [/^\$ \.\/keys\/rotate\.sh --all$/] },
   edit: { screen: [' Edit file', ' src/app.tsx', '╌'.repeat(40), ' 1 -  const a = 1;', ' 1 +  const a = 2;', '╌'.repeat(40), ' Do you want to make this edit to app.tsx?'], shows: [/src\/app\.tsx/, /1 \+ {2}const a = 2;/] },
   tool: { screen: [' Tool use', '   github - create_issue(title: "x")', ' Do you want to proceed?'], shows: [/create_issue\(title: "x"\)/] },
@@ -106,7 +108,7 @@ async function stands(card: Locator, name: string, where: string) {
 
 test('in the Inbox, in a session and over the terminal, what a Yes approves is open above it', { skip, timeout: 120_000 }, async () => {
   const inbox = await open('inbox', 'gui');
-  for (const name of ['command', 'codex', 'edit', 'tool']) {
+  for (const name of ['command', 'marked', 'codex', 'edit', 'tool']) {
     const line = inbox.page.locator('.requests [aria-expanded="false"]', { hasText: `asks-${name}` });
     const card = inbox.page.locator('.requests article', { hasText: `asks-${name}` });
     await line.or(card).first().waitFor();

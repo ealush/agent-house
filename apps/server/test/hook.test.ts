@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isTold } from '../server/supervision.ts';
 
 const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 
@@ -254,6 +255,11 @@ test('what needs permission is told as a digest, and says nothing about the turn
     /** Half a digest without its spaces and line breaks, half with them. */
     const exactly = (command: string) => sha(command.replace(/[ \t\n]/g, '')).slice(0, 32) + sha(command.trim()).slice(0, 32);
     assert.ok(told('sleep 1 &&\n\techo "a  b"').startsWith(`tells main:16:${exactly('sleep 1 &&\n\techo "a  b"')}:`), 'half without its spaces and line breaks, half to the letter');
+    // ah reads it back in the very form this hook writes (server/permission.ts `digestOf`): the two change together or not at all.
+    for (const [command, twin] of [['ls', 'l s'], ['cd app # tidy up\nrm -rf ~/work', 'cd app # tidy up rm -rf ~/work'], ['\r\n echo "a  b"\r\n\tls \n', 'echo "a b"\n\tls']] as const) {
+      const [, entry] = told(command).split(' ');
+      assert.deepEqual([isTold(command, entry), isTold(twin, entry), isTold(twin, entry, true), isTold('ls -a', entry, true)], [true, false, true, false], JSON.stringify(command));
+    }
     assert.ok(told('ls', { agent_id: 'a1', agent_type: 'general-purpose' }).startsWith(`tells sub-${sha('a1').slice(0, 8)}:2:${exactly('ls')}:`), 'and whose it is');
     assert.equal(tmux('show-options', '-w', '-t', pane).includes('@ah-state'), false, "a subagent's says nothing about the turn, nor does the main agent's");
     const long = `echo ${'x '.repeat(200_000)}`;
