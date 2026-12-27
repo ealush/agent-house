@@ -39,6 +39,10 @@ test('unused past the idle limit it goes on hearing, in full, and is listed so w
   assert.ok(mine.expiresAt - mine.createdAt === 30 * 86400_000, 'its 30 days, no longer');
   assert.equal(all.some((s) => s.id === quiet.sessionId), false, 'one without alerts has nothing to stay for');
 });
+  const row = (id: string) => stdout.split('\n').find((l) => l.includes(id)) ?? '';
+  assert.match(row(mine.id), /alerts only, until \S/);
+  assert.doesNotMatch(row(all.find((s) => s.label === 'looks').id), /alerts only/);
+});
 
 test('signed in again it hears once, by the new sign-in, and the old one is gone', async () => {
   const phone = await enroll(ah, 'comes back');
@@ -52,6 +56,25 @@ test('signed in again it hears once, by the new sign-in, and the old one is gone
   const { registration } = (await http(ah, 'GET', '/api/push/relay', { token: now.token, origin: null })).json();
   assert.deepEqual(registration.events, { waiting: true, done: true });
 });
+
+for (const how of ['signed out on it', 'revoked'])
+  test(`a phone that signed in again while its first sign-in still held rings once, and not at all once that is ${how}`, async () => {
+    const [witness, first] = [await enroll(ah, 'witness'), await enroll(ah, `twice ${how}`)];
+    for (const p of [witness, first]) await alertsOn(ah, p);
+    const now = await first.again();
+    assert.equal(heard(now, await tell(now)), 1, 'its alerts are the new sign-in’s already');
+    await alertsOn(ah, now);
+    const both = await tell(witness);
+    await tell(witness);
+    assert.equal(heard(now, both), 1);
+    const res = how === 'revoked' ? await http(ah, 'DELETE', `/api/auth/sessions/${now.sessionId}`, { cookie: await signIn(ah, 'laptop') }) : await http(ah, 'POST', '/api/auth/logout', { token: now.token, origin: null, body: {} });
+    assert.equal(res.status, 200, res.body);
+    assert.equal(heard(now, await tell(witness)), 0, 'at once');
+    // The first runs out unused: it isn't kept, having no alerts.
+    await until(async () => ((s) => !s || s.alertsOnly)((await signIns(ah)).find((s) => s.id === first.sessionId)), 15_000, 'the first ran out');
+    assert.equal((await signIns(ah)).some((s) => s.id === first.sessionId), false);
+    assert.equal(heard(now, await tell(witness)), 0);
+  });
 
 test('revoked, its device removed, or signed out everywhere: it hears nothing more', async () => {
   const [revoked, removed, everywhere] = [await enroll(ah, 'revoked'), await enroll(ah, 'removed'), await enroll(ah, 'everywhere')];

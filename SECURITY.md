@@ -34,7 +34,8 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 - **A master password** is optional, for browsers without passkeys. Set it on the host with
   `ah auth password`.
 - **Sign-ins end** after 24 hours unused, and after 30 days in any case
-  ([change it](docs/configuration.md#sign-in)). On https they are HttpOnly, `SameSite=Strict`, `__Host-`
+  ([change it](docs/configuration.md#sign-in)). Only the app's alerts go on after those 24 hours,
+  until the 30 days are up or you sign it out. On https they are HttpOnly, `SameSite=Strict`, `__Host-`
   cookies.
 - **The `ah` command** uses a token only your user can read.
 - **An API token is a full shell on this machine.** Whoever holds one, on whatever computer they keep it,
@@ -123,7 +124,9 @@ Approve and Deny check that the session is still asking the same thing before th
   streams, on this machine and on ones linked through it. The app's alerts are the one thing that
   outlives the 24h: the owner decided they go on in full, so a phone you've lost shows session
   names and commands on its lock screen (unless it's set to hide them) until you sign out on
-  it, sign it out or remove it from another device, or its 30 days are up. It's listed as "alerts only" meanwhile, and
+  it, sign it out or remove it from another device, or its 30 days are up. Signed out on the phone
+  while this host can't be reached, it goes on until the app is next opened and reaches it: sign it
+  out from another device to be sure. It's listed as "alerts only" meanwhile, and
   can read and answer nothing. Ending it stops at once whatever hasn't left this host; what Apple
   already holds for a phone that's switched off (up to an hour) can't be called back.
 - **A lost or stolen phone running the native app.** The iPhone/iPad app enrolls with the

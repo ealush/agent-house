@@ -656,11 +656,12 @@ export class Auth {
     const secret = newSecret();
     const t = now();
     const session: Session = { id: shortId(), hash: sha256(secret), label: device.label, via: 'native', createdAt: t, lastSeenAt: t, expiresAt: t + this.config.maxDays * 86400_000, bearer: true, keyId: device.id };
-    const before = this.store.sessions.filter((s) => s.alertsOnly && s.keyId === device.id);
+    // Its alerts are this one's from now on, also those of a sign-in that still holds: one phone rings once, and ending this one ends them.
+    const before = this.store.sessions.filter((s) => s.bearer && s.keyId === device.id).sort((a, b) => a.createdAt - b.createdAt);
     this.store.sessions.push(session);
     for (const s of before) {
       this.onAlertsMoved(s.id, session.id);
-      this.endSession(s.id, 'signed in again');
+      if (s.alertsOnly) this.endSession(s.id, 'signed in again');
     }
     this.prune(t);
     this.save();
