@@ -1,0 +1,14 @@
+❯ go one
+
+  Did not run 1 call
+  ⎿  $ mkdir one
+  ⎿  Interrupted · What…
+
+
+
+
+
+────────────────────────
+❯ 
+────────────────────────
+  ⏸ manual mode on · …

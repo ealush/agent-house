@@ -108,6 +108,8 @@ export function ReviewDiff({
   onJumpMissed,
   viewed,
   onViewed,
+  onLoad,
+  gitHub,
 }: {
   /** The layer it's of: what a comment left half-written is kept by. */
   id: string;
@@ -130,6 +132,10 @@ export function ReviewDiff({
   /** Files you've marked viewed: they start folded. */
   viewed?: Set<string>;
   onViewed?: (path: string, on: boolean) => void;
+  /** Read a file whose lines didn't come with the rest. */
+  onLoad?: (path: string) => void;
+  /** The pull request's files on GitHub, for one too long for this page. */
+  gitHub?: { href: string; onOpen: (path: string) => void };
 }) {
   // The line you clicked, and the other end of a Shift+click range.
   const [found] = useState(() => keptAt(id, files));
@@ -181,6 +187,8 @@ export function ReviewDiff({
     const file = files.find((f) => f.path === jump.path);
     // A line by its number on its side: the new side, or the old one for a removed line.
     const at = (l: FileDiff['lines'][number]) => l.n === jump.line && (jump.removed ? l.kind === 'del' : l.kind === 'add' || l.kind === 'ctx');
+    // Its lines aren't here yet: they're asked for, and this looks again once they are.
+    if (file && jump.line !== null && (file.missing === 'unread' || file.missing === 'busy')) return file.missing === 'unread' ? onLoad?.(jump.path) : undefined;
     if (!file || (jump.line !== null && !file.lines.some(at))) return onJumpMissed?.();
     // A file's header shows it as it is (folded or not); a line needs its file open.
     if (jump.line !== null) {
@@ -210,8 +218,8 @@ export function ReviewDiff({
   }, [landing, unfolded, folded, whole]);
 
   // Hoisted (function declarations below): read by the file blocks when they're called.
-  const ctl = useRef<Ctl>({ submit, ask, onAskFile, onViewed });
-  ctl.current = { submit, ask, onAskFile, onViewed };
+  const ctl = useRef<Ctl>({ submit, ask, onAskFile, onViewed, onLoad, gitHub });
+  ctl.current = { submit, ask, onAskFile, onViewed, onLoad, gitHub };
 
   if (!files.length) return <p className="panel-msg">No changes.</p>;
 
@@ -316,6 +324,8 @@ type Ctl = {
   ask: (lines: FileDiff['lines'], path: string) => void;
   onAskFile?: (path: string) => void;
   onViewed?: (path: string, on: boolean) => void;
+  onLoad?: (path: string) => void;
+  gitHub?: { href: string; onOpen: (path: string) => void };
 };
 
 /**
@@ -415,14 +425,17 @@ const FileBlock = memo(function FileBlock({
               </>
             )}
           </span>
+          {f.was && <span className="file-tag" title={`It was ${f.was}`}>renamed</span>}
+          {f.binary && <span className="file-tag">binary</span>}
           {generated && <span className="file-tag">generated</span>}
           <span className="add-n">+{f.add}</span>
           <span className="del-n">−{f.del}</span>
         </button>
         {onViewed && (
-          <label className="viewed-box" title="Mark it viewed: it folds, and counts toward what you've read of this revision">
+          <label className="viewed-box" title={f.missing ? 'Load it first' : "Mark it viewed: it folds, and counts toward what you've read of this revision"}>
             <input
               type="checkbox"
+              disabled={!!f.missing}
               checked={seen}
               aria-label={`Viewed ${f.path}`}
               onChange={(e) => {
@@ -445,7 +458,19 @@ const FileBlock = memo(function FileBlock({
           </button>
         )}
       </div>
-      {shut ? (
+      {f.missing === 'long' || f.missing === 'elsewhere' ? (
+        <a className="diff-fold" href={ctl.current.gitHub?.href} target="_blank" rel="noreferrer" onClick={() => ctl.current.gitHub?.onOpen(f.path)}>
+          Too long to show here · {f.missing === 'long' ? 'Read it on GitHub' : 'Opened on GitHub'}
+        </a>
+      ) : f.missing ? (
+        <button type="button" className="diff-fold" disabled={f.missing === 'busy'} onClick={() => {
+            // Asked for by itself, it comes open, however long.
+            setUnfolded((s) => new Set([...s, f.path]));
+            ctl.current.onLoad?.(f.path);
+          }}>
+          {f.missing === 'busy' ? 'Loading…' : `Not loaded · Show its ${(f.add + f.del).toLocaleString()} changed line${f.add + f.del === 1 ? '' : 's'}`}
+        </button>
+      ) : shut ? (
         <button type="button" className="diff-fold" onClick={toggle}>
           {`${seen ? 'Viewed · ' : generated ? 'Generated · ' : ''}Show ${f.lines.length} line${f.lines.length === 1 ? '' : 's'}`}
         </button>

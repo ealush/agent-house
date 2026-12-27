@@ -103,6 +103,7 @@ final class SessionModel: Identifiable {
         let row = hub.row(key)
         let isShell = row.map { $0.dto.agent == nil } ?? false
         composer = kept ?? ComposerModel(api: api, outbox: outbox, key: key, uid: ref, isShell: isShell)
+        if child == nil { hub.opened(composer, of: key) }
         let stateHost = parsed?.host
         dictation = DictationModel(api: api, thisDevice: DictationModel.thisDeviceName, hostDoesVoice: { [weak hub] in hub?.state(host: stateHost)?.supports("voice") ?? false }, makeCapture: { DictationModel.makeCapture() })
         queue = QueueModel(
@@ -123,6 +124,13 @@ final class SessionModel: Identifiable {
             return [nil] + machines.joined.map(\.id)
         }
         composer.drafts.sendsParts = { [weak hub] in hub?.state(host: stateHost)?.supports("draftParts") ?? false }
+        composer.drafts.listed = { [weak hub] in hub?.row(key)?.dto.draft?.at }
+        composer.conversation = { [weak self] in
+            guard let self else { return (nil, []) }
+            return (feed.status == .live ? feed.entries.last?.seq ?? -1 : nil, (queue.listed + queue.unsent).map(\.text))
+        }
+        composer.asking = { [weak hub, asks] in "\(asks.count) \(hub?.row(key)?.dto.askId ?? hub?.row(key)?.dto.ask?.text ?? "")" }
+        composer.choosing = { [weak self] text in self.map { $0.waiting && $0.row?.dto.ask?.picks(text) == true } ?? false }
         composer.sessionsProvider = { [weak self] in
             self?.sameHostSessions ?? []
         }
@@ -136,6 +144,71 @@ final class SessionModel: Identifiable {
         reach.now = { [weak self] in self?.reach ?? .here }
         watchRow()
         watchReach()
+        watchQuestions()
+    }
+
+    // MARK: What it asks you itself
+
+    /// Its questions to you (`ask_user`), the oldest first. Not its terminal's request (`ask`), which stops it:
+    /// these don't, and nothing written in its box answers one.
+    var questions: [JobsStateDTO.Waiting] {
+        let decided = hub.decisions.decided
+        return allAsked.filter { decided[$0.runId] == nil }
+    }
+    /// The cards at its conversation's foot: those, and one that's over but has words of yours that weren't sent.
+    var questionCards: [JobsStateDTO.Waiting] {
+        let decided = hub.decisions.decided, late = hub.decisions.late
+        return allAsked.filter { decided[$0.runId] == nil || late[$0.runId] != nil }
+    }
+    private var allAsked: [JobsStateDTO.Waiting] {
+        guard child == nil else { return [] }
+        let asked = slot.asked, kept = hub.decisions.kept.filter { mine in mine.from?.uid == key && !asked.contains { $0.runId == mine.runId } }
+        return kept.isEmpty ? asked : JobsStateDTO.oldestFirst(asked + kept)
+    }
+    private var ended: [QuestionOver] = []
+    /// Those that are over, until the conversation itself says so: as the host has them, and before that as
+    /// this device knows them.
+    var questionsOver: [QuestionOver] {
+        let told = child == nil ? slot.over ?? [] : []
+        guard !told.isEmpty || !ended.isEmpty else { return [] }
+        let entries = feed.entries, said = QuestionOver.said(told, in: entries)
+        // One whose card is still up says it there.
+        let late = hub.decisions.late
+        return (said + ended.filter { mine in !said.contains { $0.id == mine.id } && !mine.isTold(in: entries) }).filter { late[$0.id] == nil }
+    }
+    @ObservationIgnored private var asked: [JobsStateDTO.Waiting] = []
+    /// Opened to answer: its conversation goes to the first question.
+    var goesToQuestion = false
+    /// The conversation is here: whether it goes to a question. Asked once, whatever the answer: one that was
+    /// over by then took you away from what you read when the next question came, hours later.
+    func takeJumpToQuestion() -> Bool {
+        defer { goesToQuestion = false }
+        return goesToQuestion && !questions.isEmpty
+    }
+
+    private func watchQuestions() {
+        guard child == nil else { return }
+        let now = withObservationTracking { questions } onChange: { [weak self] in
+            Task { @MainActor in self?.watchQuestions() }
+        }
+        let gone = asked.filter { was in !now.contains { $0.runId == was.runId } }
+        asked = now
+        for question in gone { Task { [weak self] in await self?.tellEnd(of: question) } }
+    }
+
+    /// One that's off the list: the host says how it ended, answered here or anywhere else.
+    private func tellEnd(of question: JobsStateDTO.Waiting) async {
+        let newest = feed.entries.last?.seq ?? -1
+        var run = hub.decisions.decided[question.runId]
+        // Ended elsewhere, the host's own state says how.
+        guard run != nil || slot.over == nil else { return }
+        // It has just told us of the change: a call that fails now is a hiccup.
+        for wait in [0, 1, 3] where run == nil {
+            if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            run = try? await hub.api.jobRun(question.runId)
+        }
+        guard let run, let over = QuestionOver(question, run: run, session: ref, newest: newest, here: hub.decisions.answeredHere.contains(run.id)), !ended.contains(where: { $0.id == over.id }) else { return }
+        ended.append(over)
     }
 
     // MARK: Its machine
@@ -195,11 +268,10 @@ final class SessionModel: Identifiable {
         hub.sessionChipAgents(forHost: host)
     }
 
-    /// Resolves a session UID on this host to its navigation key (`uid` on local hub, `host/uid` on peer).
+    /// Resolves a session UID, this host’s first, to its navigation key (`uid` on local hub, `host/uid` on peer).
     func sessionKey(for uid: String) -> String {
         if let found = sameHostSessions.first(where: { $0.uid == uid }) { return found.key }
-        if let host, !host.isEmpty { return "\(host)/\(uid)" }
-        return uid
+        return hub.sessionKey(uid: uid, near: host)
     }
 
     /// Which "@path"s in its messages and its box name a file there (`Mentions`).
@@ -216,10 +288,23 @@ final class SessionModel: Identifiable {
         takeRow(row)
     }
 
+    /// How often what it asks has changed: asked and answered between two looks, it asks nothing at both.
+    @MainActor private final class Asks {
+        private(set) var count = 0
+        private var last: String?
+        func note(_ now: String?) {
+            guard now != last else { return }
+            last = now
+            count += 1
+        }
+    }
+    @ObservationIgnored private let asks = Asks()
+
     private func takeRow(_ row: SessionRow?) {
         // Told first when the row is gone: the same request back again is one that has just come up.
         answerGate.asks(row?.asking)
         guard let row else { return }
+        asks.note(row.dto.askId ?? row.dto.ask?.text)
         // Answered or withdrawn: asked again in the same words, it's a new form.
         if row.asking == nil { askForms.forget() }
         subagents.rowChanged(rev: row.dto.subagents?.rev)
@@ -249,6 +334,13 @@ final class SessionModel: Identifiable {
     var onItsWay: String? { row == nil ? history?.dto.moving?.words : nil }
     /// A window of its own runs it. A subagent never has one: its parent's agent runs it.
     var isLive: Bool { row != nil }
+    /// Its host has said something of it. Until then (just started, a link to one not listed yet)
+    /// nothing is said here of how it stands.
+    var isKnown: Bool { child != nil || row != nil || history != nil }
+    /// It has ended, by its host's word: having no window yet isn't that.
+    var hasEnded: Bool { row == nil && history != nil }
+    /// Its name at the top of its page: none until there's one to say.
+    var shownTitle: String { isKnown ? title : "" }
     var title: String { row?.title ?? history?.dto.title ?? subagentNode?.name ?? (child != nil ? "Subagent" : "Session") }
     var isShell: Bool { row != nil ? hold.agent == nil : child == nil && history?.dto.harness == "shell" }
     /// Live: whether the host reads a transcript for it (held through a scan that missed the
@@ -571,12 +663,15 @@ final class SessionModel: Identifiable {
                 guard let self else { return }
                 self.feed = state
                 self.cacheFeed(state)
-                // Only with a bubble waiting for it: each update joined every turn you'd sent.
-                guard self.outbox.items.contains(where: { $0.key == self.key && ($0.state == .sent || $0.state == .sending) }) else { continue }
-                self.outbox.retireSent(key: self.key, userTurns: self.blocks.compactMap { block in
-                    guard case .user = block else { return nil }
-                    return (block.at / 1000, block.text)
-                })
+                // Only with a bubble or a line over the box waiting for it: each update joined every turn you'd sent.
+                let bubbles = self.outbox.items.contains(where: { $0.key == self.key && ($0.state == .sent || $0.state == .sending) })
+                guard bubbles || self.composer.waitsToBeShown else { continue }
+                let turns: [(seq: Int, at: Double, text: String)] = self.blocks.compactMap { block in
+                    guard case .user(_, let seq, _, _) = block else { return nil }
+                    return (seq, block.at / 1000, block.text)
+                }
+                if bubbles { self.outbox.retireSent(key: self.key, userTurns: turns.map { ($0.at, $0.text) }) }
+                self.composer.shown(turns: turns)
             }
         }
     }
@@ -685,9 +780,11 @@ final class SessionModel: Identifiable {
     }
 
     /// A widget's choice or card action: an ordinary message from you.
+    @ObservationIgnored private var replyID = MessageID()
     func reply(_ text: String) async {
         await run("send") {
-            let result = try await api.send(ref, text: text)
+            let result = try await api.send(ref, text: text, id: replyID.of(text, to: ref))
+            replyID.gone()
             if result.outcome == .queued { notify("Queued until the agent is free.") }
         }
     }

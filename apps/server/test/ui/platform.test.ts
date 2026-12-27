@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser } from 'playwright-core';
+import { ASKS } from './asks.ts';
 import { cleanup, startAh, type Ah, until } from '../helpers.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
@@ -33,7 +34,7 @@ before(async () => {
   // A stand-in agent, named `claude` so ah detects it: a moment in, it asks for permission.
   const bin = join(scratch, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(bin, 'claude'), "#!/bin/bash\nsleep 3\nprintf ' Bash command\\n\\n   rm -rf build\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'\nsleep 600\n");
+  writeFileSync(join(bin, 'claude'), `#!/bin/bash\nsleep 3\n${ASKS}draw() { printf '\\033[2J\\033[H'; edge; printf ' Bash command\\n\\n   rm -rf build\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'; }\nwhile true; do ask; done\n`);
   chmodSync(join(bin, 'claude'), 0o755);
   const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
   process.env.AH_DIST = dist;

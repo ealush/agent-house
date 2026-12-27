@@ -34,7 +34,7 @@ test('an option whose key only moves the cursor is picked: a trust chosen from t
 // Codex's review of the fixes: the added Enter, on an approval, could answer a second one that
 // looks the same. On an approval the key goes in alone, as ever.
 test('on an approval the key goes in alone: no Enter added', async () => {
-  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ ...preset, command: `MOVE_PICKER_APPROVAL=1 exec ${process.execPath} ${fixture}`, trust: undefined, waitingPatterns: ['Run this command\\?'] }] });
+  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ ...preset, command: `MOVE_PICKER_APPROVAL=1 exec ${process.execPath} ${fixture}`, trust: undefined, questions: 'codex', waitingPatterns: ['Would you like to run'] }] });
   try {
     const asked = (await http(ah, 'POST', '/api/windows', { body: { preset: 'mover', cwd: `${ah.dir}/files` } })).json();
     const view = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === asked.uid);

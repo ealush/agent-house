@@ -410,9 +410,14 @@ final class NewSessionDraft {
         let dropped = old?.attachments ?? []
         for file in dropped { old?.removeAttachment(file.id) }
         if let leaving = dictation, leaving.phase != .idle { Task { await leaving.cancel() } }
-        let fresh = ComposerModel(api: api, outbox: scene.app.outbox, key: SceneModel.newSessionKey, uid: "", isShell: false)
-        fresh.text = old?.text ?? ""
-        for snippet in old?.snippets ?? [] { fresh.addSnippet(kind: snippet.kind, body: snippet.body, source: snippet.source) }
+        // With nothing to carry over, what an app that ended left in this box, unless it's opened with words of its own.
+        let fresh = ComposerModel(api: api, outbox: scene.app.outbox, key: SceneModel.newSessionKey, uid: "", isShell: false,
+                                  takesUp: old == nil && context.prompt == nil && context.attachment == nil)
+        if let old {
+            fresh.text = old.text
+            for snippet in old.snippets { fresh.addSnippet(kind: snippet.kind, body: snippet.body, source: snippet.source) }
+            old.movedOut()
+        }
         wire(fresh, api: api, hub: hub)
         box = fresh
         scene.newSessionBox = (host, fresh)
@@ -550,6 +555,9 @@ final class NewSessionDraft {
         error = nil
         withAnimation(animated ? .smooth(duration: 0.4) : nil) {
             phase = .starting
+            box?.hold(true)
+            // One begun meanwhile has a box of its own.
+            if scene.newSessionBox?.box === box { scene.newSessionBox = nil }
             // The files said in words ("1 image · …"): their tiles come with the conversation.
             let shown = Uploads.summary(images: files?.attachments.count { $0.image } ?? 0, files: files?.attachments.count { !$0.image } ?? 0, words: message ?? "")
             sent = shown.isEmpty ? nil : shown
@@ -563,6 +571,8 @@ final class NewSessionDraft {
                 text = typed
                 sent = nil
             }
+            box?.hold(false)
+            if scene.newSessionBox == nil, let box { scene.newSessionBox = (host, box) }
             return
         }
         attempt.ended(nil)
@@ -579,16 +589,17 @@ final class NewSessionDraft {
         if !preset.isShell, let session = scene.session(key) {
             for _ in 0..<80 where !session.hasGUI { try? await Task.sleep(for: .milliseconds(100)) }
         }
-        if message != nil || files != nil, let session = scene.session(key) {
+        if message == nil, files == nil {
+            box?.movedOut()
+        } else if let session = scene.session(key) {
             // Through the session's own box: your message in its conversation, as any is, with
             // the files (those still uploading go once they're up).
             session.composer.text = message ?? ""
             if let files { session.composer.adopt(attachmentsOf: files) }
             session.composer.submit(working: false)
+            box?.movedOut()
         }
         if let noteId = context.noteId { scene.noteStarted(noteId, key: key, host: host) }
-        // Started: the next New session's box starts empty.
-        if scene.newSessionBox?.box === box { scene.newSessionBox = nil }
         scene.newSessionStarted(key)
     }
 }

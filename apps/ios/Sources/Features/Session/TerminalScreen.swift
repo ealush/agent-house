@@ -71,6 +71,10 @@ struct TerminalScreen: View {
                     controller?.upload(providers)
                     return controller != nil
                 }
+                // Over the terminal's own request, which stays where it is.
+                if !attached, !session.questions.isEmpty {
+                    QuestionInTerminal(session: session, scene: scene)
+                }
                 // Over the terminal it answers in, the card can be put aside (a sign-in that wants its
                 // code pasted into the terminal, a screen it reads wrong): it's back for the next question.
                 if !attached, session.waiting, let ask = session.row?.dto.ask, setAside != (session.row?.dto.askId ?? ask.text) {

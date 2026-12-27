@@ -14,6 +14,7 @@ struct JobsView: View {
 
     var body: some View {
         let state = hub.jobs ?? JobsStateDTO()
+        let decisions = hub.jobDecisions, open = hub.openDecisions
         NavigationStack {
             List {
                 Group {
@@ -21,11 +22,11 @@ struct JobsView: View {
                         Banner(text: error, tone: .error, action: model.loaded ? ("OK", { model.clearError() }) : ("Retry", { retry() }))
                             .formBanner()
                     }
-                    if !state.waiting.isEmpty {
+                    if !decisions.isEmpty {
                         AhSection {
-                            ForEach(state.waiting, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
+                            ForEach(decisions, id: \.runId) { decision in JobDecisionCard(decision: decision, model: model).inJobs(cards: scene.standsOnCards) }
                         } header: {
-                            AhSectionHeader(title: "Needs you", count: state.waiting.count)
+                            AhSectionHeader(title: "Needs you", count: open.count)
                         }
                     }
                     if !state.uncertain.isEmpty {
@@ -46,7 +47,7 @@ struct JobsView: View {
                     if !model.jobs.isEmpty {
                         AhSection {
                             ForEach(model.jobs) { job in
-                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? [], asked: state.waiting.contains { $0.id == job.id }) }
+                                NavigationLink(value: job.id) { JobRow(job: job, jobs: model.jobs, presets: presets, machines: hub.shownState?.executionHosts ?? [], asked: open.contains { $0.id == job.id }) }
                                     // The whole row opens it, and says so under the pointer: no arrows on a Mac.
                                     .navigationLinkIndicatorVisibility(MacCheck.on ? .hidden : .automatic)
                                     .swipeActions(edge: .trailing) { swipes(job) }
@@ -76,7 +77,11 @@ struct JobsView: View {
                 }
                 .macFlat()
             }
-            .task { await model.load() }
+            .task {
+                // The model is the Inbox's too: what failed there isn't this page's to say.
+                model.clearError()
+                await model.load()
+            }
             // The stream carries the summary; the list follows it.
             .onChange(of: hub.jobs) { _, _ in Task { await model.load() } }
             .refreshable { await model.load() }
@@ -108,9 +113,9 @@ struct JobsView: View {
             Image(systemName: "questionmark.circle").foregroundStyle(theme.limited).accessibilityHidden(true)
             Text(run.name).font(.ah(.callout)).frame(maxWidth: .infinity, alignment: .leading)
             Button("Send Again") { Task { _ = await model.resolve(run: run.runId, resend: true) } }
-                .buttonStyle(.bordered).controlSize(.small)
+                .buttonStyle(.bordered).controlSize(.small).takesSteadyTaps()
             Button("Leave It") { Task { _ = await model.resolve(run: run.runId, resend: false) } }
-                .buttonStyle(.borderless).controlSize(.small)
+                .buttonStyle(.borderless).controlSize(.small).takesSteadyTaps()
         }
         .disabled(model.busy.contains(run.runId))
     }
@@ -263,25 +268,31 @@ extension JobDecisionCard {
 }
 
 /// What waits on you: a scheduled workflow's go-ahead (which runs its follow-up), or a question, an
-/// agent's own included: its options, a field for your own words, and Dismiss. In Jobs and in the
-/// Inbox's "Needs you".
+/// agent's own included: its options, a field for your own words, and Dismiss. In Jobs, in the
+/// Inbox's "Needs you", and in the conversation of the session that asks (`QuestionRow`).
 struct JobDecisionCard: View {
     let decision: JobsStateDTO.Waiting
     let model: JobsModel
+    /// Under what the asking session said: who asks is plain there.
+    var inItsChat = false
     @Environment(\.theme) private var page
     /// On a request's card.
     private var theme: Theme { page.inRequest }
     @State private var expanded = false
-    @State private var words = ""
+    @State private var copied = false
     @FocusState private var typing: Bool
 
-    private var said: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Kept by the question's run: a row scrolled away and back, or the Inbox's card, has them as they were.
+    private var words: Binding<String> {
+        Binding { model.drafts[decision.runId] ?? "" } set: { model.drafts[decision.runId] = $0.isEmpty ? nil : $0 }
+    }
+    private var said: String { words.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
     /// Who asks, and until when.
-    private var source: String {
-        let who = decision.asker
-        guard let until = decision.expiresAt else { return who }
-        return "\(who) · until \(Date(timeIntervalSince1970: until).formatted(date: .abbreviated, time: .shortened))"
+    private var source: String? {
+        let until = decision.expiresAt.map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) }
+        if inItsChat { return until.map { "Until \($0)" } }
+        return until.map { "\(decision.asker) · until \($0)" } ?? decision.asker
     }
 
     var body: some View {
@@ -294,10 +305,10 @@ struct JobDecisionCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     AskWords.text(decision.title, theme, style: .headline, links: true).font(.ah(.headline)).foregroundStyle(theme.text)
                     // On a Mac the title's tooltip says whose it is.
-                    if !MacCheck.on { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                    if !MacCheck.on || inItsChat, let source { Text(source).font(.ah(.caption)).foregroundStyle(theme.muted) }
                 }
             }
-            .help(MacCheck.on ? "From \(source)" : "")
+            .help(MacCheck.on && !inItsChat ? "From \(source ?? "")" : "")
             VStack(alignment: .leading, spacing: 12) {
                 if !decision.body.isEmpty {
                     AskWords.text(decision.body, theme, style: .callout, limit: expanded ? nil : 600, links: true)
@@ -311,7 +322,12 @@ struct JobDecisionCard: View {
                             .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                     }
                 }
-                if decision.isQuestion {
+                if let refused = model.refused[decision.runId] {
+                    Text(refused).font(.ah(.caption)).foregroundStyle(theme.danger).fixedSize(horizontal: false, vertical: true)
+                }
+                if let late = model.late[decision.runId] {
+                    tooLate(late)
+                } else if decision.isQuestion {
                     question
                     dismiss
                 } else {
@@ -323,9 +339,39 @@ struct JobDecisionCard: View {
             .padding(.leading, MacCheck.on ? 32 : 0)
         }
         .disabled(model.busy.contains(decision.runId))
-        .settles(as: decision.runId)
+        // Over with your words on it, other buttons stand where the answers were.
+        .settles(as: model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)")
         .decisionCard()
         .accessibilityElement(children: .contain)
+    }
+
+    /// It was over before your answer came: what counted, and yours, which is nowhere else but in the box.
+    private func tooLate(_ late: JobsModel.Late) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(model.first(late)).font(.ah(.callout).weight(.semibold)).foregroundStyle(theme.text)
+                if let counted = late.counted {
+                    AskWords.text(counted, theme, style: .callout).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(late.yours)
+                    .font(.ah(.caption)).foregroundStyle(theme.muted)
+                Text(late.words).font(.ah(.callout)).foregroundStyle(theme.text2).textSelection(.enabled)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: AnswerLayout.apart) {
+                if late.inBox == false, late.kind != .option {
+                    Button { UIPasteboard.general.string = late.words; copied = true } label: { Text(copied ? "Copied" : "Copy").lineLimit(1).frame(maxWidth: .infinity) }
+                        .answer(centered: true)
+                }
+                Button { model.letGo(decision.runId) } label: { Text("Close").lineLimit(1).frame(maxWidth: .infinity) }
+                    .answer(centered: true)
+                    .accessibilityHint("Puts this away")
+            }
+        }
+        .frame(maxWidth: AnswerLayout.column, alignment: .leading)
+        .accessibilityIdentifier("answer-too-late")
     }
 
     /// Not an answer: it closes the question. Small and quiet under the answers, as the other ways out are.
@@ -335,9 +381,9 @@ struct JobDecisionCard: View {
         }
         .accessibilityHint("Closes it without answering")
         if MacCheck.on {
-            button.buttonStyle(.plain).font(.ah(.caption)).foregroundStyle(theme.muted)
+            button.buttonStyle(.plain).font(.ah(.caption)).foregroundStyle(theme.muted).takesSteadyTaps()
         } else {
-            button.modifier(AskSecondaryAction())
+            button.modifier(AskSecondaryAction()).takesSteadyTaps()
         }
     }
 
@@ -350,20 +396,20 @@ struct JobDecisionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(AnswerStyle())
+                .answer()
             }
             if decision.freeText == true {
                 HStack(alignment: .bottom, spacing: AnswerLayout.apart) {
-                    AnswerField(focus: { typing = true }) {
-                        TextField("Your answer", text: $words, prompt: Text(decision.options?.isEmpty == false ? "Or in your own words" : "Your answer").foregroundStyle(theme.answer(\.hint)), axis: .vertical)
+                    AnswerField(hint: decision.options?.isEmpty == false ? "Or in your own words" : "Your answer", empty: words.wrappedValue.isEmpty, focus: { typing = true }) {
+                        TextField("Your answer", text: words, prompt: Text(verbatim: ""), axis: .vertical)
                             .lineLimit(1...4)
-                            .font(.ah(.body))
                             .focused($typing)
                             .accessibilityLabel("Your answer to \(decision.title)")
                     }
+                    .font(.ah(.body))
                     if !said.isEmpty {
                         Button { answer(.text(said)) } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
-                            .buttonStyle(AnswerStyle(look: .filled, centered: true))
+                            .answer(look: .filled, centered: true)
                             .transition(.moves(.opacity))
                     }
                 }
@@ -384,9 +430,9 @@ struct JobDecisionCard: View {
 
     @ViewBuilder private var yesAndNo: some View {
         Button { answer(.approve(true)) } label: { Text("Go Ahead").fontWeight(.semibold).lineLimit(1).frame(maxWidth: .infinity) }
-            .buttonStyle(AnswerStyle(look: .filled, centered: true))
+            .answer(look: .filled, centered: true)
         Button { answer(.approve(false)) } label: { Text("Stop Here").lineLimit(1).frame(maxWidth: .infinity) }
-            .buttonStyle(AnswerStyle(centered: true))
+            .answer(centered: true)
     }
 }
 
@@ -399,34 +445,53 @@ struct NoticesSection: View {
     @Environment(\.theme.inRow) private var theme
 
     var body: some View {
+        #if targetEnvironment(macCatalyst)
+        // Its heading and its words are on the edge the page's other sections have.
+        Section {
+            MacInboxHeading(title: "Notices", count: notices.count)
+            let ordered = notices.ordered
+            ForEach(ordered) { notice in
+                row(notice)
+                    .padding(.horizontal, MacSpace.l).padding(.vertical, 7)
+                    .overlay(alignment: .bottom) { if notice.id != ordered.last?.id { MacInboxRow.rule(theme) } }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+            }
+        }
+        #else
         AhSection {
             let ordered = notices.ordered
             ForEach(ordered) { notice in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Image(systemName: notice.needsAttention ? "flag.fill" : "bell")
-                        .foregroundStyle(notice.needsAttention ? theme.accent : theme.muted).accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        AskWords.text(notice.text, theme, style: .callout, links: true).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
-                        Text(line(notice)).font(.ah(.caption)).foregroundStyle(theme.muted)
-                    }
-                    Spacer(minLength: 4)
-                    Button("Dismiss", systemImage: "xmark") { Task { _ = await model.dismiss(notices: [notice.id]) } }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).tint(.primary)
-                        .disabled(model.busy.contains(notice.id))
-                }
-                .contextMenu {
-                    if let uid = notice.from?.uid, let go = open(uid) { Button("Open Session", systemImage: "arrow.up.right", action: go) }
-                    if notices.open.count > 1 {
-                        Button("Dismiss All", systemImage: "xmark.circle") { Task { _ = await model.dismiss(notices: notices.open.map(\.id)) } }
-                    }
-                }
-                .accessibilityElement(children: .contain)
-                .inboxRow(CardPlace(ordered.firstIndex { $0.id == notice.id } ?? 0, of: ordered.count, on: "notices"), air: 8)
+                row(notice)
+                    .inboxRow(CardPlace(ordered.firstIndex { $0.id == notice.id } ?? 0, of: ordered.count, on: "notices"), air: 8)
             }
         } header: {
             InboxHeading(title: "Notices", count: notices.count)
         }
         .cardSection()
+        #endif
+    }
+
+    private func row(_ notice: NoticesStateDTO.Notice) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: notice.needsAttention ? "flag.fill" : "bell")
+                .foregroundStyle(notice.needsAttention ? theme.accent : theme.muted).accessibilityHidden(true)
+                .frame(width: MacCheck.on ? 22 : nil)
+            VStack(alignment: .leading, spacing: 3) {
+                AskWords.text(notice.text, theme, style: .callout, links: true).font(.ah(.callout)).foregroundStyle(theme.text).textSelection(.enabled)
+                Text(line(notice)).font(.ah(.caption)).foregroundStyle(theme.muted)
+            }
+            Spacer(minLength: 4)
+            Button("Dismiss", systemImage: "xmark") { Task { _ = await model.dismiss(notices: [notice.id]) } }
+                .labelStyle(.iconOnly).buttonStyle(.borderless).tint(.primary)
+                .disabled(model.busy.contains(notice.id))
+        }
+        .contextMenu {
+            if let uid = notice.from?.uid, let go = open(uid) { Button("Open Session", systemImage: "arrow.up.right", action: go) }
+            if notices.open.count > 1 {
+                Button("Dismiss All", systemImage: "xmark.circle") { Task { _ = await model.dismiss(notices: notices.open.map(\.id)) } }
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func line(_ notice: NoticesStateDTO.Notice) -> String {
@@ -561,7 +626,7 @@ struct JobDetailView: View {
 
     private func open(_ uid: String) {
         scene.sheet = nil
-        scene.open(uid)
+        scene.open(scene.hub?.sessionKey(uid: uid) ?? uid)
     }
 }
 

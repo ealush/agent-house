@@ -23,8 +23,9 @@ recovery, interruptions, usage, notes, uploads, voice, spaces in [`docs/spec`](.
 | `not_waiting` | 409 | It stopped waiting (answered elsewhere, or moved on). | Refresh, don't retry. |
 | `prompt_changed` | 409 | It's asking something else than what you answered. | Show the new prompt. |
 | `already_answered` | 409 | That prompt was just answered (here or on another device). | Don't retry. |
+| `look_again` | 503 | tmux's list of windows couldn't be read just then, so ah doesn't know what's on screen. | Try again. |
 | `choice_gone` | 409 | The picker row isn't on screen any more. | Refresh. |
-| `not_a_yes` | 409 | Approving would press Enter on a highlighted row that doesn't say yes (a trust prompt's "No, exit"). | Pick the row you mean. |
+| `not_a_yes` | 409 | Approving would pick a row that isn't a plain yes ("Yes, and don't ask again", a trust prompt's "No, exit"), or no row can be read. | Pick the row you mean. |
 | `answer_first` | 409 | A prompt is on screen in front of what you asked for. | Show the prompt. |
 | `gate_first` | 409 | A sign-in, trust or setup screen is in front of the agent. | Show the gate. |
 | `busy` | 409 | It's working; this needs it idle (relaunch, fork, restore without interrupt). | Offer to wait or stop. |
@@ -99,6 +100,7 @@ Marking a layer in Review (`POST /api/review/stacks/:id/layers/:pr/approve`, `/a
 | `layer_moved_on` | 409 | It was about another commit than the layer's newest (`head`, beside the message). Nothing was marked, settled or posted. | Read the stack again, stay on the commit shown and say there's a new push; never send it again for the new one by itself. |
 | `commit_not_named` | 409 | An approval that doesn't say which commit was read. Nothing was marked or posted. | Send the `head` it showed; an app too old to asks to be updated. |
 | `revision_not_found` | 404 | A diff asked for, a comment written or words sent at a commit (or from a revision) this layer never had here. Nothing was stored or sent. | Read the stack again. |
+| `file_not_in_diff` | 404 | A diff asked for one file (`path`, feature `reviewDiffFiles`) it doesn't change. | Read the diff again. |
 
 Updating the host from GitHub (`POST /api/system/update`, feature `serverUpdate`,
 `server/update.ts`):

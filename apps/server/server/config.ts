@@ -145,8 +145,12 @@ export type Preset = {
    * typed events (server/feed). Agents without one are terminal-only.
    */
   feed?: string;
-  /** How the agent's multiple-choice question dialog takes keys (server/choices.ts). */
-  questions?: 'claude' | 'agy';
+  /**
+   * Whose dialogs it draws (server/choices.ts): how its multiple-choice questions take keys ('codex' has none that
+   * ah answers), and how a request shows that it's all in sight (beginsOn). A preset of your own that runs one of
+   * these gets Approve only by saying so here; the built-in ones are known by their `id`.
+   */
+  questions?: 'claude' | 'agy' | 'codex';
   /**
    * Declarative Space context injection flags (verified against each CLI's `--help`):
    * - `addDirArgs`: adds the Space context directory (preferences, memory/, artifacts/) to the workspace when different from `cwd`
@@ -413,7 +417,8 @@ export const DEFAULT_PRESETS: Preset[] = [
     // sign-in (a picker of ways in, a browser link, a device code, an API key box) is
     // read as any agent's.
     trust: { pattern: 'Trust this folder\\? Codex can', accept: '^Trust and continue' },
-    waitingPatterns: ['Would you like to (run|make|apply)', 'Allow (Codex|command)', '\\(y\\)es.*\\(n\\)o'],
+    // The line under each of its requests: a long one's words stand further up than ah looks. Its menus say "enter select · esc back".
+    waitingPatterns: ['Would you like to (run|make|apply)', 'Press enter to confirm or esc to\\s+cancel', 'Allow the .+ MCP server', 'Allow (Codex|command)', '\\(y\\)es.*\\(n\\)o'],
     approveKeys: ['y'],
     denyKeys: ['Escape'],
     interruptKeys: ['Escape'],

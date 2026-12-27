@@ -80,7 +80,7 @@ import Testing
     #expect(files.exists("/w/a.md") == nil, "not known before its folder is listed")
     #expect(files.exists("/w/b.md") == nil)
     #expect(files.exists("/gone/a.md") == nil)
-    for _ in 0..<50 where files.exists("/w/a.md") == nil || files.exists("/gone/a.md") == nil { try await Task.sleep(for: .milliseconds(10)) }
+    try await comes("both folders, listed") { files.exists("/w/a.md") != nil && files.exists("/gone/a.md") != nil }
     #expect(files.exists("/w/a.md") == true)
     #expect(files.exists("/w/b.md") == false)
     #expect(files.exists("/w/src") == false, "a folder isn't a file to open")

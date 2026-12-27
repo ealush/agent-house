@@ -732,7 +732,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const shown = useAskShown(w);
   const came = useAskCame(w);
   useCommand('approve', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
-  useCommand('deny', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'deny'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('deny', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'deny'); }, active && (w.answerable || !!w.denies) && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);
 
@@ -1031,7 +1031,7 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   const inReview = !review
     ? null
     : review.fixing
-      ? { at: review.fixing, tone: 'run', says: review.fixing.merge ? 'Merging' : review.fixing.count ? `Fixing ${review.fixing.count}` : null, title: 'Findings from Review this session is working on' }
+      ? { at: review.fixing, tone: 'run', says: review.fixing.merge ? 'Merging' : review.fixing.count ? (review.fixing.phase === 'queued' || review.fixing.phase === 'delivered' ? `${review.fixing.count} ${review.fixing.phase === 'queued' ? 'queued' : 'sent'}` : `Fixing ${review.fixing.count}`) : null, title: 'Findings from Review, sent to this session' }
       : review.link
         ? {
             at: review.link,

@@ -193,20 +193,12 @@ private final class SlowHost: HTTPTransport, @unchecked Sendable {
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
-private func until(_ what: () async -> Bool) async throws {
-    for _ in 0..<400 {
-        if await what() { return }
-        try await Task.sleep(for: .milliseconds(10))
-    }
-    Issue.record("waited for nothing")
-}
-
 private func feed(_ host: any HTTPTransport) async throws -> FeedStream {
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
     let feed = FeedStream(api: api, ref: "s", agent: "claude")
     #expect(try await feed.loadOlder() == .notAsked)
     await feed.start()
-    try await until { await feed.current.status == .live }
+    try await comes("the stream is live") { await feed.current.status == .live }
     return feed
 }
 
@@ -245,9 +237,9 @@ private final class LateHost: HTTPTransport, @unchecked Sendable {
 /// "Connecting…" till the next message came, and no page before was asked for.
 @Test func aConnectionThatEndsLateDoesNotTakeTheNextOneDown() async throws {
     let host = LateHost(), feed = try await feed(host)
-    try await until { host.firstIsOpen }
+    try await comes("the first connection, held open") { host.firstIsOpen }
     await feed.resync()
-    try await until { await feed.current.status == .live }
+    try await comes("the second connection") { await feed.current.status == .live }
     let up = await feed.current
     #expect(host.connections == 2)
     host.endTheFirst()
@@ -260,12 +252,28 @@ private final class LateHost: HTTPTransport, @unchecked Sendable {
     await feed.close()
 }
 
-@Test func whoeverAsksForThePageBeforeMeanwhileWaitsForTheSameOne() async throws {
+private final class Asking: @unchecked Sendable {
+    private let lock = NSLock()
+    private var asked = 0
+    var count: Int { lock.withLock { asked } }
+    func one() { lock.withLock { asked += 1 } }
+}
+
+private extension FeedStream {
+    /// Says it asks and asks, in one turn of the feed's own: a page that comes after the word finds it waiting.
+    func loadOlder(saying asking: Asking) async throws -> OlderPages.Answer {
+        asking.one()
+        return try await loadOlder()
+    }
+}
+
+/// The limit: a second page asked for would wait for a host that has let go already.
+@Test(.timeLimit(.minutes(1))) func whoeverAsksForThePageBeforeMeanwhileWaitsForTheSameOne() async throws {
     let host = SlowHost(), feed = try await feed(host)
-    async let one = feed.loadOlder()
-    async let two = feed.loadOlder()
-    try await until { host.asked > 0 }
-    try await Task.sleep(for: .milliseconds(100))
+    let asking = Asking()
+    async let one = feed.loadOlder(saying: asking)
+    async let two = feed.loadOlder(saying: asking)
+    try await comes("both asked, and the host heard") { asking.count == 2 && host.asked > 0 }
     host.letGo()
     let answers = try await [one, two]
     #expect(answers == [.added, .added] && host.asked == 1)
@@ -273,12 +281,12 @@ private final class LateHost: HTTPTransport, @unchecked Sendable {
     // One that fails leaves the way free for the next.
     host.fails = true
     let bad = Task { try await feed.loadOlder() }
-    try await until { host.asked == 2 }
+    try await comes("page request 2 reaches the host") { host.asked == 2 }
     host.letGo()
     await #expect(throws: (any Error).self) { _ = try await bad.value }
     host.fails = false
     async let good = feed.loadOlder()
-    try await until { host.asked == 3 }
+    try await comes("page request 3 reaches the host") { host.asked == 3 }
     host.letGo()
     #expect(try await good == .added)
     await feed.close()
@@ -287,11 +295,11 @@ private final class LateHost: HTTPTransport, @unchecked Sendable {
 @Test func aPageThatHangsOnAConnectionThatWentHoldsUpNoOther() async throws {
     let host = SlowHost(), feed = try await feed(host)
     let hung = Task { try await feed.loadOlder() }
-    try await until { host.asked == 1 }
+    try await comes("page request 1 reaches the host") { host.asked == 1 }
     await feed.resync()
-    try await until { await feed.current.status == .live }
+    try await comes("the stream is live") { await feed.current.status == .live }
     let next = Task { try await feed.loadOlder() }
-    try await until { host.asked == 2 }
+    try await comes("page request 2 reaches the host") { host.asked == 2 }
     host.letGo()
     #expect(try await next.value == .added)
     _ = try await hung.value
@@ -302,11 +310,61 @@ private final class LateHost: HTTPTransport, @unchecked Sendable {
 @Test func aPageForATranscriptThatWasReplacedMeanwhileStaysOut() async throws {
     let host = SlowHost(), feed = try await feed(host)
     async let late = feed.loadOlder()
-    try await until { host.asked == 1 }
+    try await comes("page request 1 reaches the host") { host.asked == 1 }
     host.send(SlowHost.snapshot(400, "rotated"))
-    try await until { await feed.current.entries.map(\.seq) == [400] }
+    try await comes("the new copy shows") { await feed.current.entries.map(\.seq) == [400] }
     host.letGo()
     #expect(try await late == .notAsked)
     #expect(await feed.current.entries.map(\.seq) == [400])
     await feed.close()
+}
+
+/// A host whose every connection stays open until the test ends it, whoever let go of it meanwhile.
+private final class HeldHost: HTTPTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var ends: [Int: CheckedContinuation<Void, Never>] = [:]
+    private var count = 0
+    var opened: Int { lock.withLock { count } }
+    func isHeld(_ which: Int) -> Bool { lock.withLock { ends[which] != nil } }
+    func end(_ which: Int) { lock.withLock { ends.removeValue(forKey: which) }?.resume() }
+
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.timedOut) }
+    func stream(for request: URLRequest) async throws -> (HTTPURLResponse, AsyncThrowingStream<Data, any Error>) {
+        let which = lock.withLock { count += 1; return count }, said = Said()
+        let stream = AsyncThrowingStream<Data, any Error>(unfolding: { [self] in
+            if said.first() { return SlowHost.snapshot(9) }
+            await withCheckedContinuation { go in lock.withLock { ends[which] = go } }
+            return nil
+        })
+        return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Type": "text/event-stream"])!, stream)
+    }
+    func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
+    private final class Said: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func first() -> Bool { lock.withLock { defer { done = true }; return !done } }
+    }
+}
+
+/// Coming back lets go of the old connection. On a busy device its end came in after the new one was live, and
+/// the session said "Connecting…", with no page before it, until the host happened to send all of it again.
+@Test func aConnectionLetGoOfDoesNotSayTheNewOneIsLost() async throws {
+    let host = HeldHost()
+    let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: "c"))
+    let feed = FeedStream(api: api, ref: "s", agent: "claude")
+    await feed.start()
+    try await comes("the first connection, held open") { await feed.current.status == .live && host.isHeld(1) }
+    await feed.resync()
+    try await comes("the second connection, held open") { await feed.current.status == .live && host.isHeld(2) }
+    host.end(1)
+    // Time for that end to come in; there is nothing to wait for when it says nothing.
+    for _ in 0..<40 where await feed.current.status == .live { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(await feed.current.status == .live)
+    #expect(await feed.current.losses == 1, "the old one, once")
+    // The new one's own end does say so.
+    host.end(2)
+    try await comes("the new one's own end") { await feed.current.losses == 2 }
+    await feed.close()
+    try await comes("a third connection held, or none") { host.opened == 2 || host.isHeld(3) }
+    host.end(3)
 }

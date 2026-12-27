@@ -28,6 +28,7 @@ enum AppProtocol {
         "multiHostExecution": 9,
         "notes": 2,
         "notices": 1,
+        "passkeySignIns": 1,
         "portable": 1,
         "relaunchInterrupt": 1,
         "replyUserAt": 1,
@@ -40,6 +41,7 @@ enum AppProtocol {
         "reviewPost": 1,
         "reviewPulls": 1,
         "reviewReady": 1,
+        "reviewShownCommit": 1,
         "reviewVerdict": 1,
         "serverUpdate": 1,
         "spaceChief": 1,
@@ -61,6 +63,8 @@ enum AppProtocol {
         "pushRelay": 1,
         // A host can have it turned off (`AH_MOVE_WORK=0`), which no update changes.
         "moveWork": 1,
+        // How a question ended: without it the app asks for each (`GET /api/jobs/runs/:id`).
+        "askUser": 2,
         // END optional
     ]
 
@@ -90,6 +94,7 @@ enum AppProtocol {
         "multiHostExecution": "everything for sessions on other machines",
         "notes": "the sessions a note started",
         "notices": "notices from your agents",
+        "passkeySignIns": "signing browsers out with their passkey",
         "portable": "continuing in another agent",
         "relaunchInterrupt": "restarting an agent while it works",
         "replyUserAt": "sorting by your latest message",
@@ -102,6 +107,7 @@ enum AppProtocol {
         "reviewPost": "posting your findings to GitHub",
         "reviewPulls": "opening a pull request from a session",
         "reviewReady": "marking a whole stack ready",
+        "reviewShownCommit": "reviewing exactly the code you read",
         "reviewVerdict": "approving on GitHub",
         "serverUpdate": "updating itself from the app",
         "spaceChief": "a Chief of Staff for a whole Space",
