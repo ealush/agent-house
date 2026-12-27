@@ -180,6 +180,40 @@ final class AnswerUITests: XCTestCase {
         guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("it didn't go back to its messages") }
     }
 
+    /// And it has every answer its terminal has, the yes too, under the word that part may be missing.
+    func testARequestWithoutItsBeginningTakesItsYes() async throws {
+        try launch(touch: true)
+        try await ask("/rotate cut")
+        let said = app.staticTexts["Part of this may be missing. Read it in the terminal before you answer."]
+        if !said.waitForExistence(timeout: 5) { try tap(request) }
+        guard said.waitForExistence(timeout: 10) else { throw Failure("the card says nothing of what's missing") }
+        let (yes, no) = (answer("Yes"), answer("No"))
+        guard yes.waitForExistence(timeout: 5), no.exists else { throw Failure("its terminal has a yes and a no, and the card hasn't") }
+        guard said.frame.maxY <= yes.frame.minY, yes.frame.maxY <= no.frame.minY else { throw Failure("not in the terminal's order, under what is said of it") }
+        attach("yes-1-asks")
+        try tap(yes)
+        guard try await host.waits(Self.session, false) else { throw Failure("the agent still waits") }
+        guard try await host.screen(Self.session).contains("Rotated") else { throw Failure("the agent got another answer") }
+        attach("yes-2-taken")
+    }
+
+    /// In a pane too short for its answers, as a phone's with the keyboard up, those in sight are there, and a no.
+    func testInAPaneTooShortForItsAnswersTheYesIsThereToo() async throws {
+        try launch(touch: true)
+        try await ask("/rotate short")
+        let said = app.staticTexts["Part of this may be missing. Read it in the terminal before you answer."]
+        if !said.waitForExistence(timeout: 5) { try tap(request) }
+        guard said.waitForExistence(timeout: 10) else { throw Failure("the card says nothing of what's missing") }
+        attach("short-1-asks")
+        let yes = answer("Yes")
+        guard yes.waitForExistence(timeout: 5) else { throw Failure("its terminal has a yes, and the card hasn't") }
+        guard answer("Cancel").exists else { throw Failure("a yes, and no way to say no") }
+        try tap(yes)
+        guard try await host.waits(Self.session, false) else { throw Failure("the agent still waits") }
+        guard try await host.screen(Self.session).contains("Rotated") else { throw Failure("the agent got another answer") }
+        attach("short-2-taken")
+    }
+
     /// What a yes runs is in sight to its last word, or the card says there's more.
     func testNoneOfACommandIsOutOfSightWithoutAWord() async throws {
         // Room for all of the tall one: the test before this may have left a phone's few rows.
