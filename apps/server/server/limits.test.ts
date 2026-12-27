@@ -361,6 +361,31 @@ test('Codex cut off from its provider goes on by itself where you said so', asyn
   assert.deepEqual(b.did, ['Go on']);
 });
 
+test('“sign in again” is over once the agent has answered, also while ah was off; a message to it isn’t that', async () => {
+  for (const agent of ['claude', 'codex'] as const) for (const auto of [false, true]) for (const seen of ['running', 'off'] as const) {
+    const says = agent === 'claude' ? claude : codex;
+    const how = `${agent}, Keep going ${auto ? 'on' : 'off'}, ah ${seen}`;
+    let b = await bed({ agent, auto, lines: [says('user', 'Fix it')] });
+    /** ah looks again, or is started again. */
+    const look = async () => {
+      if (seen === 'off') b = await bed({ agent, auto, lines: b.lines, path: b.path });
+      await b.tick(null);
+      assert.deepEqual(b.did, [], `${how}: never told to go on`);
+      return b.state();
+    };
+    await b.tick(null, 'busy');
+    const refused = refusal(agent, 'unexpected status 401 Unauthorized: sign in again');
+    b.lines.push(refused);
+    assert.equal(await look(), 'needs_user', how);
+    b.lines.push(says('user', 'and now?'));
+    assert.equal(await look(), 'needs_user', `${how}: written to`);
+    b.lines.push(refused);
+    assert.equal(await look(), 'needs_user', `${how}: refused again`);
+    b.lines.push(says('user', 'signed in'), says('assistant', 'On it'));
+    assert.equal(await look(), undefined, `${how}: it answered`);
+  }
+});
+
 test('a refusal in words not known here holds until the time it names, and Claude Code’s fast mode running out holds nothing', async (t) => {
   clock(t);
   for (const words of ['You have reached your Fable limit for this week. It resets Dec 22, 3pm (Europe/Berlin).', 'Weekly limit reached, try again at Dec 22, 3pm (Europe/Berlin)', "You're out of usage credits · resets Dec 22, 3pm (Europe/Berlin)", 'Out of credits until they reset at Dec 22, 3pm (Europe/Berlin)']) {

@@ -589,7 +589,7 @@ waiting_capacity   a limit; automatic recovery off: it waits for you (with the r
 recoverable        another failure; automatic recovery off
 scheduled          automatic recovery on: the next attempt at the provider's time, else backoff
 resuming           an attempt was made; watching for the agent to work again
-needs_user         credentials (never retried), or a window ah won't type into
+needs_user         credentials (never retried; over once it has answered), or a window ah won't type into
 failed             attempts spent (maxAttempts, 5)
 stopped            you paused it
 resolved           the agent is working again (by the attempt, by itself, or by you)
