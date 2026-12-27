@@ -178,7 +178,7 @@ An agent ah can't read (a shell, a custom command) is typed into unwatched.
   says, which joins the end of the queue. What you send goes in at once, past those waiting,
   which stay in their order; so does Send now, and a queued message that switches the model,
   since a limit can be one model's. (A second one of yours, sent before the first is seen in
-  the conversation, joins the queue as always.) It's over as soon as the agent answers
+  the conversation, goes in right after it, still ahead of those that wait.) It's over as soon as the agent answers
   something, whatever the notice on its screen still says. In doubt nothing is held (CND-5).
 - Says why it waits (the window's `queueHeld`: `working`, `prompt`, `gate`, `limit`,
   `starting`, `agent-gone`, `confirming`; past `queue.maxWait`, for an agent that

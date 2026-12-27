@@ -83,3 +83,30 @@ test('left alone, it goes in at the reset, once, and with “Keep going” on no
     await cleanup(ah);
   }
 });
+
+test('yours goes past what another session has waiting, also sent the moment the limit shows', async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
+  const ah = await startBed({ recovery: { auto: false } }, { FAKE_HARNESS_LOG: log });
+  const got = (text: string) => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n').filter((l) => l.includes(text)).length;
+  try {
+    const [s, other] = await Promise.all([launch(ah, 'claude', ah.project, 'Limited'), launch(ah, 'claude', ah.project, 'Other')]);
+    const send = (text: string, headers: Record<string, string> = {}) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text }, headers });
+    const view = async () => (await windows(ah)).find((w) => w.uid === s.uid);
+    const waiting = async () => (await http(ah, 'GET', `/api/sessions/${s.uid}/queue`)).json() as Array<{ text: string; past?: unknown }>;
+    await send('RATELIMIT 3600');
+    await until(async () => (await view())?.recovery, 20_000, 'at its limit');
+    // What was said last may still be looked for in the conversation: yours come right behind it, in their order.
+    const theirs = await send('from another session', { 'x-ah-session': other.uid, 'x-ah-session-token': sessionToken(ah.tmux('display-message', '-p', '-t', other.id, '#{pane_pid}').trim()) });
+    const yours = [await send('RATELIMIT 3600 yours, first'), await send('RATELIMIT 3600 yours, second')];
+    assert.equal(theirs.json().outcome, 'queued');
+    assert.ok(yours.every((r) => r.status === 200));
+    await until(() => got('yours, second') === 1, 30_000, 'both of yours go in');
+    await until(async () => (await view())?.queueHeld?.reason === 'limit', 15_000, 'the other waits on');
+    assert.deepEqual([got('yours, first'), got('from another session')], [1, 0]);
+    const order = readFileSync(log, 'utf8');
+    assert.ok(order.indexOf('yours, first') < order.indexOf('yours, second'), 'in their order');
+    assert.deepEqual((await waiting()).map((q) => [/from another session/.test(q.text), 'past' in q]), [[true, false]]);
+  } finally {
+    await cleanup(ah);
+  }
+});

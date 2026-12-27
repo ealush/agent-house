@@ -802,6 +802,18 @@ test('a queue that isn’t going in says why, and since when its oldest message 
   assert.equal(await held({ ...win(), queued: 0 }), null, 'nothing queued, nothing held');
 });
 
+test('at a usage limit what you say goes in ahead of what waits for the reset, in the order you said it', async () => {
+  const typed: string[] = [];
+  const { q, win } = await setup(async (_id, text) => void typed.push(text as string), { limited: () => true });
+  const order = () => q.items('u1').map((i) => i.id);
+  for (const id of ['c', 'd']) q.enqueue('u1', { id, text: `say ${id}`, enter: true, at: 1, past: true });
+  q.enqueue('u1', { id: 'e', text: 'say e', enter: true, at: 2 });
+  assert.deepEqual(order(), ['c', 'd', 'a', 'b', 'e']);
+  let w = win();
+  for (let i = 0; i < 4; i++) await q.deliverDue([(w = win())]);
+  assert.deepEqual([typed, order(), w.queueHeld?.reason], [['say c', 'say d'], ['a', 'b', 'e'], 'limit']);
+});
+
 test('at its agent’s usage limit a queue waits, but for a message that takes it to another model', async () => {
   let limited = true;
   const typed: unknown[] = [];

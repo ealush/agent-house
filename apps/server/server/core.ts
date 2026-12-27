@@ -353,7 +353,7 @@ const yours = (o: SendOptions) => saysOf(o) === 'owner' && !o.actorUid && !('sai
 
 /** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
 function shownItem(q: QueueItem): QueueItem {
-  const { since: _since, ...item } = q;
+  const { since: _since, past: _past, ...item } = q;
   const m = unwrapMessage(q.text);
   return m ? { ...item, text: m.body, from: m.from } : item;
 }
@@ -1770,14 +1770,15 @@ export class Core {
       // One not yet seen in the conversation goes first: this one waits its turn behind it.
       // At its usage limit it would refuse it: what another session or the host says waits in line for
       // the reset, as the queue does. What you say goes in now, past those, which stay as they are: you
-      // see what it answers, and an answer is what lets them go.
+      // see what it answers, and an answer is what lets them go. With one still to be seen, right after it.
       const limited = free && !gone && this.atLimit(w);
       const refused = limited && !owner && !launchChange;
+      const past = owner && !!w?.agent && this.views.limitedUntil(w) !== null ? { past: true as const } : {};
       const ready = free && !gone && !refused && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
       if (ready) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.
-        const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now() };
+        const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now(), ...past };
         const mark = w.agent && !answering ? await this.queues.markFor(w, sent) : null;
         if (w.agent) {
           this.markSent(w.uid);
@@ -1827,6 +1828,7 @@ export class Core {
         enter,
         at: now(),
         ...(launchChange ? { launchChange } : {}),
+        ...past,
       };
       const queuedCount = this.queues.enqueue(target.uid, item);
       return { outcome: 'queued', windowId: target.windowId, resumed: target.resumed, queued: queuedCount, queueId: item.id, ...(fresh ? { starting: true } : {}), ...(held ? { held } : {}), ...(held === 'trust' ? { trust: true } : {}) };

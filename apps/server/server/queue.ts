@@ -33,6 +33,8 @@ export type QueueItem = {
   retyped?: number;
   /** Where its conversation was when it was first typed, for one typed again: what's written late still counts (never sent out). */
   since?: Place;
+  /** Yours, said while its agent was at a usage limit: it goes in ahead of those that wait for the reset (never sent out). */
+  past?: true;
   /** Lists only (Core.queue): who a message ah typed for someone else is from (server/envelope.ts). */
   from?: MessageFrom;
 };
@@ -383,7 +385,8 @@ export class QueueManager {
    * queued before it, and what you queue after it waits behind it, so nothing waits for ever. A
    * newer event about a session takes the place of one about it still waiting: by the time it goes
    * in, only the latest is news, and it keeps the turn the first one had, and the time it has
-   * waited: a worker that finishes every nine minutes is told of all the same.
+   * waited: a worker that finishes every nine minutes is told of all the same. One of yours said at
+   * a usage limit (`past`) goes before all that waits for the reset, behind others like it.
    */
   enqueue(uid: string, item: QueueItem): number {
     const items = this.items(uid);
@@ -394,7 +397,10 @@ export class QueueManager {
       item = { ...item, at: Math.min(item.at, ...items.filter((q) => sameEvent(theirs(q), from!)).map((q) => q.at)) };
       items[stale] = item;
       for (let i = items.length - 1; i > stale; i--) if (sameEvent(theirs(items[i]), from!)) items.splice(i, 1);
-    } else items.push(item);
+    } else {
+      const first = item.past ? items.findIndex((q) => !q.past) : -1;
+      items.splice(first < 0 ? items.length : first, 0, item);
+    }
     this.store(uid, items);
     devlog.event('queue', { action: 'queued', uid, item: item.id, chars: item.text.length, position: items.indexOf(item) + 1, ...(from ? { from: from.kind } : {}) });
     return items.length;
@@ -1034,8 +1040,10 @@ export class QueueManager {
         hold('agent-gone');
         continue;
       }
-      // One that takes it to another model may go through: a limit can be one model's.
-      if (this.rt.limited?.(w) && !this.items(w.uid)[0]?.launchChange) {
+      // One that takes it to another model may go through: a limit can be one model's. So does what
+      // you said at the limit, once the one before it is seen.
+      const [first] = this.items(w.uid);
+      if (this.rt.limited?.(w) && !first?.launchChange && !first?.past) {
         hold('limit');
         continue;
       }
