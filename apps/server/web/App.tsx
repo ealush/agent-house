@@ -1419,8 +1419,9 @@ export function App({ onLock }: { onLock: () => void }) {
   }, []);
   useReading(narrow && !!state && !!(creating || layout || current || ended || opening));
   // A session that is neither live nor in history (removed, or a bad link): fall back to the
-  // inbox. One state update of grace: a window can leave the list a tick before history has it.
-  const missing = useRef<{ key: string; state: State } | null>(null);
+  // inbox. One list of grace: a window can leave the list a tick before history has it. What the host says of
+  // something else meanwhile (a focus) keeps the list as it was, and the grace with it.
+  const missing = useRef<{ key: string; list: Win[] } | null>(null);
   useEffect(() => {
     // One relaunched from here goes on under its new id, in its place: alone, or in whichever pane it's in.
     if (state && layout) {
@@ -1442,8 +1443,8 @@ export function App({ onLock }: { onLock: () => void }) {
       missing.current = null;
       return;
     }
-    if (missing.current?.key !== selected) missing.current = { key: selected, state };
-    else if (missing.current.state !== state && here()) {
+    if (missing.current?.key !== selected) missing.current = { key: selected, list: state.windows };
+    else if (here() && missing.current.list !== state.windows) {
       go({ selected: null }, { history: 'replace' });
       sentOff.current = { from: selected, to: going.current };
     }

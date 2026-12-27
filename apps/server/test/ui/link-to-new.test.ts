@@ -36,7 +36,7 @@ after(async () => {
 });
 
 type Seen = { at: number; hash: string; inbox: boolean; place: boolean; box: boolean };
-type Forced = Window & { hide: (on: boolean) => void; /** From now on each list waits for `next`, and has no session `without`. */ hold: (without: string) => void; next: () => number; held: () => number; seen: Seen[] };
+type Forced = Window & { hide: (on: boolean) => void; /** From now on each list waits for `next`, and has no session `without`; `came` is what came, a list or not. */ hold: (without: string) => void; next: () => number; held: () => number; came: string[]; seen: Seen[] };
 
 /** A page on session `at`, its stream without the sessions started once `hide(true)` was said; `seen` is what each frame showed. */
 async function open(at: string, device = devices['Desktop Chrome']) {
@@ -58,6 +58,7 @@ async function open(at: string, device = devices['Desktop Chrome']) {
     const waiting: Array<() => void> = [];
     w.hold = (uid) => void (without = uid);
     w.held = () => waiting.length;
+    w.came = [];
     w.next = () => (waiting.shift()?.(), waiting.length);
     const add = EventSource.prototype.addEventListener;
     EventSource.prototype.addEventListener = function (this: EventSource, type: string, f: EventListener, o?: unknown) {
@@ -73,7 +74,9 @@ async function open(at: string, device = devices['Desktop Chrome']) {
           f.call(this, new MessageEvent(type, { data: JSON.stringify(data) }));
         };
         // What brings no list (a focus) isn't one of them.
-        if (without && /"windows(Delta)?":/.test(e.data)) return void waiting.push(() => say(false));
+        const list = /"windows(Delta)?":/.test(e.data);
+        if (without) w.came.push(list ? 'list' : Object.keys(JSON.parse(e.data)).join());
+        if (without && list) return void waiting.push(() => say(false));
         if (hiding) kept.push(() => say(false));
         say(hiding);
       }) as EventListener, o as AddEventListenerOptions);
@@ -322,6 +325,29 @@ const slowly = (page: Page, ms: number) =>
       return { ready: done, finished: done, updateCallbackDone: done, skipTransition: () => {} };
     };
   }, ms);
+
+test('a session gone from the list has until the next list to come back: what the host says of something else doesn\u2019t end that', { skip, timeout: 60_000 }, async () => {
+  const [one, other] = await Promise.all([launch(ah, 'codex', ah.project), launch(ah, 'codex', ah.project)]);
+  const { ctx, page } = await open(one.uid);
+  const came = () => page.evaluate(() => (window as unknown as Forced).came);
+  await page.evaluate((u) => (window as unknown as Forced).hold(u), one.uid);
+  await change(other.uid, 'first');
+  await until(() => page.evaluate(() => (window as unknown as Forced).held() >= 1), 8000, 'the first list');
+  await page.evaluate(() => (window as unknown as Forced).next());
+  await page.locator('main .mission-inbox').waitFor();
+  // Another device goes to the other session: that's said, and there's no list with it.
+  const before = (await came()).length;
+  const said = await http(ah, 'POST', '/api/focus', { body: { key: other.uid, device: 'Another', client: 'another-device' } });
+  assert.equal(said.status, 200, said.body);
+  await until(async () => (await came()).slice(before).some((x) => x !== 'list'), 8000, 'the host says where the other device is');
+  await page.waitForTimeout(300);
+  assert.equal(await hash(page), one.uid, `still its place: ${(await came()).join(' | ')}`);
+  await change(other.uid, 'second');
+  await until(() => page.evaluate(() => (window as unknown as Forced).held() >= 1), 8000, 'the second list');
+  await page.evaluate(() => (window as unknown as Forced).next());
+  await until(async () => (await hash(page)) === '', 3000, 'the Inbox, by the second list');
+  await ctx.close();
+});
 
 for (const how of ['a link', 'a press in the sidebar'])
   test(`the session you were on goes as you leave it by ${how}: you get where you were going`, { skip, timeout: 60_000 }, async () => {
