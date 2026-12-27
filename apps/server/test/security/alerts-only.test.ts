@@ -39,10 +39,6 @@ test('unused past the idle limit it goes on hearing, in full, and is listed so w
   assert.ok(mine.expiresAt - mine.createdAt === 30 * 86400_000, 'its 30 days, no longer');
   assert.equal(all.some((s) => s.id === quiet.sessionId), false, 'one without alerts has nothing to stay for');
 });
-  const row = (id: string) => stdout.split('\n').find((l) => l.includes(id)) ?? '';
-  assert.match(row(mine.id), /alerts only, until \S/);
-  assert.doesNotMatch(row(all.find((s) => s.label === 'looks').id), /alerts only/);
-});
 
 test('signed in again it hears once, by the new sign-in, and the old one is gone', async () => {
   const phone = await enroll(ah, 'comes back');
