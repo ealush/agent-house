@@ -62,8 +62,16 @@ const TEST_TTL_S = 60;
 const ANSWER_MS = 20_000;
 /** A session that was told of before ah started, and isn't listed, ended: unless its machine is still coming back. */
 const BACK_S = 120;
-/** The last a browser was sent about a session's request: that it needs you, or no longer does. */
-type Word = { uid: string; endpoint: string; payload: string; urgency: 'high' | 'normal'; tries: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<boolean> };
+/** What takes one back is given up on after so many tries: about a day of them. */
+const BACK_TRIES = 100;
+/** What a push service says that it will say again: this isn't for it (400), or not from here (401, 403); or it's gone (404, 410). */
+const NEVER = new Set([400, 401, 403, 404, 410]);
+type Went = 'taken' | 'later' | 'never';
+/**
+ * The last a browser is to hear about a session's request: that it needs you, or (`over`) no longer does.
+ * `say`: in what words, for the browser as it is by then; null when it no longer wants it.
+ */
+type Word = { uid: string; endpoint: string; over: boolean; say: (d: Device) => string | null; tries: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<Went>; /** One stood there before it. */ stood: boolean };
 /** That alerts stopped is news for longer: a week. */
 const STOPPED_TTL_S = 7 * 86_400;
 /** How long pages that are open have, as ah starts, to come back and ask for their alerts (web/pushCare.ts keepPush). */
@@ -97,7 +105,7 @@ export class Push {
   private told = new Map<string, number | null>();
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
-  /** Browsers that were told a session needs you (its title, their endpoints): told again when it no longer does. */
+  /** Where a session's alert stands, or may (its title, the browsers' endpoints): told again when it no longer needs you, until they have it. */
   private webAlerted = new Map<string, { title: string; endpoints: Set<string> }>();
   /** Of those, the ones from before ah started that it hasn't seen since. */
   private unseen = new Set<string>();
@@ -193,8 +201,8 @@ export class Push {
       this.takeAllBack(endpoint, d);
       const at = (d.told = Date.now());
       this.persist();
-      void this.deliver(endpoint, d, JSON.stringify({ ...STOPPED, at }), 'normal', STOPPED_TTL_S).then((sent) => {
-        if (sent || d.told !== at) return;
+      void this.deliver(endpoint, d, JSON.stringify({ ...STOPPED, at }), 'normal', STOPPED_TTL_S).then((went) => {
+        if (went !== 'later' || d.told !== at) return;
         delete d.told;
         this.persist();
       });
@@ -212,6 +220,15 @@ export class Push {
     if (replaces === subscription.endpoint) return;
     for (const told of this.webAlerted.values()) if (told.endpoints.delete(replaces)) told.endpoints.add(subscription.endpoint);
     this.persistTold();
+    // What it's still to hear, it hears there.
+    for (const [key, word] of [...this.owed]) {
+      if (word.endpoint !== replaces) continue;
+      this.owed.delete(key);
+      const again = () => this.tell(word.uid, subscription.endpoint, word.over, word.say);
+      if (!word.going) again();
+      // On its way there: only if it doesn't arrive, and is still so.
+      else void word.going.then((went) => went !== 'taken' && word.over !== this.alerted.has(word.uid) && !this.owed.has(`${word.uid}\n${subscription.endpoint}`) && again());
+    }
     this.unsubscribe(replaces);
   }
 
@@ -233,7 +250,7 @@ export class Push {
   async test(endpoint: string): Promise<boolean | null> {
     const d = this.devices.get(endpoint);
     if (!d) return null;
-    return this.deliver(endpoint, d, JSON.stringify(testAlert()), 'high', TEST_TTL_S);
+    return (await this.deliver(endpoint, d, JSON.stringify(testAlert()), 'high', TEST_TTL_S)) === 'taken';
   }
 
   /** What this device's alerts say (`full` for one the host doesn't know). */
@@ -443,16 +460,13 @@ export class Push {
     const quiet = JSON.stringify({ ...full, title: PRIVATE_TITLE[event], body: '' });
     // A session's needs-you alert, and who it went to: they're told when it's resolved.
     const session = event === 'waiting' && this.alerted.has(payload.tag) ? payload.tag : null;
-    if (session) this.webAlerted.set(session, { title: this.titles.get(session) ?? payload.title, endpoints: new Set() });
+    if (session) this.webAlerted.set(session, { title: this.titles.get(session) ?? payload.title, endpoints: this.webAlerted.get(session)?.endpoints ?? new Set() });
     for (const [endpoint, d] of this.devices) {
       if (!d.events[event] || !this.holds(d.signIn)) continue;
-      const words = d.preview === 'private' ? quiet : web;
-      if (session) {
-        this.webAlerted.get(session)!.endpoints.add(endpoint);
-        this.tell(session, endpoint, words, 'high');
-      } else void this.deliver(endpoint, d, words, event === 'waiting' ? 'high' : 'normal');
+      const words = (now: Device) => (!now.events[event] ? null : now.preview === 'private' ? quiet : web);
+      if (session) this.tell(session, endpoint, false, words);
+      else void this.deliver(endpoint, d, words(d)!, event === 'waiting' ? 'high' : 'normal');
     }
-    if (session) this.persistTold();
   }
 
   /**
@@ -464,26 +478,33 @@ export class Push {
   private resolveWeb(uid: string, why: 'answered elsewhere' | 'ended', badge: string) {
     const told = this.webAlerted.get(uid);
     if (!told) return;
-    this.webAlerted.delete(uid);
-    this.persistTold();
-    for (const endpoint of told.endpoints) {
+    // One nobody took is just dropped.
+    for (const [key, word] of this.owed) if (word.uid === uid && !told.endpoints.has(word.endpoint)) this.owed.delete(key);
+    const at = Date.now();
+    for (const endpoint of [...told.endpoints]) {
       const d = this.devices.get(endpoint);
-      if (!d) continue;
-      if (!this.holds(d.signIn)) {
-        this.takeBack(uid, endpoint, d);
-        continue;
-      }
-      const title = d.preview === 'private' ? `A session no longer needs you` : `${told.title} · ${why}`;
-      const payload = JSON.stringify({ title, body: '', tag: uid, url: `/#${uid}`, badge, event: 'resolved', at: Date.now() });
-      this.tell(uid, endpoint, payload, 'normal');
+      if (!d || !this.holds(d.signIn)) {
+        if (d) this.takeBack(uid, endpoint, d);
+        this.stands(uid, endpoint, false);
+      } else this.tell(uid, endpoint, true, (now) => JSON.stringify({ title: now.preview === 'private' ? 'A session no longer needs you' : `${told.title} · ${why}`, body: '', tag: uid, url: `/#${uid}`, badge, event: 'resolved', at }));
     }
+    if (!told.endpoints.size) this.webAlerted.delete(uid);
+  }
+
+  /** Whether an alert of this session is with this browser, or may be. */
+  private stands(uid: string, endpoint: string, is: boolean) {
+    const told = this.webAlerted.get(uid);
+    if (!told || told.endpoints.has(endpoint) === is) return;
+    if (is) told.endpoints.add(endpoint);
+    else if (told.endpoints.delete(endpoint) && !told.endpoints.size && !this.alerted.has(uid)) this.webAlerted.delete(uid);
+    this.persistTold();
   }
 
   /** The newest word on a session's request, for one browser: tried until its push service takes it, or a newer one replaces it. */
-  private tell(uid: string, endpoint: string, payload: string, urgency: 'high' | 'normal') {
+  private tell(uid: string, endpoint: string, over: boolean, say: Word['say']) {
     const key = `${uid}\n${endpoint}`;
     const before = this.owed.get(key)?.going;
-    const word: Word = { uid, endpoint, payload, urgency, tries: 0, next: Infinity, ...(before ? { going: before } : {}) };
+    const word: Word = { uid, endpoint, over, say, tries: 0, next: Infinity, stood: !!this.webAlerted.get(uid)?.endpoints.has(endpoint), ...(before ? { going: before } : {}) };
     this.owed.set(key, word);
     // After one still on its way: that would land later, and stand in this one's place.
     if (!before) this.attempt(word);
@@ -501,12 +522,12 @@ export class Push {
    */
   private takeBack(uid: string, endpoint: string, d: Device) {
     const key = `${uid}\n${endpoint}`;
-    const { going } = this.owed.get(key) ?? {};
+    const word = this.owed.get(key);
     this.owed.delete(key);
     const payload = JSON.stringify({ title: 'A session needed you', body: '', tag: uid, url: '/', badge: '0', event: 'resolved', at: Date.now() });
     const send = () => void this.deliver(endpoint, d, payload, 'normal', KEPT_S, this.topic(uid));
-    // After one still on its way, or that would land in its place.
-    if (going) void going.then(send);
+    // After one still on its way, or that would land in its place; and only if one is there then.
+    if (word?.going) void word.going.then((went) => (word.stood || went === 'taken') && send());
     else send();
   }
   private takeAllBack(endpoint: string, d: Device) {
@@ -518,19 +539,25 @@ export class Push {
   private attempt(word: Word) {
     const key = `${word.uid}\n${word.endpoint}`;
     const d = this.devices.get(word.endpoint);
-    if (!d || !this.holds(d.signIn)) return void this.owed.delete(key);
+    const payload = d && this.holds(d.signIn) ? word.say(d) : null;
+    // Nobody to tell by now, nothing wanted, or nothing there to take back.
+    if (!d || payload === null || (word.over && !this.webAlerted.get(word.uid)?.endpoints.has(word.endpoint))) return void this.owed.delete(key);
     word.next = Infinity;
-    word.going = this.deliver(word.endpoint, d, word.payload, word.urgency, KEPT_S, this.topic(word.uid));
-    void word.going.then((taken) => {
-      if (this.owed.get(key) !== word) return;
+    word.stood = !!this.webAlerted.get(word.uid)?.endpoints.has(word.endpoint);
+    if (!word.over) this.stands(word.uid, word.endpoint, true);
+    word.going = this.deliver(word.endpoint, d, payload, word.over ? 'normal' : 'high', KEPT_S, this.topic(word.uid));
+    void word.going.then((went) => {
       delete word.going;
-      if (taken) this.owed.delete(key);
-      else word.next = Date.now() / 1000 + Math.min(AGAIN_MAX_S, AGAIN_S * 2 ** word.tries++);
+      const done = went === 'never' || (word.over && (went === 'taken' || ++word.tries >= BACK_TRIES));
+      if (word.over ? done : went !== 'taken' && !word.stood) this.stands(word.uid, word.endpoint, false);
+      if (this.owed.get(key) !== word) return;
+      if (done || went === 'taken') this.owed.delete(key);
+      else word.next = Date.now() / 1000 + Math.min(AGAIN_MAX_S, AGAIN_S * 2 ** (word.over ? word.tries - 1 : word.tries++));
     });
   }
 
   /** What came of the `nth` thing sent, for a browser that may have chosen anew since: an older one's end says nothing over a newer one's. */
-  private went(endpoint: string, nth: number, failed?: Failed) {
+  private ends(endpoint: string, nth: number, failed?: Failed) {
     const d = this.devices.get(endpoint);
     if (!d || nth < (this.ended.get(endpoint) ?? 0)) return;
     this.ended.set(endpoint, nth);
@@ -540,22 +567,22 @@ export class Push {
     this.persist();
   }
 
-  /** Whether the push service took it. */
-  private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<boolean> {
+  /** Whether the push service took it, may another time, or never will. */
+  private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<Went> {
     const nth = ++this.sends;
     return webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }).then(
-      () => {
-        this.went(endpoint, nth);
-        return true;
+      (): Went => {
+        this.ends(endpoint, nth);
+        return 'taken';
       },
-      (err) => {
+      (err): Went => {
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
         if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
         else {
           console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-          this.went(endpoint, nth, { at: Date.now(), status: err?.statusCode ?? null });
+          this.ends(endpoint, nth, { at: Date.now(), status: err?.statusCode ?? null });
         }
-        return false;
+        return NEVER.has(err?.statusCode) ? 'never' : 'later';
       },
     );
   }
