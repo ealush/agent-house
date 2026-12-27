@@ -174,6 +174,35 @@ test('desktop: a click on a quote goes to its paragraph, its row, its nested ite
   await ctx.close();
 });
 
+test('a lit row has the air a lit paragraph has, and no word of the table moves for it', { skip, timeout: 60_000 }, async () => {
+  const wide = '| Harbour | What the master says | When the gate opens |\n| --- | --- | --- |\n| Orbit | Keep to the north side of the channel | An hour before high water |\n| Atlas | Wait for the green light at the outer mole | Two hours before high water |\n| Studio | Call before you come in after dark | At high water only |';
+  const all = (t: string) => t;
+  const row = (t: string) => t.split('\n').slice(3).join('\n');
+  for (const [name, phone, table, part] of [['row', false, TABLE, row], ['table', false, TABLE, all], ['phone-row', true, TABLE, row], ['stacked-row', true, wide, row], ['stacked-table', true, wide, all]] as const) {
+    const { ctx, page } = await open([{ you: 'What changed?' }, { agent: `The tides:\n\n${table}\n\nThat is all.` }, ...filler(8), quoted(part(table))], { phone, calm: true });
+    const places = () => page.locator('.md-table').first().evaluate((el) => {
+      const left = el.closest('.turn')!.getBoundingClientRect();
+      return { stacked: el.classList.contains('stacked'), cells: [...el.querySelectorAll('tbody td')].map((c) => { const r = c.getBoundingClientRect(); return [Math.round((r.left - left.left) * 10), Math.round((r.top - left.top) * 10), Math.round(r.width * 10)]; }) };
+    });
+    const was = await places();
+    assert.equal(was.stacked, name.startsWith('stacked'), name);
+    await page.locator('.msg.user .quote-goes').last().click();
+    await marked(page);
+    assert.deepEqual(await places(), was, `${name}: the words stay`);
+    const { wash, words, room } = await page.locator('.jump-mark').evaluate((el) => {
+      const first = el.matches('tr') ? el.firstElementChild! : el.querySelector('tbody td')!;
+      const wash = getComputedStyle(first, '::after');
+      const box = el.closest('.md-table')!.getBoundingClientRect();
+      return { wash: [wash.left, wash.right, parseFloat(wash.width)], words: el.getBoundingClientRect().width, room: [box.left - el.getBoundingClientRect().left, box.right - el.getBoundingClientRect().right] };
+    });
+    assert.deepEqual(wash.slice(0, 2), ['-12px', '-12px'], `${name}: 12 px on both sides`);
+    assert.ok(Math.abs(Number(wash[2]) - words - 24) < 1, `${name}: as long as the row, and the air`);
+    if (!was.stacked) assert.ok(room[0] <= -11.5 && room[1] >= 11.5, `${name}: cut off by nothing (${room})`);
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `lit-${name}.png`) });
+    await ctx.close();
+  }
+});
+
 test("desktop: a quote's words still select, a link in it still opens, and the keyboard has its button", { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open([{ you: 'What changed?' }, { agent: REPLY }, ...filler(8), quoted('First, the plan. See [the notes](https://example.com/notes).')]);
   const quote = page.locator('.msg.user .quote-goes').last();

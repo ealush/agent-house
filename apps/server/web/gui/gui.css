@@ -141,14 +141,40 @@
   inset-inline-start: -24px;
 }
 
-/* A table's row, or all of one: its cells are washed (a box laid under a row would be a cell). */
+/* A table's row, or all of one, as a paragraph is lit. A box laid under a row would be a cell, so its first cell
+   draws it, over the row's whole length; and the table's own box, which cuts off what's outside it, opens that far
+   while it's lit: the words stay where they are. */
 .gui :is(tr, table).jump-mark::before,
 .gui :is(tr, table).jump-mark::after {
   content: none;
 }
 
-.gui :is(tr.jump-mark, table.jump-mark tr) > * {
-  background-color: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+.gui .md-table:not(.stacked):has(.jump-mark) {
+  margin-inline: -12px;
+  padding-inline: 12px;
+  max-width: calc(100% + 24px);
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::before,
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::after {
+  inset: 0 -12px;
+  z-index: -1;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::before {
+  inset: 2px auto 2px -12px;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  opacity: min(0.95, calc(var(--mark) * 5));
 }
 
 @media (prefers-reduced-motion: reduce) {
