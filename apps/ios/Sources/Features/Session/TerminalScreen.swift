@@ -85,6 +85,7 @@ struct TerminalScreen: View {
                     if let controller {
                         TerminalViewRepresentable(controller: controller, scene: scene, sessionKey: session.key, sticky: StickyModifiers(ctrl: $ctrl, alt: $alt, shift: $shift), attached: attached)
                             .onChange(of: clear, initial: true) { _, clear in controller.stands(clear: clear) }
+                            .onChange(of: request.map { session.row?.dto.askId ?? $0.text }) { controller.follow() }
                             // A view of its own per controller: kept, the last session's frozen
                             // screen stayed up, taking the keys, while the new one wasn't drawn.
                             .id(ObjectIdentifier(controller))
@@ -122,11 +123,11 @@ struct TerminalScreen: View {
                         .layoutValue(key: TerminalPart.self, value: .question)
                 }
                 if let ask = request {
-                    // As tall as what it asks, up to two thirds of the room; past that its words scroll. They stop
+                    // As tall as what it asks, up to about two thirds of the room; past that its words scroll. They stop
                     // growing at an ordinary size, sooner with three answers or more: so the command's first line and
                     // every answer are in sight together, and some of the terminal over them. The terminal's never
                     // grow at all.
-                    AskPanelView(target: AskTarget(session: session), room: (room ?? .infinity) * 2 / 3 - 20, keyboard: AskKeyboard(scene: scene, key: session.key, leave: .terminal(session.key)), onReply: { scene.requestFocus(.terminal(session.key)) }, onUseTerminal: {
+                    AskPanelView(target: AskTarget(session: session), room: room.map { CGFloat(TerminalRoom(height: $0).cardMost) - 20 } ?? .infinity, keyboard: AskKeyboard(scene: scene, key: session.key, leave: .terminal(session.key)), onReply: { scene.requestFocus(.terminal(session.key)) }, onUseTerminal: {
                         setAside = session.row?.dto.askId ?? ask.text
                         scene.requestFocus(.terminal(session.key))
                     })
@@ -298,6 +299,13 @@ final class TerminalController: NSObject, TerminalViewDelegate {
         raise()
     }
 
+    /// Its last words over the card again, after a drag.
+    func follow() {
+        guard clear != nil else { return }
+        look.follow()
+        raise()
+    }
+
     /// A drag by so many rows: what's left of it for the host's history.
     func drag(_ rows: Int) -> Int {
         let rest = look.drag(rows)
@@ -311,7 +319,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
             let screen = view.terminalStateSnapshot()
             line = view.getOptimalFrameSize().height / CGFloat(max(1, screen.dimensions.rows))
             guard line > 0 else { return }
-            look.end = max(screen.visibleRows.lastIndex { !$0.text.allSatisfy(\.isWhitespace) } ?? -1, screen.cursor.row) + 1
+            look.end = TerminalLook.end(of: screen.visibleRows.map(\.text), cursor: screen.cursor.row)
             look.clear = Int(clear / line)
         } else {
             look.clear = nil
@@ -321,7 +329,11 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     }
 
     /// Bytes from the key bar or a hardware key: sent only on a live socket.
-    func send(_ text: String) { outbox.put(.typed(text)) }
+    func send(_ text: String) {
+        outbox.put(.typed(text))
+        // What you type shows where it goes.
+        follow()
+    }
 
     /// What the emulator answers by itself (`AppTerminalView.send(source: Terminal…)`).
     func answer(_ text: String) { outbox.put(.answer(text)) }

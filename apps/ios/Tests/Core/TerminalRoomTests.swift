@@ -111,6 +111,15 @@ private func sizesTold(room: Double, question: Double = 0, request: Int, withYes
     }
 }
 
+@Test func aYesInAnyWordsIsLeftOutAndANoNever() {
+    for yes in ["Yes", "Yes, and don’t ask again for ./keys commands", "Yes, allow all edits during this session (shift+tab)", "Allow once", "Always allow", "Approve", "Proceed"] {
+        #expect(AskParts.permits(yes), "\(yes)")
+    }
+    for no in ["No", "No, and tell Claude what to do differently (esc)", "Deny", "Cancel", "Don’t allow"] {
+        #expect(!AskParts.permits(no), "\(no)")
+    }
+}
+
 @Test func withoutRoomForOneAnswerTheYesIsWithheld() {
     #expect(!AnswerRoom(room: 150, beginning: 102, answers: 204, first: 84).yes)
     // What's left of the answers then doesn't bring it back.
