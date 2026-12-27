@@ -16,6 +16,11 @@ const count = (file: string, text: string) => logOf(file).split('\n').filter((l)
 const why = (ah: Ah, uid: string, log: string) => async (err: Error) => {
   throw new Error(`${err.message}\n${JSON.stringify((await http(ah, 'GET', `/api/sessions/${uid}/recovery`)).json(), null, 1)}\n${logOf(log)}`);
 };
+/** At its limit and at rest: when it's tried again. (Cut off sooner, it was still in the middle of its turn, and gets the note of that instead.) */
+const atLimit = (ah: Ah, uid: string) =>
+  until(async () => { const w = (await windows(ah)).find((x) => x.uid === uid); return w?.recovery?.state === 'scheduled' && ['idle', 'attention'].includes(w.status) && w.recovery.nextAttemptAt; }, 20000, 'at rest at its limit');
+/** What its agent answered, for a wait that ran out. */
+const answers = async (ah: Ah, uid: string) => `${JSON.stringify(((await transcriptOf(ah, uid)) ?? '').match(/Got: [^"\\]{0,60}/g))} ${JSON.stringify((await http(ah, 'GET', `/api/sessions/${uid}/recovery`)).json().events?.map((e: any) => e.detail.slice(0, 90)))}`;
 const fast = { auto: true, backoffSeconds: 1, jitterSeconds: 0, maxAttempts: 3 };
 
 test('a rate limit is waited out to the reset the agent named, then continued exactly once', async () => {
@@ -23,7 +28,7 @@ test('a rate limit is waited out to the reset the agent named, then continued ex
   const ah = await startBed({ recovery: fast }, { FAKE_HARNESS_LOG: log });
   try {
     const s = await launch(ah, 'claude', ah.project, 'Long task');
-    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 6' } });
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 6 exact' } });
     const rec = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'recovery seen');
     assert.equal(rec.reason, 'rate_limit');
     assert.equal(rec.state, 'scheduled');
@@ -97,7 +102,7 @@ test('with recovery off: it says what happened and waits; retry now, pause and c
   const ah = await startBed({ recovery: { auto: false, jitterSeconds: 0 } }, { FAKE_HARNESS_LOG: log });
   try {
     const s = await launch(ah, 'claude', ah.project, 'Manual');
-    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 2' } });
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 2 exact' } });
     const r = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'seen');
     assert.equal(r.state, 'waiting_capacity');
     assert.equal(r.auto, false);
@@ -147,6 +152,109 @@ test('an agent cut off by a host restart is picked up again in the same conversa
     const text = (await transcriptOf(ah2, s.uid))!;
     assert.equal(text.split(NOTE).length - 1, 1, 'once');
     assert.ok(!text.includes(`Got: ${CONT}`), 'the note instead of the generic continuation');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('at their limit when tmux stops, and brought back by ah itself: each goes on at its reset, once; one you wrote to meanwhile gets that instead', async () => {
+  const ah = await startBed({ recovery: { ...fast, auto: true }, interruptions: { paceSeconds: 0 } });
+  try {
+    const [left, written, codex] = [await launch(ah, 'claude', ah.project, 'Left'), await launch(ah, 'claude', ah.project, 'Written to'), await launch(ah, 'codex', ah.project, 'Codex')];
+    const all = [left, written, codex];
+    const win = async (uid: string) => (await windows(ah)).find((w) => w.uid === uid);
+    for (const s of all) await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 40 exact' } });
+    const resets = await Promise.all(all.map((s) => atLimit(ah, s.uid)));
+    ah.tmux('kill-server');
+    for (const s of all) await until(async () => { const w = await win(s.uid); return w?.agent && w.harnessId; }, 30000, 'brought back');
+    assert.ok(Date.now() / 1000 < Math.min(...resets) - 3, 'before its reset');
+    await http(ah, 'POST', `/api/sessions/${written.uid}/send`, { body: { text: 'Now the tests' } });
+    const said = async (s: { uid: string }, what: string) => ((await transcriptOf(ah, s.uid)) ?? '').split(`Got: ${what}`).length - 1;
+    const got = async () => [await said(left, CONT), await said(codex, CONT), await said(written, 'Now the tests')];
+    assert.deepEqual(await got(), [0, 0, 0], 'nothing before it');
+    await until(async () => (await got()).every((n) => n > 0), Math.max(...resets) * 1000 - Date.now() + 25000, 'gone on').catch(async (e) => assert.fail(`${e.message}: ${await got()}\n${(await Promise.all(all.map((s) => answers(ah, s.uid)))).join('\n')}`));
+    await new Promise((res) => setTimeout(res, 5000));
+    assert.deepEqual([...(await got()), await said(written, CONT)], [1, 1, 1, 0]);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('at its limit when the machine stops, its reset passes while it’s off: it goes on once ah is back, once', async () => {
+  const ah = await startBed({ recovery: { ...fast, auto: true } });
+  try {
+    const s = await launch(ah, 'claude', ah.project, 'Overnight');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 14 exact' } });
+    const reset = await atLimit(ah, s.uid);
+    await ah.stop();
+    ah.tmux('kill-server');
+    await new Promise((res) => setTimeout(res, Math.max(0, reset * 1000 - Date.now()) + 1500));
+    const back = await ah.restart();
+    const times = async () => ((await transcriptOf(back, s.uid)) ?? '').split(`Got: ${CONT}`).length - 1;
+    await until(async () => (await times()) > 0, 40000, 'gone on').catch(async (e) => assert.fail(`${e.message}: ${await answers(back, s.uid)}`));
+    await new Promise((res) => setTimeout(res, 6000));
+    assert.equal(await times(), 1);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('at its limit when tmux stops, and restored by you before the reset: it goes on at the reset, once', async () => {
+  const ah = await startBed({ recovery: { ...fast, auto: true }, interruptions: { autoRestore: false } });
+  try {
+    const s = await launch(ah, 'claude', ah.project, 'By hand');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 25 exact' } });
+    const reset = await atLimit(ah, s.uid);
+    ah.tmux('kill-server');
+    await until(async () => (await http(ah, 'POST', '/api/interruptions/restore', { body: { uids: [s.uid] } })).json().restored?.length === 1, 15000, 'restored');
+    assert.ok(Date.now() / 1000 < reset - 3, 'before its reset');
+    const times = async () => ((await transcriptOf(ah, s.uid)) ?? '').split(`Got: ${CONT}`).length - 1;
+    await until(async () => (await times()) > 0, reset * 1000 - Date.now() + 20000, 'gone on').catch(async (e) => assert.fail(`${e.message}: ${await answers(ah, s.uid)}`));
+    assert.ok(Date.now() / 1000 >= reset, 'not before it');
+    await new Promise((res) => setTimeout(res, 5000));
+    assert.equal(await times(), 1);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('ended twice at once while it works, with "Keep going" on: both are answered, and it stays ended', async () => {
+  const ah = await startBed({ recovery: fast });
+  try {
+    const all = await Promise.all([1, 2, 3, 4].map((n) => launch(ah, 'claude', ah.project, `End ${n}`)));
+    for (const s of all) await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'SLOW 60000' } });
+    for (const s of all) await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.status === 'busy', 10000, 'working');
+    await new Promise((res) => setTimeout(res, 2000));
+    for (const s of all) assert.deepEqual((await Promise.all([1, 2].map(() => http(ah, 'POST', `/api/sessions/${s.uid}/terminate`)))).map((r) => r.status), [200, 200]);
+    await new Promise((res) => setTimeout(res, 8000));
+    assert.deepEqual((await windows(ah)).filter((w) => all.some((s) => s.uid === w.uid)).map((w) => w.uid), []);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('ended by you at its limit, with "Keep going" on: it stays ended at the reset, and says so, until you say otherwise', async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
+  const ah = await startBed({ recovery: fast }, { FAKE_HARNESS_LOG: log });
+  try {
+    const s = await launch(ah, 'claude', ah.project, 'Long task');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 12 exact' } });
+    const rec = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'at its limit');
+    assert.equal(rec.state, 'scheduled');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/terminate`)).status, 200);
+    await until(async () => !(await windows(ah)).some((w) => w.uid === s.uid), 10000, 'ended');
+    await new Promise((r) => setTimeout(r, Math.max(0, rec.nextAttemptAt * 1000 - Date.now()) + 6000));
+    const said = async () => (await http(ah, 'GET', `/api/sessions/${s.uid}/recovery`)).json();
+    const after = await said();
+    assert.deepEqual([(await windows(ah)).some((w) => w.uid === s.uid), count(log, CONT)], [false, 0], 'left ended');
+    assert.deepEqual([after.auto, after.leftEnded, after.recovery.state, after.recovery.attempts], [true, true, 'waiting_capacity', 0]);
+    // Going on is yours to say, and brings it back.
+    assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { action: 'retry' } })).status, 200);
+    await until(async () => count(log, CONT) === 1, 20000, 'gone on').catch(why(ah, s.uid, log));
+    assert.equal((await said()).leftEnded, undefined);
+    // Refused again in this life: that's planned anew.
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 8 exact' } });
+    await until(async () => count(log, CONT) === 2, 40000, 'gone on by itself').catch(why(ah, s.uid, log));
   } finally {
     await cleanup(ah);
   }

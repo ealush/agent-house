@@ -4,6 +4,7 @@
 import type { Core } from '../core.ts';
 import type { AttachedTerminals } from '../attachedTerminal.ts';
 import { actorUid, callerTag, HttpError, ownerAsks, readJson, send } from '../http.ts';
+import { endedBy, endOnPurpose } from '../ending.ts';
 import { sessionName } from '../names.ts';
 import * as t from '../tmux.ts';
 import { route, type Audit, type Route } from './router.ts';
@@ -40,13 +41,26 @@ export function windowsRoutes({ audit, core, terminals }: WindowsRouteDeps): Rou
       return send(res, 200, { ok: true });
     }),
     route('DELETE', /^\/api\/windows\/(@\d+)$/, async ({ req, res, m }) => {
-      const id = await existing(m[1]);
-      // Ended on purpose, by whoever asked: recovery (server/recovery) must not take this for a crash.
+      const id = m[1];
+      const gone = async () => !(await t.windowExists(id));
+      // Ended by another End a moment ago: that's what was asked for.
+      const over = (await gone()) ? core.registry.all().find((r) => r.tmux?.windowId === id && endedBy(r)) : null;
+      if (over === undefined) throw new HttpError(404, 'window not found');
+      if (over) {
+        core.assertControl(actorUid(req), over.id, 'terminate');
+        return send(res, 200, { ok: true });
+      }
+      // Ended on purpose, by whoever asked: no crash, whatever it was doing (server/ending.ts). The House
+      // stopping it here for a move says so: that can come to nothing.
+      const { move } = await readJson(req).catch(() => ({ move: false }));
       const ending = (await core.current()).windows.find((w) => w.id === id);
       if (ending) core.assertControl(actorUid(req), ending.uid, 'terminate');
-      if (ending) core.registry.setMeta(ending.uid, 'ah.endedBy', ownerAsks(req) ? 'you' : callerTag(req));
-      if (ending) await terminals.close(ending.uid);
-      await t.killWindow(id);
+      if (!ending) await t.killWindow(id);
+      else
+        await endOnPurpose(core.registry, ending.uid, move === true ? 'move' : ownerAsks(req) ? 'you' : callerTag(req), async () => {
+          await terminals.close(ending.uid);
+          await t.killWindow(id);
+        }, gone);
       audit(req, 'session.kill', { window: id });
       core.tick().catch(() => {});
       return send(res, 200, { ok: true });

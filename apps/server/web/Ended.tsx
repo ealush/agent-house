@@ -153,6 +153,17 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
     }
   }
 
+  // What waits in it, and why it stays ended with automatic recovery on: asked once, it can't change while it's ended.
+  const [left, setLeft] = useState({ waiting: 0, stays: false });
+  useEffect(() => {
+    if (item.kind !== 'ended' || item.moved || item.moving) return;
+    let gone = false;
+    void Promise.all([client.queue(item.ref).catch(() => []), client.recovery(item.ref).catch(() => null)]).then(([q, r]) => {
+      if (!gone) setLeft({ waiting: q.length, stays: !!r?.leftEnded && r.auto && !!r.recovery && r.recovery.state !== 'resolved' });
+    });
+    return () => void (gone = true);
+  }, [hub, item.runsOn?.id, item.ref, item.at]);
+
   const to = item.moving?.to ?? null;
   const cut = to ? null : (item.interrupted ?? null);
   const endedWord = to ? `Moving to ${to}…` : `${cut ? 'Interrupted' : 'Ended'} ${age(item.at) === 'now' ? 'just now' : `· ${age(item.at)}`}`;
@@ -220,6 +231,14 @@ export function EndedSession({ item, client: hub, feed, narrow, onResume, onClos
           {cut && (
             <p className="interrupted-note" role="status">
               {interruptedLine(cut)}, and it {wasWord(cut)}. {cut.midTurn ? `${verb} brings it back in the same conversation and tells it where it stopped, before your message.` : `${verb} brings it back in the same conversation.`}
+            </p>
+          )}
+          {!to && (left.waiting > 0 || left.stays) && (
+            <p className="interrupted-note" role="status">
+              {[
+                left.stays && 'Keep going is on, but this session was ended on purpose, so it stays ended.',
+                left.waiting > 0 && (left.waiting === 1 ? `A message still waits in it, and goes in after you ${verb.toLowerCase()}.` : `${left.waiting} messages still wait in it, and go in after you ${verb.toLowerCase()}.`),
+              ].filter(Boolean).join(' ')}
             </p>
           )}
           {/* What was typed is kept for when the box is back. */}
