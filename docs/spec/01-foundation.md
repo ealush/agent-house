@@ -189,7 +189,8 @@ was seen to go, or four seconds passed; no redraw moves it. So the same tap agai
 answer typed in the terminal itself isn't counted: there, only a hook's report tells the two apart.
 
 Nothing inside a request is ever taken for something that moves: only a spinner over it or
-under it, and the countdown under the line that ends Claude Code's command. Right before
+under it, and the countdown under the line that ends Claude Code's command. (On a sign-in there's nothing
+to approve: a spinner is that wherever it stands alone, beside the field too.) Right before
 the key goes in, every row of the request is compared with the one the answer was given for.
 
 An answer goes only to the request it was given for. Right before its key the
