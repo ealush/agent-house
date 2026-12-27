@@ -42,8 +42,6 @@ import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
 import { full, loadQuotes, quotes as quotesHere, shown, useQuotes } from './quotesLater.ts';
-import { lazyPage } from './hostReach.ts';
-import { whenIdle } from './idle.ts';
 import { reactionMessage, type Reaction } from './reactions.ts';
 
 /** How long Stop has been there before a finger or a pointer can have been aiming at it. */
