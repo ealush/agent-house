@@ -443,6 +443,51 @@ test('and it can’t be brought back then: said once', async (t) => {
   assert.deepEqual([s.did.length, s.alerts, s.state()], [3, ['A session couldn’t be brought back'], 'failed']);
 });
 
+for (const [at, limited] of [['at its limit', true], ['mid-turn', false]] as const)
+  test(`cut off ${at} and brought back by ah itself: ${limited ? 'the limit still stands, and it goes on at its reset, once' : 'its note told it, and nothing more is sent'}`, async (t) => {
+    let x: Interruptions;
+    const s = await bed(t, {});
+    await s.tick({ status: 'busy' });
+    if (limited) {
+      s.err(LIMIT);
+      await s.tick({});
+    }
+    s.at('08:10:00');
+    const cut = T('08:10:00') / 1000;
+    s.end();
+    s.rec.meta[INTERRUPTED] = { cause: 'tmux_server', at: cut, lastSeenAt: cut, incident: 'x', lastStatus: limited ? 'attention' : 'busy', midTurn: !limited };
+    if (!limited) s.engine.sessionEnded(s.rec, 'busy');
+    for (let i = 0; i < 200 && !s.state(); i++) await new Promise((r) => setImmediate(r));
+    assert.equal(s.state(), 'scheduled');
+    const notes: string[] = [];
+    x = new Interruptions({
+      record: () => s.rec,
+      records: () => [s.rec],
+      setMeta: () => {},
+      server: () => ({ pid: 2, gone: false, empty: false }),
+      bootAt: () => 10,
+      file: join(mkdtempSync(join(tmpdir(), 'ah-ending-')), 'runtime.json'),
+      queue: { items: () => [], first: (_uid: string, i: { id: string }) => void notes.push(i.id), clear: () => {} },
+      resume: async (uid: string) => (s.back(), { uid, windowId: '@2', resumed: true }),
+      transcript: async () => null,
+      settle: (uid: string, why: string, byAh: boolean) => s.engine.settle(uid, why, byAh),
+      changed: () => {},
+    } as never);
+    await x.restore('u1', { by: 'ah', incident: 'x' });
+    assert.deepEqual([s.state(), notes.length], limited ? ['scheduled', 0] : [undefined, 1]);
+    s.at('08:59:00');
+    await s.tick({});
+    assert.deepEqual(s.did, []);
+    s.at('09:00:30');
+    await s.tick({});
+    s.says('On it');
+    for (const time of ['09:01:00', '09:15:00']) {
+      s.at(time);
+      await s.tick({});
+    }
+    assert.deepEqual(s.did, limited ? ['u1'] : []);
+  });
+
 test('its session forgotten: its recovery goes with it, without a word', async (t) => {
   const s = await bed(t);
   await s.limited();

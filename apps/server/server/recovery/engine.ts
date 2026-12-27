@@ -602,12 +602,16 @@ export class RecoveryEngine {
     this.lookedIn.delete(key);
   }
 
-  /** You brought the session back yourself (server/interruptions): nothing left to recover. */
-  async settle(uid: string, why: string) {
+  /**
+   * The session was brought back (server/interruptions). By you: nothing left to recover. By ah itself:
+   * only what its note told it of, that it was cut off. A limit is still one, and it goes on at the reset.
+   */
+  async settle(uid: string, why: string, byAh = false) {
     await this.load();
     const rec = this.deps.record(uid);
     const key = rec ? conversationKey(rec.harness, rec.harnessId, uid) : uid;
-    if (this.rows.has(key)) await this.resolve(key, why);
+    const row = this.rows.get(key);
+    if (row && (!byAh || row.reason === 'process_exit')) await this.resolve(key, why);
   }
 
   // ---------- your controls
