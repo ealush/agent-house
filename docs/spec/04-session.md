@@ -71,7 +71,12 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   (`TerminalRoom`): the host reads the request off that window, and a card that took a row from it lost its
   own Yes, gave the row back, and so on. The terminal moves up so that its last words stand over the card; a
   drag shows the rows that went out of sight, then the history. The size goes out for a real change: the
-  keyboard, rotation, the font size, the window, the line that it asks you something.
+  keyboard, rotation, the font size, the window, the line that it asks you something. Another request, or
+  anything you type, goes back to the last words.
+  A Yes stands on the card only with the beginning of its command in sight (`AnswerRoom`). The card opens at that
+  beginning, for every request. In a low room (a phone on its side, the keyboard up) the beginning stays and the
+  answers scroll under it, fading where there's more; with no room for even one answer the Yes is left out, its
+  key too, and a line says to read the request in the terminal and answer there, or to make more room.
 - **Terminal pool:** a terminal you leave is parked 4 s and adopted if you come
   back; "Attaching…" shows only after 400 ms.
 - Omarchy theme and font when Appearance is Omarchy (SET-2).

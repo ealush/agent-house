@@ -10,8 +10,10 @@ struct TerminalRoom: Equatable, Sendable {
     var question = 0.0
     var card = 0.0
 
-    /// At most two thirds of the room; past that its words scroll.
-    var cardHeight: Double { min(max(0, card), (height * 2 / 3).rounded(.down)) }
+    /// How tall the card can be; past that it scrolls. Two thirds of the room; in a low one (a phone on its side) all
+    /// but two rows, up to where a command's beginning and an answer fit.
+    var cardMost: Double { max((height * 2 / 3).rounded(.down), min(height - 36, 240)) }
+    var cardHeight: Double { min(max(0, card), cardMost) }
     var questionHeight: Double { min(max(0, question), height) }
     /// Not the card's business. The line that it asks you something takes its room: it's one height, whatever it asks,
     /// and may stand for hours.
@@ -36,6 +38,25 @@ struct TerminalLook: Equatable, Sendable {
     /// How many rows are out of sight at the top.
     var up: Int { min(dragged ?? furthest, furthest) }
 
+    /// Back to the last words: something was typed, or another request came.
+    mutating func follow() { dragged = nil }
+
+    /// Where a screen's last words, or its cursor, end. A session on two devices has the smaller one's window: tmux
+    /// fills the rest of the bigger screen with dots, behind a line, and those aren't words.
+    static func end(of rows: [String], cursor: Int) -> Int {
+        func only(_ row: some StringProtocol, _ marks: String) -> Bool { row.allSatisfy { $0.isWhitespace || marks.contains($0) } }
+        var rows = rows[...]
+        if let last = rows.last, last.contains("·"), only(last, "·") {
+            while let last = rows.last, only(last, "·") { rows.removeLast() }
+            if let last = rows.last, only(last, "─┘·") { rows.removeLast() }
+        }
+        let words = rows.lastIndex { row in
+            guard let line = row.lastIndex(of: "│"), row[line...].contains("·"), only(row[line...], "│·") else { return !only(row, "") }
+            return !only(row[..<line], "")
+        }
+        return max(words ?? -1, cursor) + 1
+    }
+
     /// A drag by so many rows (down is more than 0, to what's above): the rows here come into sight first, and what's
     /// left over is the host's, to scroll its history by.
     mutating func drag(_ rows: Int) -> Int {
@@ -43,4 +64,22 @@ struct TerminalLook: Equatable, Sendable {
         dragged = to < furthest ? to : nil
         return rows - (from - to)
     }
+}
+
+/// How a request stands on a card with only so much room: what it asks over its answers.
+struct AnswerRoom: Equatable, Sendable {
+    let room: Double
+    /// From the card's top to the end of the command's first line; without one, a heading and a line.
+    let beginning: Double
+    /// All of the answers, with the space round them.
+    let answers: Double
+    /// One answer, with that space and a piece of the next.
+    let first: Double
+
+    /// Whether a yes may stand there: only with the beginning of what it's a yes to. Not from `answers`, which are
+    /// fewer without it: that would bring it back.
+    var yes: Bool { beginning + first <= room }
+    /// How much the answers have under the beginning, which stays; they scroll in that when they need more. Nil: all of
+    /// it scrolls as one, without a yes.
+    var under: Double? { yes ? min(answers, room - beginning) : nil }
 }

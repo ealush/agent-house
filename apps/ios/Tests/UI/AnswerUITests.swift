@@ -292,6 +292,40 @@ final class AnswerUITests: XCTestCase {
         return seen
     }
 
+    /// In a low room over the terminal a yes never stands without the beginning of its command, however the card is
+    /// dragged. With no room for both it's left out, and a line says so.
+    func testAYesOverTheTerminalNeverStandsWithoutItsCommand() async throws {
+        defer { XCUIDevice.shared.orientation = .portrait }
+        try launch(touch: true)
+        for (place, keyboard) in [("on its side", false), ("keyboard up", true), ("on its side, keyboard up", true)] {
+            try await ask("/rotate")
+            app.open(URL(string: "agenthub://local/\(try await host.uid(Self.session))?view=terminal")!)
+            try await Task.sleep(for: .seconds(4))
+            guard answer("No, and tell").waitForExistence(timeout: 15) else { throw Failure("\(place): no card over the terminal") }
+            XCUIDevice.shared.orientation = place.hasPrefix("on its side") ? .landscapeLeft : .portrait
+            if keyboard { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap() }
+            try await Task.sleep(for: .seconds(3))
+            attach("\(place) 0")
+            let copy = app.buttons["Copy code"].firstMatch, yes = answer("Yes"), no = answer("No, and tell")
+            if !yes.exists {
+                let why = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'There’s too little room here'")).firstMatch
+                guard why.exists else { throw Failure("\(place): no yes, and nothing says why") }
+            }
+            for step in 1...5 {
+                guard !(yes.exists && yes.isHittable) || copy.isHittable else { throw Failure("\(place): a yes without its command, after \(step - 1) drags") }
+                let from = (yes.exists && yes.isHittable ? yes : no).coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -45)), withVelocity: .slow, thenHoldForDuration: 0.1)
+                attach("\(place) \(step)")
+            }
+            XCUIDevice.shared.orientation = .portrait
+            app.terminate()
+            try launch(touch: true)
+            try open()
+            try tap(answer("No, and tell"))
+            guard try await host.waits(Self.session, false) else { throw Failure("\(place): not answered") }
+        }
+    }
+
     /// On the screen and tappable, after scrolling at most as a person would.
     private func reach(_ answer: XCUIElement, _ place: String) throws {
         guard answer.waitForExistence(timeout: 10) else { throw Failure("\(place): no \(answer)") }
