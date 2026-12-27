@@ -171,8 +171,15 @@ async function reviewer(answers: (string | null)[]) {
   page.setDefaultTimeout(10_000);
   await page.route('**/api/subscriptions', (route) => route.fulfill({ json: [{ id: 'm1', name: 'Model', baseUrl: 'http://x', model: 'm', hasKey: true, keyHint: '…', isDefault: true, envName: null }] }));
   const asked: { text: string; pr: number | null; context: unknown[] }[] = [];
+  const said: object[] = [];
   let answer = () => {};
   await page.route(`**/stacks/${host.stackId}/chat`, async (route: Route) => {
+    // Read again after an answer, the conversation has it: the host never heard of the ones made up here.
+    if (route.request().method() === 'GET') {
+      const read = await route.fetch();
+      const was = await read.json();
+      return route.fulfill({ response: read, json: { ...was, messages: [...was.messages, ...said] } });
+    }
     if (route.request().method() !== 'POST') return route.fallback();
     const body = route.request().postDataJSON();
     const says = answers[asked.length];
@@ -180,7 +187,9 @@ async function reviewer(answers: (string | null)[]) {
     await new Promise<void>((ok) => (answer = ok));
     if (says === null) return route.fulfill({ status: 502, json: { error: 'The model had trouble answering' } });
     const msg = (id: number, role: string, text: string) => ({ id, role, text, at: 1, pr: body.pr, context: [] });
-    return route.fulfill({ json: { asked: msg(asked.length * 2, 'user', body.text), message: msg(asked.length * 2 + 1, 'assistant', says), followups: [], findings: [] } });
+    const both = [msg(asked.length * 2, 'user', body.text), msg(asked.length * 2 + 1, 'assistant', says)];
+    said.push(...both);
+    return route.fulfill({ json: { asked: both[0], message: both[1], followups: [], findings: [] } });
   });
   await page.evaluate((id) => {
     localStorage.setItem('ah.review.panel', 'open');
