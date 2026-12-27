@@ -352,6 +352,33 @@ for (const [what, jobs, tried] of [['2,000 jobs wait, a run each', 2000, false],
     assert.deepEqual(said, []);
   });
 
+test('scheduler: a job paused, changed or cancelled while a pass looks up its agent’s limit starts nothing of what it was', async () => {
+  const b = await bed({ maxConcurrent: 9, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 });
+  const made = new Map<string, { job: string; run: string }>();
+  for (const name of ['first', 'paused', 'changed', 'cancelled', 'last']) {
+    const job = (await b.sched.create({ name, action: { ...launchAction, prompt: name }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id;
+    made.set(name, { job, run: (await b.sched.runNow(job)).id });
+  }
+  let answer!: (none: null) => void;
+  const answered = new Promise<null>((go) => (answer = go));
+  let pass!: Promise<void>;
+  await new Promise<void>((asked) => {
+    b.deps.capacity = () => (asked(), answered);
+    pass = b.sched.tick(b.windows());
+  });
+  await b.sched.pause(made.get('paused')!.job);
+  await b.sched.update(made.get('changed')!.job, { by: 'device:Mac', action: { ...launchAction, prompt: 'changed since' } });
+  await b.sched.cancel(made.get('cancelled')!.job);
+  answer(null);
+  await pass;
+  await b.settle();
+  assert.deepEqual(b.sent.map((x) => x.text), ['first', 'last', 'changed since'], 'the changed one says what it says now');
+  assert.equal((await b.sched.run(made.get('paused')!.run)).state, 'eligible');
+  await b.sched.resume(made.get('paused')!.job);
+  await b.settle();
+  assert.equal(b.sent.at(-1)!.text, 'paused', 'and it goes once it’s resumed');
+});
+
 test('scheduler: starts that fail hold up nothing else, and are said once', async () => {
   const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 });
   const tell = async (target: string) => {
@@ -373,9 +400,7 @@ test('scheduler: starts that fail hold up nothing else, and are said once', asyn
   assert.match(said[0], /no such agent/);
 
   // None of them can.
-  const real = b.db.jobRun.updateMany;
-  const claims = (o: { data?: { state?: string } }) => o.data?.state === 'running';
-  (b.db.jobRun as { updateMany: unknown }).updateMany = (o: never) => (claims(o) ? Promise.reject(new Error('disk full')) : real.call(b.db.jobRun, o));
+  await b.db.$executeRawUnsafe(`CREATE TRIGGER full BEFORE UPDATE ON JobRun WHEN NEW.state = 'running' AND OLD.state = 'eligible' BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
   b.deps.harnessOf = () => null;
   const more = await complaints(async () => {
     [...b.sessions.values()][0].transcript.push({ role: 'assistant', text: 'All done', at: Date.now() });
@@ -383,7 +408,7 @@ test('scheduler: starts that fail hold up nothing else, and are said once', asyn
   });
   assert.equal(await state(work.id), 'succeeded', 'what finished is seen');
   assert.equal(more.length, 1, more.join('\n'));
-  (b.db.jobRun as { updateMany: unknown }).updateMany = real;
+  await b.db.$executeRawUnsafe('DROP TRIGGER full');
   assert.deepEqual(await complaints(b.settle), []);
   assert.equal(await state(broken), 'succeeded', 'and it goes once it can');
 });

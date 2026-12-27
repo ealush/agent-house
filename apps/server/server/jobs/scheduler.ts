@@ -1699,8 +1699,12 @@ export class Scheduler {
           return;
         }
       }
-      const claimed = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'eligible' }, data: { state: 'running', owner: this.instance, leaseUntil: t + 300, startedAt: run.startedAt ?? t, error: null, updatedAt: t } });
-      if (!claimed.count) return;
+      // In the one statement: a job paused or changed since it was read, however long the look at a limit took, starts nothing of what it was.
+      const claimed = await this.db.$executeRaw`
+        UPDATE JobRun SET state = 'running', owner = ${this.instance}, leaseUntil = ${t + 300}, startedAt = ${run.startedAt ?? t}, error = NULL, updatedAt = ${t}
+        WHERE id = ${run.id} AND state = 'eligible' AND EXISTS (
+          SELECT 1 FROM Job WHERE id = ${job.id} AND state NOT IN ('paused', 'cancelled') AND actionJson = ${job.actionJson} AND policyJson = ${job.policyJson})`;
+      if (!claimed) return;
       if (costs) running++;
       if (action.kind === 'launch') launches++;
       if (run.attempt > 1) retries++;
