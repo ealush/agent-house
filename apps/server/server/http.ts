@@ -100,7 +100,8 @@ export function safeDecode(s: string): string {
  * gets a fresh snapshot.
  */
 export function sse(res: ServerResponse, chunk: string) {
-  if (res.destroyed) return;
+  // Ended and not yet gone (a page that reads slowly): one more event would be an error nobody hears.
+  if (res.destroyed || res.writableEnded) return;
   if (res.writableLength > 8 * 1024 * 1024) return void res.destroy();
   res.write(chunk);
 }
