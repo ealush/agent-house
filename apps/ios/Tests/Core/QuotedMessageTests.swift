@@ -158,7 +158,7 @@ private func box(_ drawing: String, _ quotes: String...) -> (QuotedMessage, Int)
 // MARK: The list both clients are held to
 
 /// `packages/protocol/quotes-in-place-cases.json`: the web's box and this one, step by step.
-struct QuoteCases: Decodable {
+struct QuotedMessageCases: Decodable {
     enum Piece: Decodable, Equatable {
         case words(String), quote(String)
         private enum Keys: String, CodingKey { case quote }
@@ -175,9 +175,9 @@ struct QuoteCases: Decodable {
     struct Kept: Decodable { let name: String; let chips: [DraftPart]; let message: [Piece]; let text: String; let parts: [DraftPart]? }
     let cases: [Case], texts: [Text], drafts: [Kept], oldDrafts: [Kept]
 
-    static func read() throws -> QuoteCases {
+    static func read() throws -> QuotedMessageCases {
         let root = (0..<5).reduce(URL(fileURLWithPath: #filePath)) { url, _ in url.deletingLastPathComponent() }
-        return try JSONDecoder().decode(QuoteCases.self, from: Data(contentsOf: root.appendingPathComponent("packages/protocol/quotes-in-place-cases.json")))
+        return try JSONDecoder().decode(QuotedMessageCases.self, from: Data(contentsOf: root.appendingPathComponent("packages/protocol/quotes-in-place-cases.json")))
     }
 
     /// The pieces as the box has them: each on lines of its own, nothing for no words at the top.
@@ -202,10 +202,10 @@ struct QuoteCases: Decodable {
 }
 
 @Test func theBoxDoesWhatTheSharedListSays() throws {
-    let cases = try QuoteCases.read().cases
+    let cases = try QuotedMessageCases.read().cases
     #expect(cases.count >= 29)
     for one in cases {
-        var box = QuoteCases.box(one.start)
+        var box = QuotedMessageCases.box(one.start)
         var caret = box.text.utf16.count
         var marked: Int?
         var undo: [(QuotedMessage, Int)] = []
@@ -219,7 +219,7 @@ struct QuoteCases: Decodable {
                 box = QuotedMessage(text: String(decoding: units[..<caret] + Array(words.utf16) + units[caret...], as: UTF16.self), quotes: box.quotes)
                 caret += words.utf16.count
             }
-            if let to = step.caret { caret = QuoteCases.offset(to, in: box) }
+            if let to = step.caret { caret = QuotedMessageCases.offset(to, in: box) }
             if step.noCaret == true { caret = box.text.utf16.count }
             if step.backspace == true {
                 if let quote = box.quote(endingAt: caret) {
@@ -247,29 +247,29 @@ struct QuoteCases: Decodable {
                 undo.append(before)
             }
         }
-        let wanted = QuoteCases.box(one.message)
+        let wanted = QuotedMessageCases.box(one.message)
         #expect(box == wanted, "\(one.name)")
-        #expect(caret == QuoteCases.offset(one.caret, in: wanted), "\(one.name): the caret")
+        #expect(caret == QuotedMessageCases.offset(one.caret, in: wanted), "\(one.name): the caret")
         #expect(marked.map { $0 * 2 + 1 } == one.marked, "\(one.name): the quote marked")
         #expect(box.message == one.text, "\(one.name): what's sent")
     }
 }
 
 @Test func aDraftsTextIsReadAsTheSharedListSays() throws {
-    let texts = try QuoteCases.read().texts
+    let texts = try QuotedMessageCases.read().texts
     #expect(texts.count >= 17)
     for one in texts {
         let read = QuotedMessage(reading: one.text)
-        #expect(read == QuoteCases.box(one.message), "\(one.name)")
+        #expect(read == QuotedMessageCases.box(one.message), "\(one.name)")
         #expect(read.message == one.text, "\(one.name): sent again")
     }
 }
 
 @Test func whatAnEarlierVersionKeptOpensAsTheSharedListSays() throws {
-    let list = try QuoteCases.read()
+    let list = try QuotedMessageCases.read()
     for one in list.oldDrafts + list.drafts {
         let read = ComposerModel.chips(one.parts, in: one.text)
-        let wanted = QuoteCases.box(one.message)
+        let wanted = QuotedMessageCases.box(one.message)
         #expect(read.words == wanted.text, "\(one.name)")
         #expect(read.chips.filter { $0.kind != "quote" } == one.chips, "\(one.name): the chips over it")
         #expect(read.chips.filter { $0.kind == "quote" }.map(\.body) == wanted.quotes, "\(one.name): its quotes")

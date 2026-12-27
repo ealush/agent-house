@@ -2219,7 +2219,7 @@ struct DemoHost {
     }
 
     /// The draft's text once it's as asked for (a box saves it a moment after it's typed).
-    func draftText(_ title: String, until ready: (String) -> Bool) async throws -> String {
+    func draftText(_ title: String, until ready: @Sendable (String) -> Bool) async throws -> String {
         let uid = try await uid(title)
         var text = ""
         for _ in 0..<20 {
