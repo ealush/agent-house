@@ -3,6 +3,7 @@
 import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { pbkdf2 } from 'node:crypto';
 import { closeSync, mkdtempSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync } from 'node:fs';
 import { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -37,10 +38,9 @@ function start(script: string): { term: Pty; fd: number } {
 test('node-pty still keeps a terminal’s descriptor where server/pty.ts looks for it', async () => {
   const raw = nodePty.spawn('sh', ['-c', 'exit 0'], { encoding: null });
   const ended = new Promise((r) => raw.onExit(r));
-  const { _socket, _writeStream } = raw as unknown as { _socket: { destroy: unknown }; _writeStream: { _writeQueue: unknown; dispose: unknown } };
+  const { fd, _socket } = raw as unknown as { fd: unknown; _socket: { destroy: unknown } };
+  assert.equal(typeof fd, 'number');
   assert.equal(typeof _socket.destroy, 'function');
-  assert.ok(Array.isArray(_writeStream._writeQueue));
-  assert.equal(typeof _writeStream.dispose, 'function');
   await ended;
 });
 
@@ -76,6 +76,67 @@ test('a late size never reaches another’s terminal that has the number now', {
     assert.equal(execFileSync('stty', ['-F', heir.ptsName, 'size']).toString().trim(), '24 80');
   } finally {
     for (const o of others) o.kill();
+  }
+});
+
+test('a key typed as the terminal ends never reaches a file opened next, however busy the host’s threads', { skip: linux, timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-pty-'));
+  // A write that waits for a worker thread carries the descriptor's number, not the terminal.
+  let busy = true;
+  const work = () => void pbkdf2('a', 'b', 12_000, 32, 'sha256', () => busy && work());
+  for (let i = 0; i < 6; i++) work();
+  let closed: (() => void) | null = null;
+  const destroy = Socket.prototype._destroy;
+  const seen = mock.method(Socket.prototype, '_destroy', function (this: Socket, err: Error | null, done: (err?: Error | null) => void) {
+    destroy.call(this, err, done);
+    if (this instanceof ReadStream) process.nextTick(() => closed?.());
+  });
+  try {
+    for (let round = 0; round < 25; round++) {
+      const { term, fd } = start('stty raw -echo; echo up; exec cat > /dev/null');
+      await printed(term);
+      const opened: number[] = [];
+      closed = () => {
+        closed = null;
+        while (!opened.includes(fd) && opened.length < 100) opened.push(openSync(join(dir, `${round}-${opened.length}`), 'w'));
+      };
+      const typing = setInterval(() => term.write('typed;'), 1);
+      await pause(6);
+      const ended = exit(term);
+      term.kill();
+      await ended;
+      await pause(40);
+      clearInterval(typing);
+      assert.ok(opened.includes(fd), 'one of them has the ended one’s number');
+      assert.equal(opened.map((_, i) => readFileSync(join(dir, `${round}-${i}`), 'utf8')).join(''), '', 'words in others’ files');
+      for (const f of opened) closeSync(f);
+    }
+  } finally {
+    busy = false;
+    seen.mock.restore();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a long paste arrives whole and in order, and a program slow to read it holds nothing up', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-pty-'));
+  try {
+    const said = Array.from({ length: 40_000 }, (_, i) => `${i};`).join('') + 'é✓'.repeat(20);
+    const bytes = Buffer.byteLength(said);
+    const term = startPty('sh', ['-c', `stty raw -echo; echo up; sleep 1; exec head -c ${bytes} > '${join(dir, 'read')}'`], { cols: 80, rows: 24 });
+    const ended = exit(term);
+    await printed(term);
+    const cpu = process.cpuUsage();
+    const from = performance.now();
+    for (let i = 0; i < said.length; i += 5000) term.write(said.slice(i, i + 5000));
+    assert.ok(performance.now() - from < 500, 'saying it waits for nobody');
+    await pause(800);
+    const { user, system } = process.cpuUsage(cpu);
+    assert.ok(user + system < 400_000, `nor is it asked over and over: ${Math.round((user + system) / 1000)} ms of work in 800`);
+    await ended;
+    assert.equal(readFileSync(join(dir, 'read'), 'utf8') === said, true, 'all of it, in order');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

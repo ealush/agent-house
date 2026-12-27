@@ -2,7 +2,9 @@
 // says the end ('exit') only after it has given the terminal's descriptor back, and goes on using
 // the number, which the next file, socket or terminal opened has by then. A size sent in between
 // threw (EBADF, ENOTTY) with nobody to catch it, or went to another's terminal; words still
-// queued went into another's file. So the end is known here before the descriptor goes.
+// queued, or on their way in a worker thread, went into another's file. So the end is known here
+// before the descriptor goes, and words are written here, in one go with the look at that.
+import { writeSync } from 'node:fs';
 import * as pty from 'node-pty';
 
 export type Pty = {
@@ -20,14 +22,61 @@ export type Pty = {
 };
 
 /** node-pty's own parts that hold the descriptor (1.1.0; server/pty.test.ts fails when they change). */
-type Inside = {
-  _socket: { destroy: (err?: Error) => unknown };
-  _writeStream: { _writeQueue: unknown[]; dispose: () => void };
-};
+type Inside = { fd: number; _socket: { destroy: (err?: Error) => unknown } };
+
+/** At most this much is written before the host gets to do something else. */
+const TURN = 256 * 1024;
+
+/**
+ * Words for a terminal, in order. Its descriptor never blocks: what it can't take yet waits here,
+ * and is tried again soon, less often the longer the program doesn't read.
+ */
+function writer(fd: number) {
+  let queue: Buffer[] = [];
+  let again: NodeJS.Timeout | undefined;
+  let wait = 1;
+  const stop = () => {
+    clearTimeout(again);
+    again = undefined;
+    queue = [];
+  };
+  const go = () => {
+    again = undefined;
+    let left = TURN;
+    try {
+      while (queue.length && left > 0) {
+        const wrote = writeSync(fd, queue[0], 0, Math.min(queue[0].length, left));
+        if (!wrote) break;
+        left -= wrote;
+        wait = 1;
+        if (wrote < queue[0].length) queue[0] = queue[0].subarray(wrote);
+        else queue.shift();
+      }
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException;
+      if (code !== 'EAGAIN') {
+        // EIO: the program is gone, and we're about to hear of it.
+        if (code !== 'EIO') console.error('a terminal took no words:', err);
+        return stop();
+      }
+      wait = Math.min(wait * 2, 32);
+    }
+    if (queue.length) again = setTimeout(go, wait);
+  };
+  return {
+    stop,
+    write(words: string) {
+      if (!words) return;
+      queue.push(Buffer.from(words));
+      if (!again) go();
+    },
+  };
+}
 
 export function startPty(file: string, args: string[], options: Omit<pty.IPtyForkOptions, 'encoding'>): Pty {
   const term = pty.spawn(file, args, { ...options, encoding: null });
-  const { _socket: socket, _writeStream: words } = term as unknown as Inside;
+  const { fd, _socket: socket } = term as unknown as Inside;
+  const words = writer(fd);
   let ended = false;
   let exited = false;
 
@@ -35,8 +84,7 @@ export function startPty(file: string, args: string[], options: Omit<pty.IPtyFor
   const destroy = socket.destroy;
   socket.destroy = (err) => {
     ended = true;
-    words.dispose();
-    words._writeQueue.length = 0;
+    words.stop();
     return destroy.call(socket, err);
   };
   term.onExit(() => (ended = exited = true));
@@ -47,7 +95,7 @@ export function startPty(file: string, args: string[], options: Omit<pty.IPtyFor
     get ended() {
       return ended;
     },
-    write: (said) => void (ended || term.write(said)),
+    write: (said) => void (ended || words.write(said)),
     resize(cols, rows) {
       if (ended) return;
       try {
