@@ -839,6 +839,126 @@
   margin-inline-start: -20px;
 }
 
+/* Points (Points.tsx): a list whose every item opens in bold, or with a pull request's name. Where the
+   bullet was stands a mark as tall as the first line: a dot, or how the pull request stands. What an
+   opening is followed by stands beside it when it fits there, else under it, whole. */
+.gui .md ul.points {
+  padding-inline-start: 0;
+  list-style: none;
+}
+
+.gui .md .point {
+  position: relative;
+}
+
+.gui .md :is(ul.points, ol.points:has(> .point[data-live])) > li.point {
+  padding-inline-start: calc(1.5em + 8px);
+}
+
+.gui .md ul.points > li.point[dir] {
+  margin-inline-start: 0;
+}
+
+.gui .md .point + .point {
+  margin-top: 10px;
+}
+
+.gui .md .point > p:first-of-type {
+  margin-top: 0;
+}
+
+.gui .md .point-rest {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+  color: var(--text-2);
+}
+
+.gui .point-mark {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: var(--radius-full);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gui .point-mark > span {
+  display: grid;
+}
+
+/* A point's mark is in its box, where another list's bullet is outside: lit (jumpMark.ts), it reaches no further
+   than a paragraph. */
+.gui ul.points > li.point.jump-mark::after {
+  inset-inline: -12px;
+}
+
+.gui ul.points > li.point.jump-mark::before {
+  inset-inline-start: -12px;
+}
+
+/* A numbered point keeps its number, and needs no dot. */
+.gui ul.points > .point > .point-mark:not([role])::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+}
+
+.gui :is(.is-pass, .is-merged) {
+  --tone: var(--done);
+}
+
+.gui .is-fail {
+  --tone: var(--danger);
+}
+
+.gui .is-pending {
+  --tone: var(--run);
+}
+
+.gui :is(.is-draft, .is-closed, .is-open, .is-old, .is-none) {
+  --tone: var(--muted);
+}
+
+.gui .point-mark[role] {
+  color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 16%, transparent);
+}
+
+.gui .point-mark:is(.is-pass, .is-merged) {
+  color: var(--done-tinted);
+}
+
+/* The one that needs somebody is the one that's filled. */
+.gui .point-mark.is-fail {
+  color: var(--danger-ink);
+  background: var(--danger);
+}
+
+.gui .point-mark:is(.is-draft, .is-closed, .is-open, .is-old, .is-none) {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .gui .point-mark > .turned {
+    animation: point-turned var(--dur-bouncy) var(--spring-bouncy) both;
+  }
+}
+
+@keyframes point-turned {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+
 /* An item that reads the other way from its list (an English one in a Hebrew list) has its marker
    on its own side, with room for it there (bidi.ts). */
 .gui .md :is(ul, ol)[dir='rtl'] > li[dir='ltr'],
@@ -894,8 +1014,99 @@
   overflow-wrap: normal;
 }
 
+/* How it stands, on its glyph. */
+.gui .md a.pull-chip > .pull-mark {
+  display: grid;
+  flex: none;
+  color: var(--tone);
+}
+
 :where(:root:not([data-touch])) .gui .md a.mention-chip:hover {
   text-decoration: none;
+}
+
+/* The name of the pull request a point is about: its mark says the rest, so it's a word with a line under it. */
+.gui .md a.pull-chip.pull-name {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border-radius: var(--corner-mark);
+  outline: none;
+  background: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+.gui .md a.pull-chip.pull-name:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 2px;
+}
+
+/* A finger's room: as wide as one, and up to the points over and under it, never into them. */
+:root[data-touch] .gui .md a.pull-chip.pull-name {
+  position: relative;
+}
+
+:root[data-touch] .gui .md a.pull-chip.pull-name::after {
+  content: '';
+  position: absolute;
+  inset: -7px -11px;
+}
+
+:where(:root:not([data-touch])) .gui .md a.pull-chip.pull-name:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* What a pull request's name opens (Points.tsx). */
+.pull-card {
+  position: fixed;
+  z-index: var(--layer-panel);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 12px 12px 12px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--corner-card);
+  background: var(--raised);
+  box-shadow: var(--elev-2);
+  font-size: var(--type-14);
+  line-height: 1.4;
+}
+
+.pull-card > b {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pull-card-says {
+  grid-column: 1;
+  color: var(--muted);
+  font-size: var(--type-13);
+}
+
+.pull-card > .btn {
+  grid-area: 1 / 2 / 3 / 3;
+  text-decoration: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .pull-card {
+    animation: pull-card-in var(--dur-snappy) var(--spring-snappy) both;
+  }
+}
+
+@keyframes pull-card-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
 }
 
 :where(:root:not([data-touch])) .gui .md a:hover,

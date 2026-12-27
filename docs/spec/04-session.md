@@ -118,6 +118,22 @@ older pages on demand). Same live session; switching views restarts nothing.
   those folders aren't browsed. Raw HTML never renders. A picture on the host
   (`![…](shot.png)`, relative to the session's folder, or a path) draws in the
   message and opens in the viewer; one on the web stays its name.
+- **Points**: a list in an agent's answer whose every item opens in bold, or with a pull request's
+  name (two items or more; no boxes to tick). Where the bullet was stands a mark; a numbered list keeps its
+  numbers. What follows an item's opening stands beside it when it fits on that line, else under it. The words
+  are the agent's, all of them, in their order: a mark is a picture with a label, so quoting an item, finding it
+  and selecting its words are as in any list. An item about one pull request shows how it stands now: checks
+  passed, running or failed, merged, closed, a draft, that no pull request has its number, or, when there's no
+  word from GitHub, what was last known and when. Each mark has a shape of its own, without its color.
+  Asked for a whole reply at a time, again each minute while it's on screen, and in seconds when there was no word
+  (`GET /api/review/pulls/states`, feature `reviewPullStates`); three minutes without news, and what's shown says
+  how old it is. **A pull request's name**, there or in a sentence, opens a small card: its title, how it stands,
+  and **Review** (or its page on GitHub, when it's no pull request). It stays by the name as the chat moves, and
+  closes once the name is out of sight; Tab goes into it from the name, and on. Nothing here changes a pull
+  request. An older host can't say how one stands: a plain dot, and the name opens the review at once. Both
+  clients follow one list of cases for each:
+  [`points-cases.json`](../../packages/protocol/points-cases.json) and
+  [`pull-stands.json`](../../packages/protocol/pull-stands.json).
 - **A table on a phone** that doesn't fit is a block per row: its first two cells on one line, the rest at
   full width under them. The first cell is the row's heading. Every other one stands after its column's name: beside
   it where both fit on a line, else under it. An empty cell isn't there, nor its name, and a column without a name has
