@@ -1042,7 +1042,7 @@ const moves = new Moves({
     await endOnPurpose(core.registry, uid, 'move', async () => {
       await terminals.close(uid);
       if (w) await t.killWindow(w.id);
-    });
+    }, async () => !w || !(await t.windowExists(w.id)));
     await core.tick();
   },
   resume: async (uid) => {

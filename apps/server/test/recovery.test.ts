@@ -152,6 +152,21 @@ test('an agent cut off by a host restart is picked up again in the same conversa
   }
 });
 
+test('ended twice at once while it works, with "Keep going" on: both are answered, and it stays ended', async () => {
+  const ah = await startBed({ recovery: fast });
+  try {
+    const all = await Promise.all([1, 2, 3, 4].map((n) => launch(ah, 'claude', ah.project, `End ${n}`)));
+    for (const s of all) await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'SLOW 60000' } });
+    for (const s of all) await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.status === 'busy', 10000, 'working');
+    await new Promise((res) => setTimeout(res, 2000));
+    for (const s of all) assert.deepEqual((await Promise.all([1, 2].map(() => http(ah, 'POST', `/api/sessions/${s.uid}/terminate`)))).map((r) => r.status), [200, 200]);
+    await new Promise((res) => setTimeout(res, 8000));
+    assert.deepEqual((await windows(ah)).filter((w) => all.some((s) => s.uid === w.uid)).map((w) => w.uid), []);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('ended by you at its limit, with "Keep going" on: it stays ended at the reset, and says so, until you say otherwise', async () => {
   const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
   const ah = await startBed({ recovery: fast }, { FAKE_HARNESS_LOG: log });

@@ -18,13 +18,20 @@ export const newLife = () => randomUUID().slice(0, 8);
 /** The mark that this life is ended on purpose, and by whom: `you`, a caller's tag, or `move`. */
 export const endMark = (r: Marked | undefined, by: string) => ({ by, life: lifeOf(r) });
 
-/** Ends it on purpose. Marked first, so its end finds the mark; one that couldn't be closed runs on, without it. */
-export async function endOnPurpose(registry: { get(uid: string): Marked | undefined; setMeta: SetMeta }, uid: string, by: string, close: () => Promise<unknown>): Promise<void> {
-  registry.setMeta(uid, 'ah.endedBy', endMark(registry.get(uid), by));
+/**
+ * Ends it on purpose. Marked first, so its end finds the mark. A window that's gone when `close` fails is
+ * ended all the same: somebody else's End was first, or it went by itself. One still there runs on without
+ * the mark, unless another End put it on: that one's to take back.
+ */
+export async function endOnPurpose(registry: { get(uid: string): Marked | undefined; setMeta: SetMeta }, uid: string, by: string, close: () => Promise<unknown>, gone: () => Promise<boolean>): Promise<void> {
+  const r = registry.get(uid);
+  const mine = !r || endedBy(r) === null;
+  if (mine) registry.setMeta(uid, 'ah.endedBy', endMark(r, by));
   try {
     await close();
   } catch (err) {
-    registry.setMeta(uid, 'ah.endedBy', undefined);
+    if (await gone().catch(() => false)) return;
+    if (mine) registry.setMeta(uid, 'ah.endedBy', undefined);
     throw err;
   }
 }

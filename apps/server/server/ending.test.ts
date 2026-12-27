@@ -107,7 +107,7 @@ test('ended, and it runs on: what was marked on it is taken back, or past at the
   await assert.rejects(endOnPurpose(r, 'u1', 'move', async () => {
     assert.equal(how(), 'closing', 'marked before its window goes');
     throw new Error('no answer');
-  }), /no answer/);
+  }, async () => false), /no answer/);
   assert.equal(how(), null);
   const next = async () => {
     r.flush();
@@ -116,17 +116,37 @@ test('ended, and it runs on: what was marked on it is taken back, or past at the
     await r.ready();
   };
   // ah was killed before its window went.
-  await endOnPurpose(r, 'u1', 'you', async () => {});
+  await endOnPurpose(r, 'u1', 'you', async () => {}, async () => true);
   await next();
   r.live('u1', f);
   assert.equal(how(), null);
   // Killed after that: it's gone at the first look, and was ended.
-  await endOnPurpose(r, 'u1', 'you', async () => {});
+  await endOnPurpose(r, 'u1', 'you', async () => {}, async () => true);
   r.live('u1', f);
   assert.equal(how(), 'closing', 'only the first look');
   await next();
   r.reconcile(new Set());
   assert.deepEqual([how(), endedBy(r.get('u1')!)], ['left', 'you']);
+});
+
+test('ended twice at once: the second End finds its window gone, and leaves the first one’s mark', async () => {
+  const fails = async () => Promise.reject(new Error("can't find window: @1"));
+  const setup = async () => {
+    const r = new Registry(await migrated());
+    r.live('u1', { harness: 'claude', harnessId: 'c1', cwd: '/x', title: 'x', status: 'busy', tmux: { session: 's', windowId: '@1' }, activity: 1 });
+    return { r, by: () => endedBy(r.get('u1')!) };
+  };
+  const { r, by } = await setup();
+  await Promise.all([endOnPurpose(r, 'u1', 'you', async () => {}, async () => true), endOnPurpose(r, 'u1', 'chief', fails, async () => true)]);
+  assert.equal(by(), 'you');
+  // Its window still there after the second one's failure: the mark isn't that one's to take back.
+  await assert.rejects(endOnPurpose(r, 'u1', 'chief', fails, async () => false));
+  assert.equal(by(), 'you');
+  // Gone by itself just before: an end, too. Whether it's gone can't be told: it runs, as far as anyone knows.
+  const [alone, unsure] = [await setup(), await setup()];
+  await endOnPurpose(alone.r, 'u1', 'you', fails, async () => true);
+  await assert.rejects(endOnPurpose(unsure.r, 'u1', 'you', fails, fails));
+  assert.deepEqual([alone.by(), unsure.by()], ['you', null]);
 });
 
 test('marks an older ah left count as they did, and one of a move not once it ran here since', () => {
