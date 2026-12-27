@@ -30,7 +30,7 @@ import { leaveDraft, NAMELESS, offerFocus, useDraftSync } from './useDraftSync.t
 import { placeUploads, uploadToken, uploadSummary } from './uploads.ts';
 import { AttachmentTiles, attachmentChips, findAttachments, moveAttachments, uploadAttachments, uploadedAttachments, uploadOf, watchUploads, withAttachments, type Attachment } from './attachments.tsx';
 import { moveMention, removeMention, resolveMention, useFileMentions } from './mentions.ts';
-import { MentionLayer, type Chip } from './MentionLayer.tsx';
+import type { Chip } from './MentionLayer.tsx';
 import { findPulls, openPullReview, reviewable, useReviewRepos } from './pullLinks.ts';
 import { findReviewLinks, reviewLabel } from './reviewLinks.ts';
 import { ReviewContext } from './reviewContext.ts';
@@ -41,8 +41,8 @@ import { mayStop, SPENT_MS } from './spentKey.ts';
 import { lazyPage, lazyRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
-import { SnippetChips } from './SnippetChips.tsx';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
+import { full, loadQuotes, quotes as quotesHere, shown, useQuotes } from './quotesLater.ts';
 import { reactionMessage, type Reaction } from './reactions.ts';
 
 /** How long Stop has been there before a finger or a pointer can have been aiming at it. */
@@ -54,6 +54,8 @@ const AddMenu = lazyPage(() => loadAddMenu().then((m) => ({ default: m.AddMenu }
 whenIdle(AddMenu.fetch);
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
+const SnippetChips = lazyPage(() => import('./SnippetChips.tsx').then((m) => ({ default: m.SnippetChips })));
+whenIdle(SnippetChips.fetch);
 /** The queue tray: only once something's queued is it more than nothing, so it isn't in the page's first load. */
 const QueueTray = lazyRetry(() => import('./QueueTray.tsx').then((m) => ({ default: m.QueueTray })));
 
@@ -141,22 +143,31 @@ type Props = {
 
 export type ComposerHandle = { attach: (files: File[]) => void; focus: () => void; /** Focus, for a letter being typed: it goes in where you'd go on. */ write: () => void; insert: (snippet: string) => void };
 
+/** Per session: its box's text, a quote in it as its lines there (quotesInBox.ts). */
 const drafts = new Map<string, string>();
 /** Per session: where you were in its box, and in which words. In others you go on at their end. */
 const places = new Map<string, { at: number; text: string }>();
 // Per session, like the text, so switching away and back keeps them.
 const attachments = new Map<string, Attachment[]>();
-/** Per session: the chips over the words (a quoted reply, a reused prompt, a long paste). */
+/** Per session: the chips over the words (a reused prompt, a long paste). */
 const snippetsBy = new Map<string, Snippet[]>();
 // A queued message taken out to edit: the one it goes back in front of when it's
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
+/** A box as the host keeps its draft: its chips, then the message with its quotes where they stand, and each file on the host. */
+function keptAs(snippets: Snippet[], files: Attachment[], text: string) {
+  const said = withFiles(files.filter((f) => f.path), text);
+  const q = quotesHere();
+  return q?.spots(text).length ? q.toDraft(toParts(snippets), q.fromText(said)) : { text: combine(snippets, said), parts: toParts(snippets) };
+}
+const withFiles = (files: Attachment[], text: string) => (quotesHere()?.withFiles ?? withAttachments)(files, text);
 /** What this page has in a session's box, as one text: its words with their chips and files. The box of its ended page is the same one (Ended.tsx). */
-export const boxOf = (uid: string) => combine(snippetsBy.get(uid) ?? [], withAttachments((attachments.get(uid) ?? []).filter((f) => f.path), drafts.get(uid) ?? ''));
+export const boxOf = (uid: string) => combine(snippetsBy.get(uid) ?? [], withFiles((attachments.get(uid) ?? []).filter((f) => f.path), drafts.get(uid) ?? ''));
 /** What its ended page has in it by now, for when it runs again. */
 export function leaveBox(uid: string, text: string) {
   if (boxOf(uid) === text) return;
-  drafts.set(uid, text);
+  drafts.set(uid, shown(text));
+  if (!quotesHere()) asWords.add(uid);
   // Its uploaded files are in the text by now; one still on its way, or named there since, keeps its place and its tile.
   attachments.set(uid, (attachments.get(uid) ?? []).filter((f) => !f.path || (f.token && text.includes(`@${f.token}`))));
   snippetsBy.delete(uid);
@@ -164,7 +175,10 @@ export function leaveBox(uid: string, text: string) {
 /** Its files not on the host yet, by what the text calls them. */
 export const uploadingIn = (uid: string) => (attachments.get(uid) ?? []).filter((f) => !f.path).map((f) => f.token ?? f.name);
 // Signed out: nothing you wrote is left for whoever signs in next.
+/** Boxes whose text was put in before quotes were here: "> " lines still. */
+const asWords = new Set<string>();
 onCleared(() => [drafts, places, attachments, snippetsBy, requeueBefore].forEach((m) => m.clear()));
+onCleared(() => (quotesHere()?.forgetQuotes(), quotesHere()?.forgetCopied()));
 
 
 const toast = (msg: string) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: msg }));
@@ -317,12 +331,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     window.addEventListener('ah:send-again', onAgain);
     return () => window.removeEventListener('ah:send-again', onAgain);
   }, [target]);
-  // A quote, a reused prompt or a long paste added from elsewhere (a message's menu, a swipe): a chip here.
+  // A quote added from elsewhere (a message's menu, a swipe) goes in where you write; a reused prompt or a long paste is a chip.
   useEffect(() => {
     const onSnippet = (e: Event) => {
       const d = (e as CustomEvent<{ uid: string; kind: SnippetKind; body: string; source?: string }>).detail;
       if (d.uid !== target) return;
-      editSnippets(target, (list) => addSnippet(list, d.kind, d.body, d.source));
+      if (d.kind === 'quote') latest.current.quote(d.body);
+      else editSnippets(target, (list) => addSnippet(list, d.kind, d.body, d.source));
       requestAnimationFrame(() => area.current?.focus({ preventScroll: true }));
     };
     window.addEventListener('ah:snippet', onSnippet);
@@ -343,8 +358,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // the box that takes it back has the files again, not chips naming files it doesn't have.
   // Its chips too, first: as the host's `parts` where it keeps them (draftParts), else as words.
   const keepsParts = !!w && (features(w.host)?.draftParts ?? 0) > 0;
-  const inBox = combine(snippets, withAttachments(files.filter((f) => f.path), text));
-  const draftSync = useDraftSync(hub, target, inBox, restoreDraft, keepsParts ? toParts(snippets) : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at, w?.agent && w.harnessId ? `${w.agent}:${w.harnessId}` : undefined);
+  const kept = keptAs(snippets, files, text);
+  const inBox = kept.text;
+  const draftSync = useDraftSync(hub, target, inBox, restoreDraft, keepsParts ? kept.parts : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at, w?.agent && w.harnessId ? `${w.agent}:${w.harnessId}` : undefined);
+  /** A text as this box's: its quotes as cards, or once they can be (quotesLater.ts). */
+  function asBox(all: string) {
+    if (!quotesHere() && /^>/m.test(all)) asWords.add(target);
+    return shown(all);
+  }
   /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
   function restoreDraft(draft: string, parts?: Parameters<typeof fromDraft>[1], lost?: string[]) {
     const { snippets: chips, words: all } = fromDraft(draft, parts);
@@ -355,15 +376,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const { uploads, text: rest } = placeUploads(words, new Set(kept.flatMap((f) => (f.token ? [f.token] : []))));
     const back = uploadedAttachments(uploads, client, machine);
     editFiles(target, () => [...kept, ...back]);
-    setText(rest);
+    setText(asBox(rest));
     // Written while the session was on another machine, they're there.
     const others = w && !noFiles ? (machines?.(w.host) ?? []) : [];
     if (others.length) void findAttachments(client, back, others, (edit) => editFiles(target, edit));
   }
   /** What's in the box, kept beside it: other words are about to be put there. */
   function aside() {
-    const here = combine(snippets, withAttachments(files.filter((f) => f.path), text));
-    if (here.trim()) keepOther({ kind: 'draft', base: hub.base, uid: target, text: here, parts: toParts(snippets) });
+    const here = keptAs(snippets, files, text);
+    if (here.text.trim()) keepOther({ kind: 'draft', base: hub.base, uid: target, ...here });
   }
   /** Words nobody is named for, put in the box by Use: said there too, until they're changed or sent. */
   const [nameless, setNameless] = useState('');
@@ -395,7 +416,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const { uploads, text: rest } = placeUploads(message, new Set((attachments.get(target) ?? []).flatMap((f) => (f.token ? [f.token] : []))));
     if (before) requeueBefore.set(target, before);
     else requeueBefore.delete(target);
-    setText(rest);
+    setText(asBox(rest));
     if (uploads.length) editFiles(target, (l) => [...l, ...uploadedAttachments(uploads, client, machine)]);
     requestAnimationFrame(() => area.current?.focus());
   }
@@ -462,7 +483,39 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         .filter((r) => !named.some((c) => c.start < r.end && r.start < c.end))
         .map((r) => ({ start: r.start, end: r.end, path: r.url, review: { stack: r.stack, pr: r.pr, label: reviewLabel(review.state, r) } }))
     : [];
-  const chips = [...named, ...pullChips, ...reviewChips].sort((a, b) => a.start - b.start);
+  // Quotes stand in the text, each a card over its lines there; what they name is no chip.
+  const q = useQuotes();
+  const quotes = useMemo(() => q?.spots(text) ?? [], [q, text]);
+  // Put in the box before they were here: its quotes are cards now, the caret as far from the end as it was.
+  useLayoutEffect(() => {
+    if (!q || !asWords.delete(target)) return;
+    const at = area.current ? area.current.value.length - area.current.selectionStart : 0;
+    const next = q.shown(q.full(text));
+    withCaret(area, () => setText(next), Math.max(0, next.length - at));
+  }, [q, target]);
+  const chips = [...named, ...pullChips, ...reviewChips].filter((c) => !quotes.some((q) => c.start < q.end && q.start < c.end)).sort((a, b) => a.start - b.start);
+  /** The quote the next Backspace takes out. */
+  const [marked, setMarked] = useState<number | null>(null);
+  const hasQuotes = quotes.length > 0;
+  // The chips' layer comes with them, after the first screen: till then the box shows its text as it is.
+  const drawn = q && (chips.length > 0 || hasQuotes);
+  useEffect(() => {
+    if (hasQuotes && area.current) return q!.keepQuotes(area.current, setText, setMarked);
+    setMarked(null);
+  }, [hasQuotes]);
+  /** A quote where you write, or where you last did: the keyboard comes with it. */
+  function quote(body: string) {
+    takePlace();
+    const add = (q: NonNullable<ReturnType<typeof quotesHere>>) => {
+      if (!area.current || target !== current.current) return;
+      q.quoteAtCaret(area.current, body, setText);
+      syncCaret();
+    };
+    if (q) add(q);
+    else void loadQuotes().then(add, (e) => showError(e, "Couldn't quote it"));
+  }
+  /** A quote changed where it stands, or taken out by an empty body. */
+  const setQuote = (n: number, body: string) => area.current && (q!.editQuote(area.current, n, body, setText), syncCaret());
   // With the machine it was opened on: a session that moves meanwhile doesn't change the file shown.
   const [preview, setPreviewAt] = useState<{ fs: HostApi['fs']; path: string } | null>(null);
   const setPreview = (path: string) => setPreviewAt({ fs: client.fs, path });
@@ -561,7 +614,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useEffect(() => {
     if (!tooLate) return;
     const free = latest.current.boxEmpty() && !w?.draft;
-    if (free) setText(tooLate.words);
+    if (free) setText(asBox(tooLate.words));
     offered(tooLate.d.runId, free);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tooLate?.d.runId, target]);
@@ -646,7 +699,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with
     // their progress, and goes once they're on the host, their paths where their chips were.
     const waitFor = sentFiles.filter((f) => !f.path);
-    let draft = waitFor.length ? combine(sentSnippets, typed) : combine(sentSnippets, withAttachments(sentFiles, typed));
+    let draft = waitFor.length ? combine(sentSnippets, full(typed)) : combine(sentSnippets, withFiles(sentFiles, typed));
     const before = requeueBefore.get(target);
     requeueBefore.delete(target);
     // A working agent queues it; anything else types it in now. The server decides,
@@ -667,7 +720,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       named,
       on: machine,
       lost: waitFor.map((f) => f.token ?? f.name),
-      text: waitFor.length ? combine(sentSnippets, withAttachments(sentFiles.filter((f) => f.path), typed)) : draft,
+      text: waitFor.length ? combine(sentSnippets, withFiles(sentFiles.filter((f) => f.path), typed)) : draft,
     });
     if (flies && field) flights.set(id, { left: field.left, bottom: field.bottom, at: performance.now() });
     const stopWatching = waitFor.length ? watchUploads(waitFor.map((f) => f.id), (upload) => updateOutgoing(id, { upload, uploads: waitFor.length })) : () => {};
@@ -687,19 +740,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       if (waitFor.length) {
         try {
           const paths = new Map(await Promise.all(waitFor.map(async (f) => [f.id, await (uploadOf(f.id) ?? Promise.reject(new Error(`${f.name} didn't upload`)))] as const)));
-          draft = combine(sentSnippets, withAttachments(sentFiles.map((f) => (f.path ? f : { ...f, path: paths.get(f.id) })), typed));
+          draft = combine(sentSnippets, withFiles(sentFiles.map((f) => (f.path ? f : { ...f, path: paths.get(f.id) })), typed));
           at = Date.now();
           updateOutgoing(id, { text: draft, upload: undefined });
         } catch (e) {
           // A file that didn't make it: the message comes back to the box, with the files that did.
           stopWatching();
           const made = sentFiles.filter((f) => f.path);
-          const whole = combine(sentSnippets, withAttachments(made, typed));
+          const whole = keptAs(sentSnippets, made, typed);
           if (here.current && target === current.current && latest.current.boxEmpty()) {
             setText(typed);
             editFiles(target, (list) => (list.length ? list : (attachments.get(target) ?? []).concat(made)));
             editSnippets(target, () => sentSnippets);
-          } else if (!leaveDraft(hub, target, whole, toParts(sentSnippets))) keepOther({ kind: 'draft', base: hub.base, uid: target, text: whole, parts: toParts(sentSnippets) });
+          } else if (!leaveDraft(hub, target, whole.text, whole.parts)) keepOther({ kind: 'draft', base: hub.base, uid: target, ...whole });
           removeOutgoing([id]);
           showError(e, "Couldn't send");
           return;
@@ -783,7 +836,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     if (!list.length) return;
     if (cursor.current < 0) beforeRecall.current = text;
     cursor.current = Math.max(-1, Math.min(list.length - 1, cursor.current + step));
-    setText(cursor.current < 0 ? beforeRecall.current : list[cursor.current]);
+    setText(cursor.current < 0 ? beforeRecall.current : shown(list[cursor.current]));
     area.current?.focus({ preventScroll: true });
   }
 
@@ -856,8 +909,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
-  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign, takeOther });
-  latest.current = { compose, onChange, removeFile, openFile, editSnippets, target, stop, recall, submit, boxEmpty, typeSign, takeOther };
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther };
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
   const onUseOther = useCallback((o: Words) => latest.current.takeOther(o), []);
@@ -881,7 +934,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useLayoutEffect(fadeEdges, [text]);
   const canSend = !empty && !busy;
   /** What the box would send, while something stands over it to compare with. */
-  const whole = failures.length && files.every((file) => file.path) ? combine(snippets, withAttachments(files, text)) : null;
+  const whole = failures.length && files.every((file) => file.path) ? combine(snippets, withFiles(files, text)) : null;
   const showStop = !isShell && working && empty && !justSent;
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent'))) || !!w?.delivering;
   const queues = !isShell && (working || landing);
@@ -1034,7 +1087,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           <Icon name="send" size={12} /> {whose}
         </div>
       )}
-      {!isShell && <SnippetChips snippets={snippets} onChange={onSnippets} />}
+      {!isShell && snippets.length > 0 && (
+        <Suspense fallback={null}>
+          <SnippetChips snippets={snippets} onChange={onSnippets} />
+        </Suspense>
+      )}
       <AttachmentTiles files={files} onRemove={onRemoveFile} onOpen={onOpenFile} />
       <DictationHeard heard={mic.heard} />
       {/* The app's ComposerBox: + in the leading corner, the microphone and Send in the trailing
@@ -1047,7 +1104,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             data-unsent="kept"
             ref={area}
             rows={1}
-            className={`${chips.length ? 'has-mentions' : ''} ${fades}`.trim() || undefined}
+            className={`${drawn ? 'has-mentions' : ''} ${fades}`.trim() || undefined}
             value={text}
             // React keeps a text box's default text in step with it, as a node in the page: one came and went
             // on every key, and each `:has()` rule over the box (the screen's, the conversation's) was asked
@@ -1061,7 +1118,12 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             spellCheck={!isShell}
             placeholder={placeholder}
             onChange={(e) => {
-              setText(e.target.value);
+              const { value, selectionStart: at } = e.target;
+              const { isComposing, inputType } = e.nativeEvent as InputEvent;
+              // Typed, dropped or corrected into a quote's lines: each stays whole (once an input method is done).
+              const whole = !q || isComposing || q.changing() || inputType?.startsWith('history') ? null : q.mend(text, value, at);
+              if (whole && whole.text !== value) withCaret(area, () => setText(whole.text), whole.caret);
+              else setText(value);
               for (const f of failures) setBoxed(f, false);
               cursor.current = -1;
               setCaret(e.target.selectionStart ?? e.target.value.length);
@@ -1069,6 +1131,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               keepPlace();
             }}
             onSelect={syncCaret}
+            onCompositionEnd={(e) => {
+              const { value, selectionStart: at } = e.currentTarget;
+              const whole = q?.mend(value, value, at);
+              if (whole && whole.text !== value) withCaret(area, () => setText(whole.text), whole.caret);
+            }}
             onScroll={fadeEdges}
             onPointerDown={() => void (unplaced.current = false)}
             onClick={syncCaret}
@@ -1104,14 +1171,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
                 recall(-1);
               }
             }}
-            onPaste={pasteFiles(attach, isShell ? undefined : (pasted) => editSnippets(target, (list) => addSnippet(list, 'paste', pasted)))}
+            onPaste={(e) => q?.pasteQuotes(e, e.currentTarget, setText) || pasteFiles(attach, isShell ? undefined : (pasted) => editSnippets(target, (list) => addSnippet(list, 'paste', pasted)))(e)}
           />
           {outgrown && (
             <button type="button" className="composer-expand" aria-label="Open the message in a larger editor" title="Open the message in a larger editor" onClick={() => setEditorOpen(true)}>
               <Icon name="expand" size={13} />
             </button>
           )}
-          {chips.length > 0 && <MentionLayer area={area} text={text} mentions={chips} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
+          {drawn && <q.MentionLayer area={area} text={text} mentions={chips} quotes={quotes} card={(n, lines) => <q.QuoteCard body={quotes[n].body} lines={lines} marked={marked === n} onChange={(body) => setQuote(n, body)} />} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
         </div>
         <div className="composer-actions">
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
@@ -1134,8 +1201,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     {editorOpen && (
       <Suspense fallback={null}>
         <DraftEditor
-          text={text}
-          onChange={(t) => setText(t)}
+          // The same words, a quote as the "> " lines it's sent as.
+          text={full(text)}
+          onChange={(t) => setText(shown(t))}
           canSend={canSend}
           onSend={() => {
             setEditorOpen(false);
