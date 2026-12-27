@@ -13,7 +13,7 @@ export function remarkClosingAsk() {
     // Several at once stay words.
     if (!ask || more.length || ask.item !== undefined) return;
     const last = tree.children![ask.block];
-    if (words(last).trim() === ask.question) last.data = { ...last.data, hProperties: { ...last.data?.hProperties, className: ['asks'] } };
+    if (words(last).replace(/\s+/g, ' ').trim() === ask.question) last.data = { ...last.data, hProperties: { ...last.data?.hProperties, className: ['asks'] } };
     tree.children!.push({ type: 'paragraph', children: [], data: { hName: 'closing-ask', hProperties: { question: ask.question, answers: JSON.stringify(ask.answers) } } });
   };
 }

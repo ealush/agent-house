@@ -1,6 +1,7 @@
 // A question a finished reply ends in, with its answers in it: "Should I merge it now?" (yes or no), "Postgres or
 // Redis?". It gets buttons under it (gui/ClosingAsk.tsx) that write the answer into the message box; nothing is sent.
-// Where the answers aren't plain, it stays words: a wrong button is worse than none. Loaded with conversations.
+// Where the answers aren't plain, it stays words: a wrong button is worse than none. The app goes by the same cases,
+// packages/protocol/closing-ask-cases.json. Loaded with conversations.
 import { words, type MdNode } from './points.ts';
 
 /** `question`: its words as the reply has them. `answers`: two to four, the first the one it names first. */
@@ -16,24 +17,32 @@ const ANSWER_MAX = 34;
 /** What a question may start with before it begins. */
 const OPENING = /^(?:(?:so|and|then|ok|okay|also|first|last|finally|otherwise|or)\b[,:]?\s+)+/i;
 /** It asks for a yes or a no: its verb comes first, or it's an offer without one. */
-const YES_FIRST = /^(?:should|shall|can|could|may|do|does|did|is|are|was|were|will|would|has|have|had|want(?: me)?|ok(?:ay)? (?:to|if|with)|ready (?:to|for)|good to|fine (?:to|if|with)|safe to|happy (?:to|with|for)|mind if|agreed?\b|merge|ship|proceed|go ahead|sounds? (?:good|right|ok))/i;
+const YES_FIRST = /^(?:should|shall|can|could|may|do|does|did|is|are|was|were|will|would|has|have|had|want(?: me)?|ok(?:ay)? (?:to|if|with)|ready (?:to|for)|good to|fine (?:to|if|with)|safe to|happy (?:to|with|for)|agreed?|merge|ship|proceed|go ahead|sounds? (?:good|right|ok))\b(?!['’])/i;
+/** A yes could mean either: "Should I not merge it?", "Do you mind if I do?". */
+const EITHER = /\bnot\b|n['’]t\b|\bmind\b/i;
+/** It asks you to do something, or for what you know or have. */
+const OF_YOU = /^(?:(?:can|could|will) you\b|would you (?!like|want|prefer|rather)|(?:do|did) you (?:know|remember|recall|have)\b)/i;
 /** ", right?" */
 const TAG = /,\s*(?:right|ok|okay|yes|correct|agreed?)\?$/i;
 const WH = /^(?:which|what|who|whom|whose|where|when|why|how)\b/i;
 /** It wants something told, not a yes: "Can you tell me which…", "Is there anything else?". */
-const TOLD = /\b(?:tell me|let me know|say (?:which|what|how|where|when)|share|paste|send me|give me|point me|walk me|anything|any (?:questions|thoughts|preferences?|other)|what|which|why|how|where|who)\b/i;
+const TOLD = /\b(?:tell me|let me know|say (?:which|what|how|where|when)|share|paste|send me|give me|point me|walk me|anything|something|someone|versus|vs|any (?:questions|thoughts|preferences?|other)|what|which|why|how|where|who)\b/i;
 /** Words that stand on both sides of "or" as two answers, though the sentence goes on after them. */
-const PAIRS = [['before', 'after'], ['now', 'later'], ['on', 'off'], ['left', 'right'], ['light', 'dark'], ['above', 'below'], ['keep', 'remove'], ['keep', 'delete'], ['keep', 'drop'], ['public', 'private'], ['on', 'after'], ['with', 'without']];
+const PAIRS = [['before', 'after'], ['now', 'later'], ['on', 'off'], ['left', 'right'], ['light', 'dark'], ['above', 'below'], ['keep', 'remove'], ['keep', 'delete'], ['keep', 'drop'], ['public', 'private'], ['with', 'without']];
 /** What stands before the first of two things it could do. */
+const MAY_I = /^(?:should|shall|can|could|may) (?:i|we)\s+/i;
 const LEAD = /^(?:(?:should|shall|can|could|may) (?:i|we)|(?:do you |would you )?(?:want|like|prefer|rather)(?: me| us)?(?: to)?|(?:would|do) you (?:like|want|prefer|rather)(?: me| us)?(?: to)?)\s+/i;
+/** Not an answer: a question of its own, a clause, or what says nothing. */
+const NO_ANSWER = /^(?:(?:should|shall|can|could|may|will|would|is|are|was|were|does|did|has|am)\b|(?:do|have) (?:i|you|we|they)\b|\w+n['’]t\b|(?:and|but|because|since|if|when|now that|once (?:it|the|i|you|we|they))\b|(?:to|no)$|(?:any|some|no) ?(?:thing|one)\b|(?:any |more |further )?(?:questions?|thoughts?|concerns?|comments?|feedback|objections?)$)/i;
 
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length;
-const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** A name keeps its letters: "a.ts", "iPhone". */
+const upper = (s: string) => (/^\S*[\p{Lu}\d./_]/u.test(s) ? s : s.charAt(0).toUpperCase() + s.slice(1));
 
 /** Answers as buttons say them; null when one is too long for that, or two are the same. */
 function buttons(list: string[]): string[] | null {
-  const out = list.map((s) => upper(s.replace(LEAD, '').replace(/^(?:just|instead)\s+/i, '').replace(/[\s,.;:]+$/, '').trim()));
-  if (out.length < 2 || out.length > 4 || out.some((s) => !s || s.length > ANSWER_MAX || count(s) > ANSWER_WORDS || /[?!:;()]/.test(s))) return null;
+  const out = list.map((s, i) => upper(s.replace(i ? MAY_I : LEAD, '').replace(/^(?:just|instead)\s+/i, '').replace(/[\s,.;:]+$/, '').trim()));
+  if (out.length < 2 || out.length > 4 || out.some((s) => !s || s.length > ANSWER_MAX || count(s) > ANSWER_WORDS || /[?!,:;()—–]/.test(s) || NO_ANSWER.test(s) || TOLD.test(s))) return null;
   return new Set(out.map((s) => s.toLowerCase())).size === out.length ? out : null;
 }
 
@@ -42,11 +51,16 @@ export function answersOf(sentence: string): string[] | null {
   const s = sentence.replace(/\s+/g, ' ').trim();
   if (s.length > LONGEST || !s.endsWith('?') || s.indexOf('?') !== s.length - 1) return null;
   const q = s.replace(OPENING, '').slice(0, -1).trim();
-  if (/,?\s+or not$/i.test(q)) return WH.test(q) ? null : YES_NO;
+  const yes = (said: string) => (WH.test(said) || EITHER.test(said) ? null : YES_NO);
+  const closed = q.match(/^(.*?)[,:]?\s*\b(?:or not|yes or no)$/i);
+  if (closed) return yes(closed[1]);
+  if (TAG.test(s)) return yes(q);
   const ors = q.match(/\bor\b/gi)?.length ?? 0;
   if (ors) {
     // "Which first: the tests, the docs or the app?"
-    const listed = q.match(/^[^:—–]*[:—–]\s*(.+)$/)?.[1] ?? (WH.test(q) ? q.match(/^[^,]*,\s*(.+)$/)?.[1] : undefined);
+    const marks = q.match(/:(?=\s)|—|\s–(?=\s)/g)?.length ?? 0;
+    if (marks > 1) return null;
+    const listed = marks ? q.match(/^.*?(?::(?=\s)|—|\s–(?=\s))\s*(.+)$/)![1] : (WH.test(q) ? q.match(/^[^,]*,\s*(.+)$/)?.[1] : undefined);
     if (listed && ors === 1) return buttons(listed.split(/,\s*(?:or\s+)?|\s+or\s+/i));
     if (ors > 1 || WH.test(q)) return null;
     // "Postgres or Redis?"
@@ -59,13 +73,12 @@ export function answersOf(sentence: string): string[] | null {
     const two = q.match(/^(.+?),\s+or\s+(.+)$/i);
     return two && LEAD.test(two[1]) && !two[1].includes(',') ? buttons([two[1], two[2]]) : null;
   }
-  if (TAG.test(s)) return YES_NO;
-  return !WH.test(q) && YES_FIRST.test(q) && !TOLD.test(q) ? YES_NO : null;
+  return YES_FIRST.test(q) && !TOLD.test(q) && !OF_YOU.test(q) ? yes(q) : null;
 }
 
 /** The question a run of words ends in, and what stands before it. "I'd keep it a week. Agree?" is one question. */
 function lastQuestion(text: string): string | null {
-  const s = text.trim();
+  const s = text.replace(/\s+/g, ' ').trim();
   if (!s.endsWith('?')) return null;
   const parts = s.split(/(?<=[.!?…])\s+(?=["“'(]?[A-Z0-9#`])/);
   const last = parts.at(-1)!;
