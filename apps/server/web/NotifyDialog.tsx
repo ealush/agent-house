@@ -134,7 +134,7 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
       )}
       {active && !off && (
         <div className="notify-test">
-          <button type="button" className="btn small" disabled={busy} onClick={test}>
+          <button type="button" className="btn small" aria-disabled={busy} onClick={() => void (busy || test())}>
             Send a Test
           </button>
           <span role="status">{sent && "Sent. It should show here in a moment. If it doesn't, this device holds back the browser's notifications."}</span>

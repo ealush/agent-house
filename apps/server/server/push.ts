@@ -574,11 +574,13 @@ export class Push {
   /** Whether the push service took it, may another time, or never will. */
   private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<Went> {
     const nth = ++this.sends;
+    // What takes an alert back says nothing of whether alerts get there.
+    const counts = JSON.parse(payload).event !== 'resolved';
     // web-push never ends one whose answer is cut off in the middle, and the next word waits for this one.
     const ends = new Promise<never>((_, no) => void setTimeout(() => no(new Error('no whole answer')), ANSWER_MS + 1000).unref());
     return Promise.race([webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }), ends]).then(
       (): Went => {
-        this.ends(endpoint, nth);
+        if (counts) this.ends(endpoint, nth);
         return 'taken';
       },
       (err): Went => {
@@ -586,7 +588,7 @@ export class Push {
         if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
         else {
           console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-          this.ends(endpoint, nth, { at: Date.now(), status: err?.statusCode ?? null });
+          if (counts) this.ends(endpoint, nth, { at: Date.now(), status: err?.statusCode ?? null });
         }
         return !err?.statusCode ? 'unsure' : NEVER.has(err.statusCode) ? 'never' : 'later';
       },

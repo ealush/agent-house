@@ -1077,3 +1077,24 @@ test('why the last alert did not get here outlasts a changed setting, and an old
   t.after(() => push.unsubscribe(SUB(36).endpoint));
   assert.equal(push.failed(SUB(36).endpoint), null);
 });
+
+test('what takes an alert back says nothing of whether alerts get there, either way', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { how } = await pushed(t, push);
+  push.subscribe(SUB(50), { waiting: true, done: false }, 'n50');
+  const see = async (s: number, a: string, b: string) => (at(s), push.observe([{ ...win('one', 'busy'), status: a }, { ...win('two', 'busy'), status: b }] as any), await answered());
+  await see(0, 'busy', 'busy');
+  await see(1, 'waiting', 'busy');
+  how.fails = () => 503;
+  await see(5, 'busy', 'busy');
+  assert.equal(push.failed(SUB(50).endpoint), null, 'the alert got there; only its end did not');
+  await see(10, 'busy', 'waiting');
+  assert.equal(push.failed(SUB(50).endpoint)?.status, 503);
+  how.fails = () => undefined;
+  // The first one's end is tried again, and gets there; the second one's alert isn't due yet.
+  await see(36, 'busy', 'waiting');
+  assert.equal(push.failed(SUB(50).endpoint)?.status, 503, 'that one still did not');
+  await see(45, 'busy', 'waiting');
+  assert.equal(push.failed(SUB(50).endpoint), null);
+});

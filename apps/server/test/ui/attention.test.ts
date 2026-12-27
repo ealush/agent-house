@@ -512,11 +512,13 @@ test('Settings says when the last alert didn’t get here, and why; Send a Test 
     fails = { at: Date.now(), status: 403 };
     await page.getByRole('button', { name: 'Send a Test' }).click();
     await page.locator('.notify-off', { hasText: 'turned it down (403)' }).waitFor();
-    // Sent: that line goes.
+    // Sent, by the keyboard, which stays on the button: that line goes.
     sent = true;
     fails = undefined;
-    await page.getByRole('button', { name: 'Send a Test' }).click();
+    await page.getByRole('button', { name: 'Send a Test' }).focus();
+    await page.keyboard.press('Enter');
     await page.getByText('Sent. It should show here in a moment.').waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Send a Test');
     await last.waitFor({ state: 'detached' });
     await shot(page, 'notify-test-sent.png');
     assert.deepEqual(asked, [{ endpoint }, { endpoint }]);
