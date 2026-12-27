@@ -946,7 +946,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const home = homeRepo(repoList, w.project);
   const pulls = useMemo(
     () =>
-      reviewRepos?.size && reviewHost !== undefined
+      (!reviewRepos || reviewRepos.size) && reviewHost !== undefined
         ? {
             repos: reviewRepos,
             home,
