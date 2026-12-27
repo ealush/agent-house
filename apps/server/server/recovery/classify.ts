@@ -3,6 +3,7 @@
 // screen) in, a reason and any retry hint out. Unknown text is `unknown`, never
 // guessed into something recoverable.
 import type { Entry } from '../feed/schema.ts';
+import { noticesIn, refusalNotice, WORDINGS } from '../limitWords.ts';
 
 export type Reason = 'rate_limit' | 'provider_unavailable' | 'credentials' | 'network' | 'process_exit' | 'unknown';
 
@@ -10,11 +11,15 @@ export type Finding = {
   reason: Reason;
   /** Epoch seconds the provider said capacity comes back, when it said. */
   resetsAt?: number;
+  /** When it was refused (epoch seconds), if the time its provider named had passed by then: it isn't over yet. */
+  late?: number;
   /** Seconds the provider said to wait, when it said. */
   retryAfter?: number;
   /** Whether trying again can help on its own. Credentials never do. */
   retryable: boolean;
   text: string;
+  /** A usage limit as its notice puts it (limitWords.ts), to know that notice again on its screen. */
+  notice?: string;
 };
 
 const CREDENTIALS = /invalid (api|x-api)[- ]key|please run \/login|oauth token (has )?expired|not (logged|signed) in|authentication[_ ](error|failed)|unauthori[sz]ed|\b401\b|\b403\b|permission_error|credit balance is too low|billing/i;
@@ -38,13 +43,15 @@ function epochOf(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-export function classify(text: string): Finding {
+/** `at`: when it was said (epoch seconds), when that's known: "resets 3pm" is a time only from then. `agent`: whose error it is. */
+export function classify(text: string, at?: number, agent = ''): Finding {
   const t = text.slice(0, 4000);
-  if (CREDENTIALS.test(t) && !RATE.test(t)) return { reason: 'credentials', retryable: false, text: t };
-  if (RATE.test(t)) {
-    const resetsAt = epochOf(t);
+  const said = refusalNotice(agent, t, at ?? Date.now() / 1000);
+  if (CREDENTIALS.test(t) && !said && !RATE.test(t)) return { reason: 'credentials', retryable: false, text: t };
+  if (said || RATE.test(t)) {
+    const resetsAt = epochOf(t) ?? (at ? said?.resetsAt : undefined);
     const retryAfter = retryAfterOf(t);
-    return { reason: 'rate_limit', retryable: true, text: t, ...(resetsAt ? { resetsAt } : {}), ...(retryAfter ? { retryAfter } : {}) };
+    return { reason: 'rate_limit', retryable: true, text: t, ...(resetsAt ? { resetsAt } : {}), ...(at && resetsAt && resetsAt <= at ? { late: at } : {}), ...(retryAfter ? { retryAfter } : {}), ...(said ? { notice: said.label } : {}) };
   }
   if (PROVIDER.test(t)) {
     const retryAfter = retryAfterOf(t);
@@ -54,25 +61,85 @@ export function classify(text: string): Finding {
   return { reason: 'unknown', retryable: false, text: t };
 }
 
+/** What an error line of a harness's own transcript says; null for any other line. */
+function errorIn(adapter: string, d: any): string | null {
+  if (adapter === 'claude' && d?.isApiErrorMessage) {
+    const c = d.message?.content;
+    return (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: any) => (typeof x?.text === 'string' ? x.text : '')).join(' ') : '') || null;
+  }
+  if (adapter === 'codex' && d?.type === 'event_msg' && (d.payload?.type === 'error' || d.payload?.type === 'stream_error') && typeof d.payload?.message === 'string') return d.payload.message;
+  return null;
+}
+
+const read = (line: string): any => {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null;
+  }
+};
+
 /** Error lines a harness wrote into its own transcript, from raw JSONL lines. */
 export function transcriptErrors(adapter: string, lines: string[]): string[] {
-  const out: string[] = [];
-  for (const line of lines) {
-    let d: any;
-    try {
-      d = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (adapter === 'claude' && d?.isApiErrorMessage) {
-      const c = d.message?.content;
-      const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: any) => (typeof x?.text === 'string' ? x.text : '')).join(' ') : '';
-      if (text) out.push(text);
-    } else if (adapter === 'codex' && d?.type === 'event_msg' && (d.payload?.type === 'error' || d.payload?.type === 'stream_error') && typeof d.payload?.message === 'string') {
-      out.push(d.payload.message);
-    }
+  return lines.flatMap((line) => errorIn(adapter, read(line)) ?? []);
+}
+
+/** The last of them, and when it was written (epoch seconds), when the line says. */
+export function lastError(adapter: string, lines: string[]): { text: string; at?: number } | null {
+  for (const line of lines.toReversed()) {
+    const d = read(line);
+    const text = errorIn(adapter, d);
+    const at = text === null ? NaN : Date.parse(d.timestamp) / 1000;
+    if (text !== null) return { text, ...(at > 0 ? { at } : {}) };
   }
-  return out;
+  return null;
+}
+
+/**
+ * What a transcript line is, between an agent and its provider: the model's own word or work, an error
+ * in place of it, or something for it to answer (a message, a command's output). Null for the rest.
+ */
+function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: number) => Entry | null): 'answer' | 'error' | 'asked' | null {
+  const d = read(line);
+  if (!d) return null;
+  if (errorIn(adapter, d) !== null) return 'error';
+  if (adapter === 'claude') return d.isMeta || d.isApiErrorMessage ? null : d.type === 'assistant' ? 'answer' : d.type === 'user' ? 'asked' : null;
+  if (adapter === 'codex') {
+    const of = d.type === 'response_item' ? d.payload : null;
+    if (of?.type === 'message') return of.role === 'assistant' ? 'answer' : of.role === 'user' ? 'asked' : null;
+    return /_output$/.test(of?.type ?? '') ? 'asked' : /^reasoning$|_call$/.test(of?.type ?? '') ? 'answer' : null;
+  }
+  const e = entry?.(d, 0) ?? null;
+  return answered(e) ? 'answer' : e?.role === 'user' ? 'asked' : null;
+}
+
+/**
+ * The usage limits these lines quote, as `limitNotice` labels them: an agent, or you, that words a notice isn't
+ * refused by it, nor when a command prints one or it writes one into a file: those stand on its screen too.
+ * None where its screen tells its own notice from those.
+ */
+export function quotedIn(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): string[] {
+  if (WORDINGS[adapter]?.own) return [];
+  return lines.flatMap((line) => {
+    const d = /hit your|out of extra/i.test(line) ? read(line) : null;
+    if (!d || errorIn(adapter, d) !== null) return [];
+    const at = Date.parse(d.timestamp) || Date.now();
+    return noticesIn(adapter, d.message ?? (d.type === 'response_item' ? d.payload : entry?.(d, 0)?.parts.filter((p) => p.type !== 'notice')), at / 1000);
+  });
+}
+
+/**
+ * How an agent stands with its provider by these lines. `answered`: the model has answered since the
+ * last error in them, or at all when they have none. `last`: what they end on.
+ */
+export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: 'answer' | 'error' | 'asked' | null } {
+  let last: ReturnType<typeof lineOf> = null;
+  for (const line of lines.toReversed()) {
+    const is = lineOf(adapter, line, entry);
+    last ??= is;
+    if (is === 'answer' || is === 'error') return { answered: is === 'answer', last };
+  }
+  return { answered: false, last };
 }
 
 /** The model said or did something. A message sent to it isn't that, nor a note that it was stopped. */

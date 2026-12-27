@@ -23,7 +23,7 @@ test('a rate limit is waited out to the reset the agent named, then continued ex
   const ah = await startBed({ recovery: fast }, { FAKE_HARNESS_LOG: log });
   try {
     const s = await launch(ah, 'claude', ah.project, 'Long task');
-    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 6' } });
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 6 exact' } });
     const rec = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'recovery seen');
     assert.equal(rec.reason, 'rate_limit');
     assert.equal(rec.state, 'scheduled');
@@ -97,7 +97,7 @@ test('with recovery off: it says what happened and waits; retry now, pause and c
   const ah = await startBed({ recovery: { auto: false, jitterSeconds: 0 } }, { FAKE_HARNESS_LOG: log });
   try {
     const s = await launch(ah, 'claude', ah.project, 'Manual');
-    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 2' } });
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 2 exact' } });
     const r = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'seen');
     assert.equal(r.state, 'waiting_capacity');
     assert.equal(r.auto, false);

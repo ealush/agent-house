@@ -559,8 +559,21 @@ for word (`evidence`):
   gives), `provider_unavailable` (overloaded, 5xx), `network`, or `credentials` (an
   invalid key, "please run /login", an expired token, billing); anything else is
   `unknown` and ignored;
-- the usage-limit notice on the agent's screen, with the reset it prints (the
-  transcript's exact time wins over the screen's minute);
+- the usage-limit notice on the agent's screen, with the reset it prints. A time in words
+  ("resets 3pm (Europe/Berlin)") is read from when it was said, which a line of the
+  transcript carries and ah keeps for a screen, on the clock of the zone it names; a day
+  without a year is the one nearest to it. A time without its day is the next one, unless
+  that's further off than its limit can be: more than six hours for a session's, which runs
+  five; more than three minutes short of a day for a weekly one, which names its day beyond
+  that; another day for Codex, which leaves it out for today only. Then it has just passed.
+  How each agent words it stands in one table (`WORDINGS`, `server/limitWords.ts`), taken from
+  its CLI; which agent it is comes from the session. An agent's own error in other words
+  counts too, when it names a limit and when it resets. The transcript's word wins over the
+  screen's;
+- what an agent only quotes is no limit. Codex begins its own error with "■ " at the left
+  edge, and nothing it quotes begins so; it keeps errors out of its transcript, so its screen
+  is all there is. For the others a notice that stands in the conversation in any other way
+  than as the agent's refusal (said, printed by a command, written into a file) is a quote;
 - `process_exit`: an agent gone from its window while it was working (its shell left
   behind), or a session found gone while working after a host restart, that you
   didn't end (Terminate records that you did).
@@ -582,10 +595,29 @@ stopped            you paused it
 resolved           the agent is working again (by the attempt, by itself, or by you)
 ```
 
+A limit is over once the agent **answers**, whatever became of its recovery (paused, out of
+attempts) and also while ah was down: more was bought, another account signed in. A message
+to it, or a command like `/usage`, isn't an answer. Its notice can stay on the screen for
+days, and is known as that limit's by its words, after a restart too. A notice on the screen
+of an agent whose conversation ends on its own answer, or says those very words, is one it
+quotes, not one it's at, whatever you did since (Esc, a command). A conversation that's a
+database and can't be read leaves the screen's word in doubt.
+
+Codex cuts the seconds off the time it names, so the minute it names counts to its end.
+Refused although that time has come, an agent is tried again after a minute, then two, four,
+up to a quarter of an hour. **Cancel** lasts for as long as
+that notice stands, also when ah starts again: nobody is told to go on, and what's queued
+still waits for the reset. A new refusal is planned anew.
+
+What a limit holds back (a queue, what other sessions say, SES-6) waits only
+while ah is sure of it: a time it can't read, one that's past, or one more than eight days
+off holds nothing. A message refused costs little, a queue held for days a lot.
+
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
 conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
 transcript; for every other agent ah can read, an answer from the model, as the chat shows
-it: a turn refused without a word leaves only your message), the last attempt's message
+it: a turn refused without a word leaves only your message; after a usage limit, an answer
+for these two as well), the last attempt's message
 isn't still queued. Then it sends **one** continuation
 (`recovery.prompt`, "Continue where you left off.") through the normal send path,
 queued under an id naming the attempt, which resumes an ended session first: the same

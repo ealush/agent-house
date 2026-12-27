@@ -168,6 +168,8 @@ export type CoreViews = {
   interruptions: () => InterruptionsState | null;
   /** A session's recovery, if any (server/recovery). */
   recoveryOf: (s: { uid: string; agent?: string | null; harness?: string; harnessId: string | null }) => RecoveryView | null;
+  /** When its agent may go on, while it's at a usage limit; null when it isn't (RecoveryEngine.limitedUntil). */
+  limitedUntil: (w: WindowView) => number | null;
 };
 
 /** Narrow port Core uses for checkout ownership, fork worktrees, and resume recreation. */
@@ -375,7 +377,7 @@ const yours = (o: SendOptions) => saysOf(o) === 'owner' && !o.actorUid && !('sai
 
 /** A queued message as lists show it: the words of one ah wrapped, and who it's from. */
 function shownItem(q: QueueItem): QueueItem {
-  const { since: _since, ...item } = q;
+  const { since: _since, past: _past, ...item } = q;
   const m = unwrapMessage(q.text);
   return m ? { ...item, text: m.body, from: m.from } : item;
 }
@@ -444,7 +446,7 @@ export class Core {
   private basePresets: Preset[];
   /** Variables each new session window starts with (Settings → Environment). */
   private launchEnv: () => Promise<Record<string, string>> = async () => ({});
-  private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null };
+  private views: CoreViews = { review: () => null, jobs: () => null, notes: () => null, spaces: () => null, checkouts: () => null, historyFilter: () => () => true, interruptions: () => null, recoveryOf: () => null, limitedUntil: () => null };
   private checkoutPort: CoreCheckoutPort | null = null;
   private projects: CoreConnections['projects'] = { has: () => false, add: () => {} };
   private trustedSpaces: CoreConnections['trustedSpaces'] = { has: () => false, add: () => {} };
@@ -578,6 +580,7 @@ export class Core {
       applyLaunchChange: (uid, change) => this.applyLaunchChange(uid, change),
       transcriptMark: (w) => this.transcriptMark(w),
       landed: (uid, sought) => this.landed(uid, sought),
+      limited: (w) => this.atLimit(w),
       writing: async (w) => {
         const file = await this.transcriptFile(w.uid, w.harnessId);
         // A SQLite store (Antigravity) writes its write-ahead log first.
@@ -1826,11 +1829,17 @@ export class Core {
       if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now(), { counts: toApprove(w.ask) })) throw new CoreError(409, 'that question was just answered', 'already_answered');
       const answering = asking;
       // One not yet seen in the conversation goes first: this one waits its turn behind it.
-      const ready = free && !gone && (answering || queued.length === 0) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
+      // At its usage limit it would refuse it: what another session or the host says waits in line for
+      // the reset, as the queue does. What you say goes in now, past those, which stay as they are: you
+      // see what it answers, and an answer is what lets them go. With one still to be seen, right after it.
+      const limited = free && !gone && this.atLimit(w);
+      const refused = limited && !owner && !launchChange;
+      const past = owner && !!w?.agent && this.views.limitedUntil(w) !== null ? { past: true as const } : {};
+      const ready = free && !gone && !refused && (answering || queued.length === 0 || (limited && owner)) && (answering || !w.agent || (!this.justSent(w.uid) && !this.queues.watching(w.uid) && (w.status === 'idle' || w.status === 'attention')));
       if (ready) {
         // Watched like a queued follow-up until the conversation shows it. An answer isn't:
         // it reaches the conversation as the agent's dialog records it, not as a message.
-        const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now() };
+        const sent: QueueItem = { id: o.id ?? randomUUID().slice(0, 8), ...(o.id ? { named: true } : {}), text, enter, at: now(), ...past };
         const mark = w.agent && !answering ? await this.queues.markFor(w, sent) : null;
         if (w.agent) {
           this.markSent(w.uid);
@@ -1880,12 +1889,17 @@ export class Core {
         enter,
         at: now(),
         ...(launchChange ? { launchChange } : {}),
+        ...past,
       };
       const queuedCount = this.queues.enqueue(target.uid, item);
       return { outcome: 'queued', windowId: target.windowId, resumed: target.resumed, queued: queuedCount, queueId: item.id, ...(fresh ? { starting: true } : {}), ...(held ? { held } : {}), ...(held === 'trust' ? { trust: true } : {}) };
     });
     // Out of the lock: a write under way holds up no key typed into the session.
     return queuedForGood(this.registry, target.uid, out);
+  }
+
+  private atLimit(w: WindowView): boolean {
+    return !!w.agent && w.status !== 'busy' && w.status !== 'waiting' && this.views.limitedUntil(w) !== null;
   }
 
   /** Every record of `ref`'s conversation here: a relaunch goes on with it under a new uid. One elsewhere keeps its own account of what went in. */

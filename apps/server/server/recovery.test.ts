@@ -1,10 +1,8 @@
 // What an agent's own error words say, and what they don't.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ensureMigrated, getDb } from './db.ts';
+import { migrated } from '../test/migrated.ts';
+import { getDb } from './db.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import type { WindowView } from './sessions.ts';
 import { classify, transcriptErrors, progressed } from './recovery/classify.ts';
@@ -39,8 +37,7 @@ test('transcript errors and progress, per harness', () => {
 });
 
 test('a crashed agent’s window that still looks busy isn’t the agent working again: it’s waited out, then restarted', async () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-  await ensureMigrated(path);
+  const path = await migrated();
   const restarted: string[] = [];
   const rec = { id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} };
   const engine = new RecoveryEngine(getDb(path), {
@@ -68,8 +65,7 @@ test('a crashed agent’s window that still looks busy isn’t the agent working
 });
 
 test('a limit that’s over while the window only looks busy is still continued; one really at work is left alone', async () => {
-  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-  await ensureMigrated(path);
+  const path = await migrated();
   const sent: string[] = [];
   const limit = JSON.stringify({ type: 'assistant', isApiErrorMessage: true, message: { content: [{ type: 'text', text: 'Claude AI usage limit reached|1' }] } });
   const lines: string[] = [];
@@ -111,8 +107,7 @@ test('an attempt that comes due while ah is down gets the same half minute, from
   const seconds = () => Math.floor(Date.now() / 1000);
   const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
   for (const settles of [true, false]) {
-    const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-    await ensureMigrated(path);
+    const path = await migrated();
     const sent: string[] = [];
     const lines: string[] = [];
     const start = () =>
@@ -150,9 +145,8 @@ test('an attempt that comes due while ah is down gets the same half minute, from
 });
 
 /** An engine with automatic recovery on, whose agent's conversation is what the test says it is. */
-async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[] }) {
-  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
-  await ensureMigrated(path);
+async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[]; path?: string }) {
+  const path = o.path ?? (await migrated());
   const did: string[] = [];
   let looks = 0;
   const engine = new RecoveryEngine(getDb(path), {
@@ -172,7 +166,8 @@ async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[
     changed: () => {},
   });
   const tick = (agent: string | null, status: string, more: object = {}) => engine.tick([{ uid: 'u1', agent, status, harnessId: 'c1', ...more } as unknown as WindowView]);
-  return { did, tick, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
+  const until = (more: object = {}) => engine.limitedUntil({ uid: 'u1', agent: harness, harnessId: 'c1', ...more } as unknown as WindowView);
+  return { did, tick, until, engine, path, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
 }
 const muse = (event: object) => JSON.stringify({ payload_type: 'runtime.session', payload: { kind: 'run', event } });
 
@@ -239,4 +234,73 @@ test('an agent whose conversation is a database is seen going on too, by when it
     if (how === 'refused') assert.ok(did.length > 1, 'no answer: tried again');
     else assert.deepEqual([did.length, state()], [how === 'by you' ? 0 : 1, undefined], how);
   }
+});
+
+test('at its limit until the time the provider named, and no longer than it takes the agent to go on', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const seconds = () => Math.floor(Date.now() / 1000);
+  const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
+  const line = (text: string, error = false) => JSON.stringify({ type: 'assistant', isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+  const resets = seconds() + 3590;
+  const notice = { limit: 'Session limit · resets 9am', limitResetsAt: seconds() + 3600 };
+
+  const lines: string[] = [];
+  const a = await engineOn('claude', { lines });
+  assert.equal(a.until(), null);
+  assert.equal(a.until(notice), notice.limitResetsAt, 'its screen says so before its conversation is read');
+  await a.tick('claude', 'busy');
+  lines.push(line(`Claude AI usage limit reached|${resets}`, true));
+  await a.tick('claude', 'idle', notice);
+  assert.equal(a.until(notice), resets, 'to the second in its conversation, to the minute on its screen');
+  later(3595);
+  assert.equal(a.until(notice), null, 'the reset has passed');
+
+  // More bought, or another account: it answers, and the notice is still on its screen.
+  const more: string[] = [];
+  const b = await engineOn('claude', { lines: more });
+  const again = { limit: 'Session limit · resets 2pm', limitResetsAt: seconds() + 7200 };
+  await b.tick('claude', 'busy');
+  more.push(line(`Claude AI usage limit reached|${again.limitResetsAt}`, true));
+  await b.tick('claude', 'idle', again);
+  assert.equal(b.until(again), again.limitResetsAt);
+  more.push(line('Done'));
+  await b.tick('claude', 'idle', again);
+  assert.equal(b.until(again), null, 'it went on');
+
+  // "Go on now": you may know better than the notice.
+  const c = await engineOn('claude', { lines: [] });
+  await c.tick('claude', 'idle', again);
+  assert.equal(c.until(again), again.limitResetsAt);
+  await c.engine.control('u1', 'retry', [{ uid: 'u1', agent: 'claude', status: 'idle', harnessId: 'c1' } as unknown as WindowView]);
+  assert.deepEqual([c.did, c.until(again)], [['Go on'], null]);
+});
+
+test('a limit the agent went on from stays over when ah starts again, and when it went on while ah was down', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const resets = Math.floor(Date.now() / 1000) + 5 * 86_400;
+  const line = (text: string, error = false) => JSON.stringify({ type: 'assistant', isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+  const notice = { limit: 'Weekly limit · resets Dec 25', limitResetsAt: resets + 30 };
+  const lines: string[] = [];
+  const before = await engineOn('claude', { lines });
+  await before.tick('claude', 'busy');
+  lines.push(line(`Claude AI usage limit reached|${resets}`, true));
+  await before.tick('claude', 'idle', notice);
+  assert.equal(before.until(notice), resets);
+
+  const during = await engineOn('claude', { lines, path: before.path });
+  await during.tick('claude', 'idle', notice);
+  assert.equal(during.until(notice), resets, 'still at it after a restart');
+  lines.push(line('Done'));
+  await during.tick('claude', 'idle', notice);
+  assert.equal(during.until(notice), null);
+
+  // Far enough back that the limit is no longer in the end of its conversation ah reads first.
+  const after = await engineOn('claude', { lines: [line('Done'), line('And the tests pass')], path: before.path });
+  await after.tick('claude', 'idle', notice);
+  assert.deepEqual([after.until(notice), after.state()], [null, undefined], 'the notice on its screen is the old one');
+
+  // Another House: it ran into its limit and went on, all while ah was down.
+  const down = await engineOn('claude', { lines: [line(`Claude AI usage limit reached|${resets}`, true), line('Done')] });
+  await down.tick('claude', 'idle', notice);
+  assert.deepEqual([down.until(notice), down.state()], [null, undefined]);
 });
