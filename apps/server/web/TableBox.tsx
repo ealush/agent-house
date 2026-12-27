@@ -15,7 +15,9 @@ const ROLES: [string, string][] = [
 function stack(el: HTMLElement) {
   const table = el.querySelector('table');
   if (!table) return;
-  const width = el.clientWidth;
+  // Without the room it opens on both sides while a row is lit (gui.css .jump-mark).
+  const { paddingLeft, paddingRight } = getComputedStyle(el);
+  const width = el.clientWidth - (parseFloat(paddingLeft) || 0) - (parseFloat(paddingRight) || 0);
   if (!width || width >= NARROW) return el.classList.remove('stacked');
   // As wide as it would be with every cell on one line. The box keeps its height meanwhile: were the
   // conversation shorter for that moment, the browser would scroll it up, and it stayed short of its end.
