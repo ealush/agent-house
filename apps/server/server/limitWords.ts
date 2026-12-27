@@ -26,19 +26,71 @@ function whenIn(clock: number, zone?: string): number {
 }
 
 const DAY = 86_400;
+/** A time as the CLIs write it: "3pm", "11:33 AM", "Oct 16, 7am", "Jan 3, 2027, 3pm", "Oct 16th, 2026 7:00 AM", with or without its zone behind it. */
+const TIME = String.raw`(?:[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th)?,? (?:\d{4},? )?)?\d{1,2}(?::\d{2})? ?[ap]\.?m\b(?: ?\([^)]*\))?`;
+
+type Wording = {
+  /** Its notice, from its first word up to its time: `limit` (which one, when it says) and `when`. */
+  says: RegExp;
+  /** How such a line begins on its screen, where nothing it says, prints or quotes begins so. */
+  own?: RegExp;
+  /** How far off (seconds) a time without its day can be, or that it's always today's. A day less three minutes, when it isn't said. */
+  dayless?: (limit: string) => number | 'today';
+  /** The seconds it cuts off the time it names, where nothing else tells when it's really over: that minute counts to its end. */
+  cuts?: number;
+  /** What `says` reads, as the CLI words it: {time} is one of its times. */
+  like: Record<string, string>;
+};
+
 /**
- * How far off (seconds) a time without its day can be: Claude Code leaves the day out up to 24 hours ahead,
- * a session's limit runs five. One that would be further has passed: a CLI cuts the seconds off, clocks differ.
+ * How each agent words its usage limit, from its own CLI. Which agent it is comes from the session, never from a word in
+ * the notice. An agent that isn't here passes its provider's words on: any of these.
  */
-const furthest = (limit: string) => (/^session/i.test(limit) ? 6 * 3600 : DAY - 180);
+export const WORDINGS: Record<string, Wording> = {
+  // Built by 2.1.20's source from these pieces, which 2.1.358 holds too. It leaves the day out up to 24 hours ahead.
+  // Fast mode has a limit of its own, which doesn't stop the agent.
+  claude: {
+    says: new RegExp(`^You['’](?:ve hit your (?!fast )(?:(?<limit>[^·.]{1,40}?) )?limit|re out of extra usage) ?· ?resets (?<when>${TIME})`, 'i'),
+    dayless: (limit) => (/^session/i.test(limit) ? 6 * 3600 : DAY - 180), // a session's runs five hours
+    like: {
+      "You've hit your session limit · resets {time}": 'Session limit',
+      "You've hit your weekly limit · resets {time}": 'Weekly limit',
+      "You've hit your Opus limit · resets {time}": 'Opus limit',
+      "You've hit your Sonnet limit · resets {time}": 'Sonnet limit',
+      "You've hit your org's monthly usage limit · resets {time}": "Org's monthly usage limit",
+      "You've hit your usage limit · resets {time}": 'Usage limit',
+      "You've hit your limit · resets {time}": 'Usage limit',
+      "You're out of extra usage · resets {time}": 'Usage limit',
+    },
+  },
+  // 0.180.0 (protocol/src/error.rs, UsageLimitReachedError). It leaves the day out for today only, and keeps its errors out
+  // of its conversation (rollout/src/policy.rs): its screen is all there is, where it begins them so (new_error_event).
+  codex: {
+    says: new RegExp(`^You['’]ve hit your usage limit\\b(?:(?!try again).)*try again at (?<when>${TIME})`, 'i'),
+    own: /^■ (?=You['’]ve hit your)/,
+    dayless: () => 'today',
+    cuts: 60,
+    like: {
+      'You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at {time}.': 'Usage limit',
+      'You’ve hit your usage limit. To get more access now, send a request to your admin or try again at {time}.': 'Usage limit',
+      'You’ve hit your usage limit for GPT-6 Spark. Switch to another model now, or try again at {time}.': 'Usage limit',
+      'You’ve hit your usage limit. Try again at {time}.': 'Usage limit',
+    },
+  },
+};
+
+/** Where a notice may begin. */
+const BEGINS = /(?=You['’](?:ve hit your (?!fast )|re out of extra usage))/gi;
+/** Without the marks of bold and code, which a conversation holds and a screen doesn't, on one line. */
+const plain = (text: string) => text.replace(/[*`]/g, '').replace(/\s+/g, ' ');
 
 /**
  * When "12am", "3:40pm (Europe/Berlin)", "11:33 AM", "Oct 16, 7am" or "Oct 16th, 2026 7:00 AM" is, said
- * at `from` (epoch seconds), of `limit` ("Session limit"): the first such moment after it, or the one before
- * when that's further than such a limit runs; with a day but no year the one nearest to it, on the clock of
- * the time zone it names. Null when it can't be read, or no such zone is known.
+ * at `from` (epoch seconds): the first such moment after it, or the one before when that's further off than
+ * `dayless`; with a day but no year the one nearest to it, on the clock of the time zone it names. Null when it
+ * can't be read, or no such zone is known.
  */
-export function resetTime(when: string, from: number, limit = ''): number | null {
+export function resetTime(when: string, from: number, dayless: number | 'today' = DAY - 180): number | null {
   const clock = when.match(/(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i);
   if (!clock) return null;
   const zone = when.match(/\(([^)]+)\)/)?.[1].trim();
@@ -54,51 +106,69 @@ export function resetTime(when: string, from: number, limit = ''): number | null
       if (day[3]) return on(Number(day[3]), month, Number(day[2]));
       return [y - 1, y, y + 1].map((year) => on(year, month, Number(day[2]))).reduce((a, b) => (Math.abs(b - from) < Math.abs(a - from) ? b : a));
     }
-    // Codex ("Usage limit") leaves the day out only for today.
-    const days = /^usage/i.test(limit) ? [0] : [-1, 0, 1];
-    return days.map((d) => on(y, said.getUTCMonth(), said.getUTCDate() + d)).find((at) => days.length === 1 || at > from + furthest(limit) - DAY)!;
+    const day0 = (d: number) => on(y, said.getUTCMonth(), said.getUTCDate() + d);
+    return dayless === 'today' ? day0(0) : [-1, 0, 1].map(day0).find((at) => at > from + dayless - DAY)!;
   } catch {
     return null; // no such time zone
   }
 }
 
-/**
- * The latest notice in `text`, as Claude Code ("You've hit your session limit · resets 12am
- * (Asia/Jerusalem)") and Codex ("You've hit your usage limit. … try again at 11:33 AM.", or for another
- * day "… at Oct 16th, 2026 7:00 AM.") word it. It ends with its time and zone, whatever follows, and is the
- * same with the marks of bold and code, which a conversation holds and a screen doesn't.
- */
-function worded(text: string): { kind: string; when: string } | null {
-  const last = text.slice([...text.matchAll(/You['’]ve hit your/gi)].at(-1)?.index ?? 0).replace(/[*`]/g, '').replace(/\s+/g, ' ');
-  const claude = last.match(/^You['’]ve hit your (\w+) limit ?· ?resets (?:((?:[A-Z][a-z]{2} \d{1,2},? (?:\d{4},? )?)?\d{1,2}(?::\d{2})? ?[ap]m)\b(?: ?(\([^)]*\)))?|([^(·]+?) ?(?:\(|·|$))/i);
-  if (claude) return { kind: `${claude[1][0].toUpperCase()}${claude[1].slice(1).toLowerCase()} limit`, when: claude[3] ? `${claude[2]} ${claude[3]}` : (claude[2] ?? claude[4]) };
-  const codex = last.match(/^You['’]ve hit your usage limit\b(?:(?!try again).)*try again at ((?:[A-Z][a-z]{2} \d{1,2}(?:st|nd|rd|th)?,? (?:\d{4} )?)?\d{1,2}(?::\d{2})? ?[ap]\.?m)/i);
-  return codex ? { kind: 'Usage limit', when: codex[1] } : null;
+type Said = { limit: string; when: string } & Pick<Wording, 'cuts'> & { dayless?: number | 'today' };
+
+/** The notice `text` begins with, in its agent's words. It ends with its time, whatever follows. */
+function worded(agent: string, text: string): Said | null {
+  const own = WORDINGS[agent];
+  for (const w of own ? [own] : Object.values(WORDINGS)) {
+    const m = plain(text).match(w.says)?.groups;
+    if (!m) continue;
+    const limit = m.limit ? `${m.limit[0].toUpperCase()}${m.limit.slice(1)} limit` : 'Usage limit';
+    return { limit, when: m.when, cuts: own?.cuts, dayless: own?.dayless?.(limit) };
+  }
+  return null;
 }
 
-/** The latest usage-limit notice in `text`, said at `at` (epoch seconds). Its zone is named only where it isn't the host's time. */
-export function limitNotice(text: string, at: number): LimitNotice | null {
-  const said = worded(text);
-  if (!said) return null;
-  const here = said.when.replace(/ \([^)]*\)$/, '');
-  const resetsAt = resetTime(said.when, at, said.kind);
-  return { label: `${said.kind} · resets ${resetsAt !== null && resetTime(here, at, said.kind) === resetsAt ? here : said.when}`, resetsAt };
+/** The latest notice in a text. */
+const latest = (agent: string, text: string) => worded(agent, text.split(BEGINS).at(-1)!);
+
+/** Its zone is named only where it isn't the host's time. */
+function read(said: Said, at: number): LimitNotice {
+  const here = said.when.replace(/ ?\([^)]*\)$/, '');
+  const resetsAt = resetTime(said.when, at, said.dayless);
+  return { label: `${said.limit} · resets ${resetsAt !== null && resetTime(here, at, said.dayless) === resetsAt ? here : said.when}`, resetsAt: resetsAt === null ? null : resetsAt + (said.cuts ?? 0) };
+}
+
+/** The latest usage-limit notice in `text`, said at `at` (epoch seconds) by or in the words of `agent`. */
+export function limitNotice(agent: string, text: string, at: number): LimitNotice | null {
+  const said = latest(agent, text);
+  return said && read(said, at);
+}
+
+/** What refused an agent, by its own error: its notice, or in words not known here a limit and when it resets. */
+export function refusalNotice(agent: string, text: string, at: number): LimitNotice | null {
+  const when = /\blimit/i.test(text) ? plain(text).match(new RegExp(`\\b(?:resets?|again|available)(?: at| on)? (${TIME})`, 'i'))?.[1] : undefined;
+  return limitNotice(agent, text, at) ?? (when ? read({ limit: 'Usage limit', when }, at) : null);
 }
 
 /** The labels of every notice in what was said, printed or written: `value` is a text, or anything that holds some. */
-export function noticesIn(value: unknown, at: number): string[] {
-  if (typeof value !== 'string') return value && typeof value === 'object' ? Object.values(value).flatMap((v) => noticesIn(v, at)) : [];
-  const each = new Set(value.split(/(?=You['’]ve hit your)/i).map((s) => s.slice(0, 400)));
-  return [...new Set([...each].slice(-50).flatMap((s) => limitNotice(s, at)?.label ?? []))];
+export function noticesIn(agent: string, value: unknown, at: number): string[] {
+  if (typeof value !== 'string') return value && typeof value === 'object' ? Object.values(value).flatMap((v) => noticesIn(agent, v, at)) : [];
+  const each = new Set(value.split(BEGINS).map((s) => s.slice(0, 400)));
+  return [...new Set([...each].slice(-50).flatMap((s) => limitNotice(agent, s, at)?.label ?? []))];
 }
 
-/** The lines of a screen a notice counts in: one further up is a while ago. */
-const lowest = (tail: string[]) => tail.slice(-15).join(' ');
+/** The notice on an agent's screen: in the lines at its bottom (one further up is a while ago), and its own where it can be told from a quote. */
+function shown(agent: string, tail: string[]): Said | null {
+  const low = tail.slice(-15);
+  const own = WORDINGS[agent]?.own;
+  if (!own) return latest(agent, low.join(' '));
+  const at = low.findLastIndex((l) => own.test(l));
+  return at < 0 ? null : worded(agent, low.slice(at).join(' ').replace(own, ''));
+}
 
 /** The notice on an agent's screen by its own words, to tell one from the next; '' when there's none. */
-export function noticeOn(tail: string[]): string {
-  const said = worded(lowest(tail));
-  return said ? `${said.kind} ${said.when}` : (agyQuota(tail) ?? '');
+export function noticeOn(agent: string, tail: string[]): string {
+  const said = shown(agent, tail);
+  return said ? `${said.limit} ${said.when}` : agent === 'gemini' ? (agyQuota(tail) ?? '') : '';
 }
 
 /**
@@ -112,15 +182,22 @@ export function noticeSince(was: { text: string; at: number } | undefined, notic
 }
 
 /**
- * An agent's usage-limit notice at the bottom of its screen, as the CLIs word it (`worded`), or agy's
+ * An agent's usage-limit notice at the bottom of its screen, in its words (WORDINGS), or agy's
  * "Individual quota reached. … Resets in 1h8m36s." `at`: when ah first saw it (agy's countdown runs from
  * there); the notice stays on screen after the reset, so it counts only until then.
  */
-export function screenLimit(tail: string[], at: number, now: number): string | null {
-  const span = agyQuota(tail)?.match(/Resets in\s+((?:\d+d)?(?:\d+h)?(?:\d+m)?(?:\d+s)?)\b/i)?.[1];
+export function screenLimit(agent: string, tail: string[], at: number, now: number): LimitNotice | null {
+  const span = agent === 'gemini' && agyQuota(tail)?.match(/Resets in\s+((?:\d+d)?(?:\d+h)?(?:\d+m)?(?:\d+s)?)\b/i)?.[1];
   const agy = span ? clockAfter(at, span) : undefined;
-  const notice = limitNotice(lowest(tail), at) ?? (agy ? { label: `Quota reached · resets ${agy}`, resetsAt: resetTime(agy, at) } : null);
-  return !notice || (notice.resetsAt !== null && now >= notice.resetsAt) ? null : notice.label;
+  const said = shown(agent, tail);
+  const notice = said ? read(said, at) : agy ? { label: `Quota reached · resets ${agy}`, resetsAt: resetTime(agy, at) } : null;
+  return !notice || (notice.resetsAt !== null && now >= notice.resetsAt) ? null : notice;
+}
+
+/** What an agent's screen says of a limit at this look. `seen`: its notice and since when it stands there, to be kept for the next. */
+export function limitSeen(agent: string, tail: string[], was: { text: string; at: number } | undefined, busy: boolean, now: number): { seen: { text: string; at: number } | undefined; notice: LimitNotice | null } {
+  const seen = noticeSince(was, noticeOn(agent, tail), busy, now);
+  return { seen, notice: screenLimit(agent, tail, seen?.at ?? now, now) };
 }
 
 /**

@@ -3,7 +3,7 @@
 // screen) in, a reason and any retry hint out. Unknown text is `unknown`, never
 // guessed into something recoverable.
 import type { Entry } from '../feed/schema.ts';
-import { limitNotice, noticesIn } from '../limitWords.ts';
+import { noticesIn, refusalNotice, WORDINGS } from '../limitWords.ts';
 
 export type Reason = 'rate_limit' | 'provider_unavailable' | 'credentials' | 'network' | 'process_exit' | 'unknown';
 
@@ -43,12 +43,12 @@ function epochOf(text: string): number | undefined {
   return m ? Number(m[1]) : undefined;
 }
 
-/** `at`: when it was said (epoch seconds), when that's known: "resets 3pm" is a time only from then. */
-export function classify(text: string, at?: number): Finding {
+/** `at`: when it was said (epoch seconds), when that's known: "resets 3pm" is a time only from then. `agent`: whose error it is. */
+export function classify(text: string, at?: number, agent = ''): Finding {
   const t = text.slice(0, 4000);
-  if (CREDENTIALS.test(t) && !RATE.test(t)) return { reason: 'credentials', retryable: false, text: t };
-  if (RATE.test(t)) {
-    const said = limitNotice(t, at ?? Date.now() / 1000);
+  const said = refusalNotice(agent, t, at ?? Date.now() / 1000);
+  if (CREDENTIALS.test(t) && !said && !RATE.test(t)) return { reason: 'credentials', retryable: false, text: t };
+  if (said || RATE.test(t)) {
     const resetsAt = epochOf(t) ?? (at ? said?.resetsAt : undefined);
     const retryAfter = retryAfterOf(t);
     return { reason: 'rate_limit', retryable: true, text: t, ...(resetsAt ? { resetsAt } : {}), ...(at && resetsAt && resetsAt <= at ? { late: at } : {}), ...(retryAfter ? { retryAfter } : {}), ...(said ? { notice: said.label } : {}) };
@@ -116,13 +116,15 @@ function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: numb
 /**
  * The usage limits these lines quote, as `limitNotice` labels them: an agent, or you, that words a notice isn't
  * refused by it, nor when a command prints one or it writes one into a file: those stand on its screen too.
+ * None where its screen tells its own notice from those.
  */
 export function quotedIn(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): string[] {
+  if (WORDINGS[adapter]?.own) return [];
   return lines.flatMap((line) => {
-    const d = /hit your/i.test(line) ? read(line) : null;
+    const d = /hit your|out of extra/i.test(line) ? read(line) : null;
     if (!d || errorIn(adapter, d) !== null) return [];
     const at = Date.parse(d.timestamp) || Date.now();
-    return noticesIn(d.message ?? (d.type === 'response_item' ? d.payload : entry?.(d, 0)?.parts.filter((p) => p.type !== 'notice')), at / 1000);
+    return noticesIn(adapter, d.message ?? (d.type === 'response_item' ? d.payload : entry?.(d, 0)?.parts.filter((p) => p.type !== 'notice')), at / 1000);
   });
 }
 
