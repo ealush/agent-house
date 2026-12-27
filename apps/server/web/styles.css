@@ -9436,8 +9436,9 @@ ul.queue-items {
 }
 
 /* Came in the place of a request whose answer the host just refused, or stands for something else than a moment ago:
-   its answers rest a moment (askGuard.ts). */
-[data-rests] {
+   its answers rest a moment (askGuard.ts). So do those of a request something lies over (TerminalSurface.tsx). */
+[data-rests],
+.term-foot.unseen :is(.ask-option, .actions .btn:not([data-harmless])) {
   opacity: 0.55;
   pointer-events: none;
 }

@@ -9,6 +9,7 @@ import { useStill } from './still.ts';
 import { Terminal, type TerminalHandle } from './Terminal.tsx';
 import { KeyBar } from './KeyBar.tsx';
 import { cardRoom } from './terminalLook.ts';
+import { inSight, steadily } from './inSight.ts';
 import { applyModifiers } from './terminalKeys.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
 import { shortcutTitle } from './shortcuts.tsx';
@@ -19,6 +20,10 @@ import { noFilesFor } from './machines.ts';
 import { toast } from './toast.tsx';
 import { useAsked } from './asks.ts';
 import { Icon } from './icons.tsx';
+
+/** What answers a request on its card, and the keys that only move you there. */
+const ANSWERS = '.ask-option, .actions .btn:not([data-harmless])';
+const MOVES = /^(Tab|Escape|Arrow.*|Shift|Control|Alt|Meta)$/;
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
@@ -47,6 +52,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     },
     focus: () => term.current?.focus(),
     focusAsk: () => askRef.current?.focus() ?? false,
+    seesAsk: () => sees.current(),
     selection: () => term.current?.selection() ?? '',
   }));
 
@@ -85,6 +91,45 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const room = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const asked = useRef<string | null | undefined>(null);
+  const sees = useRef((): boolean => true);
+  // No answer to what you can't see: a notice, a menu, a phone's keyboard, whatever is over it. Looked at as you press, and
+  // now and then for how the answers look.
+  useLayoutEffect(() => {
+    const foot = over.current;
+    if (!foot || !card) return;
+    const steady = steadily(() => {
+      const said = foot.querySelector('.ask-command');
+      return !said || inSight(said, foot);
+    });
+    const look = () => {
+      const read = steady();
+      foot.classList.toggle('unseen', !read);
+      return read;
+    };
+    sees.current = look;
+    /** As the pointer came down: that press may be what took it away. */
+    let blind = false;
+    const down = () => void (blind = !look());
+    const stop = (e: Event) => {
+      const key = e instanceof KeyboardEvent;
+      if (key ? MOVES.test(e.key) : !(e.target as Element).closest(ANSWERS)) return;
+      if (look() && !(blind && (e as MouseEvent).detail > 0)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    foot.addEventListener('pointerdown', down, true);
+    foot.addEventListener('click', stop, true);
+    foot.addEventListener('keydown', stop, true);
+    const timer = window.setInterval(look, 150);
+    return () => {
+      sees.current = () => true;
+      foot.classList.remove('unseen');
+      foot.removeEventListener('pointerdown', down, true);
+      foot.removeEventListener('click', stop, true);
+      foot.removeEventListener('keydown', stop, true);
+      window.clearInterval(timer);
+    };
+  }, [card, w.askId]);
   useLayoutEffect(() => {
     const [box, foot] = [room.current, over.current];
     if (!box || !foot || !card) return term.current?.cover(0);

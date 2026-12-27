@@ -728,10 +728,10 @@ export function Session({ w, client: hub, windows, clientFor, narrow, touch: tou
   useCommand('terminate', () => {
     void kill();
   }, active);
-  // The chord pressed twice doesn't answer the prompt that came in between. Nor is there a yes where its card has no room for what it asks.
+  // The chord pressed twice doesn't answer the prompt that came in between. Nor is there a yes where what its card asks isn't in sight.
   const shown = useAskShown(w);
   const came = useAskCame(w);
-  useCommand('approve', () => { if (mayAnswerFromAfar(shown, came) && !body.current?.querySelector('.no-room')) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
+  useCommand('approve', () => { if (mayAnswerFromAfar(shown, came) && surface.current?.seesAsk?.() !== false) onAnswer(w, 'approve'); }, active && w.answerable && w.status === 'waiting');
   useCommand('deny', () => { if (mayAnswerFromAfar(shown, came)) onAnswer(w, 'deny'); }, active && (w.answerable || !!w.denies) && w.status === 'waiting');
   useCommand('reply', reply, active);
   useCommand('focus-main', focusInput, active);

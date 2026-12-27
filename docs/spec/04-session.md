@@ -76,7 +76,9 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   heading; the terminal's last two rows. Then the answers scroll, under what they answer, which stays: a Yes that can be
   pressed never stands without the beginning of what it's for, and a sign that there's more of it, wherever the card is
   scrolled to. A fade over the card's edge says more answers are below, and another request starts at its beginning. Where even that has no
-  room the card offers no answer, nor do its keys, and says to answer in the terminal or make the window taller. Typing and
+  room the card offers no answer, nor do its keys, and says to answer in the terminal or make the window taller. Nor does it while
+  anything lies over what it asks (`inSight.ts`: a menu, a notice, a phone's keyboard, by what is on top there), and for
+  400 ms after: its answers are faded, and no press or key gives one. A phone's notices keep off it (`corner.ts`). Typing and
   the next request bring the terminal back to its last words.
 - **Terminal pool:** a terminal you leave is parked 4 s and adopted if you come
   back; "Attaching…" shows only after 400 ms.
