@@ -102,6 +102,8 @@ const parse = <T>(s: string, d: T): T => {
 
 type Mark = { failure?: number; at?: number; notices?: string[] };
 const markOf = (row: Row) => parse<Mark>(row.markJson, {});
+/** How long its transcript was when it failed, or at the last attempt: what follows is what it did since. -1 when that isn't known. */
+const failedAt = (row: Row): number => (row.state === 'resuming' ? parse<{ mark?: number }>(row.lastAttemptJson, {}).mark : markOf(row).failure) ?? -1;
 /** A limit's notices, as `limitNotice` labels them: the one it was recorded from, and what its screen has said of it since. */
 const noticesOf = (row: Row): string[] => markOf(row).notices ?? [limitNotice(row.evidence, row.createdAt)?.label ?? row.evidence];
 const together = (a: string[], b: Array<string | null | undefined>) => [...new Set([...a, ...b.filter((x) => !!x) as string[]])].slice(-6);
@@ -304,9 +306,10 @@ export class RecoveryEngine {
         if (open && (await this.answeredSince(t, row))) await this.resolve(key, goingAgain(row), w.limit);
       } else if (t) {
         const from = this.offsets.get(key);
-        // First look (a new session, or after a restart): at the end of what's there.
+        // First look (a new session, or after a restart): at the end of what's there, and not again at a
+        // failure already noted, which the agent may just have been told to go on from.
         const end = from ?? (await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0;
-        const got = await this.deps.readLines(t.file, from ?? Math.max(0, end - 256 * 1024)).catch(() => null);
+        const got = await this.deps.readLines(t.file, from ?? Math.max(0, open ? failedAt(row) : 0, end - 256 * 1024)).catch(() => null);
         this.offsets.set(key, got?.size ?? end);
         const lines = got?.lines ?? [];
         const is = standing(t.adapter, lines);
@@ -317,7 +320,7 @@ export class RecoveryEngine {
         const limited = f?.reason === 'rate_limit';
         // The agent answered since it failed: whoever moved it on, and while ah was down too, it's going
         // again. At the first look only what follows that failure tells: the end can hold older ones.
-        if (open && (from === undefined ? await this.answeredAfter(t, row) : is.answered)) await this.resolve(key, goingAgain(row), w.limit, f?.notice);
+        if (open && (from === undefined ? await this.wentOn(t, row) : is.answered)) await this.resolve(key, goingAgain(row), w.limit, f?.notice);
         else if (is.answered) {
           // A limit it went on from: its notice, still on the screen, isn't news.
           if (limited && !open) this.over(key, f.resetsAt, [f.notice]);
@@ -340,11 +343,15 @@ export class RecoveryEngine {
     await this.due(windows);
   }
 
-  /** Whether the agent answered since it failed, by the lines written after that. */
-  private async answeredAfter(t: { file: string; adapter: string }, row: Row): Promise<boolean> {
-    const mark = markOf(row).failure ?? -1;
+  /**
+   * Whether the agent went on since it failed, or since the last attempt, by its conversation. At a
+   * limit only an answer says so: a message to it, or a command of yours (/usage), it may refuse.
+   */
+  private async wentOn(t: { file: string; adapter: string }, row: Row): Promise<boolean> {
+    if (isDatabase(t.adapter)) return this.answeredSince(t, row);
+    const mark = failedAt(row);
     const got = mark > 0 ? await this.deps.readLines(t.file, mark).catch(() => null) : null;
-    return !!got && standing(t.adapter, got.lines).answered;
+    return !!got && (row.reason === 'rate_limit' ? standing(t.adapter, got.lines).answered : progressed(t.adapter, afterLastError(t.adapter, got.lines)));
   }
 
   /**
@@ -420,15 +427,7 @@ export class RecoveryEngine {
     const last = parse<{ id?: string }>(row.lastAttemptJson, {});
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
-    const failure = markOf(row).failure ?? -1;
-    if (t && isDatabase(t.adapter)) {
-      if (await this.answeredSince(t, row)) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
-    } else if (t && failure >= 0) {
-      const since = await this.deps.readLines(t.file, failure).catch(() => null);
-      // At a limit a command of your own (/usage) moves nothing on: only an answer does.
-      const moved = row.reason === 'rate_limit' ? (is: string[]) => standing(t.adapter, is).answered : (is: string[]) => progressed(t.adapter, is) && !transcriptErrors(t.adapter, is).length;
-      if (since && moved(since.lines)) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
-    }
+    if (t && (await this.wentOn(t, row))) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
     const attempts = row.attempts + 1;
     const id = `rc${attempts}-${row.key.replace(/[^\w]/g, '').slice(-12)}`;
     this.actions.push(now());

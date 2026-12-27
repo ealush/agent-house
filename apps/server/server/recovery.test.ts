@@ -304,3 +304,78 @@ test('a limit the agent went on from stays over when ah starts again, and when i
   await down.tick('claude', 'idle', notice);
   assert.deepEqual([down.until(notice), down.state()], [null, undefined]);
 });
+
+test('ah starting again between a “Go on” and the answer doesn’t send it twice, nor hold on to a failure the agent got past', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
+  const line = (type: string, text: string, error = false) => JSON.stringify({ type, isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+  const limit = (inSeconds: number) => line('assistant', `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + inSeconds}`, true);
+  const told = async (lines: string[]) => {
+    const a = await engineOn('claude', { lines });
+    await a.tick('claude', 'busy');
+    lines.push(limit(5));
+    await a.tick('claude', 'idle');
+    later(10);
+    await a.tick('claude', 'idle');
+    assert.deepEqual([a.did, a.state()], [['Go on'], 'resuming']);
+    return a.path;
+  };
+  const hour = async (e: Awaited<ReturnType<typeof engineOn>>) => {
+    for (let i = 0; i < 6; i++) {
+      later(700);
+      await e.tick('claude', 'idle');
+    }
+  };
+
+  // It answered while ah was down.
+  const one = [line('user', 'Fix it'), line('assistant', 'On it')];
+  const b = await engineOn('claude', { lines: one, path: await told(one) });
+  one.push(line('user', 'Go on'), line('assistant', 'Done'));
+  await b.tick('claude', 'idle');
+  assert.equal(b.state(), undefined, 'going again, as if ah had been there');
+  await hour(b);
+  assert.deepEqual(b.did, []);
+
+  // ah was back before it wrote a word: the limit it was told to go on from isn't a new one.
+  const two = [line('user', 'Fix it'), line('assistant', 'On it')];
+  const c = await engineOn('claude', { lines: two, path: await told(two) });
+  await c.tick('claude', 'idle');
+  await c.tick('claude', 'idle');
+  assert.deepEqual([c.did, c.state()], [[], 'resuming']);
+  two.push(line('user', 'Go on'), line('assistant', 'Done'));
+  await c.tick('claude', 'idle');
+  assert.equal(c.state(), undefined);
+
+  // It ran into the next limit instead: that one is.
+  const three = [line('user', 'Fix it'), line('assistant', 'On it')];
+  const d = await engineOn('claude', { lines: three, path: await told(three) });
+  three.push(line('user', 'Go on'), limit(3600));
+  await d.tick('claude', 'idle');
+  assert.deepEqual([d.did, d.state()], [[], 'scheduled']);
+
+  // Waiting for its reset, and gone on by itself while ah was down: nothing waits any more.
+  const four = [line('user', 'Fix it'), line('assistant', 'On it')];
+  const e = await engineOn('claude', { lines: four });
+  await e.tick('claude', 'busy');
+  four.push(limit(3600));
+  await e.tick('claude', 'idle');
+  assert.ok(e.until());
+  four.push(line('user', 'I bought more'), line('assistant', 'Done'));
+  const f = await engineOn('claude', { lines: four, path: e.path });
+  await f.tick('claude', 'idle');
+  assert.deepEqual([f.state(), f.until()], [undefined, null]);
+  await hour(f);
+  assert.deepEqual(f.did, []);
+
+  // One that crashed had worked before it did: that's no going on, and it's still told.
+  const five = [line('user', 'Fix it'), line('assistant', 'On it')];
+  const g = await engineOn('claude', { lines: five });
+  await g.tick('claude', 'busy');
+  await g.tick(null, 'idle');
+  const h = await engineOn('claude', { lines: five, path: g.path });
+  for (let i = 0; i < 8 && !h.did.includes('Go on') && !g.did.includes('Go on'); i++) {
+    later(10);
+    await h.tick(h.did.includes('restart') || g.did.includes('restart') ? 'claude' : null, 'idle');
+  }
+  assert.deepEqual([...g.did, ...h.did], ['restart', 'Go on']);
+});
