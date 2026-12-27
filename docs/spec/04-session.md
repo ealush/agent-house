@@ -146,7 +146,7 @@ older pages on demand). Same live session; switching views restarts nothing.
   are earlier ones. The arrow to the end brings you back. A link in the quote opens the link; holding, swiping and
   the message's own actions (a tap beside the quote) are as before. Reduce Motion: no glide, only the mark.
   VoiceOver has "Go to the quoted text" among the message's actions, one for each quote; reading message by message
-  from the keyboard, Return goes to the message's quotes, one after another.
+  from the keyboard, `q` goes to the message's quotes, one after another (beside `c`, copy, and `r`, restore).
 - **Reacting to a reply**: a few common answers to one block of a reply (a
   paragraph, a list's item, a code block, a table), each sent at once, as your
   message: 👍 Agree, 👎 Disagree, ❓ Explain, ✅ Do it, 🚢 Ship it, in that order

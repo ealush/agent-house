@@ -48,6 +48,8 @@ struct TranscriptContent: Equatable {
     }
 
     var blocks: [FeedBlock] = []
+    /// The oldest entry of the feed they were made from: what says that a page read in is among them.
+    var oldest: Int?
     var ends: [String: TurnEnd] = [:]
     /// The blocks that start another day than the one before them, with their time.
     var dayBreaks: [String: Double] = [:]
@@ -169,6 +171,7 @@ struct TranscriptCollection: View {
         let blocks = shownBlocks
         let content = TranscriptContent(
             blocks: blocks,
+            oldest: session.feed.entries.first?.seq,
             ends: session.turnEnds,
             dayBreaks: session.dayBreaks(blocks),
             outgoing: session.outgoing,
@@ -1366,16 +1369,22 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
                     if !Task.isCancelled { self?.scene.toast(Self.lookingWords) }
                 }
             }
+            let oldest = content.oldest
             guard await session.loadOlder() == .added else { break }
-            // The page is in the rows once SwiftUI has handed it over.
-            for _ in 0..<20 where content.blocks.first?.seq != session.blocks.first?.seq { try? await Task.sleep(for: .milliseconds(25)) }
+            // The page is in the feed a moment after the host's answer, and in the rows a moment after that, longer
+            // on a busy device: looked through before, the oldest one read as not there.
+            for _ in 0..<400 where !Task.isCancelled && (content.oldest == oldest || !upToDate) { try? await Task.sleep(for: .milliseconds(25)) }
             guard !Task.isCancelled else { return }
+            guard content.oldest != oldest, upToDate else { break }
         }
         guard !Task.isCancelled else { return }
         looked()
         // Further back than was looked, or the host didn't answer: that isn't "not there".
-        scene.toast(session.feed.hasOlder ? "Not found in the messages loaded so far" : "Not found in this conversation")
+        scene.toast(session.feed.hasOlder || !upToDate ? "Not found in the messages loaded so far" : "Not found in this conversation")
     }
+
+    /// Whether the rows have all that the feed has, back to its oldest.
+    private var upToDate: Bool { content.oldest == session.feed.entries.first?.seq }
 
     private func blocks(before item: TranscriptItem) -> [(offset: Int, block: FeedBlock)] {
         let all = Array(content.blocks.enumerated()).map { (offset: $0.offset, block: $0.element) }
@@ -1412,14 +1421,14 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
     // MARK: Reading message by message
 
     /// The keyboard onto the newest message, to read back from (↑↓ or k/j, c copies, r restores
-    /// the code to before it, Return goes to what it quotes, Esc goes back to the composer).
+    /// the code to before it, q goes to what it quotes, Esc goes back to the composer).
     func browse() -> Bool {
         guard !content.blocks.isEmpty else { return false }
         move(to: content.blocks.count - 1)
         return true
     }
 
-    /// Which of a message's quotes Return goes to next.
+    /// Which of a message's quotes "q" goes to next.
     private var quoteTurn = 0
 
     private func move(to index: Int) {
@@ -1477,8 +1486,8 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
         case "r" where session.reach.actions:
             session.restoreRequest = content.blocks[current].text
             session.panel = .snapshots
-        case .return:
-            // The next of its quotes each time.
+        case "q":
+            // To what it quotes, the next of its quotes each time.
             let block = content.blocks[current], quotes = block.isYours ? Markdown.quotes(block.text) : []
             guard !quotes.isEmpty else { return false }
             goToQuoted(quotes[quoteTurn % quotes.count], from: item(block.id))
