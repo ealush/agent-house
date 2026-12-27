@@ -1,0 +1,29 @@
+{
+  "about": [
+    "What a row of a table in a reply says when it's quoted by itself, and which columns are numbers: one list for the web client (apps/server/web/tableRows.ts) and the app.",
+    "rows: each row under the names, in words that make sense alone: its cells in order, \" · \" between them, each but the first after its column's name. An empty cell isn't there, nor its name. Words only, without their marks, spaces drawn as one. A cell past the last column isn't part of the table, as Markdown has it. A row that says nothing is \"\", and can't be quoted.",
+    "numbers: the columns, counted from 0 and never the first, whose cells are all numbers, with one at least; they stand at the column's end. A number is one by `number`; a cell that says `nothing` doesn't stop a column from being numbers. Both are regular expressions over the cell's words.",
+    "text: the reply's Markdown, one table."
+  ],
+  "number": "^[<>≤≥≈~±+−-]*\\s?[$€£₪]?\\d[\\d.,:/\\u00a0\\u202f]*( of \\d+)?\\s?(%|×|x|k|K|M|B|ms|s|m|min|h|d|px|pt|KB|KiB|MB|MiB|GB|GiB)?$",
+  "nothing": "^(|[-–—]|n/a)$",
+  "cases": [
+    {"name": "each cell after its column's name, the first without", "text": "| Reader | Stopped at | Now |\n|---|---|---|\n| New to Macs | Looked for Terminal | The first step shows it |\n| No GitHub yet | Step 2 | GitHub is the last step |", "rows": ["New to Macs · Stopped at Looked for Terminal · Now The first step shows it", "No GitHub yet · Stopped at Step 2 · Now GitHub is the last step"], "numbers": []},
+    {"name": "marks aside, the words are the cells'", "text": "| Case | **Result** |\n|---|---|\n| **Two** presses | `refund()` runs [once](https://example.com) |", "rows": ["Two presses · Result refund() runs once"], "numbers": []},
+    {"name": "an empty cell isn't there, nor its name; a dash is said", "text": "| Case | Before | Now |\n|---|---|---|\n| Two presses |  | One refund |\n| No answer | Said done | — |", "rows": ["Two presses · Now One refund", "No answer · Before Said done · Now —"], "numbers": []},
+    {"name": "an empty first cell: the others all keep their names", "text": "| Case | Before | Now |\n|---|---|---|\n|  | Said done | Says why |", "rows": ["Before Said done · Now Says why"], "numbers": []},
+    {"name": "a column without a name", "text": "| Case |  |\n|---|---|\n| Two presses | One refund |", "rows": ["Two presses · One refund"], "numbers": []},
+    {"name": "the rows are counted", "text": "| # | Found |\n|---|---|\n| 1 | Refunds can pay out twice |", "rows": ["1 · Found Refunds can pay out twice"], "numbers": []},
+    {"name": "a row with fewer cells, and one with more than there are columns", "text": "| Case | Before | Now |\n|---|---|---|\n| One | Two |\n| One | Two | Three | Four |", "rows": ["One · Before Two", "One · Before Two · Now Three"], "numbers": []},
+    {"name": "a row with nothing in it", "text": "| Case | Now |\n|---|---|\n|  |  |\n| One | Two |", "rows": ["", "One · Now Two"], "numbers": []},
+    {"name": "one column", "text": "| Page |\n|---|\n| Orders |", "rows": ["Orders"], "numbers": []},
+    {"name": "right to left", "text": "| עמוד | מצב |\n|---|---|\n| הזמנות | נטען פעמיים |", "rows": ["הזמנות · מצב נטען פעמיים"], "numbers": []},
+    {"name": "numbers", "text": "| p95 | Before | After |\n|---|---|---|\n| Users | 820 ms | **310 ms** |\n| Refunds | 380 ms | 520 ms |", "rows": ["Users · Before 820 ms · After 310 ms", "Refunds · Before 380 ms · After 520 ms"], "numbers": [1, 2]},
+    {"name": "numbers of every kind, and none", "text": "| Page | Size | Change | Passed | Cost |\n|---|---|---|---|---|\n| Orders | 193.6 KiB | +1.3 % | 53/53 | $12 |\n| Refunds | 1,204 KiB | −4% | 20 of 20 | — |\n| Emails | <1 MB |  | 12 | n/a |", "rows": ["Orders · Size 193.6 KiB · Change +1.3 % · Passed 53/53 · Cost $12", "Refunds · Size 1,204 KiB · Change −4% · Passed 20 of 20 · Cost —", "Emails · Size <1 MB · Passed 12 · Cost n/a"], "numbers": [1, 2, 3, 4]},
+    {"name": "one word among them, and it's words", "text": "| Page | Size | Time |\n|---|---|---|\n| Orders | 12 KB | 590 ms |\n| Refunds | small | 380 ms |", "rows": ["Orders · Size 12 KB · Time 590 ms", "Refunds · Size small · Time 380 ms"], "numbers": [2]},
+    {"name": "a column of nothing isn't numbers", "text": "| Page | Size | Note |\n|---|---|---|\n| Orders | 12 | — |\n| Refunds | 14 |  |", "rows": ["Orders · Size 12 · Note —", "Refunds · Size 14"], "numbers": [1]},
+    {"name": "the first row is short", "text": "| Page | Before | After |\n|---|---|---|\n| Orders |\n| Refunds | 380 | 520 |", "rows": ["Orders", "Refunds · Before 380 · After 520"], "numbers": [1, 2]},
+    {"name": "a pull request, a place and a version aren't numbers", "text": "| What | Change | Where | From |\n|---|---|---|---|\n| Refunds | #109 | refunds.ts:88 | v1.2 |", "rows": ["Refunds · Change #109 · Where refunds.ts:88 · From v1.2"], "numbers": []},
+    {"name": "no rows", "text": "| Page | Size |\n|---|---|", "rows": [], "numbers": []}
+  ]
+}
