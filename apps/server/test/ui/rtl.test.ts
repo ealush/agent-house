@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { devices, type Locator } from 'playwright-core';
 import { http, until } from '../helpers.ts';
+import { CARET } from './caretKeys.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 
 const skip = chrome ? false : 'no Chromium';
@@ -240,10 +241,10 @@ test("the box's direction is the line the caret is in: typed, erased, arrowed be
   assert.equal(await box.inputValue(), 'שלום');
   assert.equal(await dir(), 'rtl');
   // In a Hebrew line the left arrow goes on, and the right one back.
-  await page.keyboard.press('Home');
+  await page.keyboard.press(CARET.lineStart);
   await page.keyboard.press('ArrowLeft');
   assert.equal(await box.evaluate((el: HTMLTextAreaElement) => el.selectionStart), 1);
-  await page.keyboard.press('End');
+  await page.keyboard.press(CARET.lineEnd);
   for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
   assert.equal(await dir(), '');
   assert.deepEqual(await around(), empty, 'empty again: everything where it was');

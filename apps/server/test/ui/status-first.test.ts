@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { build } from 'vite';
+import { CARET } from './caretKeys.ts';
 import { withoutWorker } from './withoutWorker.ts';
 import { overHttp } from './overHttp.ts';
 
@@ -135,8 +136,8 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     const message = 'בדוק את payments.ts\npnpm test';
     await box.fill(message);
     assert.equal(await box.getAttribute('dir'), 'ltr');
-    await box.press('Control+Home');
-    await box.press('Shift+End');
+    await box.press(CARET.top);
+    await box.press(CARET.takeRtlLine);
     assert.ok(await box.evaluate((e: HTMLTextAreaElement) => e.selectionStart !== e.selectionEnd));
     assert.equal(await box.getAttribute('dir'), 'rtl');
     if (width > 500) await box.press('Enter');

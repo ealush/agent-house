@@ -8,6 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { contrast, statusTones } from '../../web/statusColors.ts';
+import { CARET } from './caretKeys.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -66,7 +67,7 @@ test('state vocabulary, rendered contrast, keyboard feedback and mixed-script in
     assert.equal(await input.getAttribute('dir'), 'rtl');
     await input.fill('בדוק את payments.ts\npnpm test');
     assert.equal(await input.getAttribute('dir'), 'ltr');
-    await input.press('Control+Home');
+    await input.press(CARET.top);
     assert.equal(await input.getAttribute('dir'), 'rtl');
     await p.close();
   }
