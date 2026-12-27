@@ -37,7 +37,10 @@ func onlyAQuestionsWordsTakeAHyphen(size: UIContentSizeCategory) throws {
     var dto = try JSONDecoder().decode(SessionDTO.self, from: JSONSerialization.data(withJSONObject: object))
     dto.ask = AskDTO(kind: .screen, text: words, questions: nil, options: [.init(key: "1", label: "Ja"), .init(key: "2", label: "Ja, und für \(word) nicht mehr fragen"), .init(key: "3", label: "Yes, and don't ask again for podman-compose and containerization \(word)")], dialog: nil)
     let request = AskPanelView(target: AskTarget(row: SessionRow(key: "u1", host: "box", isLocal: true, dto: dto), hub: HubStore(api: api)) { _, _ in })
-    let command = AskSummaryView(parts: AskParts(AskDTO(kind: .command, text: "Bash command\n./pruefen \(word)\n\(words)\nDo you want to proceed?", questions: nil, options: nil, dialog: nil)), showTerminalText: true)
+    let run = AskDTO(kind: .command, text: "Bash command\n./pruefen \(word)\n\(words)\nDo you want to proceed?", questions: nil, options: nil, dialog: nil)
+    let command = AskSummaryView(parts: AskParts(run, detail: "$ ./pruefen \(word)"), showTerminalText: true)
+    // Without the host's word where the command ends, its second row is the command too, not what it's for.
+    #expect(AskParts(run).command == "./pruefen \(word)\n\(words)" && AskParts(run).description == nil)
     let job = JobDecisionCard(decision: JobsStateDTO.Waiting(id: "jb-1", name: "Regeln", runId: "jr-1", title: words, body: words), model: JobsModel(api: api))
     let question = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words, header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput(), takesPress: { true }) { _ in true }
     let linked = QuestionFormView(form: QuestionForm(questions: [AskDTO.Question(question: words + " https://example.com/regeln", header: nil, multiSelect: false, options: [AskDTO.Option(label: words, description: words, checked: nil)])]), progress: nil, keys: AskKeyInput(), takesPress: { true }) { _ in true }

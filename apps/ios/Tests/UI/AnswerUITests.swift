@@ -260,11 +260,9 @@ final class AnswerUITests: XCTestCase {
             guard answer(last).waitForExistence(timeout: 15) else { throw Failure("\(asked): no card over the terminal") }
             attach("\(asked.dropFirst())-2-terminal")
             let copy = app.buttons["Copy code"].firstMatch, yes = answer("Yes"), no = answer(last)
-            // Of one whose beginning isn't on the screen there's only the no.
-            let first = asked == "/rotate cut" ? no : yes
-            guard asked != "/rotate cut" || !yes.exists else { throw Failure("\(asked): a yes to what isn't all in sight") }
-            guard copy.isHittable, first.isHittable, no.isHittable else { throw Failure("\(asked): out of sight over the terminal, the command \(copy.frame), first \(first.frame), no \(no.frame)") }
-            guard copy.frame.midY < first.frame.minY, no.frame.maxY < app.frame.maxY else { throw Failure("\(asked): the command \(copy.frame) isn't over the answers, \(first.frame) \(no.frame)") }
+            // One whose beginning isn't on the screen has its yes too: whether to read the rest first is yours to decide.
+            guard yes.exists, copy.isHittable, yes.isHittable, no.isHittable else { throw Failure("\(asked): out of sight over the terminal, the command \(copy.frame), yes \(yes.exists ? "\(yes.frame)" : "none"), no \(no.frame)") }
+            guard copy.frame.midY < yes.frame.minY, no.frame.maxY < app.frame.maxY else { throw Failure("\(asked): the command \(copy.frame) isn't over the answers, \(yes.frame) \(no.frame)") }
             guard !app.buttons["Open Terminal"].exists else { throw Failure("\(asked): a way to the terminal, over the terminal") }
             // The yes stays: the card's height takes no row of the window the host reads the request off.
             if asked == "/rotate" {
