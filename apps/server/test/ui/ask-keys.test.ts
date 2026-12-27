@@ -777,6 +777,25 @@ for (const [away, leave, back] of [
     await page.context().close();
   });
 
+test('a number written for a request still answers that one after the page was loaded again, with no word', { skip, timeout: 90_000 }, async () => {
+  const { page, answers } = await asking('zz-same-load');
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  const box = page.locator('.composer textarea');
+  await box.click();
+  await page.keyboard.type('1');
+  await page.waitForTimeout(1500);
+  await page.goto('about:blank');
+  await page.goBack({ waitUntil: 'domcontentloaded' });
+  await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });
+  await until(async () => (await box.inputValue()) === '1', 10_000, 'the draft is back');
+  await page.waitForTimeout(2500);
+  await box.click();
+  await page.keyboard.press('Enter');
+  await until(async () => answers().length > 0, 10_000, 'the answer').catch(async (e) => assert.fail(`${e.message}: ${await page.locator('.toast').allInnerTexts()}`));
+  assert.deepEqual(answers(), ['1:1']);
+  await page.context().close();
+});
+
 test('a number for a request that is gone is no message of one letter', { skip, timeout: 60_000 }, async () => {
   const { page } = await asking('zz-number-gone', { then: join(scratch, 'never') });
   await on(page, 1).locator('.ask-option').first().waitFor({ timeout: 30_000 });

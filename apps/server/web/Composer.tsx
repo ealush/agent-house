@@ -598,18 +598,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const writtenFor = useRef<For>({});
   const boxOfWhom = useRef('');
   useEffect(() => {
-    if (boxOfWhom.current !== target) {
+    const came = boxOfWhom.current !== target;
+    if (came) {
       boxOfWhom.current = target;
       filled.current = drafts.get(target) ?? '';
       // Another session's box, its own words not drawn yet (above).
       if (filled.current !== text) return;
     }
     drafts.set(target, text);
-    const put = text && filled.current === text;
-    if (!put) filled.current = '';
-    const kept = forOf(target, text);
-    writtenFor.current = kept ?? (put ? OLD : forNow(text, w));
-    if (!kept) keepFor(target, writtenFor.current);
+    if (text && filled.current === text) return void (writtenFor.current = forOf(target, text) ?? OLD);
+    filled.current = '';
+    writtenFor.current = forNow(text, w);
+    // Empty as the page opens, its draft is still to come from the host, and what it was written for is kept.
+    if (text || !came) keepFor(target, writtenFor.current);
   }, [target, text]);
   // New session's first message, which couldn't go: back here as one of ours would be (now, or as the box
   // opens: after the box has taken this session's own words above), or beside what's been typed since as a chip.
@@ -719,10 +720,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     if ((!typed.trim() && !sentFiles.length && !sentSnippets.length) || busy) return;
     // Written before the agent asked something, or for what it asked before, it's not the answer it would now be taken for.
     const written = resend === undefined && !aside;
-    const { ask: its } = writtenFor.current;
     const mine = stillFor(writtenFor.current, w);
-    // Its id as it is now (a hook heard later changes it); gone, it's still that one's, and the host refuses it.
-    let prompt = !written ? w?.askId || undefined : (its && mine && w?.askId) || its;
+    // Gone by now, it's still that one's, and the host refuses it.
+    let prompt = (written ? writtenFor.current.ask : w?.askId) || undefined;
     if (w?.ask && written && answersAsk(w.ask, typed)) {
       keepFor(target, (writtenFor.current = forNow(text, w)));
       prompt = writtenFor.current.ask;
