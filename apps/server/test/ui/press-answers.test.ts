@@ -1330,9 +1330,9 @@ for (const [name, , path] of ENGINES) for (const slow of [true, false]) test(`${
   await ctx.close();
 });
 
-for (const [name, , path] of ENGINES) test(`${name}: answers that have letters show their digits, and take them from the question; a letter only once the keyboard is on an answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
-  for (const [view, at, inbox] of [['gui', '#bbe90020', false], ['terminal', '#bbe90020', false], ['gui', '', true]] as const) for (const [keys, gives] of [['2', 'p'], ['4', 'n'], ['5', 'esc'], ['ArrowDown y', 'y'], ['Tab y', 'y'], ['ArrowDown p', 'p'], ['Escape', null]] as const) {
-    const where = `${view} ${at || 'the Inbox'}, ${keys}`;
+for (const [name, , path] of ENGINES) for (const [place, view, at] of [['the conversation', 'gui', '#bbe90020'], ['under the terminal', 'terminal', '#bbe90020'], ['the Inbox', 'gui', '']] as const) test(`${name}, ${place}: answers that have letters show their digits, and take them from the question; a letter only once the keyboard is on an answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  await Promise.all(([['2', 'p'], ['4', 'n'], ['5', 'esc'], ['ArrowDown y', 'y'], ['Tab y', 'y'], ['ArrowDown p', 'p'], ['Escape', null]] as const).map(async ([keys, gives]) => {
+    const where = `${place}, ${keys}`;
     const { ctx, page, sent } = await open(name, { lettered: true }, at, '.ask-panel .ask-option', view);
     const given: string[] = [];
     page.on('request', (r) => { if (r.method() === 'POST' && r.url().endsWith('/choose')) given.push(JSON.parse(r.postData()!).key); });
@@ -1341,7 +1341,7 @@ for (const [name, , path] of ENGINES) test(`${name}: answers that have letters s
     assert.deepEqual(await panel.locator('kbd').allInnerTexts(), ['1', '2', '3', '4', '5'], where);
     await panel.focus();
     await page.waitForTimeout(700);
-    if (inbox || view === 'terminal') {
+    if (place !== 'the conversation') {
       // No message box beside it: a letter is for nobody.
       for (const letter of ['y', 'p', 'a', 'n']) await page.keyboard.press(letter, { delay: 20 });
       await page.waitForTimeout(700);
@@ -1350,7 +1350,7 @@ for (const [name, , path] of ENGINES) test(`${name}: answers that have letters s
     for (const key of keys.split(' ')) await page.keyboard.press(key), await page.waitForTimeout(700);
     assert.deepEqual(given, gives ? [gives] : [], where);
     await ctx.close();
-  }
+  }));
 });
 
 for (const [name, , path] of ENGINES) test(`${name}: Reply's own key held a little long, its Ctrl and Alt let go first, writes nothing`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 60_000 }, async () => {
