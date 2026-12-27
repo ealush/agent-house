@@ -132,6 +132,7 @@ final class SessionModel: Identifiable {
         composer.asking = { [weak hub, asks] in "\(asks.count) \(hub?.row(key)?.dto.askId ?? hub?.row(key)?.dto.ask?.text ?? "")" }
         composer.choosing = { [weak self] text in self.map { $0.waiting && $0.row?.dto.ask?.picks(text) == true } ?? false }
         composer.request = { [weak hub] in hub?.row(key).flatMap { $0.dto.status == .waiting ? $0.dto.askId : nil } }
+        composer.knowsWhetherItWorks = { [weak hub] in hub?.isCurrent(host: stateHost) ?? false }
         composer.naming = { [weak hub] in hub?.named($0, for: key) }
         composer.mayChoose = { [weak self] text in self?.takesNumber(text) ?? true }
         composer.sessionsProvider = { [weak self] in

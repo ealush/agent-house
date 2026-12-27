@@ -31,6 +31,8 @@ enum ConnectionPhase: Equatable, Sendable {
 struct StateUpdate: Sendable, Equatable {
     let state: HubStateDTO?
     let phase: ConnectionPhase
+    /// The state may be old by now, or soon: the stream it came on is being taken up again, or the app is put away.
+    var isDoubtful = false
 }
 
 /// Where `HubStore` hears a host's state from: its live stream, or a test that speaks for the host.
@@ -39,8 +41,22 @@ protocol StateSource: Sendable {
     func start() async
     func stop() async
     func resync() async
-    func wake() async
+    /// Back in front. This and `rest` are numbered as they happen: they may come here the other way round.
+    func wake(_ turn: Int) async
     func refresh() async
+    /// The app goes to the background: what's known may be old when it comes back.
+    func rest(_ turn: Int) async
+    /// Nothing heard for longer than a live stream is ever silent, by the clock as it's asked.
+    var isQuiet: Bool { get }
+}
+
+/// When a stream last said anything. Read as it's needed, never waited for: an app just back from the lock screen has run
+/// nothing yet that could have noticed.
+private final class LastHeard: @unchecked Sendable {
+    private let lock = NSLock()
+    private var at = ContinuousClock.now
+    func now() { lock.withLock { at = .now } }
+    var ago: Duration { lock.withLock { ContinuousClock.now - at } }
 }
 
 /// One host's live state (`apps/server/web/api.ts subscribe`): the full state over SSE, then
@@ -58,18 +74,29 @@ actor StateStream: StateSource {
     /// When the current connection was asked for.
     private var startedAt: ContinuousClock.Instant?
     private var observers: [UUID: AsyncStream<StateUpdate>.Continuation] = [:]
+    private var isDoubtful = false
+    /// Put away until `wake`: whatever else it hears meanwhile may be old by then too.
+    private var isResting = false
+    /// The newest going or coming back heard of.
+    private var turn = 0
+    /// A ping counts too.
+    private let heard = LastHeard()
+    /// Quiet for longer, it has missed a ping (every 15 s).
+    private let quietAfter: Duration
+    nonisolated var isQuiet: Bool { heard.ago > quietAfter }
 
-    init(api: APIClient, pollInterval: Duration = .seconds(3), maxBackoff: Duration = .seconds(30)) {
+    init(api: APIClient, pollInterval: Duration = .seconds(3), maxBackoff: Duration = .seconds(30), quietAfter: Duration = .seconds(20)) {
         self.api = api
         self.pollInterval = pollInterval
         self.maxBackoff = maxBackoff
+        self.quietAfter = quietAfter
     }
 
     /// Every update from now on, starting with the current one.
     func updates() -> AsyncStream<StateUpdate> {
         let id = UUID()
         let (stream, continuation) = AsyncStream<StateUpdate>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        continuation.yield(StateUpdate(state: latest, phase: phase))
+        continuation.yield(current)
         observers[id] = continuation
         continuation.onTermination = { [weak self] _ in
             Task { await self?.removeObserver(id) }
@@ -81,7 +108,7 @@ actor StateStream: StateSource {
         observers[id] = nil
     }
 
-    var current: StateUpdate { StateUpdate(state: latest, phase: phase) }
+    var current: StateUpdate { StateUpdate(state: latest, phase: phase, isDoubtful: isDoubtful) }
 
     func start() {
         guard loop == nil else { return }
@@ -97,6 +124,7 @@ actor StateStream: StateSource {
     /// Foreground, network change, or a user's pull to refresh: reconnect now.
     func resync() {
         loop?.cancel()
+        doubt()
         startedAt = .now
         loop = Task { await run() }
     }
@@ -112,15 +140,35 @@ actor StateStream: StateSource {
     /// Back in the foreground: a stream asked for a moment ago (the app launching, which
     /// comes to the foreground too) is current already; dropping it for another sent the
     /// whole state twice. One older than that may have died while away: reconnect.
-    func wake() {
-        if loop != nil, let startedAt, ContinuousClock.now - startedAt < .seconds(3) { return }
+    func wake(_ turn: Int) {
+        guard turn > self.turn else { return }
+        self.turn = turn
+        let rested = isResting
+        isResting = false
+        if !rested, loop != nil, let startedAt, ContinuousClock.now - startedAt < .seconds(3) { return }
         resync()
+    }
+
+    /// Marked as the app goes, while it still runs: back in front, the first press comes before a reconnect can say a thing.
+    func rest(_ turn: Int) {
+        guard turn > self.turn else { return }
+        self.turn = turn
+        isResting = true
+        doubt()
     }
 
     private func publish(_ next: ConnectionPhase) {
         phase = next
-        let update = StateUpdate(state: latest, phase: next)
+        isDoubtful = isResting
+        let update = StateUpdate(state: latest, phase: next, isDoubtful: isDoubtful)
         for observer in observers.values { observer.yield(update) }
+    }
+
+    /// What's shown stays; whoever acts on it knows it may be old.
+    private func doubt() {
+        guard phase == .live, !isDoubtful else { return }
+        isDoubtful = true
+        for observer in observers.values { observer.yield(StateUpdate(state: latest, phase: phase, isDoubtful: true)) }
     }
 
     private func run() async {
@@ -131,6 +179,7 @@ actor StateStream: StateSource {
             do {
                 try await streamOnce()
                 ClientLog.shared.event("stream", ["phase": .string("closed by the host"), "upSec": .number(ClientLog.ms(since: opened) / 1000)])
+                if !Task.isCancelled { doubt() }
                 // The server closed the stream (restart, revocation): reconnect at once. Unless
                 // it closed as soon as it opened (a proxy ending every response): that went round
                 // as fast as the network, the whole state drawn again each time.
@@ -147,6 +196,7 @@ actor StateStream: StateSource {
                     ClientLog.shared.event("stream", ["phase": .string("dropped"), "error": .string(failure.message), "upSec": .number(ClientLog.ms(since: opened) / 1000)])
                 }
             }
+            if !Task.isCancelled { doubt() }
             // Up a while before it dropped (a phone's connection mostly ends in an error, not a
             // close): a fresh blip, so a short wait. Only a clean close reset it, so after a few
             // drops every later one meant half a minute of polling the whole state.
@@ -186,6 +236,7 @@ actor StateStream: StateSource {
         var announced = false
         for try await chunk in bytes {
             try Task.checkCancellation()
+            heard.now()
             for event in try parser.append(chunk) {
                 if try reducer.apply(event) {
                     if !announced {

@@ -94,13 +94,17 @@ struct ComposerView: View {
     /// always a line. Short of room, the box comes first: the transcript's share goes before it.
     private var textCap: CGFloat {
         guard roomHeight.isFinite else { return .infinity }
-        let queueLine: CGFloat = session.panel == .queue || session.queue.isEmpty || roomHeight < Self.roomForQueueLine ? 0 : 60
+        let queueLine: CGFloat = session.queue.isEmpty || !showsQueue ? 0 : 60
         let tiles: CGFloat = composer.attachments.isEmpty ? 0 : 76
         // The chips share one row; a quote is in the text.
         let chips: CGFloat = composer.snippets.contains { $0.kind != .quote } ? 54 : 0
         let keeps = roomHeight > 300 ? Self.transcriptKeeps : 0
         return max(ComposerTextView.leastHeight, roomHeight - queueLine - tiles - chips - 36 - keeps)
     }
+    /// Only one owner draws the queue: opening its panel gives the transcript the room back. With hardly any room (a
+    /// phone on its side, the keyboard up), not even its line: the box comes first, and the queue is a tap away in its
+    /// panel (and the menu's Send Queued Now). But what you just added is said, for a moment.
+    private var showsQueue: Bool { session.panel != .queue && (roomHeight >= Self.roomForQueueLine || session.queue.added != nil) }
     private var showsTray: Bool { trayOpen && hasTray && composer.suggestions.isEmpty }
 
     /// Words over the box, one line for all there are of a kind: the oldest, and how many more.
@@ -120,10 +124,7 @@ struct ComposerView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            // Only one owner draws the queue. Opening its panel gives the transcript the room back.
-            // With hardly any room (a phone on its side, the keyboard up), not even its line: the box
-            // comes first, and the queue is a tap away in its panel (and the menu's Send Queued Now).
-            if session.panel != .queue, roomHeight >= Self.roomForQueueLine {
+            if showsQueue {
                 QueueTrayView(queue: session.queue, composer: composer, working: session.working, held: session.awaitingGate, hold: session.queueHeld, hardwareKeyboard: scene.hardwareKeyboard,
                               folded: scene.app.preferences.queueFolded || showsTray,
                               maxHeight: queueRoom,
@@ -2953,7 +2954,9 @@ struct QueueTrayView: View {
             return QueueUnconfirmed.line
         }
         if shut {
-            guard let next = queue.items.first else { return onlyTheirs ? "" : "Sending…" }
+            // Your newest, a moment, though others go before it: it isn't in the conversation yet.
+            if let added = queue.added { return (lineCount > 1 ? "Queued: " : "") + Uploads.summary(added) }
+            guard let next = queue.items.first else { return "" }
             return next.from == nil ? Uploads.summary(next.text) : theirLine(next)
         }
         // The host says what it waits for (`queueHeld`); an older one, the turn.

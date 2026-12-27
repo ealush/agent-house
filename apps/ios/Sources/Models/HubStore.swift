@@ -299,12 +299,21 @@ final class HubStore {
 
     /// Back in the foreground: every stream not just opened reconnects.
     func wake() {
-        if let stream = hubStream { Task { await stream.wake() } }
+        turn += 1
+        if let stream = hubStream { Task { [turn] in await stream.wake(turn) } }
         for (_, peer) in peerStreams {
             let stream = peer.stream
-            Task { await stream.wake() }
+            Task { [turn] in await stream.wake(turn) }
         }
     }
+
+    /// To the background, no window left in front.
+    func rest() {
+        turn += 1
+        for stream in [hubStream].compactMap(\.self) + peerStreams.values.map(\.stream) { Task { [turn] in await stream.rest(turn) } }
+    }
+    /// Goings and comings back, counted.
+    @ObservationIgnored private var turn = 0
 
     /// After our own action: shown as soon as the host says so.
     func refresh(host: String? = nil) {
@@ -316,8 +325,23 @@ final class HubStore {
         }
     }
 
+    /// Whether what a host's rows say is so now: its stream is up, has said it since it was last taken up, and isn't silent.
+    /// Else a session last heard of as working may be long done (the app back from the background, a connection lost).
+    func isCurrent(host: String?) -> Bool {
+        guard let host, host != hostname else { return hub.phase == .live && !doubtful.contains("") && hubStream?.isQuiet == false }
+        return peers[host]?.phase == .live && !doubtful.contains(host) && peerStreams[host]?.stream.isQuiet == false
+    }
+    /// Hosts whose state may be old by now ("" is the hub). Nothing drawn reads it.
+    @ObservationIgnored private var doubtful: Set<String> = []
+    /// The update without its doubt, which is kept aside: it changes nothing on screen.
+    private func heard(_ update: StateUpdate, from host: String) -> StateUpdate {
+        if update.isDoubtful { doubtful.insert(host) } else { doubtful.remove(host) }
+        return StateUpdate(state: update.state, phase: update.phase)
+    }
+
     private func apply(hub update: StateUpdate) {
-        if let state = update.state { lastUpdated = Date(); saveCache(state) }
+        let isAnswer = !update.isDoubtful, update = heard(update, from: "")
+        if isAnswer, let state = update.state { lastUpdated = Date(); saveCache(state) }
         // The same state again changes nothing on screen: every view reading a row would
         // have drawn again.
         guard update != hub else { return }
@@ -362,6 +386,7 @@ final class HubStore {
             let task = Task { [weak self] in
                 await Self.follow(stream) { update in
                     guard let self else { return false }
+                    let update = self.heard(update, from: name)
                     // A peer's sign-in is the hub's own token: only the hub's 401 signs out.
                     if self.peers[name] != update {
                         self.peers[name] = update

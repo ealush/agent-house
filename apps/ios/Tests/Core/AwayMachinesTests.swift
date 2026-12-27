@@ -41,8 +41,10 @@ private final class Voice: StateSource, @unchecked Sendable {
     func start() async { note("start") }
     func stop() async { note("stop") }
     func resync() async {}
-    func wake() async {}
+    func wake(_ turn: Int) async {}
+    func rest(_ turn: Int) async {}
     func refresh() async {}
+    var isQuiet: Bool { false }
 }
 
 private func list(_ name: String, _ uids: [String], macOnline: Bool = true) throws -> HubStateDTO {

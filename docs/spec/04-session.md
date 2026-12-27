@@ -118,7 +118,9 @@ older pages on demand). Same live session; switching views restarts nothing.
   "Loading…" while a request is out, "Couldn't load earlier messages. Try again".
 - **Your messages** as right-aligned bubbles with time; attachments read as
   attachments, not upload paths. Messages you just sent show at once
-  (outbox) until the transcript has them.
+  (outbox) until the transcript has them: here as "Sending…", or in the queue if they wait their turn.
+  The app says they wait only while it knows the agent works, its state stream up and heard from since the
+  app came back or reconnected, and within 20 s; else they stand here, and go to the queue if the host says so.
 - **Pictures** in a message (what you attached, one pasted into the agent's
   terminal, what a tool saw) open over the conversation at the one tapped,
   growing out of its tile: swipe, the arrow keys or the dots go to the next,
@@ -503,7 +505,8 @@ conversation's "Working" line say so.
 - **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the
   conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
   words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
-  for the next one. Each row has its place's number, which with two or more is the handle it's dragged by, two
+  for the next one. In the app what you just added is named there for a moment, also folded or with no room for the
+  queue (a phone on its side, the keyboard up): a message is never in neither place. Each row has its place's number, which with two or more is the handle it's dragged by, two
   lines of its words, and Send now, Edit and Remove beside them (under them in a column
   narrower than a phone's).
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and

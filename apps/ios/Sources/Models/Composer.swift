@@ -65,8 +65,23 @@ final class Outbox {
 
     func add(key: String, text: String, state: Item.State, waitingOn: [Int] = [], message: String? = nil, at: Double? = nil) -> Int {
         nextID += 1
-        items.append(Item(id: nextID, key: key, text: text, at: at ?? now(), state: state, waitingOn: waitingOn, message: message))
+        let item = Item(id: nextID, key: key, text: text, at: at ?? now(), state: state, waitingOn: waitingOn, message: message)
+        items.append(item)
+        if state == .queued { join(item) }
         return nextID
+    }
+
+    /// Your newest message to join a queue, for a moment: the queue says so also where it's folded or has no room.
+    private(set) var joined: Item?
+    /// How long that moment is, from the press and again from the host's word.
+    @ObservationIgnored var namesJoinedFor: Duration = .seconds(4)
+
+    private func join(_ item: Item) {
+        joined = item
+        Task { [weak self, namesJoinedFor] in
+            try? await Task.sleep(for: namesJoinedFor)
+            if self?.joined == item { self?.joined = nil }
+        }
     }
 
     /// Its uploads are up: the message as it goes now.
@@ -103,6 +118,7 @@ final class Outbox {
         items[i].confirmedAt = confirmedAt
         items[i].heldAs = heldAs
         items[i].queueID = queueID
+        if state == .queued { join(items[i]) } else if joined?.id == id { joined = nil }
     }
 
     /// The host says it has it. Kept until it's seen there: one that ends just after saying so may not have written it down.
@@ -168,6 +184,7 @@ final class Outbox {
         guard !ids.isEmpty else { return }
         let drop = Set(ids)
         items.removeAll { drop.contains($0.id) }
+        if let joined, drop.contains(joined.id) { self.joined = nil }
     }
 
     func items(for key: String) -> [Item] { items.filter { $0.key == key } }
@@ -244,7 +261,9 @@ final class Outbox {
 
     /// Queued copies leave once a queue fetch that began after the server confirmed them returns.
     func retireQueued(key: String, fetchStarted: Double) {
-        remove(items.filter { $0.key == key && $0.state == .queued && ($0.confirmedAt ?? .infinity) <= fetchStarted }.map(\.id))
+        // `joined` stays: it's in the queue now.
+        let listed = items.filter { $0.key == key && $0.state == .queued && ($0.confirmedAt ?? .infinity) <= fetchStarted }.map(\.id)
+        if !listed.isEmpty { items.removeAll { listed.contains($0.id) } }
     }
 
     /// Something of ours is still landing: a new message should show as queued too.
@@ -538,9 +557,10 @@ final class QueueModel {
     /// The queue as shown, in the order it goes in: yours, and what the host typed for another
     /// session or about one (`from`), which keeps its place but isn't yours to edit or move. Less
     /// a message waiting only for a just-started agent to be up, which shows as your message in
-    /// the conversation (it goes in on its own).
+    /// the conversation (it goes in on its own), and less any other that shows there: the host lists
+    /// one under the id it was sent with, before its answer is here.
     var items: [QueueItem] {
-        let held = Set(outbox.items(for: key).compactMap(\.heldAs))
+        let held = Set(outbox.items(for: key).flatMap { [$0.heldAs, $0.state == .queued ? nil : $0.message] }.compactMap(\.self))
         return held.isEmpty ? listed : listed.filter { !held.contains($0.id) }
     }
     /// Whether everything queued is another session's: the tray's line says so.
@@ -573,13 +593,20 @@ final class QueueModel {
         Self.pending(outbox.items(for: key), listed: items + unsent)
     }
 
+    /// What you just added, in its words: until the host lists it, and a moment longer while it waits there.
+    var added: String? {
+        if let sending = pendingRows.last { return sending.text }
+        guard let joined = outbox.joined, joined.key == key, items.contains(where: { $0.id == joined.queueID ?? joined.message || $0.text == joined.text }) else { return nil }
+        return joined.text
+    }
+
     /// A repeated prompt is still a separate message. Reserve exact ids first and consume
     /// a matching row only once on older hosts that don't return queue ids.
     static func pending(_ mine: [Outbox.Item], listed: [QueueItem]) -> [Outbox.Item] {
         var ids = Set(listed.map(\.id))
         let unmatched = mine.filter { item in
             guard item.state == .queued else { return false }
-            guard let id = item.queueID else { return true }
+            guard let id = item.queueID ?? item.message else { return true }
             return ids.remove(id) == nil
         }
         return unmatched.filter { item in
@@ -1394,6 +1421,8 @@ final class ComposerModel {
     @ObservationIgnored var choosing: @MainActor (String) -> Bool = { _ in false }
     /// The request it waits on now (the host's `askId`), and the one that was up as the box was written in last.
     @ObservationIgnored var request: @MainActor () -> String? = { nil }
+    /// Whether what the app has of its session is so now (`HubStore.isCurrent`).
+    @ObservationIgnored var knowsWhetherItWorks: @MainActor () -> Bool = { true }
     @ObservationIgnored private var writtenFor: String?
     /// That request as its host reads it (`HubStore.named`).
     @ObservationIgnored var naming: @MainActor (String?) -> String? = { $0 }
@@ -1613,8 +1642,10 @@ final class ComposerModel {
         if outbox.isTwin(sent) { sent.twin = true }
         let choice = sent.files.isEmpty && choosing(sent.text)
         if choice { outbox.unsent.remove([sent.id]) } else { outbox.unsent.put(sent, owner: outbox) }
-        // The server decides; this only picks where it shows until the server says.
-        let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
+        // The server decides; this only picks where it shows until the server says: in the conversation, unless it's known to
+        // wait. Behind one just sent it does (the server lets nothing in for five seconds), but not as the answer to a request.
+        let itsTurnComes = working && knowsWhetherItWorks() || outbox.isLanding(key: key) && request() == nil
+        let state: Outbox.Item.State = itsTurnComes && !isShell && !steer ? .queued : .sending
         let waits = zip(tasks, uploads).compactMap { task, upload in task == nil ? nil : upload }
         let id = outbox.add(key: key, text: sent.text, state: state, waitingOn: waits, message: sent.id)
         let previous = chain, asking = asking, asked = asking(), prompt = isShell ? nil : naming(request())

@@ -188,6 +188,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         ClientLog.shared.event("app", ["phase": .string("background")])
+        if UIApplication.shared.connectedScenes.allSatisfy({ $0.activationState == .background }) { model?.app.restAll() }
         if let leaving = model?.didEnterBackground() {
             // The time to finish: a draft typed just before leaving is saved to the host, not
             // cut off when the app is suspended mid-request.

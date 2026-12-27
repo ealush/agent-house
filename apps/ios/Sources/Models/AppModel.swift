@@ -412,6 +412,7 @@ final class AppModel {
         }
     }
     func resyncAll() { accounts.forEach { $0.hub.resync() } }
+    func restAll() { accounts.forEach { $0.hub.rest() } }
     func wakeAll() {
         accounts.forEach { $0.hub.wake() }
         syncNotes()
