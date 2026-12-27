@@ -15,6 +15,8 @@ const tools = {
   esac; shift; done`,
   codesign: '', ditto: 'cp -R "$1" "$2"', hdiutil: 'for last; do :; done; echo dmg > "$last"', xcrun: '',
   PlistBuddy: 'echo 1.1.7',
+  // Not in the same folder on every Linux.
+  shasum: 'echo "feedc0de  $3"',
   git: '[ "$1" = rev-parse ] && echo abc123; exit 0',
   gh: '[ "$2" != view ]',
 };
@@ -70,6 +72,7 @@ test('signed by hand, the identity and the profile are given at export only', t 
   assert.match(run.plist(), /<string>manual<\/string>[\s\S]*Developer ID Application: Someone[\s\S]*A profile/);
   assert.ok(run.calls.some(call => call.startsWith('xcrun notarytool submit')), run.calls.join('\n'));
   assert.ok(run.calls.some(call => call.startsWith('gh release create mac/v1.1.7 ') && call.includes('--target abc123')), run.calls.join('\n'));
+  assert.ok(run.calls.some(call => call.includes('**SHA-256:** `feedc0de`')), run.calls.join('\n'));
 });
 
 test("without them the export asks Xcode for the signing, and the tag is the app's version", t => {
