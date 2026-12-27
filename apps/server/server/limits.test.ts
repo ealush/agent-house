@@ -7,6 +7,7 @@ import { migrated } from '../test/migrated.ts';
 import { getDb } from './db.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import { resetTime, screenLimit } from './limitWords.ts';
+import type { Entry } from './feed/schema.ts';
 import type { WindowView } from './sessions.ts';
 
 const HOUR = 3600;
@@ -24,7 +25,7 @@ function clock(t: TestContext, iso = '2026-12-20T12:00:00Z') {
   return (hours: number) => t.mock.timers.setTime(Date.now() + hours * HOUR * 1000);
 }
 
-async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: boolean } = {}) {
+async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: boolean; /** Its conversation, when that's a database. */ entries?: Entry[] } = {}) {
   const { agent = 'claude', lines = [], auto = false } = o;
   const path = o.path ?? (await migrated());
   const did: string[] = [];
@@ -33,7 +34,7 @@ async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: 
     record: () => ({ id: 'u1', harness: agent, harnessId: 'c1', meta: {} }) as never,
     transcript: async () => ({ adapter: agent, file: 'f' }) as never,
     readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
-    entries: async () => null,
+    entries: async () => o.entries ?? null,
     version: async () => null,
     fresh: async () => true,
     send: async (_uid, text) => (did.push(text), { outcome: 'sent' }),
@@ -270,4 +271,152 @@ test('ah starting again ends nothing for an older error the agent had long gone 
   const b = await bed({ agent: 'codex', lines: a.lines, path: a.path });
   await b.tick(notice);
   assert.deepEqual([b.held(notice), b.state()], [1, 'waiting_capacity']);
+});
+
+/** A refusal, as its agent writes it into its conversation. */
+const refusal = (agent: string, notice: string) =>
+  agent === 'claude' ? claude('assistant', notice, true) : JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload: { type: 'error', message: notice } });
+const CODEX = (at: string) => `You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at ${at}.`;
+
+test('refused once more just after the minute its notice names, it’s held for minutes, not until tomorrow', async (t) => {
+  // Codex cuts the seconds off the time it names: its limit ends within that minute, not before it.
+  for (const agent of ['claude', 'codex']) for (const auto of [false, true]) for (const late of [4, 39]) {
+    const go = clock(t);
+    const notice = agent === 'claude' ? SESSION : CODEX(new Date(Date.now() + 2 * HOUR * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }));
+    const how = `${agent}, Keep going ${auto ? 'on' : 'off'}, ${late} s after it`;
+    const says = agent === 'claude' ? claude : codex;
+    const b = await bed({ agent, auto });
+    b.lines.push(says('user', 'Fix it'));
+    await b.tick(null, 'busy');
+    b.lines.push(refusal(agent, notice));
+    await b.tick(notice);
+    assert.equal(b.held(notice), 2, how);
+    go(2 + late / HOUR);
+    await b.tick(notice);
+    // Each time it's refused in the same words, a little longer: a minute, then two, never past a quarter of an hour.
+    const waits: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      if (!auto) assert.equal(b.held(notice), null, `${how}: what waits goes in (${i})`);
+      b.lines.push(says('user', 'the next one'));
+      await b.tick(notice, 'busy');
+      b.lines.push(refusal(agent, notice));
+      await b.tick(notice);
+      const wait = Math.round((b.held(notice) ?? 0) * 60);
+      waits.push(wait);
+      go((wait * 60 + 1) / HOUR);
+      await b.tick(notice);
+      if (auto && b.did.length >= 3) break;
+    }
+    assert.deepEqual(waits, auto ? waits.map((_, i) => 2 ** i) : [1, 2, 4, 8, 15, 15, 15], how);
+    if (auto) assert.deepEqual(b.did, ['Go on', 'Go on', 'Go on'], `${how}: told in short steps`);
+    t.mock.timers.reset();
+  }
+});
+
+test('a time of day that has just passed is that one, one that passed long ago is tomorrow’s, and a date is what it says', () => {
+  const at = Date.parse('2026-12-20T14:00:40Z') / 1000; // 3:00:40 pm in Berlin
+  const of = (when: string, from = at) => (resetTime(`${when} (Europe/Berlin)`, from)! - at) / 60;
+  assert.deepEqual([of('3pm'), of('2:58pm'), of('3:01pm')].map((m) => Math.round(m * 60)), [-40, -160, 20]);
+  assert.equal(Math.round(of('1pm') / 60), 22, 'tomorrow, by then');
+  assert.equal(Math.round(of('Dec 21, 3pm') / 60), 24);
+  // Just past midnight, 11:59 pm is yesterday's.
+  assert.equal(resetTime('11:59pm (Europe/Berlin)', Date.parse('2026-12-20T23:00:10Z') / 1000), Date.parse('2026-12-20T22:59:00Z') / 1000);
+});
+
+const QUOTED = "You've hit your weekly limit · resets Dec 27, 3pm (Europe/Berlin)";
+
+test('a quoted notice holds nothing after Esc, or a command of yours, either', async (t) => {
+  for (const agent of ['claude', 'codex'] as const) for (const auto of [false, true]) {
+    const go = clock(t);
+    const says = agent === 'claude' ? claude : codex;
+    const quote = [says('user', 'How is a limit worded?'), says('assistant', `Like this: ${QUOTED}`)];
+    const stopped = agent === 'claude' ? claude('user', '[Request interrupted by user]') : codex('user', '<turn_aborted>\nThe user interrupted the previous turn on purpose.\n</turn_aborted>');
+    const after: Record<string, string[]> = {
+      Esc: [stopped],
+      'a message stopped by Esc': [says('user', 'and Codex?'), stopped],
+      ...(agent === 'claude' ? { 'a command': [claude('user', '<command-name>/model</command-name>\n<command-args></command-args>'), claude('user', '<local-command-stdout>Set model to Opus</local-command-stdout>')], 'a shell command': [claude('user', '<bash-input>ls</bash-input>'), claude('user', '<bash-stdout>a.ts</bash-stdout><bash-stderr></bash-stderr>')] } : {}),
+    };
+    for (const [what, more] of Object.entries(after)) {
+      const b = await bed({ agent, auto, lines: [says('user', 'Hello')] });
+      await b.tick(null, 'busy');
+      b.lines.push(...quote);
+      await b.tick(QUOTED);
+      b.lines.push(...more);
+      await b.tick(QUOTED);
+      await b.tick(QUOTED);
+      assert.deepEqual([b.held(QUOTED), b.state()], [null, undefined], `${agent}: ${what}`);
+      const again = await bed({ agent, auto, lines: b.lines });
+      await again.tick(QUOTED);
+      assert.deepEqual([again.held(QUOTED), again.state()], [null, undefined], `${agent}: ${what}, and ah started again`);
+      go(0);
+    }
+    t.mock.timers.reset();
+  }
+});
+
+test('nor in an agent whose conversation is a database, whose own limit does hold', async (t) => {
+  clock(t);
+  const entry = (seq: number, role: Entry['role'], text: string): Entry => ({ seq, id: String(seq), role, step: 'message', at: Date.now(), parts: [{ type: 'text', text }] });
+  for (const agent of ['opencode', 'hermes', 'goose', 'gemini']) for (const auto of [false, true]) {
+    const b = await bed({ agent, auto, entries: [entry(1, 'user', 'How is a limit worded?'), entry(2, 'assistant', `Like this: ${QUOTED}`)] });
+    await b.tick(QUOTED);
+    await b.tick(QUOTED);
+    assert.deepEqual([b.held(QUOTED), b.state()], [null, undefined], agent);
+    const unread = await bed({ agent, auto });
+    await unread.tick(QUOTED);
+    assert.deepEqual([unread.held(QUOTED), unread.state()], [null, undefined], `${agent}: its conversation can’t be read`);
+    const real = await bed({ agent, auto, entries: [entry(1, 'user', 'Fix it'), entry(2, 'assistant', 'On it')] });
+    await real.tick(QUOTED);
+    assert.equal(real.held(QUOTED), 7 * 24 + 2, `${agent}: refused in the middle of its turn`);
+  }
+});
+
+test('nor when its agent died before it answered you, and was brought back with the quote on its screen', async (t) => {
+  clock(t);
+  for (const agent of ['claude', 'codex'] as const) {
+    const says = agent === 'claude' ? claude : codex;
+    const lines = [says('user', 'How is a limit worded?'), says('assistant', `Like this: ${QUOTED}`), says('user', 'and Codex?')];
+    const b = await bed({ agent, lines });
+    await b.tick(QUOTED);
+    await b.tick(QUOTED);
+    assert.deepEqual([b.held(QUOTED), b.state()], [null, undefined], agent);
+    // Refused in its own words, it is a limit, whatever was quoted.
+    lines.push(refusal(agent, QUOTED));
+    await b.tick(QUOTED);
+    assert.equal(b.held(QUOTED), 7 * 24 + 2, `${agent}: refused`);
+  }
+});
+
+test('cancelled, it stays so while the notice stands, also when ah starts again, and what waits still waits', async (t) => {
+  const go = clock(t);
+  const b = await bed({ auto: true, lines: [claude('user', 'Hello')] });
+  await b.tick(null, 'busy');
+  b.lines.push(claude('user', 'Fix it'), claude('assistant', SESSION, true));
+  await b.tick(SESSION);
+  assert.equal(b.state(), 'scheduled');
+  await b.engine.control('u1', 'cancel', []);
+  await b.tick(SESSION);
+  const again = await bed({ auto: true, lines: b.lines, path: b.path });
+  await again.tick(SESSION);
+  await again.tick(SESSION);
+  for (const [who, x] of [['this ah', b], ['the next', again]] as const) assert.deepEqual([x.state(), x.held(SESSION)], [undefined, 2], who);
+  go(2.1);
+  for (const x of [b, again]) {
+    await x.tick(SESSION);
+    await x.tick(SESSION);
+    assert.deepEqual([x.did, x.held(SESSION)], [[], null]);
+  }
+  // Refused anew, it's planned anew.
+  b.lines.push(claude('user', 'now?'), claude('assistant', "You've hit your session limit · resets 8pm (Europe/Berlin)", true));
+  await b.tick(null);
+  assert.equal(b.state(), 'scheduled');
+  // And an answer before the reset lets what waits go.
+  const free = await bed({ auto: true, lines: [claude('user', 'Hello')] });
+  await free.tick(null, 'busy');
+  free.lines.push(claude('user', 'Fix it'), claude('assistant', "You've hit your session limit · resets 8pm (Europe/Berlin)", true));
+  await free.tick(null);
+  await free.engine.control('u1', 'cancel', []);
+  free.lines.push(claude('user', 'and now?'), claude('assistant', 'Done'));
+  await free.tick(null);
+  assert.equal(free.held(null), null);
 });

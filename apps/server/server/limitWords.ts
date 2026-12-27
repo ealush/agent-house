@@ -25,10 +25,13 @@ function whenIn(clock: number, zone?: string): number {
   return at;
 }
 
+/** Seconds a time of day is behind and still means the one just past: a CLI cuts the seconds off, clocks differ. */
+const JUST_PAST = 3600;
+
 /**
  * When "12am", "3:40pm (Europe/Berlin)", "11:33 AM", "Oct 16, 7am" or "Oct 16th, 2026 7:00 AM" is, said
- * at `from` (epoch seconds): the first such moment after it, or with a day but no year the one nearest
- * to it, on the clock of the time zone it names. Null when it can't be read, or no such zone is known.
+ * at `from` (epoch seconds): the first such moment after it, or one just past; with a day but no year the
+ * one nearest to it, on the clock of the time zone it names. Null when it can't be read, or no such zone is known.
  */
 export function resetTime(when: string, from: number): number | null {
   const clock = when.match(/(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i);
@@ -46,8 +49,7 @@ export function resetTime(when: string, from: number): number | null {
       if (day[3]) return on(Number(day[3]), month, Number(day[2]));
       return [y - 1, y, y + 1].map((year) => on(year, month, Number(day[2]))).reduce((a, b) => (Math.abs(b - from) < Math.abs(a - from) ? b : a));
     }
-    const today = on(y, said.getUTCMonth(), said.getUTCDate());
-    return today > from ? today : on(y, said.getUTCMonth(), said.getUTCDate() + 1);
+    return [-1, 0, 1].map((d) => on(y, said.getUTCMonth(), said.getUTCDate() + d)).find((at) => at > from - JUST_PAST)!;
   } catch {
     return null; // no such time zone
   }

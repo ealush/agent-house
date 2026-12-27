@@ -11,6 +11,8 @@ export type Finding = {
   reason: Reason;
   /** Epoch seconds the provider said capacity comes back, when it said. */
   resetsAt?: number;
+  /** When it was refused (epoch seconds), if the time its provider named had passed by then: it isn't over yet. */
+  late?: number;
   /** Seconds the provider said to wait, when it said. */
   retryAfter?: number;
   /** Whether trying again can help on its own. Credentials never do. */
@@ -49,7 +51,7 @@ export function classify(text: string, at?: number): Finding {
     const said = limitNotice(t, at ?? Date.now() / 1000);
     const resetsAt = epochOf(t) ?? (at ? said?.resetsAt : undefined);
     const retryAfter = retryAfterOf(t);
-    return { reason: 'rate_limit', retryable: true, text: t, ...(resetsAt ? { resetsAt } : {}), ...(retryAfter ? { retryAfter } : {}), ...(said ? { notice: said.label } : {}) };
+    return { reason: 'rate_limit', retryable: true, text: t, ...(resetsAt ? { resetsAt } : {}), ...(at && resetsAt && resetsAt <= at ? { late: at } : {}), ...(retryAfter ? { retryAfter } : {}), ...(said ? { notice: said.label } : {}) };
   }
   if (PROVIDER.test(t)) {
     const retryAfter = retryAfterOf(t);
@@ -93,29 +95,51 @@ export function lastError(adapter: string, lines: string[]): { text: string; at?
   return null;
 }
 
+/** What stands in a conversation as yours and was never sent to the model: a command, its output, the harness's own notes. */
+const UNSENT = /^\s*(?:<(?:command-|local-command-|bash-|user_shell_command|environment_context)|# AGENTS\.md instructions)/;
+/** You ended its turn: what you had asked wasn't refused. */
+const STOPPED = /^\s*(?:\[Request interrupted by user|<turn_aborted>)/;
+const wordsIn = (content: unknown): string =>
+  typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join(' ') : '';
+function askedBy(content: unknown): 'asked' | 'stopped' | null {
+  const said = wordsIn(content);
+  return STOPPED.test(said) ? 'stopped' : UNSENT.test(said) ? null : 'asked';
+}
+
 /**
  * What a transcript line is, between an agent and its provider: the model's own word or work, an error
- * in place of it, or something for it to answer (a message, a command's output). Null for the rest.
+ * in place of it, something for it to answer (a message, a tool's output), or you ending its turn. Null for the rest.
  */
-function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: number) => Entry | null): 'answer' | 'error' | 'asked' | null {
+function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: number) => Entry | null): 'answer' | 'error' | 'asked' | 'stopped' | null {
   const d = read(line);
   if (!d) return null;
   if (errorIn(adapter, d) !== null) return 'error';
-  if (adapter === 'claude') return d.isMeta || d.isApiErrorMessage ? null : d.type === 'assistant' ? 'answer' : d.type === 'user' ? 'asked' : null;
+  if (adapter === 'claude') return d.isMeta || d.isApiErrorMessage ? null : d.type === 'assistant' ? 'answer' : d.type === 'user' ? askedBy(d.message?.content) : null;
   if (adapter === 'codex') {
     const of = d.type === 'response_item' ? d.payload : null;
-    if (of?.type === 'message') return of.role === 'assistant' ? 'answer' : of.role === 'user' ? 'asked' : null;
+    if (of?.type === 'message') return of.role === 'assistant' ? 'answer' : of.role === 'user' ? askedBy(of.content) : null;
     return /_output$/.test(of?.type ?? '') ? 'asked' : /^reasoning$|_call$/.test(of?.type ?? '') ? 'answer' : null;
   }
   const e = entry?.(d, 0) ?? null;
   return answered(e) ? 'answer' : e?.role === 'user' ? 'asked' : null;
 }
 
+/** The usage limits these lines quote, as `limitNotice` labels them: an agent, or you, that words a notice isn't refused by it. */
+export function quotedIn(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): string[] {
+  return lines.flatMap((line) => {
+    const d = /hit your/i.test(line) ? read(line) : null;
+    if (!d || errorIn(adapter, d) !== null) return [];
+    const at = Date.parse(d.timestamp) || Date.now();
+    const said = wordsIn((d.message ?? d.payload)?.content) || (entry?.(d, 0)?.parts ?? []).map((p) => (p.type === 'text' ? p.text : '')).join(' ');
+    return limitNotice(said, at / 1000)?.label ?? [];
+  });
+}
+
 /**
  * How an agent stands with its provider by these lines. `answered`: the model has answered since the
  * last error in them, or at all when they have none. `last`: what they end on.
  */
-export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: 'answer' | 'error' | 'asked' | null } {
+export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: ReturnType<typeof lineOf> } {
   let last: ReturnType<typeof lineOf> = null;
   for (const line of lines.toReversed()) {
     const is = lineOf(adapter, line, entry);
