@@ -103,10 +103,12 @@ archive_args=(
 if [[ "$unsigned" -eq 1 ]]; then
   archive_args+=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO)
 elif [[ -n "${MAC_SIGN_IDENTITY:-}" && -n "${MAC_PROVISIONING_PROFILE_SPECIFIER:-}" ]]; then
+  # Manual signing applies at export only (the ExportOptions plist below maps the bundle ID
+  # to the profile). Passing PROVISIONING_PROFILE_SPECIFIER to archive applies it to every
+  # target, including AgentHubMacBridge and SwiftPM resource bundles, which do not support
+  # provisioning profiles and fail the archive. Archive automatic, export manual.
   archive_args+=(
-    CODE_SIGN_STYLE=Manual
-    "CODE_SIGN_IDENTITY=$MAC_SIGN_IDENTITY"
-    "PROVISIONING_PROFILE_SPECIFIER=$MAC_PROVISIONING_PROFILE_SPECIFIER"
+    -allowProvisioningUpdates
     "DEVELOPMENT_TEAM=$team_id"
     ENABLE_HARDENED_RUNTIME=YES
   )
@@ -189,11 +191,18 @@ EOF
   fi
 
   echo "Exporting Developer ID app..."
-  xcodebuild -exportArchive \
-    -archivePath "$archive_path" \
-    -exportPath "$export_dir" \
-    -exportOptionsPlist "$export_plist" \
-    -allowProvisioningUpdates
+  export_args=(
+    -exportArchive
+    -archivePath "$archive_path"
+    -exportPath "$export_dir"
+    -exportOptionsPlist "$export_plist"
+  )
+  # Manual export needs no account: identity and profile are already installed. Asking Xcode
+  # to update provisioning here drags in the Xcode account/keychain and can hang headless.
+  if [[ -z "${MAC_SIGN_IDENTITY:-}" || -z "${MAC_PROVISIONING_PROFILE_SPECIFIER:-}" ]]; then
+    export_args+=(-allowProvisioningUpdates)
+  fi
+  xcodebuild "${export_args[@]}"
 
   exported_app="$export_dir/AgentHubNative.app"
   [[ -d "$exported_app" ]] || { echo "Expected exported app not found: $exported_app" >&2; exit 1; }
