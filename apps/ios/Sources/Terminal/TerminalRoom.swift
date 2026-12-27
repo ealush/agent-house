@@ -2,7 +2,8 @@ import Foundation
 
 /// How a terminal's room is shared between the agent's window and what stands over it: the line that it asks you
 /// something, and the card of a request. The window's height is the size the host is told, and the host reads the
-/// request off that window.
+/// request off that window: a card that took rows from it changed what the host saw, so what the card said, so its own
+/// height, and a yes came and went without end. The card lies over the window instead, and none of its heights counts.
 struct TerminalRoom: Equatable, Sendable {
     let height: Double
     /// How tall the two would be, 0 for one that isn't there.
@@ -12,7 +13,9 @@ struct TerminalRoom: Equatable, Sendable {
     /// At most two thirds of the room; past that its words scroll.
     var cardHeight: Double { min(max(0, card), (height * 2 / 3).rounded(.down)) }
     var questionHeight: Double { min(max(0, question), height) }
-    var terminalHeight: Double { max(0, height - questionHeight - cardHeight) }
+    /// Not the card's business. The line that it asks you something takes its room: it's one height, whatever it asks,
+    /// and may stand for hours.
+    var terminalHeight: Double { max(0, height - questionHeight) }
     /// The card at the foot, the line over it.
     var cardY: Double { height - cardHeight }
     var questionY: Double { max(0, cardY - questionHeight) }

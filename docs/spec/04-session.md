@@ -67,6 +67,11 @@ the TUI captures the mouse); links open; Unicode 11 widths.
 - **Answer card** under the terminal while it waits: the ask summary and the
   picker's options as rows (SES-7, VIEW-6). With a keyboard, a question the agent
   draws its own picker for has no card: the picker is on the screen, with the keys on it.
+  In the app the card lies over the terminal's lower part and never changes the size the host is told
+  (`TerminalRoom`): the host reads the request off that window, and a card that took a row from it lost its
+  own Yes, gave the row back, and so on. The terminal moves up so that its last words stand over the card; a
+  drag shows the rows that went out of sight, then the history. The size goes out for a real change: the
+  keyboard, rotation, the font size, the window, the line that it asks you something.
 - **Terminal pool:** a terminal you leave is parked 4 s and adopted if you come
   back; "Attaching…" shows only after 400 ms.
 - Omarchy theme and font when Appearance is Omarchy (SET-2).
