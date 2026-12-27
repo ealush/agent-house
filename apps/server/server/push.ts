@@ -6,6 +6,7 @@ import type { GateKind } from './agentgate.ts';
 import { titleAmong } from './names.ts';
 import webpush from 'web-push';
 import { createHmac } from 'node:crypto';
+import { Agent, globalAgent } from 'node:https';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -29,11 +30,16 @@ type Device = {
   label: string;
   at: number;
   preview?: PushPreview;
+  /** The last thing it was sent didn't get there: when, and what its push service said (null: nothing). */
+  failed?: Failed;
   /** The sign-in (or token) that made it: its alerts last as long. Null with auth off; absent on one from before ah kept it. */
   signIn?: string | null;
   /** When it was told that its alerts stopped with its sign-in. */
   told?: number;
 };
+type Failed = { at: number; status: number | null };
+/** "Send a Test", as sw.js shows it: as loud as any alert, though the page that asked is in front. */
+export const testAlert = () => ({ title: 'Alerts get here', body: `A test from ${hostName()}.`, tag: 'ah:test', url: '/#settings/notifications', event: 'test', at: Date.now() });
 /** A private alert's title: no session's name or question on a lock screen (apns.ts apnsPayload). */
 const PRIVATE_TITLE = { waiting: 'A session needs you', done: 'A session finished' };
 
@@ -51,6 +57,8 @@ const KEPT_S = 28 * 86_400;
 /** One that wasn't taken is tried again after this long, then twice as long, up to every quarter of an hour. */
 const AGAIN_S = 30;
 const AGAIN_MAX_S = 900;
+/** A test is for someone looking at the screen. */
+const TEST_TTL_S = 60;
 /** A push service that says nothing for this long didn't take it. */
 const ANSWER_MS = 20_000;
 /** A session that was told of before ah started, and isn't listed, ended: unless its machine is still coming back. */
@@ -59,17 +67,38 @@ const BACK_S = 120;
 const BACK_TRIES = 100;
 /** What a push service says that it will say again: this isn't for it (400), or not from here (401, 403); or it's gone (404, 410). */
 const NEVER = new Set([400, 401, 403, 404, 410]);
-/** No way to the push service: it has nothing. */
-const NO_WAY = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH']);
 /** One that may have it each time is told so often at most: its alert, and what takes that back. */
 const UNSURE_TRIES = 3;
-/** `unsure`: it didn't answer, so it may have it. */
-type Went = 'taken' | 'later' | 'never' | 'unsure';
+/** `unsure`: it didn't answer, so it may have it. `away`: no connection to it ever stood, so it has nothing. */
+type Went = 'taken' | 'later' | 'never' | 'unsure' | 'away';
+/** One send's own connection: by the host's proxy where Node is told to use one, as any other. */
+class Line extends Agent {
+  /** It got through, so what was sent may have arrived. */
+  stood = false;
+  private socket?: ReturnType<Agent['createConnection']>;
+  constructor() {
+    super({ proxyEnv: globalAgent.options.proxyEnv });
+  }
+  override createConnection(...[options, tunnelled]: Parameters<Agent['createConnection']>) {
+    // Through a proxy, Node hands over the finished connection here; without one, it never calls this.
+    this.socket = super.createConnection(options, (err, socket) => {
+      if (!err) this.stood = true;
+      tunnelled?.(err, socket);
+    });
+    this.socket?.once('secureConnect', () => (this.stood = true));
+    return this.socket;
+  }
+  /** Nothing gets through it any more: one that hasn't by now never will. */
+  end() {
+    this.socket?.destroy();
+    this.destroy();
+  }
+}
 /**
  * The last a browser is to hear about a session's request: that it needs you, or (`over`) no longer does.
  * `say`: in what words, for the browser as it is by then; null when it no longer wants it.
  */
-type Word = { uid: string; endpoint: string; over: boolean; say: (d: Device) => string | null; tries: number; /** Of those, how many had no answer. */ unsure?: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<Went>; /** One stood there before it. */ stood: boolean };
+type Word = { uid: string; endpoint: string; over: boolean; say: (d: Device) => string | null; tries: number; /** Of those, how many count towards UNSURE_TRIES. */ unsure?: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<Went>; /** One stood there before it. */ stood: boolean };
 /** That alerts stopped is news for longer: a week. */
 const STOPPED_TTL_S = 7 * 86_400;
 /** How long pages that are open have, as ah starts, to come back and ask for their alerts (web/pushCare.ts keepPush). */
@@ -103,6 +132,8 @@ export class Push {
   private told = new Map<string, number | null>();
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
+  /** What browsers chose whose push service called them gone, by the address only they know: for their next one (renew). Until ah restarts. */
+  private gone = new Map<string, Pick<Device, 'events' | 'preview' | 'label'>>();
   /** Where a session's alert stands, or may (its title, the browsers' endpoints): told again when it no longer needs you, until they have it. */
   private webAlerted = new Map<string, { title: string; endpoints: Set<string>; /** Those whose push service never answered. */ unsure?: Set<string> }>();
   /** Of those, the ones from before ah started that it hasn't seen since. */
@@ -110,6 +141,9 @@ export class Push {
   private started = Date.now() / 1000;
   /** What each browser hasn't been told yet of a session's request, by both. */
   private owed = new Map<string, Word>();
+  /** How many were sent, and the newest of them each browser's push service answered, or didn't in time. */
+  private sends = 0;
+  private ended = new Map<string, number>();
   /** Each alerting session's title, as its alert named it. */
   private titles = new Map<string, string>();
   /** When each waiting session first entered `waiting` (epoch seconds), for fail-open escalation. */
@@ -160,7 +194,9 @@ export class Push {
     if (!subscription?.endpoint?.startsWith('https://') || !subscription.keys?.p256dh || !subscription.keys?.auth) {
       throw new Error('invalid push subscription');
     }
-    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview, signIn });
+    // Another choice doesn't bring the last alert here.
+    const failed = this.devices.get(subscription.endpoint)?.failed;
+    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview, signIn, ...(failed ? { failed } : {}) });
     this.persist();
   }
 
@@ -205,11 +241,14 @@ export class Push {
   /**
    * The browser replaced a subscription (its push service rotated it; sw.js `pushsubscriptionchange`,
    * or the page finding the host had forgotten it): the new one keeps the old one's events, name and
-   * preview, and the old one goes. One the host never had starts as a new device does, needs-you only.
+   * preview, and the old one goes. Also when the push service has called the old one gone already.
+   * One the host never had hears needs-you only, with no names: it may have asked for that.
    */
   renew(replaces: string, subscription: Subscription, label = '', signIn: string | null = null) {
-    const was = this.devices.get(replaces);
-    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview, signIn);
+    // What was said there already is the later word: this one may have been long on its way.
+    const was = this.devices.get(subscription.endpoint) ?? this.devices.get(replaces) ?? this.gone.get(replaces);
+    this.gone.delete(replaces);
+    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was ? was.preview : 'private', signIn);
     if (replaces === subscription.endpoint) return;
     for (const told of this.webAlerted.values()) if (told.endpoints.delete(replaces)) told.endpoints.add(subscription.endpoint);
     this.persistTold();
@@ -226,11 +265,24 @@ export class Push {
   }
 
   unsubscribe(endpoint: string) {
+    this.ended.delete(endpoint);
     if (this.devices.delete(endpoint)) this.persist();
   }
 
   settings(endpoint: string): PushEvents | null {
     return this.devices.get(endpoint)?.events ?? null;
+  }
+
+  /** Why the last thing sent there didn't get there, or null when it did. */
+  failed(endpoint: string): Failed | null {
+    return this.devices.get(endpoint)?.failed ?? null;
+  }
+
+  /** An alert for this browser and no other, whatever it takes: whether its push service took it; null for one the host doesn't know. */
+  async test(endpoint: string): Promise<boolean | null> {
+    const d = this.devices.get(endpoint);
+    if (!d) return null;
+    return (await this.deliver(endpoint, d, JSON.stringify({ ...testAlert(), ...(d.preview === 'private' && { body: '' }) }), 'high', TEST_TTL_S)) === 'taken';
   }
 
   /** What this device's alerts say (`full` for one the host doesn't know). */
@@ -531,9 +583,9 @@ export class Push {
       const told = this.webAlerted.get(word.uid);
       const { tries } = word;
       word.tries++;
-      if (went === 'unsure') word.unsure = (word.unsure ?? 0) + 1;
       // It rings each time where only the answer is late; and what may not be there isn't taken back for a day.
-      const enough = (word.unsure ?? 0) >= UNSURE_TRIES || (word.over && word.tries >= (told?.unsure?.has(word.endpoint) ? UNSURE_TRIES : BACK_TRIES));
+      if (went === 'unsure' || (went === 'later' && word.over && told?.unsure?.has(word.endpoint))) word.unsure = (word.unsure ?? 0) + 1;
+      const enough = (word.unsure ?? 0) >= UNSURE_TRIES || (word.over && word.tries >= BACK_TRIES);
       const done = went === 'taken' || went === 'never' || enough;
       if (!word.over && went === 'taken') told?.unsure?.delete(word.endpoint);
       if (!word.over && went === 'unsure' && !word.stood && told) (told.unsure ??= new Set()).add(word.endpoint);
@@ -544,17 +596,45 @@ export class Push {
     });
   }
 
+  /** What came of the `nth` thing sent, for a browser that may have chosen anew since: an older one's end says nothing over a newer one's. */
+  private ends(endpoint: string, nth: number, failed?: Failed) {
+    const d = this.devices.get(endpoint);
+    if (!d || nth < (this.ended.get(endpoint) ?? 0)) return;
+    this.ended.set(endpoint, nth);
+    if (!failed && !d.failed) return;
+    if (failed) d.failed = failed;
+    else delete d.failed;
+    this.persist();
+  }
+
   /** Whether the push service took it, may another time, or never will. */
   private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<Went> {
+    const nth = ++this.sends;
+    // What takes an alert back says nothing of whether alerts get there.
+    const counts = JSON.parse(payload).event !== 'resolved';
     // web-push never ends one whose answer is cut off in the middle, and the next word waits for this one.
     const ends = new Promise<never>((_, no) => void setTimeout(() => no(new Error('no whole answer')), ANSWER_MS + 1000).unref());
-    return Promise.race([webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }), ends]).then(
-      (): Went => 'taken',
+    const line = new Line();
+    return Promise.race([webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, agent: line, ...(topic ? { topic } : {}) }), ends]).then(
+      (): Went => {
+        if (counts) this.ends(endpoint, nth);
+        return 'taken';
+      },
       (err): Went => {
+        line.end();
+        // A proxy's refusal has a number too, and isn't the push service's.
+        const status: number | undefined = line.stood ? err?.statusCode : undefined;
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
-        if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
-        else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-        return !err?.statusCode ? (NO_WAY.has(err?.code) ? 'later' : 'unsure') : NEVER.has(err.statusCode) ? 'never' : 'later';
+        if (status === 404 || status === 410) {
+          const { events, preview, label } = this.devices.get(endpoint) ?? d;
+          this.gone.set(endpoint, { events, preview, label });
+          this.unsubscribe(endpoint);
+        } else {
+          console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+          if (counts) this.ends(endpoint, nth, { at: Date.now(), status: status ?? null });
+        }
+        if (!line.stood) return 'away';
+        return !status ? 'unsure' : NEVER.has(status) ? 'never' : 'later';
       },
     );
   }

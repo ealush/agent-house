@@ -172,7 +172,8 @@ async function show(data) {
   const answerable = !!(data.uid && data.ask);
   // A page in front says it already: no banner for the session it shows, a quiet one (kept in the
   // list) for another, which it nudges for (the app's AlertRules).
-  const where = data.tag ? await whereShown(data.tag) : null;
+  // A test is loud: it's asked for from the page in front.
+  const where = data.tag && data.event !== 'test' ? await whereShown(data.tag) : null;
   // Chrome and Firefox need no notification while a page of ah is in front; WebKit takes the
   // subscription away from pushes that show none, so it gets one and it goes at once.
   if (where === 'here' && !WEBKIT) return;
