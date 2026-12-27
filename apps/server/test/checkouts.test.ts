@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { echoAgent, startAh, cleanup, http, until } from './helpers.ts';
@@ -136,6 +136,46 @@ test('a test’s ah knows no repository of the machine it runs on', async () => 
     const overview = await http(ah, 'GET', '/api/checkouts');
     assert.equal(overview.status, 200, overview.body);
     assert.deepEqual(overview.json().repositories, []);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('an agent in a checkout is started with its own ports, and with the port ah answers on', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const agent = join(dir, 'env-agent');
+  // What it's started with is what counts: launch lays its own variables over the checkout's.
+  writeFileSync(agent, `#!/bin/sh\nenv > "${dir}/$AH_WORKSPACE_ID.part" && mv "${dir}/$AH_WORKSPACE_ID.part" "${dir}/$AH_WORKSPACE_ID.env"\nexec sleep 600\n`, { mode: 0o755 });
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    presets: [{ id: 'env-agent', name: 'Env Agent', command: agent }],
+    checkouts: { portRange: [43100, 43199], portsPerCheckout: 4 },
+  }, dir);
+  try {
+    const repo = join(ah.dir, 'files', 'ports-repo');
+    mkdirSync(join(repo, '.ah'), { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'config', 'user.name', 't');
+    // `${AH_PORT}` is what a repository's file has said until now: it goes on meaning the checkout's first port.
+    writeFileSync(join(repo, '.ah', 'workspace.json'), JSON.stringify({ env: { OLD_WAY: '${AH_PORT}-${AH_PORT_END}', NEW_WAY: '${AH_DEV_PORT}-${AH_DEV_PORT_END}' } }));
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'init');
+
+    for (const [label, first] of [['One', 43100], ['Two', 43104]] as const) {
+      const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'env-agent', cwd: repo, label } });
+      assert.equal(made.status, 201, made.body);
+      const view = (await http(ah, 'GET', `/api/checkouts?repo=${encodeURIComponent(repo)}`)).json();
+      const own = view.checkouts.find((c: { id: string }) => c.id === made.json().checkoutId);
+      assert.deepEqual(own.ports, { start: first, end: first + 3 });
+      const file = join(dir, `${own.id}.env`);
+      await until(() => existsSync(file), 10000, `${label}'s environment`);
+      const env = Object.fromEntries(readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+      assert.deepEqual([env.AH_DEV_PORT, env.AH_DEV_PORT_END], [String(first), String(first + 3)], 'its own ports');
+      assert.equal(env.AH_PORT, String(ah.port), "ah's own port, which its `ah` commands need");
+      assert.equal(env.AH_PORT_END, undefined, "no end to a block that doesn't begin at AH_PORT");
+      assert.deepEqual([env.OLD_WAY, env.NEW_WAY], [`${first}-${first + 3}`, `${first}-${first + 3}`]);
+    }
   } finally {
     await cleanup(ah);
   }

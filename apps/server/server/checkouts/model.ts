@@ -522,6 +522,9 @@ export function summarizeStorage(
  */
 const RESERVED_ENV = /^(PATH|HOME|SHELL|USER|LOGNAME|ENV|BASH_ENV|ZDOTDIR|PROMPT_COMMAND|IFS|NODE_OPTIONS|NODE_PATH|RUBYOPT|RUBYLIB|LD_.*|DYLD_.*|PYTHON.*|PERL5.*|GIT_.*|SSH_.*|TMUX.*|AH_.*)$/;
 
+/** What a repository's file may still call its ports: the names they had, which a session never got (AH_PORT there is ah's own). */
+const FORMER_NAMES: Record<string, string> = { AH_PORT: 'AH_DEV_PORT', AH_PORT_END: 'AH_DEV_PORT_END' };
+
 /** Expands `${VAR}` placeholders in `.ah/workspace.json` env entries using only known checkout variables. */
 export function interpolateWorkspaceEnv(
   template: Record<string, string>,
@@ -530,7 +533,7 @@ export function interpolateWorkspaceEnv(
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(template)) {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) || RESERVED_ENV.test(k)) continue;
-    out[k] = v.replace(/\$\{(AH_[A-Z0-9_]+)\}/g, (_, name: string) => vars[name] ?? '');
+    out[k] = v.replace(/\$\{(AH_[A-Z0-9_]+)\}/g, (_, name: string) => vars[FORMER_NAMES[name] ?? name] ?? '');
   }
   return out;
 }
