@@ -341,6 +341,26 @@ test('its own words are said to the letter where its hook told of them, broken b
   assert.equal(owners(asksFor(RM, 80), `${tells(RM)} ${tells(RM, 'Main', NOW)}`, 80, { kind: 'command', text: RM }).warns, false);
 });
 
+test('a request that waits while ah is updated was told by the hook before: no note for that, and its rows as drawn', () => {
+  const old = (command: string) => { const bare = command.replace(/[ \t\n]+/g, ''); return `main:${bare.length}:${createHash('sha256').update(bare).digest('hex')}:${NOW}`; };
+  for (const command of ['pnpm test', RM]) {
+    const { ask, warns } = owners(asksFor(command, 80), old(command), 80, { kind: 'command', text: command });
+    assert.equal(warns, false, command);
+    assert.ok(ask.text.includes(command.split('\n').map((l) => `  ${l}`).join('\n')));
+  }
+  const p = readPermission(asksFor(RM, 80), { kind: 'command', text: RM.replace('\n', ' ') }, undefined, { width: 80, said: `tells ${old(RM)}` });
+  assert.equal(p.command, RM);
+});
+
+test('wide letters take two cells of a row: a break the window made there is not the command’s own', () => {
+  // 49 cells: a row ends once the next word has no room, by cells and not by letters.
+  const rows = [' │ git commit -m "日本語の説明をここに書きます', ' │  変更点 をまとめる"'];
+  const command = 'git commit -m "日本語の説明をここに書きます 変更点 をまとめる"';
+  const screen = ['─'.repeat(49), ' Bash command', ' Runs it', '╌'.repeat(49), ...rows, '╌'.repeat(49), ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' esc to cancel'];
+  assert.equal(readPermission(screen, { kind: 'command', text: command }, undefined, { width: 49, said: `tells ${tells(command)}` }).command, command);
+  assert.equal(readPermission(screen, { kind: 'command', text: command }, undefined, { width: 49 }).command, command);
+});
+
 test("a subagent's own request, at every size recorded: proven only where all of it is in sight", () => {
   const safe = 'sleep 12; cd /home/me/code/billing && mkdir -p build/out && cp README.md build/out/ && echo cleaned';
   const from = ' · from the general-purpose agent';
