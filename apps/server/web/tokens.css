@@ -263,6 +263,7 @@
   --dur-move: 250ms; /* something moving or growing in place */
   --dur-rise: 380ms; /* a phone sheet rising from the bottom */
   --delay-hand: 50ms; /* the next view, after the last has started to go */
+  --delay-word: 400ms; /* what a wait says, once it has lasted a beat (AfterABeat's) */
   --delay-step: 150ms; /* one of a row of dots after the one before */
   --dur-spin: 0.8s; /* a spinner's turn */
   --dur-writing: 0.9s; /* the ring round Send while what was said is written down (the app's WritingRing) */
