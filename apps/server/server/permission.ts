@@ -22,7 +22,7 @@ export const UNREAD = "Needs your permission, for something ah can't read on its
 const RULE = /^\s*[╌╍┄┅┈┉]{3,}\s*$/;
 const QUESTION = /^\s*(?:do|would) you (?:want|like) to\b/i;
 /** Its other half, set at the window's right edge: "ctrl+x r to report unwanted prompt". */
-const REPORT = /\s{2,}ctrl\+x r to report\b.*$/;
+export const REPORT = /\s{2,}ctrl\+x r to report\b.*$/;
 /** Which of several requests that wait at once it is, at the same edge: "1 of 2". */
 const WHICH = /\s{2,}\d+ of (\d+)$/;
 

@@ -394,3 +394,16 @@ test('two machines’ origins are one repository only when they say where it is 
   for (const b of ['git@github.com:me/app.git', 'ssh://git@github.com/me/app', 'https://x:key@github.com/me/app.git/']) assert.ok(sameRemote('https://github.com/Me/app', b), b);
   for (const a of ['../app.git', '/srv/app.git', 'file:///srv/app.git', 'http://localhost:3000/me/app']) assert.ok(!sameRemote(a, a), a);
 });
+
+// Four hex digits after its name: the more ah/ branches a project keeps, the likelier a start drew one it
+// had, and was refused ("a branch named 'ah/…' already exists"). Here it has every one of them.
+test('a worktree whose name is taken gets another, instead of refusing the start', async () => {
+  const dir = await repo();
+  const head = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  const taken = Array.from({ length: 0x10000 }, (_, i) => `${head} refs/heads/ah/login-${i.toString(16).padStart(4, '0')}\n`);
+  await writeFile(join(dir, '.git', 'packed-refs'), `# pack-refs with: peeled fully-peeled sorted \n${taken.join('')}`);
+  const wt = await createWorktree(dir, 'Login');
+  assert.match(wt.branch, /^ah\/login-[0-9a-f]{5,}$/);
+  assert.equal(wt.path.split('/').at(-1), wt.branch.slice('ah/'.length), 'its folder goes by the same name');
+  assert.ok(existsSync(join(wt.path, 'a.txt')));
+});

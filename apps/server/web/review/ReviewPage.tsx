@@ -2,7 +2,8 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import type { HostApi, ReviewAlert, State } from '../api.ts';
 import { parseReviewHash, reviewApi, STATUS_WORD, atWork, layerTone, type Attachment, type Finding, type Layer, type OwnerSuggestion, type Stack } from '../reviewApi.ts';
 import { reviewHash } from '../reviewCalls.ts';
-import { askConfirm, askText, canUndoDelete, showError } from '../ask.tsx';
+import { askConfirm, canUndoDelete, showError } from '../ask.tsx';
+import { askText } from '../askMore.ts';
 import { Icon } from '../icons.tsx';
 import { ListRow } from '../ListRow.tsx';
 import { SettingRow } from '../SettingRow.tsx';

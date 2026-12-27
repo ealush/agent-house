@@ -19,7 +19,8 @@ import { Glide } from './Glide.tsx';
 import { Icon } from './icons.tsx';
 import { PageHead } from './PageTitle.tsx';
 import { GROUPS, openSection, placeSettingsScroll, sectionHash, sectionsOf, useSectionPart, type Section } from './settingsMenu.ts';
-import { getMode, themeInUse } from './theme.ts';
+import { getMode } from './theme.ts';
+import { themeInUse } from './themeName.ts';
 
 /**
  * `phone`: iOS Settings' shape. Bare #settings is the list of sections, grouped and

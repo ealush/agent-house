@@ -37,7 +37,7 @@ import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import * as t from './tmux.ts';
-import { createWorktree, changes, projectId } from './git.ts';
+import { createWorktree, changes, projectId, sameFolderIn } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
@@ -114,6 +114,8 @@ import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.t
 import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
 import { linesAfter, readAfter } from './jobs/transcript.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
+import { DOC_ADAPTERS } from './feed/feed.ts';
+import { storeVersion } from './feed/storeVersion.ts';
 import { Revival, hasConversation, type ReviveSaved } from './revive.ts';
 import { Conformance } from './conformance.ts';
 import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
@@ -361,7 +363,10 @@ const portable = new PortableService(new PortableStore(getDb()), {
     return out;
   },
   removeCopy: (file) => removeCopiedTranscript(file),
-  worktree: (cwd, name, fromRef) => createWorktree(cwd, name, fromRef),
+  worktree: async (cwd, name, fromRef) => {
+    const wt = await createWorktree(cwd, name, fromRef);
+    return { ...wt, cwd: await sameFolderIn(wt.path, cwd) };
+  },
   checkLaunch: async (id, sel) => void (await sessions.checkLaunch(id, sel)),
   fork: async (ref, o) => {
     const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });
@@ -369,7 +374,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   },
   isDir: (p) => sessions.isDir(p),
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
-  recreateWorktree: (repoRoot, targetPath, branch) => sessions.recreateWorktree(repoRoot, targetPath, branch),
+  recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
   changed: () => sessions.changed(),
 });
@@ -716,6 +721,8 @@ const recovery = new RecoveryEngine(getDb(), {
   record: (uid) => core.registry.get(uid),
   transcript: (uid) => sessions.transcriptOf(uid),
   readLines: (file, from) => linesAfter(file, from),
+  entries: async (file, adapter) => (await DOC_ADAPTERS[adapter]?.(file)) ?? null,
+  version: storeVersion,
   fresh: async (file, seconds) => {
     const s = await stat(file).catch(() => null);
     return !!s && Date.now() - s.mtimeMs < seconds * 1000;
@@ -1856,7 +1863,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, prompt: o.prompt, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;

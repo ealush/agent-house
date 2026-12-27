@@ -507,7 +507,10 @@ model UsageDaily {
   inputTokens      Float   @default(0)
   outputTokens     Float   @default(0)
   cacheReadTokens  Float   @default(0)
+  /// All of them, the hour's too.
   cacheWriteTokens Float   @default(0)
+  /// Those kept for an hour: dearer than the five-minute ones.
+  cacheWrite1hTokens Float @default(0)
   reasoningTokens  Float   @default(0)
   messages         Int     @default(0)
   updatedAt        Int     @default(0)
@@ -523,6 +526,8 @@ model UsageCursor {
   ino       Float  @default(0)
   /// Recent message ids already counted (Claude repeats one message's usage per content block), and the current model.
   stateJson String @default("{}")
+  /// Claude's, counted before its hour cache writes were told apart: read again up to here for those, once.
+  recountTo Float?
   updatedAt Int    @default(0)
 }
 

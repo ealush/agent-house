@@ -41,7 +41,7 @@ Object.defineProperty(globalThis, 'document', { configurable: true, value: { vis
 Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: Object.assign(new EventTarget(), { setTimeout }) });
 Object.defineProperty(globalThis, 'BroadcastChannel', { configurable: true, value: undefined });
 
-const words = await import('../web/words.ts');
+const words = { ...(await import('../web/words.ts')), ...(await import('../web/wordsOut.ts')) };
 const { bringBack, leaveDraft, meet, settleDrafts } = await import('../web/useDraftSync.ts');
 const outbox = await import('../web/outbox.ts');
 const { editQueued } = await import('../web/editQueued.ts');

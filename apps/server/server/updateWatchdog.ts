@@ -138,9 +138,15 @@ async function waitUp(plan: UpdatePlan, file: string | null): Promise<string | n
 }
 
 /** Put a copy of the database in place of the one at `path` (nothing has it open: ah is stopped). */
-function restoreDb(saved: string, path: string): void {
+export function restoreDb(saved: string, path: string): void {
+  // Whole beside it first, as db.ts does: with no room for it, what's there keeps its journal.
+  try {
+    copyFileSync(saved, `${path}.restoring`);
+  } catch (err) {
+    rmSync(`${path}.restoring`, { force: true });
+    throw err;
+  }
   for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
-  copyFileSync(saved, `${path}.restoring`);
   renameSync(`${path}.restoring`, path);
 }
 
