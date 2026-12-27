@@ -76,7 +76,7 @@ function drawnAs(rows: string[], said: string): boolean {
   return !said.slice(at).trim();
 }
 
-const words = (command: string) => command.replace(/\r\n/g, '\n').replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+const words = (command: string) => command.replace(/^[ \t\n]+|[ \t\n]+$/g, '');
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 /** A command's digest as its hook tells it (bin/ah-hook.js): half of it is of its letters, half of the command to the letter. */
 export const digestOf = (command: string): string => digest(bare(words(command))).slice(0, 32) + digest(words(command)).slice(0, 32);
@@ -288,7 +288,7 @@ export function toldEnd(rows: string[], width: number, said: string): { asked: T
 export function saidWhole(ask: Ask, rows: string[], width: number, { command, about, sub }: { command: string; about: string | null; sub: boolean }): Ask {
   const question = rows.findLastIndex((l) => QUESTION.test(l));
   const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
-  const text = ['Bash command', ...command.split(/\r?\n/).map((l) => `  ${l}`), ...(about ? [`  ${about}`] : []), ...(sub ? ['  From a subagent'] : []),
+  const text = ['Bash command', ...command.split('\n').map((l) => `  ${l}`), ...(about ? [`  ${about}`] : []), ...(sub ? ['  From a subagent'] : []),
     ...rows.slice(foot + 1, question + 1).filter((l) => l.trim()).map((l) => l.trimEnd())].join('\n');
   return stillTold(ask, { ...ask, kind: 'command', text, cut: false });
 }
@@ -315,10 +315,10 @@ export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null
   const twins = here.twins || (!!exact && bare(command) === drawn && exact !== digest(words(command)).slice(0, 32));
   const entry = here.entry && bare(text).includes(drawn) ? here.entry : undefined;
   const proven = alone && !twins && !!entry;
-  const shown = proven || (!!entry && !leftOut(text));
   const heading = bare(text.split('\n')[0]!);
-  // A command with a hidden sign may have drawn any heading.
+  // A command with a hidden sign may have drawn any heading, and the very rows of one without it.
   const forged = all.some((t) => t.split(':')[1] === 'x' && (/^[ms]/.test(t) || open(t)));
+  const shown = proven || (!!entry && !forged && !leftOut(text));
   const top = topOf(rows, width);
   const headed = !!heading && !forged && top >= 0 && bare(rows[top + 1] ?? '') === heading;
   // Not to be found there, though these hooks tell. Another tool's request has a heading of its own; a command that lost its top may have such a row too.

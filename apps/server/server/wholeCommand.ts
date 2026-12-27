@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { open, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { clipped } from './names.ts';
 import { CUT_NOTE, saidWhole, toldEnd, type ToldCall } from './permission.ts';
 import type { Ask } from './sessions.ts';
 
@@ -12,6 +13,8 @@ import type { Ask } from './sessions.ts';
 const TAIL_BYTES = 512 * 1024;
 /** The longest one that goes to every client with each state. */
 const LONGEST = 16_000;
+/** And the most of the agent's own line about it. */
+const shortly = (about: string) => (about.length > 300 ? `${clipped(about, 299)}…` : about);
 
 type Call = { command: string; about: string | null };
 
@@ -32,7 +35,7 @@ async function calls(file: string): Promise<Call[]> {
       } catch {
         continue;
       }
-      for (const c of Array.isArray(content) ? content : []) if (c?.type === 'tool_use' && c.name === 'Bash' && typeof c.input?.command === 'string') out.push({ command: c.input.command, about: typeof c.input.description === 'string' ? c.input.description : null });
+      for (const c of Array.isArray(content) ? content : []) if (c?.type === 'tool_use' && c.name === 'Bash' && typeof c.input?.command === 'string') out.push({ command: c.input.command, about: typeof c.input.description === 'string' ? shortly(c.input.description) : null });
     }
     return out;
   } finally {

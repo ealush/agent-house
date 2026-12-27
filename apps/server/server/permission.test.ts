@@ -430,6 +430,7 @@ test('while a command has begun that the request on the screen may be, only the 
   assert.equal(owners(own, `${late} ${tells('pnpm test')}`, 80).warns, false);
   assert.equal(refused(own, `${tells('pnpm test')} ${late}`, 80), 'not_on_screen', 'whichever was first');
   assert.equal(refused(own, `Main:x:${'0'.repeat(64)}:${now} ${tells('pnpm test')}`, 80), 'not_on_screen', 'one with a hidden sign: nobody knows how it is drawn');
+  for (const whose of ['main', 'Main', 'MAIN']) assert.equal(owners(own, `${whose}:x:${'0'.repeat(64)}:${now} ${tells('pnpm test')}`, 80).warns, true, `${whose}, and the owner is told that it may be that one`);
   // The same agent's request from before, which may still be up: what is drawn may be that, however long it has waited, so nobody but the owner says yes.
   const before = tells('pnpm test\ngit push --force', 'MAIN', now - 700);
   assert.equal(refused(own, `${tells('pnpm test')} ${before}`, 80), 'not_on_screen', 'that one, with a line left out');
