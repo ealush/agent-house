@@ -533,7 +533,7 @@ export class Push {
       word.tries++;
       if (went === 'unsure') word.unsure = (word.unsure ?? 0) + 1;
       // It rings each time where only the answer is late; and what may not be there isn't taken back for a day.
-      const enough = word.over ? word.tries >= (told?.unsure?.has(word.endpoint) ? UNSURE_TRIES : BACK_TRIES) : (word.unsure ?? 0) >= UNSURE_TRIES;
+      const enough = (word.unsure ?? 0) >= UNSURE_TRIES || (word.over && word.tries >= (told?.unsure?.has(word.endpoint) ? UNSURE_TRIES : BACK_TRIES));
       const done = went === 'taken' || went === 'never' || enough;
       if (!word.over && went === 'taken') told?.unsure?.delete(word.endpoint);
       if (!word.over && went === 'unsure' && !word.stood && told) (told.unsure ??= new Set()).add(word.endpoint);
