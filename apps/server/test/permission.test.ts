@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -407,5 +407,48 @@ test('in a pane too short for its answers, those in sight are yours to give, and
     } finally {
       await cleanup(ah);
     }
+  }
+});
+
+// The owner's own report: "only lets me say no?? In the terminal I had both yes and no".
+test('a command longer than a phone\'s terminal: every answer it has, all of the command from the conversation, and the yes goes in', async () => {
+  const command = 'cd /home/me/code/orbit && pnpm vitest run --reporter=dot;\nnode /var/tmp/orbit/scratchpad/try.mts 2>&1 | grep -v Warn; node_modules/.bin/tsc --noEmit -p . | head';
+  const file = join(mkdtempSync(join(tmpdir(), 'ah-it-')), 'narrow.txt');
+  writeFileSync(file, [
+    ' │ node /var/tmp/orbit/scratchpad/try.mts', ' │  2>&1 | grep -v Warn;', ' │  node_modules/.bin/tsc --noEmit -p . | head', '╌'.repeat(49),
+    ' Dangerous rm operation not ruled out — the shell', ' may read this command differently than it was', ' parsed', '',
+    ' ⚠ Claude Code will automatically block this', ' request in 1:32, to avoid holding up an', ' unattended session', '',
+    ' Do you want to proceed?', ' ❯ 1. Yes', '   2. Yes, and switch to auto mode · auto mode', '      handles these prompts for you', '   3. No', ' ↑ 14 more lines', ' tab to amend · ctrl+x ctrl+k t… · esc to cancel',
+  ].join('\n'));
+  const { ah, uid, log, window, hook: tell } = await session('49x20', file);
+  const session_id = '0b5f7c1e-2f7d-4c5a-9b59-3f0e6a1d2c3b';
+  const hook = (payload: object) => tell({ session_id, ...payload });
+  try {
+    // Its conversation, which has begun long before, as a real one's.
+    const talk = join(ah.dir, 'claude', 'projects', '-home-me-code-orbit', `${session_id}.jsonl`);
+    const says = (row: object) => appendFileSync(talk, `${JSON.stringify({ sessionId: session_id, cwd: '/home/me/code/orbit', timestamp: new Date().toISOString(), ...row })}\n`);
+    mkdirSync(join(talk, '..'), { recursive: true });
+    says({ type: 'user', message: { role: 'user', content: 'check it' } });
+    const call = { tool_name: 'Bash', tool_input: { command, description: 'Check the reader' }, tool_use_id: 'toolu_01' };
+    const seen = async (what: string, is: (w: any) => boolean) => until(async () => { const w = await window(); return w?.status === 'waiting' && w.statusSource === 'hook' && is(w) ? w : null; }, 15_000, what);
+    hook({ hook_event_name: 'SessionStart', source: 'startup' });
+    hook({ hook_event_name: 'UserPromptSubmit' });
+    hook({ hook_event_name: 'PreToolUse', ...call });
+    hook({ hook_event_name: 'PermissionRequest', ...call });
+    hook(PROMPT);
+    const part = await seen('asks, seen in part', (w) => w.ask.options?.length === 3);
+    assert.deepEqual([part.ask.cut, part.ask.unseen, part.answerable, part.ask.options.map((o: any) => o.label)], [true, true, false, ['Yes', 'Yes, and switch to auto mode · auto mode handles these prompts for you', 'No']]);
+    says({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: call.tool_use_id, name: 'Bash', input: call.tool_input }] } });
+    const whole = await seen('its whole command', (w) => w.ask.cut === false);
+    assert.equal(whole.detail, `$ ${command}`);
+    assert.match(whole.ask.text, /^Bash command\n  cd \/home\/me\/code\/orbit && pnpm vitest/);
+    assert.deepEqual([whole.askId, whole.answerable, whole.ask.whole], [part.askId, false, undefined], 'the same request, and still no Approve on an alert');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve', prompt: whole.askId } })).status, 409);
+    assert.equal(keys(log), '');
+    const yes = await http(ah, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '1', prompt: part.askId } });
+    assert.equal(yes.status, 200, yes.body);
+    await until(() => keys(log) === '1', 5000, 'answered');
+  } finally {
+    await cleanup(ah);
   }
 });

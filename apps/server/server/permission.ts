@@ -198,6 +198,38 @@ function toldHere(rows: string[], width: number, said: string): { told: string[]
 export const drawnWhole = (rows: string[], width: number, said: string): boolean => toldHere(rows, width, said).alone;
 
 /**
+ * The one request that waits, as it was told, where a command's end is all of it that's in sight: null with another told that waits,
+ * may wait still or may ask yet, for then it could be that one's end. `ends`: whether what's drawn is the end of a command.
+ */
+export function toldEnd(rows: string[], width: number, said: string): { sub: string | null; is: (command: string) => boolean } | null {
+  const all = said.split(' ').filter((t) => CALL.test(t));
+  const [entry, ...more] = all.filter((t) => /^[ms]/.test(t) || BEFORE.test(t) || open(t));
+  if (!entry || more.length || !/^[ms]/.test(entry) || said.startsWith('tells full')) return null;
+  const [whose, length, digest] = entry.split(':');
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const top = rows.findLastIndex((l, i) => i < foot && roundCommand(l, width));
+  const drawn = bare(rows.slice(top + 1, Math.max(0, foot)).map((l) => l.replace(/^\s*│/, '')).join('\n'));
+  if (!drawn || !Number(length)) return null;
+  return { sub: /^sub-(.+)$/.exec(whose!)?.[1] ?? null, is: (command) => {
+    const whole = bare(command.replace(/\r\n/g, '\n'));
+    return whole.length === Number(length) && whole.endsWith(drawn) && createHash('sha256').update(whole).digest('hex') === digest;
+  } };
+}
+
+/**
+ * A request seen in part, said with all of its command: `command`, proven to be this one's (`toldEnd`), over what stands under it on
+ * the screen. `unseen` stays: the screen doesn't show it whole, so there's still no Approve, nor a yes from anyone but you.
+ */
+export function saidWhole(ask: Ask, rows: string[], width: number, { command, about, sub }: { command: string; about: string | null; sub: boolean }): Ask {
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const text = ['Bash command', ...command.split(/\r?\n/).map((l) => `  ${l}`), ...(about ? [`  ${about}`] : []), ...(sub ? ['  From a subagent'] : []),
+    ...rows.slice(foot + 1, question + 1).filter((l) => l.trim()).map((l) => l.trimEnd())].join('\n');
+  return stillTold(ask, { ...ask, kind: 'command', text, cut: false });
+}
+
+/**
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
  * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,
  * the last one first: whose each is, how long its command is without spaces, that command's digest, and when. All in capitals, one that asked before the

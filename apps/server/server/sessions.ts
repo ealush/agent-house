@@ -14,7 +14,7 @@ import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.
 import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, keepTold, listWindows, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
 import { Registry, forkMetaOf, type SessionRecord } from './registry.ts';
 import { procTree, withArgv, descendants, type Proc } from './procs.ts';
-import { discover, type Transcript } from './discovery.ts';
+import { claudeTranscriptOf, discover, type Transcript } from './discovery.ts';
 import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
@@ -25,6 +25,7 @@ import { beginsOn, screenLines, agyWriting, answersOf, approves, approving, dial
 import { agyAsking } from './feed/adapters/agy.ts';
 import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
+import { forgetWhole, wholeOf, withWhole } from './wholeCommand.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 import { waitedSince, type Request } from './waitClock.ts';
 
@@ -1341,8 +1342,8 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       const asked = status === 'waiting' && agent && !gate && unnamed(tail) ? await agyAskingFor(config, agent, rec.harnessId) : null;
       const shown = screenTail.kept.get(w.windowId) ?? { lines: tail, at: [], width: 0 };
       const request = status === 'waiting' ? readRequest({ screen: shown, agent, begins: beginsOn(config.presets.find((p) => p.id === agent), shown), gate, hook: hooked ? { ask: hookAsk, at: w.hookAt } : null, told: toldBy(config, agent, w.told), asked }) : null;
-      const ask = request?.ask ?? null;
       const permission = request?.permission ?? null;
+      const ask = request && permission ? await withWhole(request.ask, { windowId: w.windowId, askId: request.askId, rows: shown.lines, width: shown.width, told: toldBy(config, agent, w.told), file: async () => (rec.harnessId ? claudeTranscriptOf(rec.harnessId, w.path) : null) }) : (request?.ask ?? null);
       // Its input box is back with nothing over it, so what it asked is over (a no in the terminal tells no hook). No request in sight is no proof: a view may lie over it. Not one told this very moment, unless it was drawn already: it may not be yet.
       // The box has to stand there without a break, told of or not: one seen, gone and back starts again.
       if (!asksNothing(tail, w.width)) boxSince.delete(w.windowId);
@@ -1386,7 +1387,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         ? limit
         // What it last did isn't what it asks now: clients take this for the command to approve.
         : permission
-        ? (!ask?.cut && permission.command ? `$ ${permission.command}` : null)
+        ? (ask && wholeOf(ask) ? `$ ${wholeOf(ask)}` : !ask?.cut && permission.command ? `$ ${permission.command}` : null)
         : hookDetail
         ? hookDetail.kind === 'command' ? `$ ${hookDetail.text}` : hookDetail.text
         : agent ? null : shellDetail(prompt ? await promptScroll(w.windowId, w.activity) : tail, prompt);
@@ -1471,6 +1472,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of contentClock.keys()) if (!liveIds.has(id)) contentClock.delete(id);
   for (const id of busyClock.keys()) if (!liveIds.has(id)) busyClock.delete(id);
   for (const id of drawnTold.keys()) if (!liveIds.has(id)) drawnTold.delete(id);
+  forgetWhole(liveIds);
   for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
   for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
