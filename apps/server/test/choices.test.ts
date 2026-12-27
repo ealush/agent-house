@@ -354,6 +354,37 @@ test('a row picked for one request never answers the one that replaced it', asyn
   }
 });
 
+test('a number typed for one request never answers the one that replaced it, nor goes as a message', async () => {
+  const { ah, id, uid, log, window, w } = await pickerSession('permission');
+  try {
+    const say = (body: object) => http(ah, 'POST', `/api/sessions/${uid}/send`, { body });
+    // "1" and Send, as the next command comes up: it has a "1" too.
+    replaceAsk(ah, id);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('rm -rf src'), 5000, 'another command is up');
+    const stale = await say({ text: '1', id: 'typed-1', prompt: w.askId });
+    assert.equal(stale.status, 409, stale.body);
+    assert.equal(stale.json().code, 'prompt_changed');
+    // Nor a key the new one has no row for: it would wait in the queue, and go in as a message of one letter.
+    const none = await say({ text: 'z', prompt: w.askId });
+    assert.equal(none.json().code, 'prompt_changed', none.body);
+    assert.equal((await say({ text: '1', prompt: 7 })).status, 400, 'a prompt id is a string');
+    await sleep(300);
+    assert.equal(keys(log), '', 'nothing typed');
+    assert.equal((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().length, 0, 'nothing queued');
+    // Words don't answer a picker: they wait for it, whichever it is.
+    const words = await say({ text: 'and then run the tests', prompt: w.askId });
+    assert.equal(words.json().outcome, 'queued', words.body);
+    // The one it shows now, named: picked. The refused message's own id isn't spent.
+    const next = await window();
+    assert.notEqual(next.askId, w.askId);
+    const ok = await say({ text: '1', id: 'typed-1', prompt: next.askId });
+    assert.equal(ok.json().outcome, 'delivered', ok.body);
+    await until(() => keys(log).startsWith('1'), 5000, 'the row picked');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test('a row picked while another answer is going in is checked again when its turn comes', async () => {
   const { ah, uid, log, window, w } = await pickerSession('trust', { trust: { pattern: 'Trust this folder\\?', accept: '^Yes' } });
   try {
