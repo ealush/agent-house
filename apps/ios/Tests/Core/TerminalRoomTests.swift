@@ -126,6 +126,20 @@ private func sizesTold(room: Double, question: Double = 0, request: Int, withYes
     #expect(!AnswerRoom(room: 150, beginning: 102, answers: 40, first: 84).yes)
 }
 
+/// What fades is under the command's first line, whatever is left for it: the words end `beginning` and the room to spare
+/// from the card's top, and the line ends the shortest fade before `beginning`.
+@Test func theFadeIsNeverOverTheCommandsFirstLine() {
+    for room in stride(from: 100.0, through: 500, by: 1) {
+        for answers in [76.0, 140, 192, 260] {
+            let stands = AnswerRoom(room: room, beginning: 105, answers: answers, first: 76)
+            guard let under = stands.under else { continue }
+            #expect(room - under - stands.fade >= 105 - AnswerRoom.shortest, "\(room) \(answers)")
+            #expect(stands.fade >= AnswerRoom.shortest && stands.fade <= 24)
+        }
+    }
+    #expect(AnswerRoom(room: .infinity, beginning: 105, answers: 192, first: 76).fade == 24)
+}
+
 @Test func aPhoneOnItsSideHasRoomForTheCommandAndAnAnswer() {
     // 390 less the bars, the keys and the home indicator.
     let most = TerminalRoom(height: 277, card: 500).cardHeight
