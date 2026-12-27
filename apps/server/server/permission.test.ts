@@ -185,7 +185,8 @@ test('a plan has its yes, and says so where it goes on past its window; nothing 
   for (const over of [['─'.repeat(60), ' Bash command', '   echo'], [`   ${'▔'.repeat(57)}`], ['▔'.repeat(59)], ['─'.repeat(60)], []]) {
     const s = screenLines([...over, ...rows].join('\n'), Infinity, 60);
     const { ask } = readRequest({ screen: s, agent: 'claude', begins: beginsOn({ id: 'claude' }, s), gate: null, hook: { ask: { kind: 'tool', text: 'Bash' }, at: 1 }, asked: null });
-    assert.deepEqual((ask.options ?? []).filter((o) => o.label === 'Yes' && ask.cut), [], JSON.stringify(over));
+    // Its yes is the owner's, as a plan's is, and it says that not all of it is there.
+    assert.ok(!ask.cut || (ask.unseen && guarded(ask, toldOf(ask))), JSON.stringify(over));
   }
 });
 

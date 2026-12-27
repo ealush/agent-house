@@ -243,13 +243,17 @@ for (const [name, hook] of [
   test(`a request cut off the screen: ${name}`, { timeout: 60_000 }, async () => {
     const [a, b, c] = await Promise.all([0, 1, 2].map(async () => { const s = await asking([cutOff('&& echo done')], hook); return { s, w: await s.waiting() }; }));
     assert.equal(a.w.ask.cut, true);
-    assert.deepEqual([a.w.answerable, a.w.denies, a.w.ask.unseen, a.w.ask.options.map((o: any) => o.label)], [false, true, true, ['No']]);
-    for (const [{ s, w }, r] of [[a, await a.s.post('answer', { answer: 'approve', prompt: a.w.askId })], [b, await b.s.post('choose', { key: '1', prompt: b.w.askId })]] as const) {
-      assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], r.body);
-      assert.match(r.json().error, /only part of this request is on its screen/);
-      await sleep(200);
-      assert.deepEqual(s.keys(), [], w.askId);
-    }
+    assert.deepEqual([a.w.answerable, a.w.denies, a.w.ask.unseen, a.w.ask.options.map((o: any) => o.label)], [false, true, true, ROWS]);
+    // Approve, on an alert or by its key, says yes to a request it doesn't show: refused. Its own row, with what's missing said over it, is the owner's yes.
+    const r = await a.s.post('answer', { answer: 'approve', prompt: a.w.askId });
+    assert.deepEqual([r.status, r.json().code], [409, 'not_a_yes'], r.body);
+    assert.match(r.json().error, /only part of this request is on its screen/);
+    await sleep(200);
+    assert.deepEqual(a.s.keys(), []);
+    const own = await b.s.post('choose', { key: '1', prompt: b.w.askId });
+    assert.equal(own.status, 200, own.body);
+    await sleep(200);
+    assert.deepEqual(b.s.keys(), ['1"1"'], 'its yes goes in');
     assert.equal((await c.s.post('choose', { key: '4', prompt: c.w.askId })).status, 200);
     await sleep(200);
     assert.deepEqual(c.s.keys(), ['1"4"'], 'a no goes in either way');
@@ -339,7 +343,7 @@ for (const [name, preset, screen, offers] of OFFERS)
     assert.deepEqual(no.s.keys(), [`1${JSON.stringify(preset.startsWith('asks') ? 'n' : '\x1b')}`]);
   });
 
-test("a request that isn't all in sight has no yes for anyone: not from a person, nor a supervisor, dangerous or not", { timeout: 60_000 }, async () => {
+test("a request that isn't all in sight takes no Approve from anyone, and no yes at all from a supervisor, dangerous or not", { timeout: 60_000 }, async () => {
   const chief = await asking([dialog('ls')], null);
   for (const [preset, screen, hook] of [['asks-y', waits({ rows: [] }), null], ['claude', cutOff('&& echo done'), WHOLE], ['claude', cutOff('&& echo done'), 'rm -rf ~ && echo done']] as const) {
     const s = await asking([screen], hook, preset);
@@ -350,6 +354,8 @@ test("a request that isn't all in sight has no yes for anyone: not from a person
       const r = await http(ah, 'POST', `/api/sessions/${s.uid}/answer`, { ...who, body: { answer: 'approve', prompt: w.askId } });
       assert.ok(r.status === 409 && r.json().code === 'not_a_yes' || r.status === 403, `${r.status} ${r.body}`);
     }
+    const row = await http(ah, 'POST', `/api/sessions/${s.uid}/choose`, { ...as, body: { key: '1', prompt: w.askId } });
+    assert.ok(row.status === 403 || (row.status === 409 && !w.ask.options?.length), `its own row: ${row.status} ${row.body}`);
     assert.deepEqual(s.keys(), []);
   }
 });
