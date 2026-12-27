@@ -78,7 +78,7 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   scrolled to. A shadow at the card's edge says more answers are below (a fade drew them as switched off), and another request starts at its beginning. Where even that has no
   room the card offers no answer, nor do its keys: it says so, and what gives it room (a taller window; the keyboard closed, on a phone
   with it up), over a button to answer in the terminal. **The card folds**, to read the terminal it lies over: to one low bar, *Waiting for
-  you* and **Answer**, which brings it back as it was. The terminal then has its room. The keyboard stays on the bar, so the key that folds, held or pressed twice, never answers in the terminal: a click or Shift+Tab goes there. Where part of a
+  you* and **Answer**, which brings it back as it was. The terminal then has its room. The keyboard stays on the bar, so the key that folds, held or pressed twice, never answers in the terminal: a click or Shift+Tab goes there. As the request ends the terminal has the keyboard again, but for a key still down. Where part of a
   request may be missing and fewer than six rows are in sight, the line that says so is the button for it, *Read it in the terminal*;
   elsewhere a small arrow in the heading's row is. Folded, no key approves; back again, its answers rest 400 ms, as a second press on
   Answer lands on one. The next request comes with its card (told in the same second, it stays folded). Nor does the card give an answer while
