@@ -32,7 +32,7 @@ import { boxHolds } from './imagePaths.ts';
 import * as t from './tmux.ts';
 import { descendants, procTree } from './procs.ts';
 import { settledWithin, stoppingNow } from './stopping.ts';
-import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, listWorktrees, mainRepo, removeWorktree, removeWorktreesBulk, GitError, type Worktree } from './git.ts';
+import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, listWorktrees, mainRepo, removeWorktree, removeWorktreesBulk, sameFolderIn, GitError, type Worktree } from './git.ts';
 import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
@@ -1469,7 +1469,7 @@ export class Core {
     }
     await this.tick();
     const forkUid = o.uid ?? this.registry.freshId();
-    const { copied, wt, head, name, checkoutId, checkoutEnv, rollbackCheckout } = await this.withInput(parent.uid, async () => {
+    const { copied, wt, at, head, name, checkoutId, checkoutEnv, rollbackCheckout } = await this.withInput(parent.uid, async () => {
       const live = (await this.current()).windows.find((w) => w.uid === parent.uid);
       const found = (await discover()).find((x) => x.harness === parent.harness && x.harnessId === parent.harnessId);
       if (!found) throw new CoreError(422, 'no transcript found for this conversation; it may have been cleared or rotated');
@@ -1481,6 +1481,8 @@ export class Core {
 
       const name = (o.name?.trim() || `${live?.title || parent.title} (fork)`).slice(0, 80);
       let wt: Worktree;
+      /** Where in it the fork works: its parent's folder. */
+      let at: string;
       let checkoutId: string | null = null;
       let checkoutEnv: Record<string, string> = {};
       let rollbackCheckout: () => Promise<void> = async () => {};
@@ -1495,11 +1497,13 @@ export class Core {
             fromRef: head.head,
           });
           wt = acq.worktree!;
+          at = acq.cwd;
           checkoutId = acq.checkoutId;
           checkoutEnv = acq.env;
           rollbackCheckout = acq.rollback;
         } else {
           wt = await createWorktree(cwd, name, head.head);
+          at = await sameFolderIn(wt.path, cwd);
           rollbackCheckout = async () => {
             await removeWorktree(wt.path, true).catch(() => {});
           };
@@ -1513,7 +1517,7 @@ export class Core {
       let copied: { harnessId: string; file: string } | null = null;
       if (!native) {
         try {
-          copied = await copyTranscript(parent.harness, found.file, wt.path);
+          copied = await copyTranscript(parent.harness, found.file, at);
           this.copied(copied.file);
         } catch (err) {
           await rollbackCheckout();
@@ -1521,13 +1525,13 @@ export class Core {
           throw new CoreError(500, `fork failed while copying the conversation: ${(err as Error).message}`);
         }
       }
-      return { copied, wt, head, name, checkoutId, checkoutEnv, rollbackCheckout };
+      return { copied, wt, at, head, name, checkoutId, checkoutEnv, rollbackCheckout };
     });
 
     const parentChosen = parent.rec ? chosenSpace(parent.rec.meta) : undefined;
-    const forkSpaceLookup = parentChosen === undefined ? this.spaceOfDir(wt.path) : parentChosen;
+    const forkSpaceLookup = parentChosen === undefined ? this.spaceOfDir(at) : parentChosen;
     const preparedSpace = forkSpaceLookup && this.prepareSpaceContext
-      ? await this.prepareSpaceContext(forkSpaceLookup, wt.path, { explicit: true }).catch(() => null)
+      ? await this.prepareSpaceContext(forkSpaceLookup, at, { explicit: true }).catch(() => null)
       : null;
     const inherited = parent.rec ? resumeSelection(parent.rec.meta as Record<string, unknown>) : {};
     const sel = { mode: o.mode ?? inherited.mode, model: o.model ?? inherited.model, effort: o.effort ?? inherited.effort };
@@ -1573,7 +1577,7 @@ export class Core {
     try {
       out = await this.launch({
         preset,
-        cwd: wt.path,
+        cwd: at,
         session,
         name,
         command,

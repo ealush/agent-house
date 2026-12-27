@@ -6,6 +6,9 @@ import { join } from 'node:path';
 
 process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), 'ah-push-'));
 const { Push } = await import('./push.ts');
+const { readRequest, requestIn } = await import('./sessions.ts');
+const { beginsOn, screenLines } = await import('./choices.ts');
+const { waitedSince } = await import('./waitClock.ts');
 
 const win = (uid: string, status: string) => ({ uid, id: '@1', name: uid, project: 'p', agent: 'claude', command: 'claude', status }) as any;
 
@@ -49,8 +52,77 @@ test('notifies on transitions only, never on startup, with per-event filtering',
   assert.deepEqual(sent, ['done:b finished', 'waiting:a needs you']);
 
   push.observe([win('a', 'busy')]);
-  push.observe([win('a', 'waiting')]); // within cooldown: suppressed
+  push.observe([win('a', 'waiting')]); // within cooldown: not yet
   assert.equal(sent.length, 2);
+});
+
+test('answered, at work, and asking again within 30 seconds: told when they are over', (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const sent: string[] = [];
+  (push as any).send = (_: string, p: { tag: string }, _a: boolean, prompt: string) => sent.push(prompt);
+  const see = (s: number, status: string, askId: string | null = null) => (at(s), push.observe([{ ...win('a', status), askId }]));
+  see(0, 'busy');
+  see(1, 'waiting', 'a1');
+  see(5, 'busy');
+  see(6, 'waiting', 'a2');
+  see(30, 'waiting', 'a2');
+  assert.deepEqual(sent, ['a1']);
+  see(31, 'waiting', 'a2');
+  see(90, 'waiting', 'a2');
+  assert.deepEqual(sent, ['a1', 'a2']);
+});
+
+test('a request that comes too soon after an alert is told when the 30 seconds are over, if it still waits', (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const sent: string[] = [];
+  (push as any).send = (event: string, p: { tag: string }, _: boolean, prompt: string) => sent.push(`${event}:${p.tag}:${prompt}`);
+  /** `c2`: its second request, by its clock. Another id of the same one (`c2'`) is the same one. */
+  const asks = (uid: string, askId: string) => ({ ...win(uid, 'waiting'), askId, lastAskAt: Number(askId.replace(/\D/g, '')) });
+  const see = (s: number, ...w: any[]) => (at(s), push.observe(w));
+  see(0, win('a', 'busy'), win('b', 'busy'), asks('c', 'c1'));
+  see(1, asks('a', 'a1'), asks('b', 'b1'), asks('c', 'c1'));
+  assert.deepEqual(sent, ['waiting:a:a1', 'waiting:b:b1'], 'c asked before ah started');
+  // Answered, and asking again: a through some work, b and c at once. b is answered before the time is up.
+  see(5, win('a', 'busy'), asks('b', 'b2'), asks('c', 'c1'));
+  see(6, asks('a', 'a2'), asks('b', 'b2'), asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:c:c2'], 'nothing was told of c yet');
+  see(20, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  see(30.9, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  assert.equal(sent.length, 2, 'not yet');
+  see(31, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:a:a2']);
+  // Once each, however long they wait, and whatever id they have.
+  see(70, asks('a', "a2'"), win('b', 'busy'), asks('c', 'c2'));
+  see(200, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  assert.equal(sent.length, 2);
+  // Straight to the next one, long after: told at once.
+  see(201, asks('a', 'a3'), win('b', 'busy'), asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:a:a3']);
+  // Another machine's ah that doesn't say which request it's at: once each time it begins to wait.
+  see(300, asks('a', 'a3'), { ...win('b', 'waiting'), askId: 'b1' }, asks('c', 'c2'));
+  see(301, asks('a', 'a3'), { ...win('b', 'waiting'), askId: 'b2' }, asks('c', 'c2'));
+  see(400, asks('a', 'a3'), { ...win('b', 'waiting'), askId: 'b2' }, asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:b:b1']);
+});
+
+test('a second request of a session its supervisor answers for goes to nobody before its time either', (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const sent: string[] = [];
+  (push as any).send = (_: string, p: { tag: string }) => sent.push(p.tag);
+  const boss = win('boss', 'idle');
+  const works = (status: string, askId?: string) => ({ ...win('w', status), askId, ...(askId ? { lastAskAt: Number(askId.slice(1)) } : {}), supervision: { role: 'worker', managedBy: 'boss', escalateAfterSeconds: 60 } });
+  push.observe([boss, works('busy')]);
+  push.observe([boss, works('waiting', 'w1')]);
+  at(40);
+  push.observe([boss, works('waiting', 'w2')]);
+  assert.deepEqual(sent, []);
+  at(61);
+  push.observe([boss, works('waiting', 'w2')]);
+  push.observe([boss, works('waiting', 'w2')]);
+  assert.deepEqual(sent, ['w']);
 });
 
 test('a turn that pauses and goes back to work is not "finished", however often it does', (t) => {
@@ -483,4 +555,137 @@ test('how long a queue on another host has waited is counted here, whatever its 
   push.observe([q], undefined, 600);
   assert.equal(sent.length, 1);
   assert.match(sent[0], /waited 10 min/);
+});
+
+test('a browser hears of sessions only while its sign-in holds; run out, it is told once, without a name, and goes on when ah is opened there', async (t) => {
+  const push = fresh();
+  const out = await carried(t, push);
+  const live = new Set(['in-1', 'in-2']);
+  push.holds = (id) => !!id && live.has(id);
+  push.subscribe(SUB(20), { waiting: true, done: false }, 'Phone', 'private', 'in-1');
+  push.subscribe(SUB(21), { waiting: true, done: true }, 'Laptop', 'full', 'in-2');
+  const w = { ...win('s', 'busy'), title: 'Rotate the keys', ask: { kind: 'command', text: 'Bash command\n  cat secrets.env\nDo you want to proceed?' } };
+  const asks = () => (push.observe([w]), push.observe([{ ...w, status: 'waiting' }]));
+  const to = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint).map((o) => o.payload);
+  asks();
+  assert.deepEqual([to(20).length, to(21).length], [1, 1]);
+  // It runs out with an alert standing: not even what became of that one.
+  live.delete('in-2');
+  push.observe([w]);
+  assert.deepEqual(to(20).map((p) => p.event), ['waiting', 'resolved']);
+  assert.equal(to(21).length, 1);
+  push.tellStopped();
+  push.tellStopped();
+  assert.equal(to(21).length, 2, 'told once');
+  assert.equal(to(21)[1].title, 'Open ah to keep alerts here');
+  assert.doesNotMatch(JSON.stringify(to(21)[1]), /Rotate|secrets/);
+  assert.equal(to(20).length, 2, 'one that is signed in is told nothing');
+  // Opened there again, signed in anew: with the choices it had.
+  live.add('in-3');
+  push.seen(SUB(21).endpoint, 'in-3');
+  assert.deepEqual([push.settings(SUB(21).endpoint), push.preview(SUB(21).endpoint)], [{ waiting: true, done: true }, 'full']);
+  push.observe([{ ...w, uid: 's2', status: 'busy' }]);
+  push.observe([{ ...w, uid: 's2', status: 'waiting' }]);
+  assert.equal(to(21).at(-1).title, 'Rotate the keys needs you');
+  // Signed out or revoked: gone at once, with no word.
+  const before = to(21).length;
+  push.forgetSession('in-3');
+  live.delete('in-3');
+  push.tellStopped();
+  push.observe([w]);
+  assert.equal(to(21).length, before);
+  assert.equal(push.settings(SUB(21).endpoint), null);
+  push.unsubscribe(SUB(20).endpoint);
+});
+
+test('a browser from before ah kept its sign-in is told so once an open page had time to come back, and again later if it was not reached', async (t) => {
+  const push = fresh();
+  const webpush = (await import('web-push')).default;
+  const tries: string[] = [];
+  let up = false;
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(webpush, 'sendNotification', async (_: unknown, payload: string) => {
+    tries.push(JSON.parse(payload).title);
+    if (!up) throw Object.assign(new Error('away'), { statusCode: 503 });
+  });
+  push.subscribe(SUB(22), { waiting: true, done: false }, 'Old');
+  delete (push as any).devices.get(SUB(22).endpoint).signIn;
+  push.holds = (id) => !!id;
+  const turn = () => new Promise((r) => setImmediate(r));
+  push.tellStopped();
+  assert.deepEqual(tries, [], 'ah may be open there: it has two minutes to say so');
+  (push as any).began -= 120_000;
+  push.tellStopped();
+  await turn();
+  up = true;
+  push.tellStopped();
+  await turn();
+  push.tellStopped();
+  assert.deepEqual(tries, ['Open ah to keep alerts here', 'Open ah to keep alerts here'], 'once more, then no more');
+  push.unsubscribe(SUB(22).endpoint);
+});
+
+/**
+ * One session as each pass reads it: its screen at a width, what its hook reported and when, the
+ * clock that tells its requests apart (server/waitClock.ts), and the alerts that come of it.
+ */
+function passes(t: any) {
+  const at = clock(t);
+  const push = fresh();
+  const sent: number[] = [];
+  const rec = { meta: {} as Record<string, unknown> };
+  const registry = { get: () => rec, setMeta: (_: string, k: string, v: unknown) => void (v === undefined ? delete rec.meta[k] : (rec.meta[k] = v)) };
+  let second = 0;
+  (push as any).send = (event: string) => event === 'waiting' && sent.push(second);
+  const start = 1_700_000_000;
+  /** Every second from `from` up to `to`. `asks`: its command, or null while it works. */
+  const run = (from: number, to: number, asks: string | null, o: { cols?: (s: number) => number; hook?: number } = {}) => {
+    for (second = from; second < to; second++) {
+      at(second);
+      const width = o.cols?.(second) ?? 80;
+      const screen = asks === null ? null : dialog(asks, width);
+      const hook = o.hook !== undefined && second >= o.hook ? { ask: { kind: 'command' as const, text: asks! }, at: start + o.hook } : null;
+      const read = screen && readRequest({ screen, agent: 'claude', begins: beginsOn({ id: 'claude' }, screen), gate: null, hook, asked: null });
+      const since = waitedSince(registry, 'w', read ? requestIn(read, hook) : null, 0, start + second);
+      push.observe([{ ...win('w', read ? 'waiting' : 'busy'), askId: read ? read.askId : null, ask: read?.ask, ...(since !== null ? { waitingSince: since } : {}), ...(rec.meta['ah.lastAsk'] ? { lastAskAt: rec.meta['ah.lastAsk'] } : {}) }]);
+    }
+  };
+  run(0, 3, null);
+  return { run, sent };
+}
+/** Claude Code's request for a command, as a window this wide shows it. */
+function dialog(command: string, cols: number) {
+  const wrap = (l: string) => l.match(new RegExp(`.{1,${cols - 2}}`, 'g'))!.map((x) => ` ${x}`);
+  const rows = ['─'.repeat(cols), ' Bash command', ' Runs the tests of one package, and prints what failed', '', '╌'.repeat(cols), command, '╌'.repeat(cols), '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel · Tab to amend'];
+  return screenLines(rows.flatMap((l) => (l === command || /Runs the/.test(l) ? wrap(l.trim()) : [l])).join('\n'), 40, cols);
+}
+const LONG = 'pnpm --filter auth exec vitest run --reporter dot';
+
+for (const [what, cols, hook] of [
+  ['untouched', () => 80],
+  ['its window narrowed after 33 seconds', (s: number) => (s < 36 ? 80 : 49)],
+  ['narrow, back, narrow, 32 seconds apart', (s: number) => ((s - 3) / 32 % 2 < 1 ? 80 : 49)],
+  ['narrow for 3 seconds, soon', (s: number) => (s >= 8 && s < 11 ? 49 : 80)],
+  ['narrow for 3 seconds, later', (s: number) => (s >= 35 && s < 38 ? 49 : 80)],
+  ['its hook reports it 4 seconds after its screen', () => 80, 7],
+  ['its hook a second after, and its window narrowed', (s: number) => (s < 40 ? 80 : 49), 4],
+  ['narrowed before its hook reports it', (s: number) => (s < 5 ? 80 : 49), 7],
+] as Array<[string, (s: number) => number, number?]>)
+  test(`one request is one alert, whatever its window does: ${what}`, (t) => {
+    const { run, sent } = passes(t);
+    run(3, 140, LONG, { cols, ...(hook ? { hook } : {}) });
+    assert.deepEqual(sent, [3]);
+  });
+
+test('another request, 5 seconds after the first, is told when the 30 seconds are over: through some work, or at once', (t) => {
+  for (const hooks of [false, true]) for (const pause of [2, 0]) {
+    const { run, sent } = passes(t);
+    const what = `${hooks ? 'told by its hook' : 'read off its screen'}, ${pause} s of work`;
+    run(3, 8 - pause, LONG, hooks ? { hook: 3 } : {});
+    if (pause) run(8 - pause, 8, null);
+    // The same words again count only where a hook tells, or it worked in between for longer than a redraw takes.
+    run(8, 100, hooks ? LONG : 'rm -rf build', hooks ? { hook: 8 } : {});
+    assert.deepEqual(sent, [3, 33], what);
+    t.mock.timers.reset();
+  }
 });

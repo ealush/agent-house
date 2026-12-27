@@ -13,6 +13,13 @@ chevron, the edge swipe and the Settings sheet go through `history.back()`.
 A link to a page (or Back to one) leaves a split, as picking the page in the
 sidebar does.
 
+A link may name a session the page hasn't heard of yet: one started a moment
+ago. The page keeps its place with a quiet *Opening…*, nothing in it to press or
+type in but a phone's Back, and asks the host. It opens as soon as a list has it; one the host
+doesn't have either ends on the Inbox after about three seconds, and a host that
+doesn't answer shows the Inbox after ten. Gone elsewhere meanwhile, you stay there.
+A session that goes just as you leave it never takes you anywhere but where you were going.
+
 ## CON-2 · Ended in place — shipped
 
 A session that ends, or a link to one, shows in place with Resume (⌘↵),

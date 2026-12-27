@@ -26,6 +26,13 @@ export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
 /** Native sign-in routes: writes before there is a caller, so they can't carry a bearer yet. */
 const NATIVE_SIGN_IN = /^(?:\/h\/[\w.-]{1,64})?\/api\/auth\/native\/(?:enroll|login)\/(?:options|verify)$/;
 
+/**
+ * Signing out, this path exactly: from the app also when its sign-in was left unused and only its alerts
+ * go on (auth.ts `alertsOnly`), so that they can be ended there. The owner's decision of 27 December 2026,
+ * for this one route: it ends the sign-in whose secret it carries, and answers everybody the same.
+ */
+const SIGN_OUT = '/api/auth/logout';
+
 /** A machine joining (server/hosts): a write before it has a credential, from no page at all. Never through a peer. */
 const HOST_JOIN = '/api/auth/host/join';
 
@@ -60,14 +67,14 @@ export type Admission =
 /**
  * The native app has no Origin: it isn't a web page. Its writes and terminals skip the
  * same-Origin check only when nothing ambient rides along: no Origin and no cookie, and
- * either a native bearer sign-in or the native sign-in routes themselves. A browser always
+ * either a native bearer sign-in, or the native sign-in routes themselves or signing out. A browser always
  * sends Origin on writes and WebSockets, can't attach Authorization or X-AH cross-site
  * without a preflight ah never grants, and never sees a native bearer secret, so the
  * browser's CSRF defenses are unchanged.
  */
 function nativeWithoutOrigin(f: Pick<RequestFacts, 'origin' | 'cookie' | 'native' | 'path'>): boolean {
   if (f.origin || f.cookie) return false;
-  return f.native || NATIVE_SIGN_IN.test(f.path) || f.path === HOST_JOIN;
+  return f.native || NATIVE_SIGN_IN.test(f.path) || f.path === SIGN_OUT || f.path === HOST_JOIN;
 }
 
 const isRead = (method: string) => method === 'GET' || method === 'HEAD';

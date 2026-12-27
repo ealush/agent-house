@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { menuRoot } from './AhMenu.tsx';
 import { ActionSheet } from './sheet.tsx';
 import type { Preset } from './api.ts';
-import { effectiveModel, effortsFor } from './presets.ts';
 import type { CommandId } from './shortcuts.ts';
 import { shortcutTitle, useCommand } from './shortcuts.tsx';
 import { focusFirst } from './rove.ts';
@@ -21,95 +20,8 @@ export const HostFeaturesContext = createContext<(host: string) => Record<string
 
 export type Pick = { model?: string; effort?: string };
 
-const EFFORT_HINT: Record<string, string> = {
-  none: 'No extra reasoning',
-  minimal: 'Fastest, least reasoning',
-  low: 'Fast responses with lighter reasoning',
-  medium: 'Balanced speed and depth',
-  high: 'Deeper reasoning for harder problems',
-  xhigh: 'Extended reasoning for long, agentic work',
-  max: 'Maximum reasoning',
-  ultra: 'Everything it has',
-  ultracode: 'Extra-high effort with multi-agent orchestration',
-  persistent: 'Runs autonomously for hours until verified',
-};
-
-const SHOWN = 5;
-
-/** Model aliases, discovered versions, and an explicit model id. */
-export function ModelPicker({ preset, value, onPick, footer, disabled = false }: { preset: Preset; value: Pick; onPick: (p: Pick) => void; footer?: React.ReactNode; disabled?: boolean }) {
-  const models = preset.models ?? [];
-  const current = effectiveModel(preset, value.model);
-  const [all, setAll] = useState(() => models.findIndex((m) => m.id === current?.id) >= SHOWN);
-  const [custom, setCustom] = useState('');
-  const shown = all ? models : models.slice(0, SHOWN);
-
-  function choose(id?: string) {
-    const next = effectiveModel(preset, id);
-    onPick({ model: id, effort: effortsFor(preset, next).includes(value.effort ?? '') ? value.effort : undefined });
-  }
-
-  return (
-    <div className="picker" aria-label="Model">
-      <div className="picker-title">Model</div>
-      <button type="button" className="picker-name" disabled={disabled} onClick={() => choose()}>
-        Default{preset.defaultModel ? ` · ${effectiveModel(preset, preset.defaultModel)?.name}` : ''}
-        {!value.model && <span className="check">✓</span>}
-      </button>
-      {shown.map((m) => (
-        <div key={m.id} className={`picker-row ${m.id === current?.id ? 'on' : ''}`}>
-          <button type="button" className="picker-name" disabled={disabled} onClick={() => choose(m.id)} title={m.description}>
-            {/* The Default row above already names the default; no "(default)" twice. */}
-            <span>{m.name}</span>
-            {value.model === m.id && <span className="check">✓</span>}
-          </button>
-        </div>
-      ))}
-      {models.length > SHOWN && (
-        <button type="button" className="picker-more" onClick={() => setAll(!all)}>
-          {all ? 'Fewer models' : 'More models'} <span aria-hidden>{all ? '▴' : '▾'}</span>
-        </button>
-      )}
-      {preset.modelArgs && !disabled && (
-        <div className="picker-custom">
-          <label className="field">
-            <span>Other model version</span>
-            <input aria-label="Model ID" value={custom} onChange={(e) => setCustom(e.target.value)}
-              placeholder="Exact model ID" maxLength={80} autoCapitalize="off" autoCorrect="off" spellCheck={false}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); if (/^[A-Za-z0-9][\w.:/@-]{0,79}$/.test(custom.trim())) choose(custom.trim()); }
-              }} />
-          </label>
-          <button type="button" className="btn ghost" disabled={!/^[A-Za-z0-9][\w.:/@-]{0,79}$/.test(custom.trim())} onClick={() => choose(custom.trim())}>Use model</button>
-        </div>
-      )}
-      {footer && <div className="picker-foot">{footer}</div>}
-    </div>
-  );
-}
-
 /** An effort as a person says it: agents call one "xhigh". */
 export const effortName = (effort: string) => (effort.toLowerCase() === 'xhigh' ? 'Extra high' : effort.charAt(0).toUpperCase() + effort.slice(1));
-
-export function EffortPicker({ levels, value, onPick, disabled = false, footer }: { levels: string[]; value?: string; onPick: (level?: string) => void; disabled?: boolean; footer?: React.ReactNode }) {
-  return (
-    <div className="picker" aria-label="Reasoning effort">
-      <div className="picker-title">Reasoning effort</div>
-      {[undefined, ...levels].map((level) => (
-        <button type="button" key={level ?? 'default'} className="picker-name" disabled={disabled}
-          onClick={() => onPick(level)}>
-          <span className="picker-label">
-            {level ? effortName(level) : 'Default'}
-            {/* A phone shows no title tooltip: its sheet shows what each level means. */}
-            <span className="picker-hint">{level ? EFFORT_HINT[level] : 'The agent’s own default'}</span>
-          </span>
-          {level === value && <span className="check">✓</span>}
-        </button>
-      ))}
-      {footer && <div className="picker-foot">{footer}</div>}
-    </div>
-  );
-}
 
 /** A button that opens a popover; a press outside it, or Escape, closes it and does nothing else. */
 export function Popover({ label, name, className, children, up = true, align = 'left', title, command, active = false, tabIndex, keepFocus = false, menu, sheet = false }: { label: React.ReactNode; /** What a screen reader calls it, when its label is a value (a branch). */ name?: string; className?: string; children: (close: () => void) => React.ReactNode; up?: boolean; align?: 'left' | 'right'; title?: string; command?: CommandId; active?: boolean; tabIndex?: number; /** Pressing it leaves focus (and a phone's keyboard) where it was. */ keepFocus?: boolean; /** A menu of actions (its name): a menu to a screen reader, its buttons role="menuitem". */ menu?: string; /** A phone's: it rises from the bottom edge, as AhMenu's does. */ sheet?: boolean }) {
