@@ -72,7 +72,9 @@ private func box(_ drawing: String, _ quotes: String...) -> (QuotedMessage, Int)
 @Test func aQuoteTakenOutLeavesTheWordsALineApart() throws {
     func without(_ index: Int, _ drawing: String, _ quotes: String...) throws -> String {
         var message = QuotedMessage(text: drawing.replacingOccurrences(of: "¶", with: String(QuotedMessage.mark)), quotes: quotes)
-        let caret = try #require(message.remove(index))
+        // Outside the macro, which calls it on a copy it can't change.
+        let left = message.remove(index)
+        let caret = try #require(left)
         return ([shown(message, caret)] + message.quotes).joined(separator: " ")
     }
     #expect(try without(0, "¶\n", "q") == "|")
@@ -81,7 +83,8 @@ private func box(_ drawing: String, _ quotes: String...) -> (QuotedMessage, Int)
     #expect(try without(1, "¶\n\n¶\nx", "a", "b") == "¶\n|x a")
     #expect(try without(0, "a\n¶\n\n¶\nx", "a", "b") == "a|\n¶\nx b")
     var none = QuotedMessage(text: "words")
-    #expect(none.remove(0) == nil && none.text == "words")
+    let left = none.remove(0)
+    #expect(left == nil && none.text == "words")
 }
 
 @Test func backspaceIsAboutTheQuoteRightBeforeTheCaret() {
@@ -202,7 +205,12 @@ struct QuoteCases: Decodable {
             if step.noCaret == true { caret = box.text.utf16.count }
             if step.backspace == true {
                 if let quote = box.quote(endingAt: caret) {
-                    if held == quote { caret = try #require(box.remove(quote)) } else { marked = quote }
+                    if held == quote {
+                        let left = box.remove(quote)
+                        caret = try #require(left)
+                    } else {
+                        marked = quote
+                    }
                 } else if caret > 0 {
                     var units = Array(box.text.utf16)
                     units.remove(at: caret - 1)
@@ -210,9 +218,13 @@ struct QuoteCases: Decodable {
                     caret -= 1
                 }
             }
-            if let piece = step.remove { caret = try #require(box.remove(piece / 2)) }
+            if let piece = step.remove {
+                let left = box.remove(piece / 2)
+                caret = try #require(left)
+            }
             if step.undo == true {
-                (box, caret) = try #require(undo.popLast())
+                let last = undo.popLast()
+                (box, caret) = try #require(last)
             } else if box != before.0 {
                 undo.append(before)
             }
