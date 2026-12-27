@@ -51,33 +51,61 @@ private func box(_ host: DraftHost, keepsParts: Bool) -> ComposerModel {
 }
 
 @MainActor
-@Test func aDraftsChipsComeBackAsChips() async {
+@Test func aDraftsChipsAndQuotesComeBackWhereTheyWere() async {
     let host = DraftHost()
     let typed = box(host, keepsParts: true)
     typed.addSnippet(kind: .quote, body: "The cache misses on every\nsecond request.", source: "Claude")
     typed.addSnippet(kind: .paste, body: "line one\nline two")
-    typed.text = "Why?"
+    typed.insert("Why?")
     await typed.background()
 
     // Opened afresh (a relaunch, another device): the chips over the words again, not "> …".
     let opened = box(host, keepsParts: true)
     await opened.open()
-    #expect(opened.snippets.map(\.kind) == [.quote, .paste])
-    #expect(opened.snippets.first?.source == "Claude")
-    #expect(opened.snippets.first?.body == "The cache misses on every\nsecond request.")
-    #expect(opened.text == "Why?")
+    #expect(opened.snippets.map(\.kind) == [.paste, .quote])
+    #expect(opened.snippets.last?.source == "Claude")
+    #expect(opened.snippets.last?.body == "The cache misses on every\nsecond request.")
+    #expect(opened.text == "\u{FFFC}\nWhy?")
     #expect(opened.draftText == typed.draftText)
+
+    // Further quotes are in the text alone, and come back from it.
+    typed.addSnippet(kind: .quote, body: "Rebuilt at night.")
+    typed.insert("Hourly.")
+    await typed.background()
+    let later = box(host, keepsParts: true)
+    await later.open()
+    #expect(later.snippets.map(\.body) == ["line one\nline two", "The cache misses on every\nsecond request.", "Rebuilt at night."])
+    #expect(later.draftText == "line one\nline two\n\n> The cache misses on every\n> second request.\n\nWhy?\n\n> Rebuilt at night.\n\nHourly.")
+}
+
+/// The text and the parts, as both clients keep them.
+@MainActor
+@Test func aDraftIsKeptAsTheSharedListSays() async throws {
+    struct Saved: Decodable { let text: String; let parts: [DraftPart]? }
+    for one in try QuotedMessageCases.read().drafts {
+        let host = DraftHost(), composer = box(host, keepsParts: true)
+        for chip in one.chips { composer.addSnippet(kind: ComposerModel.Snippet.Kind(rawValue: chip.kind)!, body: chip.body) }
+        let message = QuotedMessageCases.box(one.message)
+        let quotes = message.quotes.enumerated().map { ComposerModel.Snippet(id: 100 + $0, kind: .quote, body: $1) }
+        composer.update(message.text, snippets: composer.snippets + quotes)
+        await composer.background()
+        let draft = await host.draft
+        let saved = try JSONDecoder().decode(Saved.self, from: #require(draft))
+        #expect(saved.text == one.text, "\(one.name)")
+        #expect((saved.parts ?? []) == one.parts, "\(one.name): its parts")
+    }
 }
 
 @MainActor
-@Test func aDraftEditedWhereThereAreNoChipsIsWordsAlone() async {
+@Test func aDraftEditedWhereThereAreNoChipsKeepsItsWordsAndItsQuotes() async {
     let host = DraftHost()
     // The web box saved it: its text changed, its chips gone with the edit, or left behind.
     await host.set(Data(#"{"text":"> quoted\n\nrewritten on the web","at":1,"device":"browser","client":"web","parts":[{"kind":"quote","body":"something else"}]}"#.utf8))
     let opened = box(host, keepsParts: true)
     await opened.open()
-    #expect(opened.snippets.isEmpty)
-    #expect(opened.text == "> quoted\n\nrewritten on the web")
+    #expect(opened.snippets.map(\.body) == ["quoted"])
+    #expect(opened.text == "\u{FFFC}\nrewritten on the web")
+    #expect(opened.draftText == "> quoted\n\nrewritten on the web")
 }
 
 @MainActor
@@ -93,10 +121,16 @@ private func box(_ host: DraftHost, keepsParts: Bool) -> ComposerModel {
 }
 
 @Test func chipsArePutBackOnlyOverTheTextTheySend() {
-    let parts = [DraftPart(kind: "quote", body: "a\nb"), DraftPart(kind: "reuse", body: "do it")]
-    #expect(ComposerModel.chips(parts, in: "> a\n> b\n\ndo it\n\nthen this").words == "then this")
-    #expect(ComposerModel.chips(parts, in: "> a\n> b\n\ndo it").chips == parts)
-    #expect(ComposerModel.chips(parts, in: "> a\n> b\n\ndo it").words == "")
-    #expect(ComposerModel.chips(parts, in: "> a\n> b\n\ndo it differently").chips.isEmpty)
+    let parts = [DraftPart(kind: "reuse", body: "do it"), DraftPart(kind: "quote", body: "a\nb", source: "Claude")]
+    #expect(ComposerModel.chips(parts, in: "do it\n\n> a\n> b\n\nthen this").words == "\u{FFFC}\nthen this")
+    #expect(ComposerModel.chips(parts, in: "do it\n\n> a\n> b").chips == parts)
+    #expect(ComposerModel.chips(parts, in: "do it").words == "")
+    #expect(ComposerModel.chips(parts, in: "do it differently").chips.isEmpty)
     #expect(ComposerModel.chips(nil, in: "plain").words == "plain")
+    // An older app's order, a paste after a quote: the quote where it stands, the paste as words.
+    let old = [DraftPart(kind: "quote", body: "a"), DraftPart(kind: "paste", body: "a log")]
+    let read = ComposerModel.chips(old, in: "> a\n\na log\n\nlook")
+    #expect(read.chips == [old[0]] && read.words == "\u{FFFC}\na log\n\nlook")
+    // In a shell `> ` is the shell's.
+    #expect(ComposerModel.chips(nil, in: "> out.txt", reads: false).words == "> out.txt")
 }

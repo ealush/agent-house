@@ -14,6 +14,7 @@ import Foundation
 enum AppProtocol {
     static let requires: [String: Int] = [
         // BEGIN requires (check-app.mjs --write)
+        "answerOnce": 2,
         "attachedTerminal": 2,
         "checkouts": 1,
         "draftParts": 1,
@@ -80,6 +81,7 @@ enum AppProtocol {
     /// Each of `requires` in people's words, as what a host behind this app doesn't have: what's said
     /// instead of its id. A gate without one fails `everyFeatureThisAppNeedsHasAName`.
     static let names: [String: String] = [
+        "answerOnce": "refusing an answer meant for an earlier request",
         "attachedTerminal": "a terminal beside each session",
         "checkouts": "separate working copies for agents",
         "draftParts": "quotes kept in a draft",

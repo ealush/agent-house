@@ -49,6 +49,8 @@ fi
 # ---------- the workspace itself
 step 'workspace: mise.toml parses untrusted (the systemd unit runs node through it)' . scripts/check-mise.sh
 step 'workspace: what ci-ok lets merge' . node --test scripts/ci-ok.test.mjs
+step 'workspace: scripts started directly are executable' . node --test scripts/called-scripts.test.mjs
+step 'app: both releases, against stand-ins' . node --test apps/ios/scripts/app-store-release.test.mjs apps/ios/scripts/mac-release.test.mjs
 step 'site: the landing page builds, and its links into this repository resolve' . node site/build.mjs
 
 # ---------- server and web client (anywhere with Node and tmux)

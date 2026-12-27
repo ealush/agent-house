@@ -138,9 +138,10 @@ final class Outbox {
     @ObservationIgnored var lookAgainAfter: Duration = .seconds(2)
 
     /// Sends a message written outside a box (an alert's reply, a shortcut, a new session's first). Kept as a box's is, and
-    /// over its session's box if it doesn't go. `keeps` false: an answer to what's asked now, and to nothing else.
-    func send(_ text: String, key: String, uid: String, api: APIClient, keeps: Bool = true) async throws -> SendResult {
-        guard keeps else { return try await api.send(uid, text: text) }
+    /// over its session's box if it doesn't go. `keeps` false: an answer to what's asked now, and to nothing else. `prompt`: the
+    /// request its writer saw.
+    func send(_ text: String, key: String, uid: String, api: APIClient, keeps: Bool = true, prompt: String? = nil) async throws -> SendResult {
+        guard keeps else { return try await api.send(uid, text: text, prompt: prompt) }
         var message = UnsentWords(id: MessageID.new(), origin: api.origin.absoluteString, key: key, kind: .sending)
         message.words = text
         message.text = text
@@ -150,7 +151,7 @@ final class Outbox {
         unsent.put(message, owner: self)
         await unsent.written()
         do {
-            let result = try await api.send(uid, text: text, id: message.id)
+            let result = try await api.send(uid, text: text, id: message.id, prompt: prompt)
             took(message, result, shell: false, api: api, uid: uid)
             return result
         } catch {
@@ -904,9 +905,18 @@ final class ComposerModel {
     var isShell: Bool
     let drafts: DraftSync
 
+    /// The words in the box, and in them a `QuotedMessage.mark` for each quote, where it stands.
     var text = "" {
         didSet {
             guard text != oldValue else { return }
+            caretIsKnown = false
+            if !changing {
+                let given = text
+                matchQuotes()
+                // Changed for them: that change has been told already.
+                guard text == given else { return }
+            }
+            writtenFor = request()
             saveDraft()
             if text.isEmpty, attachments.isEmpty, snippets.isEmpty { requeueBefore = nil }
             onTextChange?(oldValue, text)
@@ -922,7 +932,8 @@ final class ComposerModel {
         // A file that finished uploading (or went) changes the draft: its path is in it.
         didSet { if attachments.map(\.path) != oldValue.map(\.path) { saveDraft() } }
     }
-    /// Quoted messages, reused prompts, and large pasted text held as editable pillbox chips.
+    /// Reused prompts and large pasted text, held as editable pillbox chips over the words, then
+    /// the quotes, which stand in the words: each the quote of the mark as far along in `text`.
     private(set) var snippets: [Snippet] = [] {
         didSet {
             if snippets != oldValue {
@@ -934,14 +945,63 @@ final class ComposerModel {
     /// Putting a pulled draft back: it's the host's already.
     private var restoring = false
 
-    /// Combines any snippet chips ahead of the typed words when composing for send or draft sync.
+    /// The message as it goes: the chips ahead, then the words with each quote where it stands.
     nonisolated private static func combining(_ snippets: [Snippet], with words: String) -> String {
-        let parts = snippets.map(\.renderedForSend).filter { !$0.isEmpty }
-        let cleanWords = words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : words
-        if parts.isEmpty { return cleanWords }
-        if cleanWords.isEmpty { return parts.joined(separator: "\n\n") }
-        return (parts + [cleanWords]).joined(separator: "\n\n")
+        let quotes = snippets.filter { $0.kind == .quote }.map(\.body)
+        let body = QuotedMessage(text: marked(words, quotes: quotes.count), quotes: quotes).message
+        return (snippets.filter { $0.kind != .quote }.map(\.renderedForSend) + [body]).filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
+
+    /// Words with a place for every quote. Those with none (a reaction's, a box an older app wrote
+    /// down) have theirs at the top, where they were.
+    nonisolated private static func marked(_ words: String, quotes: Int) -> String {
+        let missing = quotes - words.utf16.count { $0 == 0xFFFC }
+        return missing > 0 ? String(repeating: "\(QuotedMessage.mark)\n", count: missing) + words : words
+    }
+
+    // MARK: Quotes in the words
+
+    /// The text and its quotes are being changed together.
+    @ObservationIgnored private var changing = false
+    /// `caret` is where the box has it: not since the text was set from elsewhere.
+    @ObservationIgnored private var caretIsKnown = false
+    private var quotes: [Snippet] { snippets.filter { $0.kind == .quote } }
+    private var chipsOver: [Snippet] { snippets.filter { $0.kind != .quote } }
+    private var quoted: QuotedMessage { QuotedMessage(text: text, quotes: quotes.map(\.body)) }
+    /// `> ` lines are a quote in a message to an agent; in a shell's box they're a command, in a note the note's.
+    private var readsQuotes: Bool { !isShell && !NoteKey.isNote(key) }
+
+    /// The words and the quotes in them as the box has them now (`ComposerTextField`: typed, a
+    /// quote deleted with the words round it, or back by Undo).
+    func update(_ words: String, snippets next: [Snippet]) {
+        changing = true
+        if snippets != next { snippets = next }
+        if text != words { text = words }
+        changing = false
+        matchQuotes()
+        saveDraft()
+        if text.isEmpty, attachments.isEmpty, snippets.isEmpty { requeueBefore = nil }
+    }
+
+    /// Text set from elsewhere: a quote whose mark went goes, and a mark with no quote to it.
+    private func matchQuotes() {
+        let held = quotes, box = quoted
+        if box.quotes.count < held.count { snippets = chipsOver + held.prefix(box.quotes.count) }
+        if box.text != text { text = box.text }
+    }
+
+    /// The words with their quotes as they're sent (`> ` lines), without the chips over them: to
+    /// put them aside and back, or to edit them where quotes aren't drawn.
+    var words: String {
+        get { quoted.message }
+        set {
+            let read = Self.chips(quotes.map(\.draftPart), in: newValue, reads: readsQuotes)
+            update(read.words, snippets: chipsOver + read.chips.map(snippet))
+        }
+    }
+
+    /// Another box's words and chips, all of them (New session's, for another host).
+    func take(_ other: ComposerModel) { update(other.text, snippets: other.snippets.map { snippet($0.draftPart) }) }
 
     /// What's in the box as a message: the chips' text, then the words. The files go as
     /// themselves (a box that hands them on: New session's to the session's).
@@ -956,13 +1016,19 @@ final class ComposerModel {
     }
 
     private func saveDraft() {
-        guard !restoring else { return }
+        guard !restoring, !changing else { return }
         // A box with no session yet (New session's) has no draft on the host to keep.
         if !uid.isEmpty { drafts.edited(draftText, parts: parts) }
         keep()
     }
 
-    private var parts: [DraftPart]? { snippets.isEmpty ? nil : snippets.map(\.draftPart) }
+    /// The chips and the quotes the draft begins with: what a client that draws them over the
+    /// words puts back. Quotes further down are in the text alone.
+    private var parts: [DraftPart]? {
+        let leading = text.unicodeScalars.prefix { $0 == "\u{FFFC}" || CharacterSet.whitespacesAndNewlines.contains($0) }.count { $0 == "\u{FFFC}" }
+        let parts = (chipsOver + quotes.prefix(leading)).map(\.draftPart)
+        return parts.isEmpty ? nil : parts
+    }
 
     // MARK: Kept on this device
 
@@ -1016,9 +1082,11 @@ final class ComposerModel {
             nextAttachment += 1
             return Attachment(id: nextAttachment, name: file.name, image: file.image, path: file.path, token: file.token, unplaced: file.path != nil, copy: file.copy)
         }
-        snippets = from.snippets.map(snippet)
         requeueBefore = from.before
-        text = from.words
+        let chips = from.snippets.map(snippet)
+        update(Self.marked(from.words, quotes: chips.count { $0.kind == .quote }), snippets: chips.filter { $0.kind != .quote } + chips.filter { $0.kind == .quote })
+        // An emptied box lets it go, and this one may have been empty until its words came.
+        requeueBefore = from.before
         let lost = from.files.filter { !files.contains($0) }.map(\.name)
         if !lost.isEmpty { events.append(.notice("Attach again: \(lost.joined(separator: ", "))")) }
         for file in attachments where file.path == nil && file.image {
@@ -1135,7 +1203,7 @@ final class ComposerModel {
         if let draft {
             var words = UnsentWords(id: UUID().uuidString.lowercased(), origin: origin, key: key, kind: .aside)
             let (placed, rest) = Uploads.place(draft.text, taken: [])
-            (words.snippets, words.words) = Self.chips(draft.parts, in: rest)
+            (words.snippets, words.words) = Self.chips(draft.parts, in: rest, reads: readsQuotes)
             words.files = placed.map { UnsentWords.File(name: $0.upload.name, image: $0.upload.image, path: $0.upload.path, token: $0.token) }
             words.text = draft.text
             words.place = api.scope
@@ -1273,24 +1341,35 @@ final class ComposerModel {
             return Attachment(id: nextAttachment, name: p.upload.name, image: p.upload.image, path: p.upload.path, token: p.token, unplaced: true)
         }
         locate()
-        let (chips, words) = Self.chips(drafts.pulledParts, in: rest)
-        snippets = chips.map { part in
-            nextSnippet += 1
-            return Snippet(id: nextSnippet, kind: Snippet.Kind(rawValue: part.kind) ?? .paste, source: part.source, body: part.body)
-        }
-        text = words
+        let (chips, words) = Self.chips(drafts.pulledParts, in: rest, reads: readsQuotes)
+        update(words, snippets: chips.map(snippet))
     }
 
-    /// A pulled draft's chips, put back over its words: only while its text still begins with
-    /// what they send. Edited where there are no chips (the web), it's words alone, as it reads.
-    nonisolated static func chips(_ parts: [DraftPart]?, in text: String) -> (chips: [DraftPart], words: String) {
-        guard let parts, !parts.isEmpty else { return ([], text) }
-        let snippets = parts.enumerated().map { i, part in Snippet(id: i, kind: Snippet.Kind(rawValue: part.kind) ?? .paste, source: part.source, body: part.body) }
-        let lead = combining(snippets, with: "")
-        guard !lead.isEmpty else { return ([], text) }
-        if text == lead { return (parts, "") }
-        guard text.hasPrefix(lead + "\n\n") else { return ([], text) }
-        return (parts, String(text.dropFirst(lead.count + 2)))
+    /// A message back in the box: the chips it was kept with, while it still begins with what they
+    /// send (edited where there are none, they're words, as it reads), then its words, the quotes
+    /// read from the text itself. A paste an older app sent after a quote stays words, in its place.
+    nonisolated static func chips(_ parts: [DraftPart]?, in text: String, reads: Bool = true) -> (chips: [DraftPart], words: String) {
+        let quote = Snippet.Kind.quote.rawValue
+        var over = Array((parts ?? []).prefix { $0.kind != quote })
+        let lead = combining(over.enumerated().map { i, part in Snippet(id: i, kind: Snippet.Kind(rawValue: part.kind) ?? .paste, source: part.source, body: part.body) }, with: "")
+        var rest = text
+        if lead.isEmpty {
+            over = []
+        } else if text == lead {
+            rest = ""
+        } else if text.hasPrefix(lead + "\n\n") {
+            rest = String(text.dropFirst(lead.count + 2))
+        } else {
+            over = []
+        }
+        guard reads else { return (over, rest) }
+        let read = QuotedMessage(reading: rest)
+        // Where each came from is in the parts, for those that are.
+        var known = (parts ?? []).filter { $0.kind == quote }
+        let quotes = read.quotes.map { body in
+            known.firstIndex { $0.body.trimmingCharacters(in: .whitespacesAndNewlines) == body }.map { known.remove(at: $0) } ?? DraftPart(kind: quote, body: body)
+        }
+        return (over + quotes, read.text)
     }
     /// Each attachment's upload while it runs, by attachment: what a message sent before it's
     /// up waits on. Not cancelled by sending (the message needs it) or by leaving.
@@ -1313,10 +1392,17 @@ final class ComposerModel {
     /// Whether these words pick a row of what its agent asks now ("2"): an answer to that question and to no other, so
     /// it's never written down, nor kept to send again.
     @ObservationIgnored var choosing: @MainActor (String) -> Bool = { _ in false }
+    /// The request it waits on now (the host's `askId`), and the one that was up as the box was written in last.
+    @ObservationIgnored var request: @MainActor () -> String? = { nil }
+    @ObservationIgnored private var writtenFor: String?
+    /// That request as its host reads it (`HubStore.named`).
+    @ObservationIgnored var naming: @MainActor (String?) -> String? = { $0 }
+    /// Whether a number that picks a row may go now: only to a request in sight (`AskSight`).
+    @ObservationIgnored var mayChoose: @MainActor (String) -> Bool = { _ in true }
     private var chain: Task<Void, Never>?
     private var nextAttachment = 0
     private var nextSnippet = 0
-    var caret = 0
+    var caret = 0 { didSet { caretIsKnown = true } }
     /// Where the box puts its caret after a change made here mid-text (a picked suggestion, a
     /// snippet put in); any other change leaves it at the end. Taken once.
     @ObservationIgnored var placeCaret: Int?
@@ -1448,6 +1534,10 @@ final class ComposerModel {
             return true
         }
         guard !isEmpty else { return false }
+        guard goesToWhatWasRead else {
+            notify("Read what it asks now, then send your answer.")
+            return false
+        }
         resumeUploads()
         // Sent now, whatever's still uploading: it waits for that (in the outbox, which
         // outlives this box), then goes. Each attachment in its place, as it was attached.
@@ -1507,6 +1597,15 @@ final class ComposerModel {
         return Uploads.placing(message.files.compactMap { file in file.path.map { (file.token, $0) } }, in: combining(chips, with: message.words))
     }
 
+    /// A number is an answer to the request it was written for, and to no other. Held once: sent again, it's for the one
+    /// that's in sight by then.
+    private var goesToWhatWasRead: Bool {
+        guard attachments.isEmpty, snippets.isEmpty, choosing(text) else { return true }
+        let same = writtenFor == request()
+        writtenFor = request()
+        return mayChoose(text) && same
+    }
+
     /// `tasks`: each of its files' upload, while one's under way.
     private func go(_ sent: UnsentWords, tasks: [Task<String, any Error>?], uploads: [Int?] = [], working: Bool, steer: Bool = false) {
         var sent = sent
@@ -1518,7 +1617,7 @@ final class ComposerModel {
         let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
         let waits = zip(tasks, uploads).compactMap { task, upload in task == nil ? nil : upload }
         let id = outbox.add(key: key, text: sent.text, state: state, waitingOn: waits, message: sent.id)
-        let previous = chain, asking = asking, asked = asking()
+        let previous = chain, asking = asking, asked = asking(), prompt = isShell ? nil : naming(request())
         chain = Task { [weak self, api, uid, outbox, isShell] in
             // The bubble is the outbox's, not this box's: its state is set through the outbox
             // whether or not the box is still here. A session's box goes with its screen (left
@@ -1557,7 +1656,7 @@ final class ComposerModel {
                     outbox.unsent.put(message, owner: outbox)
                     await outbox.unsent.written()
                 }
-                let result = try await api.send(uid, text: message.text, id: message.id)
+                let result = try await api.send(uid, text: message.text, id: message.id, prompt: prompt)
                 if !choice { outbox.took(message, result, shell: isShell, api: api, uid: uid) }
                 if steer, result.outcome == .queued, let queued = result.queueId {
                     // Queued behind the turn: send it now instead. If that fails it's still
@@ -1739,7 +1838,7 @@ final class ComposerModel {
     /// copied to the machine this goes to.
     func compose(_ message: String, fromHost: Bool = false) {
         let (uploads, rest) = Uploads.place(message, taken: Set(attachments.compactMap(\.token)))
-        text = rest
+        words = rest
         for placed in uploads {
             nextAttachment += 1
             let file = Attachment(id: nextAttachment, name: placed.upload.name, image: placed.upload.image, path: placed.upload.path, token: placed.token, unplaced: !fromHost)
@@ -1749,18 +1848,35 @@ final class ComposerModel {
         locate()
     }
 
-    /// Adds a quoted message, reused prompt, or large pasted block as a compact editable pillbox
-    /// chip above the text field, leaving any existing typed draft untouched.
+    /// Adds a reused prompt or a large pasted block as a chip over the words, which stay as they
+    /// are; a quote goes into them, under the line the caret is on, and the caret under it.
     @discardableResult
     func addSnippet(kind: Snippet.Kind, body: String, source: String? = nil) -> Snippet? {
         let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        // The same words quoted again (a block swiped twice) are the quote already there.
-        if kind == .quote, let same = snippets.first(where: { $0.kind == .quote && $0.body == trimmed }) { return same }
+        if kind == .quote { return quote(trimmed, source: source) }
         nextSnippet += 1
         let snippet = Snippet(id: nextSnippet, kind: kind, source: source, body: trimmed)
-        snippets.append(snippet)
+        snippets = chipsOver + [snippet] + quotes
         return snippet
+    }
+
+    private func quote(_ body: String, source: String?) -> Snippet {
+        var box = quoted
+        var held = quotes
+        let at = box.insert(body, at: caretIsKnown ? caret : text.utf16.count)
+        let index = box.text.utf16.prefix(at).count { $0 == 0xFFFC } - 1
+        // The same block quoted twice in a row (swiped again) is the quote already there.
+        if box.quotes.count > held.count {
+            nextSnippet += 1
+            held.insert(Snippet(id: nextSnippet, kind: .quote, source: source, body: body), at: index)
+        }
+        update(box.text, snippets: chipsOver + held)
+        // A message walked back to with ↑ is a draft of its own now.
+        cursor = -1
+        caret = at
+        placeCaret = at
+        return held[index]
     }
 
     /// Sends a reaction to a block of a reply at once (VIEW-5): the block quoted, the reaction
@@ -1785,7 +1901,15 @@ final class ComposerModel {
     }
 
     func removeSnippet(_ id: Int) {
-        snippets.removeAll { $0.id == id }
+        guard let index = quotes.firstIndex(where: { $0.id == id }) else {
+            snippets.removeAll { $0.id == id }
+            return
+        }
+        var box = quoted
+        guard let at = box.remove(index) else { return }
+        update(box.text, snippets: snippets.filter { $0.id != id })
+        caret = at
+        placeCaret = at
     }
 
     /// Inserts a quoted excerpt or reused user prompt into the composer without mutating sent

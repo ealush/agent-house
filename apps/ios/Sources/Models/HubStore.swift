@@ -805,6 +805,13 @@ final class HubStore {
         return (announced[machine]?["trustOnce"] ?? 0) >= 1
     }
 
+    /// The request a message to `key` names as the one it answers: none to a host known not to read it, which takes the
+    /// message as it always has.
+    func named(_ prompt: String?, for key: String) -> String? {
+        guard let state = state(host: SessionKey(key)?.host) else { return prompt }
+        return state.supports("answerOnce", version: 2) ? prompt : nil
+    }
+
     func state(host: String?) -> HubStateDTO? {
         guard let host, host != hostname else { return hub.state }
         return peers[host]?.state

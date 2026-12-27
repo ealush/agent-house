@@ -95,8 +95,9 @@ final class HostsUITests: XCTestCase {
     func testMovingASessionAsksAboutItsUnfinishedWork() throws {
         let (app, name) = try openDemo()
         let row = app.descendants(matching: .any)["session:Payments review"].firstMatch
+        // Reached first: far down a phone's Inbox it has no row yet.
+        app.reach(row, unfolding: true)
         XCTAssertTrue(row.waitForExistence(timeout: 20), "a session with work in progress")
-        app.reach(row)
         row.tap()
         let menu = app.buttons["Session menu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: 10), "its menu")

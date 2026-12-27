@@ -160,9 +160,10 @@ struct SendMessageIntent: AppIntent {
         guard account.hub.row(key) != nil || account.hub.showingCached else { throw IntentFailure.gone }
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw $message.needsValueError("What should it say?") }
+        // A number answers what's asked, and here nobody sees what that is.
+        guard account.hub.row(key)?.dto.ask?.picks(text) != true else { throw IntentFailure.notSent("“\(text)” would answer what it asks now. Open the session to answer.") }
         do {
-            let result = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key),
-                                                   keeps: account.hub.row(key)?.dto.ask?.picks(text) != true)
+            let result = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key))
             return .result(dialog: "\(ShortcutCatalog.sentSummary(result.outcome, title: session.title))")
         } catch {
             throw IntentFailure.notSent(APIError.wrap(error).message)

@@ -553,6 +553,28 @@ private final class ForkHouse: HTTPTransport, @unchecked Sendable {
     #expect(Set(ids).count == 4)
 }
 
+// MARK: Which request a message answers
+
+/// A host that doesn't read the name is sent the message as it always was. One that hasn't said what it reads yet may.
+@MainActor
+@Test func aMessageNamesItsRequestOnlyToAHostThatReadsIt() async throws {
+    func hub(_ version: Int) async throws -> HubStore {
+        var state = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(house(9))) as? [String: Any])
+        state["features"] = ["multiHostExecution": 9, "answerOnce": version]
+        let host = FileHouse()
+        host.live = String(decoding: try JSONSerialization.data(withJSONObject: state), as: UTF8.self)
+        let hub = HubStore(api: client(host))
+        hub.start()
+        try await settle { hub.hub.state != nil }
+        return hub
+    }
+    let newer = try await hub(2), older = try await hub(1)
+    defer { newer.stop(); older.stop() }
+    #expect(newer.named("a1", for: "s") == "a1" && newer.named(nil, for: "s") == nil)
+    #expect(older.named("a1", for: "s") == nil)
+    #expect(HubStore(api: client(FileHouse())).named("a1", for: "s") == "a1")
+}
+
 // MARK: Trust
 
 /// Each machine answers its own agents' folder-trust question: what the hub does says nothing of an
