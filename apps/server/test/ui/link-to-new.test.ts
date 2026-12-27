@@ -35,7 +35,7 @@ after(async () => {
   if (scratch) rmSync(scratch, { recursive: true, force: true });
 });
 
-type Seen = { at: number; hash: string; inbox: boolean; place: boolean; box: boolean };
+type Seen = { at: number; hash: string; inbox: boolean; place: boolean; box: boolean; /** Each Back to be seen, and where. */ backs: string };
 type Forced = Window & { hide: (on: boolean) => void; /** From now on each list waits for `next`, and has no session `without`; `came` is what came, a list or not. */ hold: (without: string) => void; next: () => number; held: () => number; came: string[]; seen: Seen[] };
 
 /** A page on session `at`, its stream without the sessions started once `hide(true)` was said; `seen` is what each frame showed. */
@@ -84,7 +84,8 @@ async function open(at: string, device = devices['Desktop Chrome']) {
     w.seen = [];
     const look = () => {
       const main = document.querySelector('main');
-      const now = { hash: location.hash.slice(1), inbox: !!main?.querySelector('.mission-inbox'), place: main?.textContent?.trim() === 'Opening…', box: !!main?.querySelector('[aria-label="Message"]') };
+      const backs = [...document.querySelectorAll('main [aria-label="Back"]')].filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => e.getBoundingClientRect());
+      const now = { hash: location.hash.slice(1), inbox: !!main?.querySelector('.mission-inbox'), place: main?.textContent?.trim() === 'Opening…', box: !!main?.querySelector('[aria-label="Message"]'), backs: backs.map((b) => [b.x, b.y, b.width, b.height].join()).join(' ') };
       const last = w.seen.at(-1);
       if (!last || (Object.keys(now) as Array<keyof typeof now>).some((k) => last[k] !== now[k])) w.seen.push({ at: Math.round(performance.now()), ...now });
       requestAnimationFrame(look);
@@ -117,16 +118,18 @@ for (const [name, device] of [['a computer', devices['Desktop Chrome']], ['a pho
     await page.waitForTimeout(450);
     // Its place: nothing in it to press or to type in, but a phone's Back, where the session's own will be.
     const presses = () => page.evaluate(() => [...document.querySelectorAll('main :is(a, button, input, textarea, [tabindex], [contenteditable])')].map((x) => x.getAttribute('aria-label') ?? x.outerHTML.slice(0, 80)));
-    const back = () => page.locator('main').getByRole('button', { name: 'Back', exact: true }).boundingBox();
     assert.deepEqual(await presses(), name === 'a phone' ? ['Back'] : []);
-    const waiting = name === 'a phone' ? await back() : null;
+    const waiting = name === 'a phone' ? await page.locator('main').getByRole('button', { name: 'Back', exact: true }).boundingBox() : null;
     assert.equal(await page.title(), 'Opening… · ah');
     await change(one.uid, 'second');
     // The host's own list has it, whatever the stream says.
     await box(page).waitFor({ timeout: 8000 });
     assert.equal(await hash(page), next.uid);
-    if (waiting) assert.deepEqual(await back(), waiting, 'Back stays where it was as the session opens');
+    const opened = (all: Seen[]) => all.some((x, i) => x.box && all.slice(0, i).some((y) => y.place));
+    await until(async () => opened(await seen(page)), 5000, 'a frame of the session in its place');
     const was = await seen(page);
+    // In every frame, not by asking for it now: the place's Back gives way to the session's, and one asked for just then is on neither.
+    if (waiting) assert.deepEqual([...new Set(was.map((x) => x.backs))], [[waiting.x, waiting.y, waiting.width, waiting.height].join()], 'Back stays where it was as the session opens');
     assert.ok(was.some((x) => x.place), JSON.stringify(was));
     assert.deepEqual(was.filter((x) => x.inbox), [], 'never the Inbox');
     await hide(page, false);
