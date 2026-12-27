@@ -554,3 +554,33 @@ test('what its person did with it meanwhile settles it: continued, forked or its
     await house.close();
   }
 });
+
+for (const from of ['the hub', 'a joined host'])
+  test(`at its limit with "Keep going" on, a session that moves from ${from} goes on after the reset where it runs now, once, and not where it was`, async () => {
+    const recovery = { auto: false, backoffSeconds: 1, jitterSeconds: 0, maxAttempts: 3 };
+    const house = await startHouse({ config: { recovery } });
+    try {
+      const { hub, farId, farProject } = house;
+      const [there, here] = [{ hostId: farId, cwd: farProject }, { hostId: await hubId(house), cwd: house.project }];
+      const s = await begin(house, from === 'the hub' ? {} : { placement: { hostId: farId }, cwd: farProject });
+      assert.equal((await windowOf(hub, s.uid)).host?.id ?? here.hostId, (from === 'the hub' ? here : there).hostId, 'where it starts');
+      const to = from === 'the hub' ? there : here;
+      assert.equal((await http(hub, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { auto: true } })).status, 200);
+      await http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 45' } });
+      const rec = await until(async () => { const r = (await windowOf(hub, s.uid))?.recovery; return r?.state === 'scheduled' && r; }, 15_000, 'at its limit');
+      const moved = await until(async () => { const r = await move(house, s.uid, { ...to, acceptWarnings: true }); return r.json().code !== 'session_busy' && r; }, 20_000, 'at rest');
+      assert.equal(moved.status, 200, moved.body);
+      const runs = async () => { const w = await windowOf(hub, s.uid); return w && (w.host?.id ?? here.hostId) === to.hostId && w; };
+      const again = await until(async () => (await runs())?.recovery, 20_000, 'its limit, known there');
+      assert.deepEqual([again.state, again.auto, again.resetsAt], ['scheduled', true, rec.resetsAt]);
+      const times = async () => (await feedOf(house, s.uid)).split('Got: Continue where you left off.').length - 1;
+      await until(async () => (await times()) > 0, Math.max(0, again.nextAttemptAt * 1000 - Date.now()) + 30_000, 'gone on there');
+      await new Promise((r) => setTimeout(r, 5000));
+      assert.equal(await times(), 1);
+      assert.ok(await runs(), 'still there');
+      const left = from === 'the hub' ? hub : house.far;
+      assert.ok(!(await http(left, 'GET', '/api/recovery')).json().recoveries.some((r: any) => r.uid === s.uid), 'nothing planned where it was');
+    } finally {
+      await house.close();
+    }
+  });

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Registry } from './registry.ts';
 import { ensureMigrated } from './db.ts';
-import { QueueManager, boxHolds, boxHoldsOnly, type QueueItem, type QueueRuntime, leftStands, showsEnd } from './queue.ts';
+import { QueueManager, boxHolds, boxHoldsOnly, holdWords, type QueueItem, type QueueRuntime, leftStands, showsEnd } from './queue.ts';
 import { PasteError } from './tmux.ts';
 import { wrapMessage, type MessageFrom } from './envelope.ts';
 import { findLanded, markConversation } from './feed/landed.ts';
@@ -800,6 +800,36 @@ test('a queue that isn’t going in says why, and since when its oldest message 
   assert.deepEqual(q.items('u1').map((i) => i.id), ['b']);
   q.clear('u1');
   assert.equal(await held({ ...win(), queued: 0 }), null, 'nothing queued, nothing held');
+});
+
+test('at a usage limit what you say goes in ahead of what waits for the reset, in the order you said it', async () => {
+  const typed: string[] = [];
+  const { q, win } = await setup(async (_id, text) => void typed.push(text as string), { limited: () => true });
+  const order = () => q.items('u1').map((i) => i.id);
+  for (const id of ['c', 'd']) q.enqueue('u1', { id, text: `say ${id}`, enter: true, at: 1, past: true });
+  q.enqueue('u1', { id: 'e', text: 'say e', enter: true, at: 2 });
+  assert.deepEqual(order(), ['c', 'd', 'a', 'b', 'e']);
+  let w = win();
+  for (let i = 0; i < 4; i++) await q.deliverDue([(w = win())]);
+  assert.deepEqual([typed, order(), w.queueHeld?.reason], [['say c', 'say d'], ['a', 'b', 'e'], 'limit']);
+});
+
+test('at its agent’s usage limit a queue waits, but for a message that takes it to another model', async () => {
+  let limited = true;
+  const typed: unknown[] = [];
+  const { q, win } = await setup(async (_id, text) => void typed.push(text), { limited: () => limited });
+  const at = win();
+  await q.deliverDue([at]);
+  assert.deepEqual([typed, at.queueHeld?.reason], [[], 'limit']);
+  assert.equal(holdWords('limit'), 'Its agent is at its usage limit');
+  limited = false;
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say a'], 'over');
+  limited = true;
+  q.clear('u1');
+  q.enqueue('u1', { id: 'c', text: 'on Haiku', enter: true, at: 0, launchChange: { model: 'haiku' } });
+  await q.deliverDue([win()]);
+  assert.deepEqual(typed, ['say a', 'on Haiku'], 'the limit may be the other model’s');
 });
 
 test('a message for an agent that is coming up waits for that, though its screen moves as a turn’s does', async () => {

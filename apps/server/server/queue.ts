@@ -33,6 +33,8 @@ export type QueueItem = {
   retyped?: number;
   /** Where its conversation was when it was first typed, for one typed again: what's written late still counts (never sent out). */
   since?: Place;
+  /** Yours, said while its agent was at a usage limit: it goes in ahead of those that wait for the reset (never sent out). */
+  past?: true;
   /** Lists only (Core.queue): who a message ah typed for someone else is from (server/envelope.ts). */
   from?: MessageFrom;
 };
@@ -41,13 +43,14 @@ const now = () => Math.floor(Date.now() / 1000);
 
 /**
  * Why a session's queue isn't going in now (WindowView.queueHeld): its turn runs (`working`), it
- * asks you something (`prompt`) or shows a sign-in or trust screen (`gate`), its agent is still
+ * asks you something (`prompt`) or shows a sign-in or trust screen (`gate`), its agent is at a usage
+ * limit whose reset the provider named (`limit`), its agent is still
  * starting or has left its window (`agent-gone`), or the last one ah typed isn't in its
  * conversation yet (`confirming`). Past `queue.maxWait` its turn alone holds nothing any more, for
  * an agent that takes messages during it: only text somebody left in its box (`box`) or a screen
  * over that box (`covered`) does.
  */
-export type QueueHold = 'working' | 'prompt' | 'gate' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered';
+export type QueueHold = 'working' | 'prompt' | 'gate' | 'limit' | 'starting' | 'agent-gone' | 'confirming' | 'box' | 'covered';
 
 /** What a held queue waits for, in words (a stuck queue's alert). Pure. */
 export function holdWords(reason: QueueHold): string {
@@ -55,6 +58,7 @@ export function holdWords(reason: QueueHold): string {
     case 'working': return 'Its turn is still going';
     case 'prompt': return 'It asks you something first';
     case 'gate': return 'A screen in front of its prompt needs you first';
+    case 'limit': return 'Its agent is at its usage limit';
     case 'starting': return 'Its agent is still starting';
     case 'agent-gone': return "Its agent isn't running in its window: resume it";
     case 'confirming': return "The last message ah typed in hasn't shown in its conversation yet";
@@ -92,6 +96,8 @@ export type QueueRuntime = {
   paste(windowId: string, text: string, enter: boolean, w?: WindowView, id?: string): Promise<void>;
   /** Its agent isn't in its window any more, its shell left behind (Core.agentGone): nothing is typed there. */
   agentGone?: (w: WindowView) => boolean;
+  /** Its agent is at a usage limit, until a time that's known (RecoveryEngine.limitedUntil): it would refuse what's typed. */
+  limited?: (w: WindowView) => boolean;
   /** Its agent takes a message typed during a turn into that turn, at its next step (Preset.midTurnInput). */
   midTurn?: (w: WindowView) => boolean;
   /** Seconds the oldest queued message waits for the turn to end before it goes in mid-turn (`queue.maxWait`; 0: never). */
@@ -379,7 +385,8 @@ export class QueueManager {
    * queued before it, and what you queue after it waits behind it, so nothing waits for ever. A
    * newer event about a session takes the place of one about it still waiting: by the time it goes
    * in, only the latest is news, and it keeps the turn the first one had, and the time it has
-   * waited: a worker that finishes every nine minutes is told of all the same.
+   * waited: a worker that finishes every nine minutes is told of all the same. One of yours said at
+   * a usage limit (`past`) goes before all that waits for the reset, behind others like it.
    */
   enqueue(uid: string, item: QueueItem): number {
     const items = this.items(uid);
@@ -390,7 +397,10 @@ export class QueueManager {
       item = { ...item, at: Math.min(item.at, ...items.filter((q) => sameEvent(theirs(q), from!)).map((q) => q.at)) };
       items[stale] = item;
       for (let i = items.length - 1; i > stale; i--) if (sameEvent(theirs(items[i]), from!)) items.splice(i, 1);
-    } else items.push(item);
+    } else {
+      const first = item.past ? items.findIndex((q) => !q.past) : -1;
+      items.splice(first < 0 ? items.length : first, 0, item);
+    }
     this.store(uid, items);
     devlog.event('queue', { action: 'queued', uid, item: item.id, chars: item.text.length, position: items.indexOf(item) + 1, ...(from ? { from: from.kind } : {}) });
     return items.length;
@@ -1028,6 +1038,13 @@ export class QueueManager {
       // would run as a command there. It waits for an agent in the window.
       if (this.rt.agentGone?.(w)) {
         hold('agent-gone');
+        continue;
+      }
+      // One that takes it to another model may go through: a limit can be one model's. So does what
+      // you said at the limit, once the one before it is seen.
+      const [first] = this.items(w.uid);
+      if (this.rt.limited?.(w) && !first?.launchChange && !first?.past) {
+        hold('limit');
         continue;
       }
       await this.rt.withInput(w.uid, async () => {

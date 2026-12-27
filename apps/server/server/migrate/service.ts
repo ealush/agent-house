@@ -36,6 +36,7 @@ import { openWork, placeWork } from './unpack.ts';
 import { resolveDestination, sameRemote, type PathRule } from './paths.ts';
 import { addBranches, applyCommits, branchesOf, branchHead, described, fetchFor, hasBranch, leftSaid, make, propose, real as realPath, unmake, type Made, type Prepare } from './prepare.ts';
 import { DomainError } from '../errors.ts';
+import { lifeOf } from '../ending.ts';
 import { carriesWork } from '../features.ts';
 
 export class MigrateError extends DomainError {
@@ -560,7 +561,7 @@ export class MigrationService {
     const verified = await this.call<{ resumable: boolean; uid: string }>(peer, `/api/migrations/incoming/${id}/verify`, {});
     if (!verified.resumable) throw new MigrateError(502, 'not_resumable', `${row.peer} restored the conversation but can't resume it`);
     // Cutover: the source stays as it was, marked as moved (and still resumable here).
-    if (row.sourceUid && this.deps.record(row.sourceUid)) this.deps.setMeta(row.sourceUid, 'ah.movedTo', { host: row.peer, uid: verified.uid, id, at: now() });
+    if (row.sourceUid && this.deps.record(row.sourceUid)) this.deps.setMeta(row.sourceUid, 'ah.movedTo', { host: row.peer, uid: verified.uid, id, at: now(), life: lifeOf(this.deps.record(row.sourceUid)) });
     await this.deps.portable
       .createLink({ kind: 'migration', strategy: 'transfer', state: 'linked', parentId: manifest.session.conversationId, childId: manifest.session.conversationId, parentUid: row.sourceUid, childUid: verified.uid, fromHarness: row.harness, toHarness: row.harness, fromHost: this.deps.host(), toHost: row.peer, checkpoint: null, limitations: [], detail: { migration: id }, idempotencyKey: `migration:${id}` })
       .catch(() => {});

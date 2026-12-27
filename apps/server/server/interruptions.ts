@@ -23,6 +23,7 @@ import type { QueueItem } from './queue.ts';
 import type { SessionRecord } from './registry.ts';
 import type { ServerSeen } from './tmux.ts';
 import { DomainError } from './errors.ts';
+import { CUT, INTERRUPTED, meant, stillCut } from './ending.ts';
 import { ahSays, wrapMessage } from './envelope.ts';
 
 export type InterruptCause = 'tmux_server' | 'host_restart' | 'window';
@@ -51,7 +52,7 @@ export type Incident = { id: string; cause: InterruptCause; at: number; count: n
 /** The state's `interruptions` (always present on hosts with the feature). */
 export type InterruptionsState = { count: number; midTurn: number; incidents: Incident[] };
 
-export const INTERRUPTED = 'ah.interrupted';
+export { INTERRUPTED };
 
 export class InterruptionError extends DomainError {
   declare readonly code: string;
@@ -91,6 +92,9 @@ const WHY: Record<InterruptCause, string> = {
 };
 
 const ALERT: Record<InterruptCause, string> = { tmux_server: 'The tmux server stopped', host_restart: 'The host restarted', window: 'Its window was closed' };
+
+/** A word of ah's own that's to set it going again: this interruption's note, or what recovery's attempt left waiting, under its id. */
+const isNote = (q: Pick<QueueItem, 'id'>, i: Pick<Interrupted, 'at'>): boolean => q.id === `interrupted-${i.at}` || /^rc\d+-/.test(q.id);
 
 /** One line for a Lock Screen or a notification: what cut it off. */
 export const shortWhy = (i: Pick<Interrupted, 'cause'>) => `${ALERT[i.cause]}. Restore it in ah.`;
@@ -236,7 +240,7 @@ export class Interruptions {
 
   /** registry.onEnd, inside its sweep: was this end an interruption? Recorded on the record itself. */
   ended(r: SessionRecord, lastStatus: string) {
-    if (r.harness === 'shell' || !r.harnessId || r.meta['ah.endedBy'] || r.meta['ah.movedTo']) return;
+    if (r.harness === 'shell' || !r.harnessId || meant(r)) return;
     const cause = causeOf({ startup: this.startup, last: this.last, server: this.deps.server(), bootAt: this.bootAt(), lastStatus, lastActivityAt: r.lastActivityAt });
     if (!cause) return;
     const t = now();
@@ -288,8 +292,9 @@ export class Interruptions {
   }
 
   /**
-   * Interruptions older than `keepHours` are forgotten, as if dismissed: by then you've brought
-   * back what you wanted, and the rest are History's (Resume). Looked at once a minute.
+   * Interruptions older than `keepHours` are forgotten: by then you've brought back what you
+   * wanted, and the rest are History's (Resume). Nobody ended them, so recovery still goes on
+   * with one at its time. Looked at once a minute.
    */
   private expire(t: number) {
     const hours = this.deps.keepHours?.() ?? 0;
@@ -298,6 +303,7 @@ export class Interruptions {
     const old = this.list().filter((s) => t - s.at > hours * 3600);
     if (!old.length) return;
     console.log(`interruptions: forgetting ${old.length} interrupted more than ${hours}h ago`);
+    for (const s of old) this.deps.setMeta(s.uid, CUT, stillCut(this.deps.record(s.uid)));
     this.dismiss({ uids: old.map((s) => s.uid) });
   }
 
@@ -360,7 +366,7 @@ export class Interruptions {
     let noted = false;
     if (i.midTurn && o.note !== false) {
       const id = o.id ?? `interrupted-${i.at}`;
-      if (!this.deps.queue.items(uid).some((q) => q.id === id)) {
+      if (!this.deps.queue.items(uid).some((q) => q.id === id || isNote(q, i))) {
         const t = await this.deps.transcript(uid).catch(() => null);
         const step = t ? await lastStep(t.file, t.adapter).catch(() => null) : null;
         this.stillInterrupted(uid, i);
@@ -424,7 +430,7 @@ export class Interruptions {
     let n = 0;
     for (const s of this.list()) {
       if ((want && !want.has(s.uid)) || (o.incident && s.incident !== o.incident)) continue;
-      for (const q of this.deps.queue.items(s.uid)) if (q.id === `interrupted-${s.at}`) this.deps.queue.clear(s.uid, q.id);
+      for (const q of this.deps.queue.items(s.uid)) if (isNote(q, s)) this.deps.queue.clear(s.uid, q.id);
       this.deps.setMeta(s.uid, INTERRUPTED, undefined);
       n++;
     }

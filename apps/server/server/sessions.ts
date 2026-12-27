@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
+import { movedOf } from './ending.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
 import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
@@ -29,6 +30,7 @@ import { wholeOf } from './askWords.ts';
 import { forgetWhole, withWhole } from './wholeCommand.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 import { waitedSince, type Request } from './waitClock.ts';
+import { limitSeen } from './limitWords.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
 // you last looked · idle: nothing new. When unsure we say done/idle, never "waiting".
@@ -1113,69 +1115,6 @@ export function shellDetail(lines: string[], atPrompt: boolean): string | null {
 const promptScroll = stillScreen((windowId) => capturePane(windowId, 200));
 
 /**
- * An agent's usage-limit notice at the bottom of its screen, as the CLIs word it:
- * Claude "You've hit your session limit · resets 12am (Asia/Jerusalem)", Codex
- * "You've hit your usage limit. … try again at 11:33 AM.", agy "Individual quota reached. …
- * Resets in 1h8m36s." `at`: when ah first saw it (agy's countdown runs from there); the
- * notice stays on screen after the reset, so it counts only until then.
- */
-export function screenLimit(tail: string[], at: number, now: number): string | null {
-  const text = tail.slice(-15).join(' ');
-  const claude = text.match(/You['’]ve hit your (\w+) limit\s*·\s*resets\s+([^(·]+?)\s*(?:\(|·|$)/i);
-  const codex = text.match(/You['’]ve hit your usage limit\b.*?try again at\s+((?:[A-Z][a-z]{2} \d{1,2},? )?\d{1,2}(?::\d{2})?\s*[ap]\.?m)/i);
-  const agy = agyQuota(tail)?.match(/Resets in\s+((?:\d+d)?(?:\d+h)?(?:\d+m)?(?:\d+s)?)\b/i);
-  const kind = claude ? `${claude[1][0].toUpperCase()}${claude[1].slice(1).toLowerCase()} limit` : codex ? 'Usage limit' : agy?.[1] ? 'Quota reached' : null;
-  const when = (claude?.[2] ?? codex?.[1])?.trim() ?? (agy?.[1] ? clockAfter(at, agy[1]) : undefined);
-  if (!kind || !when) return null;
-  const resets = resetTime(when, at);
-  if (resets !== null && now >= resets) return null;
-  return `${kind} · resets ${when}`;
-}
-
-/**
- * agy's "⚠ Individual quota reached. … Resets in 1h8m36s. Error ID: …", as one line, while
- * it's the last thing agy printed: just above its prompt box (the last two rules). One
- * scrolled up past a later turn is over. Its Error ID makes each notice's text its own.
- */
-export function agyQuota(tail: string[]): string | null {
-  const rules = tail.flatMap((l, i) => (/^─{8,}$/.test(l.trim()) ? [i] : []));
-  if (rules.length < 2) return null;
-  const box = rules[rules.length - 2];
-  const start = tail.slice(0, box).findLastIndex((l) => /\bquota reached\b/i.test(l));
-  return start >= 0 && box - start <= 6 ? tail.slice(start, box).map((l) => l.trim()).join(' ') : null;
-}
-
-/** "1h8m36s" after `at` (epoch seconds), up to the next minute, as "9:24am", with its day ("Nov 25, 9:24am") when that's not within the day. */
-function clockAfter(at: number, span: string): string | undefined {
-  const unit = { d: 86_400, h: 3600, m: 60, s: 1 } as Record<string, number>;
-  const secs = [...span.matchAll(/(\d+)([dhms])/gi)].reduce((n, m) => n + Number(m[1]) * unit[m[2].toLowerCase()], 0);
-  if (!secs) return undefined;
-  const t = new Date(Math.ceil((at + secs) / 60) * 60_000);
-  const h = t.getHours() % 12 || 12;
-  const clock = `${h}${t.getMinutes() ? `:${String(t.getMinutes()).padStart(2, '0')}` : ''}${t.getHours() < 12 ? 'am' : 'pm'}`;
-  return secs >= 20 * 3600 ? `${t.toLocaleString('en-US', { month: 'short' })} ${t.getDate()}, ${clock}` : clock;
-}
-
-/** The first moment after `from` (epoch seconds) that reads "12am", "1:50am", "11:33 AM" or "Oct 16, 7am"; null if unreadable. */
-export function resetTime(when: string, from: number): number | null {
-  const clock = when.match(/(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\b/i);
-  if (!clock) return null;
-  const h = (Number(clock[1]) % 12) + (clock[3].toLowerCase() === 'p' ? 12 : 0);
-  const m = Number(clock[2] ?? 0);
-  const day = when.match(/\b([A-Z][a-z]{2})\s+(\d{1,2})\b/);
-  const t = new Date(from * 1000);
-  if (day) {
-    const month = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(day[1]) / 3;
-    if (month >= 0 && Number.isInteger(month)) t.setMonth(month, Number(day[2]));
-  }
-  t.setHours(h, m, 0, 0);
-  if (!day && t.getTime() / 1000 <= from) t.setDate(t.getDate() + 1);
-  return t.getTime() / 1000;
-}
-
-const limitSeen = new Map<string, { text: string; at: number }>();
-
-/**
  * A window's non-empty lines, captured again only when it printed something since. Its activity
  * has one-second resolution: a capture asked for in the same second as the last output may have
  * missed the rest of it, so it is only kept once it was asked for later. Asked for, not answered:
@@ -1425,17 +1364,16 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       // footer reads "auto") that cycling doesn't leave, so the session keeps it.
       if (liveMode && liveMode !== (rec.meta['ah.launch.mode'] ?? 'default') && !flagOnlyMode(preset, rec.meta['ah.launch.mode'])) registry.setMeta(uid, 'ah.launch.mode', liveMode === 'default' ? undefined : liveMode);
       // Agents' own TUIs make poor one-liners; for them only hook activity is shown.
-      // A limit notice is what a stopped agent is waiting on; ah first saw it at `at`.
+      // A limit notice is what a stopped agent is waiting on. When ah first saw it is kept on disk.
       let limit: string | null = null;
       let limitResetsAt: number | null = null;
       if (agent) {
-        const notice = tail.slice(-15).find((l) => /You['’]ve hit your/.test(l)) ?? agyQuota(tail) ?? '';
-        const seenAt = notice ? (limitSeen.get(w.windowId)?.text === notice ? limitSeen.get(w.windowId)!.at : now) : 0;
-        if (notice) limitSeen.set(w.windowId, { text: notice, at: seenAt });
-        else limitSeen.delete(w.windowId);
-        limit = notice ? screenLimit(tail, seenAt, now) : null;
-        const when = limit?.match(/resets (.+)$/)?.[1];
-        limitResetsAt = when ? resetTime(when, seenAt) : null;
+        const was = rec.meta['ah.limitSeen'] as { text: string; at: number } | undefined;
+        // One that ah runs under another name (a preset of your own) words it as the agent it is.
+        const { seen, notice } = limitSeen(preset?.feed ?? agent, tail, was, status === 'busy', now);
+        if (seen !== was) registry.setMeta(uid, 'ah.limitSeen', seen);
+        limit = notice?.label ?? null;
+        limitResetsAt = notice?.resetsAt ?? null;
       }
       const prompt = !agent && !hookDetail && atShellPrompt(w.command, procs, w.panePid, quiet);
       const detail = limit && status !== 'busy' && status !== 'waiting'
@@ -1530,7 +1468,6 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
   for (const id of stoodAt.keys()) if (!liveIds.has(id)) stoodAt.delete(id);
   forgetWhole(liveIds);
   for (const id of boxSince.keys()) if (!liveIds.has(id)) boxSince.delete(id);
-  for (const id of limitSeen.keys()) if (!liveIds.has(id)) limitSeen.delete(id);
   for (const id of screenTail.kept.keys()) if (!liveIds.has(id)) screenTail.kept.delete(id);
   for (const id of promptScroll.kept.keys()) if (!liveIds.has(id)) promptScroll.kept.delete(id);
   const visible = views.filter((v): v is WindowView => v !== null);
@@ -1714,7 +1651,3 @@ function fromRecord(r: SessionRecord, t?: Transcript): HistoryItem {
   };
 }
 
-function movedOf(r: SessionRecord): { host: string; uid: string; at: number } | null {
-  const m = r.meta['ah.movedTo'] as { host?: unknown; uid?: unknown; at?: unknown } | undefined;
-  return m && typeof m.host === 'string' && typeof m.uid === 'string' ? { host: m.host, uid: m.uid, at: typeof m.at === 'number' ? m.at : 0 } : null;
-}
