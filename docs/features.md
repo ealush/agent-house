@@ -115,7 +115,8 @@ It never changes the model, provider or permissions. It is off unless you turn i
 ## Usage
 
 - Tokens by model, provider, day and conversation.
-- How close you are to the limits your agents report.
+- How much of your limits is used, for Codex. Claude Code tells that only to its own `/usage` and status
+  line, not in the files Agent House reads. There you see a limit once it's reached, with when it resets.
 - An estimated cost at list prices. Your plan may bill differently.
 
 Everything is read from the agents' own files on your computer. Export it as CSV or JSON.
