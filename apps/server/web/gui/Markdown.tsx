@@ -5,7 +5,7 @@ import { MENTION_HREF, SESSION_HREF, remarkMentions, remarkSessionChips } from '
 // The renderer itself, not the lazy wrapper: this view is a lazy chunk already, and a transcript
 // never shows its markdown unrendered.
 import { MarkdownView as SharedMarkdown } from '../MarkdownView.tsx';
-import { runsLanguage } from '../runInShell.ts';
+import { runsLanguage } from '../runsLanguage.ts';
 import { CodeBlock } from './CodeBlock.tsx';
 import { Point, PullChip } from './Points.tsx';
 import { useGui } from './context.ts';

@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, type HostApi } from '../web/api.ts';
-import { landed, sendAgain, adopt, allOutgoing, arrived, asSaid, isDelivering } from '../web/outbox.ts';
+import { landed, sendAgain, allOutgoing, asSaid } from '../web/outbox.ts';
+import { adopt, arrived, isDelivering } from '../web/outboxFeed.ts';
 import { misplaced } from '../web/outboxQueue.ts';
 
 const SENT = 1_800_000_000_000;

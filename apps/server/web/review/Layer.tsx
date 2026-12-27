@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
 import { attachKey, sentLine, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
-import { askConfirm, askText, showError } from '../ask.tsx';
+import { askConfirm, showError } from '../ask.tsx';
+import { askText } from '../askMore.ts';
 import { Glide } from '../Glide.tsx';
 import { SectionLabel } from '../PageHead.tsx';
 import { Popover } from '../ModelPicker.tsx';

@@ -11,7 +11,8 @@ import { copyText } from './selection.ts';
 import { autoCopySelection } from './copyOnSelect.ts';
 import { terminalArrow } from './terminalKeys.ts';
 import { optionWrites } from './shortcuts.ts';
-import { subscribeTheme, terminalFont, terminalTheme } from './theme.ts';
+import { subscribeTheme, terminalFont } from './theme.ts';
+import { terminalTheme } from './terminalPalette.ts';
 
 // WebGL is fastest on desktop, but mobile Safari drops GL contexts when backgrounded
 // and headless browsers paint it unreliably; the DOM renderer is the safe default there.
