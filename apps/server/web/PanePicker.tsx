@@ -7,7 +7,8 @@ import { closeness, score } from './fuzzy.ts';
 import { sessionLine } from './sessionLine.tsx';
 import { StatusDot } from './states.tsx';
 import { useCombobox } from './combobox.ts';
-import { useHeldPick, useStand } from './heldPick.ts';
+import { useHeldPick } from './heldPick.ts';
+import { useStand } from './heldList.ts';
 import { screenOver } from './paneFocus.ts';
 
 // What goes in a new or replaced pane, chosen inside the pane itself (not a

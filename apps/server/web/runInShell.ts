@@ -5,14 +5,6 @@ import type { AttachedTerminal, HostApi, Win } from './api.ts';
  * shell takes it. ah-native's `ShellRun` follows the same rules.
  */
 
-const LANGUAGES = new Set(['sh', 'bash', 'zsh', 'fish', 'ksh', 'nu', 'shell', 'console', 'terminal', 'shellsession', 'shell-session']);
-
-/** A block in no language, or in a shell's, is something to run; TypeScript or JSON isn't. */
-export function runsLanguage(language: string | null | undefined): boolean {
-  const l = (language ?? '').trim().toLowerCase();
-  return !l || LANGUAGES.has(l);
-}
-
 /**
  * What the shell is given: the words, less the marks that aren't part of the command.
  * A `$ ` before every line is a prompt, copied with them. A `! ` before the first is

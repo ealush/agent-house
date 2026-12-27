@@ -1,10 +1,17 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ModelPicker, EffortPicker, effortName } from './ModelPicker.tsx';
+import { effortName } from './ModelPicker.tsx';
+import { lazyPage } from './hostReach.ts';
+import { whenIdle } from './idle.ts';
 import { Icon } from './icons.tsx';
 import { Sheet } from './sheet.tsx';
 import { useCommand } from './shortcuts.tsx';
 import type { Launch } from './useLaunch.ts';
+
+// Its model and effort pages load once the page is idle. Opened before that, the menu is there at once, and has the keys, and its page fills as it comes.
+const ModelPicker = lazyPage(() => import('./pickerPages.tsx').then((m) => ({ default: m.ModelPicker })));
+const EffortPicker = lazyPage(() => import('./pickerPages.tsx').then((m) => ({ default: m.EffortPicker })));
+if (typeof window !== 'undefined') whenIdle(() => [ModelPicker, EffortPicker].forEach((page) => page.fetch()));
 
 /** Whether a session has settings to show (the box's options button lists them): a model, an effort or a choice of permissions. */
 export function hasSettings({ preset, models, levels }: Pick<Launch, 'preset' | 'models' | 'levels'>): boolean {
@@ -118,7 +125,9 @@ export const ComposerOptions = memo(function ComposerOptions({ launch, settings,
                 {settings && hasModes && <Setting icon="shield" label="Permissions" value={`${mode?.dangerous ? '⚠ ' : ''}${modeLabel}`} onClick={() => setSection('permissions')} />}
                 {commits > 0 && <Setting icon="branch" label="Commits" value={String(commits)} onClick={() => { close(); onCommits(); }} />}
               </>
-            ) : section === 'model' ? modelsView(close) : section === 'effort' ? effortsView(close) : modesView(close)}
+            ) : (
+              <Suspense fallback={null}>{section === 'model' ? modelsView(close) : section === 'effort' ? effortsView(close) : modesView(close)}</Suspense>
+            )}
           </div>
         </Sheet>, document.body)}
     </>

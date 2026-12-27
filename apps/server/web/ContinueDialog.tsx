@@ -3,12 +3,13 @@ import { ConfirmButton } from './ConfirmButton.tsx';
 import { ApiError, type ContinuePlan, type HostApi } from './api.ts';
 import { SheetBar } from './sheet.tsx';
 import { useAhDialog } from './dialog.tsx';
-import { sayNotStarted } from './ask.tsx';
+import { sayNotStarted } from './askMore.ts';
 import { errorText } from './errors.ts';
 import { mayHaveStarted } from './newPlace.ts';
 import { look } from './agents.ts';
 import { Icon } from './icons.tsx';
-import { ModelPicker, Popover, usePreset, type Pick } from './ModelPicker.tsx';
+import { Popover, usePreset, type Pick } from './ModelPicker.tsx';
+import { ModelPicker } from './pickerPages.tsx';
 import { effectiveModel, effortsFor } from './presets.ts';
 
 export type ContinueTarget = { ref: string; host: string; /** The machine it runs on, joined to that host. */ runsOn?: { id: string } | null; harness: string | null; title: string };

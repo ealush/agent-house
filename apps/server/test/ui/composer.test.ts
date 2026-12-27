@@ -1388,3 +1388,40 @@ test('desktop, an older host: a queued send whose answer was lost is found in it
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Switch model before its page is here: the menu has the keys at once, so what you type and Enter stay out of the box; the models as they come', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, input, errors } = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', (page) =>
+    page.addInitScript(() => localStorage.setItem('ah.shortcuts.v1', JSON.stringify({ 'pick-model': [{ key: 'u', ctrl: true, alt: true }] }))));
+  let come!: () => void;
+  const here = new Promise<void>((r) => (come = r));
+  let asked = 0;
+  const sends: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) sends.push(r.postDataJSON().text); });
+  const menu = page.getByRole('dialog', { name: 'Session settings', exact: true });
+  const model = menu.locator('.picker[aria-label="Model"]');
+  const has = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  // As it is with its page there: where the keys go.
+  await input.fill('Half a thought');
+  await page.keyboard.press('Control+Alt+u');
+  await model.waitFor();
+  const keys = await has();
+  await ctx.route('**/assets/pickerPages-*.js', async (route) => (asked++, await here, route.continue()));
+  await page.reload();
+  await input.waitFor();
+  await input.fill('Half a thought');
+  await page.keyboard.press('Control+Alt+u');
+  await page.keyboard.type('yes');
+  await menu.waitFor();
+  assert.ok(asked > 0, 'its page was asked for');
+  assert.equal(await model.count(), 0, 'and is still to come');
+  assert.equal(await has(), keys, 'the keys go where they always do');
+  come();
+  await model.getByRole('button', { name: 'Sonnet' }).waitFor();
+  assert.equal(await has(), keys);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  assert.deepEqual(sends, [], 'nothing was sent');
+  assert.equal(await input.inputValue(), 'Half a thought');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
