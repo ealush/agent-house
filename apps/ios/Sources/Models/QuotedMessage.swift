@@ -168,10 +168,16 @@ struct QuotedMessage: Equatable, Sendable {
         return nil
     }
 
-    /// The empty line under a mark, made if there's none; `units` become the text.
+    /// The empty line under a mark, made if there's none (one of only spaces is emptied); `units`
+    /// become the text.
     private mutating func under(_ mark: Int, in units: inout [UInt16]) -> Int {
         let next = mark + 2
-        let isThere = mark + 1 < units.count && units[mark + 1] == Self.newline && (next == units.count || units[next] == Self.newline)
+        var isThere = false
+        if mark + 1 < units.count, units[mark + 1] == Self.newline {
+            let end = units[next...].firstIndex(of: Self.newline) ?? units.count
+            isThere = Self.isBlank(units[next..<end])
+            if isThere { units.removeSubrange(next..<end) }
+        }
         if !isThere { units.insert(Self.newline, at: mark + 1) }
         text = String(decoding: units, as: UTF16.self)
         return next
