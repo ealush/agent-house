@@ -151,6 +151,8 @@ export class Push {
   private mutedWaiting = new Set<string>();
   /** Per session, the held queue it alerted about (its oldest message's time): one alert each time one sticks. */
   private queueAlerted = new Map<string, number>();
+  /** When each queue was last held by a usage limit (seconds): its wait counts from the reset. */
+  private limitedAt = new Map<string, number>();
   /** Which turns have truly ended: a "finished" goes out once one has stayed done a while. */
   private finishes = new Finishes();
   private primed = false;
@@ -421,7 +423,8 @@ export class Push {
   /**
    * Messages queued for a session that has held them longer than `maxWait` seconds: said once
    * for each time one sticks (its oldest message), never for a session whose question or screen
-   * already alerted "needs you". A queue behind a running turn is that turn's to end, and a screen
+   * already alerted "needs you", nor one waiting out a usage limit, which goes in by itself at a time
+   * that's known: its wait counts from there on. A queue behind a running turn is that turn's to end, and a screen
    * over the box is mostly a request that alerts by itself: told only once it has waited six times
    * as long, when either is more likely stuck.
    */
@@ -429,11 +432,13 @@ export class Push {
     const named = namesIn(windows);
     for (const w of windows) {
       const held = w.queueHeld;
-      if (!held || !maxWait || held.reason === 'prompt' || held.reason === 'gate') {
+      if (!held) this.limitedAt.delete(w.uid);
+      if (held?.reason === 'limit') this.limitedAt.set(w.uid, now);
+      if (!held || !maxWait || held.reason === 'prompt' || held.reason === 'gate' || held.reason === 'limit') {
         this.queueAlerted.delete(w.uid);
         continue;
       }
-      const since = this.here(`${w.uid}:queue`, w, held.since, now);
+      const since = Math.max(this.here(`${w.uid}:queue`, w, held.since, now), this.limitedAt.get(w.uid) ?? 0);
       if (now - since < (held.reason === 'working' || held.reason === 'covered' ? maxWait * 6 : maxWait) || this.queueAlerted.get(w.uid) === held.since) continue;
       this.queueAlerted.set(w.uid, held.since);
       // Learnt, not told, on the first pass: restarting ah must not replay alerts.
@@ -447,7 +452,7 @@ export class Push {
         url: `/#${w.uid}`,
       });
     }
-    for (const uid of this.queueAlerted.keys()) if (!windows.some((w) => w.uid === uid)) this.queueAlerted.delete(uid);
+    for (const kept of [this.queueAlerted, this.limitedAt]) for (const uid of kept.keys()) if (!windows.some((w) => w.uid === uid)) kept.delete(uid);
   }
 
   /** A needs-you alert that isn't a session's status (stack review, forwarded prompt): goes where "needs you" goes. */

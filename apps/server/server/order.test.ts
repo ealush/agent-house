@@ -49,7 +49,7 @@ test('setOrder persists a sparse key; unknown uid is 404', () => {
 test('Core is connected once, by the composition root, and hands session ends on', () => {
   const c = core();
   const ended: string[] = [];
-  const views = { review: () => null, jobs: () => null, notes: () => null, interruptions: () => null, recoveryOf: () => null };
+  const views = { review: () => null, jobs: () => null, notes: () => null, interruptions: () => null, recoveryOf: () => null, limitedUntil: () => null };
   const connections = { harnesses: { probe: () => null, custom: () => [] }, peers: { list: () => [] }, apns: {}, launchEnv: async () => ({}), views, copied: () => {}, ended: (r: { id: string }) => void ended.push(r.id) } as unknown as Parameters<typeof c.connect>[0];
   c.connect(connections);
   assert.throws(() => c.connect(connections), /already connected/);

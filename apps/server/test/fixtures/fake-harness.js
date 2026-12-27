@@ -7,7 +7,8 @@
 // paste as one prompt.
 //
 // What it says back is scripted: "Got: <first line>". A prompt starting with
-//   RATELIMIT <seconds>  prints the harness's usage-limit notice (resetting that far ahead)
+//   RATELIMIT <seconds> [exact]  prints the harness's usage-limit notice (resetting that far ahead, to
+//                        the minute; exact: to the second, in its conversation)
 //   CRASH [ms]           exits mid-turn (an unexpected process exit), after ms of working
 //                        (with TALKING, writing to its transcript as it goes)
 //   AUTHFAIL             answers with the harness's "sign in again" error
@@ -139,18 +140,22 @@ function reply(text) {
   }
 }
 
-function limitNotice(seconds) {
-  // The screen shows minutes, rounded up, as the real CLIs show a future time.
+/**
+ * As Claude Code 2.1 and Codex 0.180 word it: on the screen, and Claude Code's in its conversation too; Codex keeps
+ * its errors out of that. `exact`: the second, as older Claude Codes wrote it there.
+ */
+function limitNotice(seconds, exact) {
+  // Both show minutes: rounded up, so nothing goes in before the limit is over.
   const t = new Date(Math.ceil((Date.now() + seconds * 1000) / 60000) * 60000);
   const h = t.getHours() % 12 || 12;
   const m = String(t.getMinutes()).padStart(2, '0');
   const ap = t.getHours() < 12 ? 'am' : 'pm';
   if (kind === 'claude') {
-    process.stdout.write(`\r\nYou've hit your session limit · resets ${h}:${m}${ap}\r\n`);
-    claudeLine('assistant', [{ type: 'text', text: `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + seconds}` }], { isApiErrorMessage: true });
+    const words = `You've hit your session limit · resets ${h}${m === '00' ? '' : `:${m}`}${ap} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`;
+    process.stdout.write(`\r\n  ⎿  ${words}\r\n`);
+    claudeLine('assistant', [{ type: 'text', text: exact ? `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + seconds}` : words }], { isApiErrorMessage: true, error: 'rate_limit' });
   } else {
-    process.stdout.write(`\r\nYou've hit your usage limit. Upgrade or try again at ${h}:${m} ${ap.toUpperCase()}.\r\n`);
-    codexLine('event_msg', { type: 'error', message: `You've hit your usage limit. Try again at ${h}:${m} ${ap.toUpperCase()}.` });
+    process.stdout.write(`\r\n■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${h}:${m} ${ap.toUpperCase()}.\r\n`);
   }
 }
 
@@ -251,7 +256,7 @@ function submit(text) {
   prompt(text);
   const first = firstLine(text);
   const slow = first.match(/^SLOW (\d+)/);
-  const limit = first.match(/^RATELIMIT (\d+)/);
+  const limit = first.match(/^RATELIMIT (\d+)( exact)?/);
   const crash = first.match(/^CRASH(?: (\d+))?/);
   const kids = first.match(/^SPAWN (\d+) (\d+|HOLD)((?: BG| NEST)*)/);
   const bgtask = first.match(/^BGTASK (\d+)/);
@@ -264,7 +269,7 @@ function submit(text) {
       if (/ TALKING\b/.test(first)) reply('On it: one more file to go');
       process.exit(3);
     }
-    if (limit) limitNotice(Number(limit[1]));
+    if (limit) limitNotice(Number(limit[1]), !!limit[2]);
     else if (first.startsWith('AUTHFAIL')) {
       if (kind === 'claude') claudeLine('assistant', [{ type: 'text', text: 'Invalid API key · Please run /login' }], { isApiErrorMessage: true });
       else codexLine('event_msg', { type: 'error', message: 'unexpected status 401 Unauthorized: Please run codex login' });

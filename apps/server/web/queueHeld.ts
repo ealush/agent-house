@@ -20,6 +20,7 @@ export function heldLine(held: QueueHold | null | undefined, now = Date.now() / 
     switch (held?.reason) {
       case 'prompt': return 'Sent once you answer it';
       case 'gate': return 'Sent once you’re past the screen above';
+      case 'limit': return 'Sent once its usage limit resets';
       case 'starting': return 'Sent once its agent has started';
       case 'agent-gone': return 'Its agent isn’t running: resume it to send';
       case 'confirming': return 'Sent once the last one shows in its conversation';
