@@ -81,7 +81,7 @@ async function asking(preset: string, screens: string[], command?: string, agent
 /** A yes went in: one Enter, or its row's digit. */
 const pressed = (s: { keys: () => string[] }) => until(() => (s.keys().length ? s.keys() : null), 5000, 'its key');
 
-test('lines its agent left out: nobody says yes from here, and anyone may still say no', { timeout: 120_000 }, async () => {
+test('lines its agent left out: only the owner says yes, by its own row, and anyone may still say no', { timeout: 120_000 }, async () => {
   // Two signs ah knows, and one it doesn't: there the hook's word is what tells.
   for (const [what, preset, rows, told, why] of [
     ['a known sign, nothing told', 'codex', ['echo one', '[… 29 lines] ^a view all', 'echo last'], undefined, UNSEEN],
@@ -102,9 +102,11 @@ test('lines its agent left out: nobody says yes from here, and anyone may still 
   const s = await asking('claude', [claude(['echo one', '~~ and so on ~~', 'echo last'])], 'echo one\necho two\necho last');
   await s.waiting();
   const own = await s.say('owner', 'answer', { answer: 'approve' });
-  assert.equal(own.status, 409, 'the owner reads it in its terminal, and says yes there');
-  assert.equal(own.json().code, 'not_a_yes');
+  assert.deepEqual([own.status, own.json().code], [409, 'not_a_yes'], 'not by Approve, which may stand where nothing of it is shown');
   assert.deepEqual(s.keys(), []);
+  const row = await s.say('owner', 'choose', { key: '1' });
+  assert.equal(row.status, 200, row.body);
+  assert.deepEqual(await pressed(s), ['"1"']);
   await s.end();
 });
 
