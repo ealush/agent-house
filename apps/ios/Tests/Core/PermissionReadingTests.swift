@@ -50,7 +50,10 @@ func aSubagentsCommandIsShownWhole(_ name: String) throws {
         #expect(words(one.parts.command) == cleanUp)
         #expect(words(one.parts.description) == "Run the specified sleep, copy, and cleanup command once From the general-purpose agent" || words(one.parts.description)?.contains("From the general-purpose agent") == true)
         #expect(!one.parts.cut)
-        #expect(AskParts.line(one.ask, detail: one.detail).hasPrefix("Wants to run sleep 12; cd /home/me/code/billing && mkdir -p build/out"))
+        // Its first row, as wide as the window left it, and that there's more.
+        let first = try #require(one.parts.command?.split(separator: "\n").first)
+        #expect(first.hasPrefix("sleep 12; cd /home/me/code/billing && mkdir"))
+        #expect(one.parts.line == "Wants to run \(first)" + (one.parts.command?.contains("\n") == true ? " … and more" : ""))
     }
 }
 
@@ -95,7 +98,7 @@ private func ask(_ text: String, kind: AskDTO.Kind = .command, cut: Bool? = fals
 @Test func theHooksWordIsTakenOnlyForTheCommandOnTheScreen() {
     let text = "Bash command\n  rm -rf /\n  Clean up\nDo you want to proceed?"
     // Part of the hook's, and whole on the screen: the hook's is another command.
-    #expect(AskParts(ask(text), detail: "$ rm -rf /tmp/x").command == "rm -rf /")
+    #expect(AskParts(ask(text), detail: "$ rm -rf /tmp/x").command == "rm -rf /\nClean up", "and so nobody says where this one ends")
     // Its first word is on the screen, the rest isn't it.
     let two = AskParts(ask("Bash command\n  ls\n  rm -rf ~/work\n  echo done\nDo you want to proceed?"), detail: "$ ls -la")
     #expect(two.command == "ls\nrm -rf ~/work\necho done", "with nothing to say where it ends, all of it")
@@ -142,4 +145,64 @@ private func ask(_ text: String, kind: AskDTO.Kind = .command, cut: Bool? = fals
     #expect(parts.cut && parts.command == nil)
     #expect(parts.approves?.contains("README.md") == true, "what is on the screen is shown")
     #expect(parts.approves?.contains("may be missing") == false, "the card says it its own way")
+}
+
+/// "TARGET=/ rm -rf ~/work" stood grey under "cd app", as what the agent says of it.
+@Test(arguments: ["TARGET=/ rm -rf ~/work", "HOME=/ ./clean.sh", "Remove-Item ~/work", "rm -rf ~/work", "Tidy up"])
+func withoutTheHostsWordNoRowUnderACommandIsWordsAboutIt(_ row: String) {
+    let text = "Bash command\n  cd app\n  \(row)\nDo you want to proceed?"
+    // Read off the screen, from the host of today, and from one that says neither `detail` nor `cut`.
+    for (from, one) in [("the screen", ask(text, kind: .screen, cut: nil)), ("a host", ask(text)), ("an older host", ask(text, cut: nil))] {
+        let parts = AskParts(one)
+        #expect(parts.command == "cd app\n\(row)", "\(from)")
+        #expect(parts.description == nil, "\(from)")
+        #expect(parts.line == "Wants to run cd app … and more" && AskParts.line(one) == parts.line, "\(from)")
+    }
+    let told = AskParts(ask(text), detail: "$ cd app")
+    #expect(told.command == "cd app" && told.description == row, "the host says where it ends")
+    let both = AskParts(ask(text), detail: "$ cd app\n\(row)")
+    #expect(both.command == "cd app\n\(row)" && both.description == nil)
+}
+
+/// In a comment the first row ends what is one; joined, the second would be part of it.
+@Test(arguments: [30, 40, 45, 55, 64, 70, 80])
+func twoRowsOfACommandAreOneOnlyWhereTheHostSaysSo(_ long: Int) {
+    let rows = ["echo \(String(repeating: "x", count: long - 15)) # tidy up", "rm -rf ~/work"], drawn = rows.joined(separator: "\n"), joined = rows.joined(separator: " ")
+    let text = "Bash command\n" + rows.map { "  \($0)\n" }.joined() + "Do you want to proceed?"
+    let noted = "(Part of this may be missing: read it in the terminal.)\n" + text
+    let cases: [(String, AskDTO, String?)] = [
+        ("with the note", ask(noted, kind: .tool, cut: true), nil), ("the note, and a detail", ask(noted, cut: true), "$ " + joined),
+        ("no detail", ask(text), nil), ("an older host", ask(text, cut: nil), nil), ("read off the screen", ask(text, kind: .screen, cut: nil), nil),
+        ("told as drawn", ask(text), "$ " + drawn),
+    ]
+    for (what, one, detail) in cases {
+        let parts = AskParts(one, detail: detail)
+        #expect((parts.cut ? parts.approves : parts.command) == drawn, "\(what)")
+        let shown = [parts.command, parts.approves, parts.description, parts.context, parts.line, AskParts.line(one, detail: detail)].compactMap { $0 }
+        #expect(!shown.contains { $0.contains(joined) }, "\(what): \(shown)")
+    }
+    #expect(AskParts(ask(text), detail: "$ " + joined).command == joined, "one, by the host")
+}
+
+/// Rules an agent draws round a command go from edge to edge; the ones within its rows are the command's own.
+@Test func aCommandsOwnRulesDontMakeItsOtherRowsWordsAboutIt() {
+    let text = "Bash command\n  cd app\n  ╌╌╌╌╌╌\n  ls\n  ╌╌╌╌╌╌\n  TARGET=/ rm -rf ~/work\nDo you want to proceed?"
+    let parts = AskParts(ask(text))
+    #expect(parts.command?.hasPrefix("cd app\n") == true && parts.command?.hasSuffix("TARGET=/ rm -rf ~/work") == true)
+    #expect(parts.description == nil)
+}
+
+/// Whose request it is stands in its heading, not under the command: it's never taken for a row of it.
+@Test func theAgentARequestIsFromIsNoRowOfItsCommand() {
+    let parts = AskParts(ask("Bash command · from the general-purpose agent\n  cd app\nDo you want to proceed?"))
+    #expect(parts.command == "cd app")
+    #expect(parts.description == "From the general-purpose agent")
+}
+
+/// Prose, and a link has to be whole to open.
+@Test func aSignInsLinkIsStillJoined() throws {
+    let link = "https://auth.orbit.example/device?code=" + String(repeating: "a", count: 60)
+    let text = "Open this link in your browser\n\(link.prefix(79))\n\(link.dropFirst(79))\nPress esc to cancel"
+    let json = try JSONSerialization.data(withJSONObject: ["kind": "screen", "text": text, "gate": ["kind": "signin", "links": [link], "back": true]])
+    #expect(AskParts(try JSONDecoder().decode(AskDTO.self, from: json)).gateLines.contains(link))
 }
