@@ -113,6 +113,8 @@ import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.t
 import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
 import { linesAfter, readAfter } from './jobs/transcript.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
+import { DOC_ADAPTERS } from './feed/feed.ts';
+import { storeVersion } from './feed/storeVersion.ts';
 import { Revival, hasConversation, type ReviveSaved } from './revive.ts';
 import { Conformance } from './conformance.ts';
 import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
@@ -712,6 +714,8 @@ const recovery = new RecoveryEngine(getDb(), {
   record: (uid) => core.registry.get(uid),
   transcript: (uid) => sessions.transcriptOf(uid),
   readLines: (file, from) => linesAfter(file, from),
+  entries: async (file, adapter) => (await DOC_ADAPTERS[adapter]?.(file)) ?? null,
+  version: storeVersion,
   fresh: async (file, seconds) => {
     const s = await stat(file).catch(() => null);
     return !!s && Date.now() - s.mtimeMs < seconds * 1000;
@@ -1852,7 +1856,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, prompt: o.prompt, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;
