@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,9 +19,8 @@ function clock(t: any, start = 1_700_000_000) {
 }
 
 /**
- * A host with no saved browsers. A Push reads push.json as it starts, and an earlier test's last
- * save (written, then renamed into place) can still be landing: its browsers would get this test's
- * alerts too. Removed in the same turn as the Push is made, nothing lands between.
+ * A host with no saved browsers. A Push reads push.json as it starts: an earlier test's last save, still
+ * landing (another thread writes it), would give this test its browsers too. So each test waits for them first.
  */
 function fresh() {
   for (const file of ['push.json', 'push-told.json']) rmSync(join(process.env.XDG_STATE_HOME!, 'ah', file), { force: true });
@@ -31,6 +30,7 @@ function fresh() {
 }
 /** Every host a test here started with it: their saves share one folder, and go on after the test. */
 const made: InstanceType<typeof Push>[] = [];
+beforeEach(async () => void (await Promise.all(made.map((p) => p.settled()))));
 
 test('notifies on transitions only, never on startup, with per-event filtering', (t) => {
   const at = clock(t);
