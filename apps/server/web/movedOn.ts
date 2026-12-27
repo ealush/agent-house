@@ -1,5 +1,5 @@
 import { askMovedOn, type Win } from './api.ts';
-import { nameOf } from './askGuard.ts';
+import { answered as youAnswered, nameOf } from './askGuard.ts';
 
 // An answer the host refuses because its request has gone says that what this page shows is old. The page
 // is told, asks what is so, and what came in the request's place rests a moment (App.tsx, askGuard.ts).
@@ -18,6 +18,7 @@ const given = new Map<string, { to: string | null; at: number }>();
 /** `answer` is on its way to what `w` asks. */
 export async function tellMovedOn<T>(w: Win, answer: Promise<T>): Promise<T> {
   const at = performance.now();
+  youAnswered(w, at);
   const before = given.get(w.key);
   const to = nameOf(w);
   const answered = !!before && before.to === to;

@@ -263,10 +263,10 @@ class Watch {
     on.setAttribute('data-missed', '');
     setTimeout(() => on.removeAttribute('data-missed'), SETTLE_MS);
   }
-  /** A card that came up into the place of one you've just answered takes no press yet (askGuard.ts), and says so. */
+  /** A card that came up into the place of one you've just answered, or what its session asks next, takes no press yet (askGuard.ts), and says so. */
   held(e: PointerEvent, p: Press): void {
     // (It lets the press through to what holds it; anything else there lies over it.)
-    if (!this.box.matches('[data-after][inert]') || !p.at.contains(this.box) || !this.read().some((s) => !s.el.hasAttribute('data-harmless') && e.clientX >= s.x && e.clientX <= s.x + s.w && e.clientY >= s.y && e.clientY <= s.y + s.h)) return;
+    if (!this.box.matches('[data-after]:is([inert], [data-new])') || !p.at.contains(this.box) || !this.read().some((s) => !s.el.hasAttribute('data-harmless') && e.clientX >= s.x && e.clientX <= s.x + s.w && e.clientY >= s.y && e.clientY <= s.y + s.h)) return;
     p.ok = false;
     p.missed = this.box;
     unpointed();

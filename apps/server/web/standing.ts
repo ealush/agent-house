@@ -21,12 +21,12 @@ const lastAsked = new Map<string, Win>();
  * Meanwhile nothing in it feels a pointer (`data-new`, styles.css), so nothing looks pressed that wasn't. What
  * only opens or shows more is held too: it would move the answers under the finger, or take you elsewhere.
  */
-export function useStanding(w: Win, off = false): { 'data-new'?: ''; onClickCapture?: Guard; onKeyDownCapture?: () => void } {
+export function useStanding(w: Win, off = false): { 'data-new'?: ''; 'data-after'?: ''; onClickCapture?: Guard; onKeyDownCapture?: () => void } {
   const [before] = useState(() => lastAsked.get(w.key));
-  const { held, used } = useSettling(w, true, before);
+  const { held, long, used } = useSettling(w, true, before);
   useLayoutEffect(() => {
     if (w.ask) lastAsked.set(w.key, w);
   });
   if (off) return {};
-  return { 'data-new': held ? '' : undefined, onClickCapture: (e) => (e.detail > 0 && held ? stop(e) : used()), onKeyDownCapture: used };
+  return { 'data-new': held ? '' : undefined, 'data-after': held && long ? '' : undefined, onClickCapture: (e) => (e.detail > 0 && held ? stop(e) : used()), onKeyDownCapture: used };
 }

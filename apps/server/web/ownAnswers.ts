@@ -1,6 +1,7 @@
 import { useContext, useMemo, useSyncExternalStore } from 'react';
 import type { DecisionAnswer, JobsState } from './api.ts';
 import { ApiError } from './api.ts';
+import { answered } from './askGuard.ts';
 import { JobsContext } from './asks.ts';
 
 // Your own side of a question an agent asked you (DecisionCard.tsx): the words you've begun, and the answer on its way. It can be
@@ -33,6 +34,7 @@ export const offered = (runId: string, inBox: boolean): void => change(runId, { 
 /** Sends it, and keeps what you said if somebody was first. */
 export async function sendAnswer(d: Question, host: string | undefined, said: DecisionAnswer, send: () => Promise<unknown>): Promise<void> {
   const mine = 'choice' in said ? { picked: said.choice } : 'text' in said ? { words: said.text } : null;
+  if (d.from) answered({ uid: d.from.uid });
   if (mine || own.has(d.runId)) put(d.runId, { d, host, words: wordsFor(d.runId), ...mine, sending: true });
   try {
     await send();

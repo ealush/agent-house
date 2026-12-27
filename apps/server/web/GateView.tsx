@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { Gate, HostApi, Win } from './api.ts';
 import { showError } from './ask.tsx';
+import { answered } from './askGuard.ts';
 import { Linked } from './Coded.tsx';
 import { shortLink } from './links.ts';
 import { unframed, unwrap } from './screenText.ts';
@@ -105,6 +106,7 @@ function CallbackPaste({ w, client, callback }: { w: Win; client: HostApi; callb
     if (!text.trim() || state === 'sending') return;
     setState('sending');
     try {
+      answered(w);
       await client.answerGate(w.uid, { callback: text.trim() });
       setText('');
       setState('sent');
@@ -154,6 +156,7 @@ function GateInput({ w, client, prompt }: { w: Win; client: HostApi; prompt: str
     if (!text.trim() || state === 'sending') return;
     setState('sending');
     try {
+      answered(w);
       await client.answerGate(w.uid, { text: text.trim() });
       setText('');
       setState('sent');
@@ -198,6 +201,7 @@ export function GateBack({ w, client, rests }: { w: Win; client: HostApi; /** Wh
       onClick={async () => {
         setBusy(true);
         try {
+          answered(w);
           await client.answerGate(w.uid, { back: true });
         } catch (err) {
           showError(err, "Couldn't go back");

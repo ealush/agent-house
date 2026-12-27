@@ -2073,3 +2073,81 @@ for (const phone of [true, false]) for (const [what, state, at, on, view, then] 
   assert.equal(await hits(), 1, 'it has stood there');
   await ctx.close();
 }));
+
+// You answer, and what the same session asks next stands on the very spot: whichever comes first, the reply to your answer
+// or the word of the next request, and whether the card goes in between or not, a press meant for the first gives nothing for a second.
+const BAR = { at: '#bbe90020', for: '.ask-banner .ask-option', view: 'terminal' };
+const ASKED: Array<[where: string, open: Parameters<typeof open>[3], first: Change]> = [
+  ['the Inbox', undefined, {}],
+  ['the conversation', { at: '#bbe90020', for: '.gui .approval .ask-option' }, {}],
+  ['a conversation with a queue', { at: '#bbe90020', for: '.gui .approval .ask-option' }, { queue: ['Then tag it', 'And tell support'] }],
+  ['under the terminal', BAR, {}],
+];
+for (const phone of [true, false]) for (const [where, other, first] of ASKED) for (const [order, told, reply, gap] of [
+  ['the reply first', 90, 0, false], ['the next request first', 60, 1700, false], ['its card gone in between', 60, 0, true],
+] as Array<[string, number, number, boolean]>) for (const by of phone ? ['finger'] : ['mouse', 'digit'])
+  test(`${phone ? 'phone' : 'desktop'}, ${where}, ${by}, ${order}: pressed again on the spot, what the session asks next gets no answer for a second, then it does`, { skip, timeout: 60_000 }, () => inTime(async () => {
+    const { ctx, page, errors, go } = await open(phone, false, first, other);
+    await touched(page, phone);
+    await rest(page);
+    const given: string[] = [];
+    await page.route(/\/choose$/, async (route) => {
+      given.push(route.request().postDataJSON().prompt);
+      await new Promise((r) => setTimeout(r, given.length > 1 ? 0 : reply));
+      await route.fulfill({ json: {} }).catch(() => {});
+    });
+    const next: Change = { ...first, asks: ' next', command: './keys/drop.sh' };
+    // In the page, by its own clock: when each request was drawn, and when each press came down.
+    await page.evaluate(({ told, gap, busy, next }) => {
+      const t = Object.assign(window as unknown as Times & { push: (type: string, data: unknown) => void }, { stands: 0, presses: [] as number[] });
+      const press = (e: Event) => {
+        t.presses.push(e.timeStamp);
+        if (t.presses.length > 1) return;
+        if (gap) setTimeout(() => t.push('state', busy), told);
+        setTimeout(() => t.push('state', next), told + (gap ? 120 : 0));
+      };
+      addEventListener('pointerdown', press, true);
+      addEventListener('keydown', press, true);
+      const look = () => {
+        const on = document.querySelector('.need-open, .approval, .ask-banner');
+        if (!on?.textContent?.includes('drop.sh')) return void requestAnimationFrame(look);
+        requestAnimationFrame(() => (t.stands = performance.now()));
+      };
+      look();
+    }, { told, gap, busy: stateOf({ ...first, sessions: { ...ONE, A: 'busy' } }), next: stateOf(next) });
+    go(next);
+    const one = (await answers(page))[0]!;
+    const at = { x: one.x + Math.min(60, one.w / 2), y: one.y + one.h / 2 };
+    const press = () => (by === 'finger' ? page.touchscreen.tap(at.x, at.y) : by === 'mouse' ? page.mouse.click(at.x, at.y) : page.keyboard.press('1'));
+    if (by === 'digit') await page.locator(where === 'the Inbox' ? '.need-open .card-title' : '.ask-panel').first().focus();
+    await page.waitForTimeout(700);
+    const t = () => page.evaluate(() => { const { stands, presses } = window as unknown as { stands: number; presses: number[] }; return { stands, presses }; });
+    const began = Date.now();
+    await press();
+    // (A digit sooner than 0.6 s after the last goes on with that one, whatever stands there.)
+    for (const ms of by === 'digit' ? [800] : [520, 700, 950]) {
+      await page.waitForTimeout(Math.max(0, began + ms - Date.now()));
+      await press();
+    }
+    const seen = await t();
+    const stood = seen.presses.slice(1).map((p) => Math.round(p - seen.stands));
+    if (!seen.stands || stood.some((ms) => ms > 990)) {
+      await ctx.close();
+      throw new Late(stood.join(' '));
+    }
+    await page.waitForTimeout(100);
+    assert.deepEqual(given, ['ask-A'], `pressed again as it had stood for ${stood.join(', ')} ms`);
+    await page.waitForFunction((until) => performance.now() > until, seen.stands + 1100);
+    await page.waitForTimeout(by === 'digit' ? 700 : 450);
+    const now = (await answers(page))[0]!;
+    if (by === 'digit') await page.locator(where === 'the Inbox' ? '.need-open .card-title' : '.ask-panel').first().focus();
+    await page.waitForTimeout(50);
+    const before = given.length;
+    if (by === 'finger') await page.touchscreen.tap(now.x + 60, now.y + now.h / 2);
+    else if (by === 'mouse') await page.mouse.click(now.x + 60, now.y + now.h / 2);
+    else await page.keyboard.press('1');
+    await until(() => given.length === before + 1, 'then it takes one');
+    assert.equal(given.at(-1), 'ask-A next');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }));

@@ -343,7 +343,7 @@ with the GUI's own diff.
 **A key answers only what you could have read** (`askGuard.ts`): held down, or pressed again within
 0.6 s, it still belongs to what was on screen before, so the question that takes an answered one's
 place, or appears as you type, isn't answered by it. On the web a key (a digit, Enter, Space, the shortcuts for
-Approve and Deny) answers a request only once that has been on the page for 0.4 s, however you came to it: Alt+Down and
+Approve and Deny) answers a request only once that has been on the page for 0.4 s (a second after your answer to the one before, below), however you came to it: Alt+Down and
 a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
 The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
 them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
@@ -369,7 +369,10 @@ key, or reached by **Reply**, has it on the question. The Terminal view has no m
 
 **A tap answers only what has stood there** (`standing.ts`): what a session asks takes no press of a finger
 or a mouse for its first 400 ms, in the conversation and under the terminal as in the Inbox, so the second
-of two quick taps isn't a yes to the next command, nor to "Submit answers". The next part of the same
+of two quick taps isn't a yes to the next command, nor to "Submit answers". **What the same session asks next after your answer
+rests a whole second** (web, `nextAfterYours`), for keys as well: it comes up under the finger that has just answered. It goes by the
+request's name, whichever the page hears of first, the reply to your answer or the next request, and whether the card
+went in between or not (then for 5 s after your answer). A press on it says it wasn't sent. The next part of the same
 question counts from your last press. A press on what has stood answers at once, and a key's or a screen
 reader's press isn't held back by this. Until then nothing in it shrinks or lights up under a pointer, so
 no press looks taken that wasn't. A sign-in stays the same request while the words around its link, code or

@@ -117,12 +117,12 @@ export function mayAnswer(shown: number, came = shown, landed = came): boolean {
 
 /**
  * Whether you can have read by now a request that came on screen at `came`: a key answers only after it has stood there as long as
- * a press must wait (SETTLE_MS), however you came to it. Alt+Down onto a waiting session and a digit in the same breath
+ * a press must wait (`rest`), however you came to it. Alt+Down onto a waiting session and a digit in the same breath
  * is for nobody. Pressed again and again, one and the same key counts by each press's own time, or it would be refused for
  * as long as you go on; not so words, whose letters are for no answer. A pointer's press is judged by where it comes down (still.ts, standing.ts), a screen reader's by the reader.
  */
-export const readable = (came: number): boolean =>
-  by === 'pointer' || began - came >= SETTLE_MS || (only !== null && !quick && began >= came && own - came >= SETTLE_MS);
+export const readable = (came: number, rest = SETTLE_MS): boolean =>
+  by === 'pointer' || began - came >= rest || (only !== null && !quick && began >= came && own - came >= rest);
 
 /** The key press being handled now, if one is. */
 let handling: number | null = null;
@@ -134,7 +134,7 @@ export const landing = (): number => handling ?? performance.now();
 let back = -Infinity;
 
 /** `mayAnswer` for a key that needn't be on the question to answer it (a shortcut, the message box): nor was the question on top while a dialog over it was going. */
-export const mayAnswerFromAfar = (shown: number, came: () => number): boolean => readable(came()) && mayAnswer(shown, back);
+export const mayAnswerFromAfar = (shown: number, came: () => [at: number, rest: number]): boolean => readable(...came()) && mayAnswer(shown, back);
 
 /**
  * A dialog gives the keyboard back as it starts to go, sooner than you can see where it went (letGo.ts).
@@ -244,17 +244,22 @@ const cameAs = (w: Pick<Win, 'uid' | 'ask' | 'askId'> | undefined): string | nul
   return JSON.stringify([w.uid, ask.kind, ask.options?.map((o) => [o.key, letters(o.label)]), ask.questions?.map(asked), ask.dialog && asked(ask.dialog)]);
 };
 
-/** Since which frame you've seen the request the session is at now, for `readable`; -Infinity with none. A busy page may draw it long after it knows of it. */
-export function useAskCame(w: Pick<Win, 'uid' | 'ask' | 'askId'> | undefined): () => number {
+/** Since which frame you've seen the request the session is at now, for `readable`, and how long it must have stood; -Infinity with none. A busy page may draw it long after it knows of it. */
+export function useAskCame(w: Win | undefined): () => [at: number, rest: number] {
   const ask = cameAs(w);
   const at = useRef(-Infinity);
+  const rest = useRef(SETTLE_MS);
+  const was = useRef<Win>(undefined);
   useLayoutEffect(() => {
     at.current = ask === null ? -Infinity : Infinity;
+    rest.current = nextAfterYours(w, was.current) ? AFTER_MS : SETTLE_MS;
+    was.current = w;
     if (ask === null) return;
     const frame = requestAnimationFrame(() => (at.current = performance.now()));
     return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ask]);
-  return useCallback(() => at.current, []);
+  return useCallback(() => [at.current, rest.current], []);
 }
 
 /** A card that opens by itself, or asks something else than it did, takes no press for the first 400 ms it
@@ -282,30 +287,50 @@ const oneOn = (was?: Win, now?: Win): boolean => {
 /** That next part, of a question you were answering yourself, for where its card stands: also from a host that names no turn. `before` is what it asked last. */
 export const yourNextPart = (before?: Win, now?: Win): boolean => wasUsed(before) && oneOn(before, now);
 
+/** By session: what you last answered, from whichever card, by a press, a key or in words, and when. */
+const yours = new Map<string, { to: Pick<Win, 'uid'> & Partial<Win>; at: number }>();
+/** Your answer to it is on its way. */
+export const answered = (to: Pick<Win, 'uid'> & Partial<Win>, at = performance.now()): void => void yours.set(to.uid, { to, at });
+/** With its card gone in between, the second press of an impatient finger comes no later than this. */
+const AGAIN_MS = 5000;
+export const justAnswered = (uid: string | undefined, now = performance.now()): boolean => !!uid && now - (yours.get(uid)?.at ?? -Infinity) < AGAIN_MS;
+/**
+ * Whether what a session asks now is what it asks next after your answer, and may so have come up under the finger that gave
+ * it: by the request's name, whichever is heard of first, the reply to your answer or this. `was`: what stood there until
+ * now; if you answered that, however long ago. The next part of the same question is none: it counts from your press.
+ */
+export function nextAfterYours(w: Win | undefined, was?: Win, now = performance.now()): boolean {
+  const mine = w?.ask && yours.get(w.uid)?.to;
+  if (!mine || nameOf(mine as Win) === nameOf(w) || nextPart(mine as Win, w)) return false;
+  return justAnswered(w.uid, now) || (!!was?.ask && was.uid === w.uid && nameOf(was) === nameOf(mine as Win));
+}
+
 /**
  * That rule for one card, made `inert` while `held`; tell it with `used` when you press something in it.
  * `itself`: it opened by itself. `before`: what it asked when it last stood here.
  * The next part of a question you answered counts from your last press, however late it comes: nothing is
  * sent before the look back, so a wrong pick there can be put right. One answered elsewhere came unasked.
- * `after`: it opened in the place of one you've just answered.
+ * `after`: it opened in the place of one you've just answered. (What the same session asks next is known here.)
  */
-export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after = false): { asked: number; held: boolean; used: () => void } {
+export function useSettling(w: Win | undefined, itself: boolean, before?: Win, after = false): { asked: number; held: boolean; /** It rests for the longer time. */ long: boolean; used: () => void } {
   const asked = useAskSince(w);
+  const [was, setWas] = useState(() => ({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w), next: nextAfterYours(w) }));
   // Counted, so one that changes again while it waits waits from then.
-  const [wait, setWait] = useState(itself ? 1 : 0);
-  const [was, setWas] = useState({ at: asked, by: w, part: wasUsed(before) && nextPart(before, w) });
+  const [wait, setWait] = useState(itself || was.next ? 1 : 0);
   const now = useRef(w);
   now.current = w;
   if (asked !== was.at) {
-    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w) });
+    const next = nextAfterYours(w, was.by);
+    setWas({ at: asked, by: w, part: wasUsed(was.by) && nextPart(was.by, w), next });
     // The host's name for a request stays when its screen is only drawn again. An older host has none, and there
     // the words may change under your eyes: only once you used it.
-    if (w?.askId || wasUsed(was.by)) setWait(wait + 1);
+    if (w?.askId || next || wasUsed(was.by)) setWait(wait + 1);
   }
   const part = was.part;
   // Only as it opens: what it asks next waits as any other does.
   const [opened] = useState(asked);
-  const ms = after && asked === opened ? AFTER_MS : SETTLE_MS;
+  const long = was.next || (after && asked === opened);
+  const ms = long ? AFTER_MS : SETTLE_MS;
   // Before it's drawn: a part that comes late enough is never seen taking no press.
   useLayoutEffect(() => {
     if (!wait) return;
@@ -320,14 +345,14 @@ export function useSettling(w: Win | undefined, itself: boolean, before?: Win, a
     return () => clearTimeout(t);
   }, [wait, part, ms]);
   const [used] = useState(() => () => void (usedIn = requestOf(now.current)));
-  return { asked, held: !!wait, used };
+  return { asked, held: !!wait, long, used };
 }
 
 /** For a plain Approve or Deny. The session works between two prompts, so its button goes and comes back
  *  new; a second Enter on that one would answer a prompt nobody read. Should a host ever go straight
  *  from one prompt to the next, the button would stay, and so would a key held on it. A dialog left by
  *  Escape may put the keyboard back on it (`left`). */
-export function useMayAnswer(w: (Asking & Pick<Win, 'uid'>) | undefined): () => boolean {
+export function useMayAnswer(w: Win | undefined): () => boolean {
   const shown = useAskShown(w);
   const came = useAskCame(w);
   return () => mayAnswerFromAfar(shown, came);

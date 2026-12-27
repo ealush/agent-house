@@ -802,7 +802,7 @@ const asksOf = (w?: Win) => (w?.ask ? `${w.askId ?? ''} ${w.ask.dialog?.answered
 /** An open request. Whatever it asks (a prompt, a go-ahead, an interrupted session), only a press made since you could read it counts (askGuard.ts). */
 function OpenNeed({ id, asks, settle, after, place, before, onSettled, children }: { id: string; asks?: Win; settle: boolean; /** It came up into the place of one you've just answered. */ after: boolean; /** Where it opened, if not at the top. */ place: Place | null; /** What it asked when its card last stood here. */ before?: Win; onSettled: () => void; children: React.ReactNode }) {
   const [opened] = useState(() => performance.now());
-  const { asked, held, used } = useSettling(asks, settle, before, after);
+  const { asked, held, long, used } = useSettling(asks, settle, before, after);
   const came = useAskCame(asks);
   const box = useRef<HTMLDivElement>(null);
   useStill(box, asks);
@@ -819,14 +819,15 @@ function OpenNeed({ id, asks, settle, after, place, before, onSettled, children 
       data-need={id}
       data-asks={asksOf(asks)}
       data-in-place={place ? `${place.n} ${place.line ? 'line' : 'under'} ${place.under ?? place.key}` : undefined}
-      data-after={after || undefined}
+      data-after={after || long || undefined}
       inert={held || undefined}
       onFocusCapture={() => void (landed.current = landing())}
       onKeyDownCapture={used}
       onClickCapture={(e) => {
         // A link opens its page, and is no press on the request.
         if (!(e.target as Element).closest('a[href]')) used();
-        if (readable(Math.max(opened, came())) && mayAnswer(Math.max(opened, asked), landed.current)) return;
+        const [at, rest] = came();
+        if (readable(Math.max(opened, at), rest) && mayAnswer(Math.max(opened, asked), landed.current)) return;
         e.preventDefault();
         e.stopPropagation();
       }}
