@@ -76,13 +76,25 @@ type Props = {
 /** On the page itself: what had the keyboard has gone, and nobody took it. */
 const adrift = () => !document.activeElement || document.activeElement === document.body;
 
+/** A key still down from before isn't typed where the keyboard goes now: that begins with the next press. */
+function dropHeld() {
+  const drop = (e: globalThis.KeyboardEvent) => {
+    if (!e.repeat) return removeEventListener('keydown', drop, true);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  addEventListener('keydown', drop, true);
+}
+
 /** Once a request that had the keyboard is gone, the keyboard goes `back` to what you write in, not to the
  *  page (no finger here, where that would raise the on-screen keyboard). */
 export function useKeyboardBack(held: { current: boolean }, asks: boolean, back: () => void) {
   useLayoutEffect(() => {
     if (asks || !held.current) return;
     held.current = false;
-    if (adrift() && keyboardFirst()) back();
+    if (!adrift() || !keyboardFirst()) return;
+    dropHeld();
+    back();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asks]);
 }
