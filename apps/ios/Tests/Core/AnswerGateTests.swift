@@ -108,3 +108,15 @@ private func at(_ seconds: Double) -> ContinuousClock.Instant { start + .seconds
     keys.down(enter, at: at(4))
     #expect(gate.takes(at: at(4)))
 }
+
+/// A busy app hears of a key late: Return went down 0.1 s after the request came up, and is heard of 0.6 s later.
+@MainActor
+@Test func aKeyIsJudgedByWhenItWentDownHoweverLateThatsHeard() {
+    let keys = KeysDown(), gate = AnswerGate(keys: keys)
+    gate.asks("a", at: at(0))
+    keys.down(enter, at: PressTime.instant(100.1, uptime: 100.7, now: at(0.7)))
+    #expect(!gate.takes(at: at(0.7)), "nobody had read it")
+    keys.up(enter)
+    keys.down(enter, at: PressTime.instant(100.6, uptime: 103, now: at(3)))
+    #expect(gate.takes(at: at(3)), "read, and only heard of late")
+}
