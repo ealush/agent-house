@@ -814,7 +814,9 @@ are found running, not brought back beside themselves. Every way ah can start a 
 `new-session` on an empty socket, this) sets `exit-empty off` in the same call. Then the
 sessions a `tmux_server` or `host_restart` incident cut off come back by themselves, through
 the restore below: mid-turn ones first with their note, idle ones without any message (no
-turn is spent), one every `paceSeconds` (2). The incident's alert says "ah is bringing them
+turn is spent), one every `paceSeconds` (2). One at its usage limit is still at it, and with
+"Keep going" on it goes on at the reset, as if it had never been away: ah bringing it back settles only
+what the note told it, that it was cut off. The incident's alert says "ah is bringing them
 back" instead of asking you. Not brought back: a `window` interruption (yours to restore, as
 before), and one with no conversation saved yet (an agent never sent a message: Claude Code
 saves nothing to resume), which stays listed with why. One that fails keeps its interruption

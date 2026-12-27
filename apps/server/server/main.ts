@@ -621,7 +621,7 @@ const interruptions = new Interruptions({
   queue: { items: (uid) => core.queue(uid), first: (uid, item) => core.queueFirst(uid, item), clear: (uid, id) => core.clearQueue(uid, id) },
   resume: (uid, stillWanted) => core.resume(uid, { stillWanted }),
   transcript: (uid) => sessions.transcriptOf(uid),
-  settle: (uid, why) => recovery.settle(uid, why),
+  settle: (uid, why, byAh) => recovery.settle(uid, why, byAh),
   alert: (p) => core.push.alert(p),
   changed: () => sessions.changed(),
   noticed: (incident) => revival.noticed(incident),
@@ -722,7 +722,9 @@ const recovery = new RecoveryEngine(getDb(), {
   },
   // An interrupted session (server/interruptions) comes back through its restore: told first
   // what happened (under the attempt's id), its queued prompts after.
-  send: async (uid, text, id) => (interruptions.pending(uid) ? { outcome: (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? 'queued' : 'resumed' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' }))),
+  // One that wasn't in the middle of anything has nothing to be told of that: it's told to go on.
+  send: async (uid, text, id) =>
+    interruptions.pending(uid) && (await interruptions.restore(uid, { id, by: 'recovery' })).noted ? { outcome: 'queued' } : sessions.sendAs(uid, text, id, ahSays(uid, { kind: 'event', event: 'continue' })),
   resume: async (uid) => void (interruptions.pending(uid) ? await interruptions.restore(uid, { by: 'recovery' }) : await core.resume(uid)),
   restartInPlace: (uid) => core.resumeInPlace(uid),
   queueIds: (uid) => sessions.queueIds(uid),
