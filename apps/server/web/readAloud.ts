@@ -213,7 +213,12 @@ async function read(n: Now, markdown: string, client: HostApi) {
   }
   const list = pieces(joined(read), reading.maxChars || 200);
   const fetching = new Map<number, Promise<Blob>>();
-  const ask = (j: number) => fetching.set(j, client.speak(list[j], n.abort.signal));
+  const ask = (j: number) => {
+    const piece = client.speak(list[j], n.abort.signal);
+    // One asked for ahead can fail, or be stopped, before anything waits for it: said when its turn comes, if it does.
+    piece.catch(() => {});
+    fetching.set(j, piece);
+  };
   const rate = SPEEDS[speed()];
   if ('mediaSession' in navigator) {
     navigator.mediaSession.setActionHandler('nexttrack', () => void (n.jump = Math.min(list.length, (index ?? 0) + 1), n.audio.dispatchEvent(new Event('ended'))));
