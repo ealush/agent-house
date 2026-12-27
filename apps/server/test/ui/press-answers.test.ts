@@ -782,7 +782,8 @@ for (const [name, , path] of ENGINES) test(`${name}: a key right behind a press 
 for (const [name, , path] of ENGINES) for (const view of ['gui', 'terminal']) test(`${name}, ${view === 'gui' ? 'the conversation' : 'under the terminal'}: by Reply, an answer by the mouse makes the next request's digits quiet, one by a key doesn't`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
   const next = stateOf({});
   Object.assign(next.windows[0], { askId: 'ask-next', ask: { kind: 'command', text: 'Bash command\n\n  ./keys/publish.sh\n  Publish the keys\n\nDo you want to proceed?', options: ANSWERS } });
-  for (const [by, wait] of [['mouse', 0], ['mouse', 700], ['key', 700]] as const) {
+  // (What it asks next after your answer rests a second, for keys too.)
+  for (const [by, wait] of [['mouse', 0], ['mouse', 700], ['key', 1200]] as const) {
     const why = `${by}, after ${wait} ms`;
     const { ctx, page, sent } = await open(name, {}, '#bbe90020', '.ask-panel .ask-option', view);
     await page.waitForTimeout(1200);

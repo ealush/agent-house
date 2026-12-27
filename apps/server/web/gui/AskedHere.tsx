@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { HostApi, JobsState } from '../api.ts';
-import { landing, mayAnswer, useSettling } from '../askGuard.ts';
+import { justAnswered, landing, mayAnswer, useSettling } from '../askGuard.ts';
 import { DecisionCard } from '../DecisionCard.tsx';
 import { keyboardFirst } from '../hardwareKeyboard.ts';
 import { useLate, withLate } from '../ownAnswers.ts';
@@ -32,8 +32,9 @@ export function AskedHere({ uid, open, client, onReply }: { uid: string; open: J
 
 function Asked({ d, client, held, late }: { d: JobsState['waiting'][number]; client: HostApi; held: { current: string | null }; late: boolean }) {
   const [opened] = useState(() => performance.now());
-  // As any card that comes by itself: no press for its first moment.
-  const settling = useSettling(undefined, true).held;
+  // As any card that comes by itself: no press for its first moment, and a longer one after what you've just answered here.
+  const [after] = useState(() => justAnswered(d.from?.uid));
+  const settling = useSettling(undefined, true, undefined, after).held;
   const landed = useRef(-Infinity);
   return (
     <div

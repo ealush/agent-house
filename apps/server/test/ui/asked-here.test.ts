@@ -184,6 +184,35 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: the who
   }
 });
 
+for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: you answer, and the session's next question comes: pressed again too soon to have been read, it gets no answer`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, posts, go } = await open({ asks: [WHERE] }, { phone });
+  try {
+    await stood(card(page, WHERE.title));
+    const press = async (title: string) => {
+      const b = (await card(page, title).locator('.ask-option').first().boundingBox())!;
+      const at = [b.x + 40, b.y + b.height / 2] as const;
+      return phone ? page.touchscreen.tap(...at) : page.mouse.click(...at);
+    };
+    await press(WHERE.title);
+    await go({ asks: [WHEN] });
+    await card(page, WHEN.title).waitFor();
+    const came = Date.now();
+    await page.waitForTimeout(550);
+    await press(WHEN.title);
+    const late = Date.now() - came;
+    await page.waitForTimeout(100);
+    assert.ok(late < 950, `pressed in time: ${late} ms`);
+    assert.deepEqual(posts.map((p) => p.path.split('/').at(-2)), [WHERE.id], `it had stood for ${late} ms`);
+    await page.waitForTimeout(Math.max(0, came + 1200 - Date.now()));
+    await press(WHEN.title);
+    await page.waitForTimeout(150);
+    assert.deepEqual(posts.map((p) => p.path.split('/').at(-2)), [WHERE.id, WHEN.id], 'then it takes one');
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('answered in the Inbox it goes in the chat, and once the agent has read it it’s said once', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, go, says } = await open({ asks: [WHERE, WHEN] });
   try {

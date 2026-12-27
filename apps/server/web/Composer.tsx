@@ -1,6 +1,6 @@
 import { noFilesFor, REVIEW_THERE } from './machines.ts';
 import { offered, useLate } from './ownAnswers.ts';
-import { answersAsk, cameWith, mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
+import { answered, answersAsk, cameWith, mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
@@ -727,6 +727,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       keepFor(target, (writtenFor.current = forNow(text, w)));
       prompt = writtenFor.current.ask;
       if (!mine || !mayAnswerFromAfar(askSince, askCame)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
+      answered(w);
     }
     haptic('tap');
     // Files still uploading don't hold Send (CMP-03, as the app's): the message shows at once with

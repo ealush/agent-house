@@ -126,7 +126,7 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   On the web that's for a card you sent an answer from, there, no more than 5 s before. Opening or ticking something in it is
   none, nor an answer that didn't get to the host, nor a question with more of its form to come. The next one, in its place,
   takes no press for a whole second then: a finger pressing twice still means the one you answered. It says so, as a moved
-  answer does. One that goes by itself (answered on another device, in a terminal, or by its agent) may have a finger on
+  answer does. The same goes for what the same session asks next, on every card (SES-7). One that goes by itself (answered on another device, in a terminal, or by its agent) may have a finger on
   its way to it: the next one opens where its own line stood, down from there, and the room over it says whose it was. Its title and question are in sight: from the very bottom the page scrolls
   just as far as they need. Lines over the card that went stay lines.
   The place it leaves is given to nobody: one that wasn't there yet, coming with that or up to 5 s after, opens under it

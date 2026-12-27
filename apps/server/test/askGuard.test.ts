@@ -1,7 +1,7 @@
 // Which key presses may answer a question that just appeared (web/askGuard.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, landing, left, listen, mayAnswer, nameOf, pointed, pressed, readable, refused, restsUntil, sawAll, PAUSE_MS, REST_MS, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
+import { answered, answersAsk, bring, cameWith, caretMoved, chose, edited, goesOnFromChoice, justAnswered, landing, left, listen, mayAnswer, nameOf, nextAfterYours, notAnswered, PAUSE_MS, pointed, pressed, readable, refused, REST_MS, restsUntil, sawAll, SETTLE_MS, TWICE_MS } from '../web/askGuard.ts';
 
 test('a burst of keys that began before the question never answers it; one after a pause does', () => {
   pressed('1', 1000);
@@ -369,4 +369,35 @@ test('a refusal is forgotten once its session was seen asking nothing, but not b
   assert.equal(restsUntil(asks('e', 'five'), 33_000), 33_000 + REST_MS);
   sawAll([asks('e', 'five')]);
   assert.equal(restsUntil(asks('e', 'five'), 33_500), 33_000 + REST_MS);
+});
+
+test('what a session asks next after your answer is known by its name, whenever it comes in the place of that one, and for 5 s if the card went', () => {
+  const asks = (uid: string, askId: string | null, more = {}) => ({ uid, key: uid, askId, ask: askId ? { kind: 'command', text: 'Run it?' } : undefined, ...more }) as any;
+  const one = asks('n', 'one');
+  assert.equal(nextAfterYours(asks('n', 'two'), one, 1000), false, 'you answered nothing');
+  answered(one, 1000);
+  assert.equal(nextAfterYours(one, one, 1050), false, 'the one you answered, still there');
+  assert.equal(nextAfterYours(asks('n', null), one, 1050), false, 'nothing is asked');
+  assert.equal(nextAfterYours(asks('m', 'two'), undefined, 1050), false, 'another session');
+  assert.equal(nextAfterYours(asks('n', 'two'), one, 1050), true, 'the next request');
+  assert.equal(nextAfterYours(asks('n', 'two'), undefined, 5900), true, 'its card had gone');
+  assert.equal(nextAfterYours(asks('n', 'two'), undefined, 6100), false, 'gone for long: it is new');
+  assert.equal(nextAfterYours(asks('n', 'two'), one, 60_000), true, 'on a slow line the one you answered stood there all along');
+  const part = (answered: number) => asks('n', `part ${answered}`, { turnSince: 5, ask: { kind: 'choice', text: 'Which?', dialog: { question: 'Which?', options: [], multiSelect: false, total: 3, answered } } });
+  answered(part(0), 70_000);
+  assert.equal(nextAfterYours(part(1), part(0), 70_100), false, 'the next part of your question counts from your press');
+  assert.equal(nextAfterYours(asks('n', 'look back'), part(0), 70_100), true);
+  notAnswered('n');
+  assert.equal(nextAfterYours(asks('n', 'later'), part(0), 70_200), false, 'the host refused it: no answer');
+  // A question an agent put to you itself (ah ask) has no request.
+  answered({ uid: 'q' }, 1000);
+  assert.deepEqual([justAnswered('q', 5900), justAnswered('q', 6100), justAnswered('r', 1000), justAnswered(undefined, 1000)], [true, false, false, false]);
+});
+
+test('a key is held for as long as its request rests, and the same key pressed on and on counts by each press', () => {
+  pointed(20_000_000);
+  pressed('1', 20_000_100 + 700);
+  assert.deepEqual([readable(20_000_100), readable(20_000_100, 1000)], [true, false]);
+  pressed('1', 20_000_100 + 1050);
+  assert.equal(readable(20_000_100, 1000), true);
 });
