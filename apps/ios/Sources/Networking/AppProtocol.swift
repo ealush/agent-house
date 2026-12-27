@@ -16,7 +16,7 @@ enum AppProtocol {
         // BEGIN requires (check-app.mjs --write)
         "answerOnce": 2,
         "attachedTerminal": 2,
-        "checkoutSetup": 1,
+        "checkoutSetup": 2,
         "checkouts": 1,
         "draftParts": 1,
         "fleet": 1,

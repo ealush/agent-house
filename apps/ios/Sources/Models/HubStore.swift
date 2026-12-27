@@ -819,6 +819,13 @@ final class HubStore {
         return (announced[machine]?["trustOnce"] ?? 0) >= 1
     }
 
+    /// The ah a session starts on keeps a setup for each project's new checkouts (`checkoutSetup`). `machine`: a joined one's id.
+    /// By what was kept of this host until its state is here: asked nothing till then, its project's setup went unsaid.
+    func setsUp(host: String?, machine: String?) -> Bool {
+        guard let machine else { return (state(host: host) ?? (host == nil ? shownState : nil))?.supports("checkoutSetup", version: 2) == true }
+        return (announced[machine]?["checkoutSetup"] ?? 0) >= 2
+    }
+
     /// A start asked again by its name is answered with the one there is, never started twice: one on a joined
     /// machine, and any by a host with `checkoutSetup` (before it, one of its own wasn't known to).
     nonisolated static func joins(_ request: NewSessionRequest, _ state: HubStateDTO?) -> Bool {

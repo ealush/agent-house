@@ -252,7 +252,7 @@ private let macClaude = #"{"id":"claude","name":"Claude Code","command":"claude"
         if machine { request.placement = .init(hostId: "h-mac") }
         return HubStore.joins(request, state)
     }
-    let setup = #""checkoutSetup":1"#
+    let setup = #""checkoutSetup":2"#
     let older = try joins(""), joined = try joins(setup), nameless = try joins(setup, named: false), there = try joins("", machine: true)
     #expect(!older, "it may start a second one")
     #expect(joined)
