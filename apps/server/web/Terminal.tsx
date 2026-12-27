@@ -235,10 +235,19 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   t.onData((d) => live.send(!live.pasting && live.on.transform ? live.on.transform(d) : d));
   t.onBinary((d) => live.send(d));
 
+  /** The size the host has from this socket: the one it was opened with, or the last one sent. */
+  let told = '';
+  const sizeNow = () => JSON.stringify({ t: 'r', c: t.cols, r: t.rows });
+  const tellSize = () => {
+    const size = sizeNow();
+    if (size === told || ws?.readyState !== WebSocket.OPEN) return;
+    told = size;
+    ws.send(size);
+  };
   const safeFit = () => {
     if (!el.offsetWidth) return;
     f.fit();
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'r', c: t.cols, r: t.rows }));
+    tellSize();
   };
   document.fonts?.ready.then(() => safeFit());
   let timer: number | undefined;
@@ -278,12 +287,15 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     safeFit();
     setConn(attempt ? 'retrying' : 'connecting');
     const sock = new WebSocket(live.on.wsUrl(windowId, t.cols, t.rows));
+    told = sizeNow();
     sock.binaryType = 'arraybuffer';
     ws = sock;
     sock.onopen = () => {
       attempt = 0;
       // tmux repaints the whole screen on attach, so start from a clean slate.
       t.reset();
+      // One taken while it opened.
+      tellSize();
       setConn('open');
       // Only when nothing else has the keyboard: a split's other pane (or its
       // chooser), or a reconnect in the background, must not steal it.
