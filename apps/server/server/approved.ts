@@ -38,7 +38,7 @@ function provenIn(rows: string[], { command, entry }: Told): string | null {
     for (let to = from; to < rows.length && size < length; to++) {
       size += rows[to]!.replace(/[ \t]+/g, '').length;
       const drawn = size === length ? rows.slice(from, to + 1).join('\n') : null;
-      if (isTold(drawn, entry)) return drawn;
+      if (isTold(drawn, entry, true)) return drawn;
     }
   }
   return null;

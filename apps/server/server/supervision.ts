@@ -1,10 +1,9 @@
 // Pure supervision, unidirectional hierarchy control (`CoS > session`), attention-routing,
 // and external approval-guardrail policies for cross-session orchestration.
 // Zero I/O: tested directly with plain values.
-import { createHash } from 'node:crypto';
 import { leftOut } from './choices.ts';
 import { deedOf } from './deeds.ts';
-import { PART_NOTE, type Told } from './permission.ts';
+import { digestOf, PART_NOTE, type Told } from './permission.ts';
 import type { Ask } from './sessions.ts';
 import { DomainError } from './errors.ts';
 import { titleAsSender } from './names.ts';
@@ -321,11 +320,14 @@ const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its sc
 /** Its hook says nothing of what it asks: hooks from before they did (`ah hooks install`), or a Claude Code that can't. */
 const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which command this is, so it can't be checked that the screen shows all of it (run `ah hooks install` and restart the session, or update Claude Code): forward this prompt to the user instead" };
 
-/** Whether `command` is the very one the proof is of (`Told.entry`): the last its hook told may be another agent's. */
-export function isTold(command: string | null | undefined, entry: string | null | undefined): command is string {
-  const [, length, digest] = (entry ?? '').split(':');
-  const bare = (command ?? '').replace(/[ \t\n]+/g, '');
-  return !!bare && bare.length === Number(length) && createHash('sha256').update(bare).digest('hex') === digest;
+/**
+ * Whether `command` is the very one the proof is of (`Told.entry`), to the letter: the last its hook told may be another agent's. `drawn`: read
+ * off the screen, where its spaces and line breaks are the window's too, so its letters count alone: to say what it was, never to judge it.
+ */
+export function isTold(command: string | null | undefined, entry: string | null | undefined, drawn = false): command is string {
+  const digest = (entry ?? '').split(':')[2];
+  if (!command?.trim() || !digest) return false;
+  return drawn ? digestOf(command).slice(0, 32) === digest.slice(0, 32) : digestOf(command) === digest;
 }
 
 /**

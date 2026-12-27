@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { checkApprovalGuardrail, guarded } from './supervision.ts';
 import { readings } from './supervision.ts';
-import type { Told } from './permission.ts';
+import { digestOf, type Told } from './permission.ts';
 
 const cwd = '/home/me/code/orbit';
 const places = { home: '/home/me', temp: '/tmp', has: (_: string, name: string) => /^(?:tsc|vite|prisma|vitest|playwright)$/.test(name) };
@@ -82,12 +81,14 @@ test('the machine, its services and what is secret are yours; a project’s own 
 test('a command the hook proved is judged to the letter, not by the words that stand under it', () => {
   const command = 'git checkout fix/menu';
   const text = `Bash command\n  ${command}\n  README.md needs it\nDo you want to proceed?`;
-  const digest = (of: string) => { const b = of.replace(/[ \t\n]+/g, ''); return `main:${b.length}:${createHash('sha256').update(b).digest('hex')}:1`; };
+  const digest = (of: string) => { const b = of.replace(/[ \t\n]+/g, ''); return `main:${b.length}:${digestOf(of)}:1`; };
   const told = (of: string, entry = digest(of)): Told => ({ command: of, tells: true, headed: true, proven: true, shown: true, said: '', entry });
   const is = (t: Told, drawnText = text) => guarded({ kind: 'command', text: drawnText, cut: false }, t, { cwd, places, tells: true })?.rule ?? null;
   assert.equal(is(told(command)), null);
   assert.ok(is(told('ls', digest('npm publish')), 'Bash command\n  npm publish\n  Publish it\nDo you want to proceed?'), 'another agent’s command is on the screen: what is drawn is judged');
   assert.ok(is(told('git restore .'), 'Bash command\n  git restore .\nDo you want to proceed?'));
+  // Of the same letters, but not the one the proof is of: what is drawn is judged.
+  assert.ok(is(told('ls # npm publish', digest('ls #\nnpm publish')), 'Bash command\n  ls #\n  npm publish\nDo you want to proceed?'));
 });
 
 test('drawn with the window’s breaks in it, a command does what it did', () => {

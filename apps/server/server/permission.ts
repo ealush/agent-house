@@ -78,6 +78,8 @@ function drawnAs(rows: string[], said: string): boolean {
 
 const words = (command: string) => command.replace(/\r\n/g, '\n').replace(/^[ \t\n]+|[ \t\n]+$/g, '');
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+/** A command's digest as its hook tells it (bin/ah-hook.js): half of it is of its letters, half of the command to the letter. */
+export const digestOf = (command: string): string => digest(bare(words(command))).slice(0, 32) + digest(words(command)).slice(0, 32);
 
 /** The cells a terminal draws it in: two for the wide letters of Chinese, Japanese and Korean and for pictures, none for a mark on the letter before. */
 const cellsIn = (t: string) => [...t].reduce((n, c) => n + (/[\p{M}\u200d]/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}|[\u{20000}-\u{3fffd}]/u.test(c) ? 2 : 1), 0);

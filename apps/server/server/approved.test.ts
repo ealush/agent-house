@@ -2,14 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { approvals, approvedLine, approvedWhat, byName, withApproval } from './approved.ts';
-import type { Told } from './permission.ts';
-import { createHash } from 'node:crypto';
+import { digestOf, type Told } from './permission.ts';
 
 const ask = (text: string) => ({ kind: 'command' as const, text });
 /** `last`: the last its hook told, which may be another agent's. */
 const told = (command: string, proven: boolean, last = command) => {
   const bare = command.replace(/\s+/g, '');
-  return { command: last, proven, entry: `main:${bare.length}:${createHash('sha256').update(bare).digest('hex')}:1` } as Told;
+  return { command: last, proven, entry: `main:${bare.length}:${digestOf(command)}:1` } as Told;
 };
 
 test('the command its hook proved is said, else what the screen showed, in one line', () => {
@@ -17,6 +16,7 @@ test('the command its hook proved is said, else what the screen showed, in one l
   assert.equal(approvedWhat(drawn, told('pnpm test --bail', true)), 'pnpm test --bail');
   assert.equal(approvedWhat(drawn, told('pnpm test --bail', true, 'git status')), 'pnpm test --bail', 'the one the proof is of');
   assert.equal(approvedWhat(drawn, told('pnpm test --bail', true, '')), 'pnpm test --bail');
+  assert.equal(approvedWhat(ask('Bash command\n  echo a\n  b\n  Says it\nDo you want to proceed?'), told('echo a\nb', true, 'echo ab')), 'echo a b', 'nor one that only its spaces tell from it');
   assert.equal(approvedWhat(drawn, told('something else', false)), 'pnpm test --bail Runs the tests');
   assert.equal(approvedWhat(drawn, null), 'pnpm test --bail Runs the tests');
   assert.equal(approvedWhat(ask('Would you like to run the following command?\n\n  $ ls'), null), '$ ls');
