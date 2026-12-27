@@ -1124,3 +1124,14 @@ test('what takes an alert back says nothing of whether alerts get there, either 
   await see(45, 'busy', 'waiting');
   assert.equal(push.failed(SUB(50).endpoint), null);
 });
+
+test('a test alert keeps to what the browser chose: private, it names nothing, the host neither', async (t) => {
+  const push = fresh();
+  const { out } = await pushed(t, push);
+  push.subscribe(SUB(53), { waiting: true, done: false }, 'n53');
+  push.subscribe(SUB(54), { waiting: true, done: false }, 'n54', 'private');
+  await push.test(SUB(53).endpoint);
+  await push.test(SUB(54).endpoint);
+  assert.match(out[0].payload.body, /^A test from \S/);
+  assert.deepEqual([out[1].payload.title, out[1].payload.body], ['Alerts get here', '']);
+});

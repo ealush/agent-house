@@ -255,7 +255,7 @@ export class Push {
   async test(endpoint: string): Promise<boolean | null> {
     const d = this.devices.get(endpoint);
     if (!d) return null;
-    return (await this.deliver(endpoint, d, JSON.stringify(testAlert()), 'high', TEST_TTL_S)) === 'taken';
+    return (await this.deliver(endpoint, d, JSON.stringify({ ...testAlert(), ...(d.preview === 'private' && { body: '' }) }), 'high', TEST_TTL_S)) === 'taken';
   }
 
   /** What this device's alerts say (`full` for one the host doesn't know). */
