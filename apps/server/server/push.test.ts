@@ -49,8 +49,76 @@ test('notifies on transitions only, never on startup, with per-event filtering',
   assert.deepEqual(sent, ['done:b finished', 'waiting:a needs you']);
 
   push.observe([win('a', 'busy')]);
-  push.observe([win('a', 'waiting')]); // within cooldown: suppressed
+  push.observe([win('a', 'waiting')]); // within cooldown: not yet
   assert.equal(sent.length, 2);
+});
+
+test('answered, at work, and asking again within 30 seconds: told when they are over', (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const sent: string[] = [];
+  (push as any).send = (_: string, p: { tag: string }, _a: boolean, prompt: string) => sent.push(prompt);
+  const see = (s: number, status: string, askId: string | null = null) => (at(s), push.observe([{ ...win('a', status), askId }]));
+  see(0, 'busy');
+  see(1, 'waiting', 'a1');
+  see(5, 'busy');
+  see(6, 'waiting', 'a2');
+  see(30, 'waiting', 'a2');
+  assert.deepEqual(sent, ['a1']);
+  see(31, 'waiting', 'a2');
+  see(90, 'waiting', 'a2');
+  assert.deepEqual(sent, ['a1', 'a2']);
+});
+
+test('a request that comes too soon after an alert is told when the 30 seconds are over, if it still waits', (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const sent: string[] = [];
+  (push as any).send = (event: string, p: { tag: string }, _: boolean, prompt: string) => sent.push(`${event}:${p.tag}:${prompt}`);
+  const asks = (uid: string, askId: string | null) => ({ ...win(uid, 'waiting'), askId });
+  const see = (s: number, ...w: any[]) => (at(s), push.observe(w));
+  see(0, win('a', 'busy'), win('b', 'busy'), asks('c', 'c1'));
+  see(1, asks('a', 'a1'), asks('b', 'b1'), asks('c', 'c1'));
+  assert.deepEqual(sent, ['waiting:a:a1', 'waiting:b:b1'], 'c asked before ah started');
+  // Answered, and asking again: a through some work, b and c at once. b is answered before the time is up.
+  see(5, win('a', 'busy'), asks('b', 'b2'), asks('c', 'c1'));
+  see(6, asks('a', 'a2'), asks('b', 'b2'), asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:c:c2'], 'nothing was told of c yet');
+  see(20, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  see(30.9, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  assert.equal(sent.length, 2, 'not yet');
+  see(31, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:a:a2']);
+  // Once each, however long they wait, and though one can't be read for a moment.
+  see(70, asks('a', null), win('b', 'busy'), asks('c', 'c2'));
+  see(200, asks('a', 'a2'), win('b', 'busy'), asks('c', 'c2'));
+  assert.equal(sent.length, 2);
+  // Straight to the next one, long after: told at once.
+  see(201, asks('a', 'a3'), win('b', 'busy'), asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:a:a3']);
+  // One that couldn't be read when it was told, and can be now, is no other.
+  see(300, asks('a', 'a3'), asks('b', null), asks('c', 'c2'));
+  see(301, asks('a', 'a3'), asks('b', 'b3'), asks('c', 'c2'));
+  see(400, asks('a', 'a3'), asks('b', 'b3'), asks('c', 'c2'));
+  assert.deepEqual(sent.splice(2), ['waiting:b:null']);
+});
+
+test('a second request of a session its supervisor answers for goes to nobody before its time either', (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const sent: string[] = [];
+  (push as any).send = (_: string, p: { tag: string }) => sent.push(p.tag);
+  const boss = win('boss', 'idle');
+  const works = (status: string, askId?: string) => ({ ...win('w', status), askId, supervision: { role: 'worker', managedBy: 'boss', escalateAfterSeconds: 60 } });
+  push.observe([boss, works('busy')]);
+  push.observe([boss, works('waiting', 'w1')]);
+  at(40);
+  push.observe([boss, works('waiting', 'w2')]);
+  assert.deepEqual(sent, []);
+  at(61);
+  push.observe([boss, works('waiting', 'w2')]);
+  push.observe([boss, works('waiting', 'w2')]);
+  assert.deepEqual(sent, ['w']);
 });
 
 test('a turn that pauses and goes back to work is not "finished", however often it does', (t) => {

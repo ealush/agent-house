@@ -47,6 +47,8 @@ export class Push {
   private devices = new Map<string, Device>();
   private last = new Map<string, string>(); // uid → last status seen
   private lastSent = new Map<string, number>();
+  /** The request (`askId`; null: one that can't be read) each waiting session was told of, or had as ah started. */
+  private told = new Map<string, string | null>();
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
   /** Browsers that were told a session needs you (its title, their endpoints): told again when it no longer does. */
@@ -143,18 +145,20 @@ export class Push {
     for (const w of windows) {
       const prev = this.last.get(w.uid);
       this.last.set(w.uid, w.status);
+      if (w.status !== 'waiting') this.told.delete(w.uid);
       // The first pass only learns current state; restarting ah must not replay alerts.
-      if (!this.primed) continue;
+      if (!this.primed) {
+        if (w.status === 'waiting') this.told.set(w.uid, w.askId ?? null);
+        continue;
+      }
       let event: 'waiting' | 'done' | null = null;
       let escalated = false;
-      if (prev !== w.status) {
-        // It alerted "needs you" and has moved on: devices take that alert down.
-        if (prev === 'waiting' && this.alerted.delete(w.uid)) {
-          this.resolveNative(w.uid, Number(waiting));
-          this.resolveWeb(w.uid, 'answered elsewhere', waiting);
-        }
-        if (w.status === 'waiting') event = 'waiting';
-      } else if (w.status === 'waiting' && this.mutedWaiting.has(w.uid)) {
+      // It alerted "needs you" and has moved on: devices take that alert down.
+      if (prev === 'waiting' && w.status !== 'waiting' && this.alerted.delete(w.uid)) {
+        this.resolveNative(w.uid, Number(waiting));
+        this.resolveWeb(w.uid, 'answered elsewhere', waiting);
+      }
+      if (w.status === 'waiting' && this.mutedWaiting.has(w.uid)) {
         // Fail-open check: a previously muted waiting session whose supervisor went away or
         // timed out now escalates directly to the user.
         if (!shouldMuteAlert({ supervision: w.supervision, event: 'waiting', liveUids: present, waitingSince: waitingSince.get(w.uid), now })) {
@@ -162,8 +166,11 @@ export class Push {
           event = 'waiting';
           escalated = true;
         }
+      } else if (w.status === 'waiting' && this.untold(w)) {
+        event = 'waiting';
       }
-      // Its own spacing (Finishes) keeps "finished" apart; this cooldown is for "needs you".
+      // Its own spacing (Finishes) keeps "finished" apart; this cooldown is for "needs you". One that comes
+      // too soon isn't lost: it's told when the time is up, if it still waits.
       if (!event && finished.has(w.uid)) event = 'done';
       if (!event || (event === 'waiting' && !escalated && now - (this.lastSent.get(w.uid) ?? 0) < COOLDOWN_S)) continue;
       if (shouldMuteAlert({ supervision: w.supervision, event, liveUids: present, waitingSince: waitingSince.get(w.uid), now })) {
@@ -175,7 +182,10 @@ export class Push {
       const title = named(w);
       const asked = asks(w);
       const place = besides(w.project);
-      if (event === 'waiting') this.alerted.add(w.uid);
+      if (event === 'waiting') {
+        this.alerted.add(w.uid);
+        this.told.set(w.uid, w.askId ?? null);
+      }
       this.titles.set(w.uid, title);
       this.send(event, {
         // A turn that ended on the plan's usage limit didn't finish: say so, and when it resets.
@@ -199,6 +209,7 @@ export class Push {
       this.resolveWeb(uid, 'ended', waiting);
     }
     for (const uid of this.titles.keys()) if (!present.has(uid)) this.titles.delete(uid);
+    for (const uid of this.told.keys()) if (!present.has(uid)) this.told.delete(uid);
     for (const uid of this.mutedWaiting) if (!present.has(uid)) this.mutedWaiting.delete(uid);
     this.stuckQueues(windows, now, maxWait);
     for (const [key, seen] of this.seenHere) if (seen.pass !== now) this.seenHere.delete(key);
@@ -208,6 +219,17 @@ export class Push {
     this.relay?.badge(Number(waiting));
     // Live Activities follow every tick, not only alerting transitions: what it's doing changes too.
     this.apns?.follow(windows);
+  }
+
+  /**
+   * Whether a waiting session asks something nobody was told of: it has just begun to wait, or went on to
+   * another request, which can take less than a pass. One that can't be read for a moment is the same one.
+   */
+  private untold(w: WindowView): boolean {
+    const told = this.told.get(w.uid);
+    if (told === undefined) return true;
+    if (told === null && w.askId) this.told.set(w.uid, w.askId);
+    return !!told && !!w.askId && w.askId !== told;
   }
 
   private seenHere = new Map<string, { since: number | undefined; at: number; pass: number }>();
