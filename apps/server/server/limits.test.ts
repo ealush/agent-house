@@ -28,12 +28,12 @@ function clock(t: TestContext, iso = '2026-12-20T12:00:00Z') {
   return (hours: number) => t.mock.timers.setTime(Date.now() + hours * HOUR * 1000);
 }
 
-async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: boolean; /** Its conversation, when that's a database. */ entries?: Entry[]; /** Written to in the last hours. */ fresh?: boolean } = {}) {
+async function bed(o: { agent?: string; lines?: string[]; path?: string; auto?: boolean; /** Its conversation, when that's a database. */ entries?: Entry[]; /** Written to in the last hours. */ fresh?: boolean; /** Seconds. */ backoff?: number } = {}) {
   const { agent = 'claude', lines = [], auto = false } = o;
   const path = o.path ?? (await migrated());
   const did: string[] = [];
   const engine = new RecoveryEngine(getDb(path), {
-    config: () => ({ auto, prompt: 'Go on', backoffSeconds: 0, maxBackoffSeconds: 0, jitterSeconds: 0, maxAttempts: 3, maxActionsPerMinute: 100 }) as never,
+    config: () => ({ auto, prompt: 'Go on', backoffSeconds: o.backoff ?? 0, maxBackoffSeconds: o.backoff ?? 0, jitterSeconds: 0, maxAttempts: 3, maxActionsPerMinute: 100 }) as never,
     record: () => ({ id: 'u1', harness: agent, harnessId: 'c1', meta: {} }) as never,
     transcript: async () => ({ adapter: agent, file: 'f' }) as never,
     readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
@@ -383,6 +383,71 @@ test('“sign in again” is over once the agent has answered, also while ah was
     assert.equal(await look(), 'needs_user', `${how}: refused again`);
     b.lines.push(says('user', 'signed in'), says('assistant', 'On it'));
     assert.equal(await look(), undefined, `${how}: it answered`);
+  }
+});
+
+test('its provider down: told to go on as often as set and no more, however its own “Go on” is read; an answer gives it all its attempts back', async (t) => {
+  for (const agent of ['claude', 'codex'] as const) for (const [what, words] of [['cut off', 'stream disconnected before completion: error sending request'], ['overloaded', 'API Error: 529 overloaded']]) for (const looks of ['one', 'two'] as const) for (const ah of ['running', 'started again each time'] as const) {
+    const go = clock(t);
+    const says = agent === 'claude' ? claude : codex;
+    const how = `${agent}, ${what}, message and refusal read in ${looks}, ah ${ah}`;
+    const refused = () => (agent === 'claude' ? claude('assistant', words, true) : failed(words, 'other'));
+    let b = await bed({ agent, auto: true, lines: [says('user', 'Fix it')] });
+    let told = 0;
+    const look = async () => {
+      const had = b.did;
+      if (ah !== 'running') b = await bed({ agent, auto: true, lines: b.lines, path: b.path });
+      await b.tick(null);
+      if (b.did !== had) told += b.did.length;
+      else told = b.did.length;
+    };
+    /** Down for half an hour: each time it's told, it's refused. */
+    const down = async () => {
+      const from = told;
+      let known = told;
+      b.lines.push(refused());
+      for (let i = 0; i < 30; i++) {
+        await look();
+        if (told === known) {
+          go(1 / 60);
+          continue;
+        }
+        known = told;
+        b.lines.push(says('user', 'Go on'));
+        if (looks === 'two') await look();
+        assert.equal(told, known, `${how}: not told twice for one refusal`);
+        b.lines.push(refused());
+      }
+      return told - from;
+    };
+    await b.tick(null, 'busy');
+    assert.deepEqual([await down(), b.state()], [3, 'failed'], how);
+    b.lines.push(says('user', 'and now?'), says('assistant', 'On it'));
+    await look();
+    assert.equal(b.state(), undefined, `${how}: it answered`);
+    assert.deepEqual([await down(), b.state()], [3, 'failed'], `${how}: down again`);
+    t.mock.timers.reset();
+  }
+});
+
+test('written to after its provider failed, and stopped by you before a word: it isn’t told to go on', async (t) => {
+  for (const agent of ['claude', 'codex'] as const) for (const looks of ['one', 'two'] as const) {
+    const go = clock(t);
+    const says = agent === 'claude' ? claude : codex;
+    const b = await bed({ agent, auto: true, backoff: 60, lines: [says('user', 'Fix it')] });
+    await b.tick(null, 'busy');
+    b.lines.push(agent === 'claude' ? claude('assistant', 'API Error: socket hang up', true) : failed('socket hang up', 'other'));
+    await b.tick(null);
+    assert.equal(b.state(), 'scheduled');
+    b.lines.push(says('user', 'leave that, look at atlas'));
+    if (looks === 'two') await b.tick(null, 'busy');
+    b.lines.push(agent === 'claude' ? claude('user', '[Request interrupted by user]') : codex('user', '<turn_aborted>\n</turn_aborted>'));
+    for (let i = 0; i < 5; i++) {
+      await b.tick(null);
+      go(1 / 60);
+    }
+    assert.deepEqual([b.did, b.state()], [[], undefined], `${agent}, read in ${looks}`);
+    t.mock.timers.reset();
   }
 });
 

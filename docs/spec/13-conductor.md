@@ -623,8 +623,8 @@ from isn't a new one. So a restart never makes it send the continuation twice.
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
 conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
 transcript; for every other agent ah can read, an answer from the model, as the chat shows
-it: a turn refused without a word leaves only your message; after a usage limit, an answer
-for these two as well), the last attempt's message
+it: a turn refused without a word leaves only your message; after a usage limit, a
+sign-in that failed or an attempt of ah's own, an answer for these two as well), the last attempt's message
 isn't still queued. Then it sends **one** continuation
 (`recovery.prompt`, "Continue where you left off.") through the normal send path,
 queued under an id naming the attempt, which resumes an ended session first: the same
