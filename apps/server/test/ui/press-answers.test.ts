@@ -1331,6 +1331,8 @@ for (const [name, , path] of ENGINES) for (const slow of [true, false]) test(`${
 });
 
 for (const [name, , path] of ENGINES) for (const [place, view, at] of [['the conversation', 'gui', '#bbe90020'], ['under the terminal', 'terminal', '#bbe90020'], ['the Inbox', 'gui', '']] as const) test(`${name}, ${place}: answers that have letters show their digits, and take them from the question; a letter only once the keyboard is on an answer`, { skip: path && existsSync(path) ? false : `no ${name}`, timeout: 90_000 }, async () => {
+  // One browser for all of them.
+  await engineOf(name);
   await Promise.all(([['2', 'p'], ['4', 'n'], ['5', 'esc'], ['ArrowDown y', 'y'], ['Tab y', 'y'], ['ArrowDown p', 'p'], ['Escape', null]] as const).map(async ([keys, gives]) => {
     const where = `${place}, ${keys}`;
     const { ctx, page, sent } = await open(name, { lettered: true }, at, '.ask-panel .ask-option', view);
