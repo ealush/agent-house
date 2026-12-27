@@ -92,6 +92,8 @@ async function open() {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15_000);
+  const sent: string[] = [];
+  page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => /^\{"t":"[iw]"/.test(String(payload)) && sent.push(JSON.parse(String(payload)).d)));
   await page.addInitScript(() => {
     localStorage.setItem('ah.view', 'terminal');
     const w = window as unknown as { hold: number };
@@ -101,7 +103,7 @@ async function open() {
   });
   await page.goto(`http://localhost:${ah.port}/#${uids[n % 3]}`);
   await page.locator('.xterm').first().waitFor();
-  return { ctx, page };
+  return { ctx, page, /** What went to its terminals. */ sent };
 }
 
 for (const [how, keys] of DIALOGS) {
@@ -141,12 +143,14 @@ for (const [how, keys] of DIALOGS) {
     await ctx.close();
   });
 
-  test(`words typed right after choosing in ${how} are sent by their own Enter, at any speed`, { skip, timeout: 60_000 }, async () => {
-    const { ctx, page } = await open();
+  test(`words typed right after choosing in ${how} stand there, at any speed, and their own Enter sends them`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, sent } = await open();
     const r = await ready(page, keys);
     await page.keyboard.press('Enter');
     await r.arrived();
     await page.keyboard.type(' go');
+    // An Enter sooner than its screen would be a blind one, below.
+    await until(() => sent.filter((d) => !d.startsWith('\x1b')).join('').endsWith(' go'), 5000, 'the words went to it');
     await page.keyboard.press('Enter');
     await until(() => got(r.to, `${r.words.to} go`), 5000, 'sent with what was typed');
     await r.over();
@@ -169,7 +173,11 @@ async function faraway(ms: number) {
       const far = {
         readyState: 0, binaryType: 'blob' as BinaryType,
         onopen: null as ((e: Event) => void) | null, onmessage: null as ((e: MessageEvent) => void) | null, onclose: null as ((e: CloseEvent) => void) | null,
-        send: (d: string) => (JSON.parse(d).t === 'i' && said.push(JSON.parse(d).d), real!.send(d)),
+        send: (d: string) => {
+          const { t, d: keys } = JSON.parse(d);
+          if (t === 'i' || t === 'w') said.push(t === 'w' ? `words: ${keys}` : keys);
+          real!.send(d);
+        },
         close: () => ((far.readyState = 3), real?.close()),
       };
       setTimeout(() => {
@@ -203,14 +211,33 @@ async function faraway(ms: number) {
   };
 }
 
-test('words typed before the terminal has connected wait for it, in order, and their Enter is one', { skip, timeout: 60_000 }, async () => {
-  const far = await faraway(1500);
-  await far.page.keyboard.type(' go on');
+/** Once it's there: what reached it of `keys`, pressed before. */
+async function pressedBlind(keys: string[], ms = 1500) {
+  const far = await faraway(ms);
+  for (const k of keys) await far.page.keyboard.press(k);
+  assert.deepEqual(await far.said(), [], 'still not connected');
+  await until(async () => (await far.said()).length > 0, 12_000, 'connected');
+  await far.page.waitForTimeout(600);
+  return far;
+}
+
+test('words typed before the terminal has connected stand in it once it has, and are yours to send', { skip, timeout: 60_000 }, async () => {
+  // Begun again after an Enter they would run on from the first ones.
+  const far = await pressedBlind(['Space', 'g', 'o', 'x', 'Backspace', 'Space', 'o', 'n', 'Enter', 'a', 'Enter']);
+  assert.deepEqual(await far.said(), ['(drawn)', 'words:  go on']);
+  assert.equal(await far.has(' go on'), false, 'not sent');
   await far.page.keyboard.press('Enter');
-  await until(() => far.has(' go on'), 8000, 'sent with what was typed');
-  // Before its first drawing tmux takes an Enter for a new line; in one go with the words, an agent takes it for a paste.
-  assert.deepEqual(await far.said(), ['(drawn)', ...' go on', '\r']);
+  await until(() => far.has(' go on'), 8000, 'sent by an Enter of now');
   await far.over();
+});
+
+test('no key that acts is sent to a terminal nobody has seen: Enter, Ctrl+C, Escape, an arrow', { skip, timeout: 90_000 }, async () => {
+  for (const keys of [['Enter'], ['Control+c', 'Control+c', 'Control+c'], ['g', 'o', 'Control+c'], ['Escape', '1'], ['ArrowDown', 'Enter'], ['Tab', 'y']]) {
+    const far = await pressedBlind(keys, 700);
+    assert.deepEqual(await far.said(), ['(drawn)'], keys.join(' '));
+    assert.equal(await far.has(''), false, `${keys.join(' ')}: what was begun there isn't sent`);
+    await far.over();
+  }
 });
 
 test('lines pasted before the terminal has connected are not sent one by one, nor what was typed around them', { skip, timeout: 60_000 }, async () => {

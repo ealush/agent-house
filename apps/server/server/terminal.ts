@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import type { WebSocket } from 'ws';
 import { startPty } from './pty.ts';
+import { requestUp } from './sessions.ts';
 import { markCommand } from './terminalCommands.ts';
 import { cleanEnv, endViewer, giveSizeBack, noteSize, tmux, TERMINAL_PREFIX, VIEWER_PREFIX, windowExists, setWindowOption } from './tmux.ts';
 
@@ -61,7 +62,11 @@ const SIZE_BACK_MS = 3000;
 const HIGH_WATER = 4 * 1024 * 1024;
 const LOW_WATER = 512 * 1024;
 
-type ClientMessage = { t: 'i'; d: string } | { t: 'r'; c: number; r: number } | { t: 's'; n: number; c?: number; r?: number };
+/** `w`: words typed before the page had anything of the screen to show (web/Terminal.tsx). */
+type ClientMessage = { t: 'i' | 'w'; d: string } | { t: 'r'; c: number; r: number } | { t: 's'; n: number; c?: number; r?: number };
+
+/** What a page's terminal answers tmux by itself as it attaches (what it is, its colors). tmux takes one that comes late for keys. */
+const ANSWER = /^\x1b(?:\[[?>=]?[\d;]*\$?[cnyRt]$|[\]P])/;
 
 /**
  * Scrolls a window by exact lines (touch scrolling). Wheel reports would scroll
@@ -226,7 +231,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
       // A Return to a companion shell: the line it ends is noted first, while it still
       // shows the command, so the command and its output can be read back for the chat.
       const command = companion && d === '\r';
-      if (!queued && !scrolledBack && !scrolling && !command) term.write(d);
+      if ((!queued && !scrolledBack && !scrolling && !command) || (wordsWait && ANSWER.test(d))) term.write(d);
       else {
         queued++;
         typing = typing
@@ -235,6 +240,18 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
           .then(() => !closed && term.write(d))
           .finally(() => queued--);
       }
+    } else if (msg.t === 'w' && typeof msg.d === 'string') {
+      // Never a key that acts, and nothing where something is asked: a "1" would say yes to a command nobody has seen.
+      const words = msg.d;
+      if (!words || /[\x00-\x1f\x7f-\x9f]/.test(words)) return;
+      queued++;
+      wordsWait++;
+      typing = typing
+        .then(backToPrompt)
+        .then(() => requestUp(windowId, true))
+        .catch(() => true)
+        .then((asked) => !asked && !closed && term.write(words))
+        .finally(() => (queued--, wordsWait--));
     } else if (msg.t === 'r') {
       term.resize(clamp(msg.c, 2, 1000, 80), clamp(msg.r, 2, 500, 24));
     } else if (msg.t === 's' && Number.isFinite(msg.n)) {
@@ -252,6 +269,7 @@ export async function attach(ws: WebSocket, windowId: string, cols: number, rows
   let scrolledBack = false;
   let typing: Promise<unknown> = Promise.resolve();
   let queued = 0;
+  let wordsWait = 0;
   function drainScroll() {
     const run = (async () => {
       while (scrollDebt && !closed) {

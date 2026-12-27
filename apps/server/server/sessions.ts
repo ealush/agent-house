@@ -880,9 +880,11 @@ export function typedRows(before: string[], now: string[], text: string): string
   return null;
 }
 
-/** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. */
-export async function requestUp(windowId: string): Promise<boolean> {
-  const tail = (await capturePane(windowId, 0).catch(() => '')).split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
+/** A dialog is up in an agent whose hook hasn't said so yet: the last thing on its screen, in its input box's place. `unread`: what to say of a screen that can't be read. */
+export async function requestUp(windowId: string, unread = false): Promise<boolean> {
+  const screen = await capturePane(windowId, 0).catch(() => '');
+  if (!screen.trim()) return unread;
+  const tail = screen.split('\n').map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-40);
   return pickerLast(tail) && !inputBoxUp(tail);
 }
 

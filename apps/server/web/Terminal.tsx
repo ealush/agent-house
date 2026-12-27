@@ -75,8 +75,6 @@ const PARK_MS = 4000;
 
 /** What's typed before a terminal is there waits for it no longer than this: its screen may ask something else by then. */
 const EARLY_MS = 3000;
-/** An Enter in one go with the words before it is taken for a paste, by agents that take several lines (server/tmux.ts leaves as much). */
-const BEFORE_ENTER_MS = 150;
 const PARK_MAX = 3;
 const parked = new Map<string, Live>();
 
@@ -147,21 +145,27 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   const say = (data: string) => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'i', d: data }));
   };
-  // The keyboard is here before the terminal is: what's typed until the first of its screen comes waits for that. Sent any
-  // sooner, tmux takes an Enter for a new line. Only at first (null from then on): after a lost connection you've seen a screen that may be gone.
-  let early: { typed: string[]; since: number; going?: boolean } | null = { typed: [], since: 0 };
-  const sendEarly = async () => {
-    const mine = early;
-    if (!mine || mine.going) return;
-    mine.going = true;
-    if (mine.typed.length && performance.now() - mine.since < EARLY_MS) {
-      // What's typed meanwhile joins at the end.
-      for (let d = mine.typed.shift(); d !== undefined && early === mine; d = mine.typed.shift()) {
-        if (d === '\r') await new Promise((done) => setTimeout(done, BEFORE_ENTER_MS));
-        say(d);
-      }
+  /** The first of this connection's screen is here: until then every key is typed blind, and none is sent as one. */
+  let drawn = false;
+  // The keyboard is here before the terminal is. Words typed until then wait, and go in where nothing is asked (the host looks,
+  // server/terminal.ts); sending them is left to you. Only at first (null from then on): after a lost connection you've seen a screen that may be gone.
+  let blind: { words: string; since: number; ended?: boolean } | null = { words: '', since: 0 };
+  const typeBlind = (data: string) => {
+    if (!blind || blind.ended) return;
+    if (data === '\r') blind.ended = true;
+    else if (data === '\x7f') blind.words = [...blind.words].slice(0, -1).join('');
+    // Any other key acts on a screen you haven't seen, and pasted lines would be sent one by one: then none of it, not half.
+    else if (/[\x00-\x1f\x7f-\x9f]/.test(data)) blind = null;
+    else {
+      if (!blind.words) blind.since = performance.now();
+      blind.words += data;
     }
-    if (early === mine) early = null;
+  };
+  const drawnFirst = () => {
+    drawn = true;
+    // A message of its own: a host from before this knows nothing of it, and types nothing.
+    if (blind?.words && performance.now() - blind.since < EARLY_MS) ws?.send(JSON.stringify({ t: 'w', d: blind.words }));
+    blind = null;
   };
   const live: Live = {
     windowId,
@@ -172,11 +176,8 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     pasting: false,
     ws: () => ws,
     send: (data) => {
-      if (!early) return say(data);
-      // Lines pasted: nobody can tell yet whether the program here takes them as one, or runs each. Then none of it, not half.
-      if (!early.going && data.length > 1 && /[\r\n]/.test(data)) return void (early = null);
-      if (!early.typed.length) early.since = performance.now();
-      early.typed.push(data);
+      if (drawn) say(data);
+      else typeBlind(data);
     },
     dispose: () => {},
   };
@@ -208,7 +209,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     }
     if (e.type === 'keydown') {
       const action = terminalArrow(e.key, { meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
-      if (action && (early || ws?.readyState === WebSocket.OPEN)) {
+      if (action && ws?.readyState === WebSocket.OPEN) {
         live.send(action.send);
         return false;
       }
@@ -264,6 +265,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     const sock = new WebSocket(live.on.wsUrl(windowId, t.cols, t.rows));
     sock.binaryType = 'arraybuffer';
     ws = sock;
+    drawn = false;
     sock.onopen = () => {
       attempt = 0;
       // tmux repaints the whole screen on attach, so start from a clean slate.
@@ -275,12 +277,13 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
       if (idle && el.isConnected && keyboardFirst()) t.focus();
     };
     sock.onmessage = (e) => {
+      // Before it's drawn: xterm's own answers to tmux are no keys of yours.
+      if (!drawn && ws === sock) drawnFirst();
       t.write(new Uint8Array(e.data as ArrayBuffer));
-      void sendEarly();
     };
     sock.onclose = (e) => {
       if (ws === sock) ws = null;
-      early = null;
+      blind = null;
       if (disposed) return;
       if (e.code === 4401) {
         // This device was signed out elsewhere: back to the lock screen.

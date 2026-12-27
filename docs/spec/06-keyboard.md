@@ -68,8 +68,9 @@ and out. Arrows enter an unfocused page's list. Focus lands where you are
 after every action (dialogs give it back; a session claims the keyboard until
 it lands; lists keep your place when an item goes).
 
-A terminal has the keyboard before it has connected: what you type then waits for it, and arrives in
-order with its Enter. Not for longer than 3 s, nor lines pasted: they'd reach a screen you haven't seen.
+A terminal has the keyboard before it has connected. Words you type then wait for it and stand in it, yours
+to send: an Enter, or any other key that acts, is never sent to a screen you haven't seen. The words don't go in
+where something is asked, nor after 3 s, nor pasted lines.
 
 ## KEY-7 · Which-key — shipped
 
