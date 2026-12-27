@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 // A touch device with a hardware keyboard (an iPad on a Magic Keyboard) is a keyboard
 // device: it shows key hints and needs no on-screen key bar. A browser can't ask whether
 // a keyboard is attached, so ah notices one: a key the on-screen keyboard can't send
-// (Escape, an arrow, Ctrl, ⌘ or Option) means there is one; the on-screen keyboard
+// (Escape, an arrow, Ctrl, ⌘ or Option, or any key while nothing is there to write in) means there is one; the on-screen keyboard
 // rising over a text field means there isn't (with a hardware keyboard iPadOS shows
 // only a short bar). Remembered on this device. Sets <html data-hw-keyboard> (data-keyboard is viewport.ts's on-screen one).
 
@@ -48,7 +48,7 @@ export function installHardwareKeyboard() {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.isTrusted && (ONLY_HARDWARE.has(e.key) || e.ctrlKey || e.metaKey || e.altKey)) set(true);
+      if (e.isTrusted && (ONLY_HARDWARE.has(e.key) || e.ctrlKey || e.metaKey || e.altKey || !(e.target as Element).closest?.('input, textarea, select, [contenteditable]'))) set(true);
     },
     true,
   );

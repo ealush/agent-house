@@ -11,6 +11,7 @@ import { copyText } from './selection.ts';
 import { autoCopySelection } from './copyOnSelect.ts';
 import { terminalArrow } from './terminalKeys.ts';
 import { optionWrites } from './shortcuts.ts';
+import { rowsEnd, TerminalLook } from './terminalLook.ts';
 import { subscribeTheme, terminalFont } from './theme.ts';
 import { terminalTheme } from './terminalPalette.ts';
 import { toast } from './toast.tsx';
@@ -27,6 +28,10 @@ export type TerminalHandle = {
   send: (data: string) => void;
   paste: (data: string) => void;
   focus: () => void;
+  /** A card lies over its lowest `px`: its last words stand over the card. Never by its size, which the host is told. */
+  cover: (px: number) => void;
+  /** How high one of its rows is. */
+  row: () => number;
   /** The words selected on its screen, if any. */
   selection: () => string;
 };
@@ -68,6 +73,9 @@ type Live = {
   pasting: boolean;
   ws: () => WebSocket | null;
   send: (data: string) => void;
+  cover: (px: number) => void;
+  row: () => number;
+  typed: (data: string) => void;
   dispose: () => void;
   timer?: number;
 };
@@ -152,6 +160,47 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   if (Webgl) webgl(Webgl);
   else void WEBGL?.then((m) => !disposed && webgl(m.WebglAddon)).catch(() => {});
 
+  let covered = 0;
+  const look = new TerminalLook();
+  const row = () => t.element!.querySelector<HTMLElement>('.xterm-screen')!.offsetHeight / t.rows;
+  const raise = () => {
+    const line = covered > 0 ? row() : 0;
+    if (line) {
+      const { active } = t.buffer;
+      const end = rowsEnd(t.rows, (at) => active.getLine(active.viewportY + at)?.translateToString(true) ?? '');
+      look.stand(Math.floor((el.clientHeight - covered) / line), Math.max(end, active.cursorY + 1));
+    } else look.stand(null, 0);
+    const at = look.up ? `translateY(${-look.up * line}px)` : '';
+    if (el.style.transform !== at) el.style.transform = at;
+  };
+  t.onWriteParsed(raise);
+  t.onResize(raise);
+  /** The rows here first; what's left is the host's, to scroll its history by. */
+  const drag = (rows: number) => {
+    const rest = look.drag(rows);
+    raise();
+    return rest;
+  };
+  /** You typed: what you type is in sight. Not for what xterm answers tmux by itself, nor a mouse's report. */
+  const typed = (d: string) => {
+    if (covered <= 0 || /^\x1b(?:\[(?:[<?>MIO]|\d+;\d+R)|[P\]])/.test(d)) return;
+    look.settle();
+    raise();
+  };
+  let wheeled = 0;
+  t.attachCustomWheelEventHandler((e) => {
+    if (covered <= 0 || !e.deltaY || e.ctrlKey || e.shiftKey) return true;
+    const rows = -e.deltaY / (e.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? row() : 1);
+    if (!look.goes(rows)) return true;
+    if (Math.sign(rows) !== Math.sign(wheeled)) wheeled = 0;
+    wheeled += rows;
+    const whole = Math.trunc(wheeled);
+    wheeled -= whole;
+    if (whole) drag(whole);
+    e.preventDefault();
+    return false;
+  });
+
   let ws: WebSocket | null = null;
   const say = (data: string) => {
     if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'i', d: data }));
@@ -205,6 +254,12 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
       if (drawn) say(data);
       else typeBlind(data);
     },
+    cover: (px) => {
+      covered = px;
+      raise();
+    },
+    row,
+    typed,
     dispose: () => {},
   };
   const setConn = (c: Conn) => {
@@ -244,13 +299,25 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   });
 
   const stopSelectionCopy = autoCopySelection(el, t, () => navigator.clipboard);
-  t.onData((d) => live.send(!live.pasting && live.on.transform ? live.on.transform(d) : d));
+  t.onData((d) => {
+    typed(d);
+    live.send(!live.pasting && live.on.transform ? live.on.transform(d) : d);
+  });
   t.onBinary((d) => live.send(d));
 
+  /** The size the host has from this socket: the one it was opened with, or the last one sent. */
+  let sizeTold = '';
+  const sizeNow = () => JSON.stringify({ t: 'r', c: t.cols, r: t.rows });
+  const tellSize = () => {
+    const size = sizeNow();
+    if (size === sizeTold || ws?.readyState !== WebSocket.OPEN) return;
+    sizeTold = size;
+    ws.send(size);
+  };
   const safeFit = () => {
     if (!el.offsetWidth) return;
     f.fit();
-    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'r', c: t.cols, r: t.rows }));
+    tellSize();
   };
   document.fonts?.ready.then(() => safeFit());
   let timer: number | undefined;
@@ -274,8 +341,9 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   const stopTouch = touchScroll(
     el,
     t,
-    (n, c, r) => {
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 's', n, c, r }));
+    (lines, c, r) => {
+      const n = drag(lines);
+      if (n && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 's', n, c, r }));
     },
     () => refit(30),
   );
@@ -289,6 +357,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     safeFit();
     setConn(attempt ? 'retrying' : 'connecting');
     const sock = new WebSocket(live.on.wsUrl(windowId, t.cols, t.rows));
+    sizeTold = sizeNow();
     sock.binaryType = 'arraybuffer';
     ws = sock;
     drawn = false;
@@ -296,6 +365,8 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
       attempt = 0;
       // tmux repaints the whole screen on attach, so start from a clean slate.
       t.reset();
+      // One taken while it opened.
+      tellSize();
       setConn('open');
       // Only when nothing else has the keyboard: a split's other pane (or its
       // chooser), or a reconnect in the background, must not steal it.
@@ -370,6 +441,7 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
 export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ windowId, hidden, wsUrl, transformInput, onGone }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const live = useRef<Live | null>(null);
+  const covered = useRef(0);
   const [conn, setConn] = useState<Conn>('connecting');
   const handlers: Handlers = { wsUrl, transform: transformInput, gone: onGone, conn: setConn };
   if (live.current) live.current.on = handlers;
@@ -385,7 +457,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
   }, [conn]);
 
   useImperativeHandle(ref, () => ({
-    send: (data) => live.current?.send(data),
+    send: (data) => {
+      live.current?.typed(data);
+      live.current?.send(data);
+    },
     paste: (data) => {
       // xterm normalizes line endings and honors the app's bracketed-paste mode.
       // Clipboard content must not be changed by a pending one-shot modifier.
@@ -395,6 +470,11 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
       try { l.t.paste(data); } finally { l.pasting = false; }
     },
     focus: () => live.current?.t.focus(),
+    cover: (px) => {
+      covered.current = px;
+      live.current?.cover(px);
+    },
+    row: () => live.current?.row() ?? 0,
     selection: () => live.current?.t.getSelection() ?? '',
   }), []);
 
@@ -409,6 +489,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
       setConn(was.conn);
     }
     live.current = l;
+    l.cover(covered.current);
     return () => {
       live.current = null;
       park(l);

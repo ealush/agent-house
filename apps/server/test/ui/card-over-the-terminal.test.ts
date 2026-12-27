@@ -1,0 +1,812 @@
+// A request's card lies over the terminal's lower part and never changes the size the host is told. The host reads the
+// request off that window: a card that took rows from it lost its own Yes, gave the rows back, had its Yes again, every
+// second and a half without end. Real page → disposable host → a stand-in agent that draws the rows that fit, again
+// whenever its window takes another size, as a full-screen agent does. No production state.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices, firefox, webkit, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
+import { ASKS, olderHost } from './asks.ts';
+import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
+import { chrome } from './reviewHost.ts';
+
+const root = fileURLToPath(new URL('../..', import.meta.url));
+const skip = chrome ? false : 'no Chromium';
+const PHONE: BrowserContextOptions = { ...devices['iPhone 13'] };
+const ENGINES = [['Chromium', chromium, chrome], ['Firefox', firefox, process.env.AH_FIREFOX || firefox.executablePath()], ['WebKit', webkit, process.env.AH_WEBKIT || webkit.executablePath()]] as const;
+/** [what it is, its width and height, how many rows the request needs, the terminal's font, the page]: heights where the card with a Yes and the one without leave a row more and a row less than that. */
+const CASES: [string, number, number, number, number, BrowserContextOptions][] = [
+  ['desktop', 1280, 716, 14, 14, {}],
+  ['desktop, a little taller', 1280, 724, 14, 14, {}],
+  ['desktop, a longer request', 1280, 724, 15, 14, {}],
+  ['desktop, larger text', 1280, 800, 14, 18, {}],
+  ['phone', 390, 676, 13, 12, PHONE],
+  ['phone, a longer request', 390, 676, 14, 12, PHONE],
+  ['phone, a small one', 390, 660, 11, 12, PHONE],
+];
+/** Scrolled to its answers in a low window when the next request comes: the reviewer's sizes. */
+const ANOTHER: [string, number, number, BrowserContextOptions][] = [['another on its side', 844, 390, PHONE], ['another on a phone', 390, 370, PHONE], ['another on a desktop', 1280, 340, {}]];
+/** Another session needs you, or three do, while a low phone shows a request. */
+const NOTICED: [string, number, number, number][] = [['noticed on its side', 844, 390, 1], ['noticed on a phone', 390, 440, 1], ['noticed on a low phone', 390, 370, 1], ['noticed by three', 844, 390, 3], ['noticed by three on a phone', 390, 440, 3]];
+/** Longer than the terminal: its beginning is out of the host's sight. */
+const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a desktop', 1280, 720, {}], ['cut in a low window', 1280, 420, {}], ['cut on a phone', 390, 676, PHONE], ['cut on its side', 844, 390, PHONE]];
+/** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
+const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
+const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
+const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const YES = ' ❯ 1. Yes';
+const ANSWERS: Record<number, string[]> = {
+  2: [YES, '   2. No'],
+  3: [YES, "   2. Yes, and don't ask again for ./keys/rotate.sh", '   3. No, and tell Claude what to do differently (esc)'],
+  4: [YES, '   2. Yes, allow all edits during this session', "   3. Yes, and don't ask again for ./keys/rotate.sh", '   4. No, and tell Claude what to do differently (esc)'],
+};
+/** Every height, for a request of each kind with two, three and four answers. */
+const SWEEPS: [string, number, BrowserContextOptions][] = [['desktop', 1280, {}], ['phone', 390, PHONE], ['phone on its side', 844, PHONE]];
+const KINDS = [2, 3, 4].flatMap((answers) => (['Bash', 'edit'] as const).map((kind) => ({ kind, answers })));
+const command = (lines: number, answers = 2) => [' Bash command', ...Array.from({ length: lines }, (_, n) => `   ./keys/rotate.sh --step ${n + 1}`), '   Rotate the keys', ' Do you want to proceed?', ...ANSWERS[answers]].join('\n');
+const edit = (lines: number, answers: number) => [' Edit file', ' src/app.tsx', '╌'.repeat(118), ...Array.from({ length: lines }, (_, n) => ` ${n + 1} +  const a${n} = ${n};`), '╌'.repeat(118), ' Do you want to make this edit to app.tsx?', ...ANSWERS[answers]].join('\n');
+
+let ah: Ah;
+let browser: Browser;
+let scratch: string;
+
+before(async () => {
+  if (skip) return;
+  scratch = mkdtempSync(join(tmpdir(), 'ah-card-over-'));
+  const dist = process.env.AH_UI_DIST ?? join(scratch, 'dist');
+  if (!process.env.AH_UI_DIST) execFileSync(process.execPath, [join(root, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', dist, '--logLevel', 'error'], { cwd: root, stdio: 'inherit' });
+  const bin = join(scratch, 'bin');
+  mkdirSync(bin);
+  writeFileSync(
+    join(bin, 'claude'),
+    `#!/bin/bash
+${ASKS}draw() { size=$(stty size); { for i in $(seq 60); do echo "earlier words $i"; done; [ -e "$file.go" ] && { edge; cat "$file"; }; } > "$file.all"; printf '\\033[H\\033[2J%s' "$(tail -n "\${size% *}" "$file.all")"; }
+file=$1; draw; while [ ! -e "$file.go" ]; do sleep 0.1; done; draw
+while true; do IFS= read -rsn1 -t 0.2 key; heard=$?; [ $heard -eq 0 ] && { touch "$file.got"; break; }; [ $heard -le 128 ] && exit; [ -e "$file.next" ] && { mv "$file.next" "$file"; draw; }; [ "$(stty size)" = "$size" ] || draw; done
+sleep 600
+`,
+  );
+  chmodSync(join(bin, 'claude'), 0o755);
+  const saved = { dist: process.env.AH_DIST, path: process.env.PATH };
+  process.env.AH_DIST = dist;
+  process.env.PATH = `${bin}:${process.env.PATH}`;
+  try {
+    ah = await startAh({ auth: { mode: 'off' } });
+  } finally {
+    process.env.PATH = saved.path;
+    if (saved.dist === undefined) delete process.env.AH_DIST;
+    else process.env.AH_DIST = saved.dist;
+  }
+  ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle', '-x', '120', '-y', '60');
+  const all: [string, string][] = [
+    ...CASES.map(([name, , , needs]): [string, string] => [name, command(needs - 6)]),
+    ...MORE.map((name): [string, string] => [name, command(name.startsWith('cut') ? 70 : 8, /moved|another/.test(name) ? 4 : name.startsWith('cut') ? 3 : 2)]),
+    ...SWEEPS.flatMap(([size]) => KINDS.map(({ kind, answers }): [string, string] => [`${size} ${kind} ${answers}`, kind === 'edit' ? edit(8, answers) : command(8, answers)])),
+  ];
+  for (const [i, [name, words]] of all.entries()) {
+    const file = join(scratch, `ask-${i}`);
+    files.set(name, [file, `asks-${i}`]);
+    writeFileSync(file, words);
+    ah.tmux('new-window', '-d', '-t', 'it', '-n', `asks-${i}`, `claude ${file}`);
+  }
+  await until(async () => (await windows()).filter((w) => w.name.startsWith('asks-')).length === all.length, 30_000, 'every agent is there');
+  browser = await chromium.launch({ executablePath: chrome });
+});
+
+after(async () => {
+  await browser?.close();
+  if (ah) await cleanup(ah);
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+});
+
+const files = new Map<string, [file: string, window: string]>();
+const windows = async (): Promise<{ uid: string; id: string; name: string }[]> => (await http(ah, 'GET', '/api/state')).json().windows;
+const asks = (name: string) => writeFileSync(`${files.get(name)![0]}.go`, '');
+const rowsOf = async (name: string) => Number(ah.tmux('display-message', '-p', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, '#{window_height}'));
+
+/** Its terminal, attached and at rest; `told`: every size sent to the host, `sent`: everything else. */
+async function open(name: string, width: number, height: number, font: number, options: BrowserContextOptions, on = browser, first?: (page: Page) => Promise<unknown>) {
+  const uid = (await windows()).find((w) => w.name === files.get(name)![1])!.uid;
+  const ctx = await on.newContext({ ...options, viewport: { width, height } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15_000);
+  await first?.(page);
+  const told: number[] = [];
+  const sent: { t: string; d?: string; n?: number }[] = [];
+  page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => {
+    if (typeof payload !== 'string' || !/^\{"t":"[irs]"/.test(payload)) return;
+    const said = JSON.parse(payload);
+    if (said.t === 'r') told.push(said.r);
+    else sent.push(said);
+  }));
+  await page.addInitScript((size) => {
+    localStorage.setItem('ah.view', 'terminal');
+    localStorage.setItem('ah.termFont', String(size));
+  }, font);
+  await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.xterm-rows', { hasText: 'earlier words 60' }).waitFor();
+  await page.waitForTimeout(500);
+  return { ctx, page, told, sent };
+}
+
+/** What the card offers and how tall it is, on every frame for so long: each other one once, in order. */
+const cards = (page: Page, ms: number) => page.evaluate((ms) => new Promise<string[]>((done) => {
+  const seen: string[] = [];
+  const end = performance.now() + ms;
+  const look = () => {
+    const card = document.querySelector<HTMLElement>('.ask-banner');
+    const now = card ? `${[...card.querySelectorAll('button')].some((b) => /^\s*(1\s*)?Yes\s*$/.test(b.innerText)) ? 'Yes' : 'no Yes'}, ${card.offsetHeight} px` : 'no card';
+    if (seen.at(-1) !== now) seen.push(now);
+    if (performance.now() < end) requestAnimationFrame(look);
+    else done(seen);
+  };
+  look();
+}), ms);
+
+/** The words of the terminal in sight: under its room's top edge and over the card, whole rows only. */
+const inSight = (page: Page) => page.evaluate(() => {
+  const [top, foot] = [document.querySelector('.term')!.getBoundingClientRect().top, document.querySelector('.ask-folded, .ask-banner')!.getBoundingClientRect().top];
+  return [...document.querySelectorAll<HTMLElement>('.xterm-rows > div')].filter((r) => { const at = r.getBoundingClientRect(); return at.top >= top - 1 && at.bottom <= foot; }).map((r) => r.innerText.trimEnd()).filter(Boolean);
+});
+
+test('a card over the terminal keeps its Yes, and the host is told no other size for it', { skip, timeout: 90_000 }, async () => {
+  const wrong: string[] = [];
+  await Promise.all(CASES.map(async ([name, width, height, , font, options]) => {
+    const { ctx, page, told } = await open(name, width, height, font, options);
+    const rows = await rowsOf(name);
+    told.length = 0;
+    asks(name);
+    await page.locator('.ask-banner').waitFor();
+    // Three of the host's readings and more: the loop turned at each.
+    const seen = await cards(page, 7000);
+    const now = await rowsOf(name);
+    if (seen.length !== 1 || !seen[0].startsWith('Yes') || told.length || now !== rows) wrong.push(`${name}: the card said ${seen.join(' → ')}; the host was told ${told.join(', ') || 'nothing'}; its window had ${rows} rows and has ${now}`);
+    else if (!(await inSight(page)).some((l) => l.includes('2. No'))) wrong.push(`${name}: the agent's last words aren't over the card, but ${(await inSight(page)).join(' | ')}`);
+    await ctx.close();
+  }));
+  assert.deepEqual(wrong, []);
+});
+
+test("a wheel shows the request's first rows, then the host's history, and comes back", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open('scrolled', 1280, 600, 14, {});
+  asks('scrolled');
+  await page.locator('.ask-banner').waitFor();
+  await page.waitForTimeout(600);
+  assert.ok(!(await inSight(page)).some((l) => l.includes('Bash command')), 'its beginning is out of sight, or this shows nothing');
+  const at = (await page.locator('.term').boundingBox())!;
+  await page.mouse.move(at.x + 200, at.y + 60);
+  sent.length = 0;
+  const wheel = async (by: number, until: string) => {
+    for (let i = 0; i < 60 && !(await inSight(page)).some((l) => l.includes(until)); i++) await page.mouse.wheel(0, by);
+    assert.ok((await inSight(page)).some((l) => l.includes(until)), `${until} in sight: ${(await inSight(page)).join(' | ')}`);
+  };
+  await wheel(-20, 'Bash command');
+  assert.deepEqual(sent, [], 'none of it was a scroll for the host');
+  await wheel(20, '2. No');
+  assert.deepEqual(sent, []);
+  // All the way up, and on.
+  for (let i = 0; i < 60; i++) await page.mouse.wheel(0, -20);
+  await until(() => Promise.resolve(sent.length > 0), 5000, 'the rest is for the host');
+  await ctx.close();
+});
+
+test('so does a finger', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, sent } = await open('touched', 390, 676, 12, PHONE);
+  asks('touched');
+  await page.locator('.ask-banner').waitFor();
+  await page.waitForTimeout(600);
+  const cdp = await ctx.newCDPSession(page);
+  const at = (await page.locator('.term').boundingBox())!;
+  const drag = async (by: number) => {
+    const [x, y] = [at.x + 150, at.y + (by > 0 ? 8 : 100)];
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (by * i) / 8 }] });
+    await page.waitForTimeout(120); // held at its end: no flick
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  };
+  sent.length = 0;
+  for (let i = 0; i < 6 && !(await inSight(page)).some((l) => l.includes('Bash command')); i++) await drag(48);
+  assert.ok((await inSight(page)).some((l) => l.includes('Bash command')), `its beginning: ${(await inSight(page)).join(' | ')}`);
+  assert.deepEqual(sent, [], 'none of it was a scroll for the host');
+  for (let i = 0; i < 12 && !sent.length; i++) await drag(90);
+  assert.ok(sent.length && sent.every((s) => s.t === 's' && s.n! > 0), `the rest is for the host, to scroll back: ${JSON.stringify(sent)}`);
+  await ctx.close();
+});
+
+test('a real change of its room does reach the host, with the card there', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, told } = await open('resized', 1280, 800, 14, {});
+  asks('resized');
+  await page.locator('.ask-banner').waitFor();
+  const rows = await rowsOf('resized');
+  told.length = 0;
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await until(async () => (await rowsOf('resized')) < rows, 5000, 'fewer rows');
+  assert.ok(told.length > 0);
+  assert.deepEqual((await cards(page, 2000)).map((c) => c.split(',')[0]), ['Yes']);
+  assert.ok((await inSight(page)).some((l) => l.includes('2. No')), 'its last words over the card');
+  await ctx.close();
+});
+
+test('a phone and a desktop on one session: neither card changes the window under the other', { skip, timeout: 60_000 }, async () => {
+  const desk = await open('shared', 1280, 724, 14, {});
+  const phone = await open('shared', 390, 676, 12, PHONE);
+  const rows = await rowsOf('shared');
+  desk.told.length = phone.told.length = 0;
+  asks('shared');
+  await Promise.all([desk, phone].map(({ page }) => page.locator('.ask-banner').waitFor()));
+  const [a, b] = await Promise.all([desk, phone].map(({ page }) => cards(page, 6000)));
+  assert.deepEqual({ desk: a.map((c) => c.split(',')[0]), phone: b.map((c) => c.split(',')[0]), told: [...desk.told, ...phone.told], rows: await rowsOf('shared') }, { desk: ['Yes'], phone: ['Yes'], told: [], rows });
+  await desk.ctx.close();
+  await phone.ctx.close();
+});
+
+test("a phone's smaller window doesn't raise a desktop's terminal by the dots tmux fills it up with", { skip, timeout: 60_000 }, async () => {
+  const desk = await open('large', 1280, 900, 14, {});
+  const phone = await open('large', 390, 676, 12, PHONE);
+  asks('large');
+  await Promise.all([desk, phone].map(({ page }) => page.locator('.ask-banner').waitFor()));
+  await phone.page.setViewportSize({ width: 390, height: 370 });
+  await until(async () => (await rowsOf('large')) < 20, 5000, "the phone's size");
+  await desk.page.waitForTimeout(500);
+  assert.ok((await inSight(desk.page)).some((l) => l.includes('2. No')), `its words, not ${JSON.stringify((await inSight(desk.page)).slice(0, 3))}`);
+  await desk.ctx.close();
+  await phone.ctx.close();
+});
+
+/** Scrolled up to its beginning, with the last words out of sight under the card. */
+async function scrolledUp(name: string) {
+  const at = await open(name, 1280, 600, 14, {});
+  asks(name);
+  await at.page.locator('.ask-banner').waitFor();
+  await at.page.waitForTimeout(600);
+  const box = (await at.page.locator('.term').boundingBox())!;
+  await at.page.mouse.move(box.x + 200, box.y + 60);
+  // Only as far as the page has it hidden: past that the wheel is tmux's, back through its history.
+  for (let i = 0; i < 40 && (await inSight(at.page)).some((l) => l.includes('2. No')); i++) await at.page.mouse.wheel(0, -20);
+  await at.page.waitForTimeout(200);
+  assert.ok(!(await inSight(at.page)).some((l) => l.includes('2. No')), 'scrolled up, or this shows nothing');
+  return at;
+}
+
+test("the next request's last words stand over its card, wherever you had scrolled to", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await scrolledUp('next');
+  writeFileSync(`${files.get('next')![0]}.next`, command(8).replaceAll('rotate', 'publish'));
+  await page.locator('.ask-banner', { hasText: 'publish' }).waitFor();
+  await page.waitForTimeout(500);
+  assert.ok((await inSight(page)).some((l) => l.includes('2. No')), (await inSight(page)).join(' | '));
+  await ctx.close();
+});
+
+test('typing brings the last words back over the card', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await scrolledUp('typed');
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(150);
+  assert.ok((await inSight(page)).some((l) => l.includes('2. No')), (await inSight(page)).join(' | '));
+  await ctx.close();
+});
+
+/** What of the card is in sight: under its own edge, over the keys, and not behind what it asks. */
+const card = (page: Page) => page.evaluate(() => {
+  const foot = document.querySelector<HTMLElement>('.term-foot')!;
+  const said = document.querySelector<HTMLElement>('.ask-command')!;
+  const line = parseFloat(getComputedStyle(said).lineHeight);
+  const answers = [...document.querySelectorAll<HTMLElement>('.ask-banner .ask-option')];
+  const seen = (e: Element) => {
+    let { top, bottom } = e.getBoundingClientRect();
+    bottom = Math.min(bottom, document.querySelector('.keybar')?.getBoundingClientRect().top ?? innerHeight);
+    for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const b = p.getBoundingClientRect(); [top, bottom] = [Math.max(top, b.top), Math.min(bottom, b.bottom)]; }
+    return { top, bottom, high: bottom - top };
+  };
+  const start = foot.scrollTop;
+  const max = foot.scrollHeight - foot.clientHeight;
+  const reached = new Set<number>();
+  const wrong: string[] = [];
+  let yes = 0;
+  // As it opens, then wherever it can be scrolled to.
+  for (const at of [start, ...Array.from({ length: Math.ceil(max / 6) + 1 }, (_, i) => Math.min(max, i * 6))]) {
+    foot.scrollTop = at;
+    const under = document.querySelector('.ask-summary')!.getBoundingClientRect().bottom;
+    const high = (o: Element) => { const { top, bottom } = seen(o); return bottom - Math.max(top, under); };
+    answers.forEach((o, i) => high(o) >= o.offsetHeight - 1 && reached.add(i));
+    if (foot.classList.contains('no-room') || !answers.some((o) => /Yes/.test(o.innerText) && high(o) > 3)) continue;
+    yes++;
+    const [all, words] = [document.querySelector('.ask-banner .ask-all'), said.getBoundingClientRect()];
+    if (seen(said).top > words.top + 1 || seen(said).bottom < words.top + line - 1) wrong.push(`at ${at} its beginning is out of sight`);
+    if (said.scrollHeight > said.clientHeight + 1 && !said.classList.contains('open') && (!all || seen(all).high < 20)) wrong.push(`at ${at} it's cut without a word`);
+  }
+  foot.scrollTop = start;
+  return { none: foot.classList.contains('no-room'), says: seen(document.querySelector('.no-room-words')!).high > 10, yes, wrong: wrong.slice(0, 2), reached: reached.size, answers: answers.length, lines: said.clientHeight / line, free: foot.getBoundingClientRect().top - document.querySelector('.term')!.getBoundingClientRect().top };
+});
+
+/** The card at each of ten frames, when it isn't the same at all of them. */
+const restless = (page: Page) => page.evaluate(() => new Promise<string[]>((done) => {
+  const seen: string[] = [];
+  const look = () => {
+    const foot = document.querySelector<HTMLElement>('.term-foot')!;
+    seen.push(JSON.stringify([foot.getBoundingClientRect().top, foot.scrollTop, document.querySelector('.ask-option')!.getBoundingClientRect().top, foot.parentElement!.style.cssText]));
+    if (seen.length < 10) requestAnimationFrame(look);
+    else done([...new Set(seen)].slice(0, 3));
+  };
+  requestAnimationFrame(look);
+}).then((seen) => (seen.length > 1 ? seen : [])));
+
+for (const [size, width, options] of SWEEPS)
+  test(`${size}: at any height, wherever its card is scrolled to, a Yes has the beginning of what it's for over it`, { skip, timeout: 90_000 }, async () => {
+    const wrong: string[] = [];
+    let yes = 0;
+    await Promise.all(KINDS.map(async ({ kind, answers }) => {
+      const name = `${size} ${kind} ${answers}`;
+      const { ctx, page } = await open(name, width, 760, 14, options);
+      // The host sees all of it throughout: only the card can take its Yes away.
+      ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+      asks(name);
+      await page.locator('.ask-banner .ask-option').first().waitFor();
+      const heights = [760, 520, 460, 430, 400, 390, 370, 340, 320, 300, 280, 260, 220];
+      for (const height of [...heights, ...heights.toReversed()]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(150);
+        const moves = await restless(page);
+        if (moves.length) wrong.push(`${name}, ${height} px: it doesn't stand still: ${moves.join(' ')}`);
+        const at = await card(page);
+        if (at.yes) yes++;
+        // Nothing lies over it: its answers are there to press, also at the end of the card.
+        for (const end of at.none ? [] : height === 390 || height === 340 ? [false, true] : [false]) {
+          const began = await page.locator('.term-foot').evaluate((e, end) => { const was = e.scrollTop; if (end) e.scrollTop = e.scrollHeight; return was; }, end);
+          if (end) await page.waitForTimeout(200);
+          await page.waitForFunction(() => !document.querySelector('.term-foot.unseen'), undefined, { timeout: 2000 }).catch(() => wrong.push(`${name}, ${height} px: its answers take no press${end ? ' at its end' : ''}`));
+          await page.locator('.term-foot').evaluate((e, was) => { e.scrollTop = was; }, began);
+        }
+        if (at.wrong.length || (at.none ? !at.says || height > 380 : at.reached < at.answers)) wrong.push(`${name}, ${height} px: ${JSON.stringify(at)}`);
+      }
+      await ctx.close();
+    }));
+    assert.deepEqual(wrong, []);
+    assert.ok(yes > 80, `a Yes at ${yes} heights`);
+  });
+
+test("the terminal's last two rows stand over the card in a low window, also with large text", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open('low', 1280, 440, 14, {});
+  asks('low');
+  await page.locator('.ask-banner').waitFor();
+  for (const font of [14, 22]) {
+    await page.evaluate((size) => localStorage.setItem('ah.termFont', String(size)), font);
+    if (font > 14) await page.reload();
+    await page.locator('.ask-banner').waitFor();
+    await page.waitForTimeout(1000);
+    const rows = await inSight(page);
+    assert.ok(rows.length >= 2 && rows.at(-1)!.includes('2. No'), `at ${font} px: ${JSON.stringify(rows)}`);
+  }
+  await ctx.close();
+});
+
+test('"Show all" in a low window shows more, and the answers are still a scroll away', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open('opened', 1280, 420, 14, {});
+  asks('opened');
+  const all = page.locator('.ask-banner .ask-all');
+  await all.waitFor();
+  await page.waitForTimeout(700);
+  const before = await card(page);
+  await all.click();
+  await page.waitForTimeout(400);
+  const after = await card(page);
+  assert.ok(after.lines >= before.lines + 4, `${before.lines} lines, then ${after.lines}`);
+  assert.deepEqual([after.wrong, after.reached], [[], after.answers]);
+  await ctx.close();
+});
+
+for (const [name, width, height, options] of [['moved', 1280, 340, {}], ['moved by a finger', 844, 390, PHONE], ['moved on a narrow phone', 390, 370, PHONE]] as [string, number, number, BrowserContextOptions][])
+  test(`${name === 'moved' ? 'a wheel' : 'a finger'} on an answer at ${width}x${height} moves the card, which says there's more, and answers nothing`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(name, width, 760, 14, options);
+    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    asks(name);
+    await page.locator('.ask-banner .ask-option').first().waitFor();
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+    const last = page.locator('.ask-banner .ask-option').last();
+    const more = () => page.locator('.term-foot').evaluate((e) => e.matches('.more-below') && getComputedStyle(e, '::after').opacity === '1');
+    assert.ok(await more(), 'a sign of the answers below');
+    const at = (await page.locator('.ask-banner .ask-option').first().boundingBox())!;
+    const [x, y] = [at.x + 60, at.y + 20];
+    if (name === 'moved') {
+      await page.mouse.move(x, y);
+      for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 40);
+    } else {
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 18; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - i * 10 }] });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    await page.waitForTimeout(400);
+    const edge = await page.locator('.term-foot').evaluate((e) => e.getBoundingClientRect().bottom);
+    const box = (await last.boundingBox())!;
+    assert.ok(box.y + box.height <= edge + 1, `the last answer ends at ${box.y + box.height}, the card's room at ${edge}`);
+    assert.ok(!(await more()), 'at its end no sign of more');
+    assert.ok(!existsSync(`${files.get(name)![0]}.got`), 'the agent heard nothing');
+    await ctx.close();
+  });
+
+test("the key that approves does nothing where the card has no room for what it asks", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open('chord', 1280, 760, 14, {});
+  ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get('chord')![1])!.id, 'window-size', 'manual');
+  asks('chord');
+  await page.locator('.ask-banner .ask-option').first().waitFor();
+  await page.setViewportSize({ width: 1280, height: 170 });
+  await page.locator('.no-room-words').waitFor();
+  await page.waitForTimeout(1500); // past every pause a fresh request asks for
+  await page.keyboard.press('Control+Alt+Enter');
+  await page.waitForTimeout(1200);
+  assert.ok(!existsSync(`${files.get('chord')![0]}.got`), 'the agent heard nothing');
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Control+Alt+Enter');
+  await until(async () => existsSync(`${files.get('chord')![0]}.got`), 5000, 'with room for it, it approves');
+  await ctx.close();
+});
+
+for (const [name, width, height, options] of ANOTHER)
+  test(`${name}: with the card scrolled to its answers the next request still starts at its beginning, its Yes under its command`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(name, width, 760, 14, options);
+    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    asks(name);
+    await page.locator('.ask-banner .ask-option').first().waitFor();
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+    const foot = page.locator('.term-foot');
+    for (const [i, program] of ['publish', 'revoke', 'expire'].entries()) {
+      const began = await foot.evaluate((e) => e.scrollTop);
+      if (i === 1) await page.locator('.ask-banner .ask-all').click();
+      await foot.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await page.waitForTimeout(200);
+      assert.ok((await foot.evaluate((e) => e.scrollTop)) > began + 5, 'scrolled, or this shows nothing');
+      writeFileSync(`${files.get(name)![0]}.next`, command(8, 4).replaceAll('rotate', program));
+      await page.locator('.ask-command', { hasText: program }).waitFor();
+      await page.waitForTimeout(400);
+      const at = await page.evaluate(() => {
+        const [foot, said, yes] = ['.term-foot', '.ask-command', '.ask-banner .ask-option'].map((q) => document.querySelector<HTMLElement>(q)!.getBoundingClientRect());
+        return { scrolled: document.querySelector('.term-foot')!.scrollTop, said: said.top - foot.top, yes: yes.top - said.bottom, below: foot.bottom - yes.bottom, open: !!document.querySelector('.ask-command.open') };
+      });
+      assert.ok(at.said >= 0 && at.yes >= 0 && at.below >= 0 && !at.open && Math.abs(at.scrolled - began) <= 1, `${program}: ${JSON.stringify(at)}, the first began at ${began}`);
+      const seen = await card(page);
+      assert.deepEqual([seen.none, seen.wrong, seen.reached], [false, [], 4]);
+    }
+    await ctx.close();
+  });
+
+for (const [name, width, height, n] of NOTICED)
+  test(`${name}: at ${width}x${height} what the card asks is in sight, and so is a Yes under it`, { skip, timeout: 60_000 }, async () => {
+    // The host sees all of it, however low the page.
+    const { ctx, page } = await open(name, width, 760, 12, PHONE);
+    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    asks(name);
+    await page.locator('.ask-banner .ask-option').first().waitFor();
+    await page.setViewportSize({ width, height });
+    await page.locator('.ask-banner .ask-command').waitFor();
+    for (const other of others(name, n)) asks(other);
+    await page.waitForFunction((n) => document.querySelectorAll('.nudge').length === n, n);
+    await page.waitForTimeout(700);
+    const lies = (stack: string) => page.evaluate((stack) => {
+      const at = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const [notice, card, said, yes] = [at(stack), at('.term-foot'), at('.ask-banner .ask-command'), at('.ask-banner .ask-option')];
+      const over = (r: DOMRect) => Array.from({ length: Math.ceil(r.height) }, (_, i) => document.elementFromPoint(r.left + r.width / 2, r.top + i)).filter((e) => !e?.closest('.ask-banner')).length;
+      return { over: over(said), yes: over(yes), whole: notice.top >= 0, places: `${stack} ${notice.top}-${notice.bottom}, card ${card.top}-${card.bottom}, command ${said.top}-${said.bottom}` };
+    }, stack);
+    const seen = [await lies('.nudge-stack')];
+    // A word of ah's own as well, one line and two.
+    for (const word of ['Copied the link', "Couldn't copy the link: this browser keeps the clipboard to itself"]) {
+      await page.evaluate((word) => window.dispatchEvent(new CustomEvent('ah:toast', { detail: word })), word);
+      await page.locator('.toast', { hasText: word }).waitFor();
+      await page.waitForTimeout(700);
+      seen.push(await lies('.toast-stack'));
+      await page.waitForFunction(() => !document.querySelector('.toast'), undefined, { timeout: 12_000 });
+    }
+    assert.deepEqual(seen.filter((s) => s.over || s.yes || !s.whole), [], seen.map((s) => s.places).join('; '));
+    await ctx.close();
+  });
+
+// Whatever that is: no list of names, but what's on top where the command is read.
+for (const [engine, type, path] of ENGINES)
+  test(`${engine}: with anything over what the card asks, no press and no key answers it, nor the press that takes it away`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const name = `covered in ${engine}`;
+    const { ctx, page } = await open(name, 1280, 700, 14, {}, own ?? browser);
+    asks(name);
+    const yes = page.locator('.ask-banner .ask-option').first();
+    await yes.waitFor();
+    await page.waitForTimeout(1200);
+    const heard = async (what: string) => {
+      await page.waitForTimeout(700);
+      assert.equal(existsSync(`${files.get(name)![0]}.got`), false, what);
+    };
+    const at = (await yes.boundingBox())!;
+    const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    const faded = () => yes.evaluate((e) => getComputedStyle(e).opacity !== '1');
+    assert.equal(await faded(), false);
+    /** Over the command's second line alone, or over all of it; `goes` with the next press, as a menu does. */
+    const cover = (all: boolean, goes = false) => page.evaluate(([all, goes]) => {
+      const said = document.querySelector('.ask-command')!.getBoundingClientRect();
+      const line = parseFloat(getComputedStyle(document.querySelector('.ask-command')!).lineHeight);
+      const over = document.body.appendChild(document.createElement('aside'));
+      over.id = 'over';
+      over.style.cssText = `position:fixed;z-index:9999;background:#888;left:${said.left}px;width:${all ? said.width : 60}px;top:${said.top + (all ? 0 : line)}px;height:${all ? said.height : line}px`;
+      if (goes) window.addEventListener('pointerdown', () => over.remove(), { capture: true, once: true });
+    }, [all, goes] as const);
+    const uncover = () => page.evaluate(() => document.getElementById('over')?.remove());
+    for (const all of [true, false]) {
+      await cover(all);
+      await press();
+      await heard('a press at once');
+      assert.equal(await faded(), true, 'and it looks so');
+      await press();
+      await heard('a press');
+      await page.locator('.ask-panel').evaluate((e: HTMLElement) => e.focus());
+      await page.keyboard.press('1');
+      await heard('its digit');
+      await yes.evaluate((e: HTMLElement) => e.focus());
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
+      await heard('Enter and Space on it');
+      await page.keyboard.press('Control+Alt+Enter');
+      await heard('the key that approves');
+      await uncover();
+      await press();
+      await heard('a press as it goes');
+      assert.equal(await faded(), false, 'and it looks itself again');
+    }
+    await cover(true, true);
+    await page.waitForTimeout(400);
+    await press();
+    await heard('the press that takes it away');
+    await until(async () => !(await faded()), 5000, 'it looks itself again');
+    await press();
+    await until(() => existsSync(`${files.get(name)![0]}.got`), 5000, 'with nothing over it one press answers');
+    await ctx.close();
+  });
+
+for (const [name, width, height, options] of CUT)
+  test(`${name}: a request the host sees only the end of says so, and offers every answer its terminal shows, Yes and No`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(name, width, height, 12, options);
+    asks(name);
+    await page.locator('.ask-banner .ask-cut').waitFor();
+    await page.waitForTimeout(1200);
+    assert.deepEqual(await page.locator('.ask-banner .ask-label').allInnerTexts(), ['Yes', "Yes, and don't ask again for ./keys/rotate.sh", 'No, and tell Claude what to do differently']);
+    const seen = await card(page);
+    assert.deepEqual([seen.none, seen.wrong, seen.reached], [false, [], 3], JSON.stringify(seen));
+    const [note, foot] = await Promise.all(['.ask-cut', '.term-foot'].map(async (q) => (await page.locator(q).boundingBox())!));
+    assert.ok(note.y >= foot.y - 1 && note.y + note.height <= foot.y + foot.height + 1, 'the note is in sight');
+    const yes = page.locator('.ask-banner .ask-option').first();
+    // A mouse on a phone makes everything mouse-sized as it comes: the card moves, and that press rightly gives nothing.
+    await (options.hasTouch ? yes.tap() : yes.click());
+    await until(async () => existsSync(`${files.get(name)![0]}.got`), 5000, 'its Yes answers');
+    await ctx.close();
+  });
+
+/** What's in sight of the card, and of the terminal over it. */
+const over = (page: Page) => page.evaluate(() => {
+  const at = (q: string) => [...document.querySelectorAll<HTMLElement>(q)].filter((e) => e.offsetHeight).map((e) => e.getBoundingClientRect());
+  const [foot, room, row] = [at('.term-foot')[0], at('.term-room')[0], at('.xterm-rows > div')[0]];
+  return { answers: at('.term-foot .ask-option').length, bar: foot.height, rows: Math.floor((foot.top - room.top) / row.height), keyboard: document.activeElement?.className ?? '' };
+});
+
+for (const [name, width, height, options] of FOLDS) {
+  const [engine, type, path] = ENGINES.find(([e]) => name.endsWith(e)) ?? ENGINES[0];
+  test(`${name}: at ${width}x${height} "Read it in the terminal" puts the card aside for it, and Answer brings it back`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const { ctx, page, told } = await open(name, width, height, 12, options, own ?? browser);
+    asks(name);
+    const phone = !!options.hasTouch;
+    const press = (at: { x: number; y: number }) => (phone ? page.touchscreen.tap(at.x, at.y) : page.mouse.click(at.x, at.y));
+    const middle = async (l: ReturnType<Page['locator']>) => { const b = (await l.boundingBox())!; return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+    const got = () => existsSync(`${files.get(name)![0]}.got`);
+    const read = page.locator('button.ask-cut', { hasText: 'Read it in the terminal' });
+    await read.waitFor();
+    await page.waitForTimeout(900);
+    const before = await over(page);
+    assert.ok(before.rows < 6 && before.answers === 3, JSON.stringify(before));
+    if (phone) assert.ok((await read.boundingBox())!.height >= 44, 'a finger finds it');
+    const sizes = told.length;
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-1.png`) });
+    await press(await middle(read));
+    const bar = page.locator('.ask-folded');
+    await bar.waitFor();
+    await page.waitForTimeout(700);
+    const aside = await over(page);
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-2.png`) });
+    assert.ok(aside.answers === 0 && aside.bar <= 56 && aside.rows >= before.rows + 6, JSON.stringify([before, aside]));
+    assert.doesNotMatch(aside.keyboard, /xterm-helper/, 'the terminal has the keyboard once you go there');
+    assert.ok((await inSight(page)).some((l) => l.includes('No, and tell Claude')), (await inSight(page)).slice(-3).join(' | '));
+    // Pressed twice, the second press lands where the card has just come back.
+    const answer = await middle(bar.getByRole('button', { name: 'Answer' }));
+    await press(answer);
+    await press(answer);
+    await page.waitForTimeout(100);
+    await press(answer);
+    await page.waitForTimeout(900);
+    const back = await over(page);
+    if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-3.png`) });
+    assert.deepEqual([back.answers, back.bar, got()], [3, before.bar, false], 'as it was, and nothing answered');
+    assert.equal(told.length, sizes, 'the host is told no size for it');
+    const yes = page.locator('.ask-banner .ask-option').first();
+    await (phone ? yes.tap() : yes.click());
+    await until(got, 5000, 'its Yes answers');
+    await bar.waitFor({ state: 'detached' });
+    await ctx.close();
+  });
+}
+
+test('a card with room can be folded too, at no cost of a row; the next request comes with its card', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded anywhere';
+  const { ctx, page } = await open(name, 1280, 720, 12, {});
+  asks(name);
+  const small = page.getByRole('button', { name: 'Fold this card' });
+  await small.waitFor();
+  await page.waitForTimeout(600);
+  assert.equal(await page.locator('button.ask-cut', { hasText: 'Read it in the terminal' }).count(), 0, 'all of it is there');
+  const high = () => page.evaluate(() => document.querySelector<HTMLElement>('.ask-banner')!.offsetHeight);
+  const was = await high();
+  await page.addStyleTag({ content: '.ask-fold { display: none !important; }' }).then(async (tag) => { assert.equal(await high(), was, 'no row of its own'); await tag.evaluate((el) => el.remove()); });
+  await small.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.ask-folded').waitFor();
+  assert.doesNotMatch((await over(page)).keyboard, /xterm-helper/);
+  // The key that approves gives no answer that isn't in sight.
+  await page.waitForTimeout(600);
+  await page.keyboard.press('Control+Alt+Enter');
+  await page.waitForTimeout(600);
+  const got = () => existsSync(`${files.get(name)![0]}.got`);
+  assert.ok(!got(), 'the agent heard nothing');
+  // By key it comes back with the keyboard on the question; held down, that key answers nothing.
+  await page.getByRole('button', { name: 'Answer', exact: true }).focus();
+  for (let i = 0; i < 20; i++) { await page.keyboard.down('Enter'); await page.waitForTimeout(50); }
+  await page.keyboard.up('Enter');
+  await page.waitForFunction(() => document.activeElement?.closest('.ask-panel'));
+  await page.waitForTimeout(300);
+  assert.ok(!got(), 'a key held down answers nothing');
+  await small.click();
+  await page.locator('.ask-folded').waitFor();
+  writeFileSync(`${files.get(name)![0]}.next`, command(8).replaceAll('rotate', 'publish'));
+  await page.locator('.ask-banner', { hasText: 'publish' }).waitFor();
+  assert.equal(await page.locator('.ask-folded').count(), 0);
+  assert.ok(!got(), 'and nothing was answered');
+  await ctx.close();
+});
+
+/** A key held down as a keyboard repeats it, or pressed twice in a row. */
+const held = async (page: Page, key: string) => { for (let i = 0; i < 12; i++) { await page.keyboard.down(key); await page.waitForTimeout(i ? 33 : 500); } await page.keyboard.up(key); };
+const twice = async (page: Page, key: string) => { await page.keyboard.press(key); await page.waitForTimeout(120); await page.keyboard.press(key); };
+
+for (const [engine, type, path] of ENGINES) {
+  const name = `cut, by key in ${engine}`;
+  test(`${name}: the key that folds the card never reaches the agent, held or pressed twice; Shift+Tab goes to the terminal`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const { ctx, page } = await open(name, 1280, 420, 12, {}, own ?? browser);
+    asks(name);
+    const got = () => existsSync(`${files.get(name)![0]}.got`);
+    const bar = page.locator('.ask-folded');
+    const folds = [page.locator('button.ask-cut', { hasText: 'Read it in the terminal' }), page.getByRole('button', { name: 'Fold this card' })];
+    for (const by of folds)
+      for (const [how, press, key] of [['held', held, 'Enter'], ['twice', twice, 'Enter'], ['twice', twice, 'Space']] as const) {
+        await by.waitFor();
+        await page.waitForTimeout(600);
+        await by.focus();
+        await press(page, key);
+        await page.waitForTimeout(500);
+        if (process.env.AH_SHOTS && how === 'held') await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}.png`) });
+        assert.deepEqual([got(), await bar.count()], [false, 1], `${key} ${how}: the agent heard nothing, and the card stays aside`);
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Answer');
+        await held(page, 'Enter');
+        await bar.waitFor({ state: 'detached' });
+        await page.waitForTimeout(500);
+        assert.ok(!got(), 'nor of the way back');
+      }
+    await folds[0].focus();
+    await page.keyboard.press('Enter');
+    await bar.waitFor();
+    await page.keyboard.press('Shift+Tab');
+    assert.match((await over(page)).keyboard, /xterm-helper/);
+    await page.keyboard.press('x');
+    await until(got, 5000, 'the terminal takes keys again');
+    await ctx.close();
+  });
+}
+
+/** What the stand-in shows once its request is over: its empty box. */
+const OVER = [' All done.', '─'.repeat(100), ' ❯ ', '─'.repeat(100)].join('\n');
+for (const [engine, type, path] of ENGINES)
+  for (const on of ['bar', 'Answer'] as const) {
+    const name = `over, on ${on} in ${engine}`;
+    test(`${name}: the terminal has the keyboard again as the request ends, but for a key still down`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+      const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+      t.after(() => own?.close());
+      const { ctx, page } = await open(name, 1280, 720, 12, {}, own ?? browser);
+      asks(name);
+      const got = () => existsSync(`${files.get(name)![0]}.got`);
+      const small = page.getByRole('button', { name: 'Fold this card' });
+      await small.waitFor();
+      await page.waitForTimeout(600);
+      await small.focus();
+      await page.keyboard.press('Enter');
+      await page.locator('.ask-folded').waitFor();
+      if (on === 'Answer') await page.keyboard.press('Tab');
+      const key = on === 'bar' ? 'Enter' : 'Shift';
+      const foot = page.locator('.term-foot');
+      writeFileSync(`${files.get(name)![0]}.next`, OVER);
+      for (let i = 0; i < 300 && (await foot.count()); i++) { await page.keyboard.down(key); await page.waitForTimeout(33); }
+      assert.equal(await foot.count(), 0);
+      for (let i = 0; i < 12; i++) { await page.keyboard.down(key); await page.waitForTimeout(33); }
+      await page.waitForTimeout(400);
+      assert.ok(!got(), 'a key still down says nothing');
+      await page.keyboard.up(key);
+      assert.match((await page.evaluate(() => document.activeElement!.className)), /xterm-helper/);
+      await page.keyboard.press('x');
+      await until(got, 5000, 'the next one is the terminal’s');
+      await ctx.close();
+    });
+  }
+
+test('on a tablet with a keyboard whose first key is Enter, the bar has the keyboard too', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded on a tablet';
+  const { defaultBrowserType: _, ...tablet } = devices['iPad Pro 11 landscape'];
+  const { ctx, page } = await open(name, 1194, 834, 12, tablet);
+  asks(name);
+  const small = page.getByRole('button', { name: 'Fold this card' });
+  await small.waitFor();
+  await page.waitForTimeout(600);
+  await small.focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.ask-folded').waitFor();
+  assert.match(await page.evaluate(() => document.activeElement!.className), /term-foot/);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Answer');
+  await ctx.close();
+});
+
+test('a card with a plain Approve comes back by key without a key for the terminal', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded by key, a plain Approve';
+  const { ctx, page } = await open(name, 1280, 720, 12, {}, browser, olderHost);
+  asks(name);
+  await page.locator('.ask-banner .actions .btn', { hasText: 'Approve' }).waitFor();
+  await page.waitForTimeout(600);
+  await page.getByRole('button', { name: 'Fold this card' }).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.ask-folded').waitFor();
+  await page.getByRole('button', { name: 'Answer', exact: true }).focus();
+  await held(page, 'Enter');
+  await page.locator('.ask-folded').waitFor({ state: 'detached' });
+  await page.waitForTimeout(500);
+  assert.ok(!existsSync(`${files.get(name)![0]}.got`), 'the agent heard nothing');
+  assert.doesNotMatch((await over(page)).keyboard, /xterm-helper/);
+  await ctx.close();
+});
+
+test('where the card has no room for its answers, it can be put aside to give them in the terminal', { skip, timeout: 60_000 }, async () => {
+  const name = 'folded without room';
+  const { ctx, page } = await open(name, 390, 300, 12, PHONE);
+  asks(name);
+  await page.locator('.term-foot.no-room').waitFor();
+  await page.waitForTimeout(500);
+  const before = await over(page);
+  if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-1.png`) });
+  assert.ok(!(await page.locator('.with-keyboard').isVisible()), 'no keyboard to close');
+  await page.evaluate(() => (document.documentElement.dataset.keyboard = ''));
+  assert.equal((await page.locator('.no-room-words > p').innerText()).trim(), 'No room here to show what it asks beside its answers. Close the keyboard for more.');
+  await page.evaluate(() => delete document.documentElement.dataset.keyboard);
+  await page.getByRole('button', { name: 'Answer it in the terminal' }).tap();
+  await page.locator('.ask-folded').waitFor();
+  await page.waitForTimeout(500);
+  if (process.env.AH_SHOTS) await page.screenshot({ path: join(process.env.AH_SHOTS, `${name}-2.png`) });
+  const aside = await over(page);
+  assert.ok(aside.rows > before.rows, JSON.stringify([before, aside]));
+  await ctx.close();
+});

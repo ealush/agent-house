@@ -67,6 +67,24 @@ the TUI captures the mouse); links open; Unicode 11 widths.
 - **Answer card** under the terminal while it waits: the ask summary and the
   picker's options as rows (SES-7, VIEW-6). With a keyboard, a question the agent
   draws its own picker for has no card: the picker is on the screen, with the keys on it.
+  On the web the card lies over the terminal's lower part and never changes the size the host is told
+  (`TerminalLook`): the host reads the request off that window, and a card that took a row from it lost its
+  own Yes, gave the row back, and so on. The terminal moves up so that its last words stand over the card; a
+  wheel or a finger shows the rows that went out of sight, then the history. The size goes out for a real change:
+  the window, the keyboard, the font size, the line that it asks you something. In a low window
+  things give way in this order (`cardRoom`): what it asks, to two lines with "Show all" under them; the card's
+  heading; the terminal's last two rows. Then the answers scroll, under what they answer, which stays: a Yes that can be
+  pressed never stands without the beginning of what it's for, and a sign that there's more of it, wherever the card is
+  scrolled to. A shadow at the card's edge says more answers are below (a fade drew them as switched off), and another request starts at its beginning. Where even that has no
+  room the card offers no answer, nor do its keys: it says so, and what gives it room (a taller window; the keyboard closed, on a phone
+  with it up), over a button to answer in the terminal. **The card folds**, to read the terminal it lies over: to one low bar, *Waiting for
+  you* and **Answer**, which brings it back as it was. The terminal then has its room. The keyboard stays on the bar, so the key that folds, held or pressed twice, never answers in the terminal: a click or Shift+Tab goes there. As the request ends the terminal has the keyboard again, but for a key still down. Where part of a
+  request may be missing and fewer than six rows are in sight, the line that says so is the button for it, *Read it in the terminal*;
+  elsewhere a small arrow in the heading's row is. Folded, no key approves; back again, its answers rest 400 ms, as a second press on
+  Answer lands on one. The next request comes with its card (told in the same second, it stays folded). Nor does the card give an answer while
+  anything lies over what it asks (`inSight.ts`: a menu, a notice, a phone's keyboard, by what is on top there), and for
+  400 ms after: its answers are faded, and no press or key gives one. A phone's notices keep off it (`corner.ts`). Typing and
+  the next request bring the terminal back to its last words.
 - **Terminal pool:** a terminal you leave is parked 4 s and adopted if you come
   back; "Attaching…" shows only after 400 ms.
 - Omarchy theme and font when Appearance is Omarchy (SET-2).
