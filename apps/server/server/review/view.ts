@@ -99,7 +99,7 @@ export function whoSaid(by: string, sessions: readonly SessionLite[]): string {
 export type StackRows = { layers: ReviewLayer[]; revs: ReviewRevision[]; findings: ReviewFinding[]; dispatches: ReviewDispatch[]; decisions: ReviewDecision[] };
 
 /** What else a view shows: the sessions that could own it, GitHub's stacks, the repo's merge methods, a sync in flight. */
-export type StackContext = { sessions: readonly SessionLite[]; natives: NativeStack[]; methods: MergeMethod[]; syncing: boolean; /** Why a layer's running merge can't be read about, if it can't. */ mergeUnread?: (pr: number) => string | undefined };
+export type StackContext = { sessions: readonly SessionLite[]; /** Where each message under way is, by its dispatch (ReviewDeps.messageAt). */ messages?: ReadonlyMap<number, 'queued' | 'delivered' | null>; natives: NativeStack[]; methods: MergeMethod[]; syncing: boolean; /** Why a layer's running merge can't be read about, if it can't. */ mergeUnread?: (pr: number) => string | undefined };
 
 /**
  * What a fix is compared with where you have reviewed nothing of its layer: the revision the last
@@ -123,6 +123,13 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     if (!uid && !key) return null;
     const sess = resolveSession(sessions, key, uid);
     return sess ? { uid: sess.uid, key: sess.key, title: sess.title, agent: sess.agent, status: sess.status, live: sess.live, branch: sess.branch } : { uid: uid ?? '', key: key ?? '', title: 'Ended session', agent: null, status: 'ended', live: false, branch: null };
+  };
+  // Where a sent message is, by the message itself: never "working" while it waits in the queue.
+  const underWay = (d: ReviewDispatch): Pick<DispatchView, 'phase' | 'asks'> => {
+    if (!ACTIVE_DISPATCH.includes(d.state) || !ctx.messages?.has(d.id)) return {};
+    const to = resolveSession(sessions, d.targetKey, d.targetUid);
+    const at = ctx.messages.get(d.id);
+    return { phase: at === 'queued' ? 'queued' : d.state === 'working' ? 'working' : (at ?? 'queued'), ...(to?.live && to.status === 'waiting' ? { asks: true as const } : {}) };
   };
   const firstOpen = layers.find((l) => l.state === 'open')?.pr ?? null;
   const views: LayerView[] = layers.map((l) => {
@@ -198,7 +205,7 @@ export function buildStackView(s: ReviewStack, rows: StackRows, ctx: StackContex
     const carried = d ? findings.filter((f) => f.dispatchId === d.id) : [];
     const settled = d?.state === 'no-push' && d.kind !== 'merge' && carried.length > 0 && carried.every((f) => f.state !== 'sent');
     const dv: DispatchView | null = d
-      ? { id: d.id, pr: d.pr, kind: d.kind, state: settled ? 'settled' : d.state, targetUid: d.targetUid, targetTitle: ownerOf(d.targetUid, d.targetKey)?.title ?? null, targetAgent: ownerOf(d.targetUid, d.targetKey)?.agent ?? null, sentAt: d.sentAt, doneAt: d.doneAt, findings: findings.filter((f) => f.dispatchId === d.id).map((f) => f.id), text: d.text }
+      ? { id: d.id, pr: d.pr, kind: d.kind, state: settled ? 'settled' : d.state, targetUid: d.targetUid, targetTitle: ownerOf(d.targetUid, d.targetKey)?.title ?? null, targetAgent: ownerOf(d.targetUid, d.targetKey)?.agent ?? null, sentAt: d.sentAt, doneAt: d.doneAt, findings: findings.filter((f) => f.dispatchId === d.id).map((f) => f.id), text: d.text, ...underWay(d) }
       : null;
     return {
       pr: l.pr,

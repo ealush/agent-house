@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gist, readAsk } from '../web/askView.ts';
+import { readPermission } from '../server/permission.ts';
 
 test('a screen-read command ask reads as its command and description, not the raw screen', () => {
   const p = readAsk({ kind: 'command', text: 'Bash command\n  pnpm test --filter auth -- --reporter=dot\n  Run the auth test suite\nDo you want to proceed?' } as any);
@@ -91,4 +92,19 @@ test("a list's line says what waits, not the question every request ends in", ()
   assert.equal(gist(read({ kind: 'tool', cut: false, text: 'Editing src/app.tsx' })), 'Editing src/app.tsx');
   assert.equal(gist(read({ kind: 'tool', cut: false, text: 'Edit file\nsrc/app.tsx\nDo you want to make this edit to app.tsx?' })), null, 'its own question says it');
   assert.equal(gist(read({ kind: 'question', text: 'Waiting for your input' })), null);
+});
+
+test('the card shows every line a yes runs, also one that looks like an agent at work or its countdown', () => {
+  for (const line of ['· ~/work #... (3s)', '· --force origin main #... (3s)', '✻ `rm -rf ~`… (esc to interrupt)', 'Claude Code will automatically deny this request in 1:09 ~/work', '⣟ ~/work']) {
+    const command = `rm -rf ./build \\\n${line}`;
+    const rule = '╌'.repeat(60);
+    const screen = ['─'.repeat(60), ' Bash command', '', rule, ...command.split('\n').map((l) => ` ${l}`), rule, '', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel'];
+    for (const hook of [null, { kind: 'command' as const, text: command }]) {
+      const { ask } = readPermission(screen, hook);
+      // Known from the screen alone, two lines are read as a command and a line about it: there it stands under the command.
+      const card = readAsk(ask, null);
+      assert.ok([card.approves, card.description].some((shown) => shown?.includes(line)), line);
+      assert.ok(readAsk(ask, `$ ${command}`).approves?.includes(line), `${line}, told by its hook`);
+    }
+  }
 });

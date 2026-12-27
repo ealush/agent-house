@@ -2480,6 +2480,10 @@ a.side-session {
   color: var(--accent);
 }
 
+/* A Deny on its own begins where the words over it do, in the Inbox as in a conversation. */
+.card-needs > .actions {
+  justify-content: flex-start;
+}
 .ask-banner .actions {
   justify-content: flex-start;
 }
@@ -2794,7 +2798,8 @@ a.side-session {
 }
 
 .key:active {
-  background: var(--line-2);
+  /* A step off its own face: a see-through colour let the terminal's ground through, black in the light theme. */
+  background: color-mix(in srgb, var(--text) 10%, var(--raised));
 }
 
 .key.mod.on {

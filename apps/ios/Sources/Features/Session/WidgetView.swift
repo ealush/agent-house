@@ -72,7 +72,7 @@ struct WidgetView: View {
             }
         case .choices(let prompt, let options):
             VStack(alignment: .leading, spacing: 10) {
-                if !prompt.isEmpty { AskWords.text(prompt, theme, on: .surface, style: .headline, links: true).font(.ah(.headline)).foregroundStyle(theme.text) }
+                if !prompt.isEmpty { AskWords.text(prompt, theme, on: .surface, style: .headline, links: true, breaksWords: true).font(.ah(.headline)).foregroundStyle(theme.text) }
                 // Each is an answer sent at once: a button, as a permission's are.
                 VStack(alignment: .leading, spacing: AnswerLayout.apart) {
                     ForEach(Array(options.enumerated()), id: \.offset) { i, option in
@@ -83,13 +83,13 @@ struct WidgetView: View {
                             reply(option.reply)
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {
-                                AskWords.text(option.label, theme, on: .surface)
-                                if let d = option.description { AskWords.text(d, theme, on: .surface, style: .footnote).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet, on: .surface)) }
+                                AskWords.text(option.label, theme, on: .surface, breaksWords: true)
+                                if let d = option.description { AskWords.text(d, theme, on: .surface, style: .footnote, breaksWords: true).font(.ah(.footnote)).foregroundStyle(theme.answer(\.quiet, on: .surface)) }
                             }
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: AnswerLayout.words(described: option.description != nil), alignment: .leading)
                         }
-                        .buttonStyle(AnswerStyle())
+                        .answer()
                     }
                 }
                 .frame(maxWidth: AnswerLayout.column, alignment: .leading)

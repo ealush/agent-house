@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import type { Ask, WindowView } from './sessions.ts';
 import { readsAsYes, type ScreenOption } from './choices.ts';
 import type { Entry } from './feed/schema.ts';
+import { PART_NOTE } from './permission.ts';
 
 /** An answer that leaves open whether what was asked for was done: asking again under the same `requestId` says, and never does it twice. */
 export const isUncertain = (code: unknown): boolean => code === 'launch_uncertain' || code === 'host_lost' || code === 'answer_lost';
@@ -232,7 +233,7 @@ export function formatAsk(ask: Ask | null | undefined, { askId = null, answerabl
   lines.push(`Ask (${flags}):`);
   if (ask.text) {
     // Whole, or it says so: this is what an answer approves.
-    if (ask.cut) lines.push('  (Its beginning has scrolled off the screen: read it in the terminal before you answer.)');
+    if (ask.cut && !ask.text?.startsWith(PART_NOTE)) lines.push('  (Its beginning has scrolled off the screen: read it in the terminal before you answer.)');
     for (const l of ask.text.split('\n')) lines.push(`  ${l}`);
   }
   if (ask.gate) {

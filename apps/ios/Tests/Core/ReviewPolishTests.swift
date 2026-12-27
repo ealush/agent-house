@@ -60,6 +60,13 @@ import FoundationNetworking
 private final class ScriptedReviewHost: HTTPTransport, @unchecked Sendable {
     let slow: Set<Int>
     let failing: Set<Int>
+    /// A stack whose answer waits until the test lets it go, and whether it was asked for.
+    private let lock = NSLock()
+    private var held: String?
+    private var heldAsked = false
+    var isAskedForHeld: Bool { lock.withLock { heldAsked } }
+    func hold(_ stack: String) { lock.withLock { held = stack } }
+    func letGo() { lock.withLock { held = nil } }
     init(slow: Set<Int> = [], failing: Set<Int> = []) {
         self.slow = slow
         self.failing = failing
@@ -78,9 +85,11 @@ private final class ScriptedReviewHost: HTTPTransport, @unchecked Sendable {
         let id = parts[at + 1]
         let rest = Array(parts[(at + 2)...])
         if rest.isEmpty {
-            // A second stack takes its time, so what's up while it loads can be looked at.
             if id == "gone" { return (Data(#"{"error":"stack not found"}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!) }
-            if id != "s1" { try await Task.sleep(for: .milliseconds(200)) }
+            if lock.withLock({ held == id }) {
+                lock.withLock { heldAsked = true }
+                try await comes("stack \(id), let go") { lock.withLock { held == nil } }
+            }
             return ok(try JSONEncoder().encode(stack(id)))
         }
         if rest == ["findings"] { return ok(Data("[]".utf8)) }
@@ -138,7 +147,8 @@ private func reviewModel(_ host: ScriptedReviewHost) -> ReviewModel {
 
 @MainActor
 @Test func aDiffThatFailsSaysSoWhereTheDiffGoesAndAnotherStackStartsClean() async throws {
-    let model = reviewModel(ScriptedReviewHost(failing: [1]))
+    let host = ScriptedReviewHost(failing: [1])
+    let model = reviewModel(host)
     await model.open(ReviewRoute(stack: "s1", pr: 1))
     #expect(model.diff == nil)
     #expect(model.diffError == "GitHub didn’t answer")
@@ -147,9 +157,11 @@ private func reviewModel(_ host: ScriptedReviewHost) -> ReviewModel {
     await model.select(2)
     #expect(model.diffError == nil && model.diffFiles.map(\.path) == ["f2.txt"])
     // Another stack: while it loads, nothing of the last one is up.
+    host.hold("s2")
     let opening = Task { await model.open(ReviewRoute(stack: "s2"), selecting: false) }
-    try await Task.sleep(for: .milliseconds(60))
+    try await comes("the other stack was asked for") { host.isAskedForHeld }
     #expect(model.stack == nil && model.diff == nil && model.selectedPR == nil)
+    host.letGo()
     await opening.value
     #expect(model.stack?.id == "s2" && model.stack?.title == "Stack s2")
 }
@@ -491,4 +503,32 @@ private final class ReviewV2StubHost: HTTPTransport, @unchecked Sendable {
     let ready = await model.readyAll()
     #expect(ready?.ready == [7])
     #expect(host.readyAllCalls == 1)
+}
+
+// MARK: The stack's list beside the layer, or over it
+
+@Test func onAnIPadTheListStandsBesideTheCodeOnlyWhereBothHaveRoom() {
+    // An 11-inch iPad upright: its sidebar open leaves the page 514 points, closed all 834.
+    #expect(!ReviewStack.listStandsBeside(width: 514))
+    #expect(ReviewStack.listStandsBeside(width: 834))
+    // Sideways, the sidebar open.
+    #expect(ReviewStack.listStandsBeside(width: 890))
+    // Wherever it stands, the code keeps more than half of the page.
+    for width in stride(from: 300.0, through: 1400, by: 1) where ReviewStack.listStandsBeside(width: width) {
+        #expect(width - 320 > width / 2)
+    }
+}
+
+@Test func theStacksProgressIsSaidInWords() {
+    func said(_ statuses: LayerStatus...) -> String {
+        let layers = statuses.enumerated().map { i, status in
+            Layer(pr: i + 1, role: "", position: i, title: "PR", url: "", author: "a", state: "open", draft: false, headRef: "b", baseRef: "main", headSha: "h", mergeable: "MERGEABLE", checks: Checks(pass: 1, fail: 0, pending: 0, failing: []), needs: "", status: status, approved: status == .approved, samePatch: true, rebased: false, current: nil, reviewed: nil, open: 0, followups: 0, blocking: 0, dispatch: nil, gates: [], ownerUid: nil, ghStack: nil, ghPos: nil)
+        }
+        return ReviewStack(id: "s", title: "S", repo: "o/r", repoRoot: "/r", trunk: "main", mergeMethod: "merge", methods: ["merge"], source: "tree", ghStack: nil, origin: nil, link: nil, planPath: nil, state: "open", syncedAt: 0, syncError: nil, syncing: false, owner: nil, layers: layers, next: nil, decisions: []).progress
+    }
+    #expect(said(.unreviewed, .approved, .rereview) == "1 of 3 reviewed")
+    #expect(said(.approved, .merged) == "All 2 reviewed")
+    // Closed and skipped layers aren't yours to read.
+    #expect(said(.approved, .closed, .skipped, .unreviewed) == "1 of 2 reviewed")
+    #expect(said(.closed) == "No open layers")
 }

@@ -311,6 +311,8 @@ written, in what people and agents write; the chrome keeps its own direction.
 - **Code is left to right**, its Hebrew or Arabic strings and comments read in
   place. A fence without a language (or `text`) that starts in a right-to-left
   script is prose, and reads right to left. Copy and Run stay at its right.
+- **A question an agent asks** starts on its own words' side, and so does each of
+  its answers; their marks and keys stay on the app's.
 - **The composer writes line by line**: each line of the box (and of every
   text field) in its own direction and alignment as it's typed, the chips' layer
   with it; a quote card of right-to-left words has its bar and words on the right.
@@ -353,6 +355,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   the next takes its place, unless, on iPhone and iPad, the same session asks again within three seconds and you've
   opened nothing else: then it has its place back. The others are rows: who asks, what in one line, and
   since when. A worker's request names its Chief too, before its project: "Release desk · orbit-web". A review alert is a row that opens its page.
+- **What's over the open one stands still** (the app, `StandingOrder`): while its card is in sight, a request that comes
+  goes under it, whatever the list's order, and one that ends over it leaves its room: its row stays, faded, and
+  can't be tapped. So do the lines over the list (offline, an older host): one that comes stands under the
+  requests, one that goes leaves its height. The heading's count is right all along. The list's own order is
+  back once you answer, open another, scroll the card off or leave the Inbox; on a Mac it's held as long
+  as the Inbox is on screen, wherever the pointer is, and the one that's open stays that one until it ends.
 - **The card** (`decisionCard()`): one column, 16 pt inside, 20 pt corners on touch and 16 on the
   Mac, as tall as what it says. The keyboard's place is a ring on the answer it's at (2 pt
   in the text's color, 2 clear), and only once an arrow is pressed: never one around the card.
@@ -384,6 +392,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   block with 14 pt corners. 8 apart, as wide as a phone's card, else a column of 480 at most. Pressed,
   it sinks towards the card, its words as readable as before (4.5:1); picked, before you submit, its mark is filled and its edge stronger. "Or in your
   own words" has the same height, corner and edge, and Answer beside it once there's something to send.
+  Its hint is whole at every text size, on more lines where it needs them.
 - **A way out isn't an answer**: *Dismiss* and *More ways to answer* are words without a ground,
   smaller, quieter and further off.
 - **`Backticks` are code**: in a question's title, its text and its answers, waiting or answered, never drawn as ticks. What stands between
@@ -459,8 +468,11 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   rule. With Increase Contrast the card has an edge and its hairlines are that strong, 3:1.
 - **A Chief and its workers are one card**: the Chief, right under it a 44 pt line ("7 workers · 1
   working"), and opened, the workers, 60 pt each, moved in to the Chief's words with a smaller mark. Those
-  at work come first, then those with news, then the ones at rest; who needs you is on top of the Inbox.
-  Closed, the line has the green dot while a worker has news. A worker's second line leaves out the
+  at work come first, then those with news, then the ones at rest. The line counts and opens to all of
+  them, as the Space's page and the Chief's own bar count them; one with a row of its own (it needs you, is
+  held up or pinned, or works while its Chief rests) keeps it. One whose machine can't be reached is counted,
+  not as working. Closed, the line has the green dot while a
+  worker with no row of its own has news. A worker's second line leaves out the
   Space and project its Chief's row says.
 - **Flat beside a sidebar**: the wide page is the surface, white in light, where a card has nothing to
   stand on. Its rows lie on it with a hairline between two of them, none over or under a group.

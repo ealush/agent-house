@@ -1,7 +1,7 @@
 {
   "hosts": [
     {
-      "id": "d53079a3-67f9-497a-8fea-2baa0fbbcec2",
+      "id": "2df1dc59-245b-4b4a-b989-fb97b5cf82ad",
       "name": "host",
       "kind": "local",
       "os": "linux",
@@ -9,14 +9,14 @@
       "lastSeenAt": null,
       "draining": false,
       "problem": null,
-      "createdAt": 1798325349,
+      "createdAt": 1798328955,
       "version": null,
       "features": {},
       "agents": [],
       "roots": []
     },
     {
-      "id": "446f9781-8a91-4bc6-a4fb-7647db61df2c",
+      "id": "73e73111-3d0a-42a7-9695-d8b079286ddc",
       "name": "far",
       "kind": "runner",
       "os": "linux",
@@ -85,8 +85,8 @@
           "feed": "codex"
         }
       ],
-      "createdAt": 1798325350,
-      "version": "70128d207",
+      "createdAt": 1798328956,
+      "version": "20d67fab0",
       "features": {
         "attachedTerminal": 2,
         "capabilities": 1,
@@ -108,6 +108,8 @@
         "reviewVerdict": 1,
         "reviewMergePlan": 1,
         "reviewShownCommit": 1,
+        "reviewDiffFiles": 1,
+        "reviewMessagePhase": 1,
         "usage": 1,
         "activityPush": 1,
         "pushRelay": 1,
@@ -149,6 +151,7 @@
         "trustList": 1,
         "replyUserAt": 1,
         "live": 1,
+        "passkeySignIns": 1,
         "moveWork": 1
       },
       "attention": []

@@ -49,7 +49,13 @@ next only once none above it is unread, so a stack is reviewed through before an
 line and its button, never a tinted card, with *Merge the stack…* beside it (on a phone it's by how
 far the stack is); and what the stack is for. What holds a layer (failing or
 running checks, findings, a draft) is on its row in the rail, and nowhere else on the page. On a
-phone, which has no rail beside it, the rail is in the page, under Up next. Where a layer's
+phone, which has no rail beside it, the rail is in the page, under Up next. On an iPad the list
+stands beside the layer where the page has 700 points or more for the two. With less (upright, with the
+sidebar open) they come one at a time: the code has the whole page, and *‹ Stack · 1 of 3 reviewed* over it, or a
+swipe from its left edge (the first 44 points: over the lines' numbers; not from a table that can still scroll
+back, nor a finger picking words), brings the list, which has the whole page then, the layer you came from marked. The bar
+says the layer's title beside its number then, as there's no list to say it. A layer
+pressed there brings its code; Esc goes back to the code you left, at the line you left. Where a layer's
 title doesn't fit on a line beside its button, the button is under it. The rest
 folds into **Stack details**: **Made in** (the session that built the stack), **Fixes go to**,
 **Plan** (a plan file, else the first PR's description) and **Decisions** (pinned statements the
@@ -234,6 +240,36 @@ A comment on a line belongs to the commit it was written on, and keeps it. Poste
 its line only where that line can be told at the pushed head: the file is the same there, or the change
 is and the line is followed to its place. Otherwise it's in the review's text, with the file, the line and
 the commit. The words to the agent name the commit of lines that aren't the newest's.
+A diff names every file it changes, by git's own list and with its true size. One answer carries 400 KB
+of them, whole files only; the others say *Not loaded · Show its 9,000 changed lines* and load when
+asked. Until all of them have, the page's button is *Load 2 more files*, not *Mark reviewed*, and
+nothing else there approves the layer. A file past 8 MB is read on GitHub, from a link in its place.
+
+What a layer says of findings sent to an agent follows the message. *Queued* until it's typed in,
+whatever the agent does meanwhile; *delivered*; *working on it* in the turn that began with it; and over
+when that turn ends. A turn that was running before it neither ends the fix nor counts its push as one.
+An agent that waits for your answer says that first (*Claude Code needs your answer first · 2 findings
+wait*). Taken out of the
+queue, the findings are open again.
+
+In the app it's the diff's own word that says which commit is on screen: the counts, the state, the ticks on
+files and the merge asked for are that commit's until you ask for the newer one. The line (*New push: +1 −1 ·
+Show*) floats over the decision on an iPhone and an iPad, and is in the tabs' bar on a Mac; nothing moves when
+it comes, and a tap already on its way goes to what's under it. The page asks the host again every 15
+seconds, as the web's does. Its answers are taken in the order they were asked for, so one from before a push
+that arrives late doesn't hide it; and a page opened again decides nothing until the host has answered.
+Opened again, the page starts on the newest commit (on *Since review*, where you've reviewed an older one or
+asked for its fixes); the same commit is where you left it: its tab, scope and folds, and as far down. A window that changes its
+layout (an iPad's made half as wide, a large phone turned) hasn't been opened again: it stays on the layer in
+front and the commit you were shown, and a push waits for *Show* as before. A
+comment left unfinished stays on its lines of the commit it was begun on, and other lines start an empty one: a
+line over the buttons goes back to it and names that commit once it isn't the one on screen, or says how many
+there are; sent, it's still about that commit. On its way it isn't unfinished; only a failure puts it back.
+*Show* keeps the old code until the new is here, and no decision can be made
+before a layer's diff is on screen. With a host from before `reviewShownCommit` the app reads the stack
+again before it marks or accepts, and doesn't if the layer moved on; there a clean rebase is a push like any
+other, another scope of an older commit can't be had, and a comment on one says which commit it was about in
+its own words.
 
 *Reviewed* holds for the code you read, to the character. A push that changes any of it, spaces and
 tabs included, or puts the same lines somewhere else, brings the layer back to be reviewed. Only a clean

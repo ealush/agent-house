@@ -1,6 +1,28 @@
 #if targetEnvironment(macCatalyst)
 import SwiftUI
 
+/// Where a session is, on one quiet line: its project, its branch. Without room for all of it each part is cut in its
+/// own middle, so the project keeps its end and the dot between them stays.
+struct MacPlace: View {
+    let parts: [String]
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if !parts.isEmpty {
+            HStack(spacing: 0) {
+                ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                    if index > 0 { Text(verbatim: " · ").fixedSize() }
+                    Text(part)
+                }
+            }
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .font(.ah(.caption)).foregroundStyle(theme.muted)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 /// A split pane's header on the Mac (and a subagent's, whose way back is here): one 40 pt line with
 /// what the window's bar says for a session on its own. The rest is in its ··· menu.
 struct MacPaneHeader: View {
@@ -17,7 +39,7 @@ struct MacPaneHeader: View {
             HStack(spacing: MacSpace.s) {
                 AgentMark(agent: session.row.map { $0.dto.agent } ?? (session.isShell ? nil : session.history?.dto.harness), size: 18, bare: true)
                     .modifier(PaneDragHandle(pane: pane))
-                Text(session.title)
+                Text(session.shownTitle)
                     .font(.ah(.body).weight(.semibold))
                     .foregroundStyle(focused ? theme.text : theme.text2)
                     .lineLimit(1)
@@ -29,8 +51,10 @@ struct MacPaneHeader: View {
                 } else if let row = session.row, !(row.word == .needsYou && session.requestShown) {
                     MacStatusMark(row: row)
                 }
-                if !context.isEmpty {
-                    Text(context).font(.ah(.caption)).foregroundStyle(theme.muted).lineLimit(1).truncationMode(.middle)
+                // Some words of it or nothing: beside a long title it was one cut letter.
+                ViewThatFits(in: .horizontal) {
+                    MacPlace(parts: context).frame(idealWidth: 64, alignment: .leading)
+                    Color.clear.frame(width: 0, height: 0)
                 }
                 Spacer(minLength: MacSpace.xs)
                 controls
@@ -48,9 +72,9 @@ struct MacPaneHeader: View {
     }
 
     /// Its project and branch, on the one line, while there's room for them.
-    private var context: String {
-        guard width >= 440, let dto = session.row?.dto else { return "" }
-        return [dto.host?.name, dto.project, width >= 560 ? dto.branch : nil].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    private var context: [String] {
+        guard width >= 440, let dto = session.row?.dto else { return [] }
+        return [dto.host?.name, dto.project, width >= 560 ? dto.branch : nil].compactMap { $0 }.filter { !$0.isEmpty }
     }
 
     @ViewBuilder private var controls: some View {

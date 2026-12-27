@@ -37,7 +37,15 @@ final class SceneModel {
     /// closing Creating Review sheet.
     var reviewOverSession: ReviewRoute?
     /// Compact width (iPhone, narrow Stage Manager): tabs and pushes instead of a sidebar and panes.
-    var narrow = false
+    var narrow = false {
+        didSet { if narrow != oldValue { keepReview() } }
+    }
+    /// The other layout builds the review's page anew, though nobody opened it: it stays on the layer in front, at the
+    /// commit that was shown. Beside the stack's list a layer is picked without the route naming it.
+    private func keepReview() {
+        guard case .review(let target) = route, target.pr != nil || narrow, let model = reviewModel?.model, let here = model.standsOver(target) else { return }
+        if here.pr != target.pr { route = .review(here) }
+    }
     /// How wide the page beside the sidebar is, for the Mac window's bar.
     var pageWidth: CGFloat = 1000
     var search: SearchQuery?
@@ -74,6 +82,9 @@ final class SceneModel {
 
     /// The Inbox lists the notes instead of the sessions.
     var inboxShowsNotes = false
+
+    /// The job whose question an alert you opened is about: its card opens, then this goes.
+    var askedAbout: String?
 
     /// The top of the Inbox is on screen, where what needs you is (its title says so as it comes
     /// and goes; the Mac's has none, and nudges as everywhere).
@@ -209,13 +220,24 @@ final class SceneModel {
     /// (nil, this one) and the box (`NewSessionDraft`). The sheet's (a pane, a project, a split)
     /// keeps its words.
     @ObservationIgnored var newSessionBox: (host: String?, box: ComposerModel)?
-    @ObservationIgnored var newSessionSheetPrompt = ""
+    var newSessionSheetPrompt: String {
+        get { app.outbox.unsent[newSessionSheet]?.words ?? "" }
+        set {
+            guard let origin = accountOrigin else { return }
+            var words = UnsentWords(id: newSessionSheet, origin: origin, key: Self.newSessionKey, kind: .sheet)
+            words.words = newValue
+            if words.isEmpty { app.outbox.unsent.remove([words.id]) } else { app.outbox.unsent.put(words) }
+        }
+    }
+    private var newSessionSheet: String { "new-session-sheet \(accountOrigin ?? "")" }
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var toastID = 0
     @ObservationIgnored private var toastUndos: [Int: @MainActor () -> Void] = [:]
     @ObservationIgnored private var focusNonce = 0
     /// What last took the keyboard, and when (`rootTookKeyboard`).
     @ObservationIgnored private var lastTook: (target: FocusTarget, at: Date)?
+    /// The request whose pane the pointer moved into, with no key or click since: no key answers it.
+    @ObservationIgnored var passed: (key: String, asking: String)?
     /// When the window's root last took it.
     @ObservationIgnored private var rootTook: Date?
     @ObservationIgnored private var restored = false
@@ -276,6 +298,8 @@ final class SceneModel {
         case jobs
         /// What the agents on the host used (`features.usage`).
         case usage
+        /// What was written here and never got to the host (`UnsentWordsView`).
+        case unsent
         /// One conversation's usage, per model (by the session's key).
         case sessionUsage(String)
         case settings(String?)
@@ -332,6 +356,7 @@ final class SceneModel {
             case .worktrees: return "worktrees"
             case .jobs: return "jobs"
             case .usage: return "usage"
+            case .unsent: return "unsent"
             case .sessionUsage(let k): return "usage:\(k)"
             case .settings(let s): return "settings:\(s ?? "")"
             case .confirmTerminate(let k): return "terminate:\(k)"
@@ -603,6 +628,7 @@ final class SceneModel {
     /// Ask a responder to take the keyboard. While a sheet or the palette is up, the request
     /// waits and is delivered once it's gone, so nothing behind it steals the keyboard.
     func requestFocus(_ target: FocusTarget) {
+        passed = nil
         focusNonce += 1
         if modalShown {
             deferredFocus = target
@@ -668,7 +694,9 @@ final class SceneModel {
               root >= last.at, root.timeIntervalSince(last.at) < Self.rebuildWindow else { return }
         lastTook = nil
         rootTook = nil
+        let passed = passed
         requestFocus(last.target)
+        self.passed = passed
     }
 
     /// How soon after a box takes the keyboard losing it to the root counts as a rebuild: the
@@ -677,7 +705,10 @@ final class SceneModel {
 
     /// Where the keyboard belongs in what the window shows: a chooser's search, the
     /// focused session's remembered spot (its composer in the GUI, else its terminal), or the page.
-    var contentFocusTarget: FocusTarget {
+    var contentFocusTarget: FocusTarget { contentFocusTarget(byPointer: false) }
+
+    /// `byPointer`: it only moved there, which is no word on what's asked: the box gets the caret, never the answers.
+    private func contentFocusTarget(byPointer: Bool) -> FocusTarget {
         if workspace.chooserFocused, let path = workspace.focusPath { return .chooser(path) }
         let key: String? = {
             if let key = workspace.focusedKey { return key }
@@ -687,7 +718,7 @@ final class SceneModel {
         guard let key else { return .page }
         let model = session(key)
         // A waiting session's answer controls come first in the GUI, as Reply does.
-        if let model, model.surface == .gui, let ask = answerFocus(model) { return ask }
+        if !byPointer, let model, model.surface == .gui, let ask = answerFocus(model) { return ask }
         if let remembered = focusMemory[key] {
             if case .attachedTerminal = remembered {
                 if model?.panel == .terminal { return remembered }
@@ -702,10 +733,17 @@ final class SceneModel {
         model.waiting && model.row?.dto.ask != nil ? .ask(model.key) : nil
     }
 
+    /// Whether a plain key in this session's empty box may answer its request (`PlainAnswer`).
+    /// Not one the pointer alone put the caret by.
+    func boxAnswers(_ session: SessionModel) -> Bool {
+        guard let passed, passed.key == session.key else { return true }
+        return passed.asking != session.row?.asking
+    }
+
     /// Put the keyboard where it belongs now (with a hardware keyboard only).
-    func focusContent() {
+    func focusContent(byPointer: Bool = false) {
         guard hardwareKeyboard else { return }
-        requestFocus(contentFocusTarget)
+        requestFocus(contentFocusTarget(byPointer: byPointer))
     }
 
     /// What decides where focus goes: the page, the panes and which one is focused, what's
@@ -726,20 +764,21 @@ final class SceneModel {
     /// or what it shows changed and nothing asked for focus meanwhile, the keyboard goes to the
     /// new pane's spot. A layout change also quiets hover briefly, so a pane sliding under a
     /// still pointer doesn't take the focus.
-    private func following(_ change: () -> Void) {
+    private func following(byPointer: Bool = false, _ change: () -> Void) {
         let before = focusSpot
         let nonce = focusNonce
         change()
         let after = focusSpot
         guard after != before else { return }
         if after.layout != before.layout || after.zoom != before.zoom || after.route != before.route { suppressHover() }
-        if focusNonce == nonce { focusContent() }
+        if focusNonce == nonce { focusContent(byPointer: byPointer) }
     }
 
     /// A pane was tapped or clicked: it's focused. If the tap didn't land in a text box or
     /// terminal of its own, the keyboard follows once the tap settles.
     func tapPane(_ path: LayoutNode.Path) async {
         guard workspace.layout?.node(at: path) != nil else { return }
+        passed = nil
         workspace.focus(path)
         scheduleSave()
         await Task.yield()
@@ -761,7 +800,8 @@ final class SceneModel {
         guard app.preferences.focusFollowsPointer, !modalShown, sheet == nil, palette == nil, switcher == nil, !showingShortcuts,
               !workspace.dragging, !workspace.scratchVisible, workspace.submap == nil, !workspace.zoom, now >= hoverQuietUntil,
               let layout = workspace.layout, layout.node(at: path) != nil, workspace.focusPath != path else { return false }
-        following { workspace.focus(path) }
+        following(byPointer: true) { workspace.focus(path) }
+        passed = workspace.focusedKey.flatMap { key in session(key)?.row?.asking.map { (key, $0) } }
         scheduleSave()
         return true
     }
@@ -908,7 +948,7 @@ final class SceneModel {
     @ObservationIgnored private var reviewModel: (hub: ObjectIdentifier, model: ReviewModel)?
     func review(for hub: HubStore) -> ReviewModel {
         if let kept = reviewModel, kept.hub == ObjectIdentifier(hub) { return kept.model }
-        let model = ReviewModel(api: hub.api)
+        let model = ReviewModel(hub: hub)
         reviewModel = (ObjectIdentifier(hub), model)
         return model
     }
@@ -918,11 +958,14 @@ final class SceneModel {
     /// The project of the session the window shows (the title bar's second line, as Mail and Xcode
     /// show a document's place); empty elsewhere.
     /// Where the session in front is: its machine when it's another one, its project, its branch.
-    var windowSubtitle: String {
+    var windowSubtitle: String { windowPlace.joined(separator: " · ") }
+
+    /// Its parts: the host, the project, the branch.
+    var windowPlace: [String] {
         let key: String?
         if workspace.layout != nil { key = workspace.focusedKey } else if case .session(let k) = route { key = k } else { key = nil }
-        guard let key, noteTitle(key) == nil, let dto = hub?.row(key)?.dto else { return "" }
-        return [dto.host?.name, dto.project, dto.branch, dto.limit].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        guard let key, noteTitle(key) == nil, let dto = hub?.row(key)?.dto else { return [] }
+        return [dto.host?.name, dto.project, dto.branch, dto.limit].compactMap { $0 }.filter { !$0.isEmpty }
     }
 
     var windowTitle: String {
@@ -962,7 +1005,7 @@ final class SceneModel {
     func closeAllSessions() {
         for model in sessions.values { model.close() }
         sessions = [:]
-        // Their words are on the host (`close` saved them); the boxes read through a sign-in that's gone.
+        // Their words are on the host or written down here; the boxes read through a sign-in that's gone.
         keptComposers = [:]
         newSessionBox = nil
     }
@@ -1033,6 +1076,9 @@ final class SceneModel {
         pruneSessions()
         scheduleSave()
     }
+
+    /// The session a review names: by its uid. The key the host sends with it is its conversation's.
+    func open(_ owner: StackOwner) { open(hub?.sessionKey(uid: owner.uid) ?? owner.uid) }
 
     // MARK: Subagents
 
@@ -1142,6 +1188,18 @@ final class SceneModel {
         show(.inbox)
     }
 
+    /// The question the Inbox opens at, by its run, until it has.
+    var inboxGoesTo: String?
+
+    /// The Inbox at one question: every Space's, and not its search or its notes, so it's there.
+    func showInbox(at run: String?) {
+        inboxProject = nil
+        inboxShowsNotes = false
+        searchOpen = false
+        inboxGoesTo = run
+        showInbox()
+    }
+
     /// Back from a session on a phone.
     func closeSession() {
         workspace.open(nil)
@@ -1162,6 +1220,8 @@ final class SceneModel {
 
     /// The stack's details are up rather than one of its layers (the Mac's rail).
     var reviewAbout = false
+    /// What an iPad's list of a stack's layers does with a plain key, while it has the page to itself.
+    @ObservationIgnored var stackListKeys: ((KeyPress) -> Bool)?
     /// One of the stack's own actions, asked for from the window's bar: the page opens it, once.
     enum ReviewAsk { case reviewer, merge, manage }
     var reviewAsked: ReviewAsk?
@@ -1476,13 +1536,14 @@ final class SceneModel {
         guard let chord = press.chord else { return false }
         if let id = CommandMatcher.match(chord, scope: scope, bindings: app.keyBindings, field: field), isAvailable(id) {
             perform(id)
+            SpentKey.shared.acted()
             return true
         }
         if CommandMatcher.startsSequence(chord, scope: scope, bindings: app.keyBindings) {
             beginChord(chord)
             return true
         }
-        return false
+        return scope == .app && press.modifiers.isEmpty && !modalShown && stackListKeys?(press) == true
     }
 
     /// The first key of a two-key chord: wait (with a legend of what can follow) up to 2 s.
@@ -1506,6 +1567,7 @@ final class SceneModel {
         guard next.key != "Escape" else { return }
         if let id = CommandMatcher.completeSequence(lead, next, scope: scope, bindings: app.keyBindings), isAvailable(id) {
             perform(id)
+            SpentKey.shared.acted()
         } else {
             toast("\(lead.followed(by: next).formatted()) isn’t a shortcut")
         }
@@ -1518,6 +1580,7 @@ final class SceneModel {
             return
         }
         perform(id)
+        SpentKey.shared.acted()
     }
 
     /// Held modifiers: what one more key does here (which-key).
@@ -2005,6 +2068,13 @@ final class SceneModel {
             sheet = .settings(section)
         case .inbox where place.searching:
             openSearch()
+        case .inbox where !traversing:
+            // From an alert, a link or the home screen, for something that needs you: a Space you were in,
+            // its notes or a search could leave it out. Back and Forward find it as you left it.
+            inboxProject = nil
+            inboxShowsNotes = false
+            searchOpen = false
+            show(.inbox)
         default:
             show(place.route)
         }
@@ -2422,8 +2492,9 @@ final class SceneModel {
 
     func runPlan(_ plan: LaunchState.Plan, on s: SessionModel) async {
         if let replacement = await s.apply(plan) {
-            let host = SessionKey(s.key)?.host
-            open(host.map { "\($0)/\(replacement)" } ?? replacement)
+            let host = SessionKey(s.key)?.host, key = host.map { "\($0)/\(replacement)" } ?? replacement
+            s.composer.goOn(as: key)
+            open(key)
         }
     }
 
@@ -2528,13 +2599,11 @@ final class SceneModel {
         // Reported as not started, the sheet stayed and a second Start made a second session.
         if let prompt, !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             do {
-                let result = try await api.send(created.uid, text: prompt)
+                let result = try await app.outbox.send(prompt, key: key, uid: created.uid, api: api)
                 toast(result.outcome == .queued ? "Your prompt goes in once it’s ready" : "Sent your prompt")
             } catch {
-                // Not lost: it waits in the new session's box (its draft on the host, which the
-                // box reads on opening) to look at and send again.
-                let kept = (try? await api.saveDraft(created.uid, text: prompt)) != nil
-                toast("Started, but your prompt didn’t go: \(APIError.wrap(error).message)" + (kept ? ". It’s in the box to send." : ""), error: true)
+                // Not lost: it waits in the new session's box to look at and send again.
+                toast("Started, but your prompt didn’t go: \(APIError.wrap(error).message). It’s in the box to send.", error: true)
             }
         }
         app.preferences.noteAgent(request.preset)

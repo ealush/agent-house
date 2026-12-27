@@ -31,7 +31,7 @@ async function setup(paste: (...args: unknown[]) => Promise<void>, rt: Partial<Q
     inputBox: async () => '',
     still: async () => true,
     clearInput: async () => true,
-    press: async () => {},
+    press: async () => true,
     ...rt,
   };
   // A new QueueManager over the same records: ah after a restart.
@@ -418,9 +418,24 @@ test('never typed twice: someone else’s text in the box, or an agent still ani
 
 // The owner's report (2026-11-22): a message to Gemini sat typed in its box, unsent, and
 // ah, which can't read Antigravity's box, said nothing.
+test("that one more Enter waits for a request drawn meanwhile, and isn't spent on it", async () => {
+  let asks = true;
+  let pressed = 0;
+  const { ready } = watched({ inputBox: async () => null, press: async () => !asks && !!++pressed });
+  const { q, win } = await ready;
+  await q.deliverDue([win()]);
+  await q.confirmDeliveries([win()]);
+  await q.confirmDeliveries([win()]);
+  assert.equal(pressed, 0);
+  assert.deepEqual(q.unsent('u1'), [], 'not given up on: nothing was tried yet');
+  asks = false;
+  await q.confirmDeliveries([win()]);
+  assert.equal(pressed, 1, 'once it is answered');
+});
+
 test("a box ah can't read gets one more Enter; still not seen, the message shows as not sent", async () => {
   let pressed = 0;
-  const { typed, state, ready } = watched({ inputBox: async () => null, press: async () => void pressed++ });
+  const { typed, state, ready } = watched({ inputBox: async () => null, press: async () => !!++pressed });
   const { q, win } = await ready;
   await q.deliverDue([win()]);
   await q.confirmDeliveries([win()]);
@@ -454,7 +469,7 @@ test('a first message with no conversation to read: typed again only if it shows
   assert.deepEqual(empty.typed, ['say a', 'say b'], 'and the next goes on');
 
   // A box ah can't read: one more Enter (Grok's start screen took the first), then delivered.
-  const unread = watched({ transcriptMark: async () => ({ adapter: 'grok', file: null, size: 0, seq: 0, at: Date.now() }), inputBox: async () => null, press: async () => void pressed++ });
+  const unread = watched({ transcriptMark: async () => ({ adapter: 'grok', file: null, size: 0, seq: 0, at: Date.now() }), inputBox: async () => null, press: async () => !!++pressed });
   const b = await unread.ready;
   await b.q.deliverDue([b.win()]);
   await b.q.confirmDeliveries([b.win()]);
@@ -480,7 +495,7 @@ test('a first message with no conversation to read: typed again only if it shows
 });
 
 test('the Enter took: the message is seen and nothing shows as not sent', async () => {
-  const { state, ready } = watched({ inputBox: async () => null, press: async () => void (state.landed = true) });
+  const { state, ready } = watched({ inputBox: async () => null, press: async () => (state.landed = true) });
   const { q, win } = await ready;
   await q.deliverDue([win()]);
   await q.confirmDeliveries([win()]);
@@ -738,6 +753,7 @@ test('a delivered follow-up its sender named is remembered by id, in the record;
   q.enqueue('u1', { id: 'job-run-1', text: 'go', enter: true, at: 0, named: true });
   q.enqueue('u1', { id: 'r4nd0m01', text: 'hi', enter: true, at: 0 });
   q.enqueue('u1', { id: 'job-run-2', text: 'more', enter: true, at: 0, named: true });
+  assert.equal(q.whereIs('u1', 'job-run-1'), 'queued');
   await q.deliverDue([win()]);
   await q.deliverDue([win()]);
   assert.equal(q.wasDelivered('u1', 'job-run-1'), true);
@@ -747,6 +763,14 @@ test('a delivered follow-up its sender named is remembered by id, in the record;
   assert.deepEqual(['job-run-1', 'job-run-2', 'never'].map((id) => q.waits('u1', id)), [false, true, false]);
   q.delivered('u1', { id: 'job-run-3', text: 'and this', enter: true, at: 0, named: true }, { file: '/c.jsonl', size: 0 } as never);
   assert.deepEqual([q.wasDelivered('u1', 'job-run-3'), q.waits('u1', 'job-run-3')], [true, true]);
+  assert.deepEqual(['job-run-1', 'job-run-2', 'nope'].map((id) => q.whereIs('u1', id)), ['delivered', 'queued', null]);
+  // In hand, on its way to the agent; and taken out by you.
+  q.take('u1', 'job-run-2');
+  assert.equal(q.whereIs('u1', 'job-run-2'), 'queued');
+  q.typed('u1');
+  q.enqueue('u1', { id: 'job-run-4', text: 'no', enter: true, at: 0, named: true });
+  q.clear('u1', 'job-run-4');
+  assert.equal(q.whereIs('u1', 'job-run-4'), null);
 });
 
 test('a queue that isn’t going in says why, and since when its oldest message has waited', async () => {
@@ -823,7 +847,7 @@ async function midTurnSetup(opts: { age: number; maxWait?: number; box?: string 
     captureTurnStart: async (_uid, text) => void turns.push(text),
     transcriptMark: async () => ({ adapter: 'claude', file: '/x', size: 0, seq: 0, at: 0 }),
     clearInput: async () => ((clears++, env.box = ''), true),
-    press: async () => void presses++,
+    press: async () => !!++presses,
     ...(opts.landed ? { landed: each(opts.landed) } : {}),
     ...(opts.said ? { landed: async (_uid, sought) => sought.map(() => ({ landed: 'no' as const, ...opts.said })) } : {}),
   });

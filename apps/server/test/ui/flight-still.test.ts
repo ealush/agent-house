@@ -157,6 +157,36 @@ for (const [where, options, flies] of [
   });
 }
 
+// The host's copy often is here before its answer to the send: both stood in the conversation until that came, and
+// the words above went up by a message. Every change of the page is looked at, not only those a frame caught.
+for (const held of [0, 700]) {
+  test(`the message sent and the host's copy of it never stand there together (the send's answer ${held ? `${held} ms late` : 'as it comes'})`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(uid, COMPUTER);
+    await page.route('**/api/sessions/*/send', async (route) => {
+      const response = await route.fetch();
+      await new Promise((r) => setTimeout(r, held));
+      await route.fulfill({ response });
+    });
+    await idle();
+    const text = `SLOW 1500 once ${held}`;
+    await page.evaluate((text) => {
+      const most = { now: 0 };
+      Object.assign(window, { most });
+      const count = () => (most.now = Math.max(most.now, [...document.querySelectorAll('.gui-feed .msg.user')].filter((m) => m.textContent!.includes(text)).length));
+      new MutationObserver(count).observe(document.querySelector('.gui-feed')!, { childList: true, subtree: true });
+    }, text);
+    const answered = page.waitForResponse('**/api/sessions/*/send');
+    const seen = await send(page, text, '.msg.agent');
+    assert.ok(seen.at(-1)!.landed, 'it landed');
+    await answered;
+    await page.waitForTimeout(200);
+    assert.equal(await page.evaluate(() => (window as unknown as { most: { now: number } }).most.now), 1, 'one of it at a time');
+    assert.equal(await page.locator('.msg.user', { hasText: text }).count(), 1, 'and it is still there');
+    assert.equal(places(seen).length, 1, `the words above moved: ${say1(seen)}`);
+    await ctx.close();
+  });
+}
+
 for (const [where, options] of [['computer', COMPUTER], ['phone', PHONE]] as [string, BrowserContextOptions][]) {
   test(`${where}: a request's answers stand still while a message is sent over them`, { skip, timeout: 60_000 }, async () => {
     const { uid: asks } = (await http(askingHost, 'POST', '/api/windows', { body: { preset: 'claude', cwd: `${askingHost.dir}/files` } })).json();
@@ -185,7 +215,8 @@ test('words that arrive while a message flies are followed to their end, and no 
   const { ctx, page } = await open(uid, COMPUTER);
   await idle();
   const sent = send(page, 'SLOW 1500 more', '.msg.agent', 1500);
-  await page.locator('.msg.user.pending').waitFor();
+  // Looked for in every frame: a locator's wait pauses up to half a second between looks, and the bubble may stand for less.
+  await page.waitForFunction(() => document.querySelector('.msg.user.pending'));
   write('assistant', 'Something said meanwhile. '.repeat(20));
   const seen = await sent;
   assert.ok(seen.some((f) => f.flew), 'it flew');

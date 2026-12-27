@@ -71,7 +71,6 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
 
         field.borderStyle = .none
         field.backgroundColor = .clear
-        field.font = AhType.uiFont(.body)
         field.autocorrectionType = .no
         field.autocapitalizationType = .none
         field.returnKeyType = .search
@@ -95,6 +94,7 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         close.addAction(UIAction { [weak self] _ in self?.leave() }, for: .primaryActionTriggered)
         showOrigin()
 
+        row.maximumContentSizeCategory = Self.size(.accessibilityExtraExtraExtraLarge)
         row.axis = .horizontal
         row.spacing = 10
         row.alignment = .center
@@ -108,7 +108,7 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         // With no keyboard, the guide's top is the bottom of the safe area, the tab bar's top:
         // the field stands on it.
         guide.usesBottomSafeArea = true
-        let height: CGFloat = 48
+        let height = Self.height
         NSLayoutConstraint.activate([
             page.view.topAnchor.constraint(equalTo: view.topAnchor),
             page.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
@@ -129,6 +129,16 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         ])
     }
 
+    static let height: CGFloat = 48
+    /// The largest text the bar has room for: past it the query's letters were cut and ✕ filled its circle. The
+    /// system's own bars stop growing too.
+    static func size(_ asked: UIContentSizeCategory) -> UIContentSizeCategory { min(asked, .accessibilityLarge) }
+    static func font(_ asked: UIContentSizeCategory) -> UIFont {
+        var font = UIFont.preferredFont(forTextStyle: .body)
+        UITraitCollection(preferredContentSizeCategory: size(asked)).performAsCurrent { font = AhType.uiFont(.body) }
+        return font
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         // The page's foot clears the field (and the keyboard under it): its last results scroll
@@ -145,6 +155,8 @@ final class SearchTabController: UIViewController, UITextFieldDelegate {
         super.updateProperties()
         let theme = root.theme.theme(scene.app.preferences.appearance)
         grounds.forEach { $0.paint(theme) }
+        let font = Self.font(traitCollection.preferredContentSizeCategory)
+        if field.font != font { field.font = font }
         let q = scene.search?.q ?? ""
         if field.text != q { field.text = q }
         let placeholder = scene.shownInboxProject.map { $0.isOutside ? "Search outside Spaces" : "Search \($0.title)" } ?? "Sessions, history, what was said"

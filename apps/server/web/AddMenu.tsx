@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import { focusFirst } from './rove.ts';
 import { chordParts, hintChord, isMac, loadOverrides, runCommand } from './shortcuts.ts';
@@ -35,6 +35,12 @@ export function AddMenu({ close, shell, agent, touch, noFiles, bare, recalled, r
     if (turned.current && !touch) focusFirst(list.current);
     turned.current = true;
   }, [page, touch]);
+  // Its code came only now: the Popover has looked for a line to stand on already, and found none.
+  useEffect(() => {
+    if (touch) return;
+    const id = requestAnimationFrame(() => list.current?.contains(document.activeElement) || focusFirst(list.current?.closest<HTMLElement>('[data-rove]') ?? null));
+    return () => cancelAnimationFrame(id);
+  }, []);
   const pick = (run: () => void) => () => {
     close();
     run();

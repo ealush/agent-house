@@ -31,14 +31,14 @@ const PARTS: PartRenderers = {
  * Your message: what you attached drawn above your words (with the pictures it carries as
  * parts of their own, so they all open together), and each attachment as a chip where you put it.
  */
-export function UserParts({ parts }: { parts: Part[] }) {
+export function UserParts({ parts, mine }: { parts: Part[]; mine?: boolean }) {
   // Pasted into the agent's terminal, a picture has no name: it goes by its place.
   const media = parts.flatMap((p) => (p.type === 'media' ? [p] : [])).map((p, i, all) => ({ src: p.src, name: p.alt || (all.length > 1 ? `Picture ${i + 1}` : 'Picture') }));
   const texts = parts.flatMap((p) => (p.type === 'text' ? [p.text] : []));
   const rest = parts.filter((p) => p.type !== 'text' && p.type !== 'media');
   return (
     <>
-      {texts.length ? texts.map((t, i) => <UserText key={i} text={t} pictures={i === 0 ? media : []} />) : <UserText text="" pictures={media} />}
+      {texts.length ? texts.map((t, i) => <UserText key={i} text={t} pictures={i === 0 ? media : []} mine={mine} />) : <UserText text="" pictures={media} />}
       {rest.map((p, i) => <PartView key={i} part={p} />)}
     </>
   );
@@ -48,12 +48,12 @@ export function UserParts({ parts }: { parts: Part[] }) {
  * Your message's text, with what you attached drawn above it, and as a chip where you put it:
  * a picture the agent took out of your words ("[Image #1]") too, which opens it.
  */
-export function UserText({ text, pictures = [] }: { text: string; pictures?: Picture[] }) {
+export function UserText({ text, pictures = [], mine }: { text: string; pictures?: Picture[]; mine?: boolean }) {
   const gui = useGui();
   const [open, setOpen] = useState<number | null>(null);
   const named = namePictures(text, pictures.length);
   const { uploads, text: placed } = placeUploads(named.text, new Set(named.tokens));
-  if (!uploads.length && !pictures.length) return <Markdown text={text} />;
+  if (!uploads.length && !pictures.length) return <Markdown text={text} mine={mine} />;
   // A picture that can't be shown from here is a file by its name.
   const pictured = (u: Upload) => u.image && !!gui.fileUrl(u.path);
   const uploaded = uploads.filter(pictured).map((u) => ({ src: gui.fileUrl(u.path), name: u.name }));
@@ -74,7 +74,7 @@ export function UserText({ text, pictures = [] }: { text: string; pictures?: Pic
           </a>
         ))}
       </div>
-      {rest && <Markdown text={rest} uploads={new Map(uploads.map((u) => [u.token, u.path]))} pictures={shots} onPicture={setOpen} />}
+      {rest && <Markdown text={rest} uploads={new Map(uploads.map((u) => [u.token, u.path]))} pictures={shots} onPicture={setOpen} mine={mine} />}
     </>
   );
 }

@@ -186,6 +186,9 @@ final class EarlierMessagesUITests: XCTestCase {
         print("WORDS \(which), \(when): \(seen)")
         XCTAssertGreaterThan(seen["frames"] as? Int ?? 0, 60, "\(when): too few frames seen to say")
         XCTAssertEqual(seen["lost"] as? Int, 0, "\(when): the words weren't there to be followed, \(seen)")
+        // A look at a page that's in and not laid out yet is left out, once at a time. A page or two come in meanwhile:
+        // many such looks would be words that come and go.
+        XCTAssertLessThanOrEqual(try XCTUnwrap(seen["skipped"] as? Int, "\(when): it doesn't say what it skipped"), 3, "\(when): too many looks left out, \(seen)")
         XCTAssertEqual(seen["back"] as? Int, 0, "\(when): the words moved, \(seen)")
     }
 

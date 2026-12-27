@@ -48,16 +48,17 @@ struct InterruptionsIntegrationTests {
         let state = try await api.state()
         #expect(state.supports("interruptions"))
         let incident = try #require(state.history.first { $0.ref == restored }?.interrupted?.incident)
-        #expect(state.interruptions?.incidents.contains { $0.id == incident } == true)
-        await model.restoreAll(incident)
+        await model.restoreAll(InterruptedIncident(incident: try #require(state.interruptions?.incidents.first { $0.id == incident }), sessions: []))
         #expect(model.errors[incident] == nil)
         _ = try await Self.poll("restored: live again", api) { $0.windows.first { $0.uid == restored } }
         let after = try await api.state()
         #expect(after.interruptions?.incidents.contains { $0.id == incident } != true, "no longer waiting")
 
         let dismissed = try await Self.cutOff(api, "cut-dismiss")
-        let other = try #require(try await api.state().history.first { $0.ref == dismissed }?.interrupted?.incident)
-        await model.dismiss(other)
+        let now = try await api.state()
+        let other = try #require(now.history.first { $0.ref == dismissed }?.interrupted?.incident)
+        // As a Space's part of it: by its sessions' own ids.
+        await model.dismiss(InterruptedIncident(incident: try #require(now.interruptions?.incidents.first { $0.id == other }), sessions: [], only: [dismissed]))
         #expect(model.errors[other] == nil)
         _ = try await Self.poll("dismissed", api, timeout: 10) { ($0.interruptions?.incidents.contains { $0.id == other } ?? false) ? nil : true }
         let last = try await api.state()

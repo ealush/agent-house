@@ -1,0 +1,17 @@
+❯ go one
+
+  Did not run 1 call
+  ⎿  $ mkdir one
+  ⎿  Interrupted · What should Claude…
+
+
+
+
+
+
+
+
+──────────────────────────────────────
+❯ 
+──────────────────────────────────────
+  ⏸ manual mode on · ? for shortcuts
