@@ -5,6 +5,12 @@ const GAP = 8;
 /** What owns the bottom of a page: a banner sits above it, never over it. The queue's rows stand on the box. */
 const OWNERS = '.composer, .queue-tray, .panel-foot, .note-foot, .fs-foot, .main .ask-panel:not(.compact)';
 
+/** A request's card over a terminal, folded: its Answer is right in the corner (TerminalSurface.tsx). */
+const BAR = '.term-foot.folded';
+/** Pressed, it's gone: a banner that came down at once would be under the second of two quick presses. */
+const BAR_GONE = 900;
+let bar = { top: 0, seen: -Infinity };
+
 /** The bar a page's name settles into once its title has scrolled off (styles.css, `.page[data-title]::before`). */
 const PINNED = 45;
 
@@ -106,12 +112,16 @@ export function place(el: HTMLElement) {
   }
   const left = window.innerWidth - EDGE - (el.offsetWidth || 320);
   let bottom = EDGE;
-  for (const owner of document.querySelectorAll<HTMLElement>(OWNERS)) {
+  for (const owner of document.querySelectorAll<HTMLElement>(`${OWNERS}, ${BAR}`)) {
     if (owner === el || owner.checkVisibility?.() === false) continue;
     const r = owner.getBoundingClientRect();
     // Only what's in the corner itself: a composer in a left-hand pane isn't in the way.
-    if (r.height > 0 && r.right > left && r.bottom > window.innerHeight - 160 && r.top > window.innerHeight / 2) bottom = Math.max(bottom, window.innerHeight - r.top + GAP);
+    if (r.height > 0 && r.right > left && r.bottom > window.innerHeight - 160 && r.top > window.innerHeight / 2) {
+      bottom = Math.max(bottom, window.innerHeight - r.top + GAP);
+      if (owner.matches(BAR)) bar = { top: r.top, seen: performance.now() };
+    }
   }
+  if (performance.now() - bar.seen < BAR_GONE) bottom = Math.max(bottom, window.innerHeight - bar.top + GAP);
   if (cards?.height) bottom = Math.max(bottom, window.innerHeight - cards.top + GAP);
   at('bottom', bottom);
 }
