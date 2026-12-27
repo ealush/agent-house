@@ -711,6 +711,7 @@ struct UserBubble: View {
     var captionHangs = false
     @Environment(\.theme) private var theme
     @Environment(\.hostFiles) private var hostFiles
+    @Environment(\.goesToQuoted) private var goesToQuoted
 
     var body: some View {
         // What you attached: tiles above, and chips where you put them in the words.
@@ -723,6 +724,7 @@ struct UserBubble: View {
                 // Your line breaks as you typed them: a new line in the box is one here too.
                 MarkdownView(split.rest, compact: true, keepingLineBreaks: true, uploads: split.uploads, gallery: split.attachments.filter { $0.look != .file }.map(\.source))
                     .said()
+                    .environment(\.quoteTapped, goesToQuoted)
                     .environment(\.theme, theme.inBubble)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -751,6 +753,12 @@ struct UserBubble: View {
             if let open = hostFiles?.open {
                 ForEach(Array(split.attachments.enumerated()), id: \.offset) { _, attachment in
                     Button("Open \(attachment.name)") { Task { await open(attachment.source) } }
+                }
+            }
+            if let goesToQuoted {
+                let quotes = Markdown.quotes(in: Markdown.remembered(split.rest, keepingLineBreaks: true))
+                ForEach(Array(quotes.enumerated()), id: \.offset) { _, quote in
+                    Button(quotes.count == 1 ? "Go to the quoted text" : "Go to the quoted text: \(String(QuotedWords.bare(quote).prefix(40)))") { goesToQuoted(quote) }
                 }
             }
         }
@@ -1523,6 +1531,8 @@ extension EnvironmentValues {
     /// Set by the UIKit transcript for each row: a brief tap on the message (its words, your
     /// bubble, the line under it) says so, and the transcript shows its actions there.
     @Entry var messageTapped: (@MainActor @Sendable () -> Void)? = nil
+    /// Set by the UIKit transcript for each row: a tap on something you quoted goes to where it's from.
+    @Entry var goesToQuoted: (@MainActor @Sendable ([MarkdownBlock]) -> Void)? = nil
     /// Set by the UIKit transcript when its session's host reads subagents: a Delegate card opens
     /// the subagent its call spawned, by the call's id.
     @Entry var openSubagent: (@MainActor @Sendable (String) -> Void)? = nil

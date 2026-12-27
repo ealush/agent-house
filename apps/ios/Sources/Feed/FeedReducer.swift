@@ -187,6 +187,18 @@ enum FeedBlock: Equatable, Sendable, Identifiable {
         return false
     }
 
+    /// A message you wrote, not one from another session.
+    var isYours: Bool {
+        if case .user = self { return true }
+        return false
+    }
+
+    /// `text`, each stretch the message draws by itself apart.
+    var texts: [String] {
+        guard case .agent(_, _, _, let items) = self else { return [text] }
+        return items.compactMap { if case .part(_, .text(let words)) = $0 { words } else { nil } }
+    }
+
     /// Plain text a message copies as: its prose only (no tools, widgets, media or reasoning).
     var text: String {
         switch self {

@@ -88,7 +88,8 @@ enum NotificationPlan: Equatable, Sendable {
     /// Open the place in a window (on that account; nil leaves the window's own).
     case open(DeepLink, origin: String?)
     case answer(origin: String, key: String, approve: Bool, prompt: String?)
-    case reply(origin: String, key: String, text: String)
+    /// `prompt`: what it asked as it alerted. "2" is a row of that request, and of no later one.
+    case reply(origin: String, key: String, text: String, prompt: String? = nil)
     /// Answered on an alert the relay could have written: nothing is sent, and its session is opened
     /// to see what is really asked.
     case openInstead(DeepLink, origin: String, Doubt)
@@ -148,7 +149,7 @@ enum NotificationResponses {
             let text = reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard let account else { return text.isEmpty ? .open(payload.link, origin: nil) : .notSignedIn(host: payload.link.host) }
             guard !text.isEmpty, let key = payload.link.sessionKey(localHost: account.hostname) else { return .open(payload.link, origin: account.origin) }
-            return .reply(origin: account.origin, key: key, text: text)
+            return .reply(origin: account.origin, key: key, text: text, prompt: payload.prompt)
         default:
             return .open(payload.link, origin: account?.origin)
         }

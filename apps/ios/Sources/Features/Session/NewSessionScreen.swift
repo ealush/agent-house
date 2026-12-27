@@ -414,8 +414,7 @@ final class NewSessionDraft {
         let fresh = ComposerModel(api: api, outbox: scene.app.outbox, key: SceneModel.newSessionKey, uid: "", isShell: false,
                                   takesUp: old == nil && context.prompt == nil && context.attachment == nil)
         if let old {
-            fresh.text = old.text
-            for snippet in old.snippets { fresh.addSnippet(kind: snippet.kind, body: snippet.body, source: snippet.source) }
+            fresh.take(old)
             old.movedOut()
         }
         wire(fresh, api: api, hub: hub)
@@ -547,7 +546,7 @@ final class NewSessionDraft {
         if dirState == nil { await checkDir() }
         guard dirProblem == nil else { return }
         // The chips (a quoted message, a long paste) and the words: what the box would send.
-        let typed = text
+        let typed = box?.words ?? text
         let whole = box?.message ?? typed
         let message = whole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : whole
         placeFiles()
@@ -568,7 +567,7 @@ final class NewSessionDraft {
             // Not started: everything back as it was, the words in the box (its chips stayed).
             withAnimation(animated ? .smooth(duration: 0.3) : nil) {
                 phase = .ready
-                text = typed
+                if let box { box.words = typed } else { text = typed }
                 sent = nil
             }
             box?.hold(false)

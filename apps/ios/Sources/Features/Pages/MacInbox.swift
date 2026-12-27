@@ -237,7 +237,9 @@ struct MacInbox: View {
                     let ruled = after.map { !isCard($0, cards, ended: !live.contains($0.id)) } ?? false
                     let ended = !live.contains(request.id)
                     SwiftUI.Group {
-                        if isCard(request, cards, ended: ended) { card(request).modifier(MacCard(above: after != nil)) } else {
+                        if isCard(request, cards, ended: ended) {
+                            card(request).modifier(MacCard(above: after != nil)).environment(\.stands, requests.prefix { $0.id != request.id }.map(\.id).joined(separator: " "))
+                        } else {
                             line(request).overlay(alignment: .top) { if ruled { MacInboxRow.rule(theme) } }.modifier(Plain())
                         }
                     }
@@ -278,7 +280,7 @@ struct MacInbox: View {
             MacRequestLine(title: row.title, detail: row.dto.ask.map { AskParts($0, detail: row.dto.detail) }.flatMap { $0.cut ? AskParts.cutLine : $0.question ?? $0.command.map(ScreenText.oneLine) ?? $0.description }, agent: row.dto.agent, session: true, at: row.lastActive, lit: lit, open: open)
                 .contextMenu { SessionRowMenu(row: row, scene: scene, hub: hub) }
         case .job(let decision):
-            MacRequestLine(title: decision.title, detail: decision.body, symbol: "flag", at: decision.askedAt, lit: lit, open: open)
+            MacRequestLine(title: decision.title, detail: decision.line, symbol: "flag", at: decision.askedAt, lit: lit, open: open)
         }
     }
 
@@ -508,6 +510,7 @@ private struct MacRecoveryRow: View {
     let lit: Bool
     @Binding var open: Bool
     let show: (HistoryRow) -> Void
+    @State private var door = AnswerDoor()
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -530,19 +533,19 @@ private struct MacRecoveryRow: View {
                 .accessibilityHint("Shows when and why")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 HStack(spacing: MacSpace.s) {
-                    Button("Dismiss") { Task { await model.dismiss(incident) } }.ahQuiet().takesSteadyTaps()
-                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident) } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
+                    Button("Dismiss") { if door.takes(incident.id) { Task { await model.dismiss(incident) } } }.ahQuiet().takesSteadyTaps()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { if door.takes(incident.id) { Task { await model.restoreAll(incident) } } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
                 }
                 .lineLimit(1).fixedSize()
                 // "These two" can become "all of them" where the pointer is: the Space went, or you left it.
-                .settles(as: incident.id)
+                .settles(as: incident.id, by: door)
                 .disabled(restoring || incident.sessions.contains { model.busy.contains($0.dto.ref) })
             }
             if open || !incident.failures.isEmpty || model.errors[incident.id] != nil {
                 VStack(alignment: .leading, spacing: MacSpace.s) {
                     if open {
                         Text(words).font(.ah(.callout)).foregroundStyle(theme.text2).frame(maxWidth: 740, alignment: .leading)
-                        if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: show) }
+                        if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, door: door, open: show) }
                     }
                     InterruptedFailures(incident: incident, error: model.errors[incident.id])
                 }

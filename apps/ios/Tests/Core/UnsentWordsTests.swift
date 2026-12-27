@@ -807,14 +807,14 @@ func whatTheHostListsAsNeverTakenIsTheHosts(appEnds: Bool) async throws {
 
     try device.launch()
     let again = device.box("new", on: host)
-    #expect(again.text == "Rewrite the importer to stream rows" && again.snippets.map(\.body) == ["p95 is 412 ms"])
+    #expect(again.message == "Rewrite the importer to stream rows\n\n> p95 is 412 ms" && again.snippets.map(\.body) == ["p95 is 412 ms"])
     // While it starts a session the box shows them gone; ended then, they're back.
     again.hold(true)
     again.text = ""
     await aMoment()
     try device.launch()
     let third = device.box("new", on: host)
-    #expect(third.text == "Rewrite the importer to stream rows")
+    #expect(third.message == "Rewrite the importer to stream rows\n\n> p95 is 412 ms")
     third.movedOut()
     await aMoment()
     try device.launch()

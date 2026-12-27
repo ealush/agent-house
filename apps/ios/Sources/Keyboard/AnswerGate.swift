@@ -15,8 +15,12 @@ final class AnswerGate {
     /// or let one through.
     private var up: ContinuousClock.Instant?
     private let keys: KeysDown
+    private let presses: PressesDown
 
-    init(keys: KeysDown = .shared) { self.keys = keys }
+    init(keys: KeysDown = .shared, presses: PressesDown = .shared) {
+        self.keys = keys
+        self.presses = presses
+    }
 
     /// The request that waits now (the host's `askId`), nil when none does. The same one again changes nothing.
     func asks(_ id: String?, at now: ContinuousClock.Instant = .now) {
@@ -31,11 +35,11 @@ final class AnswerGate {
     /// An answer is on its way: what comes next is another request, the same words or not.
     func answered(at now: ContinuousClock.Instant = .now) { shown(at: now) }
 
-    /// Whether the key being pressed may answer.
+    /// Whether the key being pressed may answer; or the finger or the click, on Approve in a menu or the palette.
     func takes(at now: ContinuousClock.Instant = .now) -> Bool {
         guard let up else { return true }
         let ready = up + Self.settle
-        return now >= ready && (keys.last.map { $0.at >= ready } ?? true)
+        return now >= ready && now - .seconds(presses.age()) >= ready && (keys.last.map { $0.at >= ready } ?? true)
     }
 }
 
@@ -45,13 +49,16 @@ final class AnswerGate {
 final class KeysDown {
     static let shared = KeysDown()
 
+    /// As `PressesDown`: one that comes again later than this was let go unseen, and is pressed anew.
+    private static let repeatsWithin: Duration = .seconds(2)
+
     /// Nil once it's up, and for a key no hardware pressed.
     private(set) var last: (code: Int, at: ContinuousClock.Instant)?
-    private var held: [Int: ContinuousClock.Instant] = [:]
+    private var held: [Int: (first: ContinuousClock.Instant, latest: ContinuousClock.Instant)] = [:]
 
     func down(_ code: Int, at now: ContinuousClock.Instant = .now) {
-        let first = held[code] ?? now
-        held[code] = first
+        let first = held[code].flatMap { now - $0.latest < Self.repeatsWithin ? $0.first : nil } ?? now
+        held[code] = (first, now)
         last = (code, first)
     }
 
@@ -59,6 +66,9 @@ final class KeysDown {
         held[code] = nil
         if last?.code == code { last = nil }
     }
+
+    /// Command went up: with it held macOS doesn't say when another key does.
+    func commandUp() { forget() }
 
     /// Away from the app, a key can come up unseen.
     func forget() {

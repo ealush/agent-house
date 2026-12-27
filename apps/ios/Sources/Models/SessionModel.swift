@@ -131,6 +131,9 @@ final class SessionModel: Identifiable {
         }
         composer.asking = { [weak hub, asks] in "\(asks.count) \(hub?.row(key)?.dto.askId ?? hub?.row(key)?.dto.ask?.text ?? "")" }
         composer.choosing = { [weak self] text in self.map { $0.waiting && $0.row?.dto.ask?.picks(text) == true } ?? false }
+        composer.request = { [weak hub] in hub?.row(key).flatMap { $0.dto.status == .waiting ? $0.dto.askId : nil } }
+        composer.naming = { [weak hub] in hub?.named($0, for: key) }
+        composer.mayChoose = { [weak self] text in self?.takesNumber(text) ?? true }
         composer.sessionsProvider = { [weak self] in
             self?.sameHostSessions ?? []
         }
@@ -432,6 +435,24 @@ final class SessionModel: Identifiable {
     func keyAnswers() -> Bool {
         answerGate.asks(row?.asking)
         return answerGate.takes()
+    }
+
+    /// Where its request stands on screen.
+    @ObservationIgnored let sight = AskSight()
+
+    /// What a key, a chord, the menu or the palette does to what's asked now. `yes`: it would be one.
+    func answersFromHere(yes: Bool) -> AskSight.Verdict {
+        guard let row, row.asking != nil else { return .waits }
+        let verdict = sight.verdict(for: row.asked, yes: yes)
+        return verdict == .answers && !keyAnswers() ? .waits : verdict
+    }
+
+    /// A number sent as a message picks a row as a press on it does: of a request in sight.
+    private func takesNumber(_ text: String) -> Bool {
+        guard let row, let option = row.dto.ask?.picked(text) else { return true }
+        let verdict = sight.verdict(for: row.asked, yes: AskParts.permits(option.label))
+        if verdict == .calls { sight.call() }
+        return verdict == .answers
     }
 
     /// The blocks focus mode shows (see `FeedProjection.focused`), once per change.

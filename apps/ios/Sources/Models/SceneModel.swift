@@ -595,6 +595,13 @@ final class SceneModel {
         return focus.device
     }
 
+    /// Its request's card comes into sight, from its beginning; from another page, with its session.
+    func showRequest(of session: SessionModel) {
+        let inFront = workspace.layout != nil ? workspace.visibleKeys.contains(session.key) : route == .session(session.key)
+        if !inFront { open(session.key) }
+        session.sight.call()
+    }
+
     /// The session is in front in this window: its route, or one of its visible panes.
     func shows(_ key: String) -> Bool {
         if case .session(let open) = route, open == key { return true }
@@ -603,7 +610,7 @@ final class SceneModel {
 
     /// Not within a moment of another card coming under the finger: that press was for the one read there.
     func openNudge(_ nudge: Nudge, at now: Date = Date()) {
-        guard pile.takesPress(at: now) else { return }
+        guard pile.takesPress(at: now, pressed: PressesDown.shared.age()) else { return }
         pile.remove { $0.key == nudge.key }
         pile.fold(at: now)
         open(nudge.key)
@@ -611,7 +618,7 @@ final class SceneModel {
 
     /// One of them; folded, there's only the whole pile to put away. Each still stands in the Inbox.
     func dismissNudge(_ nudge: Nudge, at now: Date = Date()) {
-        pile.putAway(nudge, at: now)
+        pile.putAway(nudge, at: now, pressed: PressesDown.shared.age())
     }
 
     /// The finished ones' time is up.
@@ -1828,10 +1835,15 @@ final class SceneModel {
             s.panel = s.panel == nil ? (lastPanel[s.key] ?? .diff) : nil
             if let p = s.panel { lastPanel[s.key] = p }
         case "approve", "deny":
-            // From the menu bar too: it opens with a key, and what it answers has just come up.
-            guard let s, s.keyAnswers() else { return }
-            let prompt = s.row?.dto.askId
-            Task { await s.answer(approve: id == "approve", prompt: prompt) }
+            // From the menu bar and the palette too: only to a request in sight, else it's that which comes.
+            guard let s else { return }
+            switch s.answersFromHere(yes: id == "approve") {
+            case .answers:
+                let prompt = s.row?.dto.askId
+                Task { await s.answer(approve: id == "approve", prompt: prompt) }
+            case .calls: showRequest(of: s)
+            case .waits: break
+            }
         case "interrupt": Task { await s?.interrupt() }
         case "send-now": _ = s?.sendNextNow()
         case "clear-queue": Task { await s?.clearQueue() }
