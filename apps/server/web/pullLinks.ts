@@ -39,21 +39,27 @@ export function pullLabel(p: PullRef): string {
 type ReviewRepo = { repo: string; root: string };
 let repos: { at: number; list: Promise<ReviewRepo[]> } | null = null;
 const REPOS_KEEP_MS = 5 * 60_000;
+/** What the host said last, also while it's asked again. */
+let known: ReviewRepo[] | null = null;
+
+/** Asked again every few seconds until it's answered: a question that failed doesn't say there are none. */
+const askRepos = (): Promise<ReviewRepo[]> =>
+  reviewCalls()
+    .repos()
+    .then((all) => (known = all.map((r) => ({ repo: r.repo, root: r.root }))))
+    .catch(() => new Promise((r) => setTimeout(r, 5_000)).then(askRepos));
 
 function reviewRepos(): Promise<ReviewRepo[]> {
   if (!repos || Date.now() - repos.at > REPOS_KEEP_MS) {
-    const list = reviewCalls()
-      .repos()
-      .then((all) => all.map((r) => ({ repo: r.repo, root: r.root })))
-      .catch(() => []);
-    repos = { at: Date.now(), list };
+    const asked = (repos = { at: Infinity, list: askRepos() });
+    void asked.list.then(() => (asked.at = Date.now()));
   }
   return repos.list;
 }
 
 /** The repositories this host reviews, with their checkouts: null until they're known. */
 export function useReviewRepoList(on = true): ReviewRepo[] | null {
-  const [list, setList] = useState<ReviewRepo[] | null>(null);
+  const [list, setList] = useState(on ? known : null);
   useEffect(() => {
     if (!on) return;
     let live = true;

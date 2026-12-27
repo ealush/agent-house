@@ -180,12 +180,18 @@ test('desktop: a click before the host has said which repositories it reviews op
   await page.route(`**/api/review/sessions/${host.agentUid}/stack`, (route) => route.fulfill({ json: { ...stack, branches: [...stack.branches, other] } }));
   await page.evaluate(() => localStorage.setItem('ah.panel', 'stack'));
   await page.reload({ waitUntil: 'domcontentloaded' });
+  const opened = (pr: number) => until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/${pr}`, 10_000, 'its review').catch((e) => {
+    throw new Error(`${e.message}; the tabs: ${ctx.pages().map((p) => new URL(p.url()).host + new URL(p.url()).pathname).join(', ')}`);
+  });
   const title = (name: RegExp) => page.locator('.ss-row').getByRole('link', { name });
 
   await title(/#1 Add b/).click({ timeout: 20_000 });
-  await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/1`, 10_000, 'its review').catch((e) => {
-    throw new Error(`${e.message}; the tabs: ${ctx.pages().map((p) => new URL(p.url()).host + new URL(p.url()).pathname).join(', ')}`);
-  });
+  await opened(1);
+
+  // Its address in an answer, which looks like a link until the host has said.
+  await page.evaluate((uid) => void (location.hash = `#${uid}`), host.agentUid!);
+  await page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a[href="https://github.com/me/proj/pull/2"]').first().click();
+  await opened(2);
 
   // A repository it doesn't have: the host says so, with the way on to GitHub.
   await page.evaluate((uid) => void (location.hash = `#${uid}`), host.agentUid!);
@@ -200,6 +206,46 @@ test('desktop: a click before the host has said which repositories it reviews op
   // Once it's said, a repository it doesn't review is a plain link to GitHub.
   answer();
   await until(async () => (await title(/#5 Not ours/).getAttribute('target', { timeout: 10_000 })) === '_blank', 10_000, 'a link to GitHub');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: the host not saying once which repositories it reviews leaves what was known, and it is asked again', { skip, timeout: 120_000 }, async () => {
+  const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!, 'dark');
+  let failed = 0;
+  let down = true;
+  // Refused, then answered with something that is no list (a proxy's own words).
+  await page.route('**/api/review/repos', (route) => (down ? route.fulfill(failed++ ? { json: {} } : { status: 502, body: 'down' }) : route.continue()));
+  const stack = stackOf(host.stackId);
+  const [base] = stack.branches;
+  const other = { ...base!, branch: 'other', pr: { ...base!.pr, number: 5, title: 'Not ours', url: 'https://github.com/someone/else/pull/5' }, layer: null };
+  await page.route(`**/api/review/sessions/${host.agentUid}/stack`, (route) => route.fulfill({ json: { ...stack, branches: [...stack.branches, other] } }));
+  await page.evaluate(() => localStorage.setItem('ah.panel', 'stack'));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  const link = (name: RegExp) => page.locator('.ss-row').getByRole('link', { name });
+  const target = (name: RegExp) => link(name).getAttribute('target', { timeout: 20_000 });
+  const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip', { hasText: 'proj#2' });
+  // It failed: that isn't "none", and it's asked again in a few seconds, with nothing pressed.
+  await until(() => failed > 1, 15_000, 'the question, and again');
+  assert.equal(await target(/#1 Add b/), null, 'its review, not GitHub');
+  assert.equal(await chip.count(), 0);
+  down = false;
+  await chip.waitFor({ timeout: 15_000 });
+  assert.equal(await target(/#5 Not ours/), '_blank');
+
+  // Minutes later it's asked anew, and fails: a panel opened then still knows which are the host's, and which aren't.
+  down = true;
+  failed = 0;
+  await page.evaluate(() => {
+    const now = Date.now.bind(Date);
+    Date.now = () => now() + 6 * 60_000;
+  });
+  await page.evaluate((id) => void (location.hash = `#review/${id}/1`), host.stackId);
+  await page.locator('.layer-title').getByText('Add b').first().waitFor({ timeout: 20_000 });
+  await page.evaluate((uid) => void (location.hash = `#${uid}`), host.agentUid!);
+  await until(() => failed > 0, 10_000, 'the question again');
+  assert.equal(await target(/#1 Add b/), null);
+  assert.equal(await target(/#5 Not ours/), '_blank');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
