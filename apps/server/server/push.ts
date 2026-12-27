@@ -31,6 +31,10 @@ type Device = {
   preview?: PushPreview;
   /** The last thing it was sent didn't get there: when, and what its push service said (null: nothing). */
   failed?: Failed;
+  /** The sign-in (or token) that made it: its alerts last as long. Null with auth off; absent on one from before ah kept it. */
+  signIn?: string | null;
+  /** When it was told that its alerts stopped with its sign-in. */
+  told?: number;
 };
 type Failed = { at: number; status: number | null };
 /** "Send a Test", as sw.js shows it: as loud as any alert, though the page that asked is in front. */
@@ -60,6 +64,15 @@ const ANSWER_MS = 20_000;
 const BACK_S = 120;
 /** The last a browser was sent about a session's request: that it needs you, or no longer does. */
 type Word = { uid: string; endpoint: string; payload: string; urgency: 'high' | 'normal'; tries: number; /** When to try again; Infinity while it's on its way. */ next: number; going?: Promise<boolean> };
+/** That alerts stopped is news for longer: a week. */
+const STOPPED_TTL_S = 7 * 86_400;
+/** How long pages that are open have, as ah starts, to come back and ask for their alerts (web/pushCare.ts keepPush). */
+export const COME_BACK_MS = 120_000;
+/**
+ * All a browser without a sign-in still hears, once: no session's name, nor what it asks. Not at `/`: a
+ * page from before it asks again as it comes back is then loaded anew by the tap (sw.js openAt), which does.
+ */
+export const STOPPED = { title: 'Open ah to keep alerts here', body: 'This device gets no more alerts until you do.', tag: 'sign-in', url: '/index.html#all', event: 'waiting' };
 
 /** What each of these is called where its name says who it is. */
 const namesIn = (windows: WindowView[]) => {
@@ -101,6 +114,9 @@ export class Push {
   /** Which turns have truly ended: a "finished" goes out once one has stayed done a while. */
   private finishes = new Finishes();
   private primed = false;
+  private began = Date.now();
+  /** Whether a sign-in still holds (Auth.stands). Only then does its browser hear of sessions. */
+  holds: (signIn: string | null | undefined) => boolean = () => true;
   /** The last file write, so the next waits for it (save). */
   private writing: Promise<unknown> = Promise.resolve();
   /** Native app delivery (server/apns.ts), beside Web Push; main.ts wires it. */
@@ -134,12 +150,50 @@ export class Push {
     return this.keys.publicKey;
   }
 
-  subscribe(subscription: Subscription, events: PushEvents, label: string, preview: PushPreview = 'full') {
+  subscribe(subscription: Subscription, events: PushEvents, label: string, preview: PushPreview = 'full', signIn: string | null = null) {
     if (!subscription?.endpoint?.startsWith('https://') || !subscription.keys?.p256dh || !subscription.keys?.auth) {
       throw new Error('invalid push subscription');
     }
-    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview });
+    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview, signIn });
     this.persist();
+  }
+
+  /** ah is open in this browser, by this sign-in: its alerts are that one's from now on, and go on if they had stopped. */
+  seen(endpoint: string, signIn: string | null) {
+    const d = this.devices.get(endpoint);
+    if (!d || (d.signIn === signIn && !d.told)) return;
+    d.signIn = signIn;
+    delete d.told;
+    this.persist();
+  }
+
+  /** Signed out, revoked or removed: its browsers are forgotten at once, what they were told is taken back, and they hear nothing more. */
+  forgetSession(signIn: string) {
+    for (const [endpoint, d] of this.devices) {
+      if (d.signIn !== signIn) continue;
+      this.takeAllBack(endpoint, d);
+      this.unsubscribe(endpoint);
+    }
+  }
+
+  /**
+   * Browsers whose sign-in ran out, or that are from before ah kept it, are told once that their alerts
+   * stopped. Their choices stay, for when ah is opened there again (`seen`). Not reached, they're told later.
+   */
+  tellStopped() {
+    for (const [endpoint, d] of this.devices) {
+      if (d.told || this.holds(d.signIn)) continue;
+      // From before ah kept it: ah may be open there, signed in, and about to say so.
+      if (!d.signIn && Date.now() - this.began < COME_BACK_MS) continue;
+      this.takeAllBack(endpoint, d);
+      const at = (d.told = Date.now());
+      this.persist();
+      void this.deliver(endpoint, d, JSON.stringify({ ...STOPPED, at }), 'normal', STOPPED_TTL_S).then((sent) => {
+        if (sent || d.told !== at) return;
+        delete d.told;
+        this.persist();
+      });
+    }
   }
 
   /**
@@ -147,9 +201,9 @@ export class Push {
    * or the page finding the host had forgotten it): the new one keeps the old one's events, name and
    * preview, and the old one goes. One the host never had starts as a new device does, needs-you only.
    */
-  renew(replaces: string, subscription: Subscription, label = '') {
+  renew(replaces: string, subscription: Subscription, label = '', signIn: string | null = null) {
     const was = this.devices.get(replaces);
-    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview);
+    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview, signIn);
     if (replaces === subscription.endpoint) return;
     for (const told of this.webAlerted.values()) if (told.endpoints.delete(replaces)) told.endpoints.add(subscription.endpoint);
     this.persistTold();
@@ -385,7 +439,7 @@ export class Push {
     const session = event === 'waiting' && this.alerted.has(payload.tag) ? payload.tag : null;
     if (session) this.webAlerted.set(session, { title: this.titles.get(session) ?? payload.title, endpoints: new Set() });
     for (const [endpoint, d] of this.devices) {
-      if (!d.events[event]) continue;
+      if (!d.events[event] || !this.holds(d.signIn)) continue;
       const words = d.preview === 'private' ? quiet : web;
       if (session) {
         this.webAlerted.get(session)!.endpoints.add(endpoint);
@@ -409,6 +463,10 @@ export class Push {
     for (const endpoint of told.endpoints) {
       const d = this.devices.get(endpoint);
       if (!d) continue;
+      if (!this.holds(d.signIn)) {
+        this.takeBack(uid, endpoint, d);
+        continue;
+      }
       const title = d.preview === 'private' ? `A session no longer needs you` : `${told.title} · ${why}`;
       const payload = JSON.stringify({ title, body: '', tag: uid, url: `/#${uid}`, badge, event: 'resolved', at: Date.now() });
       this.tell(uid, endpoint, payload, 'normal');
@@ -426,14 +484,37 @@ export class Push {
     else void before.then(() => this.owed.get(key) === word && this.attempt(word));
   }
 
+  /** Held for a device that's away, a later one on the same topic replaces it. The push service is told no session's name. */
+  private topic(uid: string): string {
+    return createHmac('sha256', this.keys.privateKey).update(uid).digest('base64url').slice(0, 32);
+  }
+
+  /**
+   * A browser whose sign-in ended may have a session's alert standing, or its push service holds one for when it's
+   * back (a laptop that was off): the session's name and what it asks go, for a word that has neither.
+   */
+  private takeBack(uid: string, endpoint: string, d: Device) {
+    const key = `${uid}\n${endpoint}`;
+    const { going } = this.owed.get(key) ?? {};
+    this.owed.delete(key);
+    const payload = JSON.stringify({ title: 'A session needed you', body: '', tag: uid, url: '/', badge: '0', event: 'resolved', at: Date.now() });
+    const send = () => void this.deliver(endpoint, d, payload, 'normal', KEPT_S, this.topic(uid));
+    // After one still on its way, or that would land in its place.
+    if (going) void going.then(send);
+    else send();
+  }
+  private takeAllBack(endpoint: string, d: Device) {
+    let any = false;
+    for (const [uid, told] of this.webAlerted) if (told.endpoints.delete(endpoint)) (any = true), this.takeBack(uid, endpoint, d);
+    if (any) this.persistTold();
+  }
+
   private attempt(word: Word) {
     const key = `${word.uid}\n${word.endpoint}`;
     const d = this.devices.get(word.endpoint);
-    if (!d) return void this.owed.delete(key);
+    if (!d || !this.holds(d.signIn)) return void this.owed.delete(key);
     word.next = Infinity;
-    // Held for a device that's away, a later one on the same topic replaces it. The push service is told no session's name.
-    const topic = createHmac('sha256', this.keys.privateKey).update(word.uid).digest('base64url').slice(0, 32);
-    word.going = this.deliver(word.endpoint, d, word.payload, word.urgency, KEPT_S, topic);
+    word.going = this.deliver(word.endpoint, d, word.payload, word.urgency, KEPT_S, this.topic(word.uid));
     void word.going.then((taken) => {
       if (this.owed.get(key) !== word) return;
       delete word.going;

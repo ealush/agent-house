@@ -4,7 +4,7 @@ import { HttpError, readJson, send, str } from '../http.ts';
 import type { Apns } from '../apns.ts';
 import type { PushRelay } from '../pushRelay.ts';
 import { hostName } from '../host.ts';
-import type { Auth } from '../auth.ts';
+import type { Auth, Caller } from '../auth.ts';
 import type { Core } from '../core.ts';
 import { route, type Audit, type Route } from './router.ts';
 
@@ -16,16 +16,19 @@ export type PushRouteDeps = {
   relay: PushRelay;
 };
 
+/** The sign-in or token a browser's alerts belong to; none with auth off. */
+const signInOf = (caller: Caller): string | null => (caller.kind === 'session' ? caller.session.id : caller.kind === 'token' ? caller.token.id : null);
+
 export function pushRoutes({ apns, audit, auth, core, relay }: PushRouteDeps): Route[] {
   return [
     route('GET', /^\/api\/push\/key$/, ({ res }) => send(res, 200, { key: core.push.publicKey })),
-    route('POST', /^\/api\/push\/subscribe$/, async ({ req, res }) => {
+    route('POST', /^\/api\/push\/subscribe$/, async ({ req, res, caller }) => {
       const body = await readJson(req);
       const events = body.events as { waiting?: unknown; done?: unknown } | undefined;
       try {
         // A renewal (sw.js, or the page finding its subscription forgotten): what it replaces keeps its settings.
-        if (typeof body.replaces === 'string' && !events) core.push.renew(str(body.replaces, 'replaces', 2048), body.subscription as never, String(body.label ?? ''));
-        else core.push.subscribe(body.subscription as never, { waiting: events?.waiting !== false, done: events?.done === true }, String(body.label ?? ''), body.preview === 'private' ? 'private' : 'full');
+        if (typeof body.replaces === 'string' && !events) core.push.renew(str(body.replaces, 'replaces', 2048), body.subscription as never, String(body.label ?? ''), signInOf(caller));
+        else core.push.subscribe(body.subscription as never, { waiting: events?.waiting !== false, done: events?.done === true }, String(body.label ?? ''), body.preview === 'private' ? 'private' : 'full', signInOf(caller));
       } catch (err) {
         throw new HttpError(400, (err as Error).message);
       }
@@ -99,8 +102,10 @@ export function pushRoutes({ apns, audit, auth, core, relay }: PushRouteDeps): R
       audit(req, 'push.relay.unregister');
       return send(res, 200, { ok: true });
     }),
-    route('POST', /^\/api\/push\/status$/, async ({ req, res }) => {
+    route('POST', /^\/api\/push\/status$/, async ({ req, res, caller }) => {
       const endpoint = str((await readJson(req)).endpoint, 'endpoint', 2048);
+      // The page asks as it opens.
+      if (caller.kind !== 'token') core.push.seen(endpoint, signInOf(caller));
       const failed = core.push.failed(endpoint);
       return send(res, 200, { events: core.push.settings(endpoint), preview: core.push.preview(endpoint), ...(failed ? { failed } : {}) });
     }),
