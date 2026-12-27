@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { backspace, fromText, insertQuote, removeQuote, toDraft, toText, words, type Caret, type Message, type Writing } from '../web/message.ts';
+import { backspace, fromText, insertQuote, readAt, removeQuote, toDraft, toText, words, type Caret, type Message, type Writing } from '../web/message.ts';
+import { inWords } from '../web/quotePlace.ts';
 import { fromDraft, toParts, type DraftPart } from '../web/snippets.ts';
 
 type Step = { quote?: string; type?: string; caret?: Caret; noCaret?: true; backspace?: true; remove?: number; undo?: true };
@@ -38,6 +39,29 @@ for (const c of cases)
     }
     assert.deepEqual({ message: now.message, caret: now.caret, marked: now.marked, text: toText(now.message) }, { message: c.message, caret: c.caret, marked: c.marked, text: c.text });
     assert.equal(toText(fromText(c.text)), c.text, 'its draft comes back as it was sent');
+  });
+
+// Quotes load after the first screen: until then one goes in as its words. Wherever in the case they arrive, between
+// any two keys, the message and its caret come out the same.
+for (const c of cases.filter((c) => c.start.length === 1))
+  test(`quotes that arrive late: ${c.name}`, () => {
+    const steps = c.steps.flatMap((s): Step[] => (s.type ? [...s.type].map((type) => ({ type })) : [s]));
+    const cards = (now: Writing, rest: Step[]) => rest.reduce((w, s) => (s.quote !== undefined ? insertQuote(w, s.quote) : s.type ? edit(w, s.type) : { message: w.message, caret: s.caret ?? end(w.message) }), now);
+    const known = steps.findIndex((s) => s.quote === undefined && !s.type && !s.caret && !s.noCaret);
+    const plain = known < 0 ? steps : steps.slice(0, known);
+    const want = cards({ message: c.start, caret: end(c.start) }, plain);
+    let box = { text: words(c.start, 0), caret: words(c.start, 0).length };
+    for (let i = 0; i <= plain.length; i++) {
+      // Nothing is read back before a quote is in it: "> " lines you type are yours.
+      const at = plain.slice(0, i).some((s) => s.quote !== undefined) ? readAt(box.text, box.caret, true) : { message: [box.text], caret: [0, box.caret] as Caret };
+      assert.deepEqual(cards(at, plain.slice(i)), want, `after ${i} steps: ${JSON.stringify(box)}`);
+      const s = plain[i];
+      // A caret put into a later stretch is a place in the cards' box, not in this one.
+      if (!s || s.caret?.[0] || s.noCaret) break;
+      if (s.quote !== undefined) box = inWords(box.text, box.caret, s.quote);
+      else if (s.type) box = { text: box.text.slice(0, box.caret) + s.type + box.text.slice(box.caret), caret: box.caret + s.type.length };
+      else box.caret = s.caret![1];
+    }
   });
 
 for (const t of texts)

@@ -382,6 +382,73 @@ test('the part that draws chips and quotes held back: the words stay readable, a
   await ctx.close();
 });
 
+test('a quote before that part is there: in the text at once, what you type goes under it, wherever the part arrives', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('delphinus');
+  for (const previous of browser.contexts()) await previous.close();
+  const ctx = await browser.newContext(narrow);
+  await ctx.addInitScript(() => localStorage.setItem('ah.view', 'gui'));
+  const got: string[] = [];
+  const steps: ((p: Page) => Promise<unknown>)[] = [];
+  for (const [body, words] of [[A, 'yes to this'], [B, 'not this']]) {
+    steps.push((p) => quote(p, uid, body));
+    for (const letter of words) steps.push((p) => p.keyboard.type(letter));
+  }
+  // After the first quote, in its first word, before and after the second, in the last word, and not at all.
+  for (const arrives of [1, 4, 12, 13, 17, null]) {
+    const page = await ctx.newPage();
+    let go = (_: boolean) => {};
+    const held = new Promise<boolean>((resolve) => (go = resolve));
+    await page.route(/\/assets\/quotes-[^/]*\.js$/, async (route) => ((await held) ? route.continue() : route.abort()));
+    await page.goto(`http://localhost:${ah.port}/#${uid}`, { waitUntil: 'domcontentloaded' });
+    await page.locator('.gui .msg').first().waitFor({ timeout: 20_000 });
+    for (const [i, step] of steps.entries()) {
+      await step(page);
+      // In the same turn as the drop: no key can come between.
+      if (i === 0) got.push(`${arrives}: ${(await field(page).inputValue()).includes(A.slice(0, 12)) ? 'at once' : 'LATE'}`);
+      if (i + 1 !== arrives) continue;
+      go(true);
+      await until(async () => (await cards(page).count()) > 0, 10_000, `cards, after ${arrives}`);
+    }
+    got.push(await said(page));
+    if (arrives === null) {
+      go(false);
+      const sent = nextSend(page);
+      await page.getByRole('button', { name: 'Send', exact: true }).click();
+      got.push(await sent);
+    } else {
+      assert.equal(await cards(page).count(), 2);
+      await press(page, 'Control+a');
+      await press(page, 'Backspace');
+    }
+    await page.close();
+  }
+  assert.deepEqual(got, [1, 4, 12, 13, 17, null].flatMap((n) => [`${n}: at once`, whole, ...(n === null ? [whole] : [])]));
+  await ctx.close();
+});
+
+test('that part arriving under an input method: its words go on, and the card comes once they are in', { skip, timeout: 60_000 }, async () => {
+  let go = () => {};
+  const held = new Promise<boolean>((resolve) => (go = () => resolve(true)));
+  const { uid, ctx, page, errors, text } = await lateDraft('dorado', () => held);
+  const cdp = await ctx.newCDPSession(page);
+  const compose = (text: string) => cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await field(page).focus();
+  await press(page, 'Control+End');
+  await quote(page, uid, A);
+  await compose('に');
+  go();
+  // The file's chip is drawn by the same part: it's here.
+  await page.locator('.composer .mention-chip').waitFor({ timeout: 10_000 });
+  assert.equal(await cards(page).count(), 0, 'nothing moves under words not in yet');
+  await compose('にほん');
+  await cdp.send('Input.insertText', { text: '日本' });
+  await until(async () => (await cards(page).count()) === 2, 5_000, 'both cards');
+  await page.keyboard.type('!');
+  assert.equal(await said(page), `${text}\n\n> ${A}\n\n日本!`);
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
 test('the part that draws chips and quotes refused: the words stay readable, and what you type goes with them', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, errors, text } = await lateDraft('corvus', async () => false);
   await field(page).focus();

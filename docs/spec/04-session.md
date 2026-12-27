@@ -427,6 +427,8 @@ conversation's "Working" line say so.
     from the queue, back from "Not sent"), unless it's in a block of code, or the
     draft wouldn't be sent as the same text again. Both clients are held to one
     list of cases, `packages/protocol/quotes-in-place-cases.json`.
+  - A quote is in the text the moment you let go: what you type next is under it. On
+    a page just opened, which can't draw cards yet, it's its `> ` lines until it can.
   - A reused prompt or a long paste is a chip in a row over the message, and goes
     first in it.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
