@@ -2,6 +2,7 @@
 // message content block; tool results come back as user lines carrying
 // `tool_result` blocks plus a structured `toolUseResult`.
 import type { Entry, Part } from '../schema.ts';
+import { unwrapMessage } from '../../envelope.ts';
 import { imageSrc, ms, parseArgs, smallData, textParts, toolResult } from '../parts.ts';
 
 const COMMAND = /<command-name>([^<]*)<\/command-name>/;
@@ -15,12 +16,16 @@ const STDOUT = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/;
  */
 const INJECTED = /^<(system-reminder|task-notification|local-command-caveat|local-command-stderr|command-message|user-prompt-submit-hook)\b/;
 const PASTED = /<\/?pasted_content\b[^>]*>/g;
+/** A message ah typed for a session (server/envelope.ts), whether or not it's signed. */
+const MAIL = /^<ah-message\s/;
+const PASTE_IN_MAIL = /\n\n<pasted_content\b[^>]*>\n|\n<\/pasted_content\b[^>]*>\n/g;
 const BASH_IN = /^<bash-input>([\s\S]*?)<\/bash-input>$/;
 const BASH_OUT = /<bash-(stdout|stderr)>([\s\S]*?)<\/bash-\1>/g;
 
 /** What a person typed, or null for text the harness injected into the turn. */
 function userText(text: string): Part | null {
-  const t = text.replace(PASTED, '').trim();
+  // Of a mail with a picture, what's after the picture is in a paste of its own: its line breaks weren't in the mail.
+  const t = (MAIL.test(text.replace(PASTED, '').trimStart()) ? text.replace(PASTE_IN_MAIL, '') : text).replace(PASTED, '').trim();
   if (!t) return null;
   const cmd = t.match(COMMAND);
   if (cmd) return { type: 'text', text: `${cmd[1].trim()} ${t.match(ARGS)?.[1].trim() ?? ''}`.trim() };
@@ -68,11 +73,64 @@ const IMAGE_MARK = /\[Image #\d+\]/g;
 const IMAGE_SOURCE = /^\[Image: source: (.+)\]$/;
 
 /**
+ * How far putting a mail's paths back goes: the ways tried, and the marks looked at on the way. More
+ * than one way only where the mail has a picture's mark in its own words, which its session chose.
+ */
+const [TRIES, STEPS] = [256, 50_000];
+
+/**
+ * The parts of a mail from a session (server/envelope.ts) whose pictures Claude Code took out of the
+ * words, with their paths back: `ids` are the numbers of the marks it put there itself (its
+ * `imagePasteIds`), `paths` theirs. Null unless ah signed the words that makes: a mark the session
+ * wrote, or a path that wasn't there, makes nothing a session's.
+ */
+function mailWithPaths(parts: Part[], paths: unknown, ids: unknown): Part[] | null {
+  const texts = parts.filter((p) => p.type === 'text');
+  if (texts.length !== 1 || !MAIL.test(texts[0].text)) return null;
+  if (!Array.isArray(paths) || !paths.length || !paths.every((p) => typeof p === 'string' && p)) return null;
+  const { text } = texts[0];
+  const marks = [...text.matchAll(IMAGE_MARK)];
+  const numbers = Array.isArray(ids) ? ids.map((id) => `[Image #${id}]`) : marks.map((m) => m[0]);
+  if (numbers.length !== paths.length) return null;
+  const written = paths.some((p) => /\s/.test(p)) ? [(p: string) => (/\s/.test(p) ? `'${p}'` : p), (p: string) => p] : [(p: string) => p];
+  let [tries, steps] = [0, 0];
+  const put = (k: number, from: number, done: string, as: (p: string) => string): string | null => {
+    if (k === paths.length) {
+      tries++;
+      return unwrapMessage(done + text.slice(from)) ? done + text.slice(from) : null;
+    }
+    for (const m of marks) {
+      if (tries >= TRIES || steps++ >= STEPS) return null;
+      if (m.index < from || m[0] !== numbers[k]) continue;
+      const found = put(k + 1, m.index + m[0].length, done + text.slice(from, m.index) + as(paths[k]), as);
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  for (const as of written) {
+    const whole = put(0, 0, '', as);
+    if (whole !== null) return parts.map((p) => (p === texts[0] ? { ...p, text: whole } : p));
+  }
+  return null;
+}
+
+/**
  * A message of yours with a picture Claude Code took out of the words ("[Image #1]") and
- * didn't keep: where it came from is on the line after (`withClaudeImageSources`).
+ * didn't keep, or a session's mail with one, kept or not: where it came from is on the line
+ * after (`withClaudeImageSources`).
  */
 export function claudeAwaitsImageSources(e: Entry): boolean {
-  return e.role === 'user' && !e.parts.some((p) => p.type === 'media') && e.parts.some((p) => p.type === 'text' && /\[Image #\d+\]/.test(p.text));
+  if (e.role !== 'user' || e.from) return false;
+  const marked = e.parts.filter((p) => p.type === 'text' && /\[Image #\d+\]/.test(p.text));
+  return marked.length > 0 && (!e.parts.some((p) => p.type === 'media') || marked.some((p) => p.type === 'text' && MAIL.test(p.text)));
+}
+
+/**
+ * What Claude Code notes for its model (its environment, its skills), which it writes between the
+ * first message of a conversation and where that one's pictures came from: a mail waits past it.
+ */
+export function claudeBeforeImageSources(e: Entry, line: any): boolean {
+  return line?.type === 'attachment' && line.attachment?.type !== 'queued_command' && e.parts.some((p) => p.type === 'text' && MAIL.test(p.text));
 }
 
 /**
@@ -80,15 +138,19 @@ export function claudeAwaitsImageSources(e: Entry): boolean {
  * path in what you type for "[Image #1]", and writes the next line as harness text holding
  * only its notes ("[Image: source: /…/photo.png]"), the picture itself not kept in the
  * transcript: the paths go back in for the marks in order, as the uploads they are (a chip
- * and a tile in either client). Null when `line` isn't that.
+ * and a tile in either client). Null when `line` isn't that. One whose picture was kept stays as
+ * it is, but for a mail from a session: `was`, its own line, says which marks are pictures'.
  */
-export function withClaudeImageSources(e: Entry, line: any): Entry | null {
+export function withClaudeImageSources(e: Entry, line: any, was?: any): Entry | null {
   if (line?.type !== 'user' || !line.isMeta) return null;
   const content = line.message?.content;
   const blocks: unknown[] = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
   const notes = blocks.flatMap((b: any) => (b?.type === 'text' && typeof b.text === 'string' ? b.text.split('\n').map((l: string) => l.trim()).filter(Boolean) : [null]));
   const paths = notes.map((n) => n?.match(IMAGE_SOURCE)?.[1].trim());
   if (!paths.length || paths.some((p) => !p)) return null;
+  const mail = mailWithPaths(e.parts, paths, was?.imagePasteIds);
+  if (mail) return { ...e, parts: mail };
+  if (e.parts.some((p) => p.type === 'media')) return null;
   let k = 0;
   const parts = e.parts.map((p): Part => {
     if (p.type !== 'text') return p;
@@ -186,7 +248,9 @@ function parseClaudeEntry(d: any, seq: number): Entry | null {
     const a = d.attachment;
     if (a?.type !== 'queued_command' || a.commandMode !== 'prompt' || a.isMeta || (a.origin?.kind ?? 'human') !== 'human') return null;
     // With a picture it's blocks, as a message's are.
-    const parts = sentParts(a.prompt);
+    const said = sentParts(a.prompt);
+    // No note comes after this one: where its pictures came from is in it.
+    const parts = mailWithPaths(said, a.inlinedImagePaths, a.imagePasteIds) ?? said;
     return parts.length ? { seq, id, role: 'user', step: 'message', at, parts } : null;
   }
   if (d.type !== 'user' && d.type !== 'assistant') return null;

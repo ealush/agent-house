@@ -35,6 +35,11 @@ export type Sought = {
   times?: number;
   /** Turns (`Landing.turn`) that were another message of ah's: they say nothing of this one. */
   taken?: number[];
+  /**
+   * Another message of ah's that may have gone in as one with it, run together: a prompt a stop hands
+   * back is put in front of what's typed by then. The two in one turn are both; that one alone isn't this.
+   */
+  beside?: string;
 };
 
 /**
@@ -79,6 +84,17 @@ export async function conversationAnswered(file: string, sought: Sought[]): Prom
   return turns.some((t) => t.key > turn! && (t.entry.role === 'assistant' || t.entry.role === 'tool'));
 }
 
+/**
+ * Whether a stop just now may still hand the first of `sought` back, its turn ended before a word of
+ * answer: nothing of the agent's stands after it, nor that the turn was interrupted (Claude Code writes
+ * that of a prompt it keeps, and nothing of one it hands back). Not where it can't be told.
+ */
+export async function mayComeBack(file: string, sought: Sought[]): Promise<boolean> {
+  const { turns, found } = await look(file, sought);
+  const { landed, turn = -1 } = found[0];
+  return landed !== 'unsure' && !turns.some(({ key, entry }) => key > turn && (entry.role === 'assistant' || entry.role === 'tool' || entry.parts.some((p) => p.type === 'notice' && p.kind === 'interrupted')));
+}
+
 /** `key`: where the entry is in its conversation, the same at every read (a line's offset, a document's seq). */
 type Turn = { key: number; entry: Entry };
 
@@ -86,20 +102,26 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
   const { turns, since, queued } = await turnsAfter(file, sought.map((s) => s.mark));
   const found: Array<Landing | null> = sought.map(() => null);
   const messages = sought.map((s) => reading(s.text));
+  const besides = sought.map((s) => (s.beside ? reading(s.beside) : null));
+  const mails = mailsOf(sought.flatMap((s) => [s.text, ...(s.beside ? [s.beside] : [])]));
   /** Turns that are none of them, and which each came after. */
   const others: Array<{ turn: Turn; open: number[] }> = [];
   for (const turn of turns) {
     if (turn.entry.role !== 'user') continue;
-    const said = turnReading(turn.entry);
+    const said = turnReading(turn.entry, mails);
     const open = sought.flatMap((s, i) => (!found[i] && since[i].came(turn) && !s.taken?.includes(turn.key) ? [i] : []));
-    const one = open.find((i) => messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]]));
+    const both = (i: number) => {
+      const [m, b] = [messages[i], besides[i]];
+      return !!b?.words && !!m.words && (said.words === b.words + m.words || said.words === m.words + b.words) && pictured(said, [m, b]);
+    };
+    const one = open.find((i) => (messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i));
     const are = one !== undefined ? [one] : joined(said, open, messages, sought);
     for (const i of are) found[i] = { landed: 'yes', turn: turn.key };
-    if (!are.length) others.push({ turn, open });
+    if (!are.length) others.push({ turn, open: open.filter((i) => !said.words || besides[i]?.words !== said.words) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));
   // All its words, alone or with more around them: what it may have is never typed again.
-  const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text).words.includes(messages[i].words));
+  const holdsIt = (i: number) => !!messages[i].words && queued.some((q) => q.key >= since[i].from && reading(q.text, mails).words.includes(messages[i].words));
   return { turns, found: found.map((f, i) => f ?? (!since[i].whole || held(i) ? { landed: 'unsure' } : { landed: 'no', steps: steps(turns.filter(since[i].came)), ...(holdsIt(i) ? { held: true } : {}) })) };
 }
 
@@ -228,26 +250,41 @@ type Reading = { words: string; pictures: Array<string | null> };
  * the tags around a paste, a picture (an agent swaps its path for its own token). A message ah
  * typed for a session starts with who it's from: the same words from another aren't it.
  */
-function reading(text: string): Reading {
+function reading(text: string, mails?: Mails): Reading {
   const known = readMessage(text);
-  return known ? read(known.body, envelopeKey(known.from)) : read(text);
+  return known ? read(known.body, envelopeKey(known.from)) : read(text, '', mails);
 }
 
-function turnReading(e: Entry): Reading {
+/** What ah typed for a session, by its tag, signature and words without its pictures: who each is from. */
+type Mails = Map<string, string>;
+const withoutPictures = (tagged: string) => squash(tagged.replace(TAGS, ' ').replace(PICTURE, ' '));
+/**
+ * A mail that names a picture comes back with the agent's token for its path, so its signature
+ * doesn't match what's there: it's known by being, the signature too, one that ah typed.
+ */
+const mailsOf = (texts: string[]): Mails =>
+  new Map(texts.flatMap((text) => {
+    const known = readMessage(text);
+    return known ? [[withoutPictures(text), envelopeKey(known.from)] as const] : [];
+  }));
+
+function turnReading(e: Entry, mails: Mails): Reading {
   const text = turnText(e, false);
-  const said = read(text, e.from ? envelopeKey(e.from) : '');
+  const said = read(text, e.from ? envelopeKey(e.from) : '', mails);
   // A picture kept beside the words, with no token where it was.
   const beside = e.parts.filter((p) => p.type === 'media').length;
   return beside && !said.pictures.length ? { ...said, pictures: Array(beside).fill(null) } : said;
 }
 
-function read(text: string, key = ''): Reading {
+function read(text: string, key = '', mails?: Mails): Reading {
   const pictures: Array<string | null> = [];
   const words = text
     // One ah typed for a session, joined with others in one turn: read like one alone.
     .replace(ENVELOPED, (tagged) => {
       const known = readMessage(tagged);
-      return known ? `\n${envelopeKey(known.from)}\n${known.body}\n` : tagged;
+      if (known) return `\n${envelopeKey(known.from)}\n${known.body}\n`;
+      const from = mails?.get(withoutPictures(tagged));
+      return from ? `\n${from}\n${tagged.split('\n').slice(1, -1).join('\n')}\n` : tagged;
     })
     .replace(TAGS, ' ')
     .split('\n')

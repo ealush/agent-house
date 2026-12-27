@@ -533,6 +533,28 @@ test('the Inbox leads with what matters, keeps the rest closed, and holds still 
       await ctx.close();
     });
 
+    // A quick host, or a slow page: the card goes in the very step that sends, with no "Sending" drawn between.
+    await t.test('your answer and its card go in one step: the next part, 600 ms later, takes your tap at once', async () => {
+      const { ctx, page, errors, sent, tap, next } = await start();
+      await page.evaluate((busy) => {
+        const send = window.fetch;
+        window.fetch = (...a) => {
+          if (a[1]?.method === 'POST' && document.querySelector('.need-open')) (window as unknown as { push: (s: unknown) => void }).push(busy);
+          return send(...a);
+        };
+      }, stateOf({ A: 'busy' }));
+      await tap();
+      await until(() => sent.length === 1, 'the first answers');
+      await page.locator('.need-open').waitFor({ state: 'detached' });
+      await page.waitForTimeout(600);
+      assert.equal(await next({ A: 'waiting' }, asks(part(1)), 'Part 2'), false, 'waits for nothing');
+      await tap();
+      await until(() => sent.length === 2, 'the tap answers it');
+      assert.equal(await page.locator('[data-not-sent]').count(), 0);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
+
     // The first request there is, in an Inbox with nothing or only rows: it comes under a finger that was after one of those.
     for (const [what, before] of [['nothing', {}], ['rows', { A: 'busy', B: 'idle', C: 'idle' }]] as Array<[string, Record<string, Status>]>) await t.test(`the first request comes over ${what}`, async () => {
       const { ctx, page, sent, errors } = await open(browser, dist, { width: 393, height: 852 }, before);
