@@ -100,6 +100,13 @@ async function open(at: string, device = devices['Desktop Chrome']) {
 const hide = (page: Page, on: boolean) => page.evaluate((x) => (window as unknown as Forced).hide(x), on);
 const follow = (page: Page, uid: string) => page.evaluate((u) => void ((window as unknown as Forced).seen.splice(0), (location.hash = '#' + u)), uid);
 const seen = (page: Page) => page.evaluate(() => (window as unknown as Forced).seen);
+/** Its place was on show, then the session, and no frame after that goes back to the place. */
+const stays = (was: Seen[]) => {
+  const place = was.findIndex((x) => x.place);
+  const there = was.findIndex((x, i) => i > place && x.box);
+  assert.ok(place >= 0 && there > 0, `the place, then the session: ${JSON.stringify(was)}`);
+  assert.deepEqual(was.slice(there).filter((x) => x.place), [], `never back to its place: ${JSON.stringify(was)}`);
+};
 const hash = (page: Page) => page.evaluate(() => location.hash.slice(1));
 /** Something else of the host's changes: a list, without what's hidden. */
 const change = (uid: string, name: string) => http(ah, 'PUT', `/api/sessions/${uid}/name`, { body: { name } }).then((r) => assert.equal(r.status, 200, r.body));
@@ -125,12 +132,13 @@ for (const [name, device] of [['a computer', devices['Desktop Chrome']], ['a pho
     // The host's own list has it, whatever the stream says.
     await box(page).waitFor({ timeout: 8000 });
     assert.equal(await hash(page), next.uid);
-    const opened = (all: Seen[]) => all.some((x, i) => x.box && all.slice(0, i).some((y) => y.place));
-    await until(async () => opened(await seen(page)), 5000, 'a frame of the session in its place');
+    // The stream goes on with lists from before it.
+    await change(one.uid, 'third');
+    await page.waitForTimeout(600);
     const was = await seen(page);
+    stays(was);
     // In every frame, not by asking for it now: the place's Back gives way to the session's, and one asked for just then is on neither.
     if (waiting) assert.deepEqual([...new Set(was.map((x) => x.backs))], [[waiting.x, waiting.y, waiting.width, waiting.height].join()], 'Back stays where it was as the session opens');
-    assert.ok(was.some((x) => x.place), JSON.stringify(was));
     assert.deepEqual(was.filter((x) => x.inbox), [], 'never the Inbox');
     await hide(page, false);
     await page.waitForTimeout(800);
@@ -170,8 +178,40 @@ test('found by asking, it isn\u2019t given up for lists from before it that were
   await box(page).waitFor({ timeout: 4000 });
   assert.equal(await hash(page), next.uid);
   assert.deepEqual((await seen(page)).filter((x) => x.inbox), []);
+  stays(await seen(page));
   await ctx.close();
 });
+
+for (const how of ['ended', 'gone from every list'] as const)
+  test(`found by asking and then really ${how}, it isn\u2019t kept on the page`, { skip, timeout: 60_000 }, async () => {
+    const one = await launch(ah, 'codex', ah.project);
+    const { ctx, page } = await open(one.uid);
+    await hide(page, true);
+    const next = await launch(ah, 'codex', ah.project);
+    await follow(page, next.uid);
+    await box(page).waitFor({ timeout: 8000 });
+    await change(one.uid, `older than ${how}`);
+    await page.waitForTimeout(500);
+    assert.ok(await box(page).isVisible(), 'kept for a list from before it');
+    if (how === 'ended') {
+      const done = await http(ah, 'POST', `/api/sessions/${next.uid}/terminate`);
+      assert.equal(done.status, 200, done.body);
+      await page.locator('main').getByRole('button', { name: 'Resume', exact: true }).waitFor({ timeout: 8000 });
+      assert.equal(await hash(page), next.uid, 'its own page, as one that ended');
+    } else {
+      // The host itself says so from now on.
+      await page.route('**/api/state', async (r) => {
+        const res = await r.fetch();
+        const s = (await res.json()) as { windows: Array<{ uid: string }> };
+        s.windows = s.windows.filter((w) => w.uid !== next.uid);
+        await r.fulfill({ response: res, json: s });
+      });
+      await until(async () => (await hash(page)) === '', 8000, 'the Inbox');
+      await page.locator('main .mission-inbox').waitFor({ timeout: 3000 });
+    }
+    stays(await seen(page));
+    await ctx.close();
+  });
 
 test('a host whose own list is a pass behind isn\u2019t taken at its first word', { skip, timeout: 60_000 }, async () => {
   const one = await launch(ah, 'codex', ah.project);

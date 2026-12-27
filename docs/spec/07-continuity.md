@@ -17,7 +17,8 @@ A link may name a session the page hasn't heard of yet: one started a moment
 ago. The page keeps its place with a quiet *Opening…*, nothing in it to press or
 type in but a phone's Back, and asks the host. It opens as soon as a list has it; one the host
 doesn't have either ends on the Inbox after about three seconds, and a host that
-doesn't answer shows the Inbox after ten. Gone elsewhere meanwhile, you stay there.
+doesn't answer shows the Inbox after ten. Once found it stays on the page, also
+when a list from before it still comes. Gone elsewhere meanwhile, you stay there.
 A session that goes just as you leave it never takes you anywhere but where you were going.
 
 On the web, what you asked for and left while the host was at it doesn't take you with it when it's done: a session
