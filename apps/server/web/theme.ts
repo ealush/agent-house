@@ -1,6 +1,6 @@
 // Appearance theme: 'system' follows the OS, 'dark' / 'light' pin it.
 // The resolved value lands on <html data-theme="..."> so every CSS variable
-// flips at once; xterm palettes live here too so the terminal follows.
+// flips at once; the terminal's palette follows (terminalPalette.ts).
 // Pure logic (no React) so node --test can import this directly.
 
 import { readingTones } from './readingTones.ts';
@@ -122,35 +122,6 @@ export function omarchyVars(p: OmarchyPalette): Record<string, string> {
   };
 }
 
-/** The terminal palette the way Omarchy maps colors.toml for its own terminals. */
-export function omarchyTerminal(p: OmarchyPalette): Record<string, string> {
-  const c = p.colors;
-  const or = (k: string, f: string) => c[k] ?? c[f];
-  return {
-    background: c.background,
-    foreground: c.foreground,
-    cursor: or('bright_foreground', 'foreground'),
-    cursorAccent: c.background,
-    selectionBackground: or('selection', 'lighter_background'),
-    black: c.background,
-    red: or('red', 'foreground'),
-    green: or('green', 'foreground'),
-    yellow: or('yellow', 'foreground'),
-    blue: or('blue', 'foreground'),
-    magenta: or('magenta', 'foreground'),
-    cyan: or('cyan', 'foreground'),
-    white: c.foreground,
-    brightBlack: or('muted', 'dark_foreground'),
-    brightRed: or('bright_red', 'red'),
-    brightGreen: or('bright_green', 'green'),
-    brightYellow: or('bright_yellow', 'yellow'),
-    brightBlue: or('bright_blue', 'blue'),
-    brightMagenta: or('bright_magenta', 'magenta'),
-    brightCyan: or('bright_cyan', 'cyan'),
-    brightWhite: or('bright_foreground', 'foreground'),
-  };
-}
-
 /** A fresh palette from the host; repaints when Omarchy mode is on. */
 export function setOmarchyPalette(p: OmarchyPalette | null): void {
   omarchy = p;
@@ -190,20 +161,11 @@ export function getPalette(): BuiltinPalette | null {
   return palette;
 }
 
-/** Which of Appearance's themes is marked: ah's own by its mode, the host's, or a palette by its id. A palette nobody can read is ah's own, as it paints. */
-export function themeInUse(mode: ThemeMode): { id: string; name: string } {
-  if (mode === 'palette' && palette) return { id: palette.id, name: palette.name };
-  if (mode === 'omarchy') return { id: mode, name: 'Omarchy' };
-  const own = mode === 'palette' ? 'system' : mode;
-  return { id: own, name: `Agent House · ${own[0].toUpperCase()}${own.slice(1)}` };
-}
+/** The terminal's own ground (terminalPalette.ts), tokens.css --sunken. */
+export const TERMINAL_BG = '#15161f';
 
-/** xterm's palette right now: Omarchy's while following it, else ah's own. */
-export function terminalTheme(): Record<string, string> {
-  if (cachedMode === 'omarchy' && omarchy) return omarchyTerminal(omarchy);
-  if (cachedMode === 'palette' && palette) return omarchyTerminal(palette);
-  return TERMINAL_THEME;
-}
+/** The palette this page wears, the host's Omarchy one or a chosen one; null for ah's own. */
+export const paletteWorn = (): OmarchyPalette | null => (cachedMode === 'omarchy' ? omarchy : cachedMode === 'palette' ? palette : null);
 
 let painted: string[] = [];
 
@@ -217,14 +179,15 @@ export function applyTheme(resolved: ResolvedTheme, mode: ThemeMode): void {
     root.dataset.theme = resolved;
     for (const k of painted) root.style.removeProperty(k);
     painted = [];
-    const vars = mode === 'omarchy' && omarchy ? omarchyVars(omarchy) : mode === 'palette' && palette ? omarchyVars(palette) : null;
+    const worn = paletteWorn();
+    const vars = worn ? omarchyVars(worn) : null;
     if (vars) {
       const colors = { ...vars, ...statusVars(vars), ...readingTones(vars) };
       for (const [k, v] of Object.entries(colors)) if (v) root.style.setProperty(k, v);
       painted = Object.keys(colors);
     }
     // The terminal's gutter matches its canvas, whichever palette it has.
-    root.style.setProperty('--term-bg', terminalTheme().background);
+    root.style.setProperty('--term-bg', paletteWorn()?.colors.background ?? TERMINAL_BG);
     paintBar();
   }
   for (const fn of listeners) fn(resolved, mode);
@@ -301,31 +264,3 @@ export function toggleMode(mode: ThemeMode, resolved: ResolvedTheme): ThemeMode 
 }
 
 export const MODES_IN_ORDER = MODES;
-
-// xterm palette. The terminal stays dark in both UI themes (code surfaces
-// keep one high-contrast home, like the TUIs inside it expect), so there is
-// exactly one palette. The canvas paints its own background; CSS variables
-// can't reach it.
-export const TERMINAL_THEME: Record<string, string> = {
-  background: '#15161f', // tokens.css --sunken
-  foreground: '#e8e6e1',
-  cursor: '#f47199', // --accent: the brand's pink, as text on the dark ground
-  cursorAccent: '#15161f',
-  selectionBackground: '#e91e6355',
-  black: '#1a1d23',
-  red: '#e06c75',
-  green: '#98c379',
-  yellow: '#e5c07b',
-  blue: '#61afef',
-  magenta: '#c678dd',
-  cyan: '#56b6c2',
-  white: '#d7dae0',
-  brightBlack: '#5c6370',
-  brightRed: '#ef7b84',
-  brightGreen: '#a9d48a',
-  brightYellow: '#f0cd8c',
-  brightBlue: '#74bdfa',
-  brightMagenta: '#d58ce9',
-  brightCyan: '#68c7d3',
-  brightWhite: '#ffffff',
-};

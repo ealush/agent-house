@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AhDialog } from './dialog.tsx';
+import { AhDialog } from './AhDialog.tsx';
 import { Icon } from './icons.tsx';
 import { isMac } from './shortcuts.ts';
 

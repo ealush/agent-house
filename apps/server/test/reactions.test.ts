@@ -2,7 +2,8 @@
 // message one sends: the block quoted, the reaction's emoji and word under it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REACTIONS, reactionMessage, reactionWords } from '../web/reactions.ts';
+import { reactionMessage, reactionWords } from '../web/reactions.ts';
+import { REACTIONS } from '../web/reactionBar.ts';
 import { combine } from '../web/snippets.ts';
 
 test('the reactions, in the order both clients offer them', () => {

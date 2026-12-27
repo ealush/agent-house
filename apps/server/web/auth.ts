@@ -4,7 +4,7 @@ import { deviceName } from './api.ts';
 import { authCall as call } from './authStatus.ts';
 import { clearFeedCache } from './gui/feedCache.ts';
 import { settleDrafts } from './useDraftSync.ts';
-import { clearWords, keptCount } from './words.ts';
+import { clearWords, keptCount } from './wordsOut.ts';
 
 export type Overview = {
   passkeys: Array<{ id: string; label: string; rpID: string; createdAt: number; lastUsedAt: number }>;

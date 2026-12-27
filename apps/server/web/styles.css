@@ -8370,6 +8370,14 @@ ul.queue-items {
   min-width: 0;
 }
 
+.composer-options .picker-missing {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
 .composer-options .picker-title {
   display: none;
 }
