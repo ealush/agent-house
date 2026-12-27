@@ -167,7 +167,7 @@ isn't offered, `denies` says that Deny can still be given, and the page says tha
 is given in the terminal and has a button beside Deny that opens it. An Approve that comes too late is refused (`not_a_yes`)
 and nothing is typed.
 
-A request gets a yes only where its beginning is proved to be in sight, never because
+A request is whole only where its beginning is proved to be in sight, never because
 nothing speaks against it. Each agent shows that its own way (`BEGINS` in
 `server/choices.ts`): Claude Code and Antigravity by the line they draw over a dialog, as
 wide as the window from its very left; Codex by its heading, with an empty row over it
@@ -175,13 +175,16 @@ wide as the window from its very left; Codex by its heading, with an empty row o
 Grok by the bar its dialog stands on. A preset of your own that runs Claude Code,
 Codex or Antigravity says so with `questions`. Where the agent itself says that it left lines out to fit its window, at
 the top, in the middle or at the end, it isn't whole either (`ask.cut`), whatever a hook
-told of the command, which may be another agent's. Without that proof `ask.unseen` is set:
-its rows that say yes aren't given, Deny is, and the page says where all of it can be seen and
-approved: in the terminal, or on a phone, where only Claude Code's dialog is known to scroll up
-to its beginning, on a computer (and then without the button).
+told of the command, which may be another agent's. Without that proof `ask.unseen` is set.
+Its answers are all given, its yes too, with "Part of this may be missing" over them: whether to
+read the rest first is the owner's to decide. The yes is theirs alone, by its own row: a Chief, another session or a caller
+nobody can name is refused (`guarded`), and so is Approve's key, which an alert may offer without showing the request.
+In a pane too short for its answers (a phone with its keyboard up) those in sight are given. Where none of them says no,
+"Cancel" is one too, as its foot says that Esc cancels: never a yes without a no. A job, a continuation or anything else
+that runs with nobody there gives no such yes, whoever set it up (`unattended`); its no goes in.
 
-Two requests that are cut off and show the same rows are one to ah: a Deny given for the
-first can reach the second, which then asks again. A yes can't: neither has one.
+Two requests that are cut off and show the same rows are one to ah: an answer given for the
+first can reach the second.
 
 Nothing inside a request is ever taken for something that moves: only a spinner over it or
 under it, and the countdown under the line that ends Claude Code's command. Right before
