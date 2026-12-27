@@ -1931,11 +1931,13 @@ private struct JumpHighlight: ViewModifier {
                     .overlay { JumpMark(color: theme.accent.opacity(0.85), bar: true, place: place) }
             } else {
                 let peak = light ? 0.16 : 0.24
+                // Read here: the animator's closure isn't the main actor's.
+                let accent = theme.accent
                 content
                     .keyframeAnimator(initialValue: 0.0, trigger: pulseTrigger) { view, phase in
                         view
-                            .background { JumpMark(color: theme.accent.opacity(phase), place: place) }
-                            .overlay { JumpMark(color: theme.accent.opacity(min(0.95, phase * 5.0)), bar: true, place: place) }
+                            .background { JumpMark(color: accent.opacity(phase), place: place) }
+                            .overlay { JumpMark(color: accent.opacity(min(0.95, phase * 5.0)), bar: true, place: place) }
                     } keyframes: { _ in
                         LinearKeyframe(peak, duration: 0.18, timingCurve: .easeOut)
                         LinearKeyframe(peak * 0.35, duration: 0.24, timingCurve: .easeInOut)
