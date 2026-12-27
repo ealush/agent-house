@@ -32,7 +32,8 @@ async function talkThroughItsEnd(at: Ah, id: string, on: Ah, there: string, how:
     if (how === 'its program exits') on.tmux('respawn-window', '-k', '-t', there, 'true');
     if (late) setTimeout(() => socket.resume(), late);
     const [code, reason] = await closed;
-    assert.equal(`${code} ${reason}`, '1000 detached', how);
+    // Only this terminal ended, or its window did: a page asks again for the one, not for the other.
+    assert.equal(`${code} ${reason}`, how === 'its viewer is closed' ? '1000 detached' : '4404 window not found', how);
   } finally {
     clearInterval(tell);
     ws.terminate();
