@@ -380,6 +380,82 @@ test('a number typed for one request never answers the one that replaced it, nor
     const ok = await say({ text: '1', id: 'typed-1', prompt: next.askId });
     assert.equal(ok.json().outcome, 'delivered', ok.body);
     await until(() => keys(log).startsWith('1'), 5000, 'the row picked');
+    // Its answer was lost, and it's asked again under its id: it was taken, though that request is over.
+    const again = await say({ text: '1', id: 'typed-1', prompt: next.askId });
+    assert.equal(again.json().outcome, 'delivered', again.body);
+    await sleep(300);
+    assert.equal(keys(log), '1', 'picked once');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('words typed as the answer to one question never answer the one that replaced it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const log = `${dir}/keys.log`;
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    idleAfter: 1,
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} words ${log}`, match: '^node$', waitingPatterns: ['Which \\w+ do you want'] }],
+  }, dir);
+  try {
+    const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } })).json();
+    const asks = (what: string) => until(async () => {
+      const w = (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+      return w?.status === 'waiting' && w.askId && w.ask?.text?.includes(what) ? w : null;
+    }, 15000, `it asks for a ${what}`);
+    const say = (body: object) => http(ah, 'POST', `/api/sessions/${uid}/send`, { body });
+    const w = await asks('color');
+    // Sent at once, before ah has read what is up now as a question.
+    replaceAsk(ah, id);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('Which size'), 5000, 'another question is up');
+    const early = await say({ text: 'blue', prompt: w.askId });
+    assert.notEqual(early.json().outcome, 'delivered', early.body);
+    // And once ah has read the second.
+    const next = await asks('size');
+    const stale = await say({ text: 'green', prompt: w.askId });
+    assert.deepEqual([stale.status, stale.json().code], [409, 'prompt_changed'], stale.body);
+    await sleep(300);
+    assert.equal(keys(log), '', 'nothing typed');
+    const ok = await say({ text: 'large', prompt: next.askId });
+    assert.equal(ok.json().outcome, 'delivered', ok.body);
+    await until(() => keys(log).includes('large'), 5000, 'typed');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a number that names no request, as from an older page or app, picks a row of what is asked now', async () => {
+  const { ah, id, uid, log } = await pickerSession('permission');
+  try {
+    replaceAsk(ah, id);
+    await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('rm -rf src'), 5000, 'another command is up');
+    const ok = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: '1' } });
+    assert.equal(ok.json().outcome, 'delivered', ok.body);
+    await until(() => keys(log) === '1', 5000, 'the row picked');
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('one letter to an agent that asks nothing is a message, unless it names a request', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const log = `${dir}/keys.log`;
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    idleAfter: 1,
+    presets: [{ id: 'test-claude', name: 'Test', command: `exec ${process.execPath} ${fixture} plain ${log}`, match: '^node$', questions: 'claude', waitingPatterns: ['Do you want to proceed'] }],
+  }, dir);
+  try {
+    const { uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'test-claude', cwd: `${ah.dir}/files` } })).json();
+    await until(async () => ['idle', 'attention'].includes((await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid)?.status), 15000, 'at its prompt');
+    const say = (body: object) => http(ah, 'POST', `/api/sessions/${uid}/send`, { body });
+    const gone = await say({ text: 'y', prompt: '0123456789abcdef' });
+    assert.deepEqual([gone.status, gone.json().code], [409, 'not_waiting'], gone.body);
+    assert.equal(keys(log), '', 'nothing typed');
+    const ok = await say({ text: 'y' });
+    assert.equal(ok.json().outcome, 'delivered', ok.body);
+    await until(() => keys(log).includes('y'), 5000, 'typed');
   } finally {
     await cleanup(ah);
   }

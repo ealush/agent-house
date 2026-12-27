@@ -461,6 +461,8 @@ test('Run on: a prompt there is answered from the hub, and the guardrail reads t
     assert.equal(typed(), '');
     // You may, once, and only the prompt you saw.
     assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/answer`, { body: { answer: 'approve', prompt: 'another' } })).json().code, 'prompt_changed');
+    assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: '2', prompt: 'another' } })).json().code, 'prompt_changed');
+    assert.equal(typed(), '');
     assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '2' } })).status, 200);
     await until(() => typed() === '2', 5000, 'typed there');
     assert.equal((await http(hub, 'POST', `/api/sessions/${uid}/choose`, { body: { key: '2' } })).json().code, 'already_answered');
