@@ -109,32 +109,82 @@ test('an answer typed for a closed session never answers the agent beside it', {
   }
 });
 
-test('a window you went to with tmux’s own keys is yours to type in, until that one closes', { timeout: 60_000 }, async () => {
+/** The window each page is on, by tmux: none when its viewer ended. */
+const viewed = (ah: Ah) => ah.tmux('list-clients', '-F', '#{session_name} #{window_id}').split('\n').find((l) => l.startsWith('ah-v-'))?.split(' ')[1];
+
+/** Four sessions, a page on the first, gone on with prefix n as often as `times`. */
+async function wentOn(times: number, act: (o: { ah: Ah; page: Awaited<ReturnType<typeof open>>; at: string[] }) => Promise<void>) {
   const ah = await startBed();
   try {
-    const first = await session(ah, ah, { cwd: ah.project });
-    const next = await session(ah, ah, { cwd: ah.project });
-    const third = await session(ah, ah, { cwd: ah.project });
-    const page = await open(ah, first.id);
-    const on = () => ah.tmux('list-clients', '-F', '#{session_name} #{window_id}').split('\n').find((l) => l.startsWith('ah-v-'))?.split(' ')[1];
-    page.type('\x02n');
-    await until(() => on() === next.there, 5000, 'prefix n goes on to the next window');
+    const all = [];
+    for (let i = 0; i < 4; i++) all.push(await session(ah, ah, { cwd: ah.project }));
+    const at = all.map((s) => s.there);
+    const page = await open(ah, all[0].id);
+    for (let i = 1; i <= times; i++) {
+      page.type('\x02n');
+      await until(() => viewed(ah) === at[i], 5000, 'prefix n goes on to the next window');
+    }
     page.type('echo typed-$((40+2))\r');
-    await until(() => /typed-42/.test(ah.tmux('capture-pane', '-p', '-t', next.there)), 5000, 'which takes what is typed');
-    // The one it was opened on closes: it isn't on that any more.
-    ah.tmux('kill-window', '-t', first.there);
-    await pause(300);
-    assert.deepEqual([page.end(), on()], [null, next.there]);
-    ah.tmux('kill-window', '-t', next.there);
-    await until(() => page.end(), 5000, 'the page hears of it');
-    page.type('Z');
-    await pause(150);
-    assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-t', third.there), /Z/);
+    await until(() => /typed-42/.test(ah.tmux('capture-pane', '-p', '-t', at[times])), 5000, 'which takes what is typed');
+    await act({ ah, page, at });
     page.close();
   } finally {
     await cleanup(ah);
   }
-});
+}
+/** Closes the window the page is on: nobody else gets what's typed on. */
+async function closesHere(ah: Ah, page: Awaited<ReturnType<typeof open>>, here: string) {
+  ah.tmux('kill-window', '-t', here);
+  for (let i = 0; i < 30; i++) {
+    page.type('Z');
+    await pause(5);
+  }
+  await until(() => page.end(), 5000, 'the page hears of it');
+  for (const id of new Set(ah.tmux('list-windows', '-a', '-F', '#{window_id}').split('\n').filter(Boolean))) assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-t', id), /Z/, id);
+}
+
+test('gone on with tmux’s own keys, the window you’re on closes: nobody gets what you type', { timeout: 60_000 }, () =>
+  wentOn(1, async ({ ah, page, at }) => closesHere(ah, page, at[1])));
+
+test('gone on with tmux’s own keys, the window you came from closes: you stay, and go on', { timeout: 60_000 }, () =>
+  wentOn(1, async ({ ah, page, at }) => {
+    ah.tmux('kill-window', '-t', at[0]);
+    await pause(300);
+    page.type('\x02n');
+    await until(() => viewed(ah) === at[2], 5000, 'on to the third');
+    assert.equal(page.end(), null);
+    await closesHere(ah, page, at[2]);
+  }));
+
+test('gone on twice: only the window you’re on counts', { timeout: 60_000 }, () =>
+  wentOn(2, async ({ ah, page, at }) => {
+    ah.tmux('kill-window', '-t', at[1]);
+    ah.tmux('kill-window', '-t', at[0]);
+    await pause(300);
+    assert.deepEqual([page.end(), viewed(ah)], [null, at[2]]);
+    await closesHere(ah, page, at[2]);
+  }));
+
+test('a window moved to another place takes no other’s keys, and is asked for again', { timeout: 60_000 }, () =>
+  wentOn(0, async ({ ah, page, at }) => {
+    ah.tmux('move-window', '-d', '-s', at[0], '-t', `${ah.tmux('display-message', '-p', '-t', at[0], '#{session_name}').trim()}:50`);
+    await until(() => page.end(), 5000, 'the page hears of it');
+    assert.equal(page.end(), '1000 detached', 'the window is still there');
+    page.type('Z');
+    await pause(150);
+    for (const id of at) assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-t', id), /Z/, id);
+  }));
+
+test('the session that holds the windows is ended by hand: the page’s end never ends them too', { timeout: 60_000 }, () =>
+  wentOn(0, async ({ ah, page, at }) => {
+    ah.tmux('kill-session', '-t', `=${ah.tmux('list-windows', '-a', '-F', '#{session_name} #{window_id}').split('\n').find((l) => l.endsWith(` ${at[0]}`) && !l.startsWith('ah-v-'))!.split(' ')[0]}`);
+    await closesHere(ah, page, at[0]);
+    const left = () => at.slice(1).every((id) => ah.tmux('list-windows', '-a', '-F', '#{window_id}').split('\n').includes(id));
+    assert.ok(left(), 'the others are there');
+    // Nor does the host, which ends what a crash left behind when it starts.
+    await ah.restart({ tmux: false });
+    assert.ok(left(), 'and after a restart');
+  }));
 
 test('a tmux that doesn’t know the hook still opens the terminal, on its own window', { timeout: 60_000 }, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-old-tmux-'));

@@ -96,20 +96,31 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
  * (The session goes, not only its client: one that is leaving would still give its size.)
  *
  * A window you go to with tmux's own keys (prefix n) is yours to be on: `@ah-on` follows, and it's
- * that one's end that counts from there.
+ * that one's end that counts from there. You went if the one before is on the viewer's own list of
+ * where it was; one that closed, or was moved to another place, isn't. (After a move the page opens
+ * the window again, there.)
+ *
+ * A viewer that's the last to hold the windows (their own session was ended) never ends with them
+ * in it: it's left without anybody on it.
  */
 export function staysOn(viewer: string, windowId: string): string[] {
-  const here = `=${viewer}`;
-  const end = `kill-session -t '${here}'`;
-  const stillThere = '#{W:#{?#{==:#{window_id},#{@ah-on}},1,}}';
+  const session = `'=${viewer}'`;
+  const at = `'=${viewer}:'`; // set-option and if-shell want the colon
+  const last = '#{==:#{session_group_size},1}';
+  const went = '#{W:#{?#{&&:#{==:#{window_id},#{@ah-on}},#{||:#{window_active},#{window_stack_index}}},1,}}';
+  const leave = `set-option -t ${at} destroy-unattached off ; detach-client -s ${session}`;
+  const end = `if-shell -F -t ${at} '${last}' "${leave}" "kill-session -t ${session}"`;
+  // Each by if-shell: tmux drops the rest of a line after an error, and goes on after an if-shell.
+  const run = (command: string) => [';', 'if-shell', '-F', '1', command];
   return [
     ';', 'set-option', '@ah-on', windowId,
     // On its window, or nowhere: closed since we looked, it was left on whichever one the group had open.
-    // (By if-shell: tmux drops the rest of a line after an error, and the end is said on the next.)
-    ';', 'if-shell', '-F', '1', `select-window -t '${viewer}:${windowId}'`,
-    ';', 'if-shell', '-F', '-t', `${here}:`, `#{==:#{window_id},${windowId}}`, 'set-option detach-on-destroy on', end,
+    ...run(`select-window -t '${viewer}:${windowId}'`),
+    ';', 'if-shell', '-F', '-t', `=${viewer}:`, `#{==:#{window_id},${windowId}}`, 'set-option detach-on-destroy on', end,
+    // The page leaving doesn't end them either, where tmux can tell (3.4 on).
+    ...run(`if-shell -F '#{||:#{m:3.[4-9]*,#{version}},#{m:[4-9].*,#{version}}}' 'set-option destroy-unattached keep-last'`),
     // Last: a tmux that doesn't know the hook still opens the terminal, on its own window.
-    ';', 'set-hook', 'session-window-changed', `if-shell -F -t '${here}:' '${stillThere}' "set-option -F -t '${here}' @ah-on '#{window_id}'" "${end}"`,
+    ';', 'set-hook', 'session-window-changed', `if-shell -F -t ${at} '${went}' "set-option -F -t ${at} @ah-on '#{window_id}'" "${end.replaceAll('"', '\\"')}"`,
   ];
 }
 

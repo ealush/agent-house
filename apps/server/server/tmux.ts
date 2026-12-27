@@ -914,7 +914,8 @@ export async function cleanupViewers(): Promise<void> {
     for (const line of out.split('\n')) {
       const [name, attached] = fields(line);
       if (name?.startsWith(VIEWER_PREFIX) && attached === '0') {
-        await tmux('kill-session', '-t', `=${name}`).catch(() => {});
+        // Never the last one that holds the windows: their own session was ended, and they'd end with it.
+        await tmux('if-shell', '-F', '-t', `=${name}:`, '#{==:#{session_group_size},1}', '', `kill-session -t '=${name}'`).catch(() => {});
       }
     }
     const noted = (await tmux('list-windows', '-a', '-F', '#{window_id} #{@ah-size}')).split('\n').filter((l) => /x\d+$/.test(l)).map((l) => l.split(' ')[0]);
