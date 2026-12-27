@@ -147,6 +147,11 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     let isCompanion: Bool
     let view: AppTerminalView
     private let connection: TerminalConnection
+    @ObservationIgnored private lazy var outbox = TerminalOutbox(connection) { [weak self] in
+        // Ended stays ended: nothing reconnects it, so "Reconnecting…" never resolved.
+        if case .ended? = self?.status { return }
+        self?.status = .reconnecting("Not connected: that key wasn’t sent")
+    }
     private(set) var status: Status = .connecting
     /// The terminal has the keyboard (the key bar offers to put an on-screen one away).
     var hasKeyboard = false
@@ -229,8 +234,7 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     func stop() {
         events?.cancel()
         events = nil
-        let connection = connection
-        Task { await connection.stop() }
+        outbox.close()
     }
 
     func reconnect() {
@@ -239,19 +243,10 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     }
 
     /// Bytes from the key bar or a hardware key: sent only on a live socket.
-    func send(_ text: String) {
-        let connection = connection
-        Task { [weak self] in
-            let delivered = await connection.send(.input(text))
-            if !delivered {
-                await MainActor.run {
-                    // Ended stays ended: nothing reconnects it, so "Reconnecting…" never resolved.
-                    if case .ended? = self?.status { return }
-                    self?.status = .reconnecting("Not connected: that key wasn’t sent")
-                }
-            }
-        }
-    }
+    func send(_ text: String) { outbox.put(.typed(text)) }
+
+    /// What the emulator answers by itself (`AppTerminalView.send(source: Terminal…)`).
+    func answer(_ text: String) { outbox.put(.answer(text)) }
 
     /// What's selected in the terminal now, if anything.
     var selection: String? {
@@ -309,18 +304,14 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     }
 
     /// Touch scrolling scrolls tmux's history by exact lines (`server/terminal.ts scrollLines`).
-    func scroll(lines: Int, column: Int, row: Int) {
-        let connection = connection
-        Task { _ = await connection.send(.scroll(lines: lines, column: column, row: row)) }
-    }
+    func scroll(lines: Int, column: Int, row: Int) { outbox.put(.scroll(lines: lines, column: column, row: row)) }
 
     // MARK: TerminalViewDelegate
 
     nonisolated func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
         MainActor.assumeIsolated {
             lastSize = (newCols, newRows)
-            let connection = connection
-            Task { await connection.resize(columns: newCols, rows: newRows) }
+            outbox.put(.resize(columns: newCols, rows: newRows))
         }
     }
 
@@ -354,6 +345,15 @@ final class AppTerminalView: TerminalView {
     private var focusTarget: SceneModel.FocusTarget? { sessionKey.map { attached ? .attachedTerminal($0) : .terminal($0) } }
     var sticky: StickyModifiers?
     private var panRemainder: CGFloat = 0
+
+    /// The emulator's own words to the host: its answers to tmux (a mouse report comes this way too). What's typed or
+    /// pasted goes through the delegate. The main queue keeps their order, as the superclass's own way there does.
+    nonisolated override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        let text = String(decoding: data, as: UTF8.self)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.controller?.answer(text) }
+        }
+    }
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
