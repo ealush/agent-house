@@ -51,6 +51,9 @@ const ASKS = {
   // A row of it begins with Codex's mark: told by its hook, and where ah can't tell that all of it is there.
   marked: { ask: { kind: 'command', cut: false, text: 'Bash command\n  rm -rf ~/work\n  $ ls\n  Tidy up\nDo you want to proceed?', options: YES }, detail: '$ rm -rf ~/work\n$ ls' },
   markedPart: { ask: { kind: 'tool', cut: true, unseen: true, text: '(Part of this may be missing: read it in the terminal before you answer.)\nBash command\n  rm -rf ~/work\n  $ ls\nDo you want to proceed?', options: YES }, detail: null, answerable: false },
+  // Only its end is on its screen: as that is drawn, and said whole once that's proven (server/wholeCommand.ts).
+  part: { ask: { kind: 'tool', text: '(The beginning has scrolled off: read it in the terminal before you answer.)\n  --step 12\nDo you want to proceed?', cut: true, unseen: true, options: YES }, detail: null, answerable: false },
+  whole: { ask: { ...run(LONG, 'Rotate the API signing keys'), cut: false, unseen: true, options: YES }, detail: `$ ${LONG}`, answerable: false },
   question: { ask: { kind: 'choice', text: 'Where should sessions live?', questions: [{ question: 'Where should sessions live?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite (Recommended)', description: 'One file beside the others' }, { label: 'Redis', description: 'Shared by every host' }] }] }, detail: undefined },
 } as const;
 type Kind = keyof typeof ASKS;
@@ -247,6 +250,17 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: a c
     const card = page.locator(where === 'inbox' ? '.card-needs' : '.gui .approval');
     assert.match((await card.locator('.ask-command').first().innerText()).trim(), /^\$ rm -rf ~\/work\n\$ ls$/, `${kind}, ${where}`);
     assert.equal(await card.locator('.ask-desc', { hasText: 'rm -rf' }).count(), 0, `${kind}, ${where}: no part of it is words about it`);
+    await ctx.close();
+  }
+});
+
+for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: a command said whole says nothing is missing, and all its answers are there; one seen in part says so`, { skip, timeout: 60_000 }, async () => {
+  for (const [kind, notes] of [['part', 1], ['whole', 0]] as const) for (const where of ['inbox', 'gui'] as const) {
+    const { ctx, page } = await open('light', desktop, where, kind);
+    const card = page.locator(where === 'inbox' ? '.card-needs' : '.gui .approval');
+    await card.locator('.ask-option').nth(2).waitFor();
+    assert.equal(await card.locator('.ask-cut').count(), notes, `${kind}, ${where}`);
+    assert.match(await card.locator('.ask-command').first().innerText(), kind === 'whole' ? /--step 1\n/ : /--step 12/);
     await ctx.close();
   }
 });

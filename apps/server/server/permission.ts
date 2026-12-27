@@ -257,6 +257,42 @@ function toldHere(rows: string[], width: number, said: string): { told: string[]
 /** Whether all of the command that's asked about stands on the screen, as its hook told it: then no words of its own stand for lines left out. */
 export const drawnWhole = (rows: string[], width: number, said: string): boolean => toldHere(rows, width, said).alone;
 
+/** A call as its hook told it: whose it is, and whether `command` is it, to the letter. */
+export type ToldCall = { digest: string; sub: string | null; is: (command: string) => boolean };
+const toldCall = (entry: string): ToldCall => {
+  const [whose, , digest] = entry.split(':');
+  return { digest: digest!, sub: /^sub-(.+)$/i.exec(whose!)?.[1]?.toLowerCase() ?? null, is: (command) => digestOf(command) === digest };
+};
+
+/**
+ * Where a command's end is all of it that's in sight: the one request that waits, as it was told, and those `beside` it that may be the one that's
+ * drawn: one that asked before, or has begun and may ask yet. `ends`: whether what's drawn is the end of a command. Null where that can't be told.
+ */
+export function toldEnd(rows: string[], width: number, said: string): { asked: ToldCall; beside: ToldCall[]; ends: (command: string) => boolean } | null {
+  const all = said.split(' ').filter((t) => CALL.test(t) && (/^[ms]/.test(t) || open(t)));
+  const [asked, ...more] = all.filter((t) => /^[ms]/.test(t));
+  // One with a hidden sign has no digest of its letters: it may be anything.
+  if (!asked || more.length || said.startsWith('tells full') || all.some((t) => t.split(':')[1] === 'x')) return null;
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const top = rows.findLastIndex((l, i) => i < foot && roundCommand(l, width));
+  const drawn = bare(rows.slice(top + 1, Math.max(0, foot)).map((l) => l.replace(/^\s*│/, '')).join('\n'));
+  return drawn ? { asked: toldCall(asked), beside: all.filter((t) => t !== asked).map(toldCall), ends: (command) => bare(words(command)).endsWith(drawn) } : null;
+}
+
+/**
+ * A request seen in part, said with all of its command: `command`, proven to be this one's (`toldEnd`), over what stands under it on
+ * the screen. `unseen` stays: the screen doesn't show it whole, so there's still no Approve, nor a yes from anyone but you. Only such a one is
+ * `unseen` and not `cut`: the page says no more that part is missing, and an alert says what it said (askLine.ts).
+ */
+export function saidWhole(ask: Ask, rows: string[], width: number, { command, about, sub }: { command: string; about: string | null; sub: boolean }): Ask {
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const text = ['Bash command', ...command.split(/\r?\n/).map((l) => `  ${l}`), ...(about ? [`  ${about}`] : []), ...(sub ? ['  From a subagent'] : []),
+    ...rows.slice(foot + 1, question + 1).filter((l) => l.trim()).map((l) => l.trimEnd())].join('\n');
+  return stillTold(ask, { ...ask, kind: 'command', text, cut: false });
+}
+
 /**
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
  * `hook`: the last call. `said` (`RawWindow.told`, bin/ah-hook.js): "tells" once this agent's hooks told anything, then the requests that wait,

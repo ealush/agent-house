@@ -125,7 +125,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
       {/* With none of its answers in sight, DenyOnly says where to give one. */}
-      {(parts.cut || w.ask.unseen) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
+      {/* (`unseen` and not `cut`: only its end is on the screen, and all of it stands here.) */}
+      {(parts.cut || (w.ask.unseen && w.ask.cut !== false)) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
