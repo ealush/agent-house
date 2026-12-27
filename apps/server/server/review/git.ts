@@ -233,30 +233,38 @@ export async function patchId(root: string, base: string, head: string): Promise
 
 type Range = { base: string; head: string };
 
+/** A change carried to another base. `clashed`: the files git couldn't merge by itself, which its tree has as it left them, a text with both sides marked. */
+type Carried = { tree: string; clashed: string[]; /** A patch beside that tree, its marks saying whose lines are whose. */ named: (patch: string) => string };
+
 /**
  * A layer's change carried from the base it was on to another one, as git's own merge does it: the
- * tree a clean rebase leaves. Null where it doesn't carry over cleanly, or can't be read (or merged:
- * `merge-tree --write-tree` is git 2.38's). Checks nothing out; the commits it makes to merge are
- * named by nothing, and the same ones each time.
+ * tree a clean rebase leaves. Null where that can't be read (or merged: `merge-tree --write-tree` is
+ * git 2.38's). Checks nothing out; the commits it makes to merge are named by nothing, and the same
+ * ones each time.
  */
-async function carried(root: string, from: Range, base: string): Promise<string | null> {
+async function carried(root: string, from: Range, base: string): Promise<Carried | null> {
   for (const s of [from.base, from.head, base]) if (!validSha(s)) throw new Error('invalid revision');
   const who = { GIT_AUTHOR_NAME: 'ah', GIT_AUTHOR_EMAIL: 'ah@localhost', GIT_AUTHOR_DATE: '@0 +0000', GIT_COMMITTER_NAME: 'ah', GIT_COMMITTER_EMAIL: 'ah@localhost', GIT_COMMITTER_DATE: '@0 +0000' };
   // Both sides on the layer's old base, whatever the history says they share: a squash loses that.
   const onOldBase = async (sha: string) => (await git(root, ['commit-tree', `${sha}^{tree}`, '-p', from.base, '-m', 'ah review'], GIT_TIMEOUT_MS, who)).trim();
   try {
     const [ours, theirs] = await Promise.all([onOldBase(base), onOldBase(from.head)]);
-    return (await git(root, ['merge-tree', '--write-tree', ours, theirs])).trim();
+    const named = (patch: string) => patch.replace(/^([-+ ](?:<{7,}|>{7,}) )([0-9a-f]{40,})$/gm, (line, mark, sha) => (sha === ours ? `${mark}the new base` : sha === theirs ? `${mark}what you reviewed` : line));
+    const merge = git(root, ['-c', 'merge.conflictStyle=merge', 'merge-tree', '--write-tree', '--name-only', '--no-messages', '-z', ours, theirs]);
+    // Exit 1: merged but for the files it names. None named, and nothing says where to look.
+    const out = await merge.catch((err: { code?: unknown; stdout?: string }) => (err.code === 1 && (err.stdout ?? '').split('\0').length > 2 ? err.stdout! : Promise.reject(err)));
+    const [tree, ...clashed] = out.split('\0').filter(Boolean);
+    return { tree: tree.trim(), clashed, named };
   } catch {
     return null;
   }
 }
 
-/** Whether a layer's change is the same at both revisions: carried to the new base, it's the very tree that was pushed. */
+/** Whether a layer's change is the same at both revisions: carried to the new base without a conflict, it's the very tree that was pushed. */
 export async function sameChange(root: string, from: Range, to: Range): Promise<boolean> {
   if (from.base === to.base && from.head === to.head) return true;
-  const [tree, pushed] = await Promise.all([carried(root, from, to.base), git(root, ['rev-parse', '--verify', '--quiet', `${to.head}^{tree}`]).catch(() => '')]);
-  return !!tree && tree === pushed.trim();
+  const [at, pushed] = await Promise.all([carried(root, from, to.base), git(root, ['rev-parse', '--verify', '--quiet', `${to.head}^{tree}`]).catch(() => '')]);
+  return !!at && !at.clashed.length && at.tree === pushed.trim();
 }
 
 /** Whether git can be asked anything here: a checkout that's gone (or on a drive that is) answers nothing. */
@@ -285,24 +293,33 @@ export async function lineAt(root: string, from: string, to: string, path: strin
   return { start: start + moved, end: end + moved, same: false };
 }
 
+/** One patch after another, as one: past the cap, a file is only in the list, to be asked for on its own. */
+const joined = (a: Patch, b: Patch): Patch =>
+  a.patch.length + b.patch.length <= PATCH_CAP
+    ? { patch: a.patch + b.patch, truncated: a.truncated || b.truncated, files: [...a.files, ...b.files] }
+    : { patch: a.patch || b.patch.slice(0, PATCH_CAP), truncated: true, files: [...a.files, ...b.files.map((f) => ({ ...f, shown: false }))] };
+
 /**
- * What a merge commit holds beside the merge git makes by itself: a conflict settled, and anything else put in
- * with it. Empty when that's nothing. Where git can't tell (before 2.35, or with three parents), it says so.
+ * What a push is beside the reviewed change carried to its base (`at`): exact, whatever kind of file it is.
+ * A conflict may be settled just as git left the file (one side's picture, a file the other side took away):
+ * no difference tells that, so such a file follows as the layer has it now, or beside the one that was read.
  */
-async function settledIn(root: string, sha: string): Promise<string> {
-  const [title, parents] = (await git(root, ['show', '-s', '--format=commit %h %s%n%p', sha])).split('\n');
-  const beside = parents.split(' ').length === 2 ? await git(root, ['show', '--remerge-diff', '--format=', ...PLAIN, sha]).catch(() => null) : null;
-  if (beside === null) return `${title}\nWhat was settled in this merge can't be shown here: read the whole layer.\n${await git(root, ['show', '--cc', '--format=', ...PLAIN, sha])}`;
-  return beside && `${title}\nWhat was settled in this merge (taken out: the conflict as git left it):\n\n${beside}`;
+async function besideCarried(root: string, at: Carried, from: Range, to: Range, only?: string): Promise<Patch | null> {
+  let all = await patchFiles(root, at.tree, to.head, only);
+  const has = new Set(all?.files.flatMap((f) => [f.path, f.from]));
+  for (const path of at.clashed) {
+    if (has.has(path) || (only !== undefined && only !== path)) continue;
+    const now = (await patchFiles(root, to.base, to.head, path)) ?? (await patchFiles(root, from.head, to.head, path));
+    if (now) all = all ? joined(all, now) : now;
+  }
+  return all && { ...all, patch: at.named(all.patch) };
 }
 
 /**
  * What changed in a layer between two revisions. Same base: the plain diff of the heads, exact.
- * Rebased: what the push is beside the reviewed change carried to the new base, so the upstream
- * moving doesn't read as the layer changing. Where that doesn't carry over cleanly (or changed
- * nothing): `git range-diff`, which pairs the commits and shows how each one's patch changed. Of a
- * commit it finds no pair for, come or gone, it has only the title, and merges it leaves out without
- * a word: those follow it, a merge by what was settled in it.
+ * Rebased, or with its base merged in: what the push is beside the reviewed change carried to the new
+ * base, so the upstream moving doesn't read as the layer changing, and a conflict is shown with what
+ * settled it. Where nothing but the base changed: `git range-diff`, which pairs the commits.
  */
 export async function sinceReview(
   root: string,
@@ -314,30 +331,35 @@ export async function sinceReview(root: string, from: Range, to: Range, only?: s
 export async function sinceReview(root: string, from: Range, to: Range, only?: string): Promise<{ kind: 'patch' | 'range'; text: string; truncated: boolean; files?: PatchFile[] } | null> {
   for (const s of [from.base, from.head, to.base, to.head]) if (!validSha(s)) throw new Error('invalid revision');
   if (from.base === to.base) return asPatch(await patchFiles(root, from.head, to.head, only));
-  const tree = await carried(root, from, to.base);
-  if (tree) {
-    const pushed = await patchFiles(root, tree, to.head, only);
+  const at = await carried(root, from, to.base);
+  if (at) {
+    const pushed = await besideCarried(root, at, from, to, only);
     if (pushed?.files.length) return asPatch(pushed);
     if (only !== undefined) return null;
   }
   let out = await git(root, ['range-diff', '--no-color', `${from.base}..${from.head}`, `${to.base}..${to.head}`]);
-  // Nothing changed but the base: its pairs say it all.
-  if (!tree) {
-    // A commit's own line begins at the margin, a file's four spaces in: "-:  ------- > 2:  def Subject" is one with no pair before.
-    const alone = (line: RegExp) => [...out.matchAll(line)].map((m) => m[1]);
-    const merges = async (r: Range, known: string) => (await git(root, ['rev-list', '--merges', '--reverse', `${r.base}..${r.head}`, `^${known}`])).split('\n').filter(Boolean);
-    const [came, went] = [alone(/^ {0,3}-: +-+ > +\d+: +([0-9a-f]+)(?: |$)/gm), alone(/^ {0,3}\d+: +([0-9a-f]+) < +-: +-+(?: |$)/gm)];
-    const [cameIn, wentOut] = await Promise.all([merges(to, from.head), merges(from, to.head)]);
-    const whole = (sha: string) => git(root, ['show', '--format=commit %h %s%n', ...PLAIN, sha]);
-    const settled = (sha: string) => settledIn(root, sha);
-    const gone = 'No longer there: ';
-    for (const [shas, read, before] of [[came, whole, ''], [cameIn, settled, ''], [went, whole, gone], [wentOut, settled, gone]] as const)
-      for (const sha of shas) {
-        const text = out.length > PATCH_CAP ? '' : await read(sha);
-        if (text) out += `\n${before}${text}`;
-      }
-  }
+  if (!at) for await (const text of commitsWhole(root, from, to, out)) if (out.length <= PATCH_CAP) out += `\n${text}`;
   return out.length > PATCH_CAP ? { kind: 'range', text: out.slice(0, PATCH_CAP), truncated: true } : { kind: 'range', text: out, truncated: false };
+}
+
+/**
+ * Where git can't carry a change over, what `git range-diff` (`pairs`) doesn't show. It has a commit without a
+ * pair by its title alone, takes two for the same whose text is (not so a picture, nor a line in another
+ * place), and leaves merges out without a word. So each commit follows whole, unless the same files went from
+ * and to the very same contents.
+ */
+async function* commitsWhole(root: string, from: Range, to: Range, pairs: string): AsyncGenerator<string> {
+  const gone = 'No longer there: ';
+  const contents = (sha: string) => git(root, ['show', '--raw', '--no-abbrev', '--no-renames', '--format=', sha]);
+  const whole = (sha: string) => git(root, ['show', '--format=commit %h %s%n', ...PLAIN, sha]);
+  // A commit's own line begins at the margin, a file's four spaces in: "-:  ------- > 2:  def Subject" is one with no pair before.
+  for (const [, was, now] of pairs.matchAll(/^ {0,3}(?:\d+|-): +([0-9a-f]+|-+) [=!<>] +(?:\d+|-): +([0-9a-f]+|-+)(?: |$)/gm)) {
+    if (now.startsWith('-')) yield `${gone}${await whole(was)}`;
+    else if (was.startsWith('-') || (await contents(was)) !== (await contents(now))) yield await whole(now);
+  }
+  for (const [range, known, before] of [[to, from.head, ''], [from, to.head, gone]] as const)
+    for (const sha of (await git(root, ['rev-list', '--merges', '--reverse', `${range.base}..${range.head}`, `^${known}`])).split('\n').filter(Boolean))
+      yield `${before}${(await git(root, ['show', '-s', '--format=commit %h %s', sha])).trim()}\nWhat was settled in this merge can't be shown here: read the whole layer.\n${await git(root, ['show', '--cc', '--format=', ...PLAIN, sha])}`;
 }
 
 /** One file at an exact commit; a note instead of a throw when it isn't there. */

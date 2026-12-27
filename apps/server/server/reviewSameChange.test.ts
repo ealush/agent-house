@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { patchId, sameChange } from './review/git.ts';
+import { patchId, sameChange, sinceReview } from './review/git.ts';
 import { layer } from '../test/reviewLayer.ts';
 import { withGh, world } from '../test/reviewWorld.ts';
 
@@ -91,87 +92,120 @@ test('review: a rebase that brings a fix shows the fix, and nothing of what main
   });
 });
 
-test('review: a rebase that had to settle a conflict shows a new commit whole, not only its title', async () => {
-  // The file has a line of range-diff's own in it, naming a commit that isn't there. Most of the change
-  // stays as it was, so range-diff compares the two and shows that line beside it.
-  const rest = Array.from({ length: 12 }, (_, i) => `close(${i})`).join('\n');
-  const file = (a: string) => `# one\n-:  ------- > 1:  deadbee Not a commit\n${a}\n# four\n`;
-  const t = await layer(file('a = 1'), file(`a = 2\n${rest}`));
+test('review: a rebase that had to settle a conflict shows what settled it, and a new commit whole', async () => {
+  const file = (a: string) => `# one\n${a}\n# four\n`;
+  const t = await layer(file('a = 1'), file('a = 2'));
   await withGh(t.w, async () => {
     const id = await t.open();
     await t.main('close.py', file('a = 3'));
     t.w.g('reset', '-q', '--hard', 'main');
-    await t.w.commit('close.py', file(`a = 4\n${rest}`), 'Close empty accounts');
+    await t.w.commit('close.py', file('a = 4'), 'Close empty accounts');
     await t.w.commit('fix.py', 'def fix(acct):\n    lock(acct)\n', 'Lock it first');
     assert.equal((await t.push()).status, 'rereview');
     const since = await t.svc.layerDiff(id, 1, 'since');
-    assert.equal(since.kind, 'range');
+    assert.deepEqual([since.kind, since.files?.map((f) => f.path)], ['patch', ['close.py', 'fix.py']]);
     assert.match(since.text, /^\+    lock\(acct\)$/m);
-    assert.match(since.text, /a = 4/);
+    assert.match(since.text, /^\+a = 4$/m);
   });
 });
 
-test('review: main merged in with a conflict to settle shows what the merge settled, and whatever else it put in', async () => {
-  const file = (a: string) => `# one\n${a}\n# four\n`;
-  const t = await layer(file('a = 1'), file('a = 2'));
-  await withGh(t.w, async () => {
-    const { g, work } = t.w;
-    const id = await t.open();
-    await t.main('close.py', file('a = 3'));
-    assert.throws(() => g('merge', '-q', 'main'), 'a conflict');
-    writeFileSync(join(work, 'close.py'), file('a = 4'));
-    writeFileSync(join(work, 'extra.py'), 'drop(everything)\n');
+/** Files as a commit leaves them; null: taken away. */
+type Files = Record<string, string | null>;
+const PICTURE = (n: number) => `\0picture ${n}`;
+const block = (n: number, line = '') => Array.from({ length: n }, () => `open\n  read\n${line}  write\nclose\n`).join('');
+
+/**
+ * What "since your review" shows once main and the layer changed the same line of `a.py`: `read` is what else the
+ * layer did, `main` what else main did, and `pushed` what the layer settled on, in commits of its own.
+ */
+async function settled(o: { before?: Files; read?: Files; main?: Files; pushed: Files[]; how?: 'rebase' | 'merge' }, only?: string) {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-settled-'));
+  const g = (...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  const commit = (message: string, files: Files, ...more: string[]) => {
+    for (const [path, text] of Object.entries(files)) if (text === null) rmSync(join(dir, path)); else writeFileSync(join(dir, path), text);
     g('add', '-A');
-    g('commit', '-qm', 'Merge main');
-    assert.equal((await t.push()).status, 'rereview');
-    const { text } = await t.svc.layerDiff(id, 1, 'since');
-    assert.match(text, /^\+a = 4$/m);
-    assert.match(text, /^\+drop\(everything\)$/m, 'in a file nobody had to settle too');
-
-    // Read so, and rebased since: the merge is gone, and what only it held with it.
-    await t.svc.approve(id, 1, true, g('rev-parse', 'HEAD'));
-    await t.main('close.py', file('a = 5'));
+    g('commit', '-q', '-m', message, ...more);
+    return g('rev-parse', 'HEAD');
+  };
+  try {
+    g('init', '-q', '-b', 'main');
+    const base = commit('before', { 'a.py': '# one\na = 1\n# four\n', ...o.before });
+    g('checkout', '-q', '-b', 'layer');
+    commit('First', { 'a.py': '# one\na = 2\n# four\n' });
+    const head = o.read ? commit('Second', o.read) : g('rev-parse', 'HEAD');
+    g('checkout', '-q', 'main');
+    const main = commit('main moves on', { 'a.py': '# one\na = 3\n# four\n', ...o.main });
+    g('checkout', '-q', 'layer');
     g('reset', '-q', '--hard', 'main');
-    await t.w.commit('close.py', file('a = 2'), 'Close empty accounts');
-    assert.equal((await t.push()).status, 'rereview');
-    const gone = (await t.svc.layerDiff(id, 1, 'since')).text;
-    assert.match(gone, /^No longer there: .*Merge main/m);
-    assert.match(gone, /drop\(everything\)/);
-  });
+    o.pushed.forEach((files, i) => commit(['First', 'Second', 'Third'][i], { ...(i ? {} : { 'a.py': '# one\na = 4\n# four\n' }), ...files }));
+    if (o.how === 'merge') g('reset', '-q', '--hard', g('commit-tree', 'HEAD^{tree}', '-p', head, '-p', 'main', '-m', 'Merge main'));
+    const [from, to] = [{ base, head }, { base: main, head: g('rev-parse', 'HEAD') }];
+    assert.equal(await sameChange(dir, from, to), false);
+    return await sinceReview(dir, from, to, only);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('since the review: a conflict settled in a rebase or a merge is shown beside the conflict, with what came and what was left out', async () => {
+  for (const how of ['rebase', 'merge'] as const) {
+    const o: Parameters<typeof settled>[0] = { how, read: { 'guard.py': 'check(acct)\n' }, main: { 'main.py': 'trunk()\n' }, pushed: [{}, { 'fix.py': 'lock(acct)\n' }] };
+    const { kind, text, files } = (await settled(o))!;
+    assert.deepEqual([kind, files!.map((f) => f.path)], ['patch', ['a.py', 'fix.py', 'guard.py']], how);
+    assert.match(text, /^-<<<<<<< the new base\n-a = 3\n-=======\n-a = 2\n->>>>>>> what you reviewed\n\+a = 4$/m);
+    assert.match(text, /^\+lock\(acct\)$/m);
+    assert.match(text, /^-check\(acct\)$/m);
+    assert.doesNotMatch(text, /trunk/, 'nothing of what main changed');
+    assert.match((await settled(o, 'a.py'))!.text, /^\+a = 4$/m, 'a file on its own');
+    assert.equal(await settled(o, 'main.py'), null);
+  }
 });
 
-test('review: a merge git can’t take apart says to read the whole layer, never that nothing changed', async () => {
-  const file = (a: string) => `# one\n${a}\n# four\n`;
-  const t = await layer(file('a = 1'), file('a = 2'));
-  await withGh(t.w, async () => {
-    const { g } = t.w;
-    const id = await t.open();
-    const was = g('rev-parse', 'HEAD');
-    await t.main('close.py', file('a = 3'));
-    const other = g('commit-tree', 'main^{tree}', '-p', 'main', '-m', 'beside it');
-    // Three parents: git shows no such merge beside its own.
-    g('reset', '-q', '--hard', g('commit-tree', `${was}^{tree}`, '-p', was, '-p', 'main', '-p', other, '-m', 'Merge three'));
-    assert.equal((await t.push()).status, 'rereview');
-    assert.match((await t.svc.layerDiff(id, 1, 'since')).text, /Merge three\n.*read the whole layer/);
-  });
+test('since the review: what the text of a patch can’t tell is shown too, once there was a conflict', async () => {
+  const pic = (n: number) => ({ 'pic.png': PICTURE(n) });
+  const lock = (text: string) => ({ 'a.lock': text });
+  const old = (text: string | null) => ({ 'old.py': text });
+  for (const [what, o, path, shown] of [
+    ['a picture changed since', { read: pic(1), pushed: [{}, pic(2)] }, 'pic.png', /^Binary files/m],
+    ['a file marked -diff', { before: { '.gitattributes': '*.lock -diff\n', ...lock('one\n') }, read: lock('two\n'), pushed: [{}, lock('three\n')] }, 'a.lock', /^Binary files/m],
+    ['a line in another of two blocks alike', { before: { 'b.txt': block(4) }, read: { 'b.txt': block(1) + block(1, '  check\n') + block(2) }, pushed: [{}, { 'b.txt': block(2) + block(1, '  check\n') + block(1) }] }, 'b.txt', /^\+\+\+ b\/b\.txt\n@@ /m],
+    // Settled just as git left the file: nothing differs from that.
+    ['both changed the picture, main’s was kept', { before: pic(0), read: pic(1), main: pic(2), pushed: [{}] }, 'pic.png', /^Binary files/m],
+    ['the layer took a file away, main’s change kept it', { before: old('old()\n'), read: old(null), main: old('old()\nnewer()\n'), pushed: [{}] }, 'old.py', /^\+newer\(\)$/m],
+    ['main took a file away, the layer kept it', { before: old('old()\n'), read: old('old()\nnewer()\n'), main: old(null), pushed: [{}, old('old()\nnewer()\n')] }, 'old.py', /^\+newer\(\)$/m],
+  ] as Array<[string, Parameters<typeof settled>[0], string, RegExp]>) {
+    const { text, files } = (await settled(o))!;
+    assert.deepEqual(files!.map((f) => f.path), ['a.py', path].sort(), what);
+    assert.match(text, shown, what);
+    assert.match((await settled(o, path))!.text, shown, `${what}, on its own`);
+  }
 });
 
-test('review: a commit left out while a conflict was settled is shown with its code', async () => {
-  const file = (a: string) => `# one\n${a}\n# four\n`;
-  const t = await layer(file('a = 1'), file('a = 2'));
-  await withGh(t.w, async () => {
-    const { g } = t.w;
-    await t.w.commit('guard.py', 'def guard(acct):\n    check(acct)\n', 'Check it first');
-    const id = await t.open();
-    await t.svc.approve(id, 1, true, (await t.push()).current!.headSha);
-    await t.main('close.py', file('a = 3'));
-    g('reset', '-q', '--hard', 'main');
-    await t.w.commit('close.py', file('a = 4'), 'Close empty accounts');
-    assert.equal((await t.push()).status, 'rereview');
-    const { text } = await t.svc.layerDiff(id, 1, 'since');
-    assert.match(text, /^No longer there: .*Check it first$/m);
-    assert.match(text, /check\(acct\)/);
-  });
+test('since the review, with a git that can’t carry a change over (before 2.38): each commit not the same to the byte is shown whole, and a merge says to read the layer', async () => {
+  const older = mkdtempSync(join(tmpdir(), 'ah-older-git-'));
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeFileSync(join(older, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = --write-tree ] && { echo "usage: git merge-tree" >&2; exit 129; }; done\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const path = process.env.PATH;
+  process.env.PATH = `${older}:${path}`;
+  try {
+    const guard = { 'guard.py': 'check(acct)\n' };
+    // A line of range-diff's own in a file: it names a commit that isn't there.
+    const odd = { 'odd.txt': '-:  ------- > 9:  deadbee Not a commit\n' };
+    const picture = (await settled({ read: { ...guard, ...odd, 'pic.png': PICTURE(1) }, pushed: [{}, { ...guard, ...odd, 'pic.png': PICTURE(2) }] }))!;
+    assert.equal(picture.kind, 'range');
+    assert.match(picture.text, /^2: .* = 2: .* Second$/m, 'which git takes for the same');
+    assert.match(picture.text, /^commit \w+ Second\n[^]*^Binary files .*pic\.png/m);
+    assert.match(picture.text, /^\+a = 4$/m);
+    const same = (await settled({ read: guard, pushed: [{}, guard] }))!;
+    assert.doesNotMatch(same.text, /^commit \w+ Second$/m, 'the same to the byte');
+    const gone = (await settled({ read: guard, pushed: [{}] }))!;
+    assert.match(gone.text, /^No longer there: commit \w+ Second\n[^]*^\+check\(acct\)$/m);
+    const merged = (await settled({ how: 'merge', pushed: [{}] }))!;
+    assert.match(merged.text, /^commit \w+ Merge main\n.*read the whole layer/m);
+  } finally {
+    process.env.PATH = path;
+    rmSync(older, { recursive: true });
+  }
 });
 
 test('review: a briefing is for the code it was written about, not for the same code indented another way', async () => {
