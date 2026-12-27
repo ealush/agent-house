@@ -96,10 +96,22 @@ test('drawn with the window’s breaks in it, a command does what it did', () =>
   assert.deepEqual(refused(['Would you like to run the following command?\n\n  Reason: it isn\'t built yet\n\n  $ pnpm test --filter\n  auth\n', 'Bash command\n  pnpm test\n  Run the tests, and publish the numbers']), []);
 });
 
+test('what Codex’s agent says over its command only makes it stricter', () => {
+  const ASKS = 'Would you like to run the following command?';
+  const yours = ['npm publish', 'sudo ls', 'cat ~/.ssh/id_ed25519', 'gh repo delete me/orbit --yes', "bash -c 'npm publish'", 'git push origin\n  main', 'git -C ../x restore .', 'rm -rf "$d"'];
+  const says = ['it needs\n  $ ls', 'it does\n  $ ls\n  $ pwd', "say\n  $ echo 'hello", "it does\n  $ cat <<'X'", "cat <<'X'", 'say "hello', 'like this\n  #', 'like this\n  $ #', 'see\n  $ echo \\', 'see\n  $ : <<X', `first\n  ${ASKS}\n  $ ls`, `first\n  ${ASKS}`, 'like a\n  Bash command\n  ls', 'like\n  Edit file\n  a.txt', 'see\n  Would you like to make the following edits?\n  Destination: /tmp/a', 'run tool "list" first', 'its folder\n  $ d=$(mktemp -d)', 'see\n  $ cd /tmp/a', 'see\n  $ if false; then', 'costs 5 $ ls', 'see\n  $'];
+  const drawn = (why: string, command: string) => [`${ASKS}\n\n  Environment: local\n\n  Reason: ${why}\n\n  $ ${command}\n`, `Would you like to run the following\n  command?\n\n  Reason: ${why}\n\n  $ ${command}\n`, `Edit file\n  a.txt\n  ${ASKS}\n  Reason: ${why}\n  $ ${command}`];
+  assert.deepEqual(pass(yours.flatMap((command) => says.flatMap((why) => drawn(why, command)))), []);
+  assert.deepEqual(pass([`${ASKS}\n  Reason: it isn't there`, `${ASKS}\n${'  $ ls\n'.repeat(13)}`, 'Bash command\n  echo \'run tool "list"\'; npm publish']), [], 'none that is marked, too many, a command that names a tool');
+  const routine = ['pnpm test', "git commit -m 'It is done'", 'npm run build && ls dist', 'git push origin fix/menu'];
+  assert.deepEqual(refused(routine.flatMap((command) => ["it isn't built yet", 'it costs 5 $ a day', 'see "Bash command"', 'first a look:\n  $ ls', 'run tool "list" first'].flatMap((why) => drawn(why, command).slice(0, 2)))), []);
+});
+
 test('nor does the shape of a line keep it reading', () => {
   const long = ['$('.repeat(9000), '('.repeat(19_000), '`'.repeat(19_000), '"'.repeat(19_000), "'".repeat(19_001), '"$('.repeat(6000), '{ '.repeat(9000), '<<a '.repeat(4900), '${'.repeat(9000), 'sudo -x '.repeat(2400), 'eval '.repeat(3900), 'env '.repeat(4900), 'xargs -a '.repeat(2000), 'sh -c "'.repeat(2800), 'curl | '.repeat(2800), 'X=$X$X;'.repeat(2800), 'for f in a b; do '.repeat(1100), 'npm -a '.repeat(2800), 'find -exec '.repeat(1800), '\\'.repeat(19_001), '> '.repeat(9000), 'a=(' .repeat(4900), `python3 -c "${"'x' ".repeat(4900)}"`, 'ssh a '.repeat(3300), 'case x in a) '.repeat(1500), `echo ${'{'.repeat(19_000)}`, `echo ${'{a,'.repeat(6000)}`, `echo ${'{a,b}'.repeat(3900)}`, '{a,b}{c,d} '.repeat(1800), 'a !('.repeat(4900), `python3 -c "${'print( '.repeat(2700)}"`, `python3 -c "${'rmtree(a,b,c,d)\\n'.repeat(1100)}HOME"`, 'tmux new -s a ; send -t b '.repeat(700)];
   const rows = ['npm -a x', 'sudo -x y', 'eval "$(a', 'curl x |', "it's"].map((r) => Array(249).fill(r).join('\n').slice(0, 19_990));
-  for (const text of [...long, ...rows]) {
+  const marked = ['npm -a x', 'eval "$(a', "it's", 'a !('].map((r) => `Would you like to run the following command?\n${`$ ${r}\n`.repeat(12)}${`${r}\n`.repeat(200)}`);
+  for (const text of [...long, ...rows, ...marked]) {
     assert.ok(text.length < 20_000);
     const from = performance.now();
     rule(text);
