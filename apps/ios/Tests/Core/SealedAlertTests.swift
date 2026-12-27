@@ -145,7 +145,7 @@ private func waiting(_ change: (inout [String: Any], inout [String: Any]) -> Voi
     // A host with an Apple key of its own: as before.
     let desks = try #require(PushPayload(waiting { _, ah in ah["host"] = "desk" }, pushed: true) { signIns })
     #expect(plan(desks, NotificationResponses.approveAction, nil) == .answer(origin: desk, key: "u1", approve: true, prompt: "f00d"))
-    #expect(plan(desks, NotificationResponses.replyAction, "ship it") == .reply(origin: desk, key: "u1", text: "ship it"))
+    #expect(plan(desks, NotificationResponses.replyAction, "ship it") == .reply(origin: desk, key: "u1", text: "ship it", prompt: "f00d"))
 }
 
 @Test func onceOneHostIsOnTheRelayAnUnsealedAlertIsAnsweredOnlyByItsRequest() throws {

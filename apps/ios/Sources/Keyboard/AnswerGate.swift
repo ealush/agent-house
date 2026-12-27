@@ -49,13 +49,16 @@ final class AnswerGate {
 final class KeysDown {
     static let shared = KeysDown()
 
+    /// As `PressesDown`: one that comes again later than this was let go unseen, and is pressed anew.
+    private static let repeatsWithin: Duration = .seconds(2)
+
     /// Nil once it's up, and for a key no hardware pressed.
     private(set) var last: (code: Int, at: ContinuousClock.Instant)?
-    private var held: [Int: ContinuousClock.Instant] = [:]
+    private var held: [Int: (first: ContinuousClock.Instant, latest: ContinuousClock.Instant)] = [:]
 
     func down(_ code: Int, at now: ContinuousClock.Instant = .now) {
-        let first = held[code] ?? now
-        held[code] = first
+        let first = held[code].flatMap { now - $0.latest < Self.repeatsWithin ? $0.first : nil } ?? now
+        held[code] = (first, now)
         last = (code, first)
     }
 
@@ -64,8 +67,8 @@ final class KeysDown {
         if last?.code == code { last = nil }
     }
 
-    /// Command went up. Not heard yet.
-    func commandUp() {}
+    /// Command went up: with it held macOS doesn't say when another key does.
+    func commandUp() { forget() }
 
     /// Away from the app, a key can come up unseen.
     func forget() {

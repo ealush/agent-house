@@ -760,7 +760,11 @@ final class SceneRootController: UIViewController, UIAdaptivePresentationControl
         // When each went down, for the ones that would answer an agent (`AnswerGate`) or stop it (`SpentKey`).
         for press in presses {
             let code = press.key!.keyCode.rawValue
-            guard !KeyPress.modifierUsages.contains(code) else { continue }
+            guard !KeyPress.modifierUsages.contains(code) else {
+                let isCommand = code == UIKeyboardHIDUsage.keyboardLeftGUI.rawValue || code == UIKeyboardHIDUsage.keyboardRightGUI.rawValue
+                if isCommand, press.phase == .ended || press.phase == .cancelled { KeysDown.shared.commandUp() }
+                continue
+            }
             switch press.phase {
             case .began:
                 let came = PressTime.instant(press.timestamp)

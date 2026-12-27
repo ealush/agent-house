@@ -138,9 +138,10 @@ final class Outbox {
     @ObservationIgnored var lookAgainAfter: Duration = .seconds(2)
 
     /// Sends a message written outside a box (an alert's reply, a shortcut, a new session's first). Kept as a box's is, and
-    /// over its session's box if it doesn't go. `keeps` false: an answer to what's asked now, and to nothing else.
-    func send(_ text: String, key: String, uid: String, api: APIClient, keeps: Bool = true) async throws -> SendResult {
-        guard keeps else { return try await api.send(uid, text: text) }
+    /// over its session's box if it doesn't go. `keeps` false: an answer to what's asked now, and to nothing else. `prompt`: the
+    /// request its writer saw.
+    func send(_ text: String, key: String, uid: String, api: APIClient, keeps: Bool = true, prompt: String? = nil) async throws -> SendResult {
+        guard keeps else { return try await api.send(uid, text: text, prompt: prompt) }
         var message = UnsentWords(id: MessageID.new(), origin: api.origin.absoluteString, key: key, kind: .sending)
         message.words = text
         message.text = text
@@ -150,7 +151,7 @@ final class Outbox {
         unsent.put(message, owner: self)
         await unsent.written()
         do {
-            let result = try await api.send(uid, text: text, id: message.id)
+            let result = try await api.send(uid, text: text, id: message.id, prompt: prompt)
             took(message, result, shell: false, api: api, uid: uid)
             return result
         } catch {
@@ -915,6 +916,7 @@ final class ComposerModel {
                 // Changed for them: that change has been told already.
                 guard text == given else { return }
             }
+            writtenFor = request()
             saveDraft()
             if text.isEmpty, attachments.isEmpty, snippets.isEmpty { requeueBefore = nil }
             onTextChange?(oldValue, text)
@@ -1390,9 +1392,10 @@ final class ComposerModel {
     /// Whether these words pick a row of what its agent asks now ("2"): an answer to that question and to no other, so
     /// it's never written down, nor kept to send again.
     @ObservationIgnored var choosing: @MainActor (String) -> Bool = { _ in false }
-    /// The request it waits on now (the host's `askId`). Not asked yet.
+    /// The request it waits on now (the host's `askId`), and the one that was up as the box was written in last.
     @ObservationIgnored var request: @MainActor () -> String? = { nil }
-    /// Whether a number that picks a row may go now. Not asked yet.
+    @ObservationIgnored private var writtenFor: String?
+    /// Whether a number that picks a row may go now: only to a request in sight (`AskSight`).
     @ObservationIgnored var mayChoose: @MainActor (String) -> Bool = { _ in true }
     private var chain: Task<Void, Never>?
     private var nextAttachment = 0
@@ -1529,6 +1532,10 @@ final class ComposerModel {
             return true
         }
         guard !isEmpty else { return false }
+        guard goesToWhatWasRead else {
+            notify("Read what it asks now, then send your answer.")
+            return false
+        }
         resumeUploads()
         // Sent now, whatever's still uploading: it waits for that (in the outbox, which
         // outlives this box), then goes. Each attachment in its place, as it was attached.
@@ -1588,6 +1595,15 @@ final class ComposerModel {
         return Uploads.placing(message.files.compactMap { file in file.path.map { (file.token, $0) } }, in: combining(chips, with: message.words))
     }
 
+    /// A number is an answer to the request it was written for, and to no other. Held once: sent again, it's for the one
+    /// that's in sight by then.
+    private var goesToWhatWasRead: Bool {
+        guard attachments.isEmpty, snippets.isEmpty, choosing(text) else { return true }
+        let same = writtenFor == request()
+        writtenFor = request()
+        return mayChoose(text) && same
+    }
+
     /// `tasks`: each of its files' upload, while one's under way.
     private func go(_ sent: UnsentWords, tasks: [Task<String, any Error>?], uploads: [Int?] = [], working: Bool, steer: Bool = false) {
         var sent = sent
@@ -1599,7 +1615,7 @@ final class ComposerModel {
         let state: Outbox.Item.State = (working || outbox.isLanding(key: key)) && !isShell && !steer ? .queued : .sending
         let waits = zip(tasks, uploads).compactMap { task, upload in task == nil ? nil : upload }
         let id = outbox.add(key: key, text: sent.text, state: state, waitingOn: waits, message: sent.id)
-        let previous = chain, asking = asking, asked = asking()
+        let previous = chain, asking = asking, asked = asking(), prompt = isShell ? nil : request()
         chain = Task { [weak self, api, uid, outbox, isShell] in
             // The bubble is the outbox's, not this box's: its state is set through the outbox
             // whether or not the box is still here. A session's box goes with its screen (left
@@ -1638,7 +1654,7 @@ final class ComposerModel {
                     outbox.unsent.put(message, owner: outbox)
                     await outbox.unsent.written()
                 }
-                let result = try await api.send(uid, text: message.text, id: message.id)
+                let result = try await api.send(uid, text: message.text, id: message.id, prompt: prompt)
                 if !choice { outbox.took(message, result, shell: isShell, api: api, uid: uid) }
                 if steer, result.outcome == .queued, let queued = result.queueId {
                     // Queued behind the turn: send it now instead. If that fails it's still
