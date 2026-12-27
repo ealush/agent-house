@@ -10,7 +10,7 @@
 // Typing /delegate [seconds] hands a refactor to subagents the way Claude Code writes them (each one's transcript
 // and sidecar under <session>/subagents/, one nested, three in the background), working for about that long (60).
 // Typing /ask (or /design, with previews) opens Claude Code's question dialog; /rotate, a permission prompt (/rotate twice, then another command's the moment it's answered; /rotate cut, a prompt its screen shows only the end of; /rotate wide or tall, a command wider than a phone or taller than its card; /rotate stale, whose prompt stays on screen 8 s after its answer, so ah goes on saying it waits); /plan or /trust, its plan approval or
-// folder-trust picker, for the app's answer-from-anywhere views. /stream [n] works for a minute and more, a step
+// folder-trust picker, for the app's answer-from-anywhere views. /question <words> asks you them through ah (`ah ask`), with two answers, as an agent that goes on working does. /stream [n] works for a minute and more, a step
 // about every second (the app's layout tests type and queue under it), /burst [n] 15 steps a second; /long [n]
 // writes n turns at once; /stubborn [n] streams like /stream but takes two Esc to stop, so the first (Send Now's)
 // leaves it working, and ah answers did_not_stop (for the tray saying why it wasn't sent); /media sends attachments (pictures, a clip, a recording, a PDF, a log) as the app's
@@ -21,7 +21,7 @@
 // A folder holding `.demo-deaf` loses every Enter: what's typed stays typed and never goes in, as a
 // message whose Enter a busy terminal dropped (for the app's "Not confirmed" row).
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { demoRecording, demoUploads } from './media.mjs';
@@ -227,8 +227,10 @@ const cutLines = () => [
   ' ↑ 9 more lines',
   ' tab to amend · esc to cancel',
 ];
+/** The line Claude Code draws over a request, as wide as its window: ah offers a yes only where it sees it. */
+const edge = () => '─'.repeat(process.stdout.columns || 80);
 const promptLines = () => [
-  '',
+  edge(),
   ' Bash command',
   '',
   ...wanted.command.split('\n').flatMap((l) => l.match(new RegExp(`.{1,${Math.max(20, (process.stdout.columns || 80) - 6)}}`, 'g'))).map((l) => `   ${l}`),
@@ -863,18 +865,23 @@ function pickerLines() {
   }
   if (p.kind === 'plan') {
     const rows = ['Yes, and auto-accept edits', 'Yes, and manually approve edits', 'No, keep planning'];
-    return ['', ' Ready to code?', '', ' Here is Claude’s plan:', ` ╭${'─'.repeat(60)}╮`, ...PLAN.split('\n').map((l) => ` │ ${l}`), ` ╰${'─'.repeat(60)}╯`, '', ' Would you like to proceed?', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${r}`), ''];
+    // Its frame as `server/fixtures/plan` has it.
+    const width = process.stdout.columns || 80;
+    return ['▔'.repeat(width), '   Ready to code?', '   Here is Claude\'s plan:', '', `  ${'╌'.repeat(width - 4)}`, ...PLAN.split('\n').map((l) => `   ${l}`), `  ${'╌'.repeat(width - 4)}`, '', `  ${'─'.repeat(width - 4)}`, '   Would you like to proceed?', '', ...rows.map((r, i) => `   ${p.cursor === i + 1 ? '❯' : ' '} ${i + 1}. ${r}`), ''];
   }
   if (p.kind === 'folder') {
     // As `server/fixtures/added-folder/80.txt` has it: what a yes allows is under the question.
-    return ['─'.repeat(80), ' Adding a new directory:', '', ' /srv/spaces/Shop', '', " This session hasn't worked here before. Is this a directory you created or one", ' you trust?',
+    return [edge(), ' Adding a new directory:', '', ' /srv/spaces/Shop', '', " This session hasn't worked here before. Is this a directory you created or one", ' you trust?',
       " Claude Code'll be able to read, edit, and execute files here. Its skills,", ' commands, and agents load and can run commands, and so can the git settings of', ' its repository. Your answer holds for this session.', '',
       ` ${p.cursor === 1 ? '❯' : ' '} No, start without it`, ` ${p.cursor === 2 ? '❯' : ' '} Yes, add it`, '', ' Enter to confirm · Esc to cancel', ''];
   }
   const rows = ['Yes, I trust this folder', 'No, exit'];
-  return ['', ` Do you trust the files in this folder?`, '', `   ${cwd}`, '', ' Claude Code may read, write or run files here.', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${r}`), '', ' Enter to confirm · Esc to cancel', ''];
+  return [edge(), ` Do you trust the files in this folder?`, '', `   ${cwd}`, '', ' Claude Code may read, write or run files here.', '', ...rows.map((r, i) => ` ${p.cursor === i + 1 ? '❯' : ' '} ${r}`), '', ' Enter to confirm · Esc to cancel', ''];
 }
 
+const drawPrompt = () => process.stdout.write(`\x1b[2J\x1b[H${(twoIsNo ? cutLines() : promptLines()).join('\n')}\n`);
+// Drawn anew at the window's new width, as Claude Code does.
+process.stdout.on('resize', () => { if (picker) drawPicker(); else if (pending) drawPrompt(); });
 const drawPicker = () => process.stdout.write(`\x1b[2J\x1b[H${pickerLines().join('\r\n')}\r\n`);
 
 function openPicker(kind) {
@@ -1075,6 +1082,11 @@ function keys(chunk) {
     const prompt = typed.trim();
     typed = '';
     if (!prompt) continue;
+    if (prompt.startsWith('/question ') && process.env.AH_DEMO_HOOK) {
+      // By the CLI beside the hook, as this session: ah knows it by what it was started with.
+      spawnSync(process.execPath, [join(dirname(process.env.AH_DEMO_HOOK), 'ah.js'), 'ask', prompt.slice('/question '.length), '--option', 'The red ones', '--option', 'The green ones'], { stdio: 'ignore' });
+      continue;
+    }
     const command = words(prompt);
     const opens = { '/ask': 'ask', '/ask link': 'link', '/design': 'design', '/plan': 'plan', '/trust': 'trust', '/folder': 'folder' }[command];
     if (opens && !busy) {
@@ -1088,7 +1100,7 @@ function keys(chunk) {
       twoIsNo = command === '/rotate cut';
       stale = command === '/rotate stale' ? false : null;
       approve({ '/rotate wide': WIDE, '/rotate tall': TALL }[command]);
-      process.stdout.write('\x1b[2J\x1b[H' + (command === '/rotate cut' ? cutLines() : promptLines()).join('\n') + '\n');
+      drawPrompt();
       return;
     }
     queue.push(prompt);

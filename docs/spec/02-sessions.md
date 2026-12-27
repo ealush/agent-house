@@ -218,7 +218,10 @@ chords (⌃⌥↵ / ⌃⌥⌫, digits), or push → open. The server re-reads th
 and types keys only if the same prompt is still there and untouched. What an answer
 approves is sent whole, from the prompt's rule or heading down; when neither is on the
 screen, however little is left of it, the host says that something may be missing
-(`ask.cut`), and an agent can't approve it for another: it goes to you. What a client names as
+(`ask.cut`), and an agent can't approve it for another: it goes to you. So does a request whose agent
+says that it left lines out, or whose hook told of a command that isn't all on the screen; anyone's yes but
+yours is judged by the hook's command as well as by the screen. Where an older Claude Code
+draws no rules round a command and only the hook's words say where it ends, `cut` is left out. What a client names as
 the command is what stands in that dialog: the hook's word for it (`detail`) is used only for the same
 command to the letter, for its line breaks, never in place of what the screen says. Where the beginning is missing, the
 card, a notification and a Live Activity say so instead of naming a command, and the card opens the terminal in one tap. Pickers
@@ -228,7 +231,8 @@ ah can't drive (`/model`) say **Answer in terminal**.
 
 Stop button, Esc in an empty composer, ⌃⌥X, the palette. Agents get Esc, shells
 Ctrl-C; resolves once a hooked turn visibly stops. A Send just made holds Stop
-for 700 ms, so a double tap on Send can't stop the turn it queued.
+for 700 ms, so a double tap on Send can't stop the turn it queued; Esc, or Enter in
+an empty composer, waits as long after any key that did something.
 
 ## SES-9 · Resume — shipped
 
@@ -322,7 +326,10 @@ Session menu row of agent marks, phone action sheet with names, palette.
 Hand something from this session to another one (or a new one): the last
 reply, or a summary written by a chat subscription. Prefers an agent in the
 same project, then any agent, then New session; never preselects a shell.
-⌃⌥T, session menu, palette.
+On the web that choice is made once, as it opens, and is then yours: sessions
+that work, move or end never change it. If the one chosen ends, or its host
+can't be reached, the dialog says so and Send waits for another choice; a note
+handed to a session does the same. ⌃⌥T, session menu, palette.
 
 ## SES-19 · Terminate — shipped
 

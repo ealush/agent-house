@@ -14,13 +14,15 @@ const REAL = execFileSync('sh', ['-c', 'command -v tmux'], { encoding: 'utf8' })
 const dir = mkdtempSync(join(tmpdir(), 'ah-tmux-'));
 const faults = join(dir, 'faults');
 mkdirSync(faults);
-// A fault: the words the call has, one a line, then what happens to it. Taken by the first call that has them all.
+// A fault: the words the call has, on its command line or in the file it reads its command from, one a line, then what happens to it. Taken by the first call that has them all.
 writeFileSync(join(dir, 'tmux'), `#!/bin/bash
+said="$*"
+[[ "$said" == *source-file* ]] && said+=" $(cat "\${!#}")"
 for f in ${faults}/*.on; do
   [ -f "$f" ] || continue
   mapfile -t l < "$f"
   hit=1
-  for w in "\${l[@]:1}"; do [[ "$*" == *"$w"* ]] || hit=; done
+  for w in "\${l[@]:1}"; do [[ "$said" == *"$w"* ]] || hit=; done
   [ -n "$hit" ] && mv "$f" "$f.done" 2>/dev/null || continue
   [ "\${l[0]}" = lost ] && '${REAL}' "$@" >/dev/null 2>&1
   echo "the answer was lost" >&2

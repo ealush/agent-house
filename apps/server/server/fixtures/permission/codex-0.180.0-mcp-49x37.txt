@@ -1,0 +1,37 @@
+
+  >_ OpenAI Codex (v0.180.0)
+     /home/me/code/orbit
+
+
+› ask for mcp
+
+
+    ▸ Calling desk.tidy
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  Field 1/1
+  Allow the desk MCP server to run tool "tidy"?
+
+  folder: build
+  note: remove what is old
+
+  › 1. Allow   Run the tool and continue
+    2. Cancel  Cancel this tool call
+  enter to submit | esc to cancel
+

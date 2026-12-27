@@ -14,7 +14,7 @@ import { landing, mayAnswer, readable, RESTS, restsUntil, useAskCame, useSettlin
 import { quiet } from './pressAnswers.ts';
 import { useStay } from './stay.ts';
 import { useStill } from './still.ts';
-import { AskPanel, AskSummary, TerminalText } from './AskPanel.tsx';
+import { AskPanel, AskSummary, DenyOnly, TerminalText } from './AskPanel.tsx';
 import { ShortcutHint, shortcutTitle } from './shortcuts.tsx';
 import { Icon } from './icons.tsx';
 import { ScmMark } from './scm.tsx';
@@ -29,6 +29,7 @@ import { byRecency, lastActive, pinsFirst, sidebarSections } from './sessionOrde
 import { useFlip } from './useFlip.ts';
 import { machineName, machineNote } from './machines.ts';
 import { QueueCount, StatusMark } from './states.tsx';
+import { handPlace } from './place.ts';
 import { needsYou, needWords, statusWord, unseen } from './status.ts';
 import { FINISHED_SHOWN, placeOf, useFocusFollows, useHeldLayout, type InboxPlace } from './inboxLayout.ts';
 import { sessionLine, snippet, waitsOnYou } from './sessionLine.tsx';
@@ -845,6 +846,10 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
   // screen in front of its prompt (its link, code and box).
   const inline = !!ask && ((ask.kind === 'choice' && (!!ask.questions?.length || !!ask.dialog)) || !!ask.options?.length || !!ask.gate);
   const form = ask?.kind === 'choice' && inline;
+  const inTerminal = () => {
+    handPlace(w.key, { view: 'terminal' });
+    onOpen(w);
+  };
   return (
     <article
       className="card card-needs"
@@ -890,8 +895,9 @@ function AskCard({ w, inSpace, client, multiHost, narrow, onOpen, onAnswer }: { 
       </div>
       {/* The same summary the session shows: what it wants, the command or the question, the screen on request. */}
       {ask && !form && <AskSummary w={w} />}
-      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded />}
-      {!inline && (
+      {inline && <AskPanel w={w} client={client} onAnswer={onAnswer} compact guarded onUseTerminal={w.denies ? inTerminal : undefined} />}
+      {!inline && w.denies && <DenyOnly w={w} may={may} onDeny={() => onAnswer(w, 'deny')} onTerminal={inTerminal} />}
+      {!inline && !w.denies && (
         <div className="card-foot">
           {w.answerable ? (
             <>

@@ -11,7 +11,7 @@ const fixture = fileURLToPath(new URL('./fixtures/added-folder.js', import.meta.
 const { trust } = DEFAULT_PRESETS.find((p) => p.id === 'claude')!;
 
 test('a folder added to a session is asked about whole, by name, and never answered by ah', async () => {
-  const ah = await startAh({ idleAfter: 1, presets: [{ id: 'adder', name: 'Adder', command: `exec ${process.execPath} ${fixture}`, match: '^node$', trust }] });
+  const ah = await startAh({ idleAfter: 1, presets: [{ id: 'adder', name: 'Adder', command: `exec ${process.execPath} ${fixture}`, match: '^node$', questions: 'claude', trust }] });
   try {
     const cookie = await signIn(ah);
     const s = (await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'adder', cwd: `${ah.dir}/files`, trust: true } })).json();

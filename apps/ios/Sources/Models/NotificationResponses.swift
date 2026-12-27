@@ -33,6 +33,9 @@ struct PushPayload: Equatable, Sendable {
         return nil
     }
 
+    /// The job whose question an alert is about, by the alert's own id (the host's tag, `job-<id>`).
+    static func question(alert id: String) -> String? { id.hasPrefix("job-") ? String(id.dropFirst(4)) : nil }
+
     init?(_ userInfo: [AnyHashable: Any], from source: Source = .push) {
         guard let ah = userInfo["ah"] as? [String: Any], let route = ah["route"] as? String else { return nil }
         link = DeepLink(route: route, host: ah["host"] as? String)
@@ -98,6 +101,12 @@ enum NotificationPlan: Equatable, Sendable {
         case unsealed
         /// It doesn't say which request it's about, so its host couldn't tell an old or made-up one.
         case unnamed
+        /// Nothing proves it shows all of what a yes would do (a host older than that rule sends such an Approve).
+        case partly
+        /// It asks something else by now.
+        case changed
+        /// It waits for nothing any more, or is gone.
+        case over
     }
 }
 
@@ -145,6 +154,25 @@ enum NotificationResponses {
         }
     }
 
+    /// Why an Approve pressed without the app open isn't sent; nil: it may be. Only for the very request that
+    /// was just read (`dto`), and only if `shown`, the words it was pressed under, are word for word what
+    /// that request `said`, proven whole: a forwarded one has a note before the command, an older host's
+    /// may lack its end. Nothing is left for a host to refuse: an older one might not.
+    static func doubt(_ dto: SessionDTO?, prompt: String?, shown: String?, as said: (SessionDTO) -> (line: String, whole: Bool)) -> NotificationPlan.Doubt? {
+        guard let dto, dto.status == .waiting else { return .over }
+        guard prompt == nil || dto.askId == prompt else { return .changed }
+        let asked = said(dto)
+        guard asked.whole, shown == asked.line else { return .partly }
+        return dto.askId == nil ? .unnamed : nil
+    }
+
+    /// An Approve from an alert, once it's known what the session asks: sent, or the session opened.
+    static func checked(_ plan: NotificationPlan, shown: String, asks dto: SessionDTO?, link: DeepLink) -> NotificationPlan {
+        guard case .answer(let origin, let key, true, let prompt) = plan else { return plan }
+        if let doubt = doubt(dto, prompt: prompt, shown: shown, as: { AlertWatcher.asks($0) }) { return .openInstead(link, origin: origin, doubt) }
+        return .answer(origin: origin, key: key, approve: true, prompt: dto?.askId)
+    }
+
     /// The note posted when an action from a notification didn't go through: what happened,
     /// in words that don't claim more than the app knows. Nil when it went through.
     struct Failure: Equatable, Sendable {
@@ -152,7 +180,7 @@ enum NotificationResponses {
         let body: String
     }
 
-    static func failure(_ plan: NotificationPlan, error: APIError?, hostname: String?) -> Failure? {
+    static func failure(_ plan: NotificationPlan, error: APIError?, hostname: String?, keeps: Bool = true) -> Failure? {
         let host = hostname ?? "its host"
         switch plan {
         case .notSignedIn(let name):
@@ -163,6 +191,8 @@ enum NotificationResponses {
             switch error {
             case .promptChanged:
                 return Failure(title: "Not \(verb)", body: "It’s asking something else now. Open it to see what.")
+            case .notAYes:
+                return Failure(title: "Not \(verb)", body: AnswerOutcome.notAYesWords)
             case .notWaiting, .conflict, .notFound:
                 return Failure(title: "Not \(verb)", body: "It’s no longer waiting on that: answered elsewhere, or it moved on.")
             case .unauthorized:
@@ -174,16 +204,23 @@ enum NotificationResponses {
             }
         case .reply:
             guard let error else { return nil }
+            let kept = keeps ? "Your words are kept: tap" : "Tap"
             switch error {
             case .unauthorized:
-                return Failure(title: "Reply not sent", body: "Your sign-in to \(host) ended. Your words are kept: tap to open it.")
+                return Failure(title: "Reply not sent", body: "Your sign-in to \(host) ended. \(kept) to open it.")
             case .transport:
-                return Failure(title: "Couldn’t reach \(host)", body: "Agent House couldn’t confirm your reply was sent. Your words are kept: tap to check.")
+                return Failure(title: "Couldn’t reach \(host)", body: "Agent House couldn’t confirm your reply was sent. \(kept) to check.")
             default:
-                return Failure(title: "Reply not sent", body: "\(error.message) Your words are kept: tap to open it.")
+                return Failure(title: "Reply not sent", body: "\(error.message) \(kept) to open it.")
             }
         case .openInstead(_, _, .unnamed):
             return Failure(title: "Nothing was sent", body: "This alert doesn’t say which request it’s about, so it can’t be answered from here. Open it to see what’s asked.")
+        case .openInstead(_, _, .partly):
+            return Failure(title: "Nothing was sent", body: "This alert may not show all of what’s asked, so it can’t be approved from here. Open it to read all of it.")
+        case .openInstead(_, _, .changed):
+            return Failure(title: "Nothing was sent", body: "It’s asking something else now. Open it to see what.")
+        case .openInstead(_, _, .over):
+            return Failure(title: "Nothing was sent", body: AnswerOutcome.overWords)
         case .openInstead(_, _, .unsealed):
             return Failure(title: "Nothing was sent", body: "This alert wasn’t sealed by \(host), so it can’t be answered from here. Open it to see what’s asked.")
         case .open, .nothing:

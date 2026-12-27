@@ -193,7 +193,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     }
 
     @objc func newWindow(_ sender: Any?) {
-        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { _ in }
+        UIApplication.shared.requestSceneSessionActivation(nil, userActivity: nil, options: nil) { @Sendable _ in }
     }
 
     @objc func openHelp(_ sender: Any?) {
@@ -259,26 +259,37 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
         let payload = SealedAlerts.payload(response.notification.request)
         let action = response.actionIdentifier
         let reply = (response as? UNTextInputNotificationResponse)?.userText
-        let id = NotificationClaims.id(response)
+        let id = NotificationClaims.id(response), question = PushPayload.question(alert: response.notification.request.identifier)
+        let shown = response.notification.request.content.body
         Task { @MainActor in
-            if let payload, NotificationClaims.claim(id) { await self.respond(payload, action: action, reply: reply) }
+            if let payload, NotificationClaims.claim(id) { await self.respond(payload, action: action, reply: reply, shown: shown, question: question) }
             completionHandler()
         }
     }
 
-    private func respond(_ payload: PushPayload, action: String, reply: String?) async {
+    private func respond(_ payload: PushPayload, action: String, reply: String?, shown: String, question: String?) async {
         guard let app else { return }
         let signedIn = app.accounts.filter { $0.status == .signedIn }
-        let plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, relayed: SealedAlerts.relayed)
+        var plan = NotificationResponses.plan(payload, action: action, reply: reply, accounts: signedIn.map { NotifiedAccount(origin: $0.origin, hostname: $0.hostname, peers: $0.hub.hosts.map(\.name)) }, relayed: SealedAlerts.relayed)
         let account = { (origin: String) in signedIn.first { $0.origin == origin } }
         // An answer from the Lock Screen outlives the moment iOS gives a background app.
         let task = UIApplication.shared.beginBackgroundTask(withName: "Answering from a notification")
         defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        // An Approve goes only where the alert said all of what a yes would do: this device's row of the
+        // session says, or its host, asked first when the app was just launched for this.
+        if case .answer(let origin, let key, true, let prompt) = plan, let account = account(origin) {
+            do {
+                plan = NotificationResponses.checked(plan, shown: shown, asks: try await account.hub.asked(key, prompt: prompt), link: payload.link)
+            } catch {
+                if let failure = NotificationResponses.failure(plan, error: APIError.wrap(error), hostname: account.hostname) { NotificationNotes.post(failure, about: payload) }
+                return
+            }
+        }
         switch plan {
         case .nothing:
             return
         case .open(let link, let origin):
-            SceneDelegate.open(link, origin: origin)
+            SceneDelegate.open(link, origin: origin, question: question)
             if let draft = payload.draft, let key = origin.flatMap(account).flatMap({ link.sessionKey(localHost: $0.hostname) }) {
                 SceneDelegate.draft(draft, into: key)
             }
@@ -303,19 +314,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
             }
         case .reply(let origin, let key, let text):
             guard let account = account(origin) else { return }
+            // "2" is an answer to what it asks now, and to nothing it asks later.
+            let keeps = account.hub.row(key)?.dto.ask?.picks(text) != true
             do {
-                _ = try await account.hub.client(forKey: key).send(SessionKey(key)?.uid ?? key, text: text)
+                _ = try await app.outbox.send(text, key: key, uid: SessionKey(key)?.uid ?? key, api: account.hub.client(forKey: key), keeps: keeps)
                 SessionActivities.began(key: key, app: app)
             } catch {
-                // Not delivered (ended, signed out, unreachable): a note that opens it with
-                // the words in the box. Opening a window from the background isn't possible.
-                if let failure = NotificationResponses.failure(plan, error: APIError.wrap(error), hostname: account.hostname) {
-                    NotificationNotes.post(failure, about: payload, draft: text)
+                // Not delivered (ended, signed out, unreachable): a note that opens it, where the words
+                // wait (`Outbox.send`). Opening a window from the background isn't possible.
+                if let failure = NotificationResponses.failure(plan, error: APIError.wrap(error), hostname: account.hostname, keeps: keeps) {
+                    NotificationNotes.post(failure, about: payload)
                 }
-                if UIApplication.shared.applicationState == .active {
-                    SceneDelegate.open(payload.link, origin: account.origin)
-                    SceneDelegate.draft(text, into: key)
-                }
+                if UIApplication.shared.applicationState == .active { SceneDelegate.open(payload.link, origin: account.origin) }
             }
         }
     }

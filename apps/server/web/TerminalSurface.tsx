@@ -11,7 +11,7 @@ import { KeyBar } from './KeyBar.tsx';
 import { applyModifiers } from './terminalKeys.ts';
 import type { SurfaceHandle, SurfaceProps } from './surface.ts';
 import { shortcutTitle } from './shortcuts.tsx';
-import { AskPanel, AskSummary, useKeyboardBack, type AskHandle } from './AskPanel.tsx';
+import { AskPanel, AskSummary, DenyOnly, useKeyboardBack, type AskHandle } from './AskPanel.tsx';
 import { useFileDrop } from './useFileDrop.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { noFilesFor } from './machines.ts';
@@ -127,8 +127,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
             // A phone can't comfortably drive a picker through the key bar: answer it here.
             <AskPanel ref={askRef} held={askHeld} w={w} client={client} onAnswer={onAnswer} compact head />
           ) : (
-            <>
-              <div className="actions" ref={actions} {...standing}>
+            <div ref={actions} {...standing}>
+              {w.denies ? <DenyOnly w={w} key={w.askId ?? ''} may={may} onDeny={() => onAnswer(w, 'deny')} /> : <div className="actions">
                 {w.answerable ? (
                   <>
                     <button className="btn primary" {...(rests && RESTS)} title={shortcutTitle('Approve', 'approve')} onClick={() => may() && onAnswer(w, 'approve')}>
@@ -143,8 +143,8 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
                     Reply
                   </button>
                 )}
-              </div>
-            </>
+              </div>}
+            </div>
           )}
         </div>
       )}

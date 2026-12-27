@@ -20,8 +20,9 @@ for (let i = 0; i < rest.length; i++) {
     for (let k = 1; k <= n; k++) lines.push(`Queued follow-up ${k} of ${n}: check the users cache again after this.`);
   } else lines.push(rest[i]);
 }
-const { port, localToken } = JSON.parse(readFileSync(join(resolve(dirArg), 'demo.json'), 'utf8'));
-const headers = { Authorization: `Bearer ${localToken}`, 'X-AH': '1', Origin: `http://localhost:${port}`, 'Content-Type': 'application/json' };
+const { port, you } = JSON.parse(readFileSync(join(resolve(dirArg), 'demo.json'), 'utf8'));
+// As the demo's signed-in device: its words read as yours.
+const headers = { Authorization: `Bearer ${you}`, 'X-AH': '1', 'Content-Type': 'application/json' };
 const call = async (method, path, body) => {
   const res = await fetch(`http://localhost:${port}${path}`, { method, headers, body: body && JSON.stringify(body) });
   if (!res.ok) throw new Error(`${method} ${path}: ${res.status} ${await res.text()}`);

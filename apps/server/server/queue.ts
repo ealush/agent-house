@@ -112,8 +112,8 @@ export type QueueRuntime = {
   still(windowId: string): Promise<boolean>;
   /** Empty the window's input box; whether it's empty now. */
   clearInput(windowId: string): Promise<boolean>;
-  /** Press Enter in the window (out of tmux's scrollback first). */
-  press(windowId: string): Promise<void>;
+  /** Press Enter in the window for `text` standing in its box (out of tmux's scrollback first). False: it asks something by now, and nothing was pressed. */
+  press(w: WindowView, text: string): Promise<boolean>;
   /** A request is up in the window, its agent's hook having said so or not. */
   asks?: (windowId: string) => Promise<boolean>;
   /** Its agent is coming up, and nothing has been asked of it since it was started: what moves on its screen is that, not a turn. */
@@ -554,6 +554,13 @@ export class QueueManager {
     return ((this.registry.get(uid)?.meta['ah.delivered'] as string[] | undefined) ?? []).includes(id);
   }
 
+  /** Where a message its sender named is: not typed in yet, typed in, or neither (taken out of the queue). */
+  whereIs(uid: string, id: string): 'queued' | 'delivered' | null {
+    if (this.items(uid).some((q) => q.id === id) || this.notSentOf(uid).some((u) => u.item.id === id)) return 'queued';
+    if (this.wasDelivered(uid, id)) return 'delivered';
+    return this.typing.get(uid)?.id === id ? 'queued' : null;
+  }
+
   /**
    * Settle the session's watched delivery: seen in the transcript, it's done;
    * not seen, it goes back first in line (returned). Send Now calls this once its
@@ -763,7 +770,8 @@ export class QueueManager {
           // Enter sends what's there and does nothing to an empty box.
           if (box === null && !pending.nudged) {
             if (!(await this.rt.still(w.id).catch(() => false))) return;
-            await this.rt.press(w.id);
+            // A request drawn since would take it for its yes: the next look, once it's answered.
+            if (!(await this.rt.press(w, pending.item.text))) return;
             pending.nudged = true;
             pending.at = Date.now();
             devlog.event('queue', { action: 'enter-again', uid: w.uid, item: pending.item.id });
@@ -899,7 +907,8 @@ export class QueueManager {
       // Word for word: "[Pasted text #1]" could be a paste of yours.
       const left = box ? unseen(pending).find((u) => squash(box) === squash(u.item.text)) : undefined;
       if (!left) return;
-      await this.rt.press(w.id);
+      // Asks since: the next look.
+      if (!(await this.rt.press(w, left.item.text))) return void (pending.inherited = true);
       // Whole after all, and sent now.
       left.half = undefined;
       left.at = Date.now();

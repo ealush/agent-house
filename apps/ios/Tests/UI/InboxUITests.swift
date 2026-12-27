@@ -44,6 +44,26 @@ final class InboxUITests: XCTestCase {
         let chief = team.identifier.dropFirst("team:".count)
         return sessions.filter { $0.label.contains("Worker of \(chief).") }
     }
+    /// One of those, by its name: at work while its Chief rests, or waiting, it has a row of its own too.
+    private func worker(_ identifier: String) -> XCUIElement {
+        let chief = team.identifier.dropFirst("team:".count)
+        return app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", identifier, "Worker of \(chief).")).firstMatch
+    }
+    /// Opens the Chief's line and brings the Chief to the top: with others at work or waiting above it, its
+    /// workers open behind the bar at the bottom, where a swipe is the bar's.
+    private func unfold() {
+        team.tap()
+        Thread.sleep(forTimeInterval: 0.6)
+        let chief = app.buttons["session:" + team.identifier.dropFirst("team:".count)].firstMatch, bar = app.navigationBars.firstMatch
+        let top = (bar.exists ? bar.frame.maxY : 100) + 24
+        for _ in 0..<6 where chief.frame.minY > top + 40 {
+            let before = chief.frame.minY, from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+            from.press(forDuration: 0.02, thenDragTo: from.withOffset(CGVector(dx: 0, dy: -min(before - top, 200))), withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.4)
+            // The list's end: everything is in view.
+            if before - chief.frame.minY < 4 { break }
+        }
+    }
     private var sessions: [XCUIElement] { app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'session:'")).allElementsBoundByIndex }
 
     private func keep(_ name: String) {
@@ -62,13 +82,12 @@ final class InboxUITests: XCTestCase {
         XCTAssertEqual(chief.frame.maxY, team.frame.minY, accuracy: 1, "its workers' line right under it")
         XCTAssertGreaterThanOrEqual(team.frame.height, 44, "a finger's height")
         let count = try XCTUnwrap(Int(team.label.prefix { $0.isNumber }), team.label)
-        team.tap()
+        unfold()
         XCTAssertEqual(team.value as? String, "Expanded")
-        Thread.sleep(forTimeInterval: 0.6)
         keep("family")
         let workers = workers
         XCTAssertGreaterThan(workers.count, 1)
-        XCTAssertLessThanOrEqual(workers.count, count)
+        XCTAssertEqual(workers.count, count, "as many as its line says")
         XCTAssertEqual(workers.map(\.frame.minY), workers.map(\.frame.minY).sorted(), "read in the order they stand")
         let first = workers[0].identifier
         var last = team.frame.maxY
@@ -82,7 +101,7 @@ final class InboxUITests: XCTestCase {
         XCTAssertEqual(ranks, ranks.sorted(), "at work, then news, then at rest: \(workers.map(\.label))")
         team.tap()
         XCTAssertEqual(team.value as? String, "Collapsed")
-        XCTAssertTrue(app.buttons[first].waitForNonExistence(timeout: 3), "folded away")
+        XCTAssertTrue(worker(first).waitForNonExistence(timeout: 3), "folded away")
     }
 
     /// What a swipe uncovers is on the card, which is 16 from the window's edges, with a gap to its edge.
@@ -96,10 +115,9 @@ final class InboxUITests: XCTestCase {
     /// Swipes and the long press still work on a row that is a piece of a card.
     func testARowKeepsItsSwipesAndItsMenu() throws {
         try launch()
-        team.tap()
-        Thread.sleep(forTimeInterval: 0.6)
+        unfold()
         // By its name: the rows move while it's swiped.
-        let worker = app.buttons[try XCTUnwrap(workers.first).identifier].firstMatch
+        let worker = worker(try XCTUnwrap(workers.first).identifier)
         worker.swipeLeft(velocity: .slow)
         XCTAssertTrue(app.buttons["Terminate"].firstMatch.waitForExistence(timeout: 3), "Terminate, swiped left")
         try onItsCard(app.buttons["Terminate"].firstMatch, "Terminate")
