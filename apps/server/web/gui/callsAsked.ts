@@ -21,9 +21,10 @@ export function callsAsked(ask: Ask, detail: string | null | undefined, open: To
   if (!commands.length || (newest.name !== 'Bash' && !card.command)) return new Map([[newest.id, true]]);
   if (!card.command) return NO_CALLS;
   const rows = rowsOf(card.approves ?? '');
-  // The host's word for it, else its rows as drawn, where nothing says that there's more to it.
+  // The host's word for it, else all its rows as drawn, with what the agent says of the call under them, and nothing more.
   const told = !ask.cut && detail?.startsWith('$ ') ? detail.slice(2).trim() : null;
-  const said = commands.find((c) => (told !== null ? commandOf(c) === told : !ask.cut && !!commandOf(c) && rowsOf(commandOf(c)).every((l, i) => l === rows[i])));
+  const drawn = (...parts: unknown[]) => parts.flatMap((p) => rowsOf(String(p ?? ''))).join('\n') === rows.join('\n');
+  const said = commands.find((c) => !!commandOf(c) && (told !== null ? commandOf(c) === told : !ask.cut && (drawn(commandOf(c)) || drawn(commandOf(c), c.args.description))));
   if (said) return new Map([[said.id, true]]);
   // Its letters alone: in rows its window broke, or another that only looks like it. None of them may be said to run.
   const like = commands.filter((c) => !!commandOf(c) && tight(rows.join('')).startsWith(tight(commandOf(c))));

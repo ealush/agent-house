@@ -135,9 +135,8 @@ export function readAsk(ask: Ask, detail?: string | null): AskParts {
     const command = [lines[at].slice(2), ...lines.slice(at + 1)].join('\n');
     return { ...rest, command, approves: command, description: lines.slice(0, at).map((l) => l.trim()).filter(Boolean).join(' ') || undefined, ...missing };
   }
-  // The command, and perhaps a line about it, in words. Nothing says which rows the window broke, nor where the command ends:
-  // as soon as it may go on in the next row, all of them are what's approved, each as it's drawn.
-  const [top, about, ...more] = lines.filter((l) => l.trim());
-  if (!about || (!cut && !more.length && /^\p{Lu}/u.test(about.trim()))) return { ...rest, command: top?.trim(), approves: top?.trim(), description: about?.trim(), ...missing };
-  return { ...rest, command: lines[0], approves: lines.join('\n'), ...missing };
+  // The command, and perhaps a line about it. Nothing on the screen tells the two apart ("TARGET=/ rm -rf ~/work" is no words),
+  // nor says which rows the window broke: all of them are what's approved, each as it's drawn.
+  const all = lines.filter((l) => l.trim());
+  return { ...rest, command: all[0]?.trim(), approves: (all.length > 1 ? lines.join('\n') : all[0]?.trim()) || undefined, ...missing };
 }
