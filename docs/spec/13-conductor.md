@@ -549,7 +549,8 @@ for word (`evidence`):
 - the usage-limit notice on the agent's screen, with the reset it prints. A time in words
   ("resets 3pm (Europe/Berlin)") is read from when it was said, which a line of the
   transcript carries and ah keeps for a screen, on the clock of the zone it names; a day
-  without a year is the one nearest to it (`server/limitWords.ts`). The transcript's word
+  without a year is the one nearest to it, and a time of day that passed within the last hour
+  is that one, never tomorrow's (`server/limitWords.ts`). The transcript's word
   wins over the screen's;
 - `process_exit`: an agent gone from its window while it was working (its shell left
   behind), or a session found gone while working after a host restart, that you
@@ -576,7 +577,15 @@ A limit is over once the agent **answers**, whatever became of its recovery (pau
 attempts) and also while ah was down: more was bought, another account signed in. A message
 to it, or a command like `/usage`, isn't an answer. Its notice can stay on the screen for
 days, and is known as that limit's by its words, after a restart too. A notice on the screen
-of an agent whose conversation ends on its own answer is one it quotes, not one it's at.
+of an agent whose conversation ends on its own answer, or on you stopping it, or says those
+very words, is one it quotes, not one it's at. A command of yours isn't sent to the model and
+changes nothing in that. A conversation that's a database and can't be read leaves the
+screen's word in doubt.
+
+Refused although the time it named has come (Codex cuts the seconds off), it's tried again
+after a minute, then two, four, up to a quarter of an hour. **Cancel** lasts for as long as
+that notice stands, also when ah starts again: nobody is told to go on, and what's queued
+still waits for the reset. A new refusal is planned anew.
 
 What a limit holds back (a queue, what other sessions say, SES-6) waits only
 while ah is sure of it: a time it can't read, one that's past, or one more than eight days
