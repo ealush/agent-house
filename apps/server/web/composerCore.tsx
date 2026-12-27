@@ -54,7 +54,7 @@ export function useCompletion(role: ComposerRole, text: string, caret: number) {
  * Tab or Enter take it, Escape puts the list away and leaves the text as typed. `onKey`
  * returns whether it took the key, so the box's own keys come after.
  */
-export function useCompletionPicker<T extends { value: string }>(completion: ReturnType<typeof useCompletion>, items: T[], accept: (item: T, trigger: Trigger) => void) {
+export function useCompletionPicker<T extends { value: string }>(completion: ReturnType<typeof useCompletion>, items: T[], accept: (item: T, trigger: Trigger) => void, /** The first is at the foot of the list, nearest your words. */ upward = false) {
   const { trigger } = completion;
   // The first until you move, as the host's answer may still be coming; then the one you moved to, wherever it goes.
   const { index, step } = useHeldPick(items.map((it) => it.value), trigger ? `${trigger.kind} ${trigger.query}` : '', { loose: true });
@@ -72,7 +72,7 @@ export function useCompletionPicker<T extends { value: string }>(completion: Ret
     if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return false;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
-      step(e.key === 'ArrowDown' ? 1 : -1, true);
+      step((e.key === 'ArrowDown') !== upward ? 1 : -1, true);
       return true;
     }
     if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) {

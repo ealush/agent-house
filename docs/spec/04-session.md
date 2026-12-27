@@ -463,13 +463,22 @@ still: the header's ring and the conversation's "Working" line say so.
   and send now**, with what that cuts off ("It stops editing src/x.ts"), and **After this turn**, with how long it has been
   at it. Choosing sends nothing: an Enter held, or pressed twice, on a choice in any menu of the box only chooses, and closed
   without one the keyboard is back in your words. With "now" the line says **Now** and Send says **Stop and send**, so nothing stops a turn
-  without saying it; Enter does what Send says. The choice is for that one message and that one turn: sent, emptied, or the turn over, it's
-  "After this turn" again, also when the next one begins at once; and if that happens while the message is on its way, nothing is stopped and it waits. ⌘Return (Ctrl+Enter) stops and sends without asking, as before.
-- **+** (`AddMenu.tsx`): attach files, mention a file (`@`), the agent's commands (`/`), the
-  session's actions, the previous message (↑), and **recent messages**, sent from every device,
-  newest first. On a narrow phone, with something written or the agent at work, its **Session settings** too.
+  without saying it; Enter does what Send says. The choice is for that one message and that one turn: sent, emptied, or the
+  turn over, it's "After this turn" again, also when the next one begins at once; and if that happens while the message is on
+  its way, nothing is stopped and it waits. ⌘Return (Ctrl+Enter) stops and sends without asking, as before.
+- **One place, one thing at a time** (web): +, when your words go, the settings and what `@`, `#` and `/` find all open
+  over your words, on the box, never as a sheet or a dialog. What opened it closes it; so do Escape, a press elsewhere and
+  typing on; opening another takes its place. The settings say their name and have a cross too.
+- **+** (`AddMenu.tsx`), nearest your words first: **Photos** (under a finger) and **Attach a file**; the three signs, which
+  write themselves into your message so you learn them: `@` a file of the project, `#` a session or pull request, `/` a
+  command (in an empty box); and **You sent lately**, the last two,
+  with all of the recent ones, sent from every device, behind it. With words in the box one of those goes in beside them.
+  (The host keeps each message once, so it can't say which you send often.) Under the signs: **Actions** (every action, by
+  name), on a narrow phone with something written or the agent at work the **Session settings**, **Previous message** (↑ in an
+  empty box) and, with one recalled, **Restore draft** (↓). In the app: attach files, mention a file, the agent's commands, the session's actions, the
+  previous message, and recent messages.
 - **Options**: one button, which on the web says the model and effort in force, and one menu: Model, Effort, Permissions
-  (SES-11) and the session's commits, each with what it's at, over the button (a sheet on a phone); the box
+  (SES-11) and the session's commits, each with what it's at; choosing one closes it (in the app a sheet on a phone); the box
   stays where it is. On the web the button is always there, one press away: where a phone has no room for its words (one line,
   or when your words go stands beside it) it's the sliders alone, with the same name for a screen reader.
   In the app, on an upright phone, one line of words takes the button's room; past a line the words have the box's
@@ -480,7 +489,10 @@ still: the header's ring and the conversation's "Working" line say so.
   host and inserted as paths.
 - **Dictation** (mic).
 - **Autocomplete**: `/` the agent's slash commands (built-in, yours, the
-  project's); `@` the project's files.
+  project's); `@` the project's files; `#` sessions and reviews. On the web (`Finder.tsx`) each is two lines: a file and its
+  folder, a session and what it's at, a pull request and the review it's of. A line's name never changes while it's there: a pull
+  request's title and how it stands come beside it once the host has said. The best one is at the foot, nearest your words, and
+  the arrows go the way it's drawn; Return or Tab picks, Escape closes it until you name something else.
 - **@mentions as chips**: an `@path` naming a file that's there (in the
   session's folder, or absolute, or `~`) is a bordered chip where it's written:
   a tap opens the file (a preview sheet on the web, Quick Look in the app), the

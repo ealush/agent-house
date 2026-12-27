@@ -6962,12 +6962,12 @@ ul.queue-items {
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
-.composer.message-box .composer-row .popover-wrap > .popover.up {
+.composer.message-box :is(.popover.up, .suggest) {
   inset-inline: 0;
   bottom: 100%;
   min-width: 0;
   max-width: none;
-  max-height: min(420px, calc(var(--keyboard-vh, 100dvh) - var(--mobile-header-height, 64px) - 150px));
+  max-height: min(var(--lid, 420px), calc(var(--keyboard-vh, 100dvh) - var(--mobile-header-height, 64px) - 150px));
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 0;
@@ -6987,6 +6987,194 @@ ul.queue-items {
   border-start-end-radius: 0;
 }
 
+/* What you're naming (Finder.tsx): the best one at the foot, nearest your words, the others over it. */
+.composer.message-box > .finder {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 2px;
+  padding: 8px;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.composer.message-box > .finder > .box-row {
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 7px 14px;
+  border-radius: var(--corner-block);
+}
+
+.composer.message-box > .finder > .on {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  box-shadow: none;
+}
+
+.finder .suggest-label,
+.finder .suggest-detail {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-touch]:not([data-hw-keyboard]) .finder .suggest-enter {
+  display: none;
+}
+
+.finder-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-full);
+  color: var(--text-2);
+}
+
+.finder-mark.chip {
+  color: var(--agent);
+}
+
+.finder-mark:is(.is-pass, .is-merged) {
+  color: var(--done);
+}
+
+.finder-mark.is-fail {
+  color: var(--danger);
+}
+
+.finder-mark.is-pending {
+  color: var(--run);
+}
+
+/* A layer's name, and its title once it's known: on the same line, cut at its end. */
+.finder-name > strong {
+  margin-inline-end: 8px;
+  color: var(--text);
+  font-size: var(--type-14);
+  font-weight: 600;
+}
+
+/* How it stands: its place is kept, also before the host has said. */
+.finder-stands {
+  flex: none;
+  width: calc(104rem / 14);
+  color: var(--text-2);
+  font-size: var(--type-13);
+  line-height: 1.3;
+  text-align: end;
+}
+
+.finder-stands > span {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* The session's settings (ComposerOptions.tsx): each with what it's at, and its page in the same place. */
+.box-rows > .composer-options-head {
+  justify-content: flex-start;
+  padding: 0;
+}
+
+/* In line with the settings' signs under it. */
+.box-rows > .composer-options-head > h2:first-child {
+  padding-inline-start: 14px;
+}
+
+.box-rows > .composer-option-row {
+  padding-inline: 14px;
+  border-radius: var(--corner-block);
+}
+
+:root:not([data-touch]) .box-rows > .composer-option-row {
+  min-height: 44px;
+}
+
+/* What + holds (AddMenu.tsx), nearest your words first: what to attach, the three signs, what you sent lately. */
+/* All of it at once, where there's the height. */
+.composer.message-box .popover.up:has(> .box-add) {
+  --lid: 560px;
+}
+
+.box-add > hr {
+  margin: 4px 14px;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.box-add > .box-row {
+  min-height: 44px;
+  padding-block: 4px;
+}
+
+.box-sign {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--corner-row);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text-2);
+  font: 500 var(--type-14) var(--mono);
+}
+
+.box-row-aside {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--type-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box-again > bdi {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box-lately > .icon:last-child {
+  color: var(--text-2);
+}
+
+.box-tiles {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.box-tile {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--type-14);
+  font-weight: 600;
+}
+
+:root[data-touch] .box-tile {
+  flex-direction: column;
+  gap: 6px;
+  min-height: 72px;
+}
+
+:where(:root:not([data-touch])) .box-tile:hover {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
 /* It rises out of the box, its foot where the words begin. By a mask, not a clip: what's still hidden can be pressed. */
 @keyframes box-opens {
   from {
@@ -7000,7 +7188,7 @@ ul.queue-items {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .composer.message-box .composer-row .popover-wrap > .popover.up {
+  .composer.message-box :is(.popover.up, .suggest) {
     animation: send-fade var(--dur-fade) var(--ease-settle);
   }
 }
@@ -7120,18 +7308,6 @@ ul.queue-items {
 .composer-add-menu > button > .icon:last-child:not(:first-child) {
   margin-inline-start: auto;
   color: var(--faint);
-}
-
-.composer-add-menu.recent {
-  width: min(24rem, 100%);
-  max-height: min(40vh, 22rem);
-  overflow-y: auto;
-}
-
-.composer-add-menu.recent bdi {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* Send, Queue, Run and Stop: the app's 32px of accent in a 44px target. Folded away while there's
@@ -8878,7 +9054,7 @@ ul.queue-items {
 }
 
 @media (max-width: 760px), ((pointer: coarse) and (max-height: 500px) and (max-width: 1000px)) {
-  .composer-options-head {
+  .dialog .composer-options-head {
     display: none;
   }
 }

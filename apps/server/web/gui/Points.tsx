@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { onPressOutside } from '../closingPress.ts';
-import { Icon, type IconName } from '../icons.tsx';
+import { Icon } from '../icons.tsx';
+import { PullGlyph } from '../PullGlyph.tsx';
 import { pullLabel, reviewable, type PullRef } from '../pullLinks.ts';
 import { lookAt, pullKey, standing, usePullStand, type PullMark, type PullWord } from '../pullStands.ts';
 import { useGui } from './context.ts';
@@ -11,22 +12,6 @@ import { room } from './room.ts';
 // request it's about stands now. And a pull request's name: a chip that shows the same, and opens a
 // small card with its title and its review. The mark is a picture with a label, never text: an item's
 // words are what a quote takes and is found by.
-
-// Told apart by their shape alone, with no color to go by.
-const GLYPH: Partial<Record<PullMark, IconName>> = { pass: 'check', fail: 'close', merged: 'merge', closed: 'ban', draft: 'edit', open: 'pull', old: 'history' };
-const CLOCK = 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7.5V12l3 2';
-const ASK = 'M8.5 8.5a3.5 3.5 0 1 1 5.3 3c-1.2.7-1.8 1.4-1.8 2.8M12 18.4v.1';
-
-function Glyph({ mark, size }: { mark: PullMark; size: number }) {
-  const icon = GLYPH[mark];
-  if (icon) return <Icon name={icon} size={size} />;
-  // Only here, so not among the page's icons.
-  return (
-    <svg className="icon" viewBox="0 0 24 24" style={{ '--icon': `${size / 14}rem` } as CSSProperties} fill="none" stroke="currentColor" strokeWidth={mark === 'none' ? 2.2 : 1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d={mark === 'none' ? ASK : CLOCK} />
-    </svg>
-  );
-}
 
 /** The pull request a point is about: in its words the name needs no mark of its own. */
 const PointPull = createContext<string | null>(null);
@@ -60,7 +45,7 @@ function PointMark({ pull }: { pull: PullRef | null }) {
   return (
     <span ref={seen} className={`point-mark is-${now.mark}`} role="img" aria-label={now.words} title={now.words}>
       <span key={now.mark} className={turned ? 'turned' : undefined}>
-        <Glyph mark={now.mark} size={13} />
+        <PullGlyph mark={now.mark} size={13} />
       </span>
     </span>
   );
@@ -95,7 +80,7 @@ export function PullChip({ pull, href, children }: { pull: PullRef; href: string
           setCard(card ? null : { anchor: e.currentTarget, keys: e.detail === 0 || (e.nativeEvent as PointerEvent).pointerType === '' });
         }}
       >
-        {!own && (now ? <span className="pull-mark" role="img" aria-label={now.words}><Glyph mark={now.mark} size={13} /></span> : <Icon name="pull" size={13} />)}
+        {!own && (now ? <span className="pull-mark" role="img" aria-label={now.words}><PullGlyph mark={now.mark} size={13} /></span> : <Icon name="pull" size={13} />)}
         <span>{bare ? label : children}</span>
       </a>
       {card && createPortal(<PullCard {...card} pull={pull} href={href} word={word} onClose={() => setCard(null)} />, card.anchor.closest('.gui') ?? document.body)}

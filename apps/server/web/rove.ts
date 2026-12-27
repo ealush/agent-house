@@ -118,10 +118,12 @@ export function focusPage(): boolean {
   return !!first;
 }
 
-/** Focus the first item of a list once it is drawn (a menu opened from the keyboard). */
+/** Focus the first item of a list once it is drawn (a menu opened from the keyboard): the one it names (`data-first`), and not its header's Back or Close. Whoever stands on a line of it by then stays there. */
 export function focusFirst(box: HTMLElement | null) {
   requestAnimationFrame(() => {
-    if (box) items(box)[0]?.focus();
+    if (!box || (box !== document.activeElement && box.contains(document.activeElement))) return;
+    const all = items(box);
+    (all.find((el) => el.matches('[data-first]')) ?? all.find((el) => !el.closest('header')) ?? all[0])?.focus();
   });
 }
 

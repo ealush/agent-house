@@ -40,6 +40,36 @@ test("a review's link in an answer is a chip with its title, opening it here", {
   await ctx.close();
 });
 
+test('"#": a review’s line says which it is from the first moment; how it stands comes beside that, and moves and changes no word', { skip, timeout: 120_000 }, async () => {
+  for (const size of [desktop, { ...desktop, viewport: { width: 390, height: 760 }, isMobile: true, hasTouch: true }]) {
+    const { ctx, page, errors } = await host.open(size, host.agentUid!, 'dark');
+    let tell!: () => void;
+    const told = new Promise<void>((r) => (tell = r));
+    await page.route('**/api/review/pulls/states**', async (route) => (await told, route.continue()));
+    const box = page.locator('textarea').last();
+    await box.waitFor({ timeout: 20_000 });
+    await box.click();
+    await box.pressSequentially('Look at #2');
+    const line = page.locator('.suggest li[role="option"]').filter({ hasText: 'Review · Add b' }).first();
+    await line.waitFor({ timeout: 10_000 });
+    /** Each of its words: what it says, where it begins, and how tall the line is. */
+    const reads = () => line.evaluate((el) => ({ high: el.getBoundingClientRect().height, words: ['.suggest-label', '.suggest-detail'].map((s) => { const w = el.querySelector(s)!; const { left, top } = w.getBoundingClientRect(); return [w.textContent, left, top]; }) }));
+    await page.waitForTimeout(400);
+    const before = await reads();
+    assert.deepEqual(before.words.map((w) => w[0]), ['#2', 'Review · Add b']);
+    assert.equal((await line.innerText()).match(/#2/g)!.length, 1, 'its number once');
+    tell();
+    await line.getByText('Add c', { exact: true }).waitFor({ timeout: 10_000 });
+    assert.match((await line.locator('.finder-stands').innerText()).trim(), /\w/, 'how it stands');
+    assert.deepEqual(await reads(), before);
+    // Its words are the session's draft by now: gone before the next page opens it.
+    await box.fill('');
+    await until(async () => !(await http(host.ah, 'GET', `/api/sessions/${host.agentUid}/draft`)).json().draft?.text, 8_000, 'no draft left');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test('"#" completes the reviews here: picking a layer puts its link in the box, a chip that opens it', { skip, timeout: 120_000 }, async () => {
   const { ctx, page, errors } = await host.open(desktop, host.agentUid!, 'dark');
   const box = page.locator('textarea').last();

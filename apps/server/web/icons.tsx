@@ -16,6 +16,8 @@ export const PATHS: Record<string, string> = {
   diff: 'M12 3v8M8 7h8M8 17h8M5 21h14',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3',
   speaker: 'M4 9h4l5-4v14l-5-4H4zM16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12',
+  // A picture: a frame, a sun, hills.
+  image: 'M4 5h16v14H4zM8.5 10.5a1.3 1.3 0 1 0 0-2.6 1.3 1.3 0 0 0 0 2.6M4 16l4.5-4 3.5 3 3-2.5 5 4.5',
   attach: 'M21 11.5 12.5 20a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L10.2 17.7a1.7 1.7 0 0 1-2.4-2.4L15.5 7.6',
   recall: 'M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5',
   up: 'M12 19V5M5 12l7-7 7 7',

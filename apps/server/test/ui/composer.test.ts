@@ -226,24 +226,22 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
     // Each setting with what it's at; it opens its own page, and Back goes to the list of them.
     const sheet = page.getByRole('dialog', { name: 'Session settings', exact: true });
     await sheet.getByRole('button', { name: /^Model\s*\S/ }).tap();
-    assert.equal(await sheet.locator('.sheet-title').innerText(), 'Model');
+    await sheet.getByRole('heading', { name: 'Model' }).waitFor();
     await sheet.getByRole('button', { name: 'Back to Session settings' }).tap();
-    await page.waitForFunction(() => document.querySelector('.composer-options .sheet-title')?.textContent === 'Session settings');
-    // Measured where it comes to rest, not on its way up from the bottom edge: a screenshot
-    // doesn't wait for the rise, and on a slow runner it caught the sheet still under the screen.
+    await sheet.getByRole('button', { name: /^Model\s*\S/ }).waitFor();
+    // Measured where it comes to rest, not on its way up out of the box: a screenshot
+    // doesn't wait for the rise.
     await sheet.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
     await sheet.screenshot(shots ? { path: join(shots, `${name}-settings-open.png`) } : {});
     const box = (await sheet.boundingBox())!;
-    assert.ok(box.y > 0 && box.y + box.height <= page.viewportSize()!.height + 1, `sheet is bounded by the screen: ${JSON.stringify(box)}`);
+    assert.ok(box.y > 0 && box.y + box.height <= (await composer.boundingBox())!.y + 1, `it stands on the box, and inside the screen: ${JSON.stringify(box)}`);
     await sheet.getByRole('button', { name: /^Effort/ }).tap();
-    assert.equal(await sheet.locator('.sheet-title').innerText(), 'Effort');
+    await sheet.getByRole('heading', { name: 'Effort' }).waitFor();
     await sheet.getByRole('button', { name: 'Back to Session settings' }).tap();
-    await page.waitForFunction(() => {
-      const title = document.querySelector('.composer-options .sheet-title');
-      return title && getComputedStyle(title).opacity === '1';
-    });
+    await sheet.getByRole('button', { name: /^Model\s*\S/ }).waitFor();
     if (shots) await page.screenshot({ path: join(shots, `${name}-settings.png`) });
-    await sheet.getByRole('button', { name: /^Close(?: session settings)?$/ }).tap();
+    // What opened it closes it.
+    await composer.getByRole('button', { name: /^Session settings(:|$)/ }).tap();
     await sheet.waitFor({ state: 'detached' });
     assert.equal(await input.inputValue(), 'Keep this draft while choosing settings');
     assert.deepEqual(errors, []);
@@ -254,7 +252,8 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
 test('phone: add menu uploads a real file, and failed sends return text and attachments', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro']);
   await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
-  await composer.getByRole('menuitem', { name: 'Attach files', exact: true }).waitFor();
+  await composer.getByRole('menuitem', { name: 'Attach a file', exact: true }).waitFor();
+  await composer.getByRole('menuitem', { name: 'Photos', exact: true }).waitFor();
   await page.keyboard.press('Escape');
   await composer.locator('input[type=file]').setInputFiles({ name: 'note.txt', mimeType: 'text/plain', buffer: Buffer.from('A real upload in a disposable host.') });
   await composer.locator('.composer-file:not(.uploading)').waitFor();
@@ -671,8 +670,8 @@ test('desktop: + pressed before its menu’s code is here opens it once it is, b
   await menu.getByRole('menuitem').first().waitFor({ timeout: 5000 });
   assert.ok(asked > 0, 'they were asked for');
   await on('Attach');
-  await held.page.keyboard.press('ArrowDown');
-  await on('Mention a file');
+  await held.page.keyboard.press('ArrowUp');
+  await on('Previous message');
   await held.page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
   // The button itself: its aria-label is only there while its tooltip shows, which it doesn't for a focus given back.
@@ -688,7 +687,7 @@ test('desktop: + pressed before its menu’s code is here opens it once it is, b
   await plus(second.composer).click();
   await second.page.getByText('Loading…').waitFor({ timeout: 5000 });
   release();
-  await second.page.getByRole('menuitem', { name: /^Mention a file/ }).click();
+  await second.page.getByRole('menuitem', { name: /Name a file/ }).click();
   await until(async () => (await second.composer.getByRole('textbox', { name: 'Message', exact: true }).inputValue()) === '@', 5000, 'the @ in the box');
   await second.ctx.close();
 
@@ -698,7 +697,7 @@ test('desktop: + pressed before its menu’s code is here opens it once it is, b
   await until(() => got, 15_000, 'its code, fetched ahead');
   await third.ctx.setOffline(true);
   await plus(third.composer).click();
-  await third.page.getByRole('menuitem', { name: /^Mention a file/ }).waitFor({ timeout: 3000 });
+  await third.page.getByRole('menuitem', { name: /Name a file/ }).waitFor({ timeout: 3000 });
   await third.ctx.close();
 });
 
@@ -713,29 +712,36 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
     history = p.waitForResponse((r) => new URL(r.url()).pathname === '/api/prompts');
   });
   await (await history).finished();
-  // The settings are in the options button's menu; the box's + holds Previous message (and ↑ still recalls).
+  // The settings are in the options button's menu; ↑ in an empty box recalls.
   assert.equal(await composer.locator('.tool-chip:visible').count(), 0);
   await composer.getByRole('button', { name: /^Session settings(:|$)/ }).click();
   const settings = page.getByRole('dialog', { name: 'Session settings', exact: true });
   await until(async () => (await settings.locator('.composer-option-row').count()) === 3, 3000, 'the three settings');
   await page.keyboard.press('Escape');
   await settings.waitFor({ state: 'detached' });
-  await input.fill('Draft before history');
-  await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await composer.getByRole('menuitem', { name: /^Previous message/ }).click();
-  assert.notEqual(await input.inputValue(), 'Draft before history');
+  await input.click();
+  await input.press('ArrowUp');
+  await until(async () => (await input.inputValue()) !== '', 3000, 'what was sent last');
   await input.press('ArrowDown');
-  assert.equal(await input.inputValue(), 'Draft before history');
-  // What was sent before is a page of the same menu; with words in the box it goes in beside them.
-  await input.fill('');
+  assert.equal(await input.inputValue(), '', 'and down again, the box as it was');
+  // What was sent before is a page of the box's +, the last two on its first; with words in the box it goes in beside them.
   await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await composer.getByRole('menuitem', { name: 'Recent messages', exact: true }).click();
+  await composer.getByRole('menuitem', { name: 'You sent lately', exact: true }).click();
   await composer.getByRole('menuitem', { name: 'Earlier prompt', exact: true }).first().click();
   assert.equal(await input.inputValue(), 'Earlier prompt');
+  await input.fill('Draft before history');
+  await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
+  await composer.getByRole('menuitem', { name: 'You sent lately', exact: true }).click();
+  await composer.getByRole('menuitem', { name: 'Earlier prompt', exact: true }).first().click();
+  assert.equal(await input.inputValue(), 'Draft before history', 'your words stay');
+  const beside = composer.getByRole('button', { name: /Earlier prompt/ });
+  await beside.waitFor();
+  await composer.locator('.snippet-remove').click();
+  await beside.waitFor({ state: 'detached' });
   // And the agent's commands open as they do from "/".
   await input.fill('');
   await composer.getByRole('button', { name: 'Add to message', exact: true }).click();
-  await composer.getByRole('menuitem', { name: /^Agent commands/ }).click();
+  await composer.getByRole('menuitem', { name: /Run a command/ }).click();
   assert.equal(await input.inputValue(), '/');
   assert.equal(await input.evaluate((el) => el === document.activeElement), true);
   await input.fill('Desktop keyboard send');
@@ -1433,11 +1439,14 @@ test('Switch model before its page is here: the menu has the keys at once, so wh
   page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) sends.push(r.postDataJSON().text); });
   const menu = page.getByRole('dialog', { name: 'Session settings', exact: true });
   const model = menu.locator('.picker[aria-label="Model"]');
-  const has = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
-  // As it is with its page there: where the keys go.
+  const has = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent);
+  const changes: string[] = [];
+  page.on('request', (r) => r.method() === 'POST' && /\/(switch|relaunch)$/.test(r.url()) && changes.push(r.url()));
+  // As it is with its page there: the keys go to the model it has.
   await input.fill('Half a thought');
   await page.keyboard.press('Control+Alt+u');
   await model.waitFor();
+  await until(async () => /✓$/.test((await has()) ?? ''), 3000, 'on what is chosen');
   const keys = await has();
   await ctx.route('**/assets/pickerPages-*.js', async (route) => (asked++, await here, route.continue()));
   await page.reload();
@@ -1445,16 +1454,16 @@ test('Switch model before its page is here: the menu has the keys at once, so wh
   await input.fill('Half a thought');
   await page.keyboard.press('Control+Alt+u');
   await page.keyboard.type('yes');
-  await menu.waitFor();
+  await menu.getByText('Loading…').waitFor({ timeout: 5000 });
   assert.ok(asked > 0, 'its page was asked for');
   assert.equal(await model.count(), 0, 'and is still to come');
-  assert.equal(await has(), keys, 'the keys go where they always do');
+  assert.equal(await has(), 'Session settings', 'the menu itself has the keys till then');
   come();
   await model.getByRole('button', { name: 'Sonnet' }).waitFor();
-  assert.equal(await has(), keys);
+  assert.equal(await has(), keys, 'then what is chosen');
   await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
-  assert.deepEqual(sends, [], 'nothing was sent');
+  assert.deepEqual([sends, changes], [[], []], 'nothing was sent, nor changed: it’s the one it has');
   assert.equal(await input.inputValue(), 'Half a thought');
   assert.deepEqual(errors, []);
   await ctx.close();
@@ -1485,7 +1494,7 @@ test('Switch model when its page can\'t be had: the menu says so with Try again,
   gone = false;
   await said.getByRole('button', { name: 'Try again' }).press('Enter');
   await menu.locator('.picker[aria-label="Model"]').getByRole('button', { name: 'Sonnet' }).waitFor();
-  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('dialog')), true, 'the menu has the keys');
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]')), true, 'the menu has the keys');
   await page.keyboard.press('Escape');
   await menu.waitFor({ state: 'detached' });
   assert.equal(await input.inputValue(), 'Half a thought');

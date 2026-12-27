@@ -13,8 +13,8 @@ import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
 import { COMING, HostFeaturesContext, Popover } from './ModelPicker.tsx';
-import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
-import { SuggestList, useSuggestions } from './Suggest.tsx';
+import { ComposerOptions, hasSettings } from './ComposerOptions.tsx';
+import { useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
 import { useLaunch, useLaunchPalette } from './useLaunch.ts';
 import { useTurn } from './turn.ts';
@@ -64,6 +64,12 @@ whenIdle(AddMenu.fetch);
 /** When your words go, while the agent works: its choice, over them. */
 const WhenMenu = lazyPage(() => import('./WhenMenu.tsx').then((m) => ({ default: m.WhenMenu })));
 whenIdle(WhenMenu.fetch);
+/** What "@", "#" and "/" find, over them. */
+const Finder = lazyPage(() => import('./Finder.tsx').then((m) => ({ default: m.Finder })));
+whenIdle(Finder.fetch);
+/** The same for a Chief's box. */
+const SuggestList = lazyPage(() => import('./SuggestList.tsx').then((m) => ({ default: m.SuggestList })));
+whenIdle(SuggestList.fetch);
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
 const SnippetChips = lazyPage(() => import('./SnippetChips.tsx').then((m) => ({ default: m.SnippetChips })));
@@ -454,8 +460,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       area.current?.focus();
       area.current?.setSelectionRange(at, at);
     });
-  });
+  }, !isShell && !chief);
   const { suggesting } = picker;
+  // One thing is open over your words at a time: what + holds, when they go, the settings, or what you're naming.
+  const [lid, setLid] = useState<'add' | 'when' | 'settings' | null>(null);
+  const dismiss = useRef(completion.dismiss);
+  dismiss.current = completion.dismiss;
+  const lids = useMemo(() => {
+    const set = (which: 'add' | 'when' | 'settings') => (open: boolean) => {
+      if (open) dismiss.current();
+      setLid((now) => (open ? which : now === which ? null : now));
+    };
+    return { add: set('add'), when: set('when'), settings: set('settings') };
+  }, []);
   const syncCaret = () => {
     setCaret(area.current?.selectionStart ?? 0);
     keepPlace();
@@ -572,7 +589,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   }
 
   /** "/" or "@" from the + menu: typed where the caret is, so its list opens as it does from the keys. */
-  function typeSign(sign: '/' | '@') {
+  function typeSign(sign: '/' | '#' | '@') {
     const at = Math.min(area.current?.selectionStart ?? text.length, text.length);
     const put = (at > 0 && !/\s/.test(text[at - 1]) ? ' ' : '') + sign;
     cursor.current = -1;
@@ -971,8 +988,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const onUseOther = useCallback((o: Words) => latest.current.takeOther(o), []);
   const onOpenFile = useCallback((id: number) => latest.current.openFile(id), []);
   const onSnippets = useCallback((edit: (list: Snippet[]) => Snippet[]) => latest.current.editSnippets(latest.current.target, edit), []);
-  // What opens stands on the box as one with it (styles.css, data-lid).
-  const onLid = useCallback((open: boolean) => void form.current?.toggleAttribute('data-lid', open), []);
   useLaunchPalette(launch, active && !!w);
 
   const empty = !text.trim() && !files.length && !snippets.length;
@@ -1093,13 +1108,18 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const asksWhen = box && working && !empty;
   // A phone's one line has no room for the model's name, nor has the bottom line that says when your words go: there it's the sign.
   const short = compact && (asksWhen || !open);
+  // What stood over the words goes with its button.
+  useEffect(() => {
+    if (!asksWhen) lids.when(false);
+  }, [asksWhen]);
+  const lidOf = useMemo(() => ({ add: { open: lid === 'add', set: lids.add }, when: { open: lid === 'when', set: lids.when } }), [lid, lids]);
+  const agentName = launch.preset?.name ?? 'the agent';
   // + in the box's leading corner, on every width (the app's AttachMenu): the same element from key
   // to key (its items reach the newest recall).
   const bare = !text;
-  const openOptions = useRef<(() => void) | null>(null);
   const addMenu = useMemo(
     () => (
-      <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message" onOpen={onLid}>
+      <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message" held={lidOf.add}>
         {(close) => (
           <Suspense fallback={COMING}>
             <AddMenu
@@ -1109,10 +1129,16 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               touch={touchOnly}
               noFiles={noFiles}
               bare={bare}
+              whose={agentName}
               recalled={cursor.current >= 0}
               recent={() => recent.current}
-              onOptions={hasOptions && compact && (!bare || showStop) ? () => openOptions.current?.() : undefined}
-              onFiles={() => (noFiles ? onNotice(noFiles) : fileInput.current?.click())}
+              onOptions={hasOptions && compact && (!bare || showStop) ? () => lids.settings(true) : undefined}
+              onFiles={(photos) => {
+                if (noFiles) return onNotice(noFiles);
+                const input = fileInput.current!;
+                input.accept = photos ? 'image/*' : '';
+                input.click();
+              }}
               onType={(sign) => latest.current.typeSign(sign)}
               onPrevious={() => { latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}
               onRestore={() => { cursor.current = -1; setText(beforeRecall.current); area.current?.focus({ preventScroll: true }); }}
@@ -1126,7 +1152,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         )}
       </Popover>
     ),
-    [isShell, chief, touchOnly, noFiles, bare, target, hasOptions, compact, showStop],
+    [isShell, chief, touchOnly, noFiles, bare, target, lidOf, agentName, hasOptions, compact, showStop],
   );
   // The same element while what it shows is the same: typing doesn't draw it again.
   const sendButton = useMemo(
@@ -1219,6 +1245,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       data-stop={showStop ? '' : undefined}
       data-open={open ? '' : undefined}
       data-stops={stops ? '' : undefined}
+      data-lid={box && (lid || (suggesting && trigger)) ? '' : undefined}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
@@ -1243,7 +1270,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         </div>
       ))}
       <OtherWords others={others} onUse={onUseOther} />
-      {suggesting && trigger && <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
+      {suggesting && trigger && (
+        <Suspense fallback={null}>
+          {box
+            ? <Finder {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} sessions={sessions} reviews={reviewState} stands={(features(reviewHere?.host ?? '')?.reviewPullStates ?? 0) >= 1} project={w?.project} />
+            : <SuggestList {...picker.list} items={suggestions} index={picker.index} kind={trigger.kind} onPick={picker.take} />}
+        </Suspense>
+      )}
       {whose && (
         <div className="composer-from" role="status">
           <Icon name="send" size={12} /> {whose}
@@ -1280,6 +1313,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
             spellCheck={!isShell}
             placeholder={placeholder}
             onChange={(e) => {
+              setLid(null);
               const { value, selectionStart: at } = e.target;
               const { isComposing, inputType } = e.nativeEvent as InputEvent;
               // Typed, dropped or corrected into a quote's lines: each stays whole (once an input method is done).
@@ -1325,6 +1359,11 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               if (touchOnly && e.key === 'Enter' && !e.metaKey && !e.ctrlKey) return;
               if (e.key === 'Enter' && !e.shiftKey && cameWith(e.currentTarget)) return e.preventDefault();
               if (picker.onKey(e)) return;
+              // A finger leaves the keyboard here while something is open over the words: Escape puts that away, and stops nothing.
+              if (e.key === 'Escape' && lid) {
+                e.preventDefault();
+                return setLid(null);
+              }
               if (e.key === 'Escape' && !text && !files.length && !snippets.length && working && !isShell) {
                 // Like the agent's own Esc: an empty composer stops the turn.
                 e.preventDefault();
@@ -1359,9 +1398,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           {drawn && <q.MentionLayer area={area} text={text} mentions={chips} quotes={quotes} card={(n, lines) => <q.QuoteCard body={quotes[n].body} lines={lines} marked={marked === n} onChange={(body) => setQuote(n, body)} />} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
         </div>
         {/* The bottom line's middle: what your words go to, and when they go while it works. */}
-        {hasOptions && <ComposerOptions launch={launch} settings={settingsShown} commits={commits} onCommits={openCommits} active={active} openFrom={openOptions} short={short} />}
+        {hasOptions && <ComposerOptions launch={launch} settings={settingsShown} commits={commits} onCommits={openCommits} active={active} open={lid === 'settings'} onOpen={lids.settings} short={short} />}
         {asksWhen && (
-          <Popover className="composer-when" title={stops ? 'Stops the turn and sends your words now' : 'Your words go in once this turn is over'} name={`When it goes: ${stops ? 'now' : 'after this turn'}`} label={<><Icon name="clock" size={15} /><span>{stops ? 'Now' : 'After this turn'}</span></>} keepFocus menu="When it goes" onOpen={onLid}>
+          <Popover className="composer-when" title={stops ? 'Stops the turn and sends your words now' : 'Your words go in once this turn is over'} name={`When it goes: ${stops ? 'now' : 'after this turn'}`} label={<><Icon name="clock" size={15} /><span>{stops ? 'Now' : 'After this turn'}</span></>} keepFocus menu="When it goes" held={lidOf.when}>
             {(close) => (
               <Suspense fallback={COMING}>
                 <WhenMenu

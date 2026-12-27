@@ -470,7 +470,7 @@ test('moved and not started there: that’s said, and none of this ah’s files 
   await said.locator('.file-chip', { hasText: 'notes.txt' }).waitFor();
   assert.equal(await said.locator('a[href]').count(), 0, 'a path there opens nothing here');
   await page.getByRole('button', { name: 'Add to message' }).first().click();
-  await page.getByRole('menuitem', { name: 'Attach files' }).click({ force: true });
+  await page.getByRole('menuitem', { name: 'Attach a file' }).click({ force: true });
   await page.locator('.toast', { hasText: "Files can't be attached to a session on far yet" }).waitFor();
   assert.deepEqual(asked, []);
   await shot(page, 'session-desktop-no-files');
@@ -751,7 +751,7 @@ test('a session elsewhere: below what its ah can do there, the control isn’t s
   await before.keyboard.press('Escape');
   await before.locator('[role=menu]').waitFor({ state: 'detached' });
   await before.getByRole('form', { name: 'Message composer' }).getByRole('button', { name: /^(Add|Attach|More)/ }).first().click();
-  await before.getByRole('menuitem', { name: 'Attach files' }).click({ force: true });
+  await before.getByRole('menuitem', { name: 'Attach a file' }).click({ force: true });
   await before.locator('.toast', { hasText: "Files can't be attached to a session on far yet" }).waitFor();
   await before.context().close();
 

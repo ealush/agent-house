@@ -1583,13 +1583,19 @@ const suggest = async (page: Page, _: boolean, n: number) => {
 };
 const settings = (page: Page) => page.locator('.composer-options-btn').first().click();
 const waysOut = async (page: Page) => page.locator('.ask-way-out').first().click();
+/** With words in the box already: a line that puts others in its place moves nothing over it. */
+const withWords = async (page: Page) => {
+  const words = page.getByRole('textbox', { name: 'Message', exact: true }).first();
+  if (!(await words.inputValue())) await words.fill('Half a thought');
+  await page.locator('.composer-add').first().click();
+};
 const LIES: Array<[what: string, on: string, phones: boolean[], open: (page: Page, phone: boolean, n: number) => Promise<unknown>, ways: Array<[way: string, how: Way, phones?: boolean]>]> = [
   ['the suggestions', '.suggest', [true, false], suggest, [['one of them', { press: '.suggest [role="option"]' }], ['Escape', 'Escape'], ['typing on', 'typing on']]],
-  ['the message box’s menu', '.popover', [true, false], (page) => page.locator('.composer-add').first().click(), [['one of its lines', { press: '.popover [role="menuitem"]', says: ['Attach', 'Previous'] }], ['Escape', 'Escape']]],
+  ['the message box’s menu', '.popover', [true, false], withWords, [['one of its lines', { press: '.popover [role="menuitem"]', says: ['Attach', 'Photos', 'Previous'] }], ['Escape', 'Escape']]],
   ['a message’s menu', '.action-sheet, .sheet-scrim, .ah-menu', [true, false], messagesMenu, [
     ['its Copy', { press: '.ah-item', says: ['Copy'] }], ['the ground beside it', { press: '.sheet-scrim' }, true], ['Escape', 'Escape'], ['Back', 'Back', true], ['a swipe down', 'swiped down', true],
   ]],
-  ['the session’s settings', '.composer-options', [true, false], settings, [['Escape', 'Escape'], ['a swipe down', 'swiped down', true]]],
+  ['the session’s settings', '.composer-options', [true, false], settings, [['Escape', 'Escape']]],
   // (On desktop it opens under the answers, over none.)
   ['the other ways to answer', '.action-sheet, .sheet-scrim, .ah-menu', [true], waysOut, [['the ground beside it', { press: '.sheet-scrim' }], ['a swipe down', 'swiped down']]],
 ];
