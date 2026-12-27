@@ -37,7 +37,7 @@ const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a deskt
 /** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
 const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -754,6 +754,36 @@ for (const [engine, type, path] of ENGINES)
       await ctx.close();
     });
   }
+
+for (const [engine, type, path] of ENGINES)
+  test(`${engine}: a press on the folded bar's words leaves the keyboard where it was, in the terminal or on the bar`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
+    const name = `words in ${engine}`;
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const { ctx, page } = await open(name, 1280, 720, 12, {}, own ?? browser);
+    asks(name);
+    const small = page.getByRole('button', { name: 'Fold this card' });
+    await small.waitFor();
+    await page.waitForTimeout(700);
+    await small.click();
+    const words = page.locator('.ask-folded > span');
+    await words.waitFor();
+    const at = () => page.evaluate(() => document.activeElement!.className);
+    await words.click();
+    await page.waitForTimeout(200);
+    assert.match(await at(), /^term-foot/);
+    await page.locator('.term').click({ position: { x: 300, y: 60 } });
+    assert.match(await at(), /xterm-helper/);
+    for (const button of ['left', 'middle'] as const) {
+      await words.click({ button });
+      await page.waitForTimeout(200);
+      assert.match(await at(), /xterm-helper/, `${button}: still in the terminal`);
+    }
+    assert.ok(!existsSync(`${files.get(name)![0]}.got`), 'and none of it said anything');
+    await page.keyboard.press('x');
+    await until(() => existsSync(`${files.get(name)![0]}.got`), 5000, 'the next key is the terminal’s');
+    await ctx.close();
+  });
 
 for (const [engine, type, path] of [ENGINES[0]!, ENGINES[2]!])
   test(`${engine}, phone: folded and brought back by a finger, nothing has a focus ring and no field has the keyboard`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 60_000 }, async (t) => {
