@@ -45,8 +45,13 @@ const COOLDOWN_S = 30;
 const TTL_S = 600;
 /** That alerts stopped is news for longer: a week. */
 const STOPPED_TTL_S = 7 * 86_400;
-/** All a browser without a sign-in still hears, once: no session's name, nor what it asks. */
-const STOPPED = { title: 'Open ah to keep alerts here', body: 'This device gets no more alerts until you do.', tag: 'sign-in', url: '/', event: 'waiting' };
+/** How long pages that are open have, as ah starts, to come back and ask for their alerts (web/pushCare.ts keepPush). */
+export const COME_BACK_MS = 120_000;
+/**
+ * All a browser without a sign-in still hears, once: no session's name, nor what it asks. Not at `/`: a
+ * page from before it asks again as it comes back is then loaded anew by the tap (sw.js openAt), which does.
+ */
+export const STOPPED = { title: 'Open ah to keep alerts here', body: 'This device gets no more alerts until you do.', tag: 'sign-in', url: '/index.html#all', event: 'waiting' };
 
 /** What each of these is called where its name says who it is. */
 const namesIn = (windows: WindowView[]) => {
@@ -75,6 +80,7 @@ export class Push {
   /** Which turns have truly ended: a "finished" goes out once one has stayed done a while. */
   private finishes = new Finishes();
   private primed = false;
+  private began = Date.now();
   /** Whether a sign-in still holds (Auth.stands). Only then does its browser hear of sessions. */
   holds: (signIn: string | null | undefined) => boolean = () => true;
   /** The last file write, so the next waits for it (save). */
@@ -130,6 +136,8 @@ export class Push {
   tellStopped() {
     for (const [endpoint, d] of this.devices) {
       if (d.told || this.holds(d.signIn)) continue;
+      // From before ah kept it: ah may be open there, signed in, and about to say so.
+      if (!d.signIn && Date.now() - this.began < COME_BACK_MS) continue;
       const at = (d.told = Date.now());
       this.persist();
       void this.deliver(endpoint, d, JSON.stringify({ ...STOPPED, at }), 'normal', STOPPED_TTL_S).then((sent) => {

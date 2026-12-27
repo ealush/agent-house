@@ -23,6 +23,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { loadConfig, expandHome, CONFIG_PATH, type Config } from './config.ts';
 import { AttachedTerminals } from './attachedTerminal.ts';
 import { compressible, encoded, readStatic } from './compress.ts';
+import { COME_BACK_MS } from './push.ts';
 import { Core, resolveDir, type Sender, type SendResult, type State } from './core.ts';
 import { features } from './features.ts';
 import { devlog, redactedPath } from './devlog.ts';
@@ -251,6 +252,7 @@ auth.prune();
 apns.retain(auth.sessionIds());
 relay.retain(auth.sessionIds());
 core.push.tellStopped();
+setTimeout(() => core.push.tellStopped(), COME_BACK_MS + 1000).unref();
 setInterval(() => (auth.prune(), core.push.tellStopped()), 3600_000).unref();
 // Each agent CLI's current modes and efforts, and the host's hidden and added agents.
 const harnesses = new Harnesses();
