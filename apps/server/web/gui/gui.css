@@ -130,6 +130,53 @@
   }
 }
 
+/* A list's item with its mark, on the side it's on. */
+.gui li.jump-mark::after {
+  inset: -6px auto;
+  inset-inline: -24px -12px;
+}
+
+.gui li.jump-mark::before {
+  left: auto;
+  inset-inline-start: -24px;
+}
+
+/* A table's row, or all of one, as a paragraph is lit. A box laid under a row would be a cell, so its first cell
+   draws it, over the row's whole length; and the table's own box, which cuts off what's outside it, opens that far
+   while it's lit: the words stay where they are. */
+.gui :is(tr, table).jump-mark::before,
+.gui :is(tr, table).jump-mark::after {
+  content: none;
+}
+
+.gui .md-table:not(.stacked):has(.jump-mark) {
+  margin-inline: -12px;
+  padding-inline: 12px;
+  max-width: calc(100% + 24px);
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::before,
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::after {
+  inset: 0 -12px;
+  z-index: -1;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+}
+
+.gui :is(tr.jump-mark, table.jump-mark > :last-child > tr:first-child) > :first-child::before {
+  inset: 2px auto 2px -12px;
+  width: 3px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+  opacity: min(0.95, calc(var(--mark) * 5));
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gui .jump-mark {
     --mark: 0.14;
@@ -1013,6 +1060,22 @@
   padding-inline-start: 12px;
   border-inline-start: 3px solid var(--line-2);
   color: var(--muted);
+}
+
+/* In your own message, it goes to where it's from. */
+.gui .md .quote-goes {
+  position: relative;
+  cursor: pointer;
+}
+
+:where(:root:not([data-touch])) .gui .md .quote-goes:hover {
+  color: var(--text);
+}
+
+.gui .md .quote-goes:has(> .quote-go:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+  border-radius: var(--corner-block);
 }
 
 .gui .md-table {

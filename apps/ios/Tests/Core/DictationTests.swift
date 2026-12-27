@@ -67,7 +67,8 @@ private final class FakeCapture: DictationCapture {
     var batches = 0
     /// Batches cut whose word never reached the model before Done (returned only by finish).
     var unannounced = 0
-    var slowStart = false
+    /// Its start waits until the test lets it go.
+    var holdsStart = false
     /// A batch whose word reaches the model only after Done (as the audio thread's can).
     var late = false
     /// Seconds of speech each batch holds, by its loudness.
@@ -89,7 +90,7 @@ private final class FakeCapture: DictationCapture {
     func start(transcribing locale: Locale?, events: @escaping @MainActor (CaptureEvent) -> Void) async throws {
         startedWith.append(locale)
         self.events = events
-        if slowStart { try? await Task.sleep(for: .milliseconds(150)) }
+        if holdsStart { try await comes("the recording's start, let go") { !holdsStart } }
         if let startError, locale != nil || startError == .microphoneDenied { throw startError }
         events(.level(0.4))
         if locale != nil, let heard { events(.partial(heardRuns ?? [HeardWords(text: heard, start: 0)])) }
@@ -500,14 +501,15 @@ private func query(_ q: String?) -> [String: String] {
 }
 
 @MainActor
-@Test func review_aStartCancelledWhileItWaitedStopsThere() async {
+@Test func review_aStartCancelledWhileItWaitedStopsThere() async throws {
     let host = VoiceHost()
     let (model, composer, capture) = bed(host, voice: false)
-    capture.slowStart = true
+    capture.holdsStart = true
     let starting = Task { await model.toggle(into: composer) }
-    try? await Task.sleep(for: .milliseconds(30))
+    try await comes("the recording was asked to start") { !capture.startedWith.isEmpty }
     #expect(model.phase == .starting)
     await model.cancel(in: composer)
+    capture.holdsStart = false
     await starting.value
     #expect(model.phase == .idle, "it doesn't come back to life once its wait is over")
     #expect(capture.cancelled)

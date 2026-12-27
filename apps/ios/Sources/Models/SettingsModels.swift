@@ -1,6 +1,33 @@
 import Foundation
 import Observation
 
+/// What removing a passkey ends, said before you do it, as the web page does (`web/passkeyRemoval.ts`).
+struct PasskeyRemoval: Equatable, Sendable {
+    let message: String
+    /// Sign-ins that may be another passkey's: they end only when you say so.
+    let unsure: Int
+
+    /// `ends`: the host ends a passkey's sign-ins with it (`passkeySignIns`).
+    init(of id: String, signIns: [AuthOverview.SignIn], ends: Bool) {
+        let first = "The web app can’t sign in with it any more."
+        guard ends else {
+            unsure = 0
+            message = "\(first) Browsers signed in with it stay signed in: sign them out under Signed in."
+            return
+        }
+        let made = signIns.filter { $0.madeWith?.contains(id) == true }
+        let sure = made.filter { $0.madeWith?.count == 1 }.count
+        unsure = made.count - sure
+        var says = [first]
+        if made.isEmpty { says.append("No browser is signed in with it.") }
+        if sure > 0 { says.append(sure == 1 ? "1 sign-in made with it ends now." : "\(sure) sign-ins made with it end now.") }
+        if unsure > 0 { says.append("\(unsure == 1 ? "1 sign-in was" : "\(unsure) sign-ins were") made with it or with another passkey of that name: the host can’t tell which.") }
+        message = says.joined(separator: " ")
+    }
+
+    var unsureVerb: String { unsure == 1 ? "Remove, and Sign That One Out" : "Remove, and Sign Those \(unsure) Out" }
+}
+
 /// Settings → Security (`apps/server/web/Security.tsx`): this device, signed-in devices and native
 /// devices, setup codes for a new device, passkeys and machine tokens, activity.
 @MainActor
@@ -38,7 +65,7 @@ final class SecuritySettings {
     func newCode() async { await act(nil) { code = try await api.issueSetupCode() } }
     func revoke(_ signIn: AuthOverview.SignIn) async { await act("Signed out \(signIn.label).") { try await api.revokeSession(signIn.id) } }
     func signOutOthers() async { await act("Every other device was signed out.") { try await api.signOutEverywhere() } }
-    func removePasskey(_ passkey: AuthOverview.Passkey) async { await act("Removed \(passkey.label).") { try await api.removePasskey(passkey.id) } }
+    func removePasskey(_ passkey: AuthOverview.Passkey, unsure: Bool) async { await act("Removed \(passkey.label).") { try await api.removePasskey(passkey.id, unsure: unsure) } }
     func removeDevice(_ device: AuthOverview.Device) async { await act("Removed \(device.label).") { try await api.removeDevice(device.id) } }
     func removeToken(_ token: AuthOverview.Token) async { await act("Revoked \(token.name).") { try await api.removeToken(token.id) } }
 

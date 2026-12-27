@@ -3,7 +3,7 @@
 // the developer's real sessions, and every test sees exactly what a client would.
 import { atTeardown } from './scratch.ts';
 import { after } from 'node:test';
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process';
+import { spawn, execFileSync, spawnSync, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -337,4 +337,14 @@ export async function until<T>(fn: () => Promise<T> | T, ms = 8000, what = 'cond
     await sleep(100);
   } while (Date.now() < end);
   throw new Error(`timed out waiting for ${what} (last: ${JSON.stringify(last!)})`);
+}
+
+/** Claude Code's hook names the command it asks permission for, as it draws the request in window `id`. `agent`: the subagent whose it is. */
+export function tellsOf(ah: Ah, id: string, command: string, agent?: string): void {
+  const [socket, pid, pane] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id}').trim().split(' ');
+  const r = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url)), 'claude'], {
+    input: JSON.stringify({ session_id: 'c1', hook_event_name: 'PermissionRequest', tool_name: 'Bash', tool_input: { command }, ...(agent ? { agent_id: agent, agent_type: 'general-purpose' } : {}) }),
+    env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8',
+  });
+  if (r.status !== 0 || r.stdout || r.stderr) throw new Error(`the hook says something, or failed: ${r.status} ${r.stdout}${r.stderr}`);
 }

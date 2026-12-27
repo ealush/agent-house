@@ -1291,6 +1291,8 @@ struct WorkingRow: View {
                 .font(.ah(.footnote).weight(.medium))
                 .foregroundStyle(theme.text2)
                 .lineLimit(1)
+                // Its own word is whole; what a step says gives way to the keys.
+                .layoutPriority(detail?.isEmpty == false ? 0 : 1)
             WorkingTime(since: since.flatMap { $0 > 0 ? $0 : nil } ?? appeared.timeIntervalSince1970)
             Spacer(minLength: 8)
             if let steps {
@@ -1300,13 +1302,10 @@ struct WorkingRow: View {
                     .foregroundStyle(theme.faint)
             }
             if hardwareKeyboard {
-                HStack(spacing: 4) {
-                    Keycaps(parts: ["esc"])
-                    Text("stop").font(.ah(.caption2)).foregroundStyle(theme.faint)
-                    if queued > 0 {
-                        Keycaps(parts: ["↵"]).padding(.leading, 6)
-                        Text("steer next").font(.ah(.caption2)).foregroundStyle(theme.faint)
-                    }
+                // In a narrow pane "steer next" went over two lines: without room for both, Esc alone.
+                ViewThatFits(in: .horizontal) {
+                    if queued > 0 { keys(steers: true) }
+                    keys(steers: false)
                 }
             }
         }
@@ -1315,6 +1314,18 @@ struct WorkingRow: View {
         .transition(.moves(.opacity.combined(with: .move(edge: .bottom))))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("The agent is working. \(detail ?? "")")
+    }
+
+    private func keys(steers: Bool) -> some View {
+        HStack(spacing: 4) {
+            Keycaps(parts: ["esc"])
+            Text("stop").font(.ah(.caption2)).foregroundStyle(theme.faint)
+            if steers {
+                Keycaps(parts: ["↵"]).padding(.leading, 6)
+                Text("steer next").font(.ah(.caption2)).foregroundStyle(theme.faint)
+            }
+        }
+        .fixedSize()
     }
 
     static func elapsed(_ seconds: TimeInterval) -> String {

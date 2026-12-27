@@ -43,17 +43,17 @@ private struct Shot {
     var heights: [Int] { cards.map { ($0.count + 4) / 10 * 10 } }
 }
 
-/// The list in a window of its own, changed and looked at while it moves. What moves in it runs slower than
-/// in the app, by as much as this machine is slow at looking.
+/// The list in a window of its own, changed and looked at while it moves. While it's filmed, what moves in it
+/// goes on from picture to picture, however long this machine takes for one.
 @MainActor private final class Stage {
     let groups = Groups()
     private let window: UIWindow
     private let size = CGSize(width: 402, height: 900)
     private let still: Bool
-    /// How long the last ones took.
-    private var pictures: [Double] = []
+    /// How long a film's picture hangs besides, by its number: a machine that's slow at that moment.
+    var hangs: (Int) -> Double = { _ in 0 }
 
-    init(_ groups: [(String, [String])], still: Bool = false, slowed: Bool = true) async throws {
+    init(_ groups: [(String, [String])], still: Bool = false) async throws {
         self.still = still
         self.groups.all = groups.map { (name: $0.0, rows: $0.1) }
         let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
@@ -64,43 +64,21 @@ private struct Shot {
         window.isHidden = false
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(400))
-        if slowed, !still { try await slow() }
     }
 
-    /// Timed before anything moves, so that a fold's first pictures are close together too.
-    private func slow() async throws {
-        let start = CACurrentMediaTime()
-        for _ in 0..<5 {
-            _ = try shot()
-            try await Task.sleep(for: .milliseconds(6))
-        }
-        pace((CACurrentMediaTime() - start) / 5)
-    }
+    /// The time in the window, in which its animations run.
+    private var clock: Double { window.layer.convertTime(CACurrentMediaTime(), from: nil) }
 
-    /// Ninety pictures for each second of a fold, however long a `picture` takes, and half as fast as in the
-    /// app at the most. A machine can get busy halfway: then it goes on slower from where it is, and faster again
-    /// after that. By what the last five usually took: one picture that hangs says nothing about the next. Slowed,
-    /// never stopped: the list ends a fold when its animations end.
-    func pace(_ picture: Double) {
-        pictures = Array((pictures + [picture]).suffix(5))
-        let usual = pictures.sorted()[(pictures.count - 1) / 2]
-        let layer = window.layer, speed = Float(min(0.5, max(0.02, 1 / (90 * usual))))
-        guard abs(speed - layer.speed) > layer.speed * 0.2 else { return }
-        // Slowed here on purpose: a fold may take as long as it does.
-        if let list { CardGrounds.of(list).patience = 60 }
-        let now = CACurrentMediaTime(), here = clock
+    /// The window's time is `time` now, and goes on at `speed`.
+    private func set(_ time: Double, speed: Float) {
+        let layer = window.layer, now = CACurrentMediaTime()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.timeOffset = here
+        layer.timeOffset = time
         layer.beginTime = layer.superlayer?.convertTime(now, from: nil) ?? now
         layer.speed = speed
         CATransaction.commit()
     }
-
-    var speed: Float { window.layer.speed }
-
-    /// The time in the window, in which its animations run.
-    private var clock: Double { window.layer.convertTime(CACurrentMediaTime(), from: nil) }
 
     private var moving: Bool {
         guard let list else { return false }
@@ -139,23 +117,26 @@ private struct Shot {
         list.layoutIfNeeded()
     }
 
-    /// Every frame of a change, till it has come to rest and a little after; or of its next `seconds`, by its
-    /// own clock. Twenty seconds of ours are the most it gets.
+    /// Every frame of a change, till it has come to rest and a little after; or of its next `seconds`, by its own
+    /// clock. Each picture is a ninetieth of a second after the one before, by that clock: it all but stands while
+    /// one is taken. A clock that runs, even slowed to the machine's usual pace, runs on through a picture that
+    /// hangs, and the fold is over before the next. All but: the list ends a fold when its animations end.
     func film(_ seconds: Double? = nil) async throws -> [Shot] {
+        // Slowed here on purpose: a fold may take as long as it does.
+        if let list { CardGrounds.of(list).patience = 600 }
         var shots: [Shot] = [], moved = false, resting = 0
-        let start = clock, end = CACurrentMediaTime() + 20
-        var last = CACurrentMediaTime()
-        while CACurrentMediaTime() < end {
+        let start = clock
+        defer { set(clock, speed: 1) }
+        while shots.count < 900 {
+            set(start + Double(shots.count) / 90, speed: 0.001)
             let moving = moving
-            var frame = try shot()
+            var frame = try shot(hanging: hangs(shots.count))
             frame.moving = moving
             shots.append(frame)
             moved = moved || moving
             resting = moving ? 0 : resting + 1
-            if let seconds { if clock - start >= seconds { return shots } } else if moved, resting >= 10 { return shots }
+            if let seconds { if Double(shots.count) / 90 >= seconds { return shots } } else if moved, resting >= 10 { return shots }
             try await Task.sleep(for: .milliseconds(6))
-            if !still { pace(CACurrentMediaTime() - last) }
-            last = CACurrentMediaTime()
         }
         Issue.record(moved ? "it never came to rest" : "it never moved")
         return shots
@@ -172,7 +153,8 @@ private struct Shot {
         return (0..<3).map { Int(pixel[$0]) }
     }
 
-    func shot() throws -> Shot {
+    func shot(hanging: Double = 0) throws -> Shot {
+        defer { Thread.sleep(forTimeInterval: hanging) }
         let width = Int(size.width), height = Int(size.height)
         let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.translateBy(x: 0, y: size.height)
@@ -243,8 +225,8 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
     /// Cells are used again while the card moves: none keeps the cut of the row it was.
     @Test func aRowScrolledInDuringAFoldIsntCut() async throws {
         let many = (1...16).map { "worker \($0)" }, quiet = (1...40).map { "quiet \($0)" }
-        // As fast as in the app: what's looked at is what the list does with its cells, at any moment.
-        let stage = try await Stage([("Working", family + many), ("Quiet", quiet)], slowed: false)
+        // Not filmed, so as fast as in the app: what's looked at is what the list does with its cells, at any moment.
+        let stage = try await Stage([("Working", family + many), ("Quiet", quiet)])
         defer { stage.close() }
         var most = 0, during = 0, after = 0
         for step in 0..<6 {
@@ -296,19 +278,17 @@ private let family = ["chief", "team"], workers = (1...5).map { "worker \($0)" }
         #expect(try stage.shot().heights == [60, 180])
     }
 
-    /// At GitHub one picture hung, and the rest of the film ran at a fiftieth of its speed: it never ended.
-    @Test func aFilmKeepsItsPaceWhenOnePictureHangs() async throws {
-        let stage = try await Stage([("Working", family)], slowed: false)
+    /// With a clock that runs on, a fold whose first pictures hang is nearly over by the next one. GitHub's Mac once
+    /// saw three places of its edge in all, most likely for that.
+    @Test(arguments: [0..<3, 5..<6]) func aFilmShowsTheWholeFoldWhenItsPicturesHang(hanging: Range<Int>) async throws {
+        let stage = try await Stage([("Working", family)])
         defer { stage.close() }
-        for _ in 0..<5 { stage.pace(0.03) }
-        let speed = stage.speed
-        #expect(speed > 0.3 && speed < 0.5)
-        stage.pace(2)
-        #expect(stage.speed == speed, "one that hangs")
-        for _ in 0..<4 { stage.pace(0.1) }
-        #expect(stage.speed < 0.15, "a machine that is slow now")
-        for _ in 0..<4 { stage.pace(0.03) }
-        #expect(stage.speed > 0.3, "and no longer")
+        stage.hangs = { hanging.contains($0) ? 0.8 : 0 }
+        stage.change("Working", to: family + workers)
+        let shots = try await stage.film()
+        whole(shots, cards: 1...1, "opening on a slow machine")
+        #expect(Set(shots.map { $0.cards.map(\.upperBound) }).count > 10, "as many places of its edge as on a fast one")
+        #expect(shots.last?.heights == [420])
     }
 
     @Test func withoutMotionTheCornersAreRightAtOnce() async throws {

@@ -189,13 +189,15 @@ export const asSaid = (shown: string, sent: string) => sameText(shown, sent) || 
 /**
  * The sent bubbles the conversation has now, by your turns in it (`turns`, oldest first). Each turn
  * answers for one bubble, kept in `answered` (turn → bubble): two pictures sent one after the other
- * read the same, and the first one's turn isn't the second's. Pure but for `answered`.
+ * read the same, and the first one's turn isn't the second's. A turn can be here before the host has
+ * answered the send: it counts for one still `sending` when it's further on than the conversation was as
+ * that was first drawn (`from`: bubble → the last turn's place then). Pure but for `answered`.
  */
-export function arrived(sent: readonly Outgoing[], turns: ReadonlyArray<{ key: string; at: number; text: string }>, answered: Map<string, string>): string[] {
+export function arrived(sent: readonly Outgoing[], turns: ReadonlyArray<{ key: string; at: number; text: string }>, answered: Map<string, string>, from?: ReadonlyMap<string, number>): string[] {
   const done: string[] = [];
   for (const o of [...sent].sort((a, b) => a.at - b.at)) {
     // Only turns from around then on: an older identical message is not this one.
-    const t = turns.find((t) => (answered.get(t.key) ?? o.id) === o.id && (!t.at || t.at >= o.at - 10_000) && asSaid(t.text, o.text));
+    const t = turns.find((t) => (answered.get(t.key) ?? o.id) === o.id && (o.state === 'sent' || parseInt(t.key, 10) > (from?.get(o.id) ?? Infinity)) && (!t.at || t.at >= o.at - 10_000) && asSaid(t.text, o.text));
     if (!t) continue;
     answered.set(t.key, o.id);
     done.push(o.id);

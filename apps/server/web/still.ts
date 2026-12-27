@@ -34,14 +34,15 @@ const watched = new Set<Watch>();
 
 /** What can lie over the page and go by itself, or by a key: a toast, another session's card, a sheet, a menu, the suggestions. (What goes by your own press needs no name: `Press.at`.) */
 const OVER = '[role="listbox"], .note-suggest, .popover, .picker, dialog[open], [popover], [role="menu"], [role="dialog"], .press-menu, .top-pill, .reading-pill, .sheet-scrim, .side-over, .side-scrim, .gui-sel-pills, .reaction-bar, .mic-hold';
-/** Where each lies, and where one lay until it went or moved: what's under it wasn't what you saw there. */
+/** Where each lies, and where one lay until it went or moved: what's under it wasn't what you saw there. (`el`: none once it's off the page, it would keep the page it stood on.) */
 const over = new Map<Element, DOMRect>();
-let gone: Array<{ el: Element; until: number; r: DOMRect; boxes?: Set<Watch> }> = [];
+let gone: Array<{ el: Element | null; until: number; r: DOMRect; boxes?: Set<Watch> }> = [];
 /** The second press of two comes down this near the first. */
 const AGAIN_PX = 24;
 let laid = 0;
 /** Something on the page changed since they were last looked at. */
 let due = false;
+const here = (el: Element) => (el.isConnected ? el : null);
 const takes = (el: Element) => !el.closest('[inert]') && getComputedStyle(el).pointerEvents !== 'none';
 /** Where it lies, as it's seen. `was`: it lay over the page a moment ago. */
 const lies = (el: Element, was = false) => {
@@ -64,7 +65,7 @@ const lay = () => {
     const r = lies(el, true);
     if (r && r.x === was.x && r.y === was.y && r.width === was.width && r.height === was.height) continue;
     // One found elsewhere with nothing having changed moved some time ago (its way in, say): that's no news.
-    if (due || !r) gone.push({ el, until: at, r: was });
+    if (due || !r) gone.push({ el: here(el), until: at, r: was });
     if (r) over.set(el, r);
     else over.delete(el);
   }
@@ -93,7 +94,7 @@ const went = (p: Press, until: number) => {
   if (p.went) return;
   p.went = true;
   gone = gone.filter((g) => g.until > performance.now() - SETTLE_MS - LATE_MS);
-  gone.push({ el: p.at, until, r: new DOMRect(p.x - AGAIN_PX, p.y - AGAIN_PX, 2 * AGAIN_PX, 2 * AGAIN_PX), boxes: p.boxes });
+  gone.push({ el: here(p.at), until, r: new DOMRect(p.x - AGAIN_PX, p.y - AGAIN_PX, 2 * AGAIN_PX, 2 * AGAIN_PX), boxes: p.boxes });
 };
 /** What a press that wasn't taken says. The fact comes first: half a glance is enough. */
 const NOT_SENT = 'Not sent: the page had just changed there.';
@@ -235,7 +236,7 @@ class Watch {
     if (!spot) return true;
     lay();
     const under = (r: DOMRect) => x >= r.x && x <= r.right && y >= r.y && y <= r.bottom;
-    if (gone.some(({ el, until, r, boxes }) => until > at - SETTLE_MS && !el.contains(on) && !boxes?.has(this) && under(r))) return false;
+    if (gone.some(({ el, until, r, boxes }) => until > at - SETTLE_MS && !el?.contains(on) && !boxes?.has(this) && under(r))) return false;
     // Still to be seen over it, though it lets the press through: on its way out.
     if ([...over].some(([el, r]) => !el.contains(on) && under(r) && !takes(el))) return false;
     const near = (s: Spot, by = NEAR_PX) => x >= s.x - by && x <= s.x + s.w + by && y >= s.y - by && y <= s.y + s.h + by;

@@ -267,6 +267,8 @@ private struct SecuritySection: View {
             AhSection {
                 LabeledContent("Enrolled as", value: account.account.label)
                 LabeledContent("Device ID", value: String(account.account.deviceId.prefix(12)))
+                let unsent = scene.app.outbox.unsent.count(origin: account.origin)
+                if unsent > 0 { Button("Unsent Messages (\(unsent))…", systemImage: "tray") { scene.sheet = .unsent } }
                 Button("Lock Now", systemImage: "lock") { Task { await account.lock() } }
                 Button("Remove this device from \(account.hostname)…", systemImage: "trash", role: .destructive) { confirmRemove = true }
             } header: {
@@ -342,7 +344,7 @@ private struct SecuritySection: View {
                             HStack {
                                 Text(passkey.label)
                                 Spacer()
-                                Button("Remove", role: .destructive) { confirming = .passkey(passkey) }.buttonStyle(.borderless)
+                                Button("Remove", role: .destructive) { Task { await askToRemove(passkey) } }.buttonStyle(.borderless)
                             }
                         }
                     }
@@ -403,7 +405,7 @@ private struct SecuritySection: View {
                 }
             }
         } message: {
-            Text("Every sign-in from this device ends and its key is deleted. You’ll need a new setup code to add it back.")
+            Text(["Every sign-in from this device ends and its key is deleted. You’ll need a new setup code to add it back.", scene.app.unsentWarning(account.origin)].compactMap { $0 }.joined(separator: " "))
         }
         .confirmationDialog("Sign out every other device?", isPresented: $confirmOthers, titleVisibility: .visible) {
             Button("Sign Out Others", role: .destructive) { Task { await model.signOutOthers() } }
@@ -411,12 +413,15 @@ private struct SecuritySection: View {
         // None of these can be taken back from here: each asks first, as signing out the
         // others does.
         .confirmationDialog(confirming?.title ?? "", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }), titleVisibility: .visible, presenting: confirming) { asked in
+            if case .passkey(let passkey, let removal) = asked, removal.unsure > 0 {
+                Button(removal.unsureVerb, role: .destructive) { Task { await model.removePasskey(passkey, unsure: true) } }
+            }
             Button(asked.verb, role: .destructive) {
                 Task {
                     switch asked {
                     case .signIn(let signIn): await model.revoke(signIn)
                     case .device(let device): await model.removeDevice(device)
-                    case .passkey(let passkey): await model.removePasskey(passkey)
+                    case .passkey(let passkey, _): await model.removePasskey(passkey, unsure: false)
                     case .token(let token): await model.removeToken(token)
                     case .prompts: await model.clearPrompts()
                     }
@@ -440,14 +445,22 @@ private struct SecuritySection: View {
         .onDisappear { model.dismissToken() }
     }
 
+    /// Asked with what the host says now: a browser may have signed in with it since this opened.
+    private func askToRemove(_ passkey: AuthOverview.Passkey) async {
+        await model.load()
+        guard model.error == nil, let overview = model.overview else { return }
+        let ends = scene.hub?.state(host: nil)?.supports("passkeySignIns") ?? false
+        confirming = .passkey(passkey, PasskeyRemoval(of: passkey.id, signIns: overview.sessions, ends: ends))
+    }
+
     private enum SecurityConfirm {
-        case signIn(AuthOverview.SignIn), device(AuthOverview.Device), passkey(AuthOverview.Passkey), token(AuthOverview.Token), prompts
+        case signIn(AuthOverview.SignIn), device(AuthOverview.Device), passkey(AuthOverview.Passkey, PasskeyRemoval), token(AuthOverview.Token), prompts
 
         var title: String {
             switch self {
             case .signIn(let signIn): "Sign out \(signIn.label)?"
             case .device(let device): "Remove \(device.label)?"
-            case .passkey(let passkey): "Remove the passkey “\(passkey.label)”?"
+            case .passkey(let passkey, _): "Remove the passkey “\(passkey.label)”?"
             case .token(let token): "Revoke “\(token.name)”?"
             case .prompts: "Clear prompt history?"
             }
@@ -466,7 +479,7 @@ private struct SecuritySection: View {
             switch self {
             case .signIn: "That sign-in ends now; it needs to sign in again to reach this host."
             case .device: "Every sign-in from that device ends and its key is deleted. It needs a new setup code to come back."
-            case .passkey: "The web app can’t sign in with it any more."
+            case .passkey(_, let removal): removal.message
             case .token: "Anything still using it is refused from now on. A token can’t be shown again, so a new one has to be made."
             case .prompts: "Recent prompts are forgotten on every device signed in to this host."
             }

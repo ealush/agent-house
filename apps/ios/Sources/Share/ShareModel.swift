@@ -286,8 +286,16 @@ final class ShareModel {
                 return
             }
         }
+        await send(text, to: uid, api: api)
+    }
+
+    /// The message whose answer was lost: sent again, it's that one, its files up and its session started already.
+    private var unsure: (text: String, uid: String, id: String, api: APIClient)?
+
+    private func send(_ text: String, to uid: String, api: APIClient, id: String = MessageID.new()) async {
+        unsure = nil
         do {
-            let result = try await api.send(uid, text: text)
+            let result = try await api.send(uid, text: text, id: id)
             phase = .sent(queued: result.outcome == .queued)
         } catch {
             guard case .transport = APIError.wrap(error) else {
@@ -299,6 +307,7 @@ final class ShareModel {
             if let queued = try? await api.queue(uid), queued.contains(where: { $0.at >= since && $0.text.trimmingCharacters(in: .whitespacesAndNewlines) == text.trimmingCharacters(in: .whitespacesAndNewlines) }) {
                 phase = .sent(queued: true)
             } else {
+                unsure = (text, uid, id, api)
                 phase = .unsure("Agent House couldn’t confirm it arrived. Open the session to check before sending it again.")
             }
         }
@@ -307,6 +316,11 @@ final class ShareModel {
     /// After `unsure`: the person looked and wants it sent anyway.
     func sendAgain() async {
         guard case .unsure = phase else { return }
+        if let unsure {
+            phase = .sending
+            await send(unsure.text, to: unsure.uid, api: unsure.api, id: unsure.id)
+            return
+        }
         phase = .choosing
         await send()
     }

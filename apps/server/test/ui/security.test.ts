@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContextOptions, type Page } from 'playwright-core';
 import { asOwner, cleanup, http, signIn, startAh, until, type Ah } from '../helpers.ts';
+import { enrollPasskey, signInWith } from '../passkey.ts';
 import { withoutWorker } from './withoutWorker.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -136,6 +137,71 @@ test("desktop: the app's enrolled devices are listed in Security, and Remove ask
   );
   assert.deepEqual(errors, []);
   await ctx.close();
+});
+
+test('Removing a passkey says how many sign-ins end, ends them, and signs this device out when it’s its own', { skip, timeout: 120_000 }, async () => {
+  // Another way in: the last one can't be removed.
+  await enrollPasskey(ah, 'Kept');
+  for (const [form, options] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', { ...devices['iPhone 13'] }]] as const) {
+    const lost = await enrollPasskey(ah, `Lost laptop ${form}`);
+    const again = await signInWith(ah, lost.passkey, `Lost laptop ${form}`);
+    const own = await enrollPasskey(ah, `This one ${form}`);
+    const [name, value] = own.cookie.split('=');
+    const ctx = await browser.newContext(options);
+    await ctx.addCookies([{ name, value, url: `http://localhost:${ah.port}` }]);
+    const page = await ctx.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'networkidle' });
+    const card = page.locator('.sec-card', { has: page.getByRole('heading', { name: 'Passkeys', exact: true }) });
+    const row = (label: string) => card.locator('.sec-row', { hasText: label });
+    const ask = page.getByRole('dialog').filter({ hasText: 'Remove passkey' });
+
+    await row('Lost laptop').getByRole('button', { name: 'Remove' }).click();
+    await ask.getByText('It can no longer be used to sign in. 2 sign-ins made with it end now.', { exact: true }).waitFor();
+    assert.equal(await ask.getByRole('checkbox').count(), 0);
+    await shot(page, `passkey-${form}-1-lost.png`);
+    await ask.getByRole('button', { name: 'Cancel' }).click();
+    await ask.waitFor({ state: 'detached' });
+    assert.equal((await http(ah, 'GET', '/api/state', { cookie: again })).status, 200, 'cancelled: nothing ended');
+    await row('Lost laptop').getByRole('button', { name: 'Remove' }).click();
+    await ask.getByRole('button', { name: 'Remove' }).click();
+    await page.getByText(`Removed Lost laptop ${form}. 2 sign-ins ended.`).waitFor();
+    for (const cookie of [lost.cookie, again]) assert.equal((await http(ah, 'GET', '/api/state', { cookie })).status, 401);
+
+    // One that may be another passkey's: said, with its own box, off until ticked.
+    const asked: string[] = [];
+    await page.route('**/api/auth/overview', async (r) => {
+      const o = await (await r.fetch()).json();
+      const mine = o.passkeys.find((p: any) => p.label === `This one ${form}`);
+      o.sessions.push({ ...o.sessions[0], id: 'old', label: 'Old laptop', current: false, madeWith: [mine.id, 'another'] });
+      return r.fulfill({ json: o });
+    });
+    await page.route('**/api/auth/passkeys/**', (r) => {
+      asked.push(new URL(r.request().url()).search);
+      return r.fulfill({ status: 500, json: { error: 'not now' } });
+    });
+    await row('This one').getByRole('button', { name: 'Remove' }).click();
+    const box = ask.getByRole('checkbox', { name: 'Sign that one out too' });
+    assert.equal(await box.isChecked(), false);
+    await shot(page, `passkey-${form}-2-unsure.png`);
+    await box.check();
+    await ask.getByRole('button', { name: 'Remove' }).click();
+    await page.getByText('not now').waitFor();
+    assert.deepEqual(asked, ['?unsure=1']);
+    await page.unrouteAll({ behavior: 'wait' });
+
+    // Its own: it says so, and is at the lock screen after it.
+    await row('This one').getByRole('button', { name: 'Remove' }).click();
+    await ask.getByText('This device is signed in with it, and is signed out.').waitFor();
+    await shot(page, `passkey-${form}-3-own.png`);
+    await ask.getByRole('button', { name: 'Remove' }).click();
+    await page.getByRole('button', { name: /Unlock/ }).first().waitFor();
+    await shot(page, `passkey-${form}-4-locked.png`);
+    assert.equal((await http(ah, 'GET', '/api/state', { cookie: own.cookie })).status, 401);
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
 });
 
 test('Trusted folders: one line while there are none; each with its folder, since when and the device; Remove asks first', { skip, timeout: 60_000 }, async () => {

@@ -380,14 +380,21 @@ enum Haptics {
         }
     }
 
-    static func tick() { impact(.light).impactOccurred(intensity: 0.48) }
-    static func tap() { impact(.light).impactOccurred() }
-    static func rigid() { impact(.rigid).impactOccurred(intensity: 0.72) }
-    static func threshold() { impact(.medium).impactOccurred() }
-    static func success() { notificationGenerator.notificationOccurred(.success) }
-    static func warning() { notificationGenerator.notificationOccurred(.warning) }
-    static func failure() { notificationGenerator.notificationOccurred(.error) }
-    static func selection() { selectionGenerator.selectionChanged() }
+    /// What was asked for, written down for a test: a simulator gives nothing to feel. A task's own,
+    /// so tests beside each other don't hear one another.
+    @MainActor
+    final class Heard { var felt: [String] = [] }
+    @TaskLocal static var heard: Heard?
+
+    static func tick() { heard?.felt.append("tick"); impact(.light).impactOccurred(intensity: 0.48) }
+    static func tap() { heard?.felt.append("tap"); impact(.light).impactOccurred() }
+    static func rigid() { heard?.felt.append("rigid"); impact(.rigid).impactOccurred(intensity: 0.72) }
+    static func threshold() { heard?.felt.append("threshold"); impact(.medium).impactOccurred() }
+    /// It has worked. Never at a press the host may still refuse.
+    static func success() { heard?.felt.append("success"); notificationGenerator.notificationOccurred(.success) }
+    static func warning() { heard?.felt.append("warning"); notificationGenerator.notificationOccurred(.warning) }
+    static func failure() { heard?.felt.append("failure"); notificationGenerator.notificationOccurred(.error) }
+    static func selection() { heard?.felt.append("selection"); selectionGenerator.selectionChanged() }
 }
 
 /// A session (by key) or a pane (`pane:…`) on the move between the sidebar and panes. Its

@@ -626,6 +626,55 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
   });
 }
 
+test('desktop: + pressed before its menu’s code is here opens it once it is, by key and by pointer; fetched with the page up, it opens offline', { skip, timeout: 60_000 }, async () => {
+  let come!: () => void;
+  let asked = 0;
+  const here = new Promise<void>((r) => (come = r));
+  const held = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', (page) =>
+    page.route('**/assets/AddMenu-*.js', async (route) => (asked++, await here, route.continue())));
+  const plus = (composer: import('playwright-core').Locator) => composer.getByRole('button', { name: 'Add to message', exact: true });
+  const add = plus(held.composer);
+  const menu = held.page.getByRole('menu', { name: 'Add to message' });
+  const on = (what: string) => held.page.waitForFunction((what) => document.activeElement?.textContent?.startsWith(what), what, { timeout: 5000 });
+  await add.focus();
+  await held.page.keyboard.press('Enter');
+  await menu.getByText('Loading…').waitFor({ timeout: 5000 });
+  assert.equal(await menu.getByRole('menuitem').count(), 0, 'its lines aren’t here yet');
+  come();
+  await menu.getByRole('menuitem').first().waitFor({ timeout: 5000 });
+  assert.ok(asked > 0, 'they were asked for');
+  await on('Attach');
+  await held.page.keyboard.press('ArrowDown');
+  await on('Mention a file');
+  await held.page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  // The button itself: its aria-label is only there while its tooltip shows, which it doesn't for a focus given back.
+  await held.page.waitForFunction(() => document.activeElement?.matches('.composer-add'), null, { timeout: 5000 });
+  assert.deepEqual(held.errors, []);
+  await held.ctx.close();
+
+  // By pointer, its code on the way: the line pressed then does what it says.
+  let release!: () => void;
+  const later = new Promise<void>((r) => (release = r));
+  const second = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', (page) =>
+    page.route('**/assets/AddMenu-*.js', async (route) => (await later, route.continue())));
+  await plus(second.composer).click();
+  await second.page.getByText('Loading…').waitFor({ timeout: 5000 });
+  release();
+  await second.page.getByRole('menuitem', { name: /^Mention a file/ }).click();
+  await until(async () => (await second.composer.getByRole('textbox', { name: 'Message', exact: true }).inputValue()) === '@', 5000, 'the @ in the box');
+  await second.ctx.close();
+
+  // Nobody pressed it yet: the page fetched it, and the network goes.
+  let got = false;
+  const third = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', async (page) => void page.on('requestfinished', (r) => (got ||= /AddMenu-/.test(r.url()))));
+  await until(() => got, 15_000, 'its code, fetched ahead');
+  await third.ctx.setOffline(true);
+  await plus(third.composer).click();
+  await third.page.getByRole('menuitem', { name: /^Mention a file/ }).waitFor({ timeout: 3000 });
+  await third.ctx.close();
+});
+
 test('desktop: chips and Enter-to-send remain, and recall returns to the unsent draft', { skip, timeout: 60_000 }, async () => {
   // Give recall a real host-side prompt, also when this test runs on its own.
   const earlier = await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Earlier prompt' } });

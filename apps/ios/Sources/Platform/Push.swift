@@ -326,7 +326,7 @@ enum LocalAlerts {
         }
         content.sound = .default
         content.threadIdentifier = alert.uid
-        content.categoryIdentifier = alert.event == .waiting ? (alert.answerable ? PushRegistrar.approvalCategory : "") : PushRegistrar.replyCategory
+        content.categoryIdentifier = alert.event == .waiting ? (alert.answerable && !prefs.privatePreview ? PushRegistrar.approvalCategory : "") : PushRegistrar.replyCategory
         content.userInfo = PushPayload.userInfo(host: alert.host, route: alert.uid, event: alert.event.rawValue, prompt: alert.prompt)
         // One per session, the newest replacing the last (the host's apns-collapse-id).
         let request = UNNotificationRequest(identifier: "ah.local.\(alert.id)", content: content, trigger: nil)
