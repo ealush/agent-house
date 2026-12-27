@@ -79,14 +79,22 @@ async function open(engine: string, first: Change, at: string, wait: string, vie
         if (!talk) live.push(this);
         setTimeout(async () => {
           this.dispatchEvent(new Event('open'));
-          this.dispatchEvent(new MessageEvent(talk ? 'snapshot' : 'state', { data: talk ? JSON.stringify(feed) : await (await fetch('/api/state')).text() }));
+          this.dispatchEvent(new MessageEvent(talk ? 'snapshot' : 'state', { data: talk ? JSON.stringify(feed) : told(await (await fetch('/api/state')).json()) }));
         }, 10);
       }
       close() { this.readyState = 2; }
     }
     window.EventSource = Events as unknown as typeof EventSource;
+    // As the host sends a command its hook told of: which of the rows is the command, and so which are words about it.
+    const told = (state: { windows: Array<{ ask?: { kind: string; text: string } | null; detail?: string | null }> }) => {
+      for (const w of state.windows) {
+        const rows = w.ask?.kind === 'command' ? /^Bash command\n\n([^]*?)\n\nDo you/.exec(w.ask.text)?.[1].split('\n').map((l) => l.trim()) : null;
+        if (rows) w.detail = `$ ${(rows.length === 2 ? rows.slice(0, 1) : rows).join('\n')}`;
+      }
+      return JSON.stringify(state);
+    };
     // What the host says next.
-    (window as any).says = (state: unknown) => live.forEach((e) => e.dispatchEvent(new MessageEvent('state', { data: JSON.stringify(state) })));
+    (window as any).says = (state: any) => live.forEach((e) => e.dispatchEvent(new MessageEvent('state', { data: told(state) })));
   }, { feed: FEED, view, chat: first.chat });
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());

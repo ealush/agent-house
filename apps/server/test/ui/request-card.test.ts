@@ -45,9 +45,9 @@ const YES = [{ key: '1', label: 'Yes' }, { key: '2', label: "Yes, and don't ask 
 const run = (command: string, about: string) => ({ kind: 'command', text: `Bash command\n\n  ${command}\n  ${about}\n\nDo you want to proceed?` });
 const LONG = Array.from({ length: 12 }, (_, i) => `  ./keys/rotate.sh --step ${i + 1}`).join('\n').trim();
 const ASKS = {
-  approve: { ask: run('./keys/rotate.sh', 'Rotate the API signing keys'), detail: './keys/rotate.sh' },
-  picker: { ask: { ...run('./keys/rotate.sh', 'Rotate the API signing keys'), options: YES }, detail: './keys/rotate.sh' },
-  long: { ask: run(LONG, 'Rotate the API signing keys'), detail: LONG },
+  approve: { ask: run('./keys/rotate.sh', 'Rotate the API signing keys'), detail: '$ ./keys/rotate.sh' },
+  picker: { ask: { ...run('./keys/rotate.sh', 'Rotate the API signing keys'), options: YES }, detail: '$ ./keys/rotate.sh' },
+  long: { ask: run(LONG, 'Rotate the API signing keys'), detail: `$ ${LONG}` },
   question: { ask: { kind: 'choice', text: 'Where should sessions live?', questions: [{ question: 'Where should sessions live?', header: 'Store', multiSelect: false, options: [{ label: 'SQLite (Recommended)', description: 'One file beside the others' }, { label: 'Redis', description: 'Shared by every host' }] }] }, detail: undefined },
 } as const;
 type Kind = keyof typeof ASKS;

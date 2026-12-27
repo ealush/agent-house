@@ -21,7 +21,7 @@ const ANSWERS = [' ❯ 1. Yes', '   2. No, and tell Claude what to do differentl
 const CODEX = ['', '› 1. Yes, proceed (y)', "  2. Yes, and don't ask again for commands that start with `./keys/rotate.sh --all` (p)", '  3. No, and tell Codex what to do differently (esc)', '', '  Press enter to confirm or esc to cancel'];
 const LONG = Array.from({ length: 5 }, (_, i) => `   ./keys/rotate.sh --step ${i + 1} --because "the old key of service ${i + 1} ran out"`);
 const PROMPTS: Record<string, { screen: string[]; shows: RegExp[] }> = {
-  command: { screen: [' Bash command', '   ./keys/rotate.sh', '   Rotate the keys', ' Do you want to proceed?'], shows: [/^\$ \.\/keys\/rotate\.sh$/] },
+  command: { screen: [' Bash command', '   ./keys/rotate.sh', '   Rotate the keys', ' Do you want to proceed?'], shows: [/^\$ \.\/keys\/rotate\.sh\nRotate the keys$/] },
   codex: { screen: ['  Would you like to run the following command?', '  Reason: it needs the network', '  $ ./keys/rotate.sh --all'], shows: [/^\$ \.\/keys\/rotate\.sh --all$/] },
   edit: { screen: [' Edit file', ' src/app.tsx', '╌'.repeat(40), ' 1 -  const a = 1;', ' 1 +  const a = 2;', '╌'.repeat(40), ' Do you want to make this edit to app.tsx?'], shows: [/src\/app\.tsx/, /1 \+ {2}const a = 2;/] },
   tool: { screen: [' Tool use', '   github - create_issue(title: "x")', ' Do you want to proceed?'], shows: [/create_issue\(title: "x"\)/] },
