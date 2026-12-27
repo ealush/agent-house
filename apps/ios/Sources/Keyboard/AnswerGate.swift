@@ -64,6 +64,9 @@ final class KeysDown {
         if last?.code == code { last = nil }
     }
 
+    /// Command went up. Not heard yet.
+    func commandUp() {}
+
     /// Away from the app, a key can come up unseen.
     func forget() {
         held = [:]

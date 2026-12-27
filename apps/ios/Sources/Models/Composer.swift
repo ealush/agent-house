@@ -1390,6 +1390,10 @@ final class ComposerModel {
     /// Whether these words pick a row of what its agent asks now ("2"): an answer to that question and to no other, so
     /// it's never written down, nor kept to send again.
     @ObservationIgnored var choosing: @MainActor (String) -> Bool = { _ in false }
+    /// The request it waits on now (the host's `askId`). Not asked yet.
+    @ObservationIgnored var request: @MainActor () -> String? = { nil }
+    /// Whether a number that picks a row may go now. Not asked yet.
+    @ObservationIgnored var mayChoose: @MainActor (String) -> Bool = { _ in true }
     private var chain: Task<Void, Never>?
     private var nextAttachment = 0
     private var nextSnippet = 0

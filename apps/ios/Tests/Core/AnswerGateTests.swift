@@ -120,3 +120,23 @@ private func at(_ seconds: Double) -> ContinuousClock.Instant { start + .seconds
     keys.down(enter, at: PressTime.instant(100.6, uptime: 103, now: at(3)))
     #expect(gate.takes(at: at(3)), "read, and only heard of late")
 }
+
+/// Command-Return sends, and macOS never says that Return came up again: the next Return is a press of its own.
+@MainActor
+@Test func aKeyWhoseReleaseWasLostIsPressedAnew() {
+    let keys = KeysDown(), gate = AnswerGate(keys: keys)
+    keys.down(enter, at: at(0))
+    gate.asks("a", at: at(1))
+    keys.down(enter, at: at(5))
+    #expect(gate.takes(at: at(5)))
+}
+
+@MainActor
+@Test func commandGoingUpLetsGoOfEveryKey() {
+    let keys = KeysDown(), gate = AnswerGate(keys: keys)
+    keys.down(enter, at: at(0))
+    gate.asks("a", at: at(1))
+    #expect(!gate.takes(at: at(5)))
+    keys.commandUp()
+    #expect(gate.takes(at: at(5)), "a tap, with no key down")
+}
