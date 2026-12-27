@@ -113,6 +113,8 @@ export type Win = {
   /** The host's fingerprint of the prompt on screen; an older host sends none. */
   askId?: string | null;
   answerable: boolean;
+  /** Not `answerable`: Approve can't be given from here, and Deny can. */
+  denies?: true;
   viewers: number;
   devices: string[];
   activity: number;
@@ -278,6 +280,10 @@ export type Ask = {
   text: string;
   /** Whether the beginning of `text` may be missing, having scrolled off the agent's screen. Absent from older hosts, which cut at eight lines without a word. */
   cut?: boolean;
+  /** Its beginning is off the screen and nothing told it whole: a yes is given in its terminal. */
+  unseen?: true;
+  /** One line that says all a yes would run, where the host can prove it: for alerts with Approve. */
+  whole?: string;
   /** `choice`: the agent's multiple-choice questions, when its hook reported them. */
   questions?: Question[];
   /** Rows of a numbered picker on screen; `key` is what gets typed, `description` the line under it. */
@@ -567,7 +573,7 @@ export type SessionReviewLink = {
 };
 export type ReviewState = {
   alerts: ReviewAlert[];
-  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean }[];
+  fixing: { uid: string; stackId: string; pr: number; role: string; count: number; /** Asked to merge the stack up to `pr`, not to fix it. */ merge?: boolean; /** Where the message is, and whether the agent waits for your answer. */ phase?: 'queued' | 'delivered' | 'working'; asks?: true }[];
   branches: { repo: string; branch: string; stackId: string; pr: number; role: string; stackTitle: string }[];
   sessions?: SessionReviewLink[];
 };

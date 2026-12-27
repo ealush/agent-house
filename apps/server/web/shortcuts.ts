@@ -10,6 +10,7 @@
 
 import keymap from '../../../packages/protocol/keymap.json' with { type: 'json' };
 import { fuzzy } from './letterMatch.ts';
+import { keyWent } from './spentKey.ts';
 
 export type Scope = 'app' | 'terminal' | 'field' | 'dialog' | 'ask';
 
@@ -1156,7 +1157,7 @@ export function handleShortcutKey(e: KeyboardEvent) {
     e.preventDefault();
     e.stopPropagation();
     const id = e.key === 'Escape' ? null : completeSequence(first, next, scope, overrides);
-    if (id) runCommand(id);
+    if (id && runCommand(id)) keyWent(e.timeStamp);
     return;
   }
   const id = matchShortcut(e, scope, overrides, scope === 'field' ? fieldState(e.target) : {});
@@ -1165,6 +1166,7 @@ export function handleShortcutKey(e: KeyboardEvent) {
     if (!chord || !startsSequence(chord, scope, overrides)) return;
     setLead(chord);
   } else if (!runCommand(id)) return;
+  else keyWent(e.timeStamp);
   e.preventDefault();
   e.stopPropagation();
 }

@@ -193,7 +193,7 @@ struct ReviewHomeView: View {
         }
         if let linked = stack.linkedSession {
             Button("Open Session “\(linked.title)”", systemImage: "terminal") {
-                scene.open(linked.key)
+                scene.open(linked)
             }
         }
         if canMerge(stack) {
@@ -509,27 +509,26 @@ struct StackCockpitView: View {
     private var hostContext: Bool { scene.hub?.state(host: nil)?.supports("reviewContext") == true }
     private var hostReadiesAll: Bool { scene.hub?.state(host: nil)?.supports("reviewReady") == true }
     @State private var showingReviewer = false
+    /// Which of the two an iPad's page shows with no room for both, the code first (it outlives a turn to where they
+    /// stand side by side, and back), and how far a finger has pulled the list in.
+    private enum Shown { case list, code }
+    @State private var shown: Shown = .code
+    @State private var pulled: CGFloat = 0
     @State private var reviewerDispatch: StackDispatchRequest?
     @State private var decision = ""
     /// The layers' list has the keyboard, for j/k (and the arrows) to walk them.
     @FocusState private var spineFocused: Bool
+    /// The stack's list has a layer's page next to it, and says of that layer what the page does; on its own it's as the host has it.
+    private var besideCode: Bool { MacCheck.on ? !scene.reviewAbout : sizeClass == .regular && !scene.narrow }
 
     var body: some View {
         Group {
-            if let stack = model.stack {
+            if let stack = besideCode ? model.stackAsShown : model.stack {
                 #if targetEnvironment(macCatalyst)
                 macPage(stack)
                 #else
-                if sizeClass == .regular && !scene.narrow {
-                    HStack(spacing: 0) {
-                        spine(stack).frame(width: 320)
-                        Divider()
-                        if model.layer != nil {
-                            LayerView(scene: scene, model: model)
-                        } else {
-                            EmptyState(symbol: "square.stack.3d.up", title: "Pick a Layer", message: "Its evidence and decision show here.")
-                        }
-                    }
+                if besideCode {
+                    padPage(stack)
                 } else {
                     spine(stack)
                 }
@@ -557,7 +556,9 @@ struct StackCockpitView: View {
         // On a phone the page opens on the stack's card, its title in full: the bar names
         // the place (a truncated second copy of the title read as a mistake).
         .navigationTitle(scene.narrow ? "Stack" : (model.stack?.title ?? "Stack"))
-        .navigationBarTitleDisplayMode(scene.narrow ? .inline : .automatic)
+        // Beside the code too, where the bar says the layer's number: a large one took the presses under it until
+        // the page was scrolled, and the way to the list stands there.
+        .navigationBarTitleDisplayMode(scene.narrow || besideCode ? .inline : .automatic)
         #if targetEnvironment(macCatalyst)
         // The window's bar has the title and these actions, and asks for them here.
         .toolbar(.hidden, for: .navigationBar)
@@ -627,6 +628,84 @@ struct StackCockpitView: View {
         }
     }
 
+    #if !targetEnvironment(macCatalyst)
+    /// The list beside the layer it picked, where both have room: by the room the page has, as "regular" is also
+    /// said of an upright iPad with its sidebar open, and the code was left some 200 points there. Without it, one at
+    /// a time: the list comes over the code. The layer's page is the same view all along, so it keeps its place, what's
+    /// open in it and what's half written.
+    private func padPage(_ stack: ReviewStack) -> some View {
+        GeometryReader { room in
+            let folded = !ReviewStack.listStandsBeside(width: Double(room.size.width))
+            let listAlone = folded && shown == .list
+            HStack(spacing: 0) {
+                if !folded {
+                    spine(stack).frame(width: 320)
+                    Divider()
+                }
+                VStack(spacing: 0) {
+                    if folded { wayToList(stack) }
+                    if model.layer != nil {
+                        LayerView(scene: scene, model: model)
+                    } else {
+                        EmptyState(symbol: "square.stack.3d.up", title: "Pick a Layer", message: "Its evidence and decision show here.")
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.stackListFolded, folded)
+                .environment(\.stackListAlone, listAlone)
+                // Under the list nothing of it is pressed, by a finger, a key or VoiceOver.
+                .disabled(listAlone)
+                .accessibilityHidden(listAlone)
+                .gesture(CodeTouches(
+                    left: room.frame(in: .global).minX + (folded ? 0 : 321), pulls: folded && !listAlone,
+                    touched: { if !folded { shown = .code } },
+                    pulled: { pulled = min(max(0, $0), room.size.width) },
+                    ended: { opens in withAnimation(.moves(.snappy(duration: 0.25))) { if opens { shown = .list }; pulled = 0 } }
+                ))
+            }
+            .overlay {
+                if listAlone || folded && pulled > 0 {
+                    spine(stack, alone: true)
+                        .background(theme.surface.ignoresSafeArea())
+                        .offset(x: listAlone ? 0 : pulled - room.size.width)
+                        .transition(.moves(.move(edge: .leading)))
+                }
+            }
+            // Turned to where both have room and back, the page is what you looked at last: a layer picked there is its code.
+            .onChange(of: model.selectedPR) { if !folded { shown = .code } }
+            .onChange(of: listAlone, initial: true) { scene.stackListKeys = listAlone ? { listTook($0) } : nil }
+            .onDisappear { scene.stackListKeys = nil }
+        }
+        // Come to from elsewhere (a link, the Inbox), it's the layer that was asked for.
+        .onChange(of: route) { shown = .code }
+    }
+
+    private func wayToList(_ stack: ReviewStack) -> some View {
+        Button {
+            Haptics.selection()
+            withAnimation(.moves(.snappy(duration: 0.25))) { shown = .list }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left")
+                Text("Stack · \(stack.progress)").monospacedDigit()
+            }
+            .font(.ah(.subheadline).weight(.semibold))
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(theme.link)
+        .accessibilityLabel("Stack, \(stack.progress)")
+        .accessibilityHint("Shows its layers")
+        .accessibilityIdentifier("review-layers")
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func showCode() {
+        withAnimation(.moves(.snappy(duration: 0.25))) { shown = .code }
+    }
+    #endif
+
     #if targetEnvironment(macCatalyst)
     /// The rail beside what it picked; with no room for it, its menu starts the page's own row.
     private func macPage(_ stack: ReviewStack) -> some View {
@@ -659,7 +738,9 @@ struct StackCockpitView: View {
     /// What the stack's rows lie on: a phone's card, else the column itself.
     private var ground: Color { scene.standsOnCards ? theme.cards(\.card) : scene.narrow ? theme.card : .clear }
 
-    private func spine(_ stack: ReviewStack) -> some View {
+    /// `alone`: an iPad's page with no room for the code beside it. A layer pressed brings its code.
+    private func spine(_ stack: ReviewStack, alone: Bool = false) -> some View {
+        ScrollViewReader { proxy in
         // On a phone a layer pushes, so no row stays lit after coming back.
         List(selection: Binding(get: { scene.narrow ? nil : model.selectedPR }, set: { pr in if let pr { Task { await model.select(pr) } } })) {
             // The page's title, on its ground: what it is and how far it has come, then the one thing
@@ -675,13 +756,13 @@ struct StackCockpitView: View {
                     if let origin = stack.origin {
                         SessionLinkChip(prefix: "Session", owner: origin) {
                             Haptics.selection()
-                            scene.open(origin.key)
+                            scene.open(origin)
                         }
                     }
                     if let owner = stack.owner, owner.uid != stack.origin?.uid {
                         SessionLinkChip(prefix: "Fixes", owner: owner) {
                             Haptics.selection()
-                            scene.open(owner.key)
+                            scene.open(owner)
                         }
                     }
                     if let syncError = stack.syncError { Text(syncError).font(.ah(.caption)).foregroundStyle(theme.danger) }
@@ -694,7 +775,17 @@ struct StackCockpitView: View {
             // The order they land in, from the trunk up: each layer on the one below it.
             Section {
                 ForEach(stack.layers.reversed()) { layer in
-                    LayerRow(layer: layer, top: layer.pr == stack.layers.last?.pr, pushes: scene.narrow)
+                    Group {
+                        let row = LayerRow(layer: layer, top: layer.pr == stack.layers.last?.pr, pushes: scene.narrow || alone)
+                        if alone {
+                            // A button, as pressing the layer you came from goes back to it too: it's picked already.
+                            Button { picked(layer) } label: { row.contentShape(Rectangle()) }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(layer.pr == model.selectedPR ? .isSelected : [])
+                        } else {
+                            row
+                        }
+                    }
                         .environment(\.theme, scene.narrow ? theme.inRow : theme)
                         .tag(layer.pr)
                         // Beside its page a layer is lit as a session is in the sidebar, on the column's ground.
@@ -759,11 +850,11 @@ struct StackCockpitView: View {
         .contentMargins(.top, 0, for: .scrollContent)
         // j/k walk the layers when not typing, as on the web. They only reach a view that
         // has the keyboard: on the page around the list they never arrived.
-        .focusable(!scene.narrow)
+        .focusable(!scene.narrow && !alone)
         .focused($spineFocused)
         .focusEffectDisabled()
         .onKeyPress(phases: .down) { press in
-            guard !scene.narrow, let current = model.selectedPR, let index = stack.layers.firstIndex(where: { $0.pr == current }) else { return .ignored }
+            guard !scene.narrow, !alone, let current = model.selectedPR, let index = stack.layers.firstIndex(where: { $0.pr == current }) else { return .ignored }
             switch press.characters {
             case "j": if index + 1 < stack.layers.count { Task { await model.select(stack.layers[index + 1].pr) } }
             case "k": if index > 0 { Task { await model.select(stack.layers[index - 1].pr) } }
@@ -771,7 +862,38 @@ struct StackCockpitView: View {
             }
             return .handled
         }
-        .onAppear { if scene.hardwareKeyboard && !scene.narrow { spineFocused = true } }
+        .onAppear {
+            guard alone else { if scene.hardwareKeyboard && !scene.narrow { spineFocused = true }; return }
+            if let pr = model.selectedPR { proxy.scrollTo(pr, anchor: .center) }
+        }
+        .onChange(of: model.selectedPR) { _, pr in if alone, let pr { proxy.scrollTo(pr) } }
+        }
+    }
+
+    /// A key while the list has the page to itself, from the window: a touch takes the keyboard from any view that had
+    /// it. The newest layer is on top, so the arrows go the way they point; j and k are next and previous.
+    private func listTook(_ press: KeyPress) -> Bool {
+        guard !mergingStack, !managing, !showingReviewer, reviewerDispatch == nil, !(UIResponder.current is any UITextInput) else { return false }
+        func walk(_ step: Int) { if let layer = model.neighbor(step) { Task { await model.select(layer.pr) } } }
+        switch press.key {
+        case "ArrowUp", "j": walk(1)
+        case "ArrowDown", "k": walk(-1)
+        case "Enter": picked(model.layer)
+        case "Escape": picked(nil)
+        default: return false
+        }
+        return true
+    }
+
+    /// A layer pressed in the list that has the page to itself: its code comes. With none, the code you came from.
+    private func picked(_ layer: Layer?) {
+        #if !targetEnvironment(macCatalyst)
+        if let layer {
+            Haptics.selection()
+            if layer.pr != model.selectedPR { Task { await model.select(layer.pr) } }
+        }
+        showCode()
+        #endif
     }
 
     /// Everything else about it: drafts still to open on GitHub, who started it and why, a decision
@@ -1050,10 +1172,11 @@ struct LayerPage: View {
             if here { shown = true }
         }
         .task(id: route) {
-            if model.stack?.id != route.stack {
-                await model.open(route)
-            } else if let pr = route.pr, model.selectedPR != pr {
+            // Opened again on the layer it was left at too: that did nothing, and the old code stayed up.
+            if model.stack?.id == route.stack, model.heard, let pr = route.pr, model.selectedPR != pr {
                 await model.select(pr)
+            } else {
+                await model.open(route)
             }
         }
     }
@@ -1110,8 +1233,9 @@ struct LayerView: View {
     @Environment(\.reviewOverSession) private var overSession
     @Environment(\.openURL) private var openURL
     @State private var selectedLines: (path: String, index: Int, lines: [DiffLine])?
-    @State private var addingFinding = false
-    @State private var quickCommentTarget: QuickCommentTarget?
+    /// The comment being written, on its own lines and commit: for the queue, or straight to the session.
+    @State private var queueing: ReviewModel.Unfinished?
+    @State private var messaging: ReviewModel.Unfinished?
     @State private var dispatchRequest: LayerDispatchRequest?
     /// The layer the merge sheet was opened for: the page moves on to the next layer once it
     /// merges, and the sheet stays with this one to say how it went.
@@ -1133,6 +1257,8 @@ struct LayerView: View {
     private static func startSection(_ layer: Layer) -> ContextSection { .changes }
     @Environment(\.macRailFolded) var railFolded
     #else
+    @Environment(\.stackListFolded) private var listFolded
+    @Environment(\.stackListAlone) private var listAlone
     private enum ContextSection: String, CaseIterable { case overview = "Overview", changes = "Changes", conversation = "Conversation", history = "History" }
     @State private var contextSection: ContextSection = .overview
     /// A first read starts on why; a layer that came back starts on what changed.
@@ -1167,9 +1293,11 @@ struct LayerView: View {
     @State private var folded: Set<String> = []
     /// Files shown whole (past the first 300 lines): a line was asked for further down.
     @State private var whole: Set<String> = []
+    /// Where you were on this commit, until the page is back there: meanwhile nothing notes where it is.
+    @State private var returning: ReviewModel.Place?
 
     var body: some View {
-        if let layer = model.layer, let confidence = model.confidence, let stack = model.stack {
+        if let (layer, confidence, stack) = model.page {
             ScrollViewReader { proxy in
                 ScrollView {
                     // Lazy, a file to a section: only the files in sight are built (a long
@@ -1182,7 +1310,7 @@ struct LayerView: View {
                         #else
                         header(layer).padding(.bottom, 10)
                         // Beside the stack's rail its place is there already.
-                        if stack.layers.count > 1, scene.narrow || overSession {
+                        if stack.layers.count > 1, scene.narrow || overSession || listFolded {
                             ReviewOrientationStrip(stack: stack, layer: layer, openLayer: { go(to: $0) }).padding(.bottom, 6)
                         }
                         verdictStrip(layer, confidence, stack, proxy).padding(.bottom, 16)
@@ -1247,11 +1375,17 @@ struct LayerView: View {
                 .onChange(of: contextSection) { _, _ in
                     selectedLines = nil
                     #if !targetEnvironment(macCatalyst)
-                    withAnimation(.moves(.snappy)) { proxy.scrollTo("layer-sections", anchor: .top) }
+                    if returning == nil { withAnimation(.moves(.snappy)) { proxy.scrollTo("layer-sections", anchor: .top) } }
                     #endif
+                    model.keepPlace { $0.section = contextSection.rawValue }
                 }
-                // Another layer opens at its top, not wherever the last one was read to.
-                .id(layer.pr)
+                .onChange(of: folded) { model.keepPlace { $0.folded = folded } }
+                .onChange(of: whole) { model.keepPlace { $0.whole = whole } }
+                // Another layer opens at its top, not wherever the last one was read to; so does a newer commit.
+                .id("\(layer.pr):\(model.turned)")
+                .onChange(of: returning != nil && model.diff != nil, initial: true) { _, ready in
+                    if ready { goBack(proxy) }
+                }
                 .transition(.opacity)
                 // The page fades out under the buttons, so nothing reads between them. Left to itself, the
                 // system lays a blurred box with a hard top there: the bar has no glass of its own.
@@ -1270,9 +1404,23 @@ struct LayerView: View {
                                 .padding(.horizontal)
                                 .transition(.moves(.move(edge: .bottom).combined(with: .opacity)))
                         }
+                        // Over the decision it's about, in the band the bar floats in: nothing on the
+                        // page or in the bar moves when it comes.
+                        if !MacCheck.on, let pushed = model.pushed {
+                            NewPushButton(words: model.pushWords, loading: model.loading.contains("push"), show: showPush)
+                                .id(pushed.current?.id)
+                                .padding(.horizontal)
+                                .transition(.opacity)
+                        }
+                        if let words = model.unfinishedWords, queueing == nil, messaging == nil {
+                            UnfinishedComment(words: words, comments: model.unfinished.reversed(), of: model.words(of:), open: takeUp, discard: discard)
+                                .transition(.opacity)
+                        }
                         bar(layer, confidence, proxy)
                     }
                     .animation(.moves(.snappy), value: model.error)
+                    .animation(.moves(.snappy), value: model.unfinishedWords)
+                    .animation(.moves(.snappy), value: model.pushed?.current?.id)
                     .animation(.moves(.snappy), value: scene.hub?.phase)
                 }
             }
@@ -1281,10 +1429,13 @@ struct LayerView: View {
             // always built: a shortcut on an item inside the dock's menu isn't registered until the
             // menu has been opened, so from the page the chord did nothing.
             .background { if !MacCheck.on { layerChords } }
-            .onChange(of: layer.pr, initial: true) {
+            .onChange(of: "\(layer.pr):\(model.turned)", initial: true) {
+                let left = model.place
                 selectedLines = nil
-                folded = []
-                contextSection = Self.startSection(layer)
+                returning = left
+                folded = left?.folded ?? []
+                whole = left?.whole ?? []
+                contextSection = left?.section.flatMap(ContextSection.init) ?? Self.startSection(layer)
             }
             // Back in reach: read again, and what failed while it wasn't goes (its error stayed
             // until the app was started again).
@@ -1295,8 +1446,23 @@ struct LayerView: View {
             .task(id: "\(stack.id):\(layer.pr):\(layer.headSha):\(hostContext)") {
                 await model.context.load(stack: stack.id, pr: layer.pr, head: layer.headSha, supported: hostContext)
             }
-            // The page's heading has the title; the bar keeps the layer's number.
+            // As the web's page: it hears of a push by itself, and shows none of it.
+            .task(id: "\(stack.id):\(scene.hub?.phase.isUsable ?? false)") {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(ReviewModel.listens))
+                    guard !Task.isCancelled else { return }
+                    if scene.hub?.phase.isUsable == true { await model.listen() }
+                }
+            }
+            // A push while you read: counted for its line, or gone along with when it's the same change.
+            .task(id: "\(layer.pr):\(model.meeting ?? 0)") { await model.meetPush() }
+            // The page's heading has the title; the bar keeps the layer's number. Where the list isn't beside the code to
+            // say which layer this is, the bar has the title too: the heading goes as you read.
+            #if targetEnvironment(macCatalyst)
             .navigationTitle(layer.name)
+            #else
+            .navigationTitle(listAlone ? "Stack" : listFolded ? "\(layer.name) · \(layer.title)" : layer.name)
+            #endif
             .navigationBarTitleDisplayMode(.inline)
             #if !targetEnvironment(macCatalyst)
             .toolbar {
@@ -1315,12 +1481,8 @@ struct LayerView: View {
                 }
             }
             #endif
-            .sheet(isPresented: $addingFinding, onDismiss: { selectedLines = nil }) {
-                NewFindingSheet(model: model, path: selectedLines?.path, lines: selectedLines?.lines ?? [])
-            }
-            .sheet(item: $quickCommentTarget, onDismiss: { selectedLines = nil }) { target in
-                QuickCommentSheet(scene: scene, model: model, path: target.path, line: target.line)
-            }
+            .sheet(item: $queueing, onDismiss: { selectedLines = nil }) { NewFindingSheet(model: model, comment: $0) }
+            .sheet(item: $messaging, onDismiss: { selectedLines = nil }) { QuickCommentSheet(scene: scene, model: model, comment: $0) }
             .sheet(item: $dispatchRequest) { req in
                 DispatchSheet(scene: scene, model: model, layer: layer, kind: req.kind, initialExtra: req.initialExtra)
             }
@@ -1361,6 +1523,57 @@ struct LayerView: View {
             .sheet(isPresented: $showingChecks) {
                 ChecksDetailSheet(scene: scene, model: model, stackId: stack.id, layer: layer)
             }
+        }
+    }
+
+    /// Back to where you were on this commit: its file first, which builds its lines, then as far down it.
+    private func goBack(_ proxy: ScrollViewProxy) {
+        guard let left = returning else { return }
+        Task {
+            defer { returning = nil }
+            guard contextSection == .changes || !hostContext, let file = left.file, model.diffFiles.contains(where: { $0.path == file }) else { return }
+            for delay in [0, 120, 200] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                if delay == 0 { proxy.scrollTo(Self.fileID(file), anchor: .top) } else { proxy.scrollTo(Self.bodyID(file), anchor: UnitPoint(x: 0, y: left.down)) }
+            }
+            // Until it stands: the way there isn't somewhere you were.
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+    }
+
+    /// A finding on no line picked: the latest left unfinished, still on its own lines, or a new one.
+    private func addFinding() {
+        selectedLines = nil
+        var comment = model.unfinished.last ?? model.begin(path: nil, lines: [], sends: false)
+        comment.sends = false
+        queueing = comment
+    }
+
+    /// Go on with a comment left unfinished, on the lines it's about.
+    private func takeUp(_ comment: ReviewModel.Unfinished) {
+        Haptics.selection()
+        selectedLines = nil
+        if comment.sends { messaging = comment } else { queueing = comment }
+    }
+
+    private func discard() {
+        let left = model.unfinished, key = model.begunKey
+        guard !left.isEmpty else { return }
+        Haptics.tap()
+        model.discard(left, on: key)
+        scene.toast(left.count > 1 ? "Comments discarded" : "Comment discarded", undoTitle: "Undo") { for one in left { model.leave(one, on: key) } }
+    }
+
+    /// The newest push, on what it changed. The lines picked are the old code's.
+    private func showPush() {
+        Haptics.selection()
+        Task {
+            await model.showPush()
+            guard model.pushed == nil, model.error == nil else { return }
+            selectedLines = nil
+            contextSection = .changes
+            // That commit's too: it was on Changes already, and nothing noted it.
+            model.keepPlace { $0.section = contextSection.rawValue }
         }
     }
 
@@ -1414,7 +1627,7 @@ struct LayerView: View {
             if let linked = model.linkedSession {
                 SessionLinkChip(prefix: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes" : "Session", owner: linked) {
                     Haptics.selection()
-                    scene.open(linked.key)
+                    scene.open(linked)
                 }
             }
 
@@ -1601,9 +1814,10 @@ struct LayerView: View {
     private func inspectHead(_ layer: Layer, _ proxy: ScrollViewProxy) -> some View {
         section("Evidence", "doc.text.magnifyingglass") {
             Picker("Diff", selection: Binding(get: { model.diffScope }, set: { scope in Task { await model.loadDiff(scope) } })) {
-                ForEach(DiffScope.allCases, id: \.self) { Text($0.label).tag($0) }
+                ForEach(model.scopes, id: \.self) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
+            .disabled(!model.canPickScope)
             if let failed = model.diffError {
                 // Said where the diff goes, with the way to ask again, whether or not an
                 // earlier scope's diff is still up under it.
@@ -1637,7 +1851,7 @@ struct LayerView: View {
                     .lineLimit(1)
                 if diff.truncated { Label("This diff is long; only its start is shown here.", systemImage: "scissors").font(.ah(.caption)).foregroundStyle(theme.limited) }
                 if diff.text.isEmpty {
-                    Text(model.diffScope == .since ? "Nothing changed since your review." : "No changes.").foregroundStyle(theme.muted)
+                    Text(Self.emptyDiff(model.diffScope)).foregroundStyle(theme.muted)
                 }
             } else if model.diffError == nil, model.loading.contains("diff") {
                 DiffPlaceholder()
@@ -1646,6 +1860,14 @@ struct LayerView: View {
         // A diff on its way in over the one shown (another scope): the old one steps back.
         .opacity(model.diff != nil && model.loading.contains("diff") ? 0.5 : 1)
         .animation(.smooth(duration: 0.2), value: model.loading.contains("diff"))
+    }
+
+    private static func emptyDiff(_ scope: DiffScope) -> String {
+        switch scope {
+        case .since: "Nothing changed since your review."
+        case .push: "No line of the code changed in this push, only what it’s compared with."
+        case .this, .cumulative: "No changes."
+        }
     }
 
     /// Every file in the diff, to go straight to: its name, what it changes, whether it's viewed.
@@ -1680,6 +1902,16 @@ struct LayerView: View {
     /// A file's section is found by the list's own id for it (its path), which the scroll
     /// view knows for sections it hasn't built yet; an id on the pinned header isn't.
     static func fileID(_ path: String) -> String { path }
+    /// A file's lines, all of them one view.
+    private static func bodyID(_ path: String) -> String { "lines of \(path)" }
+
+    /// How much of a file's lines has gone up past the top of the page, as the anchor that puts it back there
+    /// (`ScrollViewProxy.scrollTo`); nil while its lines aren't what's at the top.
+    private struct Down: Equatable {
+        var part: Double?
+        /// The page is above its first line.
+        var above = false
+    }
 
     /// The files, each a section whose header pins while its lines scroll under it.
     @ViewBuilder
@@ -1700,6 +1932,21 @@ struct LayerView: View {
                             }
                         )
                         .equatable()
+                        .id(Self.bodyID(file.path))
+                        .onGeometryChange(for: Down.self) { page in
+                            guard let seen = page.bounds(of: .scrollView), seen.minY < page.size.height else { return Down() }
+                            guard seen.minY >= 0 else { return Down(above: true) }
+                            let room = page.size.height - seen.height
+                            return Down(part: room > 1 ? Double(min(1, seen.minY / room)) : 0)
+                        } action: { down in
+                            guard returning == nil else { return }
+                            if let part = down.part {
+                                model.keepPlace { $0.file = file.path; $0.down = part }
+                            } else if down.above, model.place?.file == file.path {
+                                // Up over it, to the file before or the page's top.
+                                model.keepPlace { $0.file = nil }
+                            }
+                        }
                         // Stepping back while another scope's diff is on its way (the lines
                         // only: dimmed, the pinned header let them show through it).
                         .opacity(model.loading.contains("diff") ? 0.5 : 1)
@@ -1965,13 +2212,12 @@ struct LayerView: View {
                 if !findings.isEmpty { Text("\(findings.count)").font(.ah(.caption).monospacedDigit()).foregroundStyle(theme.muted) }
                 Spacer()
                 Menu {
-                    Button("Add a Finding", systemImage: "flag") { selectedLines = nil; addingFinding = true }
+                    Button("Add a Finding", systemImage: "flag") { addFinding() }
                     Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { importThreads() }
                 } label: {
                     Label("Add", systemImage: "plus").font(.ah(.caption).weight(.semibold))
                 } primaryAction: {
-                    selectedLines = nil
-                    addingFinding = true
+                    addFinding()
                 }
             }
             .padding(.top, 6)
@@ -2047,7 +2293,8 @@ struct LayerView: View {
                         }
                     }
                     .buttonStyle(.bordered)
-                    .disabled(model.loading.contains("accept"))
+                    .disabled(model.loading.contains("accept") || !model.canDecide)
+                    .modifier(PushedFirst(model: model))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(ReviewBox(elsewhere: .init()))
@@ -2148,7 +2395,7 @@ struct LayerView: View {
             // Send goes to the session at once.
             Button {
                 Haptics.selection()
-                addingFinding = true
+                queueing = model.begin(path: path, lines: selectedLines?.lines ?? [line], sends: false)
             } label: {
                 lineAction("Queue", "flag.fill", titles: titles).foregroundStyle(theme.accentInk)
             }
@@ -2157,7 +2404,7 @@ struct LayerView: View {
             .accessibilityIdentifier("line-queue")
             Button {
                 Haptics.selection()
-                quickCommentTarget = QuickCommentTarget(path: path, line: line)
+                messaging = model.begin(path: path, lines: [line], sends: true)
             } label: {
                 lineAction("Send", "paperplane", titles: titles)
             }
@@ -2328,11 +2575,12 @@ struct LayerView: View {
                 .modifier(DecisionLabel())
             }
             .modifier(DecisionButton(tint: theme.accentStrong))
-            .disabled(accepting)
+            .disabled(accepting || !model.canDecide)
+            .modifier(PushedFirst(model: model))
         } else if confidence.readyToMerge {
             Button {
                 Haptics.selection()
-                mergeRequest = model.stack.map { LayerMergeRequest(stack: $0, pr: layer.pr, approveHead: false) }
+                mergeRequest = model.stackAsShown.map { LayerMergeRequest(stack: $0, pr: layer.pr, approveHead: false) }
             } label: {
                 // Ink on the green, as ah's light controls carry it: white on it barely read.
                 Label("Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge")
@@ -2341,6 +2589,8 @@ struct LayerView: View {
                     .modifier(DecisionLabel())
             }
             .modifier(DecisionButton(tint: theme.done))
+            .disabled(model.behind)
+            .modifier(PushedFirst(model: model))
         } else if !reviewed {
             // Reviewing comes first, even with every other gate green: a green Approve & Merge
             // was the main action on a layer nobody had read yet (it's in ⋯ for that case).
@@ -2349,7 +2599,7 @@ struct LayerView: View {
                 Haptics.tap()
                 Task {
                     await model.markReviewed(true)
-                    if model.layer?.approved == true {
+                    if model.error == nil, model.layer?.approved == true {
                         Haptics.success()
                         scene.toast("Marked #\(String(layer.pr)) reviewed")
                     } else {
@@ -2366,7 +2616,8 @@ struct LayerView: View {
                 .modifier(DecisionLabel())
             }
             .modifier(DecisionButton(tint: theme.accentStrong, routine: true))
-            .disabled(approving)
+            .disabled(approving || !model.canDecide)
+            .modifier(PushedFirst(model: model))
         } else {
             VStack(spacing: 1) {
                 Label("Reviewed", systemImage: "checkmark.seal.fill")
@@ -2396,8 +2647,10 @@ struct LayerView: View {
                     if confidence.onlyNeedsReview {
                         Button("Approve & Merge #\(String(layer.pr))…", systemImage: "arrow.triangle.merge") {
                             Haptics.selection()
-                            mergeRequest = model.stack.map { LayerMergeRequest(stack: $0, pr: layer.pr, approveHead: true) }
+                            mergeRequest = model.stackAsShown.map { LayerMergeRequest(stack: $0, pr: layer.pr, approveHead: true) }
                         }
+                        .disabled(!model.canDecide)
+                        .modifier(PushedFirst(model: model))
                     }
                     if scene.narrow, !MacCheck.on, toAuthor(layer) {
                         Button("Review on GitHub…", systemImage: "arrow.triangle.pull") { reviewingOnGitHub = true }
@@ -2410,7 +2663,7 @@ struct LayerView: View {
                     Button("Ask the Agent to Merge…", systemImage: "arrow.triangle.merge") {
                         dispatchRequest = LayerDispatchRequest(kind: "merge", initialExtra: "")
                     }
-                    .disabled(!confidence.readyToMerge)
+                    .disabled(!confidence.readyToMerge || model.behind)
                     switch layer.needs {
                     case "restack", "conflict":
                         Button("Ask the Agent to Restack…", systemImage: "square.stack.3d.up") {
@@ -2591,9 +2844,12 @@ extension LayerView {
             }
             .layoutPriority(-1)
             Spacer(minLength: MacSpace.s)
+            if model.pushed != nil {
+                NewPushButton(words: model.pushWords, loading: model.loading.contains("push"), show: showPush)
+            }
             if contextSection == .changes { macScope(proxy) }
             Menu {
-                Button("Add a Finding…", systemImage: "flag") { selectedLines = nil; addingFinding = true }
+                Button("Add a Finding…", systemImage: "flag") { addFinding() }
                 Button("Import GitHub Threads", systemImage: "square.and.arrow.down") { importThreads() }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 14, weight: .regular)).foregroundStyle(theme.text2)
@@ -2613,10 +2869,10 @@ extension LayerView {
     @ViewBuilder private func macScope(_ proxy: ScrollViewProxy) -> some View {
         MacBarMenu(title: model.diffScope.label, help: "Which changes are shown") {
             MenuSection(model.diff.map { "\($0.from.prefix(7)) to \($0.to.prefix(7))\($0.kind == "range" ? ", range-diff" : "")" } ?? "") {
-                ForEach(DiffScope.allCases, id: \.self) { scope in
+                ForEach(model.scopes, id: \.self) { scope in
                     Toggle(isOn: Binding(get: { model.diffScope == scope }, set: { _ in Task { await model.loadDiff(scope) } })) {
                         Text(scope.label)
-                        Text(scope == .this ? "Against its base" : scope == .since ? "What changed after you read it" : "Everything up to this layer")
+                        Text(scope == .push ? "What the push changed" : scope == .this ? "Against its base" : scope == .since ? "What changed after you read it" : "Everything up to this layer")
                     }
                 }
             }
@@ -2699,7 +2955,7 @@ extension LayerView {
                 if let order = confidence.order, !gates.contains(where: { $0.key == "below" || $0.key == "base" }) { fact(order.detail ?? order.label, .quiet) }
             }
             if let linked = model.linkedSession {
-                MacSessionLink(words: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes go to" : "Made in", owner: linked) { scene.open(linked.key) }.frame(height: 20)
+                MacSessionLink(words: stack.owner?.uid == linked.uid && stack.origin?.uid != linked.uid ? "Fixes go to" : "Made in", owner: linked) { scene.open(linked) }.frame(height: 20)
             }
         }
         .padding(.vertical, MacSpace.xs)
@@ -2736,7 +2992,7 @@ extension LayerView {
         }
         if let diff = model.diff {
             if diff.truncated { Text("This diff is long; only its start is shown here.").font(.ah(.callout)).foregroundStyle(theme.limited).padding(.bottom, MacSpace.s) }
-            if diff.text.isEmpty { Text(model.diffScope == .since ? "Nothing changed since your review." : "No changes.").font(.ah(.body)).foregroundStyle(theme.muted) }
+            if diff.text.isEmpty { Text(Self.emptyDiff(model.diffScope)).font(.ah(.body)).foregroundStyle(theme.muted) }
         } else if model.diffError == nil, model.loading.contains("diff") {
             DiffPlaceholder()
         }
@@ -3038,6 +3294,71 @@ private struct LayerDispatchRequest: Identifiable {
     let initialExtra: String
 }
 
+/// "New push: +1 −1 · Show": the page stays on the commit you opened until this is pressed.
+private struct NewPushButton: View {
+    let words: String
+    let loading: Bool
+    let show: () -> Void
+    @Environment(\.theme) private var theme
+    /// It comes up over the page by itself: a tap already on its way was meant for what's under it.
+    @State private var settled = false
+
+    var body: some View {
+        Button(action: show) {
+            // In a narrow column (an iPad held upright, its sidebar open) the counts go whole, not the words by half.
+            ViewThatFits(in: .horizontal) {
+                line(words)
+                line("New push")
+            }
+        }
+        .disabled(loading)
+        .modifier(NewPushLook())
+        .allowsHitTesting(settled)
+        .help("This page stays on the commit you opened until you ask for the new one")
+        .accessibilityLabel("\(words). Show")
+        .accessibilityHint("The page stays on the commit you opened until you ask for the new one")
+        .accessibilityIdentifier("review-new-push")
+        .task {
+            AccessibilityNotification.Announcement(words).post()
+            try? await Task.sleep(for: .milliseconds(600))
+            settled = true
+        }
+    }
+
+    private func line(_ words: String) -> some View {
+        HStack(spacing: 6) {
+            if loading { ProgressView().controlSize(.mini) } else { Image(systemName: "arrow.up.circle.fill") }
+            Text(words).monospacedDigit().foregroundStyle(theme.text)
+            Text("·").foregroundStyle(theme.faint)
+            Text("Show").foregroundStyle(theme.link)
+        }
+        .lineLimit(1)
+    }
+}
+
+/// Why a decision is off while a push waits to be shown: said to a pointer and to VoiceOver, and in
+/// sight as the line over the buttons.
+private struct PushedFirst: ViewModifier {
+    let model: ReviewModel
+    func body(content: Content) -> some View {
+        if model.pushed != nil {
+            content.help(ReviewModel.pushedFirst).accessibilityHint(ReviewModel.pushedFirst)
+        } else {
+            content
+        }
+    }
+}
+
+private struct NewPushLook: ViewModifier {
+    func body(content: Content) -> some View {
+        #if targetEnvironment(macCatalyst)
+        content.font(.ah(.callout)).ahQuiet().fixedSize()
+        #else
+        content.font(.ah(.subheadline).weight(.semibold)).ahGlassButton().touchTarget()
+        #endif
+    }
+}
+
 private struct LayerMergeRequest: Identifiable {
     let id = UUID()
     /// The stack as it was when you asked.
@@ -3046,10 +3367,69 @@ private struct LayerMergeRequest: Identifiable {
     let approveHead: Bool
 }
 
-private struct QuickCommentTarget: Identifiable {
-    let id = UUID()
-    let path: String
-    let line: DiffLine
+/// "Unfinished comment · users.ts:12 · on 1a2b3c4": a tap goes on with it, ✕ lets it go. Several are a menu of them.
+private struct UnfinishedComment: View {
+    let words: String
+    /// The latest first.
+    let comments: [ReviewModel.Unfinished]
+    let of: (ReviewModel.Unfinished) -> String
+    let open: (ReviewModel.Unfinished) -> Void
+    let discard: () -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if comments.count == 1, let one = comments.first {
+                Button { open(one) } label: { label }
+                    .modifier(NewPushLook())
+                    .help("Go on with it")
+                    .accessibilityHint("Opens it again, on the lines it’s about")
+                    .accessibilityIdentifier("review-unfinished")
+                Button(action: discard) { Image(systemName: "xmark") }
+                    .modifier(NewPushLook())
+                    .help("Discard it")
+                    .accessibilityLabel("Discard the unfinished comment")
+            } else {
+                Menu {
+                    ForEach(comments) { one in
+                        Button { open(one) } label: {
+                            Text(one.title.isEmpty ? one.body : one.title)
+                            Text(of(one))
+                        }
+                    }
+                    Divider()
+                    Button("Discard All", systemImage: "trash", role: .destructive, action: discard)
+                } label: { label }
+                    .modifier(NewPushLook())
+                    .help("Go on with one of them")
+                    .accessibilityIdentifier("review-unfinished")
+            }
+        }
+        .padding(.horizontal)
+    }
+
+    @Environment(\.theme) private var theme
+    private var label: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "square.and.pencil")
+            #if targetEnvironment(macCatalyst)
+            Text(words).monospacedDigit().foregroundStyle(theme.text).truncationMode(.middle)
+            #else
+            // Where it is under what it is: on one line a phone cut the file's name to fit the commit.
+            let parts = words.split(separator: " · ", maxSplits: 1).map(String.init)
+            VStack(alignment: .leading, spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    Text(parts[0])
+                    Text(parts[0].replacingOccurrences(of: "Unfinished comment", with: "Unfinished"))
+                }
+                .foregroundStyle(theme.text)
+                if parts.count > 1 { Text(parts[1]).font(.ah(.caption)).monospacedDigit().foregroundStyle(theme.muted).lineLimit(2).truncationMode(.middle).multilineTextAlignment(.leading) }
+            }
+            #endif
+        }
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words)
+    }
 }
 
 /// Compact pill showing the linked session (origin or owner) with live dot and one-tap jump.
@@ -3227,13 +3607,12 @@ private struct FindingRow: View {
 
 private struct NewFindingSheet: View {
     let model: ReviewModel
-    let path: String?
-    let lines: [DiffLine]
+    /// On the lines and commit it was opened with, whatever the page does under it.
+    @State var comment: ReviewModel.Unfinished
     @Environment(\.dismiss) private var dismiss
-    @State private var title = ""
-    @State private var body_ = ""
-    @State private var severity: Finding.Severity = .should
     @State private var saving = false
+    /// The layer it was begun on (`begunKey`).
+    @State private var key: String?
     /// Why the last Queue didn't save, here in the sheet: the page's banner is under it.
     @State private var failed: String?
     @FocusState private var naming: Bool
@@ -3243,28 +3622,28 @@ private struct NewFindingSheet: View {
     var body: some View {
         NavigationStack {
             AhForm {
-                if let path {
+                if let path = comment.path {
                     // The line itself under its place: what the finding is about, in sight.
                     AhSection("Where") {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("\(path)\(lines.first?.number.map { ":\($0)" } ?? "")").font(.ahMono(.caption)).foregroundStyle(theme.muted)
-                            if let code = lines.first?.text.trimmingCharacters(in: .whitespaces), !code.isEmpty {
+                            Text("\(path)\(comment.lines.first?.number.map { ":\($0)" } ?? "")").font(.ahMono(.caption)).foregroundStyle(theme.muted)
+                            if let code = comment.lines.first?.text.trimmingCharacters(in: .whitespaces), !code.isEmpty {
                                 Text(code).font(.ahMono(.footnote)).lineLimit(3)
                             }
                         }
                     }
                 }
                 Section {
-                    TextField("What’s wrong", text: $title)
+                    TextField("What’s wrong", text: $comment.title)
                         .focused($naming)
                         .submitLabel(.next)
                         .onSubmit { detailing = true }
-                    TextField("Details (optional)", text: $body_, axis: .vertical)
+                    TextField("Details (optional)", text: $comment.body, axis: .vertical)
                         .lineLimit(2...6)
                         .focused($detailing)
                 }
                 AhSection("Severity") {
-                    Picker("Severity", selection: $severity) { ForEach(Finding.Severity.allCases, id: \.self) { Text($0.label).tag($0) } }
+                    Picker("Severity", selection: $comment.severity) { ForEach(Finding.Severity.allCases, id: \.self) { Text($0.label).tag($0) } }
                         .pickerStyle(.segmented)
                         .labelsHidden()
                 }
@@ -3273,7 +3652,11 @@ private struct NewFindingSheet: View {
                 }
             }
             // A new finding starts with its name: the keyboard's up for it.
-            .onAppear { naming = true }
+            .onAppear {
+                naming = true
+                if key == nil { key = model.begunKey }
+            }
+            .onDisappear { model.leave(comment, on: key) }
             .navigationTitle("Queue Comment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3283,20 +3666,18 @@ private struct NewFindingSheet: View {
                         guard !saving else { return }
                         Haptics.tap()
                         saving = true
-                        let numbers = lines.compactMap(\.number)
                         Task {
                             defer { saving = false }
-                            await model.addFinding(title: title, body: body_, severity: severity, path: path, lines: numbers.isEmpty ? nil : numbers.min()!...numbers.max()!)
-                            if let error = model.error {
-                                failed = error
-                                Haptics.failure()
-                            } else {
+                            if await model.queue(comment, on: key) {
                                 Haptics.success()
                                 dismiss()
+                            } else {
+                                failed = model.error
+                                Haptics.failure()
                             }
                         }
                     }.keyboardShortcut(.return, modifiers: .command)
-                    .disabled(saving || title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(saving || comment.title.trimmingCharacters(in: .whitespaces).isEmpty)
                     .buttonStyle(.glassProminent)
                 }
             }
@@ -3310,13 +3691,13 @@ private struct NewFindingSheet: View {
 private struct QuickCommentSheet: View {
     let scene: SceneModel
     let model: ReviewModel
-    let path: String
-    let line: DiffLine
+    /// On the line and commit it was opened with, whatever the page does under it.
+    @State var comment: ReviewModel.Unfinished
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme.inRow) private var theme
-    @State private var comment = ""
-    @State private var severity: Finding.Severity = .should
     @State private var sending = false
+    /// The layer it was begun on (`begunKey`).
+    @State private var key: String?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -3325,29 +3706,36 @@ private struct QuickCommentSheet: View {
             AhForm {
                 AhSection("Line") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("\(path)\(line.number.map { ":\($0)" } ?? "")")
+                        Text("\(comment.path ?? "")\(comment.lines.first?.number.map { ":\($0)" } ?? "")")
                             .font(.ahMono(.caption))
                             .foregroundStyle(theme.muted)
-                        let code = line.text.trimmingCharacters(in: .whitespaces)
+                        let code = (comment.lines.first?.text ?? "").trimmingCharacters(in: .whitespaces)
                         if !code.isEmpty {
                             Text(code).font(.ahMono(.footnote)).lineLimit(3)
                         }
                     }
                 }
                 AhSection("Comment for \(sessionTitle)") {
-                    TextField("Tell the session what to fix here…", text: $comment, axis: .vertical)
+                    TextField("Tell the session what to fix here…", text: $comment.title, axis: .vertical)
                         .lineLimit(2...6)
                         .focused($focused)
                 }
                 AhSection("Severity") {
-                    Picker("Severity", selection: $severity) {
+                    Picker("Severity", selection: $comment.severity) {
                         ForEach(Finding.Severity.allCases, id: \.self) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
                 }
             }
-            .onAppear { focused = true }
+            .onAppear {
+                focused = true
+                guard key == nil else { return }
+                key = model.begunKey
+                // One box here: what a comment begun for the queue said in two is all in it.
+                if !comment.body.isEmpty { (comment.title, comment.body) = ([comment.title, comment.body].filter { !$0.isEmpty }.joined(separator: "\n\n"), "") }
+            }
+            .onDisappear { model.leave(comment, on: key) }
             .navigationTitle("Send to \(sessionTitle)")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -3361,7 +3749,7 @@ private struct QuickCommentSheet: View {
                         sending = true
                         Task {
                             defer { sending = false }
-                            if let result = await model.sendQuickComment(title: comment, severity: severity.rawValue, path: path, line: line.number) {
+                            if let result = await model.send(comment, on: key) {
                                 Haptics.success()
                                 scene.toast(result.outcome == "queued" ? "Queued for \(sessionTitle)" : "Sent to \(sessionTitle)")
                                 dismiss()
@@ -3372,7 +3760,7 @@ private struct QuickCommentSheet: View {
                         }
                     }
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(sending || comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sending || comment.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .buttonStyle(.glassProminent)
                 }
             }
@@ -4455,3 +4843,84 @@ enum ReviewHeading {
     static var font: Font { MacCheck.on ? .ah(.caption).weight(.semibold) : .ah(.headline) }
     static func color(_ theme: Theme) -> Color { MacCheck.on ? theme.text2 : theme.text }
 }
+
+extension EnvironmentValues {
+    /// An iPad's page has no room for the stack's list beside the layer: the layer's page says where it is in it.
+    @Entry var stackListFolded = false
+    /// The stack's list is over the layer's page.
+    @Entry var stackListAlone = false
+}
+
+#if !targetEnvironment(macCatalyst)
+/// The code's own touches on an iPad: that there was one, and a finger from its left edge, which pulls the stack's list
+/// in over it as Back does on a phone. UIKit's, to go before the scroll views under it and the sidebar's own swipe.
+/// What's under the finger comes first while it has a use for it: a table scrolled sideways goes back, a held finger picks words.
+private struct CodeTouches: UIGestureRecognizerRepresentable {
+    /// Where the code's left edge is in the window: with the sidebar open, not the screen's.
+    let left: CGFloat
+    let pulls: Bool
+    let touched: () -> Void
+    let pulled: (CGFloat) -> Void
+    /// Whether the list stays.
+    let ended: (Bool) -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(self) }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        return pan
+    }
+
+    func updateUIGestureRecognizer(_ pan: UIPanGestureRecognizer, context: Context) { context.coordinator.now = self }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        let moved = pan.translation(in: nil).x, speed = pan.velocity(in: nil).x
+        switch pan.state {
+        case .changed: pulled(moved)
+        case .ended: ended(speed > 500 || (moved > 160 && speed > -200))
+        case .cancelled, .failed: ended(false)
+        default: break
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var now: CodeTouches
+        private weak var under: UIView?
+        private var began: TimeInterval = 0
+        init(_ now: CodeTouches) { self.now = now }
+
+        /// A finger that aims beside the sidebar's edge lands anywhere up to here: over the lines' numbers, short of their words.
+        static let strip: CGFloat = 44
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            let x = touch.location(in: nil).x - now.left
+            if x >= 0 { now.touched() }
+            (under, began) = (touch.view, touch.timestamp)
+            return now.pulls && (0..<Self.strip).contains(x)
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard let speed = (gesture as? UIPanGestureRecognizer)?.velocity(in: nil) else { return true }
+            return speed.x > abs(speed.y) && !wanted
+        }
+
+        /// The finger is for what it's on.
+        private var wanted: Bool {
+            // As long as a press takes to pick a word.
+            if ProcessInfo.processInfo.systemUptime - began > 0.5 { return true }
+            if let text = UIResponder.current as? any UITextInput, text.selectedTextRange?.isEmpty == false { return true }
+            var view = under
+            while let on = view {
+                if let page = on as? UIScrollView, page.contentOffset.x > 1 - page.adjustedContentInset.left { return true }
+                view = on.superview
+            }
+            return false
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool { other is UIPanGestureRecognizer }
+    }
+}
+#endif

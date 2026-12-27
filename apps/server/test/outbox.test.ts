@@ -86,3 +86,16 @@ test('each turn answers for one bubble: two pictures alone, one after the other,
   assert.deepEqual(arrived([b('b', SENT + 3000, 'two')], [first, { key: 't2', at: SENT + 3900, text: '[Image #2]' }], answered), ['b']);
   assert.deepEqual(arrived([b('c', SENT + 60_000, 'one')], [first], new Map()), [], 'one from long before');
 });
+
+test("a turn that is here before the host has answered the send is that message's; one said before it isn't", () => {
+  const o = { id: 'a', uid: 'u', text: 'go on', at: SENT, state: 'sending' as const };
+  const before = { key: '7', at: SENT - 4000, text: 'go on' };
+  const its = { key: '9', at: SENT + 300, text: 'go on' };
+  const from = new Map([['a', 8]]);
+  assert.deepEqual(arrived([o], [before], new Map(), from), [], 'the same words from before it was sent');
+  const answered = new Map<string, string>();
+  assert.deepEqual(arrived([o], [before, its], answered, from), ['a']);
+  assert.deepEqual([...answered], [['9', 'a']]);
+  assert.deepEqual(arrived([{ ...o, state: 'sent' }], [before, its], answered, from), ['a'], 'and stays so once the host has answered');
+  assert.deepEqual(arrived([o], [its], new Map()), [], 'not known how far the conversation was: the answer says');
+});

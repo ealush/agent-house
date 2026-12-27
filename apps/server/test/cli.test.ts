@@ -12,7 +12,6 @@ import { startAh, cleanup, http, signIn, until, type Ah } from './helpers.ts';
 import { TASK_STATUSES } from '../server/fleet/tasks.ts';
 
 const CLI = fileURLToPath(new URL('../bin/ah.js', import.meta.url));
-const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 let ah: Ah;
 let cookie: string;
 const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
@@ -20,19 +19,25 @@ const bin = join(process.env.TMPDIR ?? '/tmp', `ah-cli-bin-${process.pid}`);
 // A stand-in agent named `claude`, so ah detects it, drawing Claude's permission prompt.
 // When `<bin>/danger-mode` exists, it asks for a destructive command so guardrails can be tested.
 // `<bin>/trust-mode`: Claude Code 2.1.355's trust prompt in a worktree; `<bin>/list-mode`: a list picked
-// with the arrows that ah has no rule for, its cursor on "No". Both record the keys up to Enter.
+// with the arrows that ah has no rule for, its cursor on "No", under the line an agent draws over a dialog (none with `<bin>/bare`). Both record the keys up to Enter.
+const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 const TRUST_SCREEN = fileURLToPath(new URL('../server/fixtures/gates/trust-claude-3-worktree.txt', import.meta.url));
 const FAKE_CLAUDE = `#!/bin/bash
+# The edge over a request: as wide as the window, as Claude Code draws it.
+edge() { printf '─%.0s' $(seq $(stty size | cut -d' ' -f2)); printf '\\n'; }
 if [ -f "${bin}/trust-mode" ] || [ -f "${bin}/list-mode" ]; then
-  if [ -f "${bin}/trust-mode" ]; then cat "${TRUST_SCREEN}"; else printf '● Reading the README.\\n\\n───────────────────────────\\n Switch to the faster model?\\n\\n ❯ No, keep this one\\n   Yes, proceed\\n\\n enter to confirm · esc to cancel\\n'; fi
+  if [ -f "${bin}/trust-mode" ]; then cat "${TRUST_SCREEN}"; else [ -f "${bin}/bare" ] || edge; printf ' Switch to the faster model?\\n\\n ❯ No, keep this one\\n   Yes, proceed\\n\\n enter to confirm · esc to cancel\\n'; fi
   keys=''
   while IFS= read -rsn1 k; do [ -z "$k" ] || [ "$k" = $'\\r' ] && break; keys+="$k"; done
   printf '\\033[2J\\033[Hpressed %s then Enter\\n' "$(printf '%s' "$keys" | tr '\\033' 'E')"
   sleep 600
 elif [ -f "${bin}/danger-mode" ]; then
-  printf ' Bash command\\n\\n   git push --force origin main\\n   Force push main\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+  edge; printf ' Bash command\\n\\n   git push --force origin main\\n   Force push main\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 else
-  printf ' Bash command\\n\\n   rm -rf build\\n   Remove the build folder\\n\\n Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
+  # As Claude Code does: its hook names the call, and the request stands under a rule as wide as the window.
+  echo '{"session_id":"c1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"rm -rf build"}}' | "${process.execPath}" "${HOOK}" claude
+  rule() { printf "%.0s$1" $(seq $(tput cols)); echo; }
+  rule ─; printf ' Bash command\\n Remove the build folder\\n'; rule ╌; printf ' rm -rf build\\n'; rule ╌; printf ' Do you want to proceed?\\n ❯ 1. Yes\\n   2. No\\n'
 fi
 IFS= read -rsn1 key
 printf '\\033[2J\\033[Hanswered %s\\n' "$key"
@@ -155,6 +160,21 @@ test('answer a waiting agent by option number', async () => {
   assert.equal(r.code, 0, r.err);
   assert.match(r.out, /answered: Yes/);
   await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('answered 1'), 8000, 'key typed');
+});
+
+test('a list whose beginning nothing shows takes no yes from here, only its "No"', async () => {
+  for (const f of ['list-mode', 'bare']) writeFileSync(join(bin, f), '');
+  try {
+    const { uid, id } = (await http(ah, 'POST', '/api/windows', { cookie, body: { preset: 'claude', cwd: `${ah.dir}/files`, label: 'bare' } })).json();
+    const w = await until(async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((x: any) => x.uid === uid && x.status === 'waiting' && x.ask?.unseen), 15000, 'waiting on its list');
+    assert.deepEqual(w.ask.options.map((o: any) => o.label), ['No, keep this one']);
+    const r = await ahCli('answer', uid, 'yes');
+    assert.notEqual(r.code, 0, r.out);
+    assert.match(ah.tmux('capture-pane', '-p', '-t', id), /❯ No, keep this one\n +Yes, proceed/, 'nothing typed');
+    await ahCli('terminate', uid);
+  } finally {
+    for (const f of ['list-mode', 'bare']) rmSync(join(bin, f), { force: true });
+  }
 });
 
 test('answer yes on a list picked with the arrows takes its row that says yes, never Enter on the highlighted "No"', async () => {

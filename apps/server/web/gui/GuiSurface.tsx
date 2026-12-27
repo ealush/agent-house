@@ -15,7 +15,7 @@ import { AgentLogo } from '../logos.tsx';
 import { AhMark, Icon } from '../icons.tsx';
 import { clock } from '../dates.ts';
 import { copyText } from '../selection.ts';
-import { adopt, arrived, asSaid, flights, isDelivering, removeOutgoing, useOutbox, type Outgoing } from '../outbox.ts';
+import { adopt, arrived, flights, isDelivering, removeOutgoing, useOutbox, type Outgoing } from '../outbox.ts';
 import { uploadWords } from '../outboxQueue.ts';
 import { calm, spring } from '../motion.ts';
 import { blockText } from './reducer.ts';
@@ -38,6 +38,7 @@ import { AfterABeat } from '../loadingStates.tsx';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
 import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';
+import { useQuoteGo } from './useQuoteGo.ts';
 import { installSwipeQuote } from './swipeQuote.ts';
 import { useBlockReactions } from './BlockReactions.tsx';
 import { MESSAGES, room } from './room.ts';
@@ -176,7 +177,8 @@ function menuPress(open: () => void) {
       open();
     },
     onClick: (e: React.MouseEvent) => {
-      if (lastPointer !== 'touch' || selected() || (e.target as Element).closest(NOT_THE_MESSAGE)) return;
+      // A quote's tap goes to where it's from.
+      if (lastPointer !== 'touch' || selected() || (e.target as Element).closest(`${NOT_THE_MESSAGE}, .quote-goes`)) return;
       open();
     },
   };
@@ -213,7 +215,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
     return (
       <div className={`msg user ${landed ? 'landed' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
         <div className="bubble">
-          <UserParts parts={block.parts} />
+          <UserParts parts={block.parts} mine />
         </div>
         <div className="msg-meta">
           {snap && (
@@ -459,7 +461,8 @@ function Blank({ recent, onResume, onStart }: { recent: HistoryItem[]; onResume:
 }
 
 const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({ w, client, hidden, onAnswer, onReply, onUseTerminal, refresh, recent, onResume, snippetRun, onOpenSubagent, hostSessions, onOpenSession }, ref) {
-  const { state, loadOlder, older, olderFrom } = useFeed(client, w.uid);
+  const feed = useFeed(client, w.uid);
+  const { state, loadOlder, older, olderFrom } = feed;
   const turn = useTurn(w, w.uid);
   // What was already there when the conversation opened draws still; what arrives after rises in.
   const freshAfter = useRef<number | null>(null);
@@ -558,28 +561,26 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   // while passes, for input the agent never records). Queued ones live in the tray.
   const outbox = useOutbox(w.uid);
   const delivering = w.delivering;
-  const outgoing = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
+  const sends = useMemo(() => outbox.filter((o) => o.state !== 'queued'), [outbox]);
   // Once the conversation is here to say whether it has it.
   const loaded = state.status === 'live';
   useLayoutEffect(() => {
     if (delivering && loaded) adopt(w.uid, delivering, blocks.slice(-12).filter((b) => b.kind === 'user').map((b) => ({ at: b.at, text: blockText(b) })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [w.uid, delivering?.id, loaded]);
-  // Your messages the host's copy just replaced (their bubble gone): they come up from its dimness (SES-10),
-  // marked from the first moment they're drawn, while the bubble is still in the outbox.
-  const landedAt = useRef(new Map<string, number>());
-  for (const o of outbox) {
-    if (o.state !== 'sent') continue;
-    for (let i = blocks.length - 1; i >= 0 && i >= blocks.length - 6; i--) {
-      const b = blocks[i];
-      if (b.kind === 'user' && (!b.at || b.at >= o.at - 10_000) && !landedAt.current.has(b.key) && asSaid(blockText(b), o.text)) landedAt.current.set(b.key, Date.now());
-    }
-  }
+  // The bubble goes in the very drawing the host's copy comes in, whether or not the host has answered the send
+  // yet: until it had, both stood there, and the words above went up by a message and came back.
   const answered = useRef(new Map<string, string>());
+  const from = useRef(new Map<string, number>());
+  for (const o of sends) if (!from.current.has(o.id)) from.current.set(o.id, loaded ? parseInt(blocks.at(-1)?.key ?? '-1', 10) : Infinity);
+  const here = useMemo(() => new Set(arrived(sends, blocks.filter((b) => b.kind === 'user').map((b) => ({ key: b.key, at: b.at, text: blockText(b) })), answered.current, from.current)), [sends, blocks]);
+  const outgoing = useMemo(() => (here.size ? sends.filter((o) => !here.has(o.id)) : sends), [sends, here]);
+  // Those copies come up from the bubble's dimness (SES-10), marked from the first moment they're drawn.
+  const landedAt = useRef(new Map<string, number>());
+  for (const [key, id] of answered.current) if (here.has(id) && !landedAt.current.has(key)) landedAt.current.set(key, Date.now());
   useEffect(() => {
-    const sent = outgoing.filter((o) => o.state === 'sent');
+    const sent = sends.filter((o) => o.state === 'sent');
     if (!sent.length) return;
-    const here = new Set(arrived(sent, blocks.filter((b) => b.kind === 'user').map((b) => ({ key: b.key, at: b.at, text: blockText(b) })), answered.current));
     // Never one the host still looks for, nor while the tray has rows to load: it ends in the
     // conversation, or there (QueueTray takes its bubble away as it draws its row).
     const late = (o: Outgoing) => Date.now() - o.at > 30_000 && !isDelivering(o, delivering) && !w.queued && !w.unsent;
@@ -588,7 +589,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const t = setTimeout(() => removeOutgoing(sent.filter(late).map((o) => o.id)), 30_000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocks, outgoing, delivering?.id, !w.queued && !w.unsent]);
+  }, [here, sends, delivering?.id, !w.queued && !w.unsent]);
   // Each of your messages' snapshot, found once per change of either, not per block per render.
   // Snapshot numbers include safety captures and start when ah first runs the session, so a
   // visible-page ordinal is not a turn id.
@@ -807,7 +808,26 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const prevFirst = useRef<number | undefined>(undefined);
   const prevOut = useRef(0);
 
+  const { go: goToQuote, drop: dropQuote } = useQuoteGo({
+    scroller,
+    feed,
+    allShown,
+    showAll: () => setShownCount(Infinity),
+    arrive: (block, byKey) => {
+      const el = scroller.current;
+      if (!el) return;
+      stopGlide();
+      stick.current = false;
+      jumpSeq.current = null;
+      jumped.current = performance.now();
+      el.scrollTo({ top: el.scrollTop + block.getBoundingClientRect().top - room(el).top - 12, behavior: calm() ? 'instant' : 'smooth' });
+      markJump(block, true);
+      if (byKey) block.closest<HTMLElement>('.msg')?.focus({ preventScroll: true });
+    },
+  });
+
   function jumpLatest() {
+    dropQuote();
     stick.current = true;
     fromTop.current = false;
     // Asked for the end: the smooth scroll there is no scroll of the reader's own, whatever the wheel did just before.
@@ -956,6 +976,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         return root && p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p;
       },
       snippetRun,
+      goToQuote,
       openSubagent: onOpenSubagent,
       mentions: filesThere ? { fs: client.fs, cwd: w.cwd, open: (path: string) => setPreview({ fs: client.fs, path, media: streams }) } : undefined,
       // A video grows out of what was pressed (SES-12); the preview is a sheet a finger pulls down to put away.
@@ -964,7 +985,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       pulls,
       reviews,
     }),
-    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, filesThere, streams, opensSessions, sessionLookup, pulls, reviews],
+    [client, w.uid, w.cwd, w.projectPath, snippetRun, goToQuote, onOpenSubagent, filesThere, streams, opensSessions, sessionLookup, pulls, reviews],
   );
 
   // Search jump (issue #9): a result asked for one entry by seq. Page older
@@ -985,6 +1006,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const accept = (jump: { host?: string; uid?: string; seq?: number }) => {
       if (jump.host !== w.host || jump.uid !== w.uid || typeof jump.seq !== 'number') return;
       sessionStorage.removeItem('ah.seqJump');
+      dropQuote();
       jumpSeq.current = jump.seq; jumpTries.current = jumpFailures.current = 0; jumpKind.current = 'search'; stick.current = false;
       setJumpVersion((n) => n + 1);
     };
@@ -1048,6 +1070,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     // Your own message brings you back down to it; not one sent from another device, or from the queue.
     const yours = outgoing.filter((o) => !o.adopted).length;
     if (yours > prevOut.current) {
+      dropQuote();
       stick.current = true;
       intent.current = leaving.current = -Infinity;
     }
@@ -1403,7 +1426,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
             {outgoing.map((o) => (
               <div key={o.id} className="msg user pending" data-out={o.id}>
-                <div className="bubble"><UserText text={o.text} /></div>
+                <div className="bubble"><UserText text={o.text} mine /></div>
                 <div className="msg-meta">
                   {o.upload !== undefined ? (
                     // Sent before its files were up: how far they are (the app's UploadBar).
@@ -1434,10 +1457,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             items={railItems}
             scroller={scroller}
             onJump={() => {
+              dropQuote();
               stick.current = false;
               jumped.current = performance.now();
             }}
             onSeek={(seq) => {
+              dropQuote();
               jumpSeq.current = seq; jumpTries.current = 0; jumpKind.current = 'rail';
               setJumpVersion((n) => n + 1);
             }}

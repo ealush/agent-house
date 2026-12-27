@@ -8,6 +8,7 @@ import { MarkdownView as SharedMarkdown } from '../MarkdownView.tsx';
 import { runsLanguage } from '../runInShell.ts';
 import { CodeBlock } from './CodeBlock.tsx';
 import { useGui } from './context.ts';
+import { QuoteBlock } from './QuoteBlock.tsx';
 import { decodedHref, linkedPath, mediaKind, remarkCodedPictures } from '../media.ts';
 import { MermaidDiagram, fenceOf } from '../Mermaid.tsx';
 import { pullLabel, pullOf, reviewable } from '../pullLinks.ts';
@@ -32,7 +33,10 @@ const pre: Components['pre'] = ({ children, node, dir }) => {
   return fence.language === 'mermaid' ? <MermaidDiagram code={fence.text} fallback={block} /> : block;
 };
 
-export const Markdown = memo(function Markdown({ text, uploads, pictures, onPicture }: { text: string; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
+/** One for good: made anew while its source is looked for, the quote pressed would be gone. */
+const blockquote: Components['blockquote'] = ({ node: _, ...quote }) => <QuoteBlock {...quote} />;
+
+export const Markdown = memo(function Markdown({ text, uploads, pictures, onPicture, mine }: { text: string; /** Your own words: a quote in them goes to where it's from. */ mine?: boolean; uploads?: Map<string, string>; pictures?: Map<string, number>; onPicture?: (at: number) => void }) {
   const gui = useGui();
   const m = gui.mentions;
   // "@path" naming a file that's there: a chip that opens it, here as in the composer. And
@@ -90,6 +94,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         );
       },
       pre,
+      ...(mine ? { blockquote } : {}),
       a: ({ href = '', children }) => {
         if (gui.sessions && href.startsWith(SESSION_HREF)) {
           const uid = decodeURIComponent(href.slice(SESSION_HREF.length));
@@ -226,7 +231,7 @@ export const Markdown = memo(function Markdown({ text, uploads, pictures, onPict
         );
       },
     }),
-    [gui, onPicture],
+    [gui, onPicture, mine],
   );
   return <SharedMarkdown text={text} plugins={plugins} components={components} />;
 });

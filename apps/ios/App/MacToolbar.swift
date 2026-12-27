@@ -255,8 +255,10 @@ final class MacWindowToolbar: NSObject, NSToolbarDelegate {
         guard let hub = scene.hub else { return UIMenu() }
         let menu = hub.inboxMenu
         let shown = scene.shownInboxProject
+        // How many need you there: with the sidebar hidden, nothing else says so.
+        let needs = hub.needs, needing = needs.counts
         func choice(_ title: String, _ symbol: String, _ project: InboxProject?) -> UIAction {
-            UIAction(title: title, image: UIImage(systemName: symbol), state: shown == project ? .on : .off) { [weak scene] _ in scene?.inboxProject = project }
+            UIAction(title: title, subtitle: SpaceNeeds.words(project.map { needing[$0] ?? 0 } ?? needs.count), image: UIImage(systemName: symbol), state: shown == project ? .on : .off) { [weak scene] _ in scene?.inboxProject = project }
         }
         let name = { (project: InboxProject) in hub.multiHost ? "\(project.name) — \(project.host)" : project.name }
         func list(_ title: String, _ symbol: String, notes: Bool) -> UIAction {
@@ -575,8 +577,7 @@ private struct MacBarTitle: View {
                             Text(session.title).font(.ah(.body).weight(.semibold)).foregroundStyle(theme.text)
                             state(session)
                         }
-                        let context = scene.windowSubtitle
-                        if !context.isEmpty { Text(context).font(.ah(.caption)).foregroundStyle(theme.muted) }
+                        MacPlace(parts: scene.windowPlace)
                     }
                     .truncationMode(.middle)
                 }

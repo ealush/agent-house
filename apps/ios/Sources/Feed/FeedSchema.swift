@@ -91,8 +91,10 @@ struct MessageFrom: Codable, Equatable, Sendable {
     let by: String?
     /// The question it's about (an answer, one that expired or that you closed), on one line.
     let question: String?
+    /// That question's run (`JobRunDTO.id`).
+    let run: String?
 
-    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil) {
+    init(kind: String, session: String, title: String? = nil, agent: String? = nil, role: String? = nil, space: String? = nil, event: String? = nil, subject: String? = nil, mail: String? = nil, by: String? = nil, question: String? = nil, run: String? = nil) {
         self.kind = kind
         self.session = session
         self.title = title
@@ -104,6 +106,7 @@ struct MessageFrom: Codable, Equatable, Sendable {
         self.mail = mail
         self.by = by
         self.question = question
+        self.run = run
     }
 
     var isEvent: Bool { kind == "event" }
@@ -124,6 +127,10 @@ struct MessageFrom: Codable, Equatable, Sendable {
         return switch event {
         case "expired": "Question expired"
         case "closed": "You closed a question"
+        // Only the app says this one: the host tells nobody (`QuestionOver`).
+        case "withdrawn": "Question withdrawn"
+        // Decided where sign-in is off: by whom isn't known.
+        case "answered": "Answered"
         case "decided": "You decided"
         case "interrupted": "Interrupted, then restarted"
         case "continue": "Told to carry on"

@@ -442,6 +442,8 @@ struct AskDTO: Codable, Equatable, Sendable {
     /// `text` lacks its beginning, or may: only the terminal has all of it. Nil from a host that
     /// doesn't say.
     var cut: Bool? = nil
+    /// One line that says all a yes would run, where the host's screen proves it: what Approve may stand beside.
+    var whole: String? = nil
 
     struct Trust: Codable, Equatable, Sendable { let accept: String }
 
@@ -489,6 +491,13 @@ struct AskDTO: Codable, Equatable, Sendable {
         let checked: Bool?
         /// What the option looks like (a mockup, a snippet), shown beside the options.
         var preview: String? = nil
+    }
+
+    /// Whether a message of just this picks one of the rows on screen, as the host takes it (its `pickerRow`).
+    func picks(_ text: String) -> Bool {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard typed.utf8.count == 1, let key = typed.utf8.first, (48...57).contains(key) || (97...122).contains(key) else { return false }
+        return (options ?? []).enumerated().contains { i, row in row.key == typed || (row.key.hasPrefix("nav:") && String(i + 1) == typed) }
     }
 
     struct ScreenOption: Codable, Equatable, Sendable {
@@ -691,6 +700,9 @@ struct ReviewStateDTO: Codable, Equatable, Sendable {
         let at: Double
         /// `rereview`: you have reviewed nothing of the layer yet. Older hosts don't say.
         var firstReview: Bool?
+        /// The layer's project, and the Space sessions of that project are in (nil: in none). Older hosts say neither.
+        var project: String?
+        var space: String?
 
         enum Kind: String, Codable, Sendable { case rereview, nopush, ready, restack }
     }

@@ -1,6 +1,7 @@
 // The cards for sessions you aren't looking at (web/Nudges.tsx): two or three take one card's room, fan out
 // under a mouse, the keyboard or a tap, and are put away together. The real page on a disposable host; only what
 // state its sessions are in is the test's (`turn`). AH_UI_SHOTS=<dir> keeps pictures.
+import { SPENT_MS } from '../../web/spentKey.ts';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -252,6 +253,8 @@ test('Escape while they’re fanned out folds them and goes no further: the agen
     await page.waitForTimeout(600);
     assert.deepEqual(stops.slice(before), [], 'the agent heard nothing of it');
     assert.ok(await words.evaluate((el) => el === document.activeElement), 'the keyboard is where it was');
+    // One within a moment of the key that folded them would be its second press, and stops nothing (web/spentKey.ts).
+    await page.waitForTimeout(SPENT_MS);
     await page.keyboard.press('Escape');
     await until(() => stops.length > before, 5000, 'the next one stops it');
   }));

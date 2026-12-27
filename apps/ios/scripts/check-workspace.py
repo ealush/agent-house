@@ -214,6 +214,15 @@ def check(port_kit: Path | None) -> list[str]:
             if ".borderedProminent" in line.split("//")[0]:
                 problems.append(f"{swift.relative_to(ROOT)}:{n}: the system's filled button can't be read in most palettes; use ahFilled, before disabled (Shared/AhComponents.swift)")
 
+    # An answer acts at once: one drawn by its style alone takes a tap while it's on the move.
+    for swift in sorted((ROOT / "Sources").rglob("*.swift")):
+        # `.answer(…)` itself wraps the style.
+        if swift.name == "AnswerViews.swift":
+            continue
+        for n, line in enumerate(swift.read_text(encoding="utf-8").splitlines(), 1):
+            if "AnswerStyle(" in line.split("//")[0]:
+                problems.append(f"{swift.relative_to(ROOT)}:{n}: this answer could be pressed as it moves under the finger; use .answer(…) (Shared/AnswerViews.swift)")
+
     # Reduce Motion: what springs, slides, grows or scrolls asks for it, on the line that says so.
     asks = re.compile(r"\.moves\(|\.comes\(|\.fades\(|reduceMotion|isReduceMotionEnabled|ReducedMotion\.isOn|MacCheck\.on \?|motion\(")
     moves = (
