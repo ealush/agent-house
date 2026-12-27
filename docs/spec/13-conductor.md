@@ -570,8 +570,10 @@ resolved           the agent is working again (by the attempt, by itself, or by 
 ```
 
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
-conversation hasn't moved on since the failure (a newer turn in the transcript), the
-last attempt's message isn't still queued. Then it sends **one** continuation
+conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
+transcript; for every other agent ah can read, an answer from the model, as the chat shows
+it: a turn refused without a word leaves only your message), the last attempt's message
+isn't still queued. Then it sends **one** continuation
 (`recovery.prompt`, "Continue where you left off.") through the normal send path,
 queued under an id naming the attempt, which resumes an ended session first: the same
 conversation, the same launch choices. If work is already queued, it only resumes and

@@ -113,6 +113,8 @@ import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.t
 import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
 import { linesAfter, readAfter } from './jobs/transcript.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
+import { DOC_ADAPTERS } from './feed/feed.ts';
+import { storeVersion } from './feed/storeVersion.ts';
 import { Revival, hasConversation, type ReviveSaved } from './revive.ts';
 import { Conformance } from './conformance.ts';
 import { Interruptions, interruptedOf, shortWhy } from './interruptions.ts';
@@ -709,6 +711,8 @@ const recovery = new RecoveryEngine(getDb(), {
   record: (uid) => core.registry.get(uid),
   transcript: (uid) => sessions.transcriptOf(uid),
   readLines: (file, from) => linesAfter(file, from),
+  entries: async (file, adapter) => (await DOC_ADAPTERS[adapter]?.(file)) ?? null,
+  version: storeVersion,
   fresh: async (file, seconds) => {
     const s = await stat(file).catch(() => null);
     return !!s && Date.now() - s.mtimeMs < seconds * 1000;
