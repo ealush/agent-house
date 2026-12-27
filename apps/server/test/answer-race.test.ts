@@ -67,15 +67,17 @@ async function asking(screens: string[], asked: string | object | null = 'pnpm t
   };
   if (asked) asks(asked);
   let last = '';
+  let since: number | undefined;
   const bare = (l: string) => l.replace(/\s+/g, '');
-  /** The next request, once ah tells of it. */
+  /** The next request, once ah tells of it: one that was answered and still stands there gets a new id too, and keeps its time. */
   const waiting = () => until(async () => {
     const w = await window();
-    if (w?.status !== 'waiting' || w.askId === last || (asked && w.statusSource !== 'hook')) return null;
+    if (w?.status !== 'waiting' || w.askId === last || (asked && (w.statusSource !== 'hook' || w.waitingSince === since))) return null;
     // Known from the screen alone, and that was read half drawn, as its window took its size: a moment later it's another
     // request to ah, which refuses an answer to the first. Nobody has read it by then, so it isn't what's answered here.
     if (!asked && !screens.some((l) => bare(l).includes(bare(w.ask.text)))) return null;
     last = w.askId;
+    since = w.waitingSince;
     return w;
   }, 10_000, 'needs you');
   const keys = () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8').trim().split('\n') : []);

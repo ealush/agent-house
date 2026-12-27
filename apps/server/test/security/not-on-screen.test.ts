@@ -52,10 +52,12 @@ async function asking(preset: string, screens: string[], command?: string, agent
   const window = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.uid === uid);
   await until(async () => (await window())?.agent === preset, 15_000, 'its agent is up');
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
-  const hook = (payload: object) => spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
   let told = false;
+  const hook = (payload: { hook_event_name: string }) => {
+    told ||= preset === 'claude' && payload.hook_event_name === 'Notification';
+    return spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+  };
   const asks = (cmd: string, call = 't1', by = agent) => {
-    told = preset === 'claude';
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: call, ...(by ? { agent_id: by } : {}) });
     tellsOf(ah, id, cmd, by);
     hook({ hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' });
