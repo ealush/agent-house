@@ -835,11 +835,11 @@ export class Elsewhere {
   }
 
   /** A message for one (Core.send): already decided and remembered here. Its host writes on it who it's from. */
-  async say(uid: string, m: { text: string; from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers: an older host there doesn't read it. */ prompt?: string } & Decided): Promise<Record<string, unknown>> {
+  async say(uid: string, m: { text: string; from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers: an older host there doesn't read it. */ prompt?: string; unattended?: true } & Decided): Promise<Record<string, unknown>> {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
     if (m.from && (this.d.hosts.get(rec.hostId!)?.info?.features.messageFrom ?? 0) < 2) m = { ...m, ...forOlderHost(m.from, m.text) };
-    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, ...(m.prompt ? { prompt: m.prompt } : {}), actor: m.actor, mode: m.mode, ...(m.person ? { person: true, ...(m.device ? { device: m.device } : {}) } : m.open ? { open: true } : {}) }, 60_000);
+    const reply = await this.d.links.call(rec.hostId!, 'say', { uid, ...(m.from && this.d.links.protocol(rec.hostId!) < 2 ? { text: wrapMessage(m.from, m.text) } : { text: m.text, from: m.from }), house: this.house(uid), enter: m.enter, id: m.id ?? null, ...(m.prompt ? { prompt: m.prompt } : {}), actor: m.actor, mode: m.mode, ...(m.person ? { person: true, ...(m.device ? { device: m.device } : {}) } : m.open ? { open: true } : {}), ...(m.unattended ? { unattended: true } : {}) }, 60_000);
     if (reply.status !== 200) throw refusal(reply);
     return this.shown(rec.hostId!, uid, reply.body as Record<string, unknown>);
   }

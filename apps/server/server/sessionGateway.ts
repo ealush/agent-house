@@ -128,7 +128,7 @@ export class SessionGateway {
    * with its idempotency id, and not remembered in your recent prompts.
    */
   sendAs(uid: string, text: string, id: string, by: Says, actorUid?: string | null): Promise<SendResult> {
-    return this.core.send(uid, text, true, undefined, { id, remember: false, by, actorUid });
+    return this.core.send(uid, text, true, undefined, { id, remember: false, by, actorUid, unattended: true });
   }
 
   /** The uid for a session uid or `harness:harnessId`, among the sessions ah knows. */
