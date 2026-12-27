@@ -327,13 +327,15 @@ const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which
 export function guarded(ask: Ask | null | undefined, told: Told | null, { cwd = null, places = NO_PLACES, tells = false }: { cwd?: string | null; places?: Places; tells?: boolean } = {}): { rule: string; reason: string } | null {
   // Warned of for want of a proof alone: what is there is judged all the same.
   const drawn = checkApprovalGuardrail(ask?.text?.startsWith(PART_NOTE) ? { ...ask, cut: false } : ask, cwd, places);
+  // Not proven to be all in sight: the owner's, whatever is there.
+  const unsure = ask?.unseen ? UNSEEN : null;
   // Cut can be its beginning or, by its own signs, any part of it: said as what it is, below.
-  if (!ask || told?.proven || (drawn && drawn.rule !== 'not_seen_whole')) return drawn;
+  if (!ask || told?.proven || (drawn && drawn.rule !== 'not_seen_whole')) return drawn ?? unsure;
   const said = told?.command && checkApprovalGuardrail({ kind: 'command', text: told.command }, cwd, places);
   if (said) return said;
   const command = ask.kind === 'command' || CALLS.test(ask.text ?? '') || (!!told?.tells && !(told.headed && NO_COMMAND.test(ask.text ?? '')));
   if (told?.command || (tells && command)) return tells && command && !told?.tells ? UNTOLD : UNSEEN;
-  return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : drawn;
+  return ask.kind !== 'choice' && ask.kind !== 'question' && leftOut(ask.text ?? '') ? UNSEEN : (drawn ?? unsure);
 }
 
 export type ControlAction =

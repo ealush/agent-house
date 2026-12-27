@@ -1854,7 +1854,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device }),
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;
