@@ -568,7 +568,7 @@ for word (`evidence`):
   that; another day for Codex, which leaves it out for today only. Then it has just passed.
   How each agent words it stands in one table (`WORDINGS`, `server/limitWords.ts`), taken from
   its CLI; which agent it is comes from the session. An agent's own error in other words
-  counts too, when it names a limit and when it resets. The transcript's word wins over the
+  counts too, when it names a limit, usage or credits and when they're back. The transcript's word wins over the
   screen's;
 - what an agent only quotes is no limit. Codex begins its own error with "■ " at the left
   edge, and nothing it quotes begins so; it keeps errors out of its transcript, so its screen
@@ -594,6 +594,9 @@ failed             attempts spent (maxAttempts, 5)
 stopped            you paused it
 resolved           the agent is working again (by the attempt, by itself, or by you)
 ```
+
+An agent that was given up on, or paused, and has answered since is going again. When it fails anew,
+that's new trouble with all its attempts, also when ah sees both at once (it was down meanwhile).
 
 A limit is over once the agent **answers**, whatever became of its recovery (paused, out of
 attempts) and also while ah was down: more was bought, another account signed in. A message
@@ -635,8 +638,22 @@ own resume command, only when the pane is at a shell prompt, and continued once 
 **It never changes model, provider or permissions.** Attempts back off exponentially with
 jitter, capped (`maxBackoffSeconds`), and at most `maxActionsPerMinute` (3) go out across
 the host. A continuation that doesn't get the agent going within ten minutes counts as a
-failed attempt. A limit already recovered from isn't re-detected from its notice still
+failed attempt; one that ah's own stop cut off before anything was started doesn't, and is made
+again when ah is back. A limit already recovered from isn't re-detected from its notice still
 on screen.
+
+**Ended on purpose stays ended**, whatever the switch says: by you, by another session, its window closed
+at rest, or its interruption dismissed. Only one that was cut off (CND-8) goes on, however long ago;
+if it can't be brought back, one notice says so. One place says what
+an end is, for both (`server/ending.ts`). Resumed before the attempt's time, it goes on by itself as
+planned; after it, that's yours to say (Go on now), and when it's refused again, that's new trouble.
+Its page says why it stays ended, and how many messages still wait in it. Its conversation taken up
+in another session, in a terminal say, is kept going there. A session that moved is kept going where
+it runs now; the machine it left forgets the attempt, and holds it only while the move can still come
+to nothing.
+
+A session lives more than once: each start is a life (`ah.life`), and what was marked on it or seen of
+it in one (who ended it, where it moved, that it was working) says nothing about the next.
 
 **Off by default.** `recovery.auto` in config sets the host's default; each session has
 its own switch (session menu, `ah recovery <target> --auto on|off`, API). Jobs with
@@ -657,7 +674,7 @@ recovery: { state, reason, evidence, attempts, maxAttempts, nextAttemptAt, reset
 | Route | Body | Answer |
 |---|---|---|
 | `GET /api/recovery` | | `{ recoveries: [...], config: { auto, maxAttempts } }` |
-| `GET /api/sessions/:uid/recovery` | | `{ auto, recovery, events: [{ at, state, detail }] }` |
+| `GET /api/sessions/:uid/recovery` | | `{ auto, leftEnded?, recovery, events: [{ at, state, detail }] }`; `leftEnded`: ended on purpose |
 | `POST /api/sessions/:uid/recovery` | `{ action: 'retry' \| 'pause' \| 'resume' \| 'cancel' }` or `{ auto: boolean }` | the same |
 
 ### Surfaces
@@ -831,7 +848,8 @@ until a quiet spell; what it was still bringing back stays yours after it. confi
 `paceSeconds`, `maxCrashes`, `crashWindowMinutes` tune it. The incident says "ah is bringing them
 back" only while ah is bringing that incident back (not for an older one of the same cause, nor
 once it's finished or let go). An interruption is kept to restore for `keepHours` (12): older,
-it's forgotten as if dismissed (the session stays in History, with Resume); `0` keeps it until you act. An agent's own `tmux kill-server`
+it's forgotten (the session stays in History, with Resume); `0` keeps it until you act. Forgotten isn't
+dismissed: nobody ended it, so with "Keep going" on it still goes on at its limit's reset. An agent's own `tmux kill-server`
 in a pane (its `$TMUX` names ah's server whatever `TMUX_TMPDIR` says) can't be stopped from
 ah; it's survived like any other stop.
 

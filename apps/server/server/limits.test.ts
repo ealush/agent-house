@@ -321,7 +321,7 @@ test('each agent’s own words, every one ah knows: held until the time they nam
 
 test('a refusal in words not known here holds until the time it names, and Claude Code’s fast mode running out holds nothing', async (t) => {
   clock(t);
-  for (const words of ['You have reached your Fable limit for this week. It resets Dec 22, 3pm (Europe/Berlin).', 'Weekly limit reached, try again at Dec 22, 3pm (Europe/Berlin)']) {
+  for (const words of ['You have reached your Fable limit for this week. It resets Dec 22, 3pm (Europe/Berlin).', 'Weekly limit reached, try again at Dec 22, 3pm (Europe/Berlin)', "You're out of usage credits · resets Dec 22, 3pm (Europe/Berlin)", 'Out of credits until they reset at Dec 22, 3pm (Europe/Berlin)']) {
     const b = await bed({ lines: [claude('user', 'Fix it')] });
     await b.tick(null, 'busy');
     b.lines.push(refusal('claude', words));

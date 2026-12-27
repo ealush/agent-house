@@ -9,6 +9,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { continuedOf, type Continued } from './continued.ts';
 import { interruptedOf, type Interrupted } from './interruptions.ts';
+import { movedOf } from './ending.ts';
 import { imagePieces } from './imagePaths.ts';
 import { moves, PROGRESS_ROW, steady, steadyGate, noticeSteady } from './steady.ts';
 import { captureAsking, captureHistory, capturePane, captureScreen, forgetTold, forgetWants, keepTold, listWindows, paneCommand, serverSeen, setWindowOption, takesPastes, TERMINAL_PREFIX, type RawWindow, type Rows } from './tmux.ts';
@@ -1650,7 +1651,3 @@ function fromRecord(r: SessionRecord, t?: Transcript): HistoryItem {
   };
 }
 
-function movedOf(r: SessionRecord): { host: string; uid: string; at: number } | null {
-  const m = r.meta['ah.movedTo'] as { host?: unknown; uid?: unknown; at?: unknown } | undefined;
-  return m && typeof m.host === 'string' && typeof m.uid === 'string' ? { host: m.host, uid: m.uid, at: typeof m.at === 'number' ? m.at : 0 } : null;
-}

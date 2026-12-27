@@ -26,6 +26,8 @@ import type { StoreVersion } from '../feed/storeVersion.ts';
 import { answered, classify, lastError, quotedIn, progressed as progressedIn, standing as standingIn, transcriptErrors, type Finding } from './classify.ts';
 import { limitNotice, noticesIn } from '../limitWords.ts';
 import { DomainError } from '../errors.ts';
+import { neverStarted } from '../stopping.ts';
+import { endingOf, lifeOf, meant, type Ending } from '../ending.ts';
 
 import type { RecoveryConfig } from './settings.ts';
 export { DEFAULT_RECOVERY, type RecoveryConfig } from './settings.ts';
@@ -33,6 +35,10 @@ export { DEFAULT_RECOVERY, type RecoveryConfig } from './settings.ts';
 export type RecoveryDeps = {
   config: () => RecoveryConfig;
   record: (uid: string) => SessionRecord | undefined;
+  /** Whether it's a session of this machine: another's keeps its own going. Unsaid: it is. */
+  here?: (r: SessionRecord) => boolean;
+  /** Switches automatic recovery on for a session that took over a conversation that had it on. */
+  keepGoing?: (uid: string) => void;
   /** The session's transcript file and its reader, when it has one. */
   transcript: (uid: string) => Promise<{ file: string; adapter: string } | null>;
   /** Complete lines written after byte `from` (bounded), and the file's length now. */
@@ -102,8 +108,10 @@ const parse = <T>(s: string, d: T): T => {
   }
 };
 
-/** `late`: refusals in a row since the time named had come. `from`, `until`: of one you cancelled, how far its conversation was read, and its reset. */
-type Mark = { failure?: number; at?: number; notices?: string[]; late?: number; from?: number; until?: number | null };
+/** `late`: refusals in a row since the time named had come. `from`, `until`: of one you cancelled, how far its conversation was read, and its reset. `left`: its session was ended on purpose, and it was dropped for that. */
+/** `life`, `ended`: the life its session was in at the attempt, and whether that was over: then the attempt starts the next one. */
+type Attempt = { phase?: string; at?: number; id?: string; mark?: number; life?: string; ended?: boolean };
+type Mark = { failure?: number; at?: number; notices?: string[]; late?: number; from?: number; until?: number | null; left?: boolean };
 const markOf = (row: Row) => parse<Mark>(row.markJson, {});
 /** How long its transcript was when it failed, or at the last attempt: what follows is what it did since. -1 when that isn't known. */
 const failedAt = (row: Row): number => (row.state === 'resuming' ? parse<{ mark?: number }>(row.lastAttemptJson, {}).mark : markOf(row).failure) ?? -1;
@@ -125,7 +133,7 @@ export class RecoveryEngine {
   private passing: Promise<void> | null = null;
   private actions: number[] = [];
   /** Each session's agent and status at the last pass: an agent that vanished mid-turn crashed. */
-  private seen = new Map<string, { agent: string | null; status: string }>();
+  private seen = new Map<string, { agent: string | null; status: string; life?: string }>();
   /** The limit each conversation last went on from: its notices can linger on screen; they aren't news. */
   private settled = new Map<string, { resetsAt: number | null; notices: string[]; from?: number; until?: number | null }>();
   /** Conversations that end on their agent's answer, by what was read last: it isn't being refused. */
@@ -241,7 +249,10 @@ export class RecoveryEngine {
     await this.load();
     if (f.reason === 'unknown') return;
     if (source === 'screen' && this.isOver(key, f.notice ?? f.text, f.resetsAt)) return;
-    const prev = this.rows.get(key);
+    // What was dropped when its session was ended on purpose is past: this is new trouble. (Not its old notice, still on the screen.)
+    const last = this.rows.get(key);
+    const past = !!last && markOf(last).left && ['waiting_capacity', 'recoverable'].includes(last.state) && !(source === 'screen' && noticesOf(last).includes(f.notice ?? f.text));
+    const prev = past ? undefined : last;
     const late = f.late === undefined ? undefined : ((prev?.reason === 'rate_limit' && markOf(prev).late) || 0) + 1;
     if (late) f = { ...f, resetsAt: Math.floor(f.late!) + Math.min(STEPS.longest, STEPS.first * 2 ** (late - 1)) };
     if (prev && prev.reason === f.reason && [...OPEN, 'needs_user'].includes(prev.state) && (prev.state !== 'resuming' || source === 'screen')) return this.seenAgain(prev, f, source, late);
@@ -256,7 +267,7 @@ export class RecoveryEngine {
     const auto = this.auto(uid);
     const max = this.deps.config().maxAttempts;
     if (auto && attempts >= max) {
-      await this.save(key, { uid, state: 'failed', reason: f.reason, evidence, source, nextAttemptAt: null });
+      await this.save(key, { uid, state: 'failed', reason: f.reason, evidence, source, nextAttemptAt: null, ...(mark > 0 ? { markJson: JSON.stringify({ ...(prev ? markOf(prev) : {}), failure: mark, at }) } : {}) });
       await this.event(key, 'failed', `${evidence} — ${attempts} attempts made; stopped.`);
       this.deps.alert({ title: 'An agent kept failing', body: evidence.slice(0, 180), tag: `recovery-${key}`, url: `/#${uid}` });
       return;
@@ -288,9 +299,63 @@ export class RecoveryEngine {
     return !got || standing(t!.adapter, got.lines).last === 'error' ? -1 : got.size;
   }
 
+  /** How its session ended, when it has (server/ending.ts). */
+  private ending(uid: string): Ending {
+    const r = this.deps.record(uid);
+    return endingOf(r, !r || (this.deps.here?.(r) ?? true));
+  }
+
+  /** Ended on purpose, and not brought back since: it's left ended, whatever "Keep going" says. */
+  leftEnded(uid: string): boolean {
+    return this.ending(uid) === 'left';
+  }
+
+  /** It runs, or was only cut off. */
+  private goesOn(uid: string): boolean {
+    const how = this.ending(uid);
+    return how === null || how === 'cut';
+  }
+
+  /**
+   * What an end on purpose, or a move, leaves of a recovery; true when nothing more is to be done now.
+   * Resumed before its time, it still goes on by itself; after it, or with an attempt under way when it
+   * ended, going on is yours to say.
+   */
+  private async heldBack(row: Row, open: boolean): Promise<boolean> {
+    const how = this.ending(row.uid);
+    if (how === null || how === 'cut') return false;
+    // Its window is still closing, or it's on its way and may yet stay.
+    if (open || how === 'closing' || how === 'moving') return true;
+    if (how === 'left') {
+      const last = parse<Attempt>(row.lastAttemptJson, {});
+      const tried = row.state === 'resuming';
+      // An attempt you asked for is only starting its next life.
+      if (tried && last.ended && last.life === lifeOf(this.deps.record(row.uid))) return false;
+      if (!tried && (row.state !== 'scheduled' || !row.nextAttemptAt || row.nextAttemptAt > now())) return true;
+      await this.save(row.key, { uid: row.uid, state: row.reason === 'rate_limit' ? 'waiting_capacity' : 'recoverable', nextAttemptAt: null, markJson: JSON.stringify({ ...markOf(row), left: true }) });
+      await this.event(row.key, 'waiting', 'it was ended on purpose: left ended, and going on is yours to say');
+      return true;
+    }
+    // Forgotten, not over: should it come back, it's read as one never seen here, also by the next ah.
+    await this.event(row.key, 'resolved', how === 'away' ? 'it goes on elsewhere now, and is looked after there' : 'its session is gone');
+    await this.db.recovery.deleteMany({ where: { key: row.key } });
+    for (const m of [this.rows, this.settled, this.offsets, this.lookedBusy, this.lookedIn, this.answeredLast, this.quotes]) m.delete(row.key);
+    this.deps.changed();
+    return true;
+  }
+
+  /** Its conversation goes on in another session (taken up by hand in a terminal, relaunched): so does its recovery, and "Keep going" with it. */
+  private async follow(key: string, uid: string, windows: WindowView[]) {
+    const row = this.rows.get(key);
+    if (!row || row.uid === uid || windows.some((x) => x.uid === row.uid)) return;
+    const own = (id: string) => this.deps.record(id)?.meta['ah.recovery.auto'];
+    if (own(row.uid) === true && own(uid) === undefined) this.deps.keepGoing?.(uid);
+    await this.save(key, { uid });
+  }
+
   /** A session found gone: if it was working and you didn't end it, it crashed (or the host restarted). */
   sessionEnded(r: SessionRecord, lastStatus: string) {
-    if (!r.harnessId || r.harness === 'shell' || r.meta['ah.endedBy']) return;
+    if (!r.harnessId || r.harness === 'shell' || meant(r)) return;
     if (lastStatus !== 'busy' && lastStatus !== 'waiting') return;
     const key = conversationKey(r.harness, r.harnessId, r.id);
     void this.crashed(r.id, key, "The agent's process ended while it was working (a crash, or the host restarted).").catch((err) => console.error('recovery:', err));
@@ -321,15 +386,17 @@ export class RecoveryEngine {
     for (const w of windows) {
       // An agent gone from its window while it was working, its shell left behind: it crashed.
       const before = this.seen.get(w.uid);
-      this.seen.set(w.uid, { agent: w.agent, status: w.status });
       const rec = this.deps.record(w.uid);
-      if (before?.agent && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && !rec.meta['ah.endedBy']) {
+      const life = lifeOf(rec);
+      this.seen.set(w.uid, { agent: w.agent, status: w.status, life });
+      if (before?.agent && before.life === life && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && !meant(rec)) {
         const key = conversationKey(rec.harness, rec.harnessId, w.uid);
         await this.crashed(w.uid, key, "The agent's process ended while it was working; its window is still there.");
       }
       if (!w.agent || !w.harnessId) continue;
       const key = conversationKey(w.agent, w.harnessId, w.uid);
       const t = await this.deps.transcript(w.uid).catch(() => null);
+      await this.follow(key, w.uid, windows);
       const row = this.rows.get(key);
       const open = !!row && OPEN.includes(row.state);
       if (t && isDatabase(t.adapter)) {
@@ -354,12 +421,17 @@ export class RecoveryEngine {
         // Read as it's written, a line without a time of its own was written now.
         const f = error && classify(error.text, error.at ?? (from === undefined ? undefined : now()), t.adapter);
         const limited = f?.reason === 'rate_limit';
+        // Given up on, or paused by you, it went on and failed again before this look: that's new trouble.
+        // (An attempt under way, or planned, is made in any case, and counts on.)
+        const anew = open && !!f && is.went && ['failed', 'stopped'].includes(row.state) && (from !== undefined || failedAt(row) > 0);
+        if (anew) await this.resolve(key, goingAgain(row));
+        const still = open && !anew;
         // The agent answered since it failed: whoever moved it on, and while ah was down too, it's going
         // again. At the first look only what follows that failure tells: the end can hold older ones.
-        if (open && (from === undefined ? await this.wentOn(t, row) : is.answered)) await this.resolve(key, goingAgain(row), w.limit, f?.notice);
+        if (still && (from === undefined ? await this.wentOn(t, row) : is.answered)) await this.resolve(key, goingAgain(row), w.limit, f?.notice);
         else if (is.answered) {
           // A limit it went on from: its notice, still on the screen, isn't news.
-          if (limited && !open) this.over(key, f.resetsAt, [f.notice]);
+          if (limited && !still) this.over(key, f.resetsAt, [f.notice]);
         } else if (from === undefined) {
           // What it ends on now is current evidence when it's an error with nothing after it, and recent (6 h).
           if (f && (limited || !progressed(t.adapter, afterLastError(t.adapter, lines)))) {
@@ -368,7 +440,7 @@ export class RecoveryEngine {
           }
         } else {
           // It wrote real work since the failure. At a limit a message to it isn't that: it may refuse it.
-          if (open && row.reason !== 'rate_limit' && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
+          if (still && row.reason !== 'rate_limit' && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
           for (const text of transcriptErrors(t.adapter, lines).slice(0, -1)) await this.note(w.uid, key, classify(text, now(), t.adapter), 'transcript', got!.size);
           if (f) await this.note(w.uid, key, f, 'transcript', got!.size);
         }
@@ -423,6 +495,7 @@ export class RecoveryEngine {
   private async due(windows: WindowView[]) {
     const t = now();
     for (const row of [...this.rows.values()]) {
+      if (await this.heldBack(row, windows.some((x) => x.uid === row.uid))) continue;
       const phase = parse<{ phase?: string; at?: number; id?: string }>(row.lastAttemptJson, {});
       if (row.state === 'resuming' && phase.phase === 'restarting') {
         // The agent was restarted in its window: once it's up and settled, the continuation goes in.
@@ -473,11 +546,16 @@ export class RecoveryEngine {
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
     if (t && (await this.wentOn(t, row))) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
+    // Ended meanwhile: sending to it would bring it back.
+    if (why === 'scheduled' && !this.goesOn(row.uid)) return;
     const attempts = row.attempts + 1;
-    const id = `rc${attempts}-${row.key.replace(/[^\w]/g, '').slice(-12)}`;
+    // Named by its time too: the first attempt at its next trouble is another message, not this one asked again.
+    const id = `rc${attempts}-${row.key.replace(/[^\w]/g, '').slice(-12)}-${now().toString(36)}`;
     this.actions.push(now());
+    const rec = this.deps.record(row.uid);
+    const of = { life: lifeOf(rec), ended: rec?.lifecycle === 'ended' };
     const size = t ? ((await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0) : 0;
-    await this.save(row.key, { uid: row.uid, state: 'resuming', attempts, nextAttemptAt: null, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why }) });
+    await this.save(row.key, { uid: row.uid, state: 'resuming', attempts, nextAttemptAt: null, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why, ...of }) });
     try {
       if (crashed) {
         // Its window is alive, its agent isn't: restart the agent where it was, then continue.
@@ -486,7 +564,7 @@ export class RecoveryEngine {
           await this.event(row.key, 'needs_user', "its window isn't at a shell prompt, so ah won't type into it; restart the agent there yourself");
           return;
         }
-        await this.save(row.key, { uid: row.uid, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why, phase: 'restarting' }) });
+        await this.save(row.key, { uid: row.uid, lastAttemptJson: JSON.stringify({ id, at: now(), mark: size, why, ...of, phase: 'restarting' }) });
         await this.event(row.key, 'resuming', `attempt ${attempts}${why === 'you' ? ' (you asked)' : ''}: restarted the agent in its window, resuming the same conversation`);
       } else if (this.deps.queueIds(row.uid).length) {
         await this.deps.resume(row.uid);
@@ -496,10 +574,18 @@ export class RecoveryEngine {
         await this.event(row.key, 'resuming', `attempt ${attempts}${why === 'you' ? ' (you asked)' : ''}: sent "${this.deps.config().prompt}" (${out.outcome})`);
       }
     } catch (err) {
+      // ah is stopping: nothing was tried. It's due again as it was, for the ah that starts next.
+      if (neverStarted(err)) {
+        this.actions.pop();
+        await this.save(row.key, { uid: row.uid, state: row.state, attempts: row.attempts, nextAttemptAt: row.nextAttemptAt, lastAttemptJson: row.lastAttemptJson });
+        return;
+      }
       await this.event(row.key, 'resuming', `attempt ${attempts} failed: ${(err as Error).message}`);
       const f: Finding = { reason: row.reason as Finding['reason'], retryable: true, text: row.evidence };
       const auto = this.auto(row.uid);
       await this.save(row.key, { uid: row.uid, state: attempts >= row.maxAttempts ? 'failed' : auto ? 'scheduled' : 'recoverable', nextAttemptAt: attempts < row.maxAttempts && auto ? this.nextAt(f, attempts) : null });
+      // Said once, with the last of them: nothing else would tell you that it stays as it is.
+      if (attempts >= row.maxAttempts && why === 'scheduled') this.deps.alert({ title: w ? 'An agent couldn’t be continued' : 'A session couldn’t be brought back', body: (err as Error).message.slice(0, 180), tag: `recovery-${row.key}`, url: `/#${row.uid}` });
     }
   }
 
@@ -541,7 +627,7 @@ export class RecoveryEngine {
     const key = rec ? conversationKey(rec.harness, rec.harnessId, uid) : uid;
     const row = this.rows.get(key) ?? (await this.db.recovery.findUnique({ where: { key } }));
     const events = await this.db.recoveryEvent.findMany({ where: { key }, orderBy: { id: 'desc' }, take: 50 });
-    return { auto: this.auto(uid), recovery: row ? { ...this.view(key), state: row.state, key } : null, events: events.map((e) => ({ at: e.at, state: e.state, detail: e.detail })) };
+    return { auto: this.auto(uid), ...(this.leftEnded(uid) ? { leftEnded: true } : {}), recovery: row ? { ...this.view(key), state: row.state, key } : null, events: events.map((e) => ({ at: e.at, state: e.state, detail: e.detail })) };
   }
 
   /** The rows now, synchronously (usage's live limits). */
