@@ -158,19 +158,20 @@ test('a migration that fails leaves the database as it was before, so the next d
   assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
 });
 
-/** Deploy `schema` in a process of its own, and kill it and the Prisma CLI under it mid-migration. */
-async function killedMidMigration(path: string, schema: string) {
+/** Deploy `schema` in a process of its own, and kill it and the Prisma CLI under it once the migration has written `reached`. */
+async function killedMidMigration(path: string, schema: string, reached: string) {
   const code = `import { ensureMigrated } from ${JSON.stringify(join(import.meta.dirname, 'db.ts'))}; await ensureMigrated(${JSON.stringify(path)}, ${JSON.stringify(schema)});`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: 'ignore' });
   const ended = new Promise((done) => child.once('exit', done));
-  // A journal that stays for a second is the slow statement, not one of the quick ones.
-  for (let since = 0; !since || Date.now() - since < 1000; ) {
+  while (!((await stat(reached).catch(() => null))?.size)) {
     assert.equal(child.exitCode, null, 'it was still migrating');
-    await new Promise((done) => setTimeout(done, 50));
-    since = existsSync(`${path}-journal`) ? since || Date.now() : 0;
+    await new Promise((done) => setTimeout(done, 20));
   }
   process.kill(-child.pid!, 'SIGKILL');
   await ended;
+  // The CLI too: until it's gone, it holds the database.
+  const left = () => { try { return process.kill(-child.pid!, 0); } catch { return false; } };
+  while (left()) await new Promise((done) => setTimeout(done, 20));
 }
 
 test('a migration cut off by ah being killed is undone at the next start, from the copy taken before it', async () => {
@@ -180,11 +181,14 @@ test('a migration cut off by ah being killed is undone at the next start, from t
   live.prepare("INSERT INTO Setting (key, value) VALUES ('kept', 'yes')").run();
   live.close();
 
+  // It says itself when it's half way, in a file of its own: the CLI's journal is there from its first write to its last.
+  const reached = `${path}.reached`;
   const slow = await schemaWith({
     '29990101000000_slow':
-      'CREATE TABLE "Half" ("id" INTEGER);\nCREATE TABLE "Slow" AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 200000000) SELECT count(*) AS n FROM c;',
+      `CREATE TABLE "Half" ("id" INTEGER);\nATTACH DATABASE '${reached}' AS reached;\nCREATE TABLE reached.Here ("id" INTEGER);\n` +
+      'CREATE TABLE "Slow" AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 200000000) SELECT count(*) AS n FROM c;',
   });
-  await killedMidMigration(path, slow);
+  await killedMidMigration(path, slow, reached);
   assert.deepEqual(read(path, 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL'), [{ migration_name: '29990101000000_slow' }], 'left half done');
 
   const fixed = await schemaWith({ '29990101000000_slow': 'CREATE TABLE "Half" ("id" INTEGER);' });
