@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from './api.ts';
 import { Icon } from './icons.tsx';
 import { calm } from './motion.ts';
-import { getOmarchyPalette, getPalette, setOmarchyPalette, setPalette, setThemeMode, type BuiltinPalette, type ThemeMode } from './theme.ts';
+import { getOmarchyPalette, getPalette, readyToFit, setOmarchyPalette, setPalette, setThemeMode, type BuiltinPalette, type ThemeMode } from './theme.ts';
 import { themeInUse } from './themeName.ts';
 import palettes from '../../../packages/design/palettes.json' with { type: 'json' };
 import { useTheme } from './useTheme.ts';
@@ -103,6 +103,10 @@ function Theme({ mode, host }: { mode: ThemeMode; host: boolean }) {
   useEffect(() => {
     if (open && host) void api.omarchyTheme().then(setOmarchy, () => {});
   }, [open, host]);
+  // The one that's picked is whole at once: its page doesn't change its colors a moment later.
+  useEffect(() => {
+    if (open) void readyToFit().catch(() => {});
+  }, [open]);
   const every = palettes.palettes as BuiltinPalette[];
   const stored = getPalette();
   // One kept here that ah no longer carries is still worn, so it's still in the list.

@@ -37,6 +37,9 @@ them for new code.
 | Agents | `--c-<agent>`: one tint each, logos are the agents' own | darker tints |
 | Type | `--ui` Rubik Variable, `--mono` JetBrains Mono | bundled; no third-party fonts (CSP) |
 
+What's worked out from a palette so that words read on it is on the web a part of its own (`fitted.ts`), loaded once one is worn
+and kept on the device: the next visit opens in the colors this one had.
+
 The app icon, the PWA's theme color and the terminal's palette (sunken
 ground, pink cursor) use the same values.
 
