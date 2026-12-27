@@ -232,6 +232,13 @@ final class AnswerUITests: XCTestCase {
             guard copy.isHittable, first.isHittable, no.isHittable else { throw Failure("\(asked): out of sight over the terminal, the command \(copy.frame), first \(first.frame), no \(no.frame)") }
             guard copy.frame.midY < first.frame.minY, no.frame.maxY < app.frame.maxY else { throw Failure("\(asked): the command \(copy.frame) isn't over the answers, \(first.frame) \(no.frame)") }
             guard !app.buttons["Open Terminal"].exists else { throw Failure("\(asked): a way to the terminal, over the terminal") }
+            // The yes stays: the card's height takes no row of the window the host reads the request off.
+            if asked == "/rotate" {
+                for _ in 0..<16 {
+                    guard yes.exists else { throw Failure("\(asked): the yes went away over the terminal") }
+                    try await Task.sleep(for: .milliseconds(400))
+                }
+            }
             no.tap()
             try await answered("\(asked): No, at the largest text over the terminal", .declined)
             try tap(app.buttons["Session menu"].firstMatch)
