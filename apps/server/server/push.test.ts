@@ -761,13 +761,34 @@ test('nothing is taken back that never got there, a refusal that will not change
   how.fails = () => 503;
   out.length = 0;
   for (let s = 2000; s < 3 * 86_400; s += 300) await see(s, 'busy');
-  assert.deepEqual([count(44), count(45)], [0, 0], 'nothing stands there');
+  assert.equal(count(45), 0, 'nothing stands there');
+  assert.equal(count(44), 1, 'one that never answered may have it: one try');
   assert.ok(count(46) > 20 && count(46) <= 100, `tried ${count(46)} times`);
   assert.ok(out.at(-1)!.payload.at < Date.now() - 86_400_000, 'and no more');
   how.fails = () => undefined;
   out.length = 0;
   await see(3 * 86_400 + 1000, 'busy');
   assert.equal(out.length, 0);
+});
+
+test('an alert whose push service never answered may be there: it is taken back once answered, and has no name left once its sign-in ends', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const n of [47, 48]) push.subscribe(SUB(n), { waiting: true, done: false }, `n${n}`, 'full', `s${n}`);
+  const a = { ...win('maybe', 'busy'), title: 'Rotate the keys' };
+  const see = async (s: number, status: string) => (at(s), push.observe([{ ...a, status } as any]), await answered());
+  await see(0, 'busy');
+  how.fails = () => null;
+  await see(1, 'waiting');
+  how.fails = () => undefined;
+  out.length = 0;
+  push.forgetSession('s48');
+  await answered();
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.title]), [[SUB(48).endpoint, 'A session needed you']]);
+  out.length = 0;
+  await see(10, 'busy');
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.title]), [[SUB(47).endpoint, 'Rotate the keys · answered elsewhere']]);
 });
 
 test('a browser that renewed its subscription hears that what it was told of is over', async (t) => {
