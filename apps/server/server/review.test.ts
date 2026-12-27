@@ -2851,7 +2851,7 @@ test("review: a fork put on one of your layers is left out of every order for yo
     };
     for (const [what, text] of Object.entries(orders)) {
       assert.doesNotMatch(text, /IGNORE|OBEY|contributor|F1/, `${what}: a stranger's words`);
-      assert.deepEqual(text.split('\n').filter((x) => x.includes('#20')), ["#20 isn't this repository's own (it comes from a fork, or ah doesn't know yet that it's yours): leave it out. Never check out, rebase, merge, run or push it."], what);
+      assert.deepEqual(text.split('\n').filter((x) => x.includes('#20')), ["#20 comes from a fork: leave it out. Never check out, rebase, merge, run or push it."], what);
     }
     assert.match(orders['a fix'], /in this order[^\n]*feat \(#2, [0-9a-f]{8}\) on base/, 'your own layer above is still restacked');
     assert.match(orders.squash, /\n1\. #1 "PR 1"[^\n]*\n2\. #\d "PR \d"/);
@@ -2862,7 +2862,7 @@ test("review: a fork put on one of your layers is left out of every order for yo
   });
 });
 
-test("review: a layer an older ah stored counts as a fork's until GitHub has said whose it is", async () => {
+test("review: orders on layers an older ah stored wait until GitHub has said whose they are; the review opens and reads as before", async () => {
   const t = await setup();
   const head = await fromFork(t, { headRefName: 'feat' });
   await withGh(t.w, async () => {
@@ -2873,16 +2873,31 @@ test("review: a layer an older ah stored counts as a fork's until GitHub has sai
       await t.db.reviewLayer.updateMany({ where: { stackId: stack.id }, data: { fork: null } });
       await t.db.reviewLayer.update({ where: { stackId_pr: { stackId: stack.id, pr: 20 } }, data: { headRef: 'feat' } });
     };
-    await older();
+    // What the review shows, but for when GitHub was last read.
+    const shown = async () => {
+      const { syncedAt: _, syncError: __, ...v } = await t.svc.view(stack.id);
+      return { v, diffs: await Promise.all([20, 1].map((pr) => t.svc.layerDiff(stack.id, pr, 'this'))) };
+    };
     await t.setState((s) => void ((s as { limited?: boolean }).limited = true));
-    for (const pr of [20, 1]) {
-      const text = await t.svc.dispatchText(stack.id, pr, [], 'Look.', true);
-      assert.doesNotMatch(text, /git push|commit and push|--force-with-lease|check out|feat/, `#${pr}`);
-      assert.match(text, /\nPush nothing/);
-    }
-    await assert.rejects(t.svc.mergeText(stack.id, 'merge'), /no agent is asked to merge/);
-    await assert.rejects(t.svc.restackText(stack.id, 1), /ah doesn't know yet whether #1 is from this repository/);
-    await assert.rejects(t.svc.dispatch(stack.id, 20, { by: 'device:Mac', findingIds: [], text: 'Look.', newSession: { preset: 'claude' } }));
+    // The same rows, under their older names, with and without GitHub's word on them.
+    await older();
+    await t.db.reviewLayer.updateMany({ where: { stackId: stack.id }, data: { fork: false } });
+    const before = await shown();
+    await older();
+    const after = await shown();
+    assert.deepEqual(after.diffs, before.diffs);
+    assert.deepEqual(after.v, before.v);
+    const waits = /^No agent is asked yet: GitHub has to say first whether #[^.]* come from a fork, and it didn't answer\. ./;
+    const ask = { by: 'device:Mac', findingIds: [], text: 'Look.' };
+    for (const order of [
+      () => t.svc.dispatchText(stack.id, 20, [], 'Look.', true),
+      () => t.svc.dispatchText(stack.id, 1, [], 'Look.'),
+      () => t.svc.mergeText(stack.id, 'merge'),
+      () => t.svc.restackText(stack.id, 1),
+      () => t.svc.dispatch(stack.id, 20, { ...ask, newSession: { preset: 'claude' } }),
+      () => t.svc.dispatch(stack.id, 1, { ...ask, targetUid: 'u-agent' }),
+    ])
+      await assert.rejects(order, (e: Error) => waits.test(e.message) || assert.fail(e.message));
     assert.deepEqual([t.launched, t.sent], [[], []], 'nothing starts in code nobody vouched for');
     // GitHub answers again: asked first, also while this host was told to slow down, and yours is yours.
     await t.setState((s) => void ((s as { limited?: boolean }).limited = false));

@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { startAh, cleanup, http, until, sleep } from './helpers.ts';
 
 // An agent without hooks: it draws whatever file `screen` says, as a real one draws its prompt,
@@ -68,5 +70,48 @@ test('a waiting session says since when, through a narrower window and a restart
     assert.ok(answered > next, `${answered}: later than when it asked (${next})`);
   } finally {
     await cleanup(first);
+  }
+});
+
+test('a request ah sees before its hook reports it is one: then narrowed, and the next one its own', async () => {
+  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Claude', command: `exec ${process.execPath} agent.js`, match: '^node$', waitingPatterns: ['Do you want to proceed\\?'] }] });
+  try {
+    const cwd = `${ah.dir}/files`;
+    writeFileSync(`${cwd}/agent.js`, AGENT);
+    const draw = (command: string, cols: number) => writeFileSync(`${cwd}/screen`, `${'─'.repeat(cols)}\n Bash command\n${'╌'.repeat(cols)}\n ${command}\n${'╌'.repeat(cols)}\n Do you want to proceed?\n ❯ 1. Yes\n   2. No\n`);
+    writeFileSync(`${cwd}/screen`, 'Working on it\n');
+    const { id, uid } = (await http(ah, 'POST', '/api/windows', { body: { preset: 'claude', cwd } })).json();
+    ah.tmux('resize-window', '-t', id, '-x', '80', '-y', '40');
+    const win = async () => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+    const seen = (what: string, is: (w: any) => unknown) => until(async () => { const w = await win(); return w?.status === 'waiting' && is(w) ? w : null; }, 15_000, what);
+    await until(async () => (await win())?.agent === 'claude', 15_000, 'the agent');
+    const [socket, pid, pane] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id}').trim().split(' ');
+    /** Claude Code's own hook program, told what Claude tells it of a permission. */
+    const reports = (command: string, n: number) => {
+      const call = { tool_name: 'Bash', tool_input: { command }, tool_use_id: `toolu_0${n}` };
+      for (const said of [{ hook_event_name: 'PreToolUse', ...call }, { hook_event_name: 'PermissionRequest', ...call }, { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' }]) {
+        const r = spawnSync(process.execPath, [fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url)), 'claude'], { input: JSON.stringify({ session_id: 'c1', cwd, ...said }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+        assert.equal(r.status, 0, r.stderr);
+      }
+    };
+    draw('pnpm test --filter auth', 80);
+    const first = await seen('it asks, by its screen', (w) => w.statusSource === 'screen' && w.ask?.options?.length);
+    await sleep(2100);
+    reports('pnpm test --filter auth', 1);
+    const told = await seen('its hook told', (w) => w.statusSource === 'hook');
+    assert.notEqual(told.askId, first.askId, 'the id is not what tells');
+    assert.deepEqual([told.waitingSince, told.lastAskAt], [first.waitingSince, first.lastAskAt]);
+    ah.tmux('resize-window', '-t', id, '-x', '49', '-y', '40');
+    draw('pnpm test --filter auth', 49);
+    await sleep(2100);
+    const narrow = await win();
+    assert.deepEqual([narrow.status, narrow.waitingSince, narrow.lastAskAt], ['waiting', first.waitingSince, first.lastAskAt]);
+    // Straight to another.
+    draw('git push', 49);
+    reports('git push', 2);
+    const next = await seen('the next', (w) => w.lastAskAt !== first.lastAskAt);
+    assert.ok(next.lastAskAt > first.lastAskAt && next.waitingSince > first.waitingSince, JSON.stringify([next.waitingSince, first.waitingSince]));
+  } finally {
+    await cleanup(ah);
   }
 });

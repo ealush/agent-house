@@ -66,7 +66,7 @@ import {
   type ReviewEnv,
   type Verdict,
 } from './reviewer.ts';
-import { defaultOrder, descendants, forest, fromFork, planRoles, subtree, titleRole, validOrder, type Tree } from './stack.ts';
+import { defaultOrder, descendants, forest, fromFork, isOurs, planRoles, subtree, titleRole, validOrder, type Tree } from './stack.ts';
 import { resolveSession } from './owners.ts';
 import { ACTIVE_DISPATCH, buildStackView, checksOf, label, linkPlan, OPEN_FINDING, readLoosely, sameChangeAs, verdictOf, sentAt, whoSaid } from './view.ts';
 import { githubLimit } from '../githubLimit.ts';
@@ -476,14 +476,13 @@ const drafted = (text: string, stackId: string) => text.split('\n').some((l) => 
 const oneLine = (t: string) => t.replace(/[\x00-\x1f\x7f\u0085\u2028\u2029]+/g, ' ').trim();
 
 /** How an order names a layer. A fork's only by its number: a role can come from its title. */
-const called = (l: ReviewLayer) => (fromFork(l) ? `#${l.pr}` : label(l));
-const stranger = (l: { pr: number; fork: boolean | null }) => (l.fork ? `#${l.pr} comes from a fork` : `ah doesn't know yet whether #${l.pr} is from this repository`);
+const called = (l: ReviewLayer) => (isOurs(l) ? label(l) : `#${l.pr}`);
+const waiting = (l: ReviewLayer) => l.state === 'open' || l.state === 'skipped';
 /** The line on the forks in a review, in an order for the layers that are ours. */
 function leftOut(layers: ReviewLayer[]): string[] {
-  const forks = layers.filter((l) => fromFork(l) && (l.state === 'open' || l.state === 'skipped')).map((l) => `#${l.pr}`);
-  if (!forks.length) return [];
-  const [is, it, they, them] = forks.length > 1 ? ["aren't", 'come', "they're", 'them'] : ["isn't", 'comes', "it's", 'it'];
-  return [`${forks.join(', ')} ${is} this repository's own (${them === 'it' ? 'it' : 'they'} ${it} from a fork, or ah doesn't know yet that ${they} yours): leave ${them} out. Never check out, rebase, merge, run or push ${them}.`];
+  const forks = layers.filter((l) => !isOurs(l) && waiting(l)).map((l) => `#${l.pr}`);
+  const them = forks.length > 1 ? 'them' : 'it';
+  return forks.length ? [`${forks.join(', ')} ${forks.length > 1 ? 'come from forks' : 'comes from a fork'}: leave ${them} out. Never check out, rebase, merge, run or push ${them}.`] : [];
 }
 
 export class ReviewService {
@@ -753,8 +752,7 @@ export class ReviewService {
       if (linked) {
         const lv = await this.view(linked.id, { autoSync: false });
         // A fork's branch is none of this repository's.
-        const forks = new Set((await this.db.reviewLayer.findMany({ where: { stackId: linked.id, fork: true }, select: { pr: true } })).map((l) => l.pr));
-        const here = lv.layers.filter((l) => !forks.has(l.pr));
+        const here = lv.layers.filter((l) => !fromFork(l));
         if (here.length) found = { trunk: linked.trunk, branches: here.map((l) => l.headRef), source: 'chain' };
       }
     }
@@ -2139,17 +2137,20 @@ export class ReviewService {
   }
 
   /**
-   * A review's layers, for an order to an agent: each is this repository's own, or a fork's (`fromFork`).
-   * One an older ah stored doesn't say which: GitHub is asked first, and until it has said, it's a fork's.
+   * A review's layers, for an order to an agent: each is this repository's own (`isOurs`), or a fork's.
+   * One an older ah stored doesn't say which: GitHub is asked first, and while it doesn't answer, the order waits.
    * Every order starts here, and names, checks out, rebases, runs or pushes none of the forks (`leftOut`).
    */
   private async known(id: string): Promise<ReviewLayer[]> {
     const rows = () => this.db.reviewLayer.findMany({ where: { stackId: id }, orderBy: { position: 'asc' } });
+    const unsure = (layers: ReviewLayer[]) => layers.filter((l) => l.fork === null && waiting(l)).map((l) => `#${l.pr}`);
     const layers = await rows();
-    if (!layers.some((l) => l.fork === null && (l.state === 'open' || l.state === 'skipped'))) return layers;
+    if (!unsure(layers).length) return layers;
     // Asked for by hand, so also while GitHub has this host slow down.
-    await githubLimit.byHand(() => this.sync(id, true)).catch(() => {});
-    return rows();
+    const failed = await githubLimit.byHand(() => this.sync(id, true)).then(() => null, (err: Error) => err);
+    const now = await rows();
+    if (failed && unsure(now).length) throw new ReviewError(502, `No agent is asked yet: GitHub has to say first whether ${unsure(now).join(', ')} ${unsure(now).length > 1 ? 'come' : 'comes'} from a fork, and it didn't answer. ${failed.message}`);
+    return now;
   }
 
   /** The newest commit of the repository's own trunk: where a session for a fork starts. Not its base, which the contributor picks. */
@@ -2176,21 +2177,20 @@ export class ReviewService {
     const picked = findingIds.length ? await this.db.reviewFinding.findMany({ where: { stackId: id, id: { in: findingIds } }, orderBy: { id: 'asc' } }) : [];
     const decisions = await this.rules(id);
     const short = l.headSha.slice(0, 8);
-    const fork = fromFork(l);
-    const from = l.fork ? "from somebody's fork" : "ah doesn't know yet to be from this repository, so take it as somebody's fork";
+    const fork = !isOurs(l);
     const lines: string[] = [];
     // A session started for this knows nothing yet: where it is, how to push, and why the stack exists.
     if (fresh) {
       lines.push(
         fork
-          ? `You're a new session, started to look at a pull request to ${s.repo} ${from}, in a fresh worktree at the newest commit of this repository's own trunk, on a branch of its own.`
+          ? `You're a new session, started to look at a pull request to ${s.repo} from somebody's fork, in a fresh worktree at the newest commit of this repository's own trunk, on a branch of its own.`
           : `You're a new session, started to fix a pull request in ${s.repo}, in a fresh worktree at ${l.headRef}'s head (${short}) on a branch of its own. When you've fixed it, push it to ${l.headRef}: git push --force-with-lease origin HEAD:${l.headRef}. If git says a stack branch is checked out in another worktree, work on a detached HEAD of origin/<branch> and push the same way.`,
       );
       const why = await this.originText(s, null).catch(() => null);
       if (why) lines.push('', 'The stack was made in another session. Background, from that conversation:', why.split('\n').slice(0, 30).join('\n').slice(0, 4000));
       lines.push('');
     }
-    lines.push(`Review of ${called(l)}${fork ? (l.fork ? ', a pull request from a fork,' : `, a pull request ${from},`) : ` "${l.title}" (branch ${l.headRef})`} at ${read.slice(0, 8)}${read === l.headSha ? '' : ` (${short} was pushed since)`}.${picked.length ? ' Please fix:' : ''}`, '');
+    lines.push(`Review of ${called(l)}${fork ? ', a pull request from a fork,' : ` "${l.title}" (branch ${l.headRef})`} at ${read.slice(0, 8)}${read === l.headSha ? '' : ` (${short} was pushed since)`}.${picked.length ? ' Please fix:' : ''}`, '');
     const wrote = await this.headsOf(picked);
     picked.forEach((f, i) => {
       const where = f.path ? ` ${oneLine(f.path)}${f.lineStart ? `:${f.lineStart}${f.lineEnd && f.lineEnd !== f.lineStart ? `-${f.lineEnd}` : ''}${older(f, wrote, l)}` : ''}` : '';
@@ -2213,7 +2213,7 @@ export class ReviewService {
       return lines.join('\n');
     }
     rules.push(`- Keep the change within ${l.role || `#${l.pr}`}; check out ${l.headRef} first if you're on another branch.`);
-    const ours = layers.filter((x) => !fromFork(x));
+    const ours = layers.filter(isOurs);
     const nodes = ours.map((x) => ({ number: x.pr, headRefName: x.headRef, baseRefName: x.baseRef }));
     const above = descendants(nodes, pr, ours.map((x) => x.pr))
       .map((n) => ours.find((x) => x.pr === n)!)
@@ -2281,7 +2281,7 @@ export class ReviewService {
     // A commit nobody has here: refused before anything is stored or sent.
     if (input.shown?.head) await this.heldRevision(id, pr, input.shown);
     // Where a new session starts. For a fork's, in our own code of today: the agent would take the instructions and hooks of the folder it starts in.
-    const fromRef = !input.newSession ? '' : fromFork(l) ? await this.trunkTip(s) : l.headSha;
+    const fromRef = !input.newSession ? '' : isOurs(l) ? l.headSha : await this.trunkTip(s);
     if (input.newSession && !validSha(fromRef)) throw new ReviewError(409, `#${pr} has not been fetched yet`);
     let createdFinding: FindingView | undefined;
     const findingIds = [...input.findingIds];
@@ -2956,19 +2956,19 @@ export class ReviewService {
   async mergeText(id: string, method: string, upTo?: number): Promise<string> {
     const s = await this.stack(id);
     const layers = await this.known(id);
-    const ours = new Set(layers.filter((l) => !fromFork(l)).map((l) => l.pr));
+    const ours = new Set(layers.filter(isOurs).map((l) => l.pr));
     const v = await this.view(id);
     const open = v.layers.filter((l) => l.state === 'open');
     const end = upTo === undefined ? open.length - 1 : open.findIndex((l) => l.pr === upTo);
     if (end < 0) throw new ReviewError(upTo === undefined ? 409 : 404, upTo === undefined ? 'nothing left to merge' : `#${upTo} is not an open layer of this stack`);
     const todo = open.slice(0, end + 1).filter((l) => ours.has(l.pr));
-    if (!todo.length) throw new ReviewError(409, `${stranger(layers.find((l) => l.pr === open[end].pr) ?? { pr: open[end].pr, fork: null })}: no agent is asked to merge it, that's yours to do here`);
+    if (!todo.length) throw new ReviewError(409, `#${open[end].pr} comes from a fork: no agent is asked to merge it, that's yours to do here`);
     const how = method === 'squash' || method === 'rebase' ? method : 'merge';
     const tool = todo.some((l) => l.ghStack !== null) && (await this.ghStackHere(s.repoRoot));
     const head = (l: LayerView) => (l.current?.headSha ?? '').slice(0, 12);
     const lines = [
       // A review with a fork in it, closed or not, may be called by the fork's title: a stranger's words.
-      `Please merge the stack${layers.some(fromFork) ? '' : ` "${s.title}"`} (${s.repo}) into ${s.trunk}, bottom up, with ${how === 'merge' ? 'merge commits' : how === 'squash' ? 'squash merges' : 'rebase merges'}. Merge each pull request at the head I reviewed; if a branch has moved since, stop and tell me.`,
+      `Please merge the stack${!layers.every(isOurs) ? '' : ` "${s.title}"`} (${s.repo}) into ${s.trunk}, bottom up, with ${how === 'merge' ? 'merge commits' : how === 'squash' ? 'squash merges' : 'rebase merges'}. Merge each pull request at the head I reviewed; if a branch has moved since, stop and tell me.`,
       '',
       ...todo.map((l, i) => `${i + 1}. ${label(l)} "${l.title}": ${l.headRef} at ${head(l)}${l.ghStack !== null ? `, in GitHub stack #${l.ghStack}` : ''}`),
       '',
@@ -3015,7 +3015,7 @@ export class ReviewService {
     const s = await this.stack(id);
     const layers = await this.known(id);
     const l = await this.layer(id, pr);
-    if (fromFork(l)) throw new ReviewError(409, `${stranger(l)}${l.fork ? ': only its author can restack it' : ': refresh the review first'}`);
+    if (!isOurs(l)) throw new ReviewError(409, `#${pr} comes from a fork: only its author can restack it`);
     if (l.ghStack !== null) {
       const tool = await this.ghStackHere(s.repoRoot);
       return [
@@ -3057,7 +3057,6 @@ export class ReviewService {
         draft: l.draft,
         headRef: l.headRef,
         baseRef: l.baseRef,
-        fork: l.fork,
         base: cur?.baseSha ?? null,
         head: cur?.headSha ?? null,
         reviewed: rev ? { base: rev.baseSha, head: rev.headSha } : null,

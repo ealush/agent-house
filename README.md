@@ -69,8 +69,8 @@ your computer, with the accounts and settings you already have.
 
 ### Answer from your phone
 
-The exact command or question, with buttons. Get a notification when an agent needs you, answer in
-two taps, and it carries on.
+The command or question with the agent's own answers as buttons, and a warning when part of it may be
+missing. Get a notification when an agent needs you, answer in two taps, and it carries on.
 
 [Docs →](docs/features.md#inbox)
 
@@ -173,7 +173,7 @@ your go-ahead.
 
 ### Know what it costs
 
-Tokens and estimated cost by model, provider and day, and how close you are to your limits.
+Tokens and estimated cost by model, provider and day. For Codex, also how much of your limits is used.
 
 [Docs →](docs/features.md#usage)
 
