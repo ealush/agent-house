@@ -103,6 +103,8 @@ export class Push {
   private told = new Map<string, number | null>();
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
+  /** What browsers chose whose push service called them gone, by the address only they know: for their next one (renew). Until ah restarts. */
+  private gone = new Map<string, Pick<Device, 'events' | 'preview' | 'label'>>();
   /** Where a session's alert stands, or may (its title, the browsers' endpoints): told again when it no longer needs you, until they have it. */
   private webAlerted = new Map<string, { title: string; endpoints: Set<string>; /** Those whose push service never answered. */ unsure?: Set<string> }>();
   /** Of those, the ones from before ah started that it hasn't seen since. */
@@ -205,11 +207,14 @@ export class Push {
   /**
    * The browser replaced a subscription (its push service rotated it; sw.js `pushsubscriptionchange`,
    * or the page finding the host had forgotten it): the new one keeps the old one's events, name and
-   * preview, and the old one goes. One the host never had starts as a new device does, needs-you only.
+   * preview, and the old one goes. Also when the push service has called the old one gone already.
+   * One the host never had hears needs-you only, with no names: it may have asked for that.
    */
   renew(replaces: string, subscription: Subscription, label = '', signIn: string | null = null) {
-    const was = this.devices.get(replaces);
-    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was?.preview, signIn);
+    // Or ah was opened there first, and has said it.
+    const was = this.devices.get(replaces) ?? this.gone.get(replaces) ?? this.devices.get(subscription.endpoint);
+    this.gone.delete(replaces);
+    this.subscribe(subscription, was?.events ?? { waiting: true, done: false }, was?.label || label, was ? was.preview : 'private', signIn);
     if (replaces === subscription.endpoint) return;
     for (const told of this.webAlerted.values()) if (told.endpoints.delete(replaces)) told.endpoints.add(subscription.endpoint);
     this.persistTold();
@@ -552,8 +557,11 @@ export class Push {
       (): Went => 'taken',
       (err): Went => {
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
-        if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
-        else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+        if (err?.statusCode === 404 || err?.statusCode === 410) {
+          const { events, preview, label } = this.devices.get(endpoint) ?? d;
+          this.gone.set(endpoint, { events, preview, label });
+          this.unsubscribe(endpoint);
+        } else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
         return !err?.statusCode ? (NO_WAY.has(err?.code) ? 'later' : 'unsure') : NEVER.has(err.statusCode) ? 'never' : 'later';
       },
     );

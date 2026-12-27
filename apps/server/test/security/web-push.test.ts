@@ -56,6 +56,16 @@ test('a browser that signs in anew takes its alerts along as ah is opened there'
   await until(() => kept('moves')?.signIn === id, 4000, 'by the new one');
 });
 
+test('a new subscription that says no more than that it is one shows no names until ah is opened there', async () => {
+  const { cookie } = await browser('renewed');
+  const add = async (n: string, body: object) => assert.equal((await http(ah, 'POST', '/api/push/subscribe', { cookie, body: { subscription: sub(n), ...body } })).status, 200);
+  const said = async (n: string) => (await http(ah, 'POST', '/api/push/status', { cookie, body: { endpoint: sub(n).endpoint } })).json();
+  await add('nameless', {});
+  assert.deepEqual(await said('nameless'), { events: { waiting: true, done: false }, preview: 'private' });
+  await add('from-nowhere', { replaces: 'https://push.example/nobody-knows' });
+  assert.deepEqual(await said('from-nowhere'), { events: { waiting: true, done: false }, preview: 'private' });
+});
+
 test('a sign-in that runs out stops its alerts, and keeps the choices for the next one', async () => {
   const idle = await startAh({ auth: { idleHours: 4 / 3600 } });
   try {
