@@ -287,7 +287,7 @@ test('phone: an app left only its alerts says so, with the day they end, and sig
   const page = await ctx.newPage();
   await page.route('**/api/auth/overview', async (r) => {
     const o = await (await r.fetch()).json();
-    o.sessions.push({ ...o.sessions[0], id: 'idle', label: 'Old iPhone', via: 'native', current: false, native: true, alertsOnly: true, expiresAt: new Date(2031, 4, 9, 12).getTime() });
+    o.sessions.unshift({ ...o.sessions[0], id: 'idle', label: 'Old iPhone', via: 'native', current: false, native: true, alertsOnly: true, expiresAt: new Date(2031, 4, 9, 12).getTime() });
     return r.fulfill({ json: o });
   });
   await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'networkidle' });
