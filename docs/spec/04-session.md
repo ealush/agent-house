@@ -349,6 +349,7 @@ Approve and Deny) answers a request only once that has been on the page for 0.4 
 a digit in one breath is for nobody, and nothing shows for it. The time is the request's, whatever is drawn anew in it.
 The same key pressed again and again from too early on is taken as soon as the 0.4 s are over; with any other key among
 them it's words, and so is a digit or letter within 0.25 s of itself ("22 things").
+An answer written in the box waits as long, sent by Enter or by a press on Send: too soon, it stays in the box and a notice says why.
 While the question has the keyboard and none of its answers does, a letter is never an answer (web), not even one's own key: *yes but use
 pnpm* approves nothing. A letter or a paste begins your message there: it goes in the box, with all that follows it, digits too, unless a mouse left the keyboard there (below). **Reply** goes back to the question.
 In the Inbox and under the terminal, where there's no box, a letter does nothing. An answer's own letter gives it once an arrow or Tab is on one
@@ -432,27 +433,46 @@ in words, and "Answer in terminal" switches view.
 
 ### VIEW-7 · Composer — shipped
 
-GUI only (the terminal is its own input). One slim field, 48 px high for a pointer and 56 for a finger: **+** in its leading corner, the
-words, then (with a pointer) the options, the microphone and Send. One flat opaque fill with no edge,
-shadow or ring (a shade stronger while you write): a capsule while it's one line, corners of 24 once it grows. Its placeholder is one short
-line at every size and says only what Send does now; the model is in the options, the keys are in
-the buttons' tooltips. While the agent works the box keeps still: the header's ring and the
-conversation's "Working" line say so.
+GUI only (the terminal is its own input). Your words stay where they are, and what helps with them opens above. On the web
+the box is your words over its **bottom line**: **+**, then the model and effort your words go to ("Opus 5.6 · High"), then
+at the end the microphone and Send. The box grows upward, so the bottom line never moves as you write. With a pointer it
+always stands like that. Under a finger it's one line of 56 px (+, the words, the microphone) until you're in it, and again
+once it's empty and you've left it for 400 ms, so a press meant for what's over it lands first. With a request over it, it
+keeps the shape it has, whoever comes and goes, so its answers never move for a touch: the one line then holds your words
+too, with the settings and Send, until they need a second or a file comes in. With nothing to send the microphone has the
+corner. While the agent works and nothing is written, Stop has it with a pointer, as Send does, the microphone left of it;
+under a finger Stop is left of the microphone, which stays. A second press on Send, within 700 ms, is for neither. Its fill
+is opaque and flat (a shade stronger while you write), with a hairline and a soft shadow: a capsule while it's one line, else corners of 24. What
+opens from the bottom line stands on the box as part of it (its width, its fill, its corners at the top) and moves neither
+the box nor the conversation, and is over the queue. A shell's box, the Chief's and the app's are one slim field, 48 px high
+for a pointer and 56 for a finger, with no edge or shadow and the settings behind one button.
+
+The placeholder is one short line at every size and says only what Send does now. While the agent works the box keeps
+still: the header's ring and the conversation's "Working" line say so.
 
 | State | Placeholder | Main button |
 |---|---|---|
 | idle / done | "Message Claude Code" | Send ↑ |
-| working | "Add to the queue" | Stop ■ (Queue while typing) |
+| working | "Say what's next" (the app: "Add to the queue") | Stop ■; Send ↑ once you write (the app: Queue) |
+| working, and your words go now | the same | "Stop and send" |
 | waiting | a reply answers the prompt | Send |
 | ended | typing resumes it | Send (resumes) |
 
+- **When your words go** (web, `WhenMenu.tsx`): while the agent works and there's something to send, the bottom line says
+  **After this turn** beside the settings. Pressed, or with Send held for 450 ms, it offers two rows over your words: **Stop
+  and send now**, with what that cuts off ("It stops editing src/x.ts"), and **After this turn**, with how long it has been
+  at it. Choosing sends nothing: an Enter held, or pressed twice, on a choice in any menu of the box only chooses, and closed
+  without one the keyboard is back in your words. With "now" the line says **Now** and Send says **Stop and send**, so nothing stops a turn
+  without saying it; Enter does what Send says. The choice is for that one message and that one turn: sent, emptied, or the turn over, it's
+  "After this turn" again, also when the next one begins at once; and if that happens while the message is on its way, nothing is stopped and it waits. ⌘Return (Ctrl+Enter) stops and sends without asking, as before.
 - **+** (`AddMenu.tsx`): attach files, mention a file (`@`), the agent's commands (`/`), the
   session's actions, the previous message (↑), and **recent messages**, sent from every device,
-  newest first.
-- **Options**: one button at the box's end, and one menu: Model, Effort, Permissions (SES-11) and
-  the session's commits, each with what it's at, over the button (a sheet on a phone); the box
-  stays where it is. On an upright phone one line of
-  words takes the button's room, and it's in **+** meanwhile; past a line the words have the box's
+  newest first. On a narrow phone, with something written or the agent at work, its **Session settings** too.
+- **Options**: one button, which on the web says the model and effort in force, and one menu: Model, Effort, Permissions
+  (SES-11) and the session's commits, each with what it's at, over the button (a sheet on a phone); the box
+  stays where it is. On the web the button is always there, one press away: where a phone has no room for its words (one line,
+  or when your words go stands beside it) it's the sliders alone, with the same name for a screen reader.
+  In the app, on an upright phone, one line of words takes the button's room; past a line the words have the box's
   whole width, over a row of all its buttons, until it's empty.
 - **Send** is the box's one pink thing; **Stop** stands in its place, neutral, while there's
   nothing to send.

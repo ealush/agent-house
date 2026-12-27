@@ -88,7 +88,7 @@ test('desktop: what the session committed: Commits among the box’s options ope
   execFileSync('git', ['-C', cwd, 'add', 'notes.md']);
   execFileSync('git', ['-C', cwd, '-c', 'user.name=Fixer', '-c', 'user.email=fixer@example.com', 'commit', '-q', '-m', 'Write the notes']);
   const { ctx, page, errors } = await host.open({ viewport: { width: 1440, height: 900 } }, host.agentUid!);
-  await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+  await page.getByRole('button', { name: /^Session settings(:|$)/ }).click();
   const commitsRow = page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Commits/ });
   await commitsRow.waitFor({ timeout: 20_000 });
   assert.equal((await commitsRow.innerText()).replace(/\s+/g, ' ').trim(), 'Commits 1');

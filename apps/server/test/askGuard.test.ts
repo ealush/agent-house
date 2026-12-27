@@ -127,6 +127,10 @@ test('a key answers only what has stood long enough to be read; a pointer has it
   assert.equal(readable(-Infinity), true, 'nothing is asked');
   pointed(5_400_000);
   assert.equal(readable(5_399_990), true);
+  // On Send, under an answer in words, it's not on the request: that has to have stood too.
+  assert.equal(readable(5_399_990, SETTLE_MS, true), false, 'Send, just after it came');
+  assert.equal(readable(5_400_000 - SETTLE_MS, SETTLE_MS, true), true, 'Send, once it could be read');
+  assert.equal(readable(5_399_400, 1000, true), false, 'Send, on what it asks next after your answer');
 });
 
 test('the same key pressed again and again counts by each press: the first after 0.4 s is taken', () => {

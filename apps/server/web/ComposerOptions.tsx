@@ -24,12 +24,12 @@ export function inForce({ modelLabel, effort }: Pick<Launch, 'modelLabel' | 'eff
 }
 
 /** Where the menu opens (styles.css): from a button in the box, up over the box, clear of its edge, with the button's end;
- *  from a value under the box, down. On a phone it's a sheet, and this says nothing. */
-export function anchorFor(at: HTMLElement, below = false): React.CSSProperties {
+ *  from a value under the box, down; `start`: with the button's start. On a phone it's a sheet, and this says nothing. */
+export function anchorFor(at: HTMLElement, below = false, start = false): React.CSSProperties {
   const r = at.getBoundingClientRect();
   const top = (at.closest('.composer') ?? at).getBoundingClientRect().top;
   return {
-    '--anchor-left': `${Math.round(Math.max(12, Math.min(below ? r.left : r.right - 360, innerWidth - 372)))}px`,
+    '--anchor-left': `${Math.round(Math.max(12, Math.min(below || start ? r.left : r.right - 360, innerWidth - 372)))}px`,
     ...(below ? { '--anchor-top': `${Math.round(r.bottom + 4)}px` } : { '--anchor-bottom': `${Math.round(innerHeight - top + 8)}px` }),
   } as Record<string, string> as React.CSSProperties;
 }
@@ -38,13 +38,13 @@ export function anchorFor(at: HTMLElement, below = false): React.CSSProperties {
  * The box's one options button, and its menu: each setting with what it's at, and what the session
  * committed; a popover over the button, a sheet on a phone.
  */
-export const ComposerOptions = memo(function ComposerOptions({ launch, settings, commits, onCommits, active, openFrom }: { launch: Launch; /** The session has any to choose. */ settings: boolean; commits: number; onCommits: () => void; active: boolean; /** Opens it from elsewhere: the box's +, on a phone whose words have the button's room. */ openFrom: React.RefObject<(() => void) | null> }) {
+export const ComposerOptions = memo(function ComposerOptions({ launch, settings, commits, onCommits, active, openFrom, short = false }: { launch: Launch; /** The session has any to choose. */ settings: boolean; commits: number; onCommits: () => void; active: boolean; /** Opens it from elsewhere: the box's +. */ openFrom: React.RefObject<(() => void) | null>; /** No room for what it's at: its button is the sign alone. */ short?: boolean }) {
   const { preset, models, model, modelLabel, effort, mode, levels, choose, chooseMode, openSettings } = launch;
   const [section, setSection] = useState<'settings' | 'model' | 'effort' | 'permissions' | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<React.CSSProperties | undefined>(undefined);
   const show = (to: 'settings' | 'model' | 'effort') => {
-    if (button.current) setAnchor(anchorFor(button.current));
+    if (button.current) setAnchor(anchorFor(button.current, false, true));
     setSection(to);
   };
   openFrom.current = () => show('settings');
@@ -106,8 +106,8 @@ export const ComposerOptions = memo(function ComposerOptions({ launch, settings,
   const title = section === 'model' ? 'Model' : section === 'effort' ? 'Effort' : section === 'permissions' ? 'Permissions' : 'Session settings';
   return (
     <>
-      <button ref={button} type="button" className="icon-btn composer-options-btn" aria-label="Session settings" aria-haspopup="dialog" aria-expanded={!!section} title={settings ? ['Model, effort and permissions', inForce(launch).join(', ')].filter(Boolean).join('\n') : 'Commits'} onMouseDown={(e) => e.preventDefault()} onClick={() => show('settings')}>
-        <Icon name="sliders" size={18} />
+      <button ref={button} type="button" className="icon-btn composer-options-btn" aria-label={['Session settings', settings && inForce(launch).join(', ')].filter(Boolean).join(': ')} aria-haspopup="dialog" aria-expanded={!!section} title={settings ? ['Model, effort and permissions', inForce(launch).join(', ')].filter(Boolean).join('\n') : 'Commits'} onMouseDown={(e) => e.preventDefault()} onClick={() => show('settings')}>
+        {!short && settings && inForce(launch).length ? <span>{inForce(launch).join(' · ')}</span> : <Icon name="sliders" size={18} />}
       </button>
       {section && createPortal(
         <Sheet label="Session settings" title={title} className="composer-options" style={anchor} onClose={close}

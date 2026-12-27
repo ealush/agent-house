@@ -119,10 +119,11 @@ export function mayAnswer(shown: number, came = shown, landed = came): boolean {
  * Whether you can have read by now a request that came on screen at `came`: a key answers only after it has stood there as long as
  * a press must wait (`rest`), however you came to it. Alt+Down onto a waiting session and a digit in the same breath
  * is for nobody. Pressed again and again, one and the same key counts by each press's own time, or it would be refused for
- * as long as you go on; not so words, whose letters are for no answer. A pointer's press is judged by where it comes down (still.ts, standing.ts), a screen reader's by the reader.
+ * as long as you go on; not so words, whose letters are for no answer. A pointer's press is judged by where it comes down (still.ts, standing.ts), a screen reader's by the reader;
+ * one that isn't on the request (`beside`: Send, under an answer in words) waits as a key does.
  */
-export const readable = (came: number, rest = SETTLE_MS): boolean =>
-  by === 'pointer' || began - came >= rest || (only !== null && !quick && began >= came && own - came >= rest);
+export const readable = (came: number, rest = SETTLE_MS, beside = false): boolean =>
+  (by === 'pointer' && !beside) || began - came >= rest || (only !== null && !quick && began >= came && own - came >= rest);
 
 /** The key press being handled now, if one is. */
 let handling: number | null = null;
@@ -134,7 +135,7 @@ export const landing = (): number => handling ?? performance.now();
 let back = -Infinity;
 
 /** `mayAnswer` for a key that needn't be on the question to answer it (a shortcut, the message box): nor was the question on top while a dialog over it was going. */
-export const mayAnswerFromAfar = (shown: number, came: () => [at: number, rest: number]): boolean => readable(...came()) && mayAnswer(shown, back);
+export const mayAnswerFromAfar = (shown: number, came: () => [at: number, rest: number], beside = false): boolean => readable(...came(), beside) && mayAnswer(shown, back);
 
 /**
  * A dialog gives the keyboard back as it starts to go, sooner than you can see where it went (letGo.ts).

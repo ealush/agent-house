@@ -36,7 +36,7 @@ const now = Math.floor(Date.now() / 1000);
 const [ORBIT, ATLAS] = ['bbe90020', 'bbe90021'];
 type Question = { id: string; title: string; body?: string; options?: string[]; uid?: string; ago?: number };
 type Over = { id: string; title: string; event?: string; text: string; ago?: number };
-type Now = { asks?: Question[]; over?: Over[]; /** Orbit is at a prompt of its own. */ prompt?: boolean; /** The command it asks for, as its card has it, and those open in its chat. */ runs?: { asks: string; /** With the note that part of it may be missing. */ noted?: boolean; open: string[] }; /** Its messages. */ messages?: number; draft?: string };
+type Now = { asks?: Question[]; over?: Over[]; /** Orbit is at a prompt of its own, by its name if it isn't the first. */ prompt?: boolean | string; /** The command it asks for, as its card has it, and those open in its chat. */ runs?: { asks: string; /** With the note that part of it may be missing. */ noted?: boolean; open: string[] }; /** Its messages. */ messages?: number; draft?: string };
 const WHERE: Question = { id: 'jr-where', title: 'Where should the nightly copy go?', body: 'Both have room. The notes are at https://orbit.example/notes/12', options: ['The studio disk', 'The atlas share'], ago: 60 };
 const WHEN: Question = { id: 'jr-when', title: 'When should it run?', options: ['At night', 'At noon'], ago: 30 };
 
@@ -53,8 +53,8 @@ function stateOf(c: Now) {
     const waits = i === 0 && (c.prompt || !!c.runs);
     return {
       ...one, uid, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: uid, status: waits ? 'waiting' : i ? 'idle' : 'busy', limit: null, queued: 0, unsent: 0, draft: null, supervision: null, pinned: false,
-      lastActive: now - 60, busySince: i || waits ? null : now - 5, turnSince: now - 300, askId: waits ? 'own' : null, answerable: !!waits,
-      ask: waits ? { kind: 'command', text: 'Bash command\n\n  ./copy.sh\n  Copy it\n\nDo you want to proceed?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] } : null,
+      lastActive: now - 60, busySince: i || waits ? null : now - 5, turnSince: now - 300, askId: waits ? (typeof c.prompt === 'string' ? c.prompt : 'own') : null, answerable: !!waits,
+      ask: waits ? { kind: 'command', text: `Bash command\n\n  ./${typeof c.prompt === 'string' ? c.prompt : 'copy'}.sh\n  Copy it\n\nDo you want to proceed?`, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] } : null,
       ...(waits && c.runs ? {
         detail: c.runs.noted ? null : `$ ${c.runs.asks}`,
         ask: { kind: c.runs.noted ? 'tool' : 'command', cut: !!c.runs.noted, text: `${c.runs.noted ? '(Part of this may be missing: read it in the terminal.)\n' : ''}Bash command\n${c.runs.asks.split('\n').map((l) => `  ${l}`).join('\n')}\n  Tidy up\nDo you want to proceed?`, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] },
@@ -124,6 +124,9 @@ async function open(first: Now, { at = `#${ORBIT}`, view = 'gui', phone = false,
   return { ctx, page, errors, posts, go, says, entry };
 }
 
+const until = async (is: () => boolean, what: string) => {
+  for (const end = Date.now() + 8000; !is(); await new Promise((r) => setTimeout(r, 20))) assert.ok(Date.now() < end, what);
+};
 const card = (page: Page, title: string) => page.locator('.gui .card-decision', { hasText: title });
 const y = (page: Page, sel: string) => page.locator(sel).first().evaluate((e) => Math.round(e.getBoundingClientRect().y));
 const box = (page: Page) => page.locator('.composer [contenteditable="true"], .composer textarea').first();
@@ -207,6 +210,43 @@ for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: you ans
     await press(WHEN.title);
     await page.waitForTimeout(150);
     assert.deepEqual(posts.map((p) => p.path.split('/').at(-2)), [WHERE.id, WHEN.id], 'then it takes one');
+    assert.deepEqual(errors, []);
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'}: you answer in words, and what it asks next comes: the same words sent again within the second are held, stay in the box, and it says so`, { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, errors, posts, go } = await open({ prompt: true }, { phone });
+  try {
+    await stood(page.locator('.gui .approval .ask-option').first());
+    const send = async () => {
+      if (!phone) return page.keyboard.press('Enter');
+      await page.locator('.composer .send-btn').tap();
+    };
+    await box(page).click();
+    await page.waitForTimeout(1100);
+    await page.keyboard.type('1');
+    await send();
+    await until(() => posts.length === 1, 'the answer');
+    await go({});
+    await page.locator('.gui .approval').first().waitFor({ state: 'detached' });
+    await go({ prompt: 'drop' });
+    await page.locator('.gui .approval', { hasText: 'drop.sh' }).waitFor();
+    const came = Date.now();
+    await page.keyboard.type('1');
+    await page.waitForTimeout(Math.max(0, came + 600 - Date.now()));
+    await send();
+    const late = Date.now() - came;
+    await page.waitForTimeout(150);
+    assert.ok(late < 950, `sent in time: ${late} ms`);
+    assert.deepEqual(posts.map((p) => [p.path.split('/').at(-1), p.body.text]), [['send', '1']], `it had stood for ${late} ms`);
+    assert.equal(await box(page).inputValue(), '1', 'the words stay');
+    await page.locator('.toast', { hasText: 'just asked something' }).waitFor();
+    await page.waitForTimeout(Math.max(0, came + 1300 - Date.now()));
+    await send();
+    await until(() => posts.length === 2, 'then it goes');
+    assert.equal(posts[1]!.body.prompt, 'drop', 'for the one that stands there');
     assert.deepEqual(errors, []);
   } finally {
     await ctx.close();

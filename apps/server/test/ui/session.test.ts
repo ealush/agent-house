@@ -662,15 +662,15 @@ test("desktop: a file that doesn't upload brings the message back to the box", {
   await ctx.close();
 });
 
-test('desktop: Ctrl+Enter sends now while the agent works, and Queue’s tooltip says so', { skip, timeout: 120_000 }, async () => {
+test('desktop: Ctrl+Enter sends now while the agent works, and Send’s tooltip says so', { skip, timeout: 120_000 }, async () => {
   const uid = await session('Send now');
   const { ctx, page, errors } = await open(desktop, uid);
   const box = page.getByRole('textbox', { name: 'Message', exact: true });
   await say(uid, 'SLOW 120000 refactor');
   await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
-  await until(async () => (await box.getAttribute('placeholder')) === 'Add to the queue', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
+  await until(async () => (await box.getAttribute('placeholder')) === 'Say what’s next', 10_000, `what Send will do, and no keys (${await box.getAttribute('placeholder')})`);
   await box.fill('Stop that and do this instead');
-  assert.match((await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title')) ?? '', /Ctrl\+↵ sends now/);
+  assert.match((await page.getByRole('button', { name: 'Send after this turn', exact: true }).getAttribute('title')) ?? '', /Ctrl\+↵ stops it and sends now/);
   const now = page.waitForRequest((r) => r.method() === 'POST' && /\/queue\/[^/]+\/send-now$/.test(r.url()), { timeout: 15_000 });
   await box.press('Control+Enter');
   await now;
@@ -1792,7 +1792,7 @@ test('a message you queue moves the conversation once: its row comes in the heig
         };
         look();
       });
-      await page.getByRole('button', { name: 'Queue', exact: true }).click();
+      await page.getByRole('button', { name: 'Send after this turn', exact: true }).click();
       await page.locator('.queue-row.pending').getByText('Queuing…').waitFor();
       if (shots && i === 0) await page.screenshot({ path: join(shots, `${name}-queuing.png`) });
       await page.locator('.queue-row:not(.pending)').nth(i).waitFor();
@@ -1833,14 +1833,14 @@ test('the queue is a card over the message box, its messages on one edge: a phon
         return Math.round(range.getBoundingClientRect().left);
       }));
       assert.equal(new Set(starts.slice(queued === 2 ? 1 : 0)).size, 1, `${name}, ${queued} queued: one edge, ${starts}`);
-      // And on the box's own: its marks over the plus, its words over the box's.
+      // And on the box's own: its marks over the plus, its words over the box's where that is one line (with a pointer they're over the plus).
       const [mark, plus, words, field0] = await page.evaluate(() => {
         const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
         const [mark, plus] = ['.queue-mark .icon', '.composer .icon-btn .icon'].map(at).map((r) => r.x + r.width / 2);
         const box = document.querySelector<HTMLElement>('.composer textarea')!;
         return [mark, plus, at('.queue-title').x, box.getBoundingClientRect().x + parseFloat(getComputedStyle(box).paddingLeft)];
       });
-      assert.ok(Math.abs(mark - plus) <= 1 && Math.abs(words - field0) <= 1, `${name}: in line with the message box, ${[mark, plus, words, field0]}`);
+      assert.ok(Math.abs(mark - plus) <= 1 && (name === 'computer' || Math.abs(words - field0) <= 1), `${name}: in line with the message box, ${[mark, plus, words, field0]}`);
       const box = (await tray.boundingBox())!;
       const composer = (await page.getByRole('form', { name: 'Message composer' }).boundingBox())!;
       const gap = composer.y - (box.y + box.height);
@@ -1892,7 +1892,8 @@ test('phone and iPad: the conversation ends over the queue, with none of it betw
       const where = `${name} ${theme}${folded ? ' folded' : ''}`;
       for (const conversation of [left, wide]) assert.deepEqual(conversation.slice(0, 3), [255, 0, 0], `${where}: the conversation, over its corners`);
       assert.deepEqual(over, ground, `${where}: faded out before the queue`);
-      places.forEach((place, i) => assert.deepEqual(place, ground, `${where}: place ${i}, the page's ground`));
+      // The box's own shadow is all that may be on it.
+      places.forEach((place, i) => assert.ok(place.every((level, c) => Math.abs(level - ground[c]) <= 4), `${where}: place ${i}, the page's ground: ${place} for ${ground}`));
     }
     assert.deepEqual(errors, []);
     await ctx.close();

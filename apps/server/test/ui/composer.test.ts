@@ -199,8 +199,8 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
   for (const [name, options] of [['phone', devices['iPhone 15 Pro']], ['landscape', devices['iPhone 15 Pro landscape']], ['ipad', devices['iPad Pro 11']]] as const) {
     const { ctx, page, composer, input, errors } = await open(options);
     await input.fill('Keep this draft while choosing settings');
-    // Behind the box's one options button. On an upright phone a longer draft has the box's whole
-    // width, over its buttons; one line gives them its room, and the options are in the box's +.
+    // Behind the button that says the model and effort. The words have the box's whole width, over its buttons;
+    // a phone's empty box is one line, with no room for them: there the button is a sign, and still one press away.
     if (name === 'phone') {
       const at = (sel: string) => composer.locator(sel).evaluate((el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, width: r.width }; });
       const [words, plus, box] = [await at('textarea'), await at('.composer-add'), (await composer.boundingBox())!];
@@ -210,13 +210,19 @@ test('touch: settings are a sheet with Back on phones, landscape and iPad; draft
       assert.ok((await at('textarea')).bottom <= (await at('.composer-add')).top + 1, 'back under a line, it stays where it is');
       await input.fill('');
       await input.fill('Keep this');
-      assert.equal(await composer.locator('.composer-options-btn').isVisible(), false);
+      // In + too, while its button is the sign alone beside your words.
       await composer.getByRole('button', { name: 'Add to message', exact: true }).tap();
-      await composer.getByRole('menuitem', { name: 'Session settings', exact: true }).waitFor();
+      await composer.getByRole('menuitem', { name: 'Session settings', exact: true }).tap();
+      await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Model/ }).waitFor();
       await page.keyboard.press('Escape');
+      await page.getByRole('dialog', { name: 'Session settings', exact: true }).waitFor({ state: 'detached' });
+      await input.fill('');
+      await input.blur();
+      await until(async () => (await composer.boundingBox())!.height === 56, 3000, 'one line again');
+      assert.ok(await composer.locator('.composer-options-btn').isVisible(), 'the settings are beside your words');
       await input.fill('Keep this draft while choosing settings');
     }
-    await composer.getByRole('button', { name: 'Session settings', exact: true }).tap();
+    await composer.getByRole('button', { name: /^Session settings(:|$)/ }).tap();
     // Each setting with what it's at; it opens its own page, and Back goes to the list of them.
     const sheet = page.getByRole('dialog', { name: 'Session settings', exact: true });
     await sheet.getByRole('button', { name: /^Model\s*\S/ }).tap();
@@ -290,7 +296,7 @@ async function sendWithFirst(page: import('playwright-core').Page, composer: imp
   });
   await input.fill(said);
   // Queue, while the agent works.
-  await composer.getByRole('button', { name: /^(Send|Queue)$/ }).click();
+  await composer.getByRole('button', { name: /^Send( after this turn)?$/ }).click();
   return bodies;
 }
 const lostAnswer = async (route: import('playwright-core').Route) => {
@@ -709,7 +715,7 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
   await (await history).finished();
   // The settings are in the options button's menu; the box's + holds Previous message (and ↑ still recalls).
   assert.equal(await composer.locator('.tool-chip:visible').count(), 0);
-  await composer.getByRole('button', { name: 'Session settings', exact: true }).click();
+  await composer.getByRole('button', { name: /^Session settings(:|$)/ }).click();
   const settings = page.getByRole('dialog', { name: 'Session settings', exact: true });
   await until(async () => (await settings.locator('.composer-option-row').count()) === 3, 3000, 'the three settings');
   await page.keyboard.press('Escape');
@@ -742,11 +748,11 @@ test('desktop: chips and Enter-to-send remain, and recall returns to the unsent 
   await ctx.close();
 });
 
-// The app's ComposerBox: one slim field of glass, + in its leading corner and the microphone and
-// Send in its trailing one, centred on a line of text (on the last line of a longer one); Send
-// only once there's something to send; the settings in one menu over the box, which stays where it is.
+// A session's box: your words over a bottom line of +, what they go to, the microphone and Send. With a pointer it always
+// stands so; a finger's empty one is one line, + and the microphone in its corners. Send comes up only once there's something
+// to send, and that line stays where it is; the settings in one menu over the box, which stays too.
 for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15 Pro']], ['ipad', devices['iPad Pro 11']]] as const) {
-  test(`${name}: the box is one slim field of glass, its controls in its corners on the text's line, Send only with something to send, the settings in one menu`, { skip, timeout: 60_000 }, async () => {
+  test(`${name}: the box is your words over a bottom line that stays put, one line at rest under a finger, Send only with something to send, the settings in one menu`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page, composer, input, errors } = await open(options);
     const touch = name !== 'desktop';
     const press = (l: import('playwright-core').Locator) => (touch ? l.tap() : l.click());
@@ -755,49 +761,57 @@ for (const [name, options] of [['desktop', { viewport: { width: 1440, height: 90
     const add = composer.getByRole('button', { name: 'Add to message', exact: true });
     const corner = composer.locator('.composer-actions');
     const send = composer.getByRole('button', { name: 'Send', exact: true });
+    const settings = composer.getByRole('button', { name: /^Session settings(:|$)/ });
 
-    // Who it goes to, and nothing else (once an earlier test's turn has ended: until then it's "Add to the queue").
+    // Who it goes to, and nothing else (once an earlier test's turn has ended: until then it's "Say what's next").
     await composer.getByPlaceholder(/^Message [\w ]+$/).waitFor();
-    assert.equal(await composer.getByRole('button', { name: 'Session settings', exact: true }).count(), 1);
     const rest = await at(composer);
-    assert.equal(rest.height, touch ? 56 : 48, `a line's box is slim: ${rest.height}`);
     const field = await at(input);
-    for (const [what, b] of [['+', await at(add)], ['the trailing corner', await at(corner)]] as const) {
-      assert.ok(Math.abs(middle(b) - middle(rest)) <= 2, `${what} is centred in a one-line box: ${middle(b)} vs ${middle(rest)}`);
+    if (touch) {
+      assert.equal(rest.height, 56, `at rest it's one line: ${rest.height}`);
+      const sliders = await at(settings);
+      assert.ok(sliders.width >= 44 && sliders.height >= 44, `the settings are one press away, under a finger: ${JSON.stringify(sliders)}`);
+      for (const [what, b] of [['+', await at(add)], ['the settings', sliders], ['the trailing corner', await at(corner)]] as const) {
+        assert.ok(Math.abs(middle(b) - middle(rest)) <= 2, `${what} is centred in a one-line box: ${middle(b)} vs ${middle(rest)}`);
+      }
+      assert.ok((await at(add)).x + (await at(add)).width <= field.x + 1 && (await at(corner)).x >= field.x + field.width - 1, 'the text sits between the corners');
+    } else {
+      assert.ok(rest.height <= 88, `two lines and no more: ${rest.height}`);
+      assert.equal(await settings.count(), 1);
+      assert.ok(field.y + field.height <= (await at(add)).y + 1, 'the words are over the line');
     }
-    assert.ok((await at(add)).x + (await at(add)).width <= field.x + 1 && (await at(corner)).x >= field.x + field.width - 1, 'the text sits between the corners');
     assert.equal(await send.count(), 0, 'nothing to send: no Send');
     assert.equal(await composer.locator('.tool-chip:visible, .composer-model:visible').count(), 0, 'the settings are not in the box');
-    const flat = await composer.evaluate((el) => (({ backgroundImage, borderTopWidth, boxShadow, borderTopLeftRadius }) => ({ backgroundImage, borderTopWidth, boxShadow, radius: parseFloat(borderTopLeftRadius) }))(getComputedStyle(el)));
-    assert.deepEqual({ ...flat, radius: flat.radius >= rest.height / 2 }, { backgroundImage: 'none', borderTopWidth: '0px', boxShadow: 'none', radius: true }, 'one flat fill, a capsule while it is one line');
+    const flat = await composer.evaluate((el) => (({ backgroundImage, borderTopWidth, borderTopLeftRadius }) => ({ backgroundImage, borderTopWidth, radius: parseFloat(borderTopLeftRadius) }))(getComputedStyle(el)));
+    assert.deepEqual({ ...flat, radius: touch ? flat.radius >= rest.height / 2 : flat.radius === 24 }, { backgroundImage: 'none', borderTopWidth: '0px', radius: true }, 'one flat fill, a capsule while it is one line');
 
     await input.fill('Hi');
     await send.waitFor();
     // Measured at rest, not as it comes up.
     await send.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
     const line = await at(composer);
-    assert.equal(line.height, touch ? 56 : 48, `with Send it's as slim: ${line.height}`);
-    assert.ok(Math.abs(middle(await at(send)) - middle(line)) <= 2, 'Send comes up in the corner, on the line');
+    if (!touch) assert.equal(line.height, rest.height, 'the first words move nothing');
+    assert.ok(Math.abs(line.y + line.height - rest.y - rest.height) <= 1, 'its foot stays where it was');
+    const [plus, disc0] = [await at(add), await at(send)];
+    assert.ok(Math.abs(middle(disc0) - middle(plus)) <= 2, 'Send comes up in the corner, on the bottom line');
+    assert.ok(disc0.x + disc0.width >= line.x + line.width - 10, 'in the corner');
     const disc = await send.evaluate((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return { w: r.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), clip: cs.backgroundClip }; });
     assert.ok(Math.abs(disc.w - 32) <= 1 && disc.clip === 'content-box', `Send is a 32px disc, in a full touch target for a finger: ${JSON.stringify(disc)}`);
 
     await input.fill('One\nTwo\nThree\nFour');
     const tall = await at(composer);
     assert.ok(tall.height > 90, `it grows with its lines: ${tall.height}`);
+    assert.deepEqual([await at(add), await at(send)], [plus, disc0], 'and its bottom line stays where it was');
     const last = await input.evaluate((el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.bottom - parseFloat(cs.paddingBottom) - parseFloat(cs.lineHeight) / 2; });
-    for (const [what, b] of [['+', await at(add)], ['Send', await at(send)]] as const) {
-      // An upright phone's buttons are a row of their own under the words; elsewhere they're on the last line.
-      if (name === 'phone') assert.ok(b.y > last, `${what} is under the last line: ${b.y} vs ${last}`);
-      else assert.ok(Math.abs(middle(b) - last) <= 3, `${what} rides the last line: ${middle(b)} vs ${last}`);
-    }
+    for (const [what, b] of [['+', plus], ['Send', disc0]] as const) assert.ok(b.y > last, `${what} is under the last line: ${b.y} vs ${last}`);
 
     // The settings: out of the way until asked for, then over the conversation, the box unmoved.
-    await press(composer.getByRole('button', { name: 'Session settings', exact: true }));
+    await press(composer.getByRole('button', { name: /^Session settings(:|$)/ }));
     const menu = page.getByRole('dialog', { name: 'Session settings', exact: true });
     await menu.waitFor();
     await menu.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {}))));
     const menuBox = await at(menu);
-    if (name !== 'phone') assert.ok(menuBox.y + menuBox.height <= (await at(corner)).y + 1, 'the menu is over its button, not on it');
+    if (name !== 'phone') assert.ok(menuBox.y + menuBox.height <= (await at(settings)).y + 1, 'the menu is over its button, not on it');
     assert.equal((await at(composer)).y, tall.y, 'and the box stays where it is');
     for (const setting of ['Model', 'Effort', 'Permissions']) assert.match((await menu.locator('.composer-option-row', { hasText: setting }).innerText()).replace(/\s+/g, ' '), new RegExp(`^${setting} \\S`), `with what the session runs with: ${setting}`);
     if (shots) await page.screenshot({ path: join(shots, `${name}-one-field-settings.png`) });
@@ -907,7 +921,7 @@ test('iPhone Safari: the box rides the keyboard up and down, the header stays, a
         keyboard: document.documentElement.dataset.keyboard ?? null,
         shell: document.querySelector('.app')!.clientHeight,
         slides: (w.slides as () => Animation[])().map((a) => ({ delay: Number(a.effect!.getTiming().delay ?? 0) })),
-        box: Math.round(document.querySelector('.composer textarea')!.getBoundingClientRect().bottom),
+        box: Math.round(document.querySelector('form.composer')!.getBoundingClientRect().bottom),
         header: Math.round(document.querySelector('.mobile-session-chrome')!.getBoundingClientRect().top),
         last: Math.round(last.getBoundingClientRect().bottom),
         focused: document.activeElement?.matches('.composer textarea') ?? false,
@@ -1096,14 +1110,13 @@ test('mobile: real conversation scrolls behind glass; growing drafts and a keybo
   }
 });
 
-test("phone: the box keeps its width when the agent starts working: Stop takes the options button's place, the microphone stays, and the options are in the +; a press meant for the options stops nothing", { skip, timeout: 60_000 }, async () => {
+test("phone: the box keeps its width when the agent starts working: Stop comes in beside the microphone, which stays, and the options are in the +; a press meant for the words' end stops nothing", { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
   const at = (el: Locator) => el.evaluate((node) => { const r = node.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; });
   const mic = composer.locator('.composer-actions .mic-btn');
   const place = async () => ({ box: await at(input), mic: await at(mic) });
-  const options = await at(composer.locator('.composer-options-btn'));
   const idle = await place();
-  // A finger on its way to the options as the agent starts: it lands on Stop the moment that is there.
+  // A finger on its way to the end of the words as the agent starts: it lands on Stop the moment that is there.
   let stopped = 0;
   await page.route('**/interrupt', (route) => (stopped++, route.fulfill({ json: { ok: true } })));
   await page.evaluate(() => {
@@ -1121,9 +1134,9 @@ test("phone: the box keeps its width when the agent starts working: Stop takes t
   ah.tmux('send-keys', '-t', 'it:', 'Enter');
   const stop = composer.getByRole('button', { name: 'Stop', exact: true });
   await stop.waitFor({ timeout: 15_000 });
-  assert.deepEqual(await place(), idle, 'the box and the microphone are where they were');
-  const now = await at(stop);
-  assert.ok(Math.abs(now.left + now.right + 16 - options.left - options.right) <= 4, `Stop is where the options were, 8 px off from the microphone: ${JSON.stringify({ now, options })}`);
+  const [there, now] = [await place(), await at(stop)];
+  assert.deepEqual({ mic: there.mic, left: there.box.left }, { mic: idle.mic, left: idle.box.left }, 'the words and the microphone are where they were');
+  assert.ok(now.left >= there.box.right - 9 && now.right <= there.mic.left - 7, `Stop is between them, 8 px off from the microphone: ${JSON.stringify({ now, there })}`);
   assert.ok((await at(mic)).left - now.right >= 8, `room between Stop and the microphone: ${JSON.stringify({ now, mic: await at(mic) })}`);
   if (shots) await composer.screenshot({ path: join(shots, 'phone-composer-working.png') });
   assert.equal(await page.evaluate(() => document.documentElement.dataset.pressed), '1', 'it was pressed as it came in');
@@ -1138,7 +1151,7 @@ test("phone: the box keeps its width when the agent starts working: Stop takes t
   await ctx.close();
 });
 
-test('phone: a working agent offers Queue, and the follow-up really enters its queue', { skip, timeout: 60_000 }, async () => {
+test('phone: a working agent takes a follow-up for after its turn, and it really enters its queue', { skip, timeout: 60_000 }, async () => {
   // Actual output in the fixture, started by the test before; the follow-up itself must go through the UI/API.
   if (!ah.tmux('capture-pane', '-p', '-t', 'it:').includes('Working')) {
     ah.tmux('send-keys', '-t', 'it:', '-l', 'BEGIN_COMPOSER_WORK');
@@ -1149,7 +1162,7 @@ test('phone: a working agent offers Queue, and the follow-up really enters its q
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
   const followUp = 'A follow-up for after this response';
   await input.fill(followUp);
-  const queue = composer.getByRole('button', { name: 'Queue', exact: true });
+  const queue = composer.getByRole('button', { name: 'Send after this turn', exact: true });
   await queue.waitFor();
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-dark.png') });
   await queue.tap();
@@ -1182,7 +1195,7 @@ test('phone: a queued message edited and queued again goes back to its place', {
   await until(async () => (await input.inputValue()) === 'second', 5000, 'the middle one back in the box');
   await input.fill('second, reworded');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-edit.png') });
-  await composer.getByRole('button', { name: 'Queue', exact: true }).tap();
+  await composer.getByRole('button', { name: 'Send after this turn', exact: true }).tap();
   const placed = JSON.stringify(['first', 'second, reworded', 'third']);
   let order = '';
   await until(async () => (order = JSON.stringify((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().map((q: any) => q.text))) === placed, 8000, 'back in its place')

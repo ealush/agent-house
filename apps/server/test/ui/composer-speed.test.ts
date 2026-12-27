@@ -392,8 +392,9 @@ test('phone at 4× CPU: the same, within what a mid-range phone feels', { skip, 
 test("phone: a key adds nothing to the page, and a new line leaves the scroller's scroll-padding until the box is still", { skip, timeout: 120_000 }, async () => {
   const { ctx, page, box, errors } = await openLong({ ...devices['iPhone 15 Pro'], viewport: { width: 390, height: 844 } }, 1);
   const padding = () => page.evaluate(() => [document.querySelector<HTMLElement>('.gui-scroll')!.style.scrollPaddingBottom, document.querySelector<HTMLElement>('.gui-feed')!.style.paddingBottom]);
-  const [before, room] = await padding();
-  assert.equal(before, room, 'the same room, at rest');
+  // Opened by the press, the box is higher: it rests once the scroller has heard of that too.
+  await until(async () => { const [pad, feed] = await padding(); return pad === feed; }, 5000, 'the same room, at rest');
+  const [, room] = await padding();
   await page.evaluate(() => {
     const w = window as unknown as { nodes: number; early: number };
     const scroller = document.querySelector<HTMLElement>('.gui-scroll')!;

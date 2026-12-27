@@ -214,7 +214,7 @@ test('New session: a machine’s own models, efforts and modes, what it lacks of
   assert.deepEqual([w.host.id, w.launchModel, w.launchMode], [farId, 'gpt-far', 'plan']);
   // Running there, it's still that machine's models.
   await page.getByPlaceholder('Message Codex', { exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Session settings', exact: true }).click();
+  await page.getByRole('button', { name: /^Session settings(:|$)/ }).click();
   await page.getByRole('dialog', { name: 'Session settings', exact: true }).getByRole('button', { name: /^Model.*GPT Far/ }).waitFor();
   await page.context().close();
 

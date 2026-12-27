@@ -6784,7 +6784,8 @@ ul.queue-items {
   border-radius: var(--corner-composer);
   border: 0;
   /* Opaque: the conversation goes on behind it. */
-  background: var(--box, color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg))));
+  --fill: var(--box, color-mix(in srgb, var(--text) 7%, var(--canvas, var(--bg))));
+  background: var(--fill);
   --chip-fill: var(--read-box-chip);
   --chip-ink: var(--read-box-chip-ink);
 }
@@ -6798,7 +6799,7 @@ ul.queue-items {
     padding: 6px;
   }
 
-  :root .composer:not([data-grown], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft)) {
+  :root .composer:not([data-grown], [data-open], [data-lid], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft)) {
     border-radius: var(--radius-full);
   }
 }
@@ -6827,13 +6828,237 @@ ul.queue-items {
 
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
 .composer:focus-within {
-  background: var(--box-focus, color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg))));
+  --fill: var(--box-focus, color-mix(in srgb, var(--text) 9%, var(--canvas, var(--bg))));
   --chip-fill: var(--read-box-focus-chip);
   --chip-ink: var(--read-box-focus-chip-ink);
 }
 
 .composer.listening {
   box-shadow: inset 0 0 0 2px var(--danger);
+}
+
+/* A session's box stands on the conversation: a hairline round it, and a shadow under it. What opens over its words
+   (.popover.up) is the box itself, taller: its fill, its corners, its hairline. */
+.composer.message-box {
+  --edge: 0 0 0 1px color-mix(in srgb, var(--text) 9%, transparent);
+  --lift: var(--elev-1);
+}
+
+/* A phone's stands 10 px from the screen's edge: its shadow ends before that, not cut off there. */
+.message-box.mobile {
+  --lift: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.3), 0 12px 20px -13px rgb(0 0 0 / 0.55);
+}
+
+.composer.message-box:not(.listening, .refused) {
+  box-shadow: var(--edge), var(--lift);
+}
+
+/* Open, your words have its whole width and its bottom line is under them: +, when they go or what they go to, the microphone
+   and Send. That line stays where it is while the words grow up from it. */
+.message-box[data-open] .composer-row {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+}
+
+.message-box[data-open] .composer-input {
+  order: -1;
+  flex: 1 0 100%;
+}
+
+.message-box[data-open] textarea {
+  padding-inline: 8px;
+}
+
+.message-box .composer-actions {
+  margin-inline-start: auto;
+}
+
+.composer-row :is(.composer-when, .icon-btn.composer-options-btn) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--box-hit);
+  margin-inline-start: 2px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--type-13);
+  white-space: nowrap;
+}
+
+.composer-row .icon-btn.composer-options-btn {
+  flex: 0 1 auto;
+}
+
+/* The sign alone, as + is. */
+.composer-row .icon-btn.composer-options-btn:not(:has(> span)) {
+  flex: none;
+  justify-content: center;
+  width: var(--box-hit);
+  margin: 0;
+  padding: 0;
+}
+
+.composer-row .composer-when {
+  flex: none;
+}
+
+/* A narrow phone: the button beside it says "Stop and send" by then, and the clock alone changes it back. */
+@media (max-width: 430px) {
+  .message-box.mobile[data-stops] .composer-when {
+    justify-content: center;
+    width: var(--box-hit);
+    margin: 0;
+    padding: 0;
+  }
+
+  .message-box.mobile[data-stops] .composer-when > span {
+    display: none;
+  }
+}
+
+@media (max-width: 370px) {
+  .message-box.mobile .send-btn > .stops-said {
+    font-size: var(--type-13);
+  }
+}
+
+@media (max-width: 350px) {
+  .message-box.mobile .composer-when {
+    justify-content: center;
+    width: var(--box-hit);
+    margin: 0;
+    padding: 0;
+  }
+
+  .message-box.mobile :is(.composer-when > span, .stops-said > .stop-square) {
+    display: none;
+  }
+
+  /* Two lines of words, in a button as high as the others. */
+  .message-box.mobile .send-btn > .stops-said {
+    max-width: 96px;
+    padding: 0 8px;
+    line-height: 1.15;
+    white-space: normal;
+  }
+}
+
+.composer-options-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.composer-when[aria-expanded='true'],
+.composer-options-btn[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+
+.composer.message-box .composer-row .popover-wrap > .popover.up {
+  inset-inline: 0;
+  bottom: 100%;
+  min-width: 0;
+  max-width: none;
+  max-height: min(420px, calc(var(--keyboard-vh, 100dvh) - var(--mobile-header-height, 64px) - 150px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: var(--corner-composer) var(--corner-composer) 0 0;
+  background: var(--fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--edge), var(--lift);
+  /* Its shadow falls round it, not on your words. */
+  clip-path: inset(-48px -48px 0);
+  transform-origin: bottom;
+  animation: box-opens var(--dur-2) var(--ease);
+}
+
+.composer.message-box[data-lid] {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+/* It rises out of the box, its foot where the words begin. By a mask, not a clip: what's still hidden can be pressed. */
+@keyframes box-opens {
+  from {
+    mask: linear-gradient(#000 0 0) center bottom / calc(100% + 96px) 0 no-repeat no-clip;
+    transform: translateY(12px);
+  }
+
+  to {
+    mask: linear-gradient(#000 0 0) center bottom / calc(100% + 96px) calc(100% + 48px) no-repeat no-clip;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .composer.message-box .composer-row .popover-wrap > .popover.up {
+    animation: send-fade var(--dur-fade) var(--ease-settle);
+  }
+}
+
+.box-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+}
+
+.box-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 52px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: var(--corner-block);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.box-row > .icon {
+  flex: none;
+  color: var(--text-2);
+}
+
+.box-row-said {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.box-row-said > strong {
+  font-size: var(--type-14);
+  font-weight: 600;
+}
+
+.box-row-said > span {
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--type-13);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box-row[aria-checked='true'] {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+:where(:root:not([data-touch])) .box-row:hover {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
 /* The corners and the words between them. */
@@ -6880,7 +7105,7 @@ ul.queue-items {
   position: static;
 }
 
-.composer-row .popover-wrap:has(> .composer-add) > .popover.up {
+.composer:not(.message-box) .composer-row .popover-wrap:has(> .composer-add) > .popover.up {
   bottom: calc(100% + 8px);
   left: 0;
 }
@@ -6926,6 +7151,18 @@ ul.queue-items {
 
 .composer .send-btn > span:not(.stop-square) {
   padding: 0 13px;
+}
+
+/* It says it stops the turn, and is as wide as that takes. */
+.composer .send-btn > .stops-said {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.composer .stops-said > .stop-square {
+  background: currentColor;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -7022,6 +7259,8 @@ ul.queue-items {
   --muted: var(--queue-muted);
   --danger: var(--queue-danger);
   container: queue / inline-size;
+  /* Its head stays over its rows, not over what opens from the box under it. */
+  isolation: isolate;
   flex: none;
   list-style: none;
   margin: 8px 16px;
@@ -8352,6 +8591,18 @@ ul.queue-items {
   font-size: var(--type-17);
 }
 
+.message-box.mobile[data-open] textarea {
+  padding-inline: 10px;
+}
+
+.message-box .composer-from {
+  padding-inline: 8px;
+}
+
+.message-box.mobile .composer-from {
+  padding-inline: 10px;
+}
+
 .composer.mobile textarea {
   min-height: var(--box-hit);
   max-height: min(28dvh, 192px);
@@ -8461,14 +8712,19 @@ ul.queue-items {
   }
 }
 
-/* An upright phone's box gives its one line to your words: the options are in its + meanwhile. So they
-   are while the agent works: Stop takes their button's place, so the box and the microphone stay put. */
-@media (max-width: 480px) {
-  .composer.mobile:is([data-writing], [data-stop]):not([data-tall]) .composer-options-btn {
-    display: none;
-  }
+/* Stop is off from the microphone: one ends the agent's turn. A phone's microphone stays put; with a pointer Stop has the corner, as Send does. */
+.message-box[data-stop] .send-btn.stop {
+  margin-inline-start: 8px;
+}
 
-  /* And off from the microphone, over the empty end of the box: one ends the agent's turn. */
+.message-box.mobile[data-stop] .send-btn.stop {
+  order: -1;
+  position: relative;
+  inset-inline-end: 8px;
+  margin: 0;
+}
+
+@media (max-width: 480px) {
   .composer.mobile[data-stop]:not([data-tall]) .send-btn.stop {
     order: -1;
     position: relative;

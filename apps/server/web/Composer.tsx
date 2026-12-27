@@ -1,10 +1,10 @@
 import { noFilesFor, REVIEW_THERE } from './machines.ts';
 import { offered, useLate } from './ownAnswers.ts';
-import { answered, answersAsk, cameWith, mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
+import { answered, answersAsk, bring, cameWith, mayAnswerFromAfar, useAskCame, useAskShown } from './askGuard.ts';
 import { useClientOf, useWorks } from './useMachine.ts';
 import { SessionActionsContext } from './PressMenu.tsx';
 import { withCaret } from './withCaret.ts';
-import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { forwardRef, memo, Suspense, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useHardwareKeyboard } from './hardwareKeyboard.ts';
 import { canUndoDelete, errorToast, offerUndo, showError } from './ask.tsx';
 import { haptic } from './haptic.ts';
@@ -12,7 +12,7 @@ import { calm } from './motion.ts';
 import { Pressable } from './Pressable.tsx';
 import { Icon } from './icons.tsx';
 import { ApiError, shellQuote, type HostApi, type SendResult, type Win } from './api.ts';
-import { HostFeaturesContext, Popover } from './ModelPicker.tsx';
+import { COMING, HostFeaturesContext, Popover } from './ModelPicker.tsx';
 import { ComposerOptions, hasSettings, inForce } from './ComposerOptions.tsx';
 import { SuggestList, useSuggestions } from './Suggest.tsx';
 import { ComposerMic, DictationFoot, DictationHeard, pasteFiles, useCompletion, useCompletionPicker, useComposerMic } from './composerCore.tsx';
@@ -47,11 +47,23 @@ import { reactionMessage, type Reaction } from './reactions.ts';
 
 /** How long Stop has been there before a finger or a pointer can have been aiming at it. */
 const STOP_SETTLES_MS = 350;
+/** By when they began: whether the turn chosen in is on still. Chosen before the host had said (a moment after you sent), it's the
+ *  one it says next. Known then and not known now, another is just beginning. */
+const sameTurn = (chosen: number | null, now: number | null) => chosen === null || chosen === now;
+/** A press this soon after one on Send is the same one, pressed twice: not the microphone's, nor Stop's, which come in its place. */
+const AGAIN_MS = 700;
+/** Send held this long asks when your words go, instead of sending them. */
+const HOLD_MS = 450;
+/** An empty box you've left stays open this long: a press meant for what's over it lands before that moves. */
+const CLOSES_MS = 400;
 
 /** What + opens: fetched once the page is up, so it's there by the first press, and offline. */
 const loadAddMenu = () => import('./AddMenu.tsx');
 const AddMenu = lazyPage(() => loadAddMenu().then((m) => ({ default: m.AddMenu })));
 whenIdle(AddMenu.fetch);
+/** When your words go, while the agent works: its choice, over them. */
+const WhenMenu = lazyPage(() => import('./WhenMenu.tsx').then((m) => ({ default: m.WhenMenu })));
+whenIdle(WhenMenu.fetch);
 /** The larger editor for a long draft (CMP-07), loaded when first opened. */
 const DraftEditor = lazyRetry(() => import('./DraftEditor.tsx'));
 const SnippetChips = lazyPage(() => import('./SnippetChips.tsx').then((m) => ({ default: m.SnippetChips })));
@@ -232,6 +244,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const [files, setFiles] = useState(() => attachments.get(target) ?? []);
   const current = useRef(target);
   current.current = target;
+  /** When the turn it's in began, once the host has said so. */
+  const turnNow = useRef<number | null>(null);
   /** Whether this box is still on the page: its session may have ended, moved or been left while a message was on its way. */
   const here = useRef(true);
   useEffect(() => ((here.current = true), () => void (here.current = false)), []);
@@ -668,8 +682,14 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     fitHeight();
     // Past one line, an upright phone's words take the box's whole width over its buttons (styles.css,
     // data-tall). It stays that way until the box is empty: back and forth at the line's end would jump.
-    form.current!.toggleAttribute('data-grown', !!text && area.current!.scrollHeight > 50);
-    const tall = !!text && (form.current!.hasAttribute('data-tall') || (compact && area.current!.scrollHeight > 50));
+    const past = !!text && area.current!.scrollHeight > 50;
+    form.current!.toggleAttribute('data-grown', past);
+    // Under a request it's one line until here (`opened`).
+    if (box && past && !opened.current.now) {
+      opened.current.now = true;
+      grow();
+    }
+    const tall = !box && !!text && (form.current!.hasAttribute('data-tall') || (compact && past));
     if (form.current!.hasAttribute('data-tall') === tall) return;
     form.current!.toggleAttribute('data-tall', tall);
     fitHeight();
@@ -712,6 +732,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const askSince = useAskShown(w);
   const askCame = useAskCame(w);
   function submit(now = false, resend?: string, aside?: { snippets: Snippet[]; words: string; failed?: Words }) {
+    const stopping = turnNow.current;
     // `resend`: a message sent again as it was (Send Again), from an empty box. `aside`: one sent
     // past the box (a reaction): what's in the box stays there, as it was.
     const typed = aside?.words ?? resend ?? text;
@@ -726,7 +747,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     if (w?.ask && written && answersAsk(w.ask, typed)) {
       keepFor(target, (writtenFor.current = forNow(text, w)));
       prompt = writtenFor.current.ask;
-      if (!mine || !mayAnswerFromAfar(askSince, askCame)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
+      if (!mine || !mayAnswerFromAfar(askSince, askCame, true)) return onNotice(`${w.title} just asked something. Send again to answer it.`);
       answered(w);
     }
     haptic('tap');
@@ -797,8 +818,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       const took = async (result: SendResult) => {
         // Back where it was before the tray shows the server's list, so it never shows at the end.
         if (before && result.outcome === 'queued' && result.queueId) await putBack(client, target, result.queueId, before);
-        // Send Now: it went into the queue (the agent works); now it steers.
-        if (now && result.outcome === 'queued' && result.queueId) {
+        // Send Now: it went into the queue (the agent works); now it steers. Not the turn that has begun since, which you never saw.
+        if (now && result.outcome === 'queued' && result.queueId && (target !== current.current || sameTurn(stopping, turnNow.current))) {
           try {
             const steered = await client.sendNow(target, result.queueId);
             updateOutgoing(id, { state: 'sent', confirmedAt: Date.now() });
@@ -931,7 +952,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       caret: () => area.current?.selectionStart ?? text.length,
       set: (t, at) => withCaret(area, () => setText(t), at),
       empty: () => !text.trim() && !files.length && !snippets.length,
-      send: () => void (!busy && (text.trim() || files.length || snippets.length) && submit()),
+      send: () => void (!busy && (text.trim() || files.length || snippets.length) && submit(latest.current.stops)),
     },
     { client, voice: (w && features(w.host)?.voice) ?? 0 },
   );
@@ -943,13 +964,15 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // The box's parts get the same callbacks from one key to the next (each calls the newest), so
   // typing draws the box, not its tray, chips, tiles, settings and buttons too.
   const boxEmpty = () => !text.trim() && !files.length && !snippets.length;
-  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther });
-  latest.current = { compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther };
+  const latest = useRef({ compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, stops: false });
+  latest.current = { compose, onChange, removeFile, openFile, editSnippets, quote, target, stop, recall, submit, boxEmpty, typeSign, takeOther, stops: false };
   const onTrayChange = useCallback(() => latest.current.onChange?.(), []);
   const onRemoveFile = useCallback((id: number) => latest.current.removeFile(id), []);
   const onUseOther = useCallback((o: Words) => latest.current.takeOther(o), []);
   const onOpenFile = useCallback((id: number) => latest.current.openFile(id), []);
   const onSnippets = useCallback((edit: (list: Snippet[]) => Snippet[]) => latest.current.editSnippets(latest.current.target, edit), []);
+  // What opens stands on the box as one with it (styles.css, data-lid).
+  const onLid = useCallback((open: boolean) => void form.current?.toggleAttribute('data-lid', open), []);
   useLaunchPalette(launch, active && !!w);
 
   const empty = !text.trim() && !files.length && !snippets.length;
@@ -970,19 +993,95 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   /** What the box would send, while something stands over it to compare with. */
   const whole = failures.length && files.every((file) => file.path) ? combine(snippets, withFiles(files, text)) : null;
   const showStop = !isShell && working && empty && !justSent;
+  const box = !isShell && !chief;
+  // Your words wait for the turn's end unless you choose otherwise, for this message and this turn only: the page may
+  // not see the session idle between one turn and the next.
+  const began = w?.turnSince ?? w?.busySince ?? null;
+  turnNow.current = began;
+  const [stopsFor, setStopsFor] = useState<{ of: string; turn: number | null } | null>(null);
+  const stops = box && working && !empty && stopsFor?.of === target && sameTurn(stopsFor.turn, began);
+  useEffect(() => {
+    if (!working || empty) setStopsFor(null);
+    else if (began !== null) setStopsFor((c) => (c && c.turn === null ? { ...c, turn: began } : c));
+  }, [working, empty, target, began]);
+  // A phone's empty box is one line until you're in it. With a request over it, it keeps the shape it has, whoever comes and
+  // goes: its answers move for nobody's touch. One line then holds your words too, until they need a second, or a file comes.
+  const [inside, setInside] = useState(false);
+  const leaving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const asksNow = w?.status === 'waiting';
+  // A finger's tap isn't over as the keyboard comes here (on an iPhone it comes as the finger lifts, keyboardRide.ts): opened
+  // then, whatever moved under the finger would have the rest of it. It opens with the tap's click, or a moment later without one.
+  const tapping = useRef(false);
+  /** When the page was last pressed. Left without that (the keyboard put away), nothing is meant for what's over an empty
+   *  box, which is one line at once, with the keyboard's own way down. */
+  const pressed = useRef(-Infinity);
+  useEffect(() => {
+    if (!compact) return;
+    const on = () => void (pressed.current = performance.now());
+    for (const type of ['pointerdown', 'pointerup']) window.addEventListener(type, on, true);
+    return () => {
+      for (const type of ['pointerdown', 'pointerup']) window.removeEventListener(type, on, true);
+    };
+  }, [compact]);
+  function came(to: boolean) {
+    clearTimeout(leaving.current);
+    // The press that opened it isn't one meant for something else.
+    if (to) pressed.current = -Infinity;
+    if (to ? !tapping.current : performance.now() - pressed.current > CLOSES_MS) return setInside(to);
+    leaving.current = setTimeout(() => {
+      tapping.current = false;
+      setInside(to);
+    }, CLOSES_MS);
+  }
+  useEffect(() => () => clearTimeout(leaving.current), []);
+  const opened = useRef({ of: target, now: false });
+  const [, grow] = useReducer((n: number) => n + 1, 0);
+  if (opened.current.of !== target) opened.current = { of: target, now: false };
+  opened.current.now = box && (!compact || (asksNow ? opened.current.now || files.length + snippets.length > 0 : !empty || inside));
+  const open = opened.current.now;
+  latest.current.stops = stops;
+  // Send held asks when it goes (the words beside + ask it too): what opens is theirs, and the press sends nothing.
+  const held = useRef(false);
+  const holding = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const letGoOfSend = () => clearTimeout(holding.current);
+  useEffect(() => letGoOfSend, []);
+  const holdSend = () => {
+    letGoOfSend();
+    holding.current = setTimeout(() => {
+      const when = form.current?.querySelector<HTMLElement>('.composer-when');
+      if (!when) return;
+      held.current = true;
+      haptic('threshold');
+      if (when.getAttribute('aria-expanded') !== 'true') when.click();
+    }, HOLD_MS);
+  };
   const landing = outbox.some((o) => o.state === 'queued' || (Date.now() - o.at < 5000 && (o.state === 'sending' || o.state === 'sent'))) || !!w?.delivering;
   const queues = !isShell && (working || landing);
   const chiefName = chief ? w?.title || w?.name || 'Chief' : '';
-  const actionLabel = isShell ? 'Run' : chief ? `${queues ? 'Queue for' : 'Send to'} ${chiefName}` : queues ? 'Queue' : 'Send';
+  const actionLabel = isShell ? 'Run' : chief ? `${queues ? 'Queue for' : 'Send to'} ${chiefName}` : stops ? 'Stop and send' : queues ? 'Send after this turn' : 'Send';
   const settingsShown = !chief && !isShell && hasSettings(launch);
   // What the box says while empty: who gets it, or that it waits its turn. One line at every size; the model is
   // in the options, the keys in the buttons' tooltips.
-  const placeholder = isShell ? 'Type a command…' : chief ? `Message ${chiefName}` : queues ? 'Add to the queue' : `Message ${launch.preset?.name ?? 'the agent'}`;
+  const placeholder = isShell ? 'Type a command…' : chief ? `Message ${chiefName}` : queues ? 'Say what’s next' : `Message ${launch.preset?.name ?? 'the agent'}`;
   // Stop comes in where another button was: a press that soon was meant for that one, not for it.
   const stopSince = useRef(0);
   useLayoutEffect(() => {
     if (showStop) stopSince.current = performance.now();
   }, [showStop]);
+  // Send is wider while it stops the turn, over where the microphone was. A press does what the button said as it began, and one
+  // right behind the change was aimed at what stood there: it does nothing.
+  const stopsSince = useRef(-Infinity);
+  useLayoutEffect(() => {
+    if (stops) stopsSince.current = performance.now();
+  }, [stops]);
+  const aimed = useRef<'send' | 'stops' | 'neither' | null>(null);
+  const sentAt = useRef(-Infinity);
+  // By when it began, and counted from Send alone: pressed on and on, Stop is there once that's over.
+  const twice = useRef(false);
+  const again = (e: React.SyntheticEvent) => {
+    if (e.type === 'pointerdown') twice.current = !sendBtn.current?.contains(e.target as Node) && performance.now() - sentAt.current < AGAIN_MS;
+    if (twice.current && (e.type === 'pointerdown' || (e.nativeEvent as MouseEvent).detail)) e.stopPropagation();
+  };
   const onStop = useCallback((e: { detail: number }) => {
     if (e.detail > 0 && performance.now() - stopSince.current < STOP_SETTLES_MS) return;
     void latest.current.stop();
@@ -991,15 +1090,18 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const commits = useCommits(client, !chief && !isShell && w && works(REVIEW_THERE) && review ? w.uid : undefined, working);
   const openCommits = useCallback(() => window.dispatchEvent(new CustomEvent('ah:open-panel', { detail: { uid: target, panel: 'stack' } })), [target]);
   const hasOptions = settingsShown || commits > 0;
-  const openOptions = useRef<(() => void) | null>(null);
+  const asksWhen = box && working && !empty;
+  // A phone's one line has no room for the model's name, nor has the bottom line that says when your words go: there it's the sign.
+  const short = compact && (asksWhen || !open);
   // + in the box's leading corner, on every width (the app's AttachMenu): the same element from key
   // to key (its items reach the newest recall).
   const bare = !text;
+  const openOptions = useRef<(() => void) | null>(null);
   const addMenu = useMemo(
     () => (
-      <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message">
+      <Popover className="icon-btn composer-add" title="Add to message" label={<Icon name="plus" size={20} />} keepFocus menu="Add to message" onOpen={onLid}>
         {(close) => (
-          <Suspense fallback={<div className="picker"><p className="hint">Loading…</p></div>}>
+          <Suspense fallback={COMING}>
             <AddMenu
               close={close}
               shell={isShell}
@@ -1007,9 +1109,9 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               touch={touchOnly}
               noFiles={noFiles}
               bare={bare}
-              onOptions={hasOptions && compact && (!bare || showStop) ? () => openOptions.current?.() : undefined}
               recalled={cursor.current >= 0}
               recent={() => recent.current}
+              onOptions={hasOptions && compact && (!bare || showStop) ? () => openOptions.current?.() : undefined}
               onFiles={() => (noFiles ? onNotice(noFiles) : fileInput.current?.click())}
               onType={(sign) => latest.current.typeSign(sign)}
               onPrevious={() => { latest.current.recall(1); area.current?.focus({ preventScroll: true }); }}
@@ -1024,7 +1126,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         )}
       </Popover>
     ),
-    [isShell, chief, touchOnly, noFiles, bare, showStop, target, hasOptions, compact],
+    [isShell, chief, touchOnly, noFiles, bare, target, hasOptions, compact, showStop],
   );
   // The same element while what it shows is the same: typing doesn't draw it again.
   const sendButton = useMemo(
@@ -1051,10 +1153,30 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       ) : empty && !busy ? null : (
         // Pressing it leaves focus (and a phone's keyboard) in the box, as a messaging app does.
         // Pressable as ever when there's nothing to send: pressed then, it says why (refused).
-        <Pressable ref={sendBtn} type="submit" className="send-btn" aria-disabled={!canSend} aria-label={actionLabel} title={!queues ? actionLabel : touchOnly ? 'Queue after the current response' : `Queue after the current response (${returnKey()})\n${isMac() ? '⌘' : 'Ctrl+'}${returnKey()} sends now`} onMouseDown={(e) => e.preventDefault()}>
-          {/* The app's: Send's accent and height, with the word for what it does while the agent works. */}
-          {queues && !empty && !chief ? (
-            <span>Queue</span>
+        <Pressable
+          ref={sendBtn}
+          type="submit"
+          className={`send-btn ${stops ? 'stops' : ''}`}
+          aria-disabled={!canSend}
+          aria-label={actionLabel}
+          title={!queues || stops || touchOnly ? actionLabel : `${actionLabel} (${returnKey()})\n${isMac() ? '⌘' : 'Ctrl+'}${returnKey()} stops it and sends now`}
+          onMouseDown={(e) => e.preventDefault()}
+          onPointerDown={() => {
+            held.current = false;
+            aimed.current = !stops ? 'send' : performance.now() - stopsSince.current < STOP_SETTLES_MS ? 'neither' : 'stops';
+            if (box && working && canSend) holdSend();
+          }}
+          onClick={(e) => {
+            if (e.detail) sentAt.current = performance.now();
+            else aimed.current = null;
+          }}
+          onPointerUp={letGoOfSend}
+          onPointerLeave={letGoOfSend}
+          onPointerCancel={letGoOfSend}
+        >
+          {/* It stops the turn only when you chose so, and says it. */}
+          {stops ? (
+            <span className="stops-said"><span className="stop-square" /> Stop and send</span>
           ) : isShell ? (
             <span>Run</span>
           ) : (
@@ -1062,7 +1184,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           )}
         </Pressable>
       ),
-    [showStop, canSend, actionLabel, queues, empty, busy, isShell, chief, onStop, mic.writing, mic.armed, touchOnly],
+    [showStop, canSend, actionLabel, queues, stops, working, empty, busy, isShell, chief, onStop, mic.writing, mic.armed, touchOnly],
   );
 
   return (
@@ -1095,13 +1217,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       className={`composer ${!isShell && !chief ? 'message-box' : ''} ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''} ${working && !isShell ? 'thinking' : ''}`}
       data-writing={text ? '' : undefined}
       data-stop={showStop ? '' : undefined}
+      data-open={open ? '' : undefined}
+      data-stops={stops ? '' : undefined}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
         e.preventDefault();
         // Still writing down what was said: Send goes once it's in (pressed again, it won't).
+        const at = aimed.current;
+        aimed.current = null;
+        if (held.current) return void (held.current = false);
+        if (stops && at === 'neither') return;
         if (mic.writing) mic.arm();
         else if (empty || busy) refused();
-        else submit();
+        else submit(stops && at !== 'send');
       }}
     >
       {failures.map((f) => (
@@ -1174,8 +1302,21 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               if (whole && whole.text !== value) withCaret(area, () => setText(whole.text), whole.caret);
             }}
             onScroll={fadeEdges}
-            onPointerDown={() => void (unplaced.current = false)}
-            onClick={syncCaret}
+            onFocus={(e) => {
+              // An Enter that brought you here (a menu's choice, held or pressed twice) isn't Send's.
+              bring(e.currentTarget);
+              came(true);
+            }}
+            onBlur={() => came(false)}
+            onPointerDown={(e) => {
+              unplaced.current = false;
+              tapping.current = e.pointerType !== 'mouse';
+            }}
+            onClick={() => {
+              tapping.current = false;
+              if (document.activeElement === area.current) came(true);
+              syncCaret();
+            }}
             onKeyDown={(e) => {
               if ((!e.altKey || e.getModifierState('AltGraph')) && !onlyHeld(e.nativeEvent)) takePlace();
               // Safari can report the final IME Enter as keyCode 229 after isComposing clears.
@@ -1199,7 +1340,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
                 if (mic.writing) mic.arm();
                 else if (empty) {
                   if (mayStop() && !tray.current?.steerFirst()) refused();
-                } else submit();
+                } else submit(stops);
               } else if (e.key === 'ArrowUp' && (!text || cursor.current >= 0)) {
                 e.preventDefault();
                 recall(1);
@@ -1217,13 +1358,33 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           )}
           {drawn && <q.MentionLayer area={area} text={text} mentions={chips} quotes={quotes} card={(n, lines) => <q.QuoteCard body={quotes[n].body} lines={lines} marked={marked === n} onChange={(body) => setQuote(n, body)} />} onOpen={openChip} onRemove={dropMention} onMove={moveChip} />}
         </div>
-        <div className="composer-actions">
+        {/* The bottom line's middle: what your words go to, and when they go while it works. */}
+        {hasOptions && <ComposerOptions launch={launch} settings={settingsShown} commits={commits} onCommits={openCommits} active={active} openFrom={openOptions} short={short} />}
+        {asksWhen && (
+          <Popover className="composer-when" title={stops ? 'Stops the turn and sends your words now' : 'Your words go in once this turn is over'} name={`When it goes: ${stops ? 'now' : 'after this turn'}`} label={<><Icon name="clock" size={15} /><span>{stops ? 'Now' : 'After this turn'}</span></>} keepFocus menu="When it goes" onOpen={onLid}>
+            {(close) => (
+              <Suspense fallback={COMING}>
+                <WhenMenu
+                  now={stops}
+                  since={turn.kind === 'working' ? turn.since : Date.now()}
+                  detail={w?.detail}
+                  touch={touchOnly}
+                  onPick={(now) => {
+                    setStopsFor(now ? { of: target, turn: began } : null);
+                    close();
+                    area.current?.focus({ preventScroll: true });
+                  }}
+                />
+              </Suspense>
+            )}
+          </Popover>
+        )}
+        <div className="composer-actions" onPointerDownCapture={again} onClickCapture={again}>
           <input ref={fileInput} type="file" multiple hidden onChange={(e) => {
             attach(e.target.files);
             // Picking the same file again should attach it again.
             e.target.value = '';
           }} />
-          {hasOptions && <ComposerOptions launch={launch} settings={settingsShown} commits={commits} onCommits={openCommits} active={active} openFrom={openOptions} />}
           <ComposerMic mic={mic} />
           {sendButton}
         </div>
@@ -1244,7 +1405,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
           canSend={canSend}
           onSend={() => {
             setEditorOpen(false);
-            submit();
+            submit(stops);
           }}
           onClose={() => {
             setEditorOpen(false);
