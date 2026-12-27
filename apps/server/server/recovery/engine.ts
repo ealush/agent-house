@@ -227,8 +227,11 @@ export class RecoveryEngine {
     });
   }
 
-  /** Something went wrong in a session: record it, and plan what to do about it. */
-  async note(uid: string, key: string, f: Finding, source: 'transcript' | 'screen' | 'lifecycle', mark: number): Promise<void> {
+  /**
+   * Something went wrong in a session: record it, and plan what to do about it. `mark` and `at` are where
+   * its conversation stood then, and when: what follows is what the agent did since, also after ah restarted.
+   */
+  async note(uid: string, key: string, f: Finding, source: 'transcript' | 'screen' | 'lifecycle', mark: number, at = Date.now()): Promise<void> {
     await this.load();
     if (f.reason === 'unknown') return;
     if (source === 'screen' && this.isOver(key, f.notice ?? f.text, f.resetsAt)) return;
@@ -236,7 +239,7 @@ export class RecoveryEngine {
     if (prev && prev.reason === f.reason && [...OPEN, 'needs_user'].includes(prev.state) && (prev.state !== 'resuming' || source === 'screen')) return this.seenAgain(prev, f, source);
     const evidence = said(f);
     if (f.reason === 'credentials') {
-      await this.save(key, { uid, state: 'needs_user', reason: f.reason, evidence, source, nextAttemptAt: null, markJson: JSON.stringify({ failure: mark, at: Date.now() }) });
+      await this.save(key, { uid, state: 'needs_user', reason: f.reason, evidence, source, nextAttemptAt: null, markJson: JSON.stringify({ failure: mark, at }) });
       await this.event(key, 'needs_user', `${evidence} — sign the agent in again; ah won't retry this on its own.`);
       this.deps.alert({ title: 'An agent needs you to sign it in', body: evidence.slice(0, 180), tag: `recovery-${key}`, url: `/#${uid}` });
       return;
@@ -250,11 +253,23 @@ export class RecoveryEngine {
       this.deps.alert({ title: 'An agent kept failing', body: evidence.slice(0, 180), tag: `recovery-${key}`, url: `/#${uid}` });
       return;
     }
-    const at = auto ? this.nextAt(f, attempts) : null;
+    const next = auto ? this.nextAt(f, attempts) : null;
     const state = auto ? 'scheduled' : f.reason === 'rate_limit' ? 'waiting_capacity' : 'recoverable';
-    await this.save(key, { uid, state, reason: f.reason, evidence, source, attempts, maxAttempts: max, nextAttemptAt: at, resetsAt: f.resetsAt ?? null, markJson: JSON.stringify({ failure: mark, at: Date.now(), ...(f.notice ? { notices: [f.notice] } : {}) }) });
+    await this.save(key, { uid, state, reason: f.reason, evidence, source, attempts, maxAttempts: max, nextAttemptAt: next, resetsAt: f.resetsAt ?? null, markJson: JSON.stringify({ failure: mark, at, ...(f.notice ? { notices: [f.notice] } : {}) }) });
     const why = f.resetsAt ? `the provider said capacity is back at ${new Date(f.resetsAt * 1000).toISOString()}` : f.retryAfter ? `the provider said to wait ${f.retryAfter}s` : `backing off (attempt ${attempts + 1} of ${max})`;
-    await this.event(key, state, auto ? `${evidence} — next attempt at ${new Date(at! * 1000).toISOString()}: ${why}.` : `${evidence} — automatic recovery is off for this session${f.resetsAt ? `; it can go on after ${new Date(f.resetsAt * 1000).toISOString()}` : ''}.`);
+    await this.event(key, state, auto ? `${evidence} — next attempt at ${new Date(next! * 1000).toISOString()}: ${why}.` : `${evidence} — automatic recovery is off for this session${f.resetsAt ? `; it can go on after ${new Date(f.resetsAt * 1000).toISOString()}` : ''}.`);
+  }
+
+  /** An attempt that came to nothing. What the agent does since that attempt still counts, not only since now. */
+  private async missed(row: Row, reason: Finding['reason'], why: string) {
+    const last = parse<{ mark?: number; at?: number }>(row.lastAttemptJson, {});
+    await this.note(row.uid, row.key, { reason, retryable: true, text: `${row.evidence} (${why})` }, 'lifecycle', last.mark ?? -1, last.at && last.at * 1000);
+  }
+
+  /** Its process ended while it was working: what it wrote until then isn't it going on. */
+  private async crashed(uid: string, key: string, text: string) {
+    await this.readToCrash(uid, key);
+    await this.note(uid, key, { reason: 'process_exit', retryable: true, text }, 'lifecycle', this.offsets.get(key) ?? -1);
   }
 
   /** A session found gone: if it was working and you didn't end it, it crashed (or the host restarted). */
@@ -262,7 +277,7 @@ export class RecoveryEngine {
     if (!r.harnessId || r.harness === 'shell' || r.meta['ah.endedBy']) return;
     if (lastStatus !== 'busy' && lastStatus !== 'waiting') return;
     const key = conversationKey(r.harness, r.harnessId, r.id);
-    void this.note(r.id, key, { reason: 'process_exit', retryable: true, text: "The agent's process ended while it was working (a crash, or the host restarted)." }, 'lifecycle', -1).catch((err) => console.error('recovery:', err));
+    void this.crashed(r.id, key, "The agent's process ended while it was working (a crash, or the host restarted).").catch((err) => console.error('recovery:', err));
   }
 
   /** Each tick: read what's new in agents' transcripts and screens; act on what's due. */
@@ -294,8 +309,7 @@ export class RecoveryEngine {
       const rec = this.deps.record(w.uid);
       if (before?.agent && !w.agent && (before.status === 'busy' || before.status === 'waiting') && rec?.harnessId && rec.harness === before.agent && !rec.meta['ah.endedBy']) {
         const key = conversationKey(rec.harness, rec.harnessId, w.uid);
-        await this.readToCrash(w.uid, key);
-        await this.note(w.uid, key, { reason: 'process_exit', retryable: true, text: "The agent's process ended while it was working; its window is still there." }, 'lifecycle', -1);
+        await this.crashed(w.uid, key, "The agent's process ended while it was working; its window is still there.");
       }
       if (!w.agent || !w.harnessId) continue;
       const key = conversationKey(w.agent, w.harnessId, w.uid);
@@ -388,14 +402,14 @@ export class RecoveryEngine {
           await this.save(row.key, { uid: row.uid, lastAttemptJson: JSON.stringify({ ...phase, phase: 'sent', at: t }) });
           await this.event(row.key, 'resuming', `the agent is back up; sent "${this.deps.config().prompt}" (${out.outcome})`);
         } else if (t - (phase.at ?? t) > 90) {
-          await this.note(row.uid, row.key, { reason: 'process_exit', retryable: true, text: `${row.evidence} (it didn't come back up after the restart)` }, 'lifecycle', -1);
+          await this.missed(row, 'process_exit', "it didn't come back up after the restart");
         }
         continue;
       }
       if (row.state === 'resuming') {
         // A continuation that didn't move the agent within ten minutes counts as a failed attempt.
         const last = parse<{ at?: number }>(row.lastAttemptJson, {});
-        if (last.at && t - last.at > 600) await this.note(row.uid, row.key, { reason: row.reason as Finding['reason'], retryable: true, text: `${row.evidence} (no progress after the last attempt)` }, 'lifecycle', -1);
+        if (last.at && t - last.at > 600) await this.missed(row, row.reason as Finding['reason'], 'no progress after the last attempt');
         continue;
       }
       if (row.state !== 'scheduled' || !row.nextAttemptAt || row.nextAttemptAt > t) continue;
