@@ -88,16 +88,19 @@ export async function reviewApi(req: IncomingMessage, res: ServerResponse, url: 
     return send(res, 200, out);
   }
 
-  // Which "#<n>" in a session's words are pull requests in its repository: …/pulls/known?repo=owner/name&n=1,2,3.
-  if (route('GET', '/pulls/known')) {
+  // Pull requests a session's words name, one repository's at a time: …?repo=owner/name&n=1,2,3.
+  const named = (): [string, number[]] => {
     const repo = str(url.searchParams.get('repo') ?? '', 'repo', 200);
     if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new HttpError(400, 'repo must be owner/name');
     const raw = (url.searchParams.get('n') ?? '').split(',').filter(Boolean);
     if (!raw.length || raw.length > KNOWN_PULLS_MAX) throw new HttpError(400, `n must list 1 to ${KNOWN_PULLS_MAX} numbers`);
     const numbers = raw.map((x) => int(x, 'n'));
     if (numbers.some((n) => n > 9_999_999)) throw new HttpError(400, 'invalid n');
-    return send(res, 200, await svc.knownPulls(repo, numbers));
-  }
+    return [repo, numbers];
+  };
+  // Which of them are pull requests there, and how they stand now.
+  if (route('GET', '/pulls/known')) return send(res, 200, await svc.knownPulls(...named()));
+  if (route('GET', '/pulls/states')) return send(res, 200, await svc.pullStates(...named()));
 
   if (route('GET', '/settings')) return send(res, 200, await svc.settings());
 

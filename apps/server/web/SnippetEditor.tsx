@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { AhDialog } from './dialog.tsx';
 import { Icon } from './icons.tsx';
-import { SNIPPET_TITLE, type Snippet } from './snippets.ts';
+import { type Snippet } from './snippets.ts';
+import { SNIPPET_TITLE } from './snippetWords.ts';
 
 // A chip opened to change what it sends (the app's SnippetEditorPopover): its words in a field,
 // Delete, Done. Emptied, it goes. Loaded when first opened (SnippetChips).

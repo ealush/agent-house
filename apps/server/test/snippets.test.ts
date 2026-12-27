@@ -2,14 +2,14 @@
 // a card reads, and a draft's chips put back only while its text still begins with them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addSnippet, combine, fromDraft, isLargePaste, preview, quoted, toParts } from '../web/snippets.ts';
+import { addSnippet, combine, fromDraft, isLargePaste } from '../web/snippets.ts';
+import { preview, quoted } from '../web/snippetWords.ts';
 
 test('chips go first, a blank line apart, then the words; a quote is "> " lines', () => {
   let list = addSnippet([], 'quote', 'First line\n\nThird line');
   list = addSnippet(list, 'paste', '  pasted  ');
   assert.equal(combine(list, 'Words'), '> First line\n>\n> Third line\n\npasted\n\nWords');
   assert.equal(combine(list, '   '), '> First line\n>\n> Third line\n\npasted');
-  assert.equal(addSnippet(list, 'quote', ' First line\n\nThird line ').length, 2, 'the same quote once');
   assert.equal(addSnippet(list, 'paste', 'pasted').length, 3, 'pastes may repeat');
 });
 
@@ -27,11 +27,11 @@ test('a card reads as the reply did; a pill shows its first words', () => {
   assert.equal(preview('x'.repeat(80)), `${'x'.repeat(71)}…`);
 });
 
-test("a draft's parts come back while its text begins with them", () => {
-  const parts = toParts(addSnippet([], 'quote', 'Q'));
-  assert.deepEqual(fromDraft('> Q\n\nwords', parts).words, 'words');
-  assert.equal(fromDraft('> Q\n\nwords', parts).snippets.length, 1);
-  assert.equal(fromDraft('> Q', parts).words, '');
+test("a draft's chips come back while its text begins with them; quotes are message.test.ts's", () => {
+  const parts = [{ kind: 'reuse' as const, body: 'R' }];
+  assert.equal(fromDraft('R\n\nwords', parts).words, 'words');
+  assert.equal(fromDraft('R\n\nwords', parts).snippets.length, 1);
+  assert.equal(fromDraft('R', parts).snippets[0].body, 'R');
   assert.deepEqual(fromDraft('changed', parts), { snippets: [], words: 'changed' });
   assert.equal(fromDraft('x', [{ kind: 'odd' as 'paste', body: 'x' }]).snippets[0].kind, 'paste', 'an unknown kind is a paste');
 });

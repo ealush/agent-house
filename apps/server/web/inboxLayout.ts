@@ -109,7 +109,7 @@ export function useFocusFollows(box: { current: HTMLElement | null }, order: str
     const to = box.current?.querySelector<HTMLElement>(`[data-flip="${CSS.escape(on.current)}"], [data-holds~="${CSS.escape(on.current)}"]`);
     // A row, a card's title, or a line that is itself the button.
     const stop = to?.matches('button') ? to : to?.querySelector<HTMLElement>('a.row, .card-title');
-    if (stop) handTo(stop, { preventScroll: true });
+    if (stop) handTo(stop);
   }, [box]);
   useLayoutEffect(follow, [follow, order]);
   return follow;
