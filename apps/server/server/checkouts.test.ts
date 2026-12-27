@@ -538,6 +538,122 @@ test('a worktree kept behind a link is one checkout, by either of its names: one
   }
 });
 
+/** A worktree of ah's with `u1` working in it, as tmux and git name it, and what a second agent is told there. */
+async function sharedBed(linked = true) {
+  const b = await appBed(linked);
+  const real = realpathSync(b.top);
+  const cwd = join(real, 'packages', 'app');
+  const enter = (uid: string, agent: string | null = 'claude') => {
+    b.facts.live.push({ uid, cwd, agent } as LiveSessionFact);
+    if (agent) b.facts.records.push({ id: uid, title: uid, harness: agent, lifecycle: 'live', cwd, lastActivityAt: 0 });
+  };
+  const leave = async (uid: string) => {
+    b.facts.live = b.facts.live.filter((w) => w.uid !== uid);
+    b.facts.records = b.facts.records.filter((r) => r.id !== uid);
+    await b.svc.releaseOwner(uid);
+  };
+  /** Every claim long ago: none is taken for one still starting. */
+  const age = () => b.db.checkout.updateMany({ data: { lastActivityAt: 1 } });
+  /** The second row an earlier version made for it, with ports of its own. */
+  const second = (data: { ownerUid?: string; pinned?: boolean } = {}) => b.db.checkout.create({ data: { id: 'second', repoRoot: b.repo, path: real, kind: 'worktree', managed: false, portStart: 41_996, portEnd: 41_999, tempDir: join(b.parent, 'tmp', 'second'), lastActivityAt: 1, ...data } });
+  const another = () => b.svc.acquireForLaunch({ uid: 'new', preset: b.claude, cwd, name: 'New', explicitWorktree: false }).then(() => 'let in', (err: CheckoutError) => err.code);
+  const rows = async () => (await b.db.checkout.findMany({ where: { kind: 'worktree' }, orderBy: { managed: 'desc' } })).map((r) => (r.managed ? 'own' : r.id));
+  enter('u1');
+  await age();
+  return { ...b, real, cwd, enter, leave, age, second, another, rows };
+}
+
+test('the agent that goes on in a shared worktree has it once its owner ended, also behind a link: no other is let in', async () => {
+  for (const linked of [false, true]) {
+    const b = await sharedBed(linked);
+    try {
+      await b.svc.ensureForResume({ uid: 'u2', preset: b.claude, cwd: b.cwd, worktreeMeta: b.acq.worktree! });
+      b.enter('u2');
+      await b.leave('u1');
+      await b.age();
+      await b.svc.reconcile();
+      assert.equal(await b.another(), 'checkout_owned', String(linked));
+    } finally {
+      await b.end();
+    }
+  }
+});
+
+test('a second row an earlier version made for a worktree behind a link: its writer still keeps others out, and it goes only once nobody is in there', async () => {
+  const b = await sharedBed();
+  try {
+    await b.db.checkout.updateMany({ data: { ownerUid: null } });
+    await b.second({ ownerUid: 'u1', pinned: true });
+    mkdirSync(join(b.parent, 'tmp', 'second'), { recursive: true });
+    assert.equal(await b.another(), 'checkout_owned', 'before the first look');
+    await b.svc.reconcile();
+    assert.equal(await b.another(), 'checkout_owned', 'and after it');
+
+    // Its agent ends; a shell with its ports is still open there.
+    b.enter('sh', null);
+    await b.leave('u1');
+    await b.age();
+    await b.svc.reconcile();
+    assert.deepEqual(await b.rows(), ['own', 'second']);
+
+    await b.leave('sh');
+    await b.svc.reconcile();
+    assert.deepEqual(await b.rows(), ['own']);
+    assert.equal((await b.db.checkout.findFirst({ where: { managed: true } }))!.pinned, true, 'kept as it was asked to be');
+    assert.equal(existsSync(join(b.parent, 'tmp', 'second')), false);
+  } finally {
+    await b.end();
+  }
+});
+
+test('a second row claimed a moment ago stays: its session may still be starting', async () => {
+  const b = await sharedBed();
+  try {
+    await b.leave('u1');
+    await b.second({ ownerUid: 'starting' });
+    await b.db.checkout.update({ where: { id: 'second' }, data: { lastActivityAt: Math.floor(Date.now() / 1000) } });
+    await b.svc.reconcile();
+    assert.deepEqual(await b.rows(), ['own', 'second']);
+    assert.equal(await b.another(), 'checkout_owned');
+  } finally {
+    await b.end();
+  }
+});
+
+test('a link left where a worktree of ah’s was leads to another checkout: that one is itself, never ah’s own', async () => {
+  const b = await sharedBed(false);
+  try {
+    await b.leave('u1');
+    git(b.repo, 'worktree', 'remove', '--force', b.top);
+    await b.svc.reconcile();
+    const other = makeRepo(b.parent, 'other');
+    const [mine, theirs] = [join(b.parent, 'by-hand'), join(b.parent, 'by-hand-too')];
+    git(b.repo, 'worktree', 'add', '-q', '-b', 'mine', mine);
+    git(other, 'worktree', 'add', '-q', '-b', 'mine', theirs);
+    for (const [path, repo] of [[b.repo, b.repo], [mine, b.repo], [theirs, other]] as const) {
+      rmSync(b.top, { force: true });
+      symlinkSync(path, b.top);
+      const a = await b.svc.acquireForLaunch({ uid: `in ${path}`, preset: b.claude, cwd: path, name: 'Here', explicitWorktree: false });
+      const row = (await b.db.checkout.findUnique({ where: { id: a.checkoutId! } }))!;
+      assert.deepEqual([row.path, row.repoRoot, row.managed, a.env.AH_WORKSPACE_ROOT, a.env.AH_REPO_ROOT], [path, repo, false, path, repo]);
+    }
+  } finally {
+    await b.end();
+  }
+});
+
+test('of two rows of ah’s own for one place, the one a session has is the one', async () => {
+  const b = await sharedBed();
+  try {
+    await b.db.checkout.updateMany({ data: { ownerUid: null } });
+    await b.second({ ownerUid: 'u1' });
+    await b.db.checkout.update({ where: { id: 'second' }, data: { managed: true } });
+    assert.equal(await b.another(), 'checkout_owned');
+  } finally {
+    await b.end();
+  }
+});
+
 test('cleanup knows a worktree by the conversation and the session in a folder of it', async () => {
   for (const linked of [false, true]) {
     const b = await appBed(linked);
