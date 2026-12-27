@@ -319,7 +319,7 @@ private struct SecuritySection: View {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(signIn.label + (signIn.current ? " (this one)" : ""))
-                                Text("\(signIn.via) · last seen \(Elapsed.format(Date(timeIntervalSince1970: signIn.lastSeenAt / 1000), now: .now))").font(.ah(.caption)).foregroundStyle(theme.muted)
+                                Text("\(signIn.alertsOnly == true ? "alerts only, until \(Date(timeIntervalSince1970: signIn.expiresAt / 1000).formatted(.dateTime.day().month(.wide)))" : signIn.via) · last seen \(Elapsed.format(Date(timeIntervalSince1970: signIn.lastSeenAt / 1000), now: .now))").font(.ah(.caption)).foregroundStyle(theme.muted)
                             }
                             Spacer()
                             if !signIn.current { Button("Sign Out") { confirming = .signIn(signIn) }.buttonStyle(.borderless) }
@@ -477,6 +477,7 @@ private struct SecuritySection: View {
 
         var message: String {
             switch self {
+            case .signIn(let signIn) where signIn.alertsOnly == true: "Its alerts stop now."
             case .signIn: "That sign-in ends now; it needs to sign in again to reach this host."
             case .device: "Every sign-in from that device ends and its key is deleted. It needs a new setup code to come back."
             case .passkey(_, let removal): removal.message
