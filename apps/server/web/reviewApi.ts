@@ -331,6 +331,16 @@ export function parseReviewHash(hash: string): ReviewRoute {
   return { stack: m?.[1] ?? null, pr: m?.[2] && m[2] !== 'add' ? Number(m[2]) : null, pick: m?.[2] === 'add' };
 }
 
+/**
+ * Whether the address is still this place in Review: a stack, one of its layers, or its list of pull requests to add
+ * (`null`: a new stack's). What comes after the host's answer moves only somebody who is still there: the address
+ * is asked, as it moves at once and the page a moment later (motion.ts).
+ */
+export function stillAt(stack: string | null, place?: number | 'add'): boolean {
+  const at = parseReviewHash(location.hash);
+  return at.stack === stack && (place === undefined || (place === 'add' ? at.pick : at.pr === place));
+}
+
 export const STATUS_WORD: Record<LayerStatus, string> = {
   unreviewed: 'To review',
   changes: 'Changes',

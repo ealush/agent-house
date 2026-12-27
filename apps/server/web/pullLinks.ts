@@ -153,6 +153,7 @@ export async function openPullReview(p: PullRef, review: Review, from?: string):
   const known = review.state?.branches.find((b) => b.repo.toLowerCase() === p.repo.toLowerCase() && b.pr === p.number);
   if (known) return review.open(known.stackId, known.pr);
   const id = ++made;
+  const at = location.hash;
   set({ id, pull: p, url: `https://github.com/${p.repo}/pull/${p.number}`, shown: false, phase: 'creating' });
   const mine = () => (creation?.id === id ? creation : null);
   const telling = setTimeout(() => {
@@ -164,8 +165,8 @@ export async function openPullReview(p: PullRef, review: Review, from?: string):
     const route = { stack: out.stack.id, pr: out.pr };
     const now = mine();
     if (!now) return;
-    // Still in the dialog, or answered before it came up: straight there. Gone back to the session: a notice.
-    if (now.shown || !now.told) {
+    // Still in the dialog, or answered before it came up: straight there. Gone back to the session, or elsewhere: a notice.
+    if (now.shown || (!now.told && at === location.hash)) {
       set(null);
       review.open(route.stack, route.pr);
     } else set({ ...now, phase: 'ready', route });

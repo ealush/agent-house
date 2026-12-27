@@ -1603,12 +1603,13 @@ export function App({ onLock }: { onLock: () => void }) {
   }
 
   async function shellIn(path: string, machine = '') {
+    const still = fromHere();
     setDialog(null);
     const host = current?.host ?? state?.hostname ?? '';
     try {
       const out = await clientFor(host).create({ preset: 'shell', cwd: path, session: machine ? '' : (!current?.runsOn && current?.session) || (hostState(host)?.defaultSession ?? ''), label: '', resume: false, ...(machine ? { placement: { hostId: machine }, requestId: crypto.randomUUID() } : {}) });
       await refresh(host);
-      open(keyFor(host, out.uid));
+      if (still()) open(keyFor(host, out.uid));
     } catch (e) {
       showError(e, "Couldn't open a shell");
     }
@@ -2185,9 +2186,10 @@ export function App({ onLock }: { onLock: () => void }) {
           onClose={() => setForking(null)}
           onForked={async (uid) => {
             const host = forking.host;
+            const still = fromHere();
             setForking(null);
             await refresh(host);
-            open(keyFor(host, uid));
+            if (still()) open(keyFor(host, uid));
           }}
         />
       )}
