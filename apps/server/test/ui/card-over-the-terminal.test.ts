@@ -508,8 +508,9 @@ for (const [name, width, height, n] of NOTICED)
 
 // Whatever that is: no list of names, but what's on top where the command is read.
 for (const [engine, type, path] of ENGINES)
-  test(`${engine}: with anything over what the card asks, no press and no key answers it, nor the press that takes it away`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async () => {
+  test(`${engine}: with anything over what the card asks, no press and no key answers it, nor the press that takes it away`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {
     const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
     const name = `covered in ${engine}`;
     const { ctx, page } = await open(name, 1280, 700, 14, {}, own ?? browser);
     asks(name);
@@ -562,5 +563,4 @@ for (const [engine, type, path] of ENGINES)
     await press();
     await heard('with nothing over it', true);
     await ctx.close();
-    await own?.close();
   });
