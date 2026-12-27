@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
@@ -152,6 +154,65 @@ test('a migration that fails leaves the database as it was before, so the next d
   await ensureMigrated(path, fixed);
   assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name = 'Half'"), [{ name: 'Half' }]);
   assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+});
+
+/** Deploy `schema` in a process of its own, and kill it and the Prisma CLI under it mid-migration. */
+async function killedMidMigration(path: string, schema: string) {
+  const code = `import { ensureMigrated } from ${JSON.stringify(join(import.meta.dirname, 'db.ts'))}; await ensureMigrated(${JSON.stringify(path)}, ${JSON.stringify(schema)});`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: 'ignore' });
+  const ended = new Promise((done) => child.once('exit', done));
+  // A journal that stays for a second is the slow statement, not one of the quick ones.
+  for (let since = 0; !since || Date.now() - since < 1000; ) {
+    assert.equal(child.exitCode, null, 'it was still migrating');
+    await new Promise((done) => setTimeout(done, 50));
+    since = existsSync(`${path}-journal`) ? since || Date.now() : 0;
+  }
+  process.kill(-child.pid!, 'SIGKILL');
+  await ended;
+}
+
+test('a migration cut off by ah being killed is undone at the next start, from the copy taken before it', async () => {
+  const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-kill-')), 'ah.db');
+  await ensureMigrated(path);
+  const live = new DatabaseSync(path);
+  live.prepare("INSERT INTO Setting (key, value) VALUES ('kept', 'yes')").run();
+  live.close();
+
+  const slow = await schemaWith({
+    '29990101000000_slow':
+      'CREATE TABLE "Half" ("id" INTEGER);\nCREATE TABLE "Slow" AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 200000000) SELECT count(*) AS n FROM c;',
+  });
+  await killedMidMigration(path, slow);
+  assert.deepEqual(read(path, 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL'), [{ migration_name: '29990101000000_slow' }], 'left half done');
+
+  const fixed = await schemaWith({ '29990101000000_slow': 'CREATE TABLE "Half" ("id" INTEGER);' });
+  await ensureMigrated(path, fixed);
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+  assert.deepEqual(read(path, 'SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NULL'), []);
+  for (const copy of await readdir(migrateBackupDir(path))) {
+    assert.deepEqual(read(join(migrateBackupDir(path), copy), "SELECT name FROM sqlite_master WHERE name = 'Half'"), [], 'no copy is of the half-done database');
+  }
+  assert.equal(existsSync(`${path}.migrating`), false);
+});
+
+test('a cut-off migration with no note of its copy changes nothing, so no good copy is pushed out', async () => {
+  const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-unknown-')), 'ah.db');
+  await ensureMigrated(path);
+  const dir = migrateBackupDir(path);
+  await mkdir(dir, { recursive: true });
+  const copies = ['ah-20200101T000000Z.db', 'ah-20200102T000000Z.db'];
+  for (const copy of copies) await writeFile(join(dir, copy), copy);
+  const live = new DatabaseSync(path);
+  live.exec("INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_next', 0)");
+  live.close();
+  const next = await schemaWith({ '29990101000000_next': 'CREATE TABLE "Next" ("id" INTEGER);' });
+
+  await assert.rejects(ensureMigrated(path, next), /was cut off/);
+  // Nor does a note about an older migration put its copy over the database.
+  await writeFile(`${path}.migrating`, copies[0]);
+  await assert.rejects(ensureMigrated(path, next), /was cut off/);
+  assert.deepEqual((await readdir(dir)).sort(), copies);
+  assert.equal(read(path, 'SELECT id FROM _prisma_migrations WHERE finished_at IS NULL').length, 1);
 });
 
 test('a new database whose first deploy fails is left empty, and only databases with state are copied', async () => {
