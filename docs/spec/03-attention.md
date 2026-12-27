@@ -133,6 +133,10 @@ comes all the way out or goes back up. ⌘F brings it out on either.
   (several: the first of them, the others are lines below), and so does what the same session asks next, but for the next part of
   a question you're answering, and after an answer of yours that was refused (above). With another card open, it's a line. The room stays until you've scrolled it off the top, and
   nothing on the screen moves as it goes.
+  After an answer the page doesn't scroll by itself: what stood under the card closes up, and nothing above it moves. The keyboard goes to the session's new
+  row, or to the next item when it has none (a worker folded into its Chief's line), also seconds later, and takes the page nowhere.
+  Answered by a key, that row is seen whole: once it stands, the page scrolls just as far as it needs, and not at all if it's in view.
+  It is still seen when the lists regroup, 4 s after your last key, and the row goes on to its own place.
   In the iPhone, iPad and Mac app a request is over as soon as the host
   took your answer, from a card, a key, an alert or a Live Activity, though the host's list may say
   "waiting" a while longer: its card goes, in the Inbox and the conversation, and the counts drop. It

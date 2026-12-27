@@ -152,7 +152,8 @@ export const Nudges = memo(function Nudges() {
     setFan(false);
   }, OFF_MS);
 
-  useEffect(() => {
+  // Before it's painted: a pointer's timer fans them out, and an Escape an effect missed would reach what's under them.
+  useLayoutEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => {
       if (stack.current?.contains(e.target as Node)) return;

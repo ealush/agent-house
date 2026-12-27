@@ -181,6 +181,25 @@ else if (a[0] === 'api' && a[1] === 'graphql') {
     out(errors.length ? { data: { repository: r }, errors } : { data: { repository: r } });
     if (errors.length) process.exit(1);
   }
+  // How pull requests stand (p<n> aliases): the same, with GitHub's one word over a commit's checks.
+  else if (/p\\d+:pullRequest/.test(q)) {
+    if (st.githubDown) { out({ data: null, errors: [{ type: 'INTERNAL', message: 'Something went wrong while executing your query.' }] }); process.exit(1); }
+    const r = {}; const errors = [];
+    for (const m of q.matchAll(/p(\\d+):pullRequest/g)) {
+      const p = pr(Number(m[1]));
+      const checks = (p && p.statusCheckRollup) || [];
+      const word = !checks.length ? null : checks.some((c) => c.conclusion === 'FAILURE') ? 'FAILURE' : checks.some((c) => c.status !== 'COMPLETED') ? 'PENDING' : 'SUCCESS';
+      r['p' + m[1]] = p ? { title: p.title, url: p.url, state: p.state, isDraft: !!p.isDraft, commits: { nodes: [{ commit: { statusCheckRollup: word && { state: word } } }] } } : null;
+      if (!p) errors.push({ type: 'NOT_FOUND', path: ['repository', 'p' + m[1]], message: 'Could not resolve to a PullRequest with the number of ' + m[1] + '.' });
+      // st.refused[n]: GitHub keeps this one's checks to itself ('checks'), or all of it ('all').
+      const no = p && (st.refused || {})[m[1]];
+      if (no) errors.push({ type: 'FORBIDDEN', path: ['repository', 'p' + m[1], ...(no === 'checks' ? ['commits', 'nodes', 0, 'commit', 'statusCheckRollup'] : [])], message: 'Resource not accessible by personal access token' });
+      if (no === 'checks') r['p' + m[1]].commits.nodes[0].commit.statusCheckRollup = null;
+      if (no === 'all') r['p' + m[1]] = null;
+    }
+    out(errors.length ? { data: { repository: r }, errors } : { data: { repository: r } });
+    if (errors.length) process.exit(1);
+  }
   // What a description names: aliased issueOrPullRequest reads, answered from st.issues.
   else if (q.includes('issueOrPullRequest')) { const r = {}; for (const m of q.matchAll(/n(\\d+):issueOrPullRequest/g)) r['n' + m[1]] = (st.issues || {})[m[1]] || null; out({ data: { repository: r } }); }
   // st.threadsDown: GitHub fails the read of a PR's threads (a 502).

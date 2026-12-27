@@ -712,13 +712,43 @@ export const KNOWN_PULLS_MAX = 50;
 /**
  * Which of `numbers` are pull requests in `repo` (any state): one aliased read. GitHub answers a
  * number that's neither a PR nor an issue with NOT_FOUND beside the rest, and gh then exits 1 with
- * the answer still on stdout, so that's read too. null when GitHub can't say (another error).
+ * the answer still on stdout, so that's read too. One GitHub refused isn't in it; null when it
+ * can't say at all (another error).
  */
-export async function pullNumbers(root: string, repo: string, numbers: number[]): Promise<Set<number> | null> {
+export async function pullNumbers(root: string, repo: string, numbers: number[]): Promise<Map<number, boolean> | null> {
+  const said = await byNumber<{ __typename?: string }>(root, repo, numbers, 'k', 'issueOrPullRequest', '__typename');
+  return said && new Map([...said].map(([n, { value }]) => [n, value?.__typename === 'PullRequest']));
+}
+
+/** How a pull request stands now, as a session's words name one. `checks`: null when it has none, 'unknown' when GitHub won't say (a token that may not read them). */
+export type PullState = { number: number; title: string; url: string; state: 'open' | 'draft' | 'merged' | 'closed'; checks: 'pass' | 'fail' | 'pending' | 'unknown' | null };
+
+/** GitHub's own verdict over a commit's checks, in the words of the lists (server/scm.ts). */
+const VERDICT: Record<string, PullState['checks']> = { SUCCESS: 'pass', FAILURE: 'fail', ERROR: 'fail', PENDING: 'pending', EXPECTED: 'pending' };
+
+/** How `numbers` stand in `repo`, in one read: null for one that's no pull request; one GitHub gave no word on isn't in it. null when it can't say at all. */
+export async function pullStates(root: string, repo: string, numbers: number[]): Promise<Map<number, PullState | null> | null> {
+  type Said = { title?: string; url?: string; state?: string; isDraft?: boolean; commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string } | null } }[] } };
+  const said = await byNumber<Said>(root, repo, numbers, 'p', 'pullRequest', 'title url state isDraft commits(last:1){nodes{commit{statusCheckRollup{state}}}}');
+  if (!said) return null;
+  const out = new Map<number, PullState | null>();
+  for (const [n, { value: v, partly }] of said) {
+    const state = v?.state === 'MERGED' ? 'merged' : v?.state === 'CLOSED' ? 'closed' : v?.isDraft ? 'draft' : 'open';
+    const checks = VERDICT[v?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.state ?? ''] ?? (partly ? 'unknown' : null);
+    out.set(n, v && { number: n, title: v.title ?? '', url: v.url ?? '', state, checks });
+  }
+  return out;
+}
+
+/**
+ * One aliased read of `field(number: n) { what }` for each number: null for one that isn't there, `partly`
+ * when GitHub refused something of it, and no entry when it refused all of it. null when it can't say at all.
+ */
+async function byNumber<T>(root: string, repo: string, numbers: number[], alias: string, field: string, what: string): Promise<Map<number, { value: T | null; partly: boolean }> | null> {
   const [owner, name] = repo.split('/');
   const ns = [...new Set(numbers)].filter((n) => Number.isInteger(n) && n > 0 && n < 10_000_000).slice(0, KNOWN_PULLS_MAX);
-  if (!owner || !name || !ns.length) return ns.length ? null : new Set();
-  const q = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${ns.map((n) => `k${n}:issueOrPullRequest(number:${n}){__typename}`).join(' ')}}}`;
+  if (!owner || !name || !ns.length) return ns.length ? null : new Map();
+  const q = `query($owner:String!,$name:String!){repository(owner:$owner,name:$name){${ns.map((n) => `${alias}${n}:${field}(number:${n}){${what}}`).join(' ')}}}`;
   if (githubLimit.waiting()) return null;
   let out: string;
   try {
@@ -729,15 +759,23 @@ export async function pullNumbers(root: string, repo: string, numbers: number[])
     // In words, or as GraphQL says it: `errors: [{ type: "RATE_LIMITED" }]`.
     if (refusedForLimit(e.stderr ?? '') || /"type":\s*"RATE_LIMITED"/.test(out)) githubLimit.refused();
   }
-  let v: { data?: { repository?: Record<string, { __typename?: string } | null> | null }; errors?: { type?: string }[] };
+  let v: { data?: { repository?: Record<string, T | null> | null }; errors?: { type?: string; path?: (string | number)[] }[] };
   try {
     v = JSON.parse(out);
   } catch {
     return null;
   }
   const repoData = v.data?.repository;
-  if (!repoData || (v.errors ?? []).some((e) => e.type !== 'NOT_FOUND')) return null;
-  return new Set(ns.filter((n) => repoData[`k${n}`]?.__typename === 'PullRequest'));
+  // A refusal says which answer it's about; one that doesn't is about them all.
+  const refused = (v.errors ?? []).filter((e) => e.type !== 'NOT_FOUND').map((e) => e.path?.[1]);
+  if (!repoData || refused.includes(undefined)) return null;
+  const said = new Map<number, { value: T | null; partly: boolean }>();
+  for (const n of ns) {
+    const value = repoData[`${alias}${n}`] ?? null;
+    const partly = refused.includes(`${alias}${n}`);
+    if (value || !partly) said.set(n, { value, partly });
+  }
+  return said;
 }
 
 export type ReviewComment = { path: string; line: number; startLine: number | null; body: string };

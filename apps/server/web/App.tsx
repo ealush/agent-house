@@ -874,7 +874,8 @@ export function App({ onLock }: { onLock: () => void }) {
     setSwitching(true);
   }, !!selected || !!layout);
   useCommand('scratchpad', () => void toggleScratch());
-  useEffect(() => {
+  // Before it's painted: chosen in the palette, a timer turns it on, and the first key an effect missed would reach what's behind.
+  useLayoutEffect(() => {
     if (!submap) return;
     const DIRS: Record<string, PaneDir> = { arrowleft: 'left', arrowright: 'right', arrowup: 'up', arrowdown: 'down', h: 'left', l: 'right', k: 'up', j: 'down' };
     const key = (e: KeyboardEvent) => {

@@ -203,6 +203,25 @@ test('a lit row has the air a lit paragraph has, and no word of the table moves 
   }
 });
 
+test('a point is lit as a paragraph is, its mark with it, and never past the edge of a phone', { skip, timeout: 60_000 }, async () => {
+  const says = 'Smaller pictures: half the size and the same look, on the front page and in every list of orders.';
+  const points = `Three things:\n\n- **Gift cards:** paid in part or in full, at the checkout.\n- ${says.replace('Smaller pictures:', '**$&**')}\n- **Address search**`;
+  for (const phone of [true, false]) {
+    const { ctx, page, errors } = await open([...filler(6), { you: 'What changed?' }, { agent: points }, ...filler(8), quoted(says)], { phone });
+    await page.locator('.msg.user').last().locator('.quote-go').press('Enter');
+    assert.equal((await marked(page)).says, says);
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, `point-${phone ? 'phone' : 'desktop'}.png`) });
+    const at = await page.locator('.jump-mark').evaluate((el) => {
+      const item = el.getBoundingClientRect(), wash = getComputedStyle(el, '::after'), bar = getComputedStyle(el, '::before');
+      return { mark: el.querySelector('.point-mark')!.getBoundingClientRect().left - item.left, wash: [parseFloat(wash.left), parseFloat(wash.right)], bar: parseFloat(bar.left), left: item.left };
+    });
+    assert.deepEqual([at.mark, at.wash, at.bar], [0, [-12, -12], -12]);
+    assert.ok(at.left + at.bar >= 0, 'on the screen');
+    assert.deepEqual(errors, []);
+    await ctx.close();
+  }
+});
+
 test("desktop: a quote's words still select, a link in it still opens, and the keyboard has its button", { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open([{ you: 'What changed?' }, { agent: REPLY }, ...filler(8), quoted('First, the plan. See [the notes](https://example.com/notes).')]);
   const quote = page.locator('.msg.user .quote-goes').last();
