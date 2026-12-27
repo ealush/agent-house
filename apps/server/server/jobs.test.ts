@@ -2313,6 +2313,25 @@ test('scheduler: a job whose words changed says the new ones, and the old leave 
   assert.deepEqual(b.heard(), ['Run the other checks']);
 });
 
+test('scheduler: a job whose message waits doesn’t take the answer another one got to the same words', async (t) => {
+  const b = await waitingBed(t);
+  const other = b.s.transcript;
+  // Another job said the same and was answered; this one's still waits, past its limit too.
+  other.push({ role: 'user', text: 'Run the checks', at: Date.now() + 1000 }, { role: 'assistant', text: 'The other one’s answer', at: Date.now() + 2000 });
+  b.s.status = 'idle';
+  await b.go(20);
+  assert.deepEqual([await b.states(), b.s.queue.length], [['running'], 1]);
+  // Once more just before the next try asks for it.
+  await b.go(35);
+  other.push({ role: 'user', text: 'Run the checks', at: Date.now() }, { role: 'assistant', text: 'And again', at: Date.now() });
+  await b.go(20);
+  assert.deepEqual([await b.states(), b.s.queue.length, b.words.size], [['failed', 'running'], 1, 1], 'asked for again, not taken for arrived');
+  b.goesIn();
+  await b.go(5);
+  const last = (await b.runs()).at(-1)!;
+  assert.deepEqual([last.state, last.outcome.reply, b.words.size, b.s.queue.length], ['succeeded', 'Done', 1, 0]);
+});
+
 test('scheduler: a message that’s neither waiting nor in the conversation is sent again', async (t) => {
   const b = await waitingBed(t);
   await b.go(50);

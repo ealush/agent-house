@@ -1129,7 +1129,8 @@ export class Scheduler {
     const waits = this.waits(uid, older.id);
     if (uid !== older.uid && !waits) return null;
     const t = await this.deps.readTranscript(older.uid, older.mark).catch(() => null);
-    if (older.want && t?.user.some((u) => u.includes(older.want!))) return 'arrived';
+    // In the queue still, the same words in the conversation are another message's.
+    if (older.want && !this.deps.queueIds(uid).includes(older.id) && t?.user.some((u) => u.includes(older.want!))) return 'arrived';
     // A new session starts for a launch whose prompt only waits in the old one's queue: its agent may never take it.
     if (now.kind === 'launch') return waits && !this.deps.queueIds(uid).includes(older.id) ? 'waits' : null;
     // Another machine says whether it has it. One that said it was typed in, with no sign of it since, is told anew.
@@ -1180,10 +1181,17 @@ export class Scheduler {
     const want = await this.textOf(run, job);
     const noTranscript = this.deps.hasTranscript ? !this.deps.hasTranscript(uid) : false;
     const t = noTranscript ? null : await this.deps.readTranscript(uid, d.mark ?? 0).catch(() => null);
+    // Looked at after the conversation was read: its own words aren't in what was read while it's in the queue.
+    const inQueue = this.deps.queueIds(uid).includes(messageOf(run));
     let i = -1;
     if (t && want) i = t.user.findIndex((u) => u.includes(want));
+    if (t && i >= 0 && inQueue) {
+      // Another message's, that says the same: this one's are looked for after it.
+      i = -1;
+      run = await this.setDelivery(run, { mark: t.size });
+    }
     // Which messages wait on another machine isn't known here, only how many.
-    const stillQueued = (i < 0 && this.waits(uid, messageOf(run))) || (!!w?.host && w.queued > 0);
+    const stillQueued = inQueue || (i < 0 && this.waits(uid, messageOf(run))) || (!!w?.host && w.queued > 0);
     const observed = i >= 0 || !!d.observedAt || (noTranscript && !stillQueued);
     if (observed && !d.observedAt) run = await this.setDelivery(run, { observedAt: now() });
     const reply = t && observed ? t.replies.filter((r) => r.at >= since * 1000).pop() : undefined;

@@ -471,6 +471,7 @@ A session that ends first fails the run (retryable); so does the timeout.
 A try that ends with its message still on its way (queued, being typed in, or typed in and not in the
 conversation) leaves it there, and the next one asks for that very message: the queue holds and types an
 id once, on another machine and after a restart too. If it has arrived by then, that try has its answer.
+While it's in the queue, the same words in the conversation are another message's, and so is their answer.
 Nothing is taken out of a queue before what goes in its place is in one: twice in rare doubt, never lost.
 
 ### Never twice on a guess
