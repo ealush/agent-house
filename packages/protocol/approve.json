@@ -121,9 +121,9 @@
      }
     ]
    },
-   "detail": "$ echo ok rm -rf ./data"
+   "detail": "$ echo ok\nrm -rf ./data"
   },
-  "alert": "orbit · Wants to run echo ok rm -rf ./data"
+  "alert": "orbit · Wants to run echo ok … and more"
  },
  {
   "name": "the same, older drawing",
@@ -160,9 +160,9 @@
      }
     ]
    },
-   "detail": "$ echo ok rm -rf ./data"
+   "detail": "$ echo ok\nrm -rf ./data"
   },
-  "alert": "orbit · Wants to run echo ok rm -rf ./data"
+  "alert": "orbit · Wants to run echo ok … and more"
  },
  {
   "name": "the same with a comment: \"# only looks\" then a line",
@@ -202,9 +202,9 @@
      }
     ]
    },
-   "detail": "$ ls # only looks rm -rf ./data"
+   "detail": "$ ls # only looks\nrm -rf ./data"
   },
-  "alert": "orbit · Wants to run ls # only looks rm -rf ./data"
+  "alert": "orbit · Wants to run ls # only looks … and more"
  },
  {
   "name": "broken at the edge after a space; the hook's has none there",
@@ -244,9 +244,9 @@
      }
     ]
    },
-   "detail": "$ rm -rf ./data"
+   "detail": "$ rm -rf ./\ndata"
   },
-  "alert": "orbit · Wants to run rm -rf ./data"
+  "alert": "orbit · Wants to run rm -rf ./ … and more"
  },
  {
   "name": "a warning of Claude Code under the command",
@@ -1943,7 +1943,7 @@
      }
     ]
    },
-   "detail": "$ pnpm test \\\n  --filter api"
+   "detail": "$ pnpm test \\\n   --filter api"
   },
   "alert": "orbit · Wants to run pnpm test \\ … and more"
  },
@@ -2029,7 +2029,7 @@
      }
     ]
    },
-   "detail": "$ git status\n\nrm -rf ./data"
+   "detail": "$ git status\nrm -rf ./data"
   },
   "alert": "orbit · Wants to run git status … and more"
  },
@@ -2194,9 +2194,9 @@
      }
     ]
    },
-   "detail": "$ pnpm test --filter api"
+   "detail": "$ pnpm test\n--filter api"
   },
-  "alert": "orbit · Wants to run pnpm test --filter api"
+  "alert": "orbit · Wants to run pnpm test … and more"
  },
  {
   "name": "one line, in the older drawing",

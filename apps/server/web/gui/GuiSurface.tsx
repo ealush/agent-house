@@ -1318,12 +1318,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       if (b.kind !== 'agent') continue;
       for (let j = b.items.length - 1; j >= 0; j--) {
         const it = b.items[j];
-        const open = it.kind === 'tools' ? it.calls.findLast((c) => !state.results[c.id] || state.results[c.id].running) : undefined;
-        if (open) return open.id;
+        const open = it.kind === 'tools' ? it.calls.filter((c) => !state.results[c.id] || state.results[c.id].running) : [];
+        // Several may be open at once, and two commands may differ in a space alone: only the one the card says, to the letter, is on it.
+        const said = (c: (typeof open)[number]) => c.name === 'Bash' && w.ask!.kind === 'command' && `$ ${String(c.args.command ?? '').trim()}` === w.detail;
+        const asked = w.ask.kind === 'command' ? open.findLast(said) : open.at(-1);
+        if (asked) return asked.name !== 'Bash' || said(asked) ? asked.id : null;
       }
     }
     return null;
-  }, [waiting, w.askId, w.ask?.kind, blocks, state.results]);
+  }, [waiting, w.askId, w.ask?.kind, w.detail, blocks, state.results]);
 
   /** Into the box as a chip (snippets.ts), the box taking the keyboard. */
   const chip = (kind: 'quote' | 'reuse', body: string) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: w.uid, kind, body } }));
