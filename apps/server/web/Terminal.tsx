@@ -71,6 +71,11 @@ type Live = {
 };
 
 const PARK_MS = 4000;
+
+/** What's typed before a terminal is there waits for it no longer than this: its screen may ask something else by then. */
+const EARLY_MS = 3000;
+/** An Enter in one go with the words before it is taken for a paste, by agents that take several lines (server/tmux.ts leaves as much). */
+const BEFORE_ENTER_MS = 150;
 const PARK_MAX = 3;
 const parked = new Map<string, Live>();
 
@@ -138,6 +143,25 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   else void WEBGL?.then((m) => !disposed && webgl(m.WebglAddon)).catch(() => {});
 
   let ws: WebSocket | null = null;
+  const say = (data: string) => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'i', d: data }));
+  };
+  // The keyboard is here before the terminal is: what's typed until the first of its screen comes waits for that. Sent any
+  // sooner, tmux takes an Enter for a new line. Only at first (null from then on): after a lost connection you've seen a screen that may be gone.
+  let early: { typed: string[]; since: number; going?: boolean } | null = { typed: [], since: 0 };
+  const sendEarly = async () => {
+    const mine = early;
+    if (!mine || mine.going) return;
+    mine.going = true;
+    if (mine.typed.length && performance.now() - mine.since < EARLY_MS) {
+      // What's typed meanwhile joins at the end.
+      for (let d = mine.typed.shift(); d !== undefined && early === mine; d = mine.typed.shift()) {
+        if (d === '\r') await new Promise((done) => setTimeout(done, BEFORE_ENTER_MS));
+        say(d);
+      }
+    }
+    if (early === mine) early = null;
+  };
   const live: Live = {
     windowId,
     el,
@@ -147,7 +171,11 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     pasting: false,
     ws: () => ws,
     send: (data) => {
-      if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'i', d: data }));
+      if (!early) return say(data);
+      // Lines pasted: nobody can tell yet whether the program here takes them as one, or runs each. Then none of it, not half.
+      if (!early.going && data.length > 1 && /[\r\n]/.test(data)) return void (early = null);
+      if (!early.typed.length) early.since = performance.now();
+      early.typed.push(data);
     },
     dispose: () => {},
   };
@@ -179,8 +207,8 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     }
     if (e.type === 'keydown') {
       const action = terminalArrow(e.key, { meta: e.metaKey, alt: e.altKey, ctrl: e.ctrlKey, shift: e.shiftKey });
-      if (action && ws?.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ t: 'i', d: action.send }));
+      if (action && (early || ws?.readyState === WebSocket.OPEN)) {
+        live.send(action.send);
         return false;
       }
     }
@@ -245,9 +273,13 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
       const idle = !document.activeElement || document.activeElement === document.body;
       if (idle && el.isConnected && keyboardFirst()) t.focus();
     };
-    sock.onmessage = (e) => t.write(new Uint8Array(e.data as ArrayBuffer));
+    sock.onmessage = (e) => {
+      t.write(new Uint8Array(e.data as ArrayBuffer));
+      void sendEarly();
+    };
     sock.onclose = (e) => {
       if (ws === sock) ws = null;
+      early = null;
       if (disposed) return;
       if (e.code === 4401) {
         // This device was signed out elsewhere: back to the lock screen.
