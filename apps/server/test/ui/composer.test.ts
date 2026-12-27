@@ -125,6 +125,27 @@ test('mobile: the box fits narrow phones, landscape and iPad; drafts grow withou
   }
 });
 
+// Chromium's own way to press a key no keyboard layout here has.
+for (const [key, code] of [['Enter', 13], ['MediaPlayPause', 179], ['Unidentified', 0]] as const)
+  test(`phone: ${key} once with nothing there to write in is no keyboard: Return still makes a new line`, { skip: skip || (webkitPath ? 'needs Chromium' : false), timeout: 60_000 }, async () => {
+    const { ctx, page, input } = await open(devices['Pixel 7']);
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.addEventListener('keydown', (e) => (document.body.dataset.heard = `${e.key} ${e.isTrusted} ${(e.target as Element).tagName}`), { capture: true, once: true });
+    });
+    const cdp = await ctx.newCDPSession(page);
+    for (const type of ['rawKeyDown', 'keyUp'] as const) await cdp.send('Input.dispatchKeyEvent', { type, key, code: key === 'Unidentified' ? '' : key, windowsVirtualKeyCode: code });
+    await page.waitForFunction(() => document.body.dataset.heard);
+    assert.equal(await page.evaluate(() => document.body.dataset.heard), `${key} true BODY`);
+    await input.tap();
+    await page.keyboard.type('first line');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('second');
+    assert.equal(await input.inputValue(), 'first line\nsecond');
+    assert.deepEqual(await page.evaluate(() => [document.documentElement.dataset.hwKeyboard ?? null, localStorage.getItem('ah.keyboard')]), [null, null], 'and nothing is remembered');
+    await ctx.close();
+  });
+
 test('phone: Return makes a paragraph; Send reaches the host once and keeps editing focus', { skip, timeout: 60_000 }, async () => {
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro']);
   const sends: string[] = [];

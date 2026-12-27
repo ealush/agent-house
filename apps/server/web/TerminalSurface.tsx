@@ -118,9 +118,9 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   const fold = () => setAside({ at, folded: true });
   const unfold = () => setAside({ at, folded: false });
   useLayoutEffect(() => {
-    if (!card || aside?.at !== at || !keyboardFirst()) return;
+    if (!card || aside?.at !== at) return;
     // To the bar, or the question again with its card; never the terminal, where the same key held down or pressed twice would
-    // answer. You go there yourself (a click, Shift+Tab). No finger here, whose keyboard would take the room.
+    // answer. You go there yourself (a click, Shift+Tab). Neither is a field: no on-screen keyboard comes up for it.
     if (aside.folded || !askRef.current?.focus()) over.current?.focus({ preventScroll: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [aside]);

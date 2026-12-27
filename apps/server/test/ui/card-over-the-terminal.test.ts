@@ -37,7 +37,7 @@ const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a deskt
 /** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
 const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -754,6 +754,33 @@ for (const [engine, type, path] of ENGINES)
       await ctx.close();
     });
   }
+
+for (const [engine, type, path] of [ENGINES[0]!, ENGINES[2]!])
+  test(`${engine}, phone: folded and brought back by a finger, nothing has a focus ring and no field has the keyboard`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 60_000 }, async (t) => {
+    const own = engine === 'Chromium' ? null : await type.launch({ executablePath: path });
+    t.after(() => own?.close());
+    const { ctx, page } = await open(`tapped in ${engine}`, 390, 664, 12, PHONE, own ?? browser);
+    asks(`tapped in ${engine}`);
+    const small = page.getByRole('button', { name: 'Fold this card' });
+    await small.waitFor();
+    await page.waitForTimeout(700);
+    const clean = async (what: string) => {
+      await page.waitForTimeout(300);
+      assert.deepEqual(await page.evaluate(() => [
+        ...[...document.querySelectorAll('.term-foot, .term-foot *')].filter((e) => { const s = getComputedStyle(e); return s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0; }).map((e) => `ring: ${e.className}`),
+        ...(document.activeElement!.matches('input, textarea, [contenteditable]') ? ['a field has the keyboard'] : []),
+      ]), [], what);
+    };
+    // As you were typing in the terminal, whose field is lit.
+    await page.locator('.xterm-helper-textarea').focus();
+    await small.tap();
+    await page.locator('.ask-folded').waitFor();
+    await clean('folded');
+    await page.getByRole('button', { name: 'Answer', exact: true }).tap();
+    await page.locator('.ask-folded').waitFor({ state: 'detached' });
+    await clean('back');
+    await ctx.close();
+  });
 
 test('on a tablet with a keyboard whose first key is Enter, the bar has the keyboard too', { skip, timeout: 60_000 }, async () => {
   const name = 'folded on a tablet';
