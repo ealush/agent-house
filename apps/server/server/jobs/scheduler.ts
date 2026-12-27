@@ -297,6 +297,16 @@ const decided = (run: RunRow): boolean => !!parse<{ decision?: string }>(run.out
 type Unseen = { uid: string; id: string; mark: number; asked: Asked; typed: boolean; /** What to look for in the conversation. */ want: string | null };
 /** What a session asks you (`ah ask`, `ask_user`). */
 type Asking = { question: string; context?: string; options?: string[]; expiresSeconds?: number; createdBy: string };
+/** An answer to what was asked, if only that it failed: not one that never came, nor a machine that isn't there. */
+const answered = (err: unknown): boolean => {
+  const { code, status } = err as { code?: string; status?: unknown };
+  return err instanceof JobError || (typeof status === 'number' && !['host_unavailable', 'session_moving', 'launch_uncertain', 'host_lost'].includes(code ?? ''));
+};
+/** An answer that it won't: an ah that failed at it may do it yet, or has. */
+const refused = (err: unknown): boolean => {
+  const { status } = err as { status?: unknown };
+  return answered(err) && !(typeof status === 'number' && status >= 500 && status !== 501);
+};
 /** Why a session can't be told something yet, and can later: a prompt it has up, its machine away or taking it over. */
 const notNow = (err: unknown): boolean => ['self_control_denied', 'already_answered', 'host_unavailable', 'session_moving'].includes((err as { code?: string }).code ?? '');
 export type JobView = { id: string; name: string; state: string; action: Action; trigger: Trigger; policy: Policy; nextRunAt: number | null; runCount: number; createdBy: string; createdAt: number; updatedAt: number; lastRun: RunView | null };
@@ -921,10 +931,12 @@ export class Scheduler {
     const code = (err as { code?: string }).code;
     // Not asked this time: still unsure if it was before, or if its session was started and only its
     // message wasn't sent (one that was never started is forgotten: no record of it is left).
-    const before = d.unsureAt !== undefined || (askedOf(run)?.action.kind === 'launch' && !!run.sessionUid && !!this.deps.away?.(run.sessionUid));
+    const started = askedOf(run)?.action.kind === 'launch' && !!run.sessionUid && !!this.deps.away?.(run.sessionUid);
+    const before = d.unsureAt !== undefined || started;
     // Only an answer ends it. This ah failing to ask, or to read its own database, isn't one.
-    const answered = err instanceof JobError || (typeof (err as { status?: unknown }).status === 'number' && code !== 'host_unavailable' && code !== 'session_moving');
-    const open = code === 'launch_uncertain' || code === 'host_lost' || (before && !answered);
+    // One that may have the message already goes on being asked when it only failed, also one that this very try started: else another gets it too.
+    const over = started || parse<Kept>(run.deliveryJson, {}).message ? refused(err) : answered(err);
+    const open = code === 'launch_uncertain' || code === 'host_lost' || (before && !over);
     if (!open) return false;
     await this.setDelivery(run, { unsureAt: now() });
     await this.setRun(runId, { error: (err as Error).message });
@@ -1098,15 +1110,29 @@ export class Scheduler {
     const asked = before.asked ?? (await this.resolve(run, job, action!));
     const older = await this.unseenBefore(run);
     // Once it has begun, what it asked for is settled: an answer that never came is asked for again as it was.
-    let same = older && before.dispatchingAt === undefined ? await this.sameAgain(older, asked) : null;
+    let same = older && before.dispatchingAt === undefined ? await this.sameAgain(older, asked, windows) : null;
     if (older && same === 'elsewhere') same = (await this.takenOut(older)) ? null : 'went';
     if (older && same === 'went') return this.follow(run, older, asked);
     if (asked.action.kind === 'launch') {
       const a = asked.action;
-      // The uid first: a restart finds out whether the launch happened by looking for it.
-      const uid = run.sessionUid ?? this.deps.freshUid();
-      run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark: 0 }) });
-      await this.deps.launch({ preset: a.preset, cwd: a.cwd, name: asked.name, uid, prompt: a.prompt, id: run.id, model: a.model, effort: a.effort, mode: a.mode, worktree: a.worktree, hostId: a.hostId, createdBy: asked.createdBy, by: saysOf(asked.wordsBy || asked.createdBy), meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(asked.autoRecover ? { 'ah.recovery.auto': true } : {}) } });
+      const by = saysOf(asked.wordsBy || asked.createdBy);
+      if (older && same) run = await this.setRun(run.id, { sessionUid: older.uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), message: older.id, mark: older.mark }) });
+      const took = same || before.message ? run.sessionUid : null;
+      if (took) {
+        // Its session is there and may have the prompt already: asked under the prompt's own id, it's there once.
+        const out = await this.deps.send(took, a.prompt, messageOf(run), null, by).catch((err: unknown) => {
+          if (!refused(err)) throw err;
+          return null;
+        });
+        if (out) return this.accepted(run, { outcome: out.outcome, ...(out.outcome === 'delivered' ? { typedAt: now() } : { queuedAt: now() }) });
+        // It won't take it. Another session is told it once it's known that this one never had it.
+        const left: Unseen = { uid: took, id: messageOf(run), mark: parse<Kept>(run.deliveryJson, {}).mark ?? 0, asked, typed: false, want: needle(a.prompt) };
+        if (!(await this.takenOut(left))) return this.follow(run, left, asked);
+      }
+      // The uid first: a restart finds out whether the launch happened by looking for it. One that won't take the prompt is no session for this.
+      const uid = (took ? null : run.sessionUid) ?? this.deps.freshUid();
+      run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark: 0, ...(took ? { message: undefined, unsureAt: undefined } : {}) }) });
+      await this.deps.launch({ preset: a.preset, cwd: a.cwd, name: asked.name, uid, prompt: a.prompt, id: run.id, model: a.model, effort: a.effort, mode: a.mode, worktree: a.worktree, hostId: a.hostId, createdBy: asked.createdBy, by, meta: { 'ah.job': { jobId: job.id, runId: run.id }, ...(asked.autoRecover ? { 'ah.recovery.auto': true } : {}) } });
       await this.accepted(run, { launchedAt: now(), queuedAt: now(), outcome: 'queued' });
       if (older) await this.takeOut(older);
     } else {
@@ -1158,6 +1184,8 @@ export class Scheduler {
     const older = id ? await this.db.jobRun.findUnique({ where: { id } }) : null;
     if (!older?.sessionUid) return null;
     const d = parse<Kept>(older.deliveryJson, {});
+    // A retry that started nothing (its machine was away) isn't the last word: what the one before it left still waits.
+    if (!d.acceptedAt && !d.message && /^retry:/.test(older.idempotencyKey) && !this.deps.record(older.sessionUid)) return this.unseenBefore(older);
     // One that couldn't ask passes on the message it was asking for.
     if (!(d.acceptedAt ?? (d.message ? d.dispatchingAt : undefined)) || d.observedAt || !d.asked) return null;
     return { uid: older.sessionUid, id: messageOf(older), mark: d.mark ?? 0, asked: d.asked, typed: typedIn(d), want: await this.textOf(older, await this.job(older.jobId)) };
@@ -1168,16 +1196,20 @@ export class Scheduler {
    * - `waits`: in its session's queue, and never went in. It's asked for under its id, which a queue holds and types
    *   once, after a restart and on another machine too;
    * - `went`: it has arrived since, or may have: it's followed, and never said again;
-   * - `elsewhere`: it never went in, and is for another session now (a launch starts a new one): out of that queue first.
+   * - `elsewhere`: it never went in, and is for another session now (a launch starts a new one, once that one has no
+   *   agent to take it): out of that queue first.
    * Null: something else is asked for by now, or that message is nowhere any more.
    */
-  private async sameAgain(older: Unseen, asked: Asked): Promise<'waits' | 'went' | 'elsewhere' | null> {
+  private async sameAgain(older: Unseen, asked: Asked, windows: WindowView[]): Promise<'waits' | 'went' | 'elsewhere' | null> {
     const now = asked.action;
     const was = older.asked.action;
     if (now.kind === 'launch' ? was.kind !== 'launch' || JSON.stringify(now) !== JSON.stringify(was) : was.kind !== 'send' || now.text !== was.text) return null;
     const t = await this.lookFor(older);
     if (t && (t.own === undefined ? !!older.want && t.user.some((u) => u.includes(older.want!)) : t.own)) return 'went';
-    const here = now.kind === 'send' && this.sameSession(now.target, older);
+    // A launch's session with no agent in it (it ended, it never came up) won't take its prompt: a new one starts.
+    const w = windows.find((x) => x.uid === older.uid);
+    const ended = ['ended', 'unavailable'].includes(this.deps.record(older.uid)?.lifecycle ?? 'ended');
+    const here = now.kind === 'send' ? this.sameSession(now.target, older) : w ? !!w.agent : !!this.deps.away?.(older.uid) && !ended;
     const went = this.wentOf(older.uid, older.id, t);
     // An older ah there, or one that doesn't answer, can't say: the same id is typed once there, and a new session would be told it anew.
     if (!went) return here && !older.typed ? 'waits' : 'went';
