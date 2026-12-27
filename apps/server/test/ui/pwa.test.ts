@@ -3,6 +3,7 @@
 // Claude-shaped stand-in agent (test/fixtures/transcript-agent.js) so there is a composer.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, connect, type Server, type Socket } from 'node:net';
@@ -707,23 +708,29 @@ test('an alert that’s done with goes: needing you once the session moved on, f
   }
 });
 
-test('push on here, and the host forgot this browser: the page subscribes it again with what was chosen', { skip, timeout: 60_000 }, async () => {
+for (const [how, has] of [
+  ['forgot this browser', null],
+  ['has it with names, which it hides', { events: { waiting: true, done: true }, preview: 'full' }],
+  ['has it as one it doesn’t know', { events: { waiting: true, done: false }, preview: 'private' }],
+] as const)
+test(`push on here, and the host ${how}: the page subscribes it again with what was chosen`, { skip, timeout: 60_000 }, async () => {
   const endpoint = 'https://push.example/forgotten';
+  if (has) await http(ah, 'POST', '/api/push/subscribe', { body: { subscription: { endpoint, keys: { p256dh: 'p', auth: 'a' } }, ...has } });
   // The subscription hangs on the service worker's registration.
   const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1280, height: 900 } });
   try {
     await ctx.grantPermissions(['notifications']);
     await ctx.addInitScript((endpoint) => {
-      localStorage.setItem('ah.pushEvents', JSON.stringify({ waiting: true, done: true }));
+      localStorage.setItem('ah.pushEvents', JSON.stringify({ waiting: true, done: true, preview: 'private' }));
       // The browser still holds its subscription (a headless one can't make a real one).
       const sub = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => true };
       PushManager.prototype.getSubscription = async () => sub as any;
     }, endpoint);
     const page = await ctx.newPage();
     await page.goto(`http://localhost:${linkPort}/`, { waitUntil: 'load' });
-    const status = async () => (await http(ah, 'POST', '/api/push/status', { body: { endpoint } })).json().events;
-    await until(async () => !!(await status()), 15_000, 'subscribed again');
-    assert.deepEqual(await status(), { waiting: true, done: true });
+    const wants = { events: { waiting: true, done: true }, preview: 'private' };
+    let said: object = {};
+    await until(async () => isDeepStrictEqual((said = (await http(ah, 'POST', '/api/push/status', { body: { endpoint } })).json()), wants), 15_000, 'subscribed again as chosen').catch((e) => assert.deepEqual(said, wants, e.message));
   } finally {
     await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint } });
     await ctx.close();

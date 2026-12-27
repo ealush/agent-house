@@ -9,12 +9,12 @@ struct QuestionRow: View {
     var body: some View {
         if let asked = session.questionCards.first(where: { $0.runId == run }) {
             JobDecisionCard(decision: asked, model: session.hub.decisions, inItsChat: true)
-                // Another one came or went, or the terminal asks: this one may have moved under a finger.
-                .settles(as: standing)
+                .environment(\.stands, standing)
                 .accessibilityIdentifier("question-in-chat")
         }
     }
 
+    /// Another one came or went, or the terminal asks: this one may have moved under a finger.
     private var standing: String {
         (session.questionCards.map(\.runId) + (AskRow.shows(session) ? ["ask"] : [])).joined(separator: " ")
     }

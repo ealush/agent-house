@@ -74,7 +74,7 @@ private func anAnswerIsFeltAsAPressThenOnceAsWhatBecameOfIt(_ what: Pressed, _ r
     let waiting = try state(asking: true), working = try state(asking: false)
     hub.useCache(HubStore.StateCache(load: { waiting }, store: { _ in }))
     var said: [String] = []
-    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { text, _ in said.append(text) }
+    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { text, _ in said.append(text) }.through(.open)
     let form = QuestionFormModel(form: twoRows()) { await target.answerQuestions($0) }
     let heard = Haptics.Heard()
     Haptics.$heard.withValue(heard) { press(what, target, form) }
@@ -91,6 +91,43 @@ private func anAnswerIsFeltAsAPressThenOnceAsWhatBecameOfIt(_ what: Pressed, _ r
     #expect(said.count == (reply == .yes ? 0 : 1), "and a refusal is said, once")
 }
 
+/// The second tap of two on a card whose request has just become the next one. Nothing lies over the answers here: the
+/// press gets to the button, as it did on an iPad, and it's the card's door that sends nothing.
+@MainActor
+@Test(arguments: [Pressed.approve, .deny, .row], [-0.1, 0.05, 0.3])
+private func aPressForTheRequestBeforeAnswersNothing(_ what: Pressed, _ after: Double) async throws {
+    let host = SlowHost(), presses = PressesDown()
+    let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID())))
+    let waiting = try state(asking: true)
+    hub.useCache(HubStore.StateCache(load: { waiting }, store: { _ in }))
+    let door = AnswerDoor(presses: presses)
+    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }.through(door)
+    let now = ProcessInfo.processInfo.systemUptime, cursor = RowCursor()
+    // The next request is on screen; the finger came down `after` that and has just lifted.
+    _ = door.asks(target.asked)
+    door.drawn(at: now - 0.31)
+    presses.finger(1, at: now - 0.31 + after)
+    presses.lifted(1, at: now)
+    let heard = Haptics.Heard()
+    func answer() {
+        if what == .row {
+            ScreenChoicesView.pick(target.row.dto.ask!.options![0], cursor: cursor, target: target)
+        } else {
+            ApproveDenyView.answer(what == .approve, cursor: cursor, target: target)
+        }
+    }
+    Haptics.$heard.withValue(heard) { answer() }
+    try await Task.sleep(for: .milliseconds(150))
+    #expect(host.answers == 0 && heard.felt.isEmpty)
+    #expect(cursor.sent == nil, "and no spinner is left on it")
+    // Once it has been read, one tap answers it.
+    presses.finger(2, at: now + 0.4)
+    presses.lifted(2, at: now + 0.45)
+    Haptics.$heard.withValue(heard) { answer() }
+    try await waitFor("it's on its way") { host.answers == 1 }
+    host.says(.yes)
+}
+
 /// The same request pressed again while its answer is on its way: one answer, told once.
 @MainActor
 @Test func aSecondPressTellsNothingOfItsOwn() async throws {
@@ -98,7 +135,7 @@ private func anAnswerIsFeltAsAPressThenOnceAsWhatBecameOfIt(_ what: Pressed, _ r
     let hub = HubStore(api: APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPhone", client: DeviceDescriptor.newClientID())))
     let waiting = try state(asking: true)
     hub.useCache(HubStore.StateCache(load: { waiting }, store: { _ in }))
-    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }
+    let target = AskTarget(row: try #require(hub.row("s")), hub: hub) { _, _ in }.through(.open)
     let heard = Haptics.Heard()
     Haptics.$heard.withValue(heard) { ApproveDenyView.answer(true, cursor: RowCursor(), target: target) }
     try await waitFor("it's on its way") { host.answers == 1 }

@@ -856,19 +856,39 @@ struct SubmapHUD: View {
 /// through to what's beneath.
 @MainActor
 final class OverlayTargets {
-    private var frames: [String: CGRect] = [:]
+    private struct Target {
+        let view: UUID
+        let frame: CGRect
+        let counts: @MainActor () -> Bool
+    }
+    private var targets: [String: Target] = [:]
 
-    var isEmpty: Bool { frames.isEmpty }
-    func contains(_ point: CGPoint) -> Bool { frames.values.contains { $0.contains(point) } }
-    func set(_ id: String, _ frame: CGRect?) { frames[id] = frame }
+    var isEmpty: Bool { !targets.values.contains { $0.counts() } }
+    func contains(_ point: CGPoint) -> Bool { targets.values.contains { $0.frame.contains(point) && $0.counts() } }
+    func set(_ id: String, _ frame: CGRect, of view: UUID, while counts: @escaping @MainActor () -> Bool) { targets[id] = Target(view: view, frame: frame, counts: counts) }
+    /// One that has faded takes only itself off: the next of its name may be there by then.
+    func gone(_ id: String, of view: UUID) { if targets[id]?.view == view { targets[id] = nil } }
+}
+
+private struct TakesTouches: ViewModifier {
+    let id: String
+    let targets: OverlayTargets
+    let counts: @MainActor () -> Bool
+    @State private var view = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { targets.set(id, $0, of: view, while: counts) }
+            .onDisappear { targets.gone(id, of: view) }
+            .liesOverAnswers()
+    }
 }
 
 extension View {
-    /// Takes the touches that land on this, in an overlay that otherwise lets them through.
-    func overlayTarget(_ id: String, in targets: OverlayTargets) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { targets.set(id, $0) }
-            .onDisappear { targets.set(id, nil) }
-            .liesOverAnswers()
+    /// Takes the touches that land on this, in an overlay that otherwise lets them through. `counts` is asked at each
+    /// touch: what goes with an animation is drawn for longer than it's meant to take any.
+    func overlayTarget(_ id: String, in targets: OverlayTargets, while counts: @escaping @MainActor () -> Bool = { true }) -> some View {
+        modifier(TakesTouches(id: id, targets: targets, counts: counts))
     }
 }
 
@@ -905,7 +925,7 @@ struct NudgeStack: View {
             if fanned, !hovers {
                 Color.clear.contentShape(Rectangle())
                     .gesture(DragGesture(minimumDistance: 0).onChanged { _ in scene.foldNudges() })
-                    .overlayTarget("nudges-elsewhere", in: targets)
+                    .overlayTarget("nudges-elsewhere", in: targets) { scene.pile.isFanned }
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
             }

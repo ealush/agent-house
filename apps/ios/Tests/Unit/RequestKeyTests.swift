@@ -40,10 +40,16 @@ private func state(waiting: Bool, id: String = "a1") throws -> HubStateDTO {
     return try JSONDecoder().decode(HubStateDTO.self, from: Data(json.utf8))
 }
 
-/// A session whose agent has just asked to run a command, its message box empty (what it said has
-/// just been sent).
+/// Where the request's card stands on screen.
 @MainActor
-private func justAsked(_ host: AskingHost) throws -> (SessionModel, ComposerTextField.Coordinator) {
+private final class Place {
+    var inSight = true
+}
+
+/// A session whose agent has just asked to run a command, its message box empty (what it said has
+/// just been sent), and the card in sight: a key answers no other (`AskSight`).
+@MainActor
+private func justAsked(_ host: AskingHost, at place: Place = Place()) throws -> (SessionModel, ComposerTextField.Coordinator) {
     let api = APIClient(origin: URL(string: "https://box.example.ts.net")!, transport: host, credentials: AccountCredentials(token: "t", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "c"))
     let hub = HubStore(api: api)
     let working = try state(waiting: false), waiting = try state(waiting: true)
@@ -57,7 +63,22 @@ private func justAsked(_ host: AskingHost) throws -> (SessionModel, ComposerText
     let scene = SceneModel(sceneID: "asked", app: AppModel(services: services))
     let box = ComposerTextField(composer: session.composer, role: .session(session), scene: scene)
     hub.useCache(HubStore.StateCache(load: { waiting }, store: { _ in }))
+    let row = try #require(session.row)
+    session.sight.stands(.init(request: row.asked, door: .open, yes: true, begins: { place.inSight }), of: ObjectIdentifier(session))
     return (session, ComposerTextField.Coordinator(parent: box))
+}
+
+/// The key with the card scrolled away: it calls for the card, and answers nothing. Then the card is back, and has stood for a moment.
+@MainActor
+private func pressOutOfSight(_ key: KeyPress, _ box: ComposerTextField.Coordinator, _ session: SessionModel, _ host: AskingHost, _ place: Place) async throws {
+    let (before, calls) = (host.answers.count, session.sight.calls)
+    place.inSight = false
+    #expect(box.handle(key, in: ComposerTextView()))
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(host.answers.count == before, "answered out of sight")
+    #expect(session.sight.calls == calls + 1)
+    place.inSight = true
+    try await Task.sleep(for: .milliseconds(700))
 }
 
 private let enter = KeyPress(hidUsage: 0x28, characters: "\r", modifiers: [])
@@ -79,8 +100,8 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
 /// The pointer passed into the pane and brought the caret: a digit is written, Return does nothing.
 @MainActor
 @Test func aKeyWhereOnlyThePointerBroughtTheCaretAnswersNothing() async throws {
-    let host = AskingHost()
-    let (session, box) = try justAsked(host)
+    let host = AskingHost(), place = Place()
+    let (session, box) = try justAsked(host, at: place)
     try await Task.sleep(for: .milliseconds(700))
     box.parent.scene.passed = ("s", "a1")
     #expect(!box.handle(one, in: ComposerTextView()), "the box's own, to write")
@@ -95,9 +116,10 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
     #expect(host.answers.isEmpty)
     // Clicked: as ever.
     box.parent.scene.passed = nil
+    try await pressOutOfSight(one, box, session, host, place)
     #expect(box.handle(one, in: ComposerTextView()))
     try await Task.sleep(for: .milliseconds(200))
-    #expect(host.answers.count == 1)
+    #expect(host.prompts == ["a1"])
     _ = session
 }
 
@@ -106,9 +128,10 @@ func aKeyInAnEmptyBoxDoesNotAnswerARequestThatJustAppeared(_ key: KeyPress) asyn
 @MainActor
 @Test(arguments: [enter, one])
 func aKeysAnswerNamesTheRequestThatWasOnScreen(_ key: KeyPress) async throws {
-    let host = AskingHost()
-    let (session, box) = try justAsked(host)
+    let host = AskingHost(), place = Place()
+    let (session, box) = try justAsked(host, at: place)
     try await Task.sleep(for: .milliseconds(700))
+    try await pressOutOfSight(key, box, session, host, place)
     _ = box.handle(key, in: ComposerTextView())
     let next = try state(waiting: true, id: "a2")
     session.hub.useCache(HubStore.StateCache(load: { next }, store: { _ in }))
@@ -181,13 +204,14 @@ func twoRows() -> QuestionForm {
 /// The other half: once it has been up for a moment, a key still answers it.
 @MainActor
 @Test func aKeyPressedAfterReadingStillAnswers() async throws {
-    let host = AskingHost()
-    let (_, box) = try justAsked(host)
+    let host = AskingHost(), place = Place()
+    let (session, box) = try justAsked(host, at: place)
     _ = box.handle(enter, in: ComposerTextView())
     try await Task.sleep(for: .milliseconds(700))
-    let before = host.answers.count
+    #expect(host.answers.isEmpty)
+    try await pressOutOfSight(enter, box, session, host, place)
     _ = box.handle(enter, in: ComposerTextView())
     try await Task.sleep(for: .milliseconds(200))
-    #expect(host.answers.count == before + 1)
+    #expect(host.prompts == ["a1"])
 }
 #endif

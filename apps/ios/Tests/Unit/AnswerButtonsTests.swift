@@ -54,7 +54,7 @@ private func form(_ questions: [AskDTO.Question], picked: [[Int]]? = nil, typed:
     let store = AskFormStore()
     let model = store.model("form") { QuestionFormModel(form: form) { _ in true } }
     if typed != nil { model.otherOpen.insert(0) }
-    return QuestionFormView(form: form, progress: nil, keys: AskKeyInput(), kept: (store, "form")) { _ in true }
+    return QuestionFormView(form: form, progress: nil, keys: AskKeyInput(), takesPress: { true }, kept: (store, "form")) { _ in true }
         .padding(16)
         .background { DecisionGround(corner: Corner.card) }
 }

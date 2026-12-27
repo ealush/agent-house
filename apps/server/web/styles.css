@@ -6054,15 +6054,23 @@ label:has(> input[type='checkbox'][switch]) small {
 }
 
 /* Settings → Notifications: why alerts don't come (NotifyDialog.tsx), with the way to bring them back. */
-.notify-off {
+.notify-off,
+.notify-test {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
 }
 
-.notify-off > span {
+.notify-off > span,
+.notify-test > span {
   flex: 1 1 220px;
+}
+
+.notify-test {
+  /* As wide for a word as for a sentence, or the word goes below the button. */
+  width: 100%;
+  margin-top: 12px;
 }
 
 /* A toggle drawn as an icon says when it is on. */

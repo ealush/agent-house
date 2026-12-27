@@ -247,9 +247,11 @@ struct APIClient: Sendable {
     func fork(_ ref: String, _ body: ForkRequest) async throws -> ForkResult { try await call("POST", "\(s(ref))/fork", json: body) }
     /// `id`: this message's name. Asked again with it, a host with `sendId` answers and types nothing twice; an older one
     /// doesn't read it. Every message has one: who may ask again keeps it (`MessageID`, `UnsentWords.id`).
-    func send(_ ref: String, text: String, enter: Bool = true, id: String = MessageID.new()) async throws -> SendResult {
+    /// `prompt`: the request its sender saw (`askId`). As an answer it goes to that one or to none (`promptChanged`,
+    /// `notWaiting`), by a host with `answerOnce` 2 (`HubStore.named`).
+    func send(_ ref: String, text: String, enter: Bool = true, id: String = MessageID.new(), prompt: String? = nil) async throws -> SendResult {
         do {
-            let request = await request("POST", "\(s(ref))/send", body: try JSONEncoder().encode(SendBody(text: text, enter: enter, id: id)))
+            let request = await request("POST", "\(s(ref))/send", body: try JSONEncoder().encode(SendBody(text: text, enter: enter, id: id, prompt: prompt)))
             let data = try await send(request, tellsNeverSent: true)
             let result: SendResult
             do { result = try JSONDecoder().decode(SendResult.self, from: data) } catch { throw APIError.decoding(String(describing: error)) }
@@ -749,7 +751,7 @@ struct PreviewCookie: Codable, Equatable, Sendable {
 
 // MARK: - Request bodies
 
-private struct SendBody: Encodable { let text: String; let enter: Bool; let id: String }
+private struct SendBody: Encodable { let text: String; let enter: Bool; let id: String; let prompt: String? }
 private struct AllQuestions: Encodable { let answers: [QuestionAnswer]; let prompt: String? }
 private struct CurrentQuestion: Encodable {
     struct Current: Encodable { let question: String; let answer: QuestionAnswer }

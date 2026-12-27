@@ -668,6 +668,8 @@ struct AuthOverview: Codable, Equatable, Sendable {
         let current: Bool
         let native: Bool?
         let deviceId: String?
+        /// An app's unused too long to get in: only its alerts go on, until `expiresAt`. Older hosts don't say.
+        var alertsOnly: Bool?
         /// The passkeys that can have made it: more than one when the host can't tell. Older hosts don't say.
         let madeWith: [String]?
     }

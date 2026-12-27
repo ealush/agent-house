@@ -41,7 +41,7 @@ private func waiting(_ questions: [AskDTO.Question], picked: [[Int]]? = nil, typ
         model.openOther(0)
         model.form.setOther(0, text: typed)
     }
-    return QuestionFormView(form: form, progress: nil, keys: AskKeyInput(), chat: { true }, terminal: {}, kept: typed.map { _ in (store, "typed") }) { _ in true }
+    return QuestionFormView(form: form, progress: nil, keys: AskKeyInput(), takesPress: { true }, chat: { true }, terminal: {}, kept: typed.map { _ in (store, "typed") }) { _ in true }
         .padding(16)
         .background { DecisionGround(corner: Corner.card) }
 }

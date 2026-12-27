@@ -117,8 +117,10 @@ final class AccountSession: Identifiable {
         guard status == .signedIn || status == .signingIn else { return }
         hub.stop()
         cacheKey = nil
+        // Unused for a day, the host goes on alerting this device: what opens relayed alerts stays, and
+        // what ends them.
+        if let token = try? services.vault.credential(origin: origin)?.token { try? services.vault.saveRefused(token, origin: origin) }
         try? services.vault.save(nil, origin: origin)
-        try? services.pushSignIns.set(nil, origin: origin)
         status = .needsSignIn("Your sign-in ended (expired or revoked). Sign in again to continue.")
     }
 
@@ -132,6 +134,7 @@ final class AccountSession: Identifiable {
             }
             let credential = try await NativeAuth(api: api).signIn(deviceId: account.deviceId, label: account.label, key: key)
             try services.vault.save(credential, origin: origin)
+            try? services.vault.saveRefused(nil, origin: origin)
             await credentials.set(credential.token)
             try? services.accounts.touch(origin: origin)
             status = .signedIn
@@ -169,7 +172,13 @@ final class AccountSession: Identifiable {
     /// Forget the account locally (after removal elsewhere, or by choice). A sign-in it still
     /// holds is ended on the host first, so nothing keeps alerting a device that forgot it.
     func forget() async {
-        if status == .signedIn { await endOnHost() }
+        if status == .signedIn {
+            await endOnHost()
+        } else if let token = services.vault.refused(origin: origin) {
+            await credentials.set(token)
+            await endOnHost()
+        }
+        try? services.vault.saveRefused(nil, origin: origin)
         await credentials.set(nil)
         hub.stop()
         try? services.vault.save(nil, origin: origin)

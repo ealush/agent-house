@@ -6,6 +6,7 @@ struct InterruptedCard: View {
     let incident: InterruptedIncident
     let model: InterruptionsModel
     let open: (HistoryRow) -> Void
+    @State private var door = AnswerDoor()
     @Environment(\.theme) private var page
     /// On a request's card.
     private var theme: Theme { page.inRequest }
@@ -22,14 +23,14 @@ struct InterruptedCard: View {
                     .font(.ah(.callout)).foregroundStyle(theme.text2)
                     .frame(maxWidth: 740, alignment: .leading)
                 InterruptedFailures(incident: incident)
-                if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: open) }
+                if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, door: door, open: open) }
                 InterruptedFailures(incident: nil, error: model.errors[incident.id])
                 HStack(spacing: 10) {
-                    Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident) } }
+                    Button(model.busy.contains(incident.id) ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { if door.takes(incident.id) { Task { await model.restoreAll(incident) } } }
                         .ahFilled()
                         .lineLimit(1).fixedSize()
                         .takesSteadyTaps()
-                    Button("Dismiss") { Task { await model.dismiss(incident) } }
+                    Button("Dismiss") { if door.takes(incident.id) { Task { await model.dismiss(incident) } } }
                         .ahQuiet()
                         .lineLimit(1).fixedSize()
                         .takesSteadyTaps()
@@ -43,7 +44,7 @@ struct InterruptedCard: View {
             }
             .modifier(InboxTextEdge())
         }
-        .settles(as: incident.id)
+        .settles(as: incident.id, by: door)
         .decisionCard()
         .accessibilityElement(children: .contain)
     }
@@ -53,6 +54,8 @@ struct InterruptedCard: View {
 struct InterruptedSessions: View {
     let incident: InterruptedIncident
     let model: InterruptionsModel
+    /// Its card's.
+    let door: AnswerDoor
     let open: (HistoryRow) -> Void
     @Environment(\.theme) private var theme
 
@@ -70,7 +73,7 @@ struct InterruptedSessions: View {
                     Spacer(minLength: 4)
                     Text([row.dto.host?.name, row.dto.interrupted?.midTurn == true ? (row.dto.interrupted?.lastStatus == "waiting" ? "was asking" : "was working") : "had finished"].compactMap { $0 }.joined(separator: " · "))
                         .font(.ah(.caption)).foregroundStyle(theme.muted)
-                    Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { Task { await model.restore(row, of: incident.id) } }
+                    Button(model.busy.contains(row.dto.ref) ? "Restoring…" : "Restore") { if door.takes(incident.id) { Task { await model.restore(row, of: incident.id) } } }
                         .font(.ah(.caption).weight(.semibold)).buttonStyle(.borderless)
                         .accessibilityLabel("Restore \(row.dto.title)")
                         .takesSteadyTaps()

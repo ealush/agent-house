@@ -425,7 +425,7 @@ private func client(_ host: MovingHost) -> APIClient {
 @MainActor
 @Test func aMoveIsPreviewedThenMadeWithWhatWasShownAccepted() async throws {
     let host = MovingHost()
-    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host), door: .open)
     #expect(move.destinations.map(\.name) == ["mac", "nas"], "not where it is")
     #expect(move.destination == "h-mac")
     #expect(!move.canMove, "not before the host has said what it does")
@@ -451,7 +451,7 @@ private func client(_ host: MovingHost) -> APIClient {
 @Test func aMoveAcceptsTheWarningsThatWereShownAndNoOther() async throws {
     let host = MovingHost()
     host.requirements = [["code": "uncommitted_changes", "blocking": false, "message": "2 files stay behind.", "state": "uncommitted_changes:aa"]]
-    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host), settle: .milliseconds(60))
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host), settle: .milliseconds(60), door: .open)
     await move.refresh()
     host.turnsUp = ["code": "commit_differs", "blocking": false, "message": "app here is a commit behind.", "state": "commit_differs:bb"]
     #expect(await move.move() == nil)
@@ -468,12 +468,34 @@ private func client(_ host: MovingHost) -> APIClient {
     #expect(!move.asksAgain && move.moveError == nil)
 }
 
+/// What it does can change under a finger that is on its way to Move.
+@MainActor
+@Test func aPressThatCameBeforeItsPlanMovesNothing() async throws {
+    let host = MovingHost()
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    await move.refresh()
+    #expect(move.list == 1)
+    let now = ProcessInfo.processInfo.systemUptime
+    _ = move.door.asks("1")
+    #expect(await move.move() == nil && host.bodies.count == 1, "not on screen yet")
+    move.door.drawn(at: now)
+    #expect(await move.move() == nil && host.bodies.count == 1, "nor for a moment")
+    await move.refresh()
+    #expect(move.list == 1, "the same again is the same list")
+    move.folder = "~/work/app"
+    await move.refresh()
+    #expect(move.list == 2)
+    _ = move.door.asks("2")
+    move.door.drawn(at: now - 5)
+    #expect(await move.move()?.uid == "u1")
+}
+
 /// Once it's gone the sheet only has to close: it doesn't show its form again meanwhile, nor that
 /// the session, at work on the other machine by then, can't be moved.
 @MainActor
 @Test func aMoveThatWentIsOverWithoutAskingAgain() async throws {
     let host = MovingHost()
-    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host), door: .open)
     await move.refresh()
     #expect(await move.move() != nil)
     #expect(move.moving && !move.canMove, "still what's on screen as it closes")
@@ -482,7 +504,7 @@ private func client(_ host: MovingHost) -> APIClient {
 
     // One that didn't go can be tried again.
     host.refuse = (409, "It’s working.")
-    let again = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    let again = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host), door: .open)
     await again.refresh()
     #expect(await again.move() == nil && !again.moving && again.canMove)
 }
@@ -496,7 +518,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
     let host = MovingHost()
     host.secrets = ["deploy.pem", "old.key"]
     host.requirements = [["code": "work_travels", "blocking": false, "message": "2 files go with it.", "state": "work_travels:aa", "told": true]]
-    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host))
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host), door: .open)
     #expect(move.source == "box" && !move.offersWork, "not before there's known to be any")
     await move.refresh()
     #expect(ticked(host.bodies[0]) == [], "asked for, and no secret from the start")
@@ -532,7 +554,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
     let host = MovingHost()
     host.secrets = []
     host.requirements = [["code": "secrets_committed", "blocking": false, "message": "Commits have what looks like a secret in old.key.", "state": "secrets_committed:aa"]]
-    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host), settle: .milliseconds(1))
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host), settle: .milliseconds(1), door: .open)
     await move.refresh()
     #expect(move.plan?.asks == true && !move.canMove)
     #expect(await move.move() == nil && host.bodies.count == 1)
@@ -552,7 +574,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
 @Test func workIsOfferedOnlyWhereItCanGo() async throws {
     let host = MovingHost()
     host.secrets = []
-    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host))
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(brings: true), api: client(host), door: .open)
     await move.refresh()
     #expect(move.offersWork)
     move.folder = "~/work/app"
@@ -563,7 +585,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
     #expect(move.offersWork)
 
     let older = MovingHost()
-    let plain = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(older))
+    let plain = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(older), door: .open)
     await plain.refresh()
     #expect(older.bodies[0]["bring"] == nil && !plain.offersWork && plain.plan?.short == nil && plain.plan?.untold.count == 1)
     #expect(await plain.move() != nil && older.bodies[1]["bring"] == nil)
@@ -578,7 +600,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
 @Test func aMoveWithSomethingInTheWayOrNoFolderCantGo() async throws {
     let host = MovingHost()
     host.requirements = [["code": "no_agent", "blocking": true, "message": "mac doesn’t have Codex."]]
-    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host), door: .open)
     await move.refresh()
     #expect(!move.canMove)
     #expect(await move.move() == nil && host.bodies.count == 1, "nothing was asked")
@@ -592,7 +614,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
 @Test func aRefusedMoveSaysWhyAndAsksAgainWhatItWouldDo() async throws {
     let host = MovingHost()
     host.refuse = (409, "it’s working: wait until it’s done, or stop it, then move it")
-    let move = MoveModel(uid: "u1", agent: "claude", from: "h-mac", machines: try machines(), api: client(host))
+    let move = MoveModel(uid: "u1", agent: "claude", from: "h-mac", machines: try machines(), api: client(host), door: .open)
     #expect(move.destinations.map(\.name) == ["box", "nas"] && move.destination == "h-box")
     await move.refresh()
     #expect(await move.move() == nil)
@@ -606,7 +628,7 @@ private func ticked(_ body: [String: Any]?) -> [String]? { (body?["bring"] as? [
 @MainActor
 @Test func aMoveWhoseAnswerIsLostIsAskedForAgain() async throws {
     let host = MovingHost()
-    let move = MoveModel(uid: "u1", agent: "claude", from: nil, machines: try machines(), api: client(host))
+    let move = MoveModel(uid: "u1", agent: "claude", from: nil, machines: try machines(), api: client(host), door: .open)
     await move.refresh()
     host.lost = true
     #expect(await move.move() == nil)

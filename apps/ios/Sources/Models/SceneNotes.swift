@@ -203,7 +203,7 @@ extension SceneModel {
     /// box, or, for a session not on screen whose box hasn't read it yet, the draft the host
     /// keeps for it. Nil: the host couldn't say, so ask anyway rather than risk it.
     func existingDraft(_ key: String) async -> String? {
-        let here = sessionIfOpen(key)?.composer.text ?? ""
+        let here = sessionIfOpen(key)?.composer.words ?? ""
         if !here.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return here }
         guard let hub, let row = hub.row(key) else { return here }
         do {
@@ -219,7 +219,7 @@ extension SceneModel {
         notes.flushText(id)
         guard let note = notes.note(id), let composer = session(key)?.composer else { return }
         // The box's own text if it has more by now (typed while this was asked).
-        let current = composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? draft : composer.text
+        let current = composer.words.isEmpty ? draft : composer.words
         let text = Self.combined(draft: current, note: note.markdown, combine)
         // Its files as tiles and chips where they are, as if attached there (SCR-7).
         composer.compose(text, fromHost: true)

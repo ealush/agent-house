@@ -9,7 +9,7 @@ How the app talks to `ah`. Backward compatible: browsers and the CLI see no chan
 | Setup code | issued by a signed-in device (`POST /api/auth/code`) or `ah auth code` on the host | One-time, ten minutes |
 | Enroll | `POST /api/auth/native/enroll/options` → `/verify` | The device signs `ah-native-enroll-v1\n<challenge>\n<host>\n<public key>\n<label>` with its new P-256 key; the host stores the public key as a device and returns a bearer session |
 | Sign in | `POST /api/auth/native/login/options` → `/verify` | Signs `ah-native-login-v1\n<challenge>\n<host>\n<device id>\n<label>` (Face ID unlocks the key) |
-| Requests | any | `Authorization: Bearer <token>`, `X-AH: 1` on writes, no cookies; Origin may be absent only with a native bearer and no Cookie header |
+| Requests | any | `Authorization: Bearer <token>`, `X-AH: 1` on writes, no cookies; Origin may be absent only with a native bearer and no Cookie header, or to sign out (`POST /api/auth/logout`), which also ends one left only its alerts |
 | WebSocket | `/ws/@<window>` (or `/h/<peer>/ws/@<window>`) | Same bearer; a revoked session closes with 4401; an upgrade refused with 401/403 signs out |
 | Preview | `POST /api/auth/native/preview-session` | A child session as a host-only cookie for the non-persistent preview web view |
 | Remove device | `DELETE /api/auth/devices/:id` | Ends every sign-in from that device and its push registration |
@@ -27,10 +27,10 @@ A machine joined to the host is asked through the host too, but not under a path
 ## Feed and terminal
 
 - `FeedStream`: the transcript snapshot then appends over SSE, older pages on demand, a sealed cached page painted first (never over live data).
-- `TerminalConnection`: resolves the session's current tmux window at each attach (ids change across restarts), sends input/resize/scroll frames, and reports `signedOut` on 4401.
+- `TerminalConnection`: resolves the session's current tmux window at each attach (ids change across restarts), sends input/resize/scroll frames, and reports `signedOut` on 4401. `TerminalOutbox` sends them one after another in their order; the emulator's own answers to tmux (size, device, colours) are apart from what's typed and stop when the terminal closes. tmux needs both answers about its size, the one in cells first: one that comes after the other is typed into the agent's input.
 
 ## Push
 
 `GET`/`PUT`/`DELETE /api/push/relay` and `POST /api/push/relay/test` do the same through a relay, for a host without an Apple key: [`packages/protocol`](../../../../packages/protocol/README.md#alerts-through-the-relay).
 
-`PUT /api/push/apns` registers `{token, environment, events: {waiting, done}, preview}` for the current native sign-in; `DELETE` withdraws it; `GET` reports provider configuration. The host signs ES256 JWTs with `config.apns` (`teamId`, `keyId`, `keyFile`, `topic`) and talks HTTP/2 to Apple; `AH_APNS_ORIGIN` points it at a loopback gateway in tests. Payload: `aps` (title/body or title only, badge, thread, `time-sensitive` for needs-you, `AH_APPROVAL` category for plain permission prompts) plus `ah: {v: 1, host, route, event}`.
+`PUT /api/push/apns` registers `{token, environment, events: {waiting, done}, preview}` for the current native sign-in; `DELETE` withdraws it; `GET` reports provider configuration. Unused for 24 h the sign-in is refused everywhere, and its alerts (these or a relay's) go on until it's signed out, revoked, its device removed or its 30 days are up; the next sign-in from the same device takes the registration over. The host signs ES256 JWTs with `config.apns` (`teamId`, `keyId`, `keyFile`, `topic`) and talks HTTP/2 to Apple; `AH_APNS_ORIGIN` points it at a loopback gateway in tests. Payload: `aps` (title/body or title only, badge, thread, `time-sensitive` for needs-you, `AH_APPROVAL` category for plain permission prompts) plus `ah: {v: 1, host, route, event}`.

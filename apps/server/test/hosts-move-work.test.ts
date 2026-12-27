@@ -112,7 +112,8 @@ test('its unfinished work goes with it: said first, the same there, and still he
     await until(() => !existsSync(join(kept[0], 'outgoing', 'mg-00000001.work')), 20_000, 'swept');
     assert.ok(existsSync(k.dir) && existsSync(join(kept[0], 'outgoing', 'mg-00000002.work')), 'neither is due');
     await aged(31);
-    await until(() => !existsSync(k.dir), 20_000, 'gone after 30 days');
+    // The one before may have been ended while it deleted it.
+    await until(() => !readdirSync(join(kept[0], 'kept')).length, 20_000, 'gone after 30 days');
     assert.equal(source(), before, 'and the folder it left is still nobody’s to touch');
   } finally {
     await h.close();

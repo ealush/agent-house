@@ -16,7 +16,7 @@ struct AskSummaryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                RequestMark()
+                RequestMark().modifier(BeginsRequest(on: parts.command == nil && parts.approves == nil))
                 Group {
                     if let title = parts.title { AskWords.text(title.question, theme, style: .callout, links: true) } else { Text(parts.kind) }
                 }
@@ -38,9 +38,9 @@ struct AskSummaryView: View {
             if parts.cut { CutNote(unread: parts.unread, terminal: overTerminal ? nil : terminal, overTerminal: overTerminal) }
             // Last, right above the answers: what "Yes" runs.
             if let command = parts.command {
-                CodeBlockView(code: "$ \(command)", tone: .command, whole: true)
+                CodeBlockView(code: "$ \(command)", tone: .command, whole: true).modifier(BeginsRequest())
             } else if let approves = parts.approves {
-                CodeBlockView(code: approves, tone: .command, whole: true)
+                CodeBlockView(code: approves, tone: .command, whole: true).modifier(BeginsRequest())
             }
             if !parts.review.isEmpty {
                 ReviewList(items: parts.review)
@@ -106,6 +106,12 @@ struct AskTarget {
     var forms: AskFormStore?
     /// Holds back a key pressed before the request was up (an Inbox card takes none).
     var gate: AnswerGate?
+    /// Where its session is told that the request is in sight; none for an Inbox card, which no key answers from elsewhere.
+    var sight: AskSight?
+    /// The card's (`through`), which each press asks as it answers. Without one of its own it's shut to a first press.
+    private(set) var door = AnswerDoor()
+    /// What the card stands among (`EnvironmentValues.stands`).
+    private var among = ""
 
     init(row: SessionRow, hub: HubStore, notify: @escaping (String, Bool) -> Void) {
         self.row = row
@@ -118,6 +124,7 @@ struct AskTarget {
         self.init(row: session.row!, hub: session.hub) { text, error in session.notify(text, tone: error ? .error : .info) }
         forms = session.askForms
         gate = session.answerGate
+        sight = session.sight
     }
 
     /// Whether the key being pressed may answer this request.
@@ -126,6 +133,29 @@ struct AskTarget {
         gate.asks(row.asking)
         return gate.takes()
     }
+
+    /// The same for a key on the card itself, which may have been scrolled out of sight since it took the keyboard: then
+    /// it comes back into it, and nothing is answered. A question's form has its own keys, and is picked in first.
+    func keyAnswersInSight(yes: Bool) -> Bool {
+        guard keyAnswers() else { return false }
+        guard let sight, let ask = row.dto.ask, !AskParts.isForm(ask) else { return true }
+        let verdict = sight.verdict(for: row.asked, yes: yes)
+        if verdict == .calls { sight.call() }
+        return verdict == .answers
+    }
+
+    /// Whether the press behind what happens now may answer: it came down after what's asked had stood for a moment.
+    func takesPress() -> Bool { door.takes(asked) }
+
+    func through(_ door: AnswerDoor, among: String = "") -> AskTarget {
+        var target = self
+        target.door = door
+        target.among = among
+        return target
+    }
+
+    /// What its card asks, answers and all: another one is another request to the door.
+    var asked: String { row.asked + among }
 
     /// The answer on its way to this request, from here or anywhere else in the app.
     var answering: String? { hub.answering(row) }
@@ -267,10 +297,14 @@ struct AskPanelView: View {
     /// Which form it is: the request, and every row an answer can name by its number (the host's id
     /// doesn't cover a dialog's rows). Another one starts with nothing picked.
     static func form(_ askId: String?, _ questions: [(question: String, options: [String])]) -> String {
-        ([askId ?? ""] + questions.flatMap { [$0.question] + $0.options }).joined(separator: "\n")
+        AskParts.form(askId, questions)
     }
 
-    let target: AskTarget
+    private let given: AskTarget
+    @State private var door = AnswerDoor()
+    @Environment(\.stands) private var among
+    /// Every answer on the card goes through its door.
+    private var target: AskTarget { given.through(door, among: among) }
     var compact = false
     /// Over the terminal: how tall it can be. Its words scroll in that, and its answers are held at its foot.
     var room: CGFloat? = nil
@@ -279,17 +313,32 @@ struct AskPanelView: View {
     var onUseTerminal: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @State private var keys = AskKeyInput()
+
+    init(target: AskTarget, compact: Bool = false, room: CGFloat? = nil, keyboard: AskKeyboard? = nil, onReply: (() -> Void)? = nil, onUseTerminal: (() -> Void)? = nil) {
+        given = target
+        self.compact = compact
+        self.room = room
+        self.keyboard = keyboard
+        self.onReply = onReply
+        self.onUseTerminal = onUseTerminal
+    }
+
     /// How tall the answers are, with the space round them.
     @State private var answersHeight: CGFloat = 0
     /// Where the command starts, from the card's top; nil without one.
     @State private var commandTop: CGFloat?
-    /// The space over its first line, and that line; or a heading and a line about it.
-    @ScaledMetric(relativeTo: .body) private var firstLine: CGFloat = 30
+    /// The space over its first line, that line and the short fade under it; or a heading and a line about it.
+    @ScaledMetric(relativeTo: .body) private var firstLine: CGFloat = 38
     @ScaledMetric(relativeTo: .body) private var firstWords: CGFloat = 72
+    /// An answer. The space under it, where the next one shows, is all that fades.
+    @ScaledMetric(relativeTo: .body) private var firstAnswer: CGFloat = 48
 
-    /// The answers are held under the words only while the first of those stay in sight with them. With less room
-    /// (a phone on its side, the keyboard up) all of it scrolls, from the top: never an answer to something unread.
-    private var holdsAnswers: Bool { room.map { answersHeight + (commandTop.map { $0 + firstLine } ?? firstWords) <= $0 } ?? true }
+    /// Over the terminal the answers stand under the words, and the first of those stay in sight with them. With less
+    /// room (a phone on its side, the keyboard up) the answers scroll there; with none for that it all scrolls as one,
+    /// from the top, and no yes is in it.
+    private var stands: AnswerRoom? {
+        room.map { AnswerRoom(room: $0, beginning: commandTop.map { $0 + firstLine } ?? firstWords, answers: answersHeight, first: (MacCheck.on ? 32 : firstAnswer) + 28) }
+    }
 
     var body: some View {
         let row = target.row
@@ -301,11 +350,12 @@ struct AskPanelView: View {
                 let dialog = !review && ask.kind == .choice && questions.isEmpty ? ask.dialog : nil
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })
-                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, kept: target.forms.map { ($0, id) }) { answers in
+                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, takesPress: target.takesPress, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
-                    .id(id)
+                    .modifier(BeginsRequest())
                     .modifier(CardScroll(on: room != nil, toTheFoot: true))
+                    .id(id)
                 } else if let dialog {
                     // Read off the screen, only the highlighted option's preview is known; the
                     // others still answer as a preview question does.
@@ -316,6 +366,7 @@ struct AskPanelView: View {
                         form: QuestionForm(questions: [question], initial: [dialog.options.enumerated().compactMap { $0.element.checked == true ? $0.offset : nil }]),
                         progress: dialog.total > 1 ? "Question \(min(dialog.answered + 1, dialog.total)) of \(dialog.total)" : nil,
                         keys: keys,
+                        takesPress: target.takesPress,
                         edge: edge,
                         leave: leave,
                         chat: { await target.chatAbout(question: dialog.question) },
@@ -325,23 +376,46 @@ struct AskPanelView: View {
                         guard let answer = answers.first else { return false }
                         return await target.answerDialog(question: dialog.question, answer: answer)
                     }
-                    .id(id)
+                    .modifier(BeginsRequest())
                     .modifier(CardScroll(on: room != nil, toTheFoot: true))
+                    .id(id)
                 } else if compact {
                     answers(ask, row: row)
                 } else {
                     // A question speaks for itself: its form starts with it.
                     // With a command, nothing comes between it and the answers: the terminal's own text is
                     // in the terminal, under More ways to answer.
+                    let stands = self.stands
+                    let asOne = stands?.yes == false
+                    // Its height is told from inside, as tall as it would be: 12 over it and 16 under it.
+                    let under: CGFloat? = stands?.under.flatMap { $0 < Double(answersHeight) ? CGFloat($0) - 28 : nil }
+                    // Another request starts at its beginning, wherever the last one was scrolled to.
+                    let request = row.dto.askId ?? ask.text
+                    // So does one that's called for (`AskSight`), where it scrolls in its card.
+                    let shown = "\(room == nil ? 0 : target.sight?.calls ?? 0) \(request)"
                     VStack(alignment: .leading, spacing: 12) {
                         AskSummaryView(parts: parts, showTerminalText: parts.command == nil || onUseTerminal == nil, terminal: onUseTerminal, overTerminal: room != nil)
-                        if !holdsAnswers { answers(ask, row: row) }
+                        if asOne {
+                            if withholds(ask, row: row) {
+                                Text("There’s too little room here for this and a Yes to it. Read it in the terminal and answer there, or make more room.")
+                                    .font(.ah(.callout)).foregroundStyle(theme.text)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            answers(ask, row: row, yes: false)
+                        }
                     }
-                    .modifier(CardScroll(on: room != nil, toTheFoot: !holdsAnswers) { commandTop = $0 })
-                    if holdsAnswers { answers(ask, row: row) }
+                    .modifier(CardScroll(on: room != nil, toTheFoot: asOne, fade: CGFloat(stands?.fade ?? 24)) { commandTop = $0 })
+                    .id(shown)
+                    if !asOne {
+                        answers(ask, row: row)
+                            .modifier(CardScroll(on: under != nil, toTheFoot: true, fade: 16))
+                            .frame(height: under)
+                            .id(request)
+                    }
                 }
             }
-            .settles(as: Self.form(row.asking, [(ask.text, (ask.options ?? []).map(\.label))] + (ask.questions ?? []).map { ($0.question, $0.options.map(\.label)) } + (ask.dialog.map { [($0.question, $0.options.map(\.label))] } ?? [])))
+            .environment(\.requestInSight, target.sight.map { RequestInSight(sight: $0, request: row.asked, among: among, door: door, yes: stands?.yes ?? true) })
+            .settles(as: target.asked, by: door)
             // Its answers' column is narrower than the card on a Mac: the card keeps its width.
             .frame(maxWidth: MacCheck.on ? .infinity : nil, alignment: .leading)
             .padding(compact ? 0 : 16)
@@ -356,7 +430,7 @@ struct AskPanelView: View {
                 if keyboard != nil { keys.press((note.object as? String) == "up" ? .up : .down) }
             }
             #endif
-            .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
+            .onChange(of: target.asked, initial: true) { keys.takes = { [target] in target.keyAnswersInSight(yes: false) } }
             .environment(\.theme, compact ? theme : theme.inRequest)
             // The keyboard's place is a ring on the answer it's at, never one around the card.
             .modifier(OwnGround(on: !compact))
@@ -378,19 +452,25 @@ struct AskPanelView: View {
         }
     }
 
+    /// Whether there's a yes to leave out.
+    private func withholds(_ ask: AskDTO, row: SessionRow) -> Bool {
+        if let options = ask.options, !options.isEmpty { return options.contains { AskParts.permits($0.label) } }
+        return ask.gate == nil && row.dto.answerable
+    }
+
     /// What it takes, its answers and the way to more of them.
-    private func answers(_ ask: AskDTO, row: SessionRow) -> some View {
+    private func answers(_ ask: AskDTO, row: SessionRow, yes: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if let gate = ask.gate {
                 GateActionsView(target: target, gate: gate)
             }
             if let options = ask.options, !options.isEmpty {
-                ScreenChoicesView(target: target, options: options, keys: keys, showsKeys: keyboard?.scene.hardwareKeyboard == true, leave: leave)
+                ScreenChoicesView(target: target, options: options, keys: keys, showsKeys: keyboard?.scene.hardwareKeyboard == true, yes: yes, leave: leave)
                     .padding(.leading, edge)
                     // A new request starts with nothing picked, the same words or not.
                     .id((row.dto.askId ?? "") + ask.text + options.map(\.label).joined(separator: "\n"))
             } else if ask.gate == nil {
-                ApproveDenyView(target: target, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints)
+                ApproveDenyView(target: target, onReply: onReply, keys: keys, leave: leave, hints: keyboard?.answerHints, yes: yes)
                     .padding(.leading, edge)
                     .id((row.dto.askId ?? "") + ask.text)
             }
@@ -424,6 +504,8 @@ private struct CardScroll: ViewModifier {
     let on: Bool
     /// Nothing stands under it on the card.
     let toTheFoot: Bool
+    /// How far it goes out: over no answer and no first line that has to be read there (`AnswerRoom.fade`).
+    var fade: CGFloat = 24
     /// Told where its first command starts.
     var command: (CGFloat?) -> Void = { _ in }
     @State private var cut = Cut()
@@ -445,9 +527,9 @@ private struct CardScroll: ViewModifier {
             .onScrollGeometryChange(for: Cut.self) { Cut(above: $0.contentOffset.y > 1, below: $0.contentOffset.y + $0.containerSize.height < $0.contentSize.height - 1) } action: { cut = $1 }
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [cut.above ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                    LinearGradient(colors: [cut.above ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: fade)
                     Color.black
-                    LinearGradient(colors: [.black, cut.below ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                    LinearGradient(colors: [.black, cut.below ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: fade)
                 }
             }
             .padding([.horizontal, .top], -16)
@@ -455,6 +537,80 @@ private struct CardScroll: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// What a card tells its session of its place on screen (`AskSight`).
+struct RequestInSight {
+    let sight: AskSight
+    let request: String
+    let among: String
+    let door: AnswerDoor
+    /// Whether a yes stands on it.
+    let yes: Bool
+}
+
+extension EnvironmentValues {
+    @Entry var requestInSight: RequestInSight?
+}
+
+/// Where the beginning of what a yes would run stands: the command's first line, or a request's own mark without one.
+private struct BeginsRequest: ViewModifier {
+    var on = true
+    @Environment(\.requestInSight) private var told
+
+    func body(content: Content) -> some View {
+        content.background {
+            if on, let told { RequestBeginning(told: told).accessibilityHidden(true) }
+        }
+    }
+}
+
+private struct RequestBeginning: UIViewRepresentable {
+    let told: RequestInSight
+
+    func makeUIView(context: Context) -> RequestBeginningView { RequestBeginningView() }
+
+    func updateUIView(_ view: RequestBeginningView, context: Context) {
+        view.sight = told.sight
+        told.sight.stands(.init(request: told.request, among: told.among, door: told.door, yes: told.yes, begins: { [weak view] in view?.isInSight == true }), of: ObjectIdentifier(view))
+    }
+
+    static func dismantleUIView(_ view: RequestBeginningView, coordinator: ()) { view.sight?.left(ObjectIdentifier(view)) }
+}
+
+final class RequestBeginningView: UIView {
+    weak var sight: AskSight?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:)") }
+
+    static func inside(_ view: UIView) -> RequestBeginningView? {
+        if let view = view as? RequestBeginningView { return view }
+        for child in view.subviews { if let found = inside(child) { return found } }
+        return nil
+    }
+
+    /// Whether its first line is within everything that cuts it, and clear of what a page keeps for its bars. What lies
+    /// over the page for a while (the palette that has just been used) doesn't count.
+    var isInSight: Bool {
+        guard let window, bounds.width > 0, bounds.height > 0 else { return false }
+        let line = CGRect(x: bounds.minX, y: bounds.minY, width: min(bounds.width, 24), height: min(bounds.height, 20))
+        var view: UIView = self
+        while let above = view.superview {
+            if view.isHidden || view.alpha < 0.01 { return false }
+            if above.clipsToBounds || above is UIScrollView {
+                let seen = (above as? UIScrollView).map { $0.bounds.inset(by: $0.adjustedContentInset) } ?? above.bounds
+                // A line at the very edge, or a pixel over it, can be read.
+                guard seen.insetBy(dx: -1, dy: -4).contains(convert(line, to: above)) else { return false }
+            }
+            view = above
+        }
+        return view === window && window.bounds.contains(convert(line, to: window))
     }
 }
 
@@ -670,10 +826,7 @@ final class RowCursor {
     var index: Int?
     var sent: String?
 
-    func move(_ by: Int, count: Int) {
-        guard count > 0 else { return }
-        index = index.map { max(0, min(count - 1, $0 + by)) } ?? 0
-    }
+    func move(_ by: Int, among standing: [Int]) { index = AnswerRing.moved(index, by: by, among: standing) }
 }
 
 /// Approve / Deny for a plain permission prompt (or Reply when it needs words). With the
@@ -685,6 +838,8 @@ struct ApproveDenyView: View {
     let leave: () -> Void
     /// Approve's and Deny's keys, on the buttons beside their names.
     var hints: (approve: Chord?, deny: Chord?)? = nil
+    /// Whether a yes may stand here (`AnswerRoom`).
+    var yes = true
     @Environment(\.theme) private var theme
     @State private var cursor = RowCursor()
 
@@ -695,18 +850,20 @@ struct ApproveDenyView: View {
         let sent = sent
         HStack(spacing: AnswerLayout.apart) {
             if target.row.dto.answerable {
-                Button {
-                    answer(true)
-                } label: {
-                    HStack(spacing: 8) {
-                        AnswerLabel("Approve", symbol: "checkmark", sending: sent == "approve", ink: theme.accentInk)
-                        if let chord = hints?.approve { AnswerKeys(chord: chord) }
+                if yes {
+                    Button {
+                        answer(true)
+                    } label: {
+                        HStack(spacing: 8) {
+                            AnswerLabel("Approve", symbol: "checkmark", sending: sent == "approve", ink: theme.accentInk)
+                            if let chord = hints?.approve { AnswerKeys(chord: chord) }
+                        }
+                        .fontWeight(.semibold)
+                        .frame(maxWidth: .infinity)
                     }
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity)
+                    .answer(look: .filled, ring: keys.focused && cursor.index == 0, centered: true)
+                    .modifier(StepsBack(on: sent != nil && sent != "approve"))
                 }
-                .answer(look: .filled, ring: keys.focused && cursor.index == 0, centered: true)
-                .modifier(StepsBack(on: sent != nil && sent != "approve"))
                 Button(role: .destructive) {
                     answer(false)
                 } label: {
@@ -724,17 +881,17 @@ struct ApproveDenyView: View {
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)
         .disabled(sent != nil)
-        .background(KeyHandler(keys: keys) { [cursor, target, onReply, leave] key in Self.key(key, cursor: cursor, target: target, onReply: onReply, leave: leave) })
+        .background(KeyHandler(keys: keys) { [cursor, target, yes, onReply, leave] key in Self.key(key, cursor: cursor, target: target, yes: yes, onReply: onReply, leave: leave) })
     }
 
-    private static func key(_ key: AskKey, cursor: RowCursor, target: AskTarget, onReply: (() -> Void)?, leave: () -> Void) -> Bool {
+    private static func key(_ key: AskKey, cursor: RowCursor, target: AskTarget, yes: Bool, onReply: (() -> Void)?, leave: () -> Void) -> Bool {
         switch key {
-        case .left, .up: cursor.index = 0
+        case .left, .up: cursor.index = yes ? 0 : 1
         case .right, .down: cursor.index = 1
         case .choose:
             if !target.row.dto.answerable {
                 onReply?()
-            } else if let index = cursor.index {
+            } else if let index = cursor.index, yes || index != 0 {
                 answer(index == 0, cursor: cursor, target: target)
             }
         case .leave: leave()
@@ -746,7 +903,7 @@ struct ApproveDenyView: View {
     private func answer(_ approve: Bool) { Self.answer(approve, cursor: cursor, target: target) }
 
     static func answer(_ approve: Bool, cursor: RowCursor, target: AskTarget) {
-        guard cursor.sent == nil else { return }
+        guard cursor.sent == nil, target.takesPress() else { return }
         // Felt as pressed. Whether it worked is felt when the host has replied (`AskTarget.give`).
         if approve { Haptics.tap() } else { Haptics.threshold() }
         cursor.sent = approve ? "approve" : "deny"
@@ -851,13 +1008,17 @@ struct ScreenChoicesView: View {
     let keys: AskKeyInput
     /// Whether the rows show their keys: there's a keyboard to press them on.
     var showsKeys = false
+    /// Whether a yes may stand here (`AnswerRoom`): left out, its key answers nothing either.
+    var yes = true
     let leave: () -> Void
     @State private var cursor = RowCursor()
+
+    private var shown: [AskDTO.ScreenOption] { yes ? options : options.filter { !AskParts.permits($0.label) } }
 
     /// The filled answer: a leading "Yes" (or "Allow"…), which says do it. A picker that asks
     /// something else has none, so nothing in it looks like the way to go.
     private var primary: Int? {
-        guard let first = options.first, AskParts.approves(first.label) else { return nil }
+        guard let first = shown.first, AskParts.approves(first.label) else { return nil }
         return 0
     }
 
@@ -865,43 +1026,52 @@ struct ScreenChoicesView: View {
     private var sent: String? { cursor.sent ?? target.answering }
 
     var body: some View {
-        let sent = sent
+        let sent = sent, ring = AnswerRing.on(cursor.index, among: Self.standing(shown, of: options))
         VStack(alignment: .leading, spacing: AnswerLayout.apart) {
-            ForEach(Array(options.enumerated()), id: \.element.key) { index, option in
+            ForEach(Array(shown.enumerated()), id: \.element.key) { index, option in
                 Button {
                     Self.pick(option, cursor: cursor, target: target)
                 } label: {
                     ScreenChoiceRow(
                         label: option.label,
                         description: option.description,
-                        key: showsKeys ? (option.key.hasPrefix("nav:") ? "\(index + 1)" : option.key.uppercased()) : nil,
+                        key: showsKeys ? (option.key.hasPrefix("nav:") ? "\((options.firstIndex { $0.key == option.key } ?? index) + 1)" : option.key.uppercased()) : nil,
                         primary: index == primary,
                         sending: sent == option.key
                     )
                 }
-                .answer(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index)
+                .answer(look: index == primary ? .filled : .plain, ring: keys.focused && ring.map { options[$0].key } == option.key)
                 .disabled(sent != nil)
                 .modifier(StepsBack(on: sent != nil && sent != option.key))
             }
         }
         .frame(maxWidth: AnswerLayout.column, alignment: .leading)
-        .background(KeyHandler(keys: keys) { [cursor, options, target, leave] key in Self.key(key, cursor: cursor, options: options, target: target, leave: leave) })
+        .background(KeyHandler(keys: keys) { [cursor, options, shown, target, leave] key in Self.key(key, cursor: cursor, options: options, shown: shown, target: target, leave: leave) })
     }
 
-    private static func key(_ key: AskKey, cursor: RowCursor, options: [AskDTO.ScreenOption], target: AskTarget, leave: () -> Void) -> Bool {
+    private static func standing(_ shown: [AskDTO.ScreenOption], of options: [AskDTO.ScreenOption]) -> [Int] {
+        options.indices.filter { index in shown.contains { $0.key == options[index].key } }
+    }
+
+    /// `options`: all it has, which its numbers count; `shown`: those that stand here.
+    private static func key(_ key: AskKey, cursor: RowCursor, options: [AskDTO.ScreenOption], shown: [AskDTO.ScreenOption], target: AskTarget, leave: () -> Void) -> Bool {
+        func stands(_ option: AskDTO.ScreenOption) -> Bool { shown.contains { $0.key == option.key } }
+        let standing = standing(shown, of: options)
         switch key {
-        case .up: cursor.move(-1, count: options.count)
-        case .down: cursor.move(1, count: options.count)
+        case .up: cursor.move(-1, among: standing)
+        case .down: cursor.move(1, among: standing)
         case .choose:
-            guard let index = cursor.index, let option = options[safe: index] else { return false }
-            pick(option, cursor: cursor, target: target)
+            guard let index = AnswerRing.on(cursor.index, among: standing) else { return false }
+            pick(options[index], cursor: cursor, target: target)
         case .leave: leave()
         case .digit(let n):
             // A row's own hotkey wins over its position ("(y)" on row 1).
             guard let hit = options.first(where: { $0.key == String(n) }) ?? options[safe: n - 1] else { return false }
+            guard stands(hit) else { return true }
             pick(hit, cursor: cursor, target: target)
         case .letter(let l):
             guard let hit = options.first(where: { $0.key == l }) else { return false }
+            guard stands(hit) else { return true }
             pick(hit, cursor: cursor, target: target)
         default: return false
         }
@@ -909,7 +1079,7 @@ struct ScreenChoicesView: View {
     }
 
     static func pick(_ option: AskDTO.ScreenOption, cursor: RowCursor, target: AskTarget) {
-        guard cursor.sent == nil else { return }
+        guard cursor.sent == nil, target.takesPress() else { return }
         cursor.sent = option.key
         Haptics.selection()
         Task {
@@ -1008,7 +1178,7 @@ final class QuestionFormModel {
         return true
     }
 
-    /// The Answer button. Only keys are held back (`AskKeyInput.press`): a tap is always meant.
+    /// The Answer button.
     func tapAnswer() {
         guard form.complete, phase == .idle else { return }
         Haptics.tap()
@@ -1028,6 +1198,9 @@ struct QuestionFormView: View {
     @State private var model: QuestionFormModel
     let progress: String?
     let keys: AskKeyInput
+    /// What its card's door says, asked by the press itself and not by what it sends: a form kept with the session
+    /// outlives its card.
+    let takesPress: () -> Bool
     /// Where the question and its answers start.
     let edge: CGFloat
     var leave: () -> Void = {}
@@ -1044,11 +1217,12 @@ struct QuestionFormView: View {
 
     /// `kept`: the session's store and this form's identity there, so the form drawn again (a
     /// transcript row scrolled back to) has what was picked.
-    init(form: QuestionForm, progress: String?, keys: AskKeyInput, edge: CGFloat = 0, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, terminal: (() -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
+    init(form: QuestionForm, progress: String?, keys: AskKeyInput, takesPress: @escaping () -> Bool, edge: CGFloat = 0, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, terminal: (() -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
         let make = { QuestionFormModel(form: form, submit: submit) }
         _model = State(initialValue: kept.map { $0.0.model($0.1, make: make) } ?? make())
         self.progress = progress
         self.keys = keys
+        self.takesPress = takesPress
         self.edge = edge
         self.leave = leave
         self.chat = chat
@@ -1100,7 +1274,7 @@ struct QuestionFormView: View {
                     (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))) {
                         if !model.form.instant {
                             Button {
-                                model.tapAnswer()
+                                if takesPress() { model.tapAnswer() }
                             } label: {
                                 Text(model.phase == .sending ? "Sending…" : "Answer").fontWeight(.semibold).lineLimit(1)
                             }
@@ -1123,6 +1297,7 @@ struct QuestionFormView: View {
                         MoreWaysToAnswer(chat: chat.map { chat in
                             {
                                 // Declines the questions and goes back to the conversation.
+                                guard takesPress() else { return }
                                 Task {
                                     chatting = true
                                     chatting = await chat()
@@ -1135,7 +1310,7 @@ struct QuestionFormView: View {
                 }
             }
         }
-        .background(KeyHandler(keys: keys) { [model, leave] key in model.key(key, leave: leave) })
+        .background(KeyHandler(keys: keys) { [model, leave, takesPress] key in (key.answers && !takesPress()) || model.key(key, leave: leave) })
         .onChange(of: model.typing) { _, field in
             guard let field else { return }
             typing = field
@@ -1160,7 +1335,7 @@ struct QuestionFormView: View {
         let draft = model.form.drafts[qi]
         let on = draft.picked.contains(oi) && !(draft.other && !multi)
         return Button {
-            model.choose(qi, oi)
+            if takesPress() { model.choose(qi, oi) }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 // Only where you pick first and answer after: a lone question is answered by the press.
@@ -1223,12 +1398,12 @@ struct QuestionFormView: View {
                     TextField("Type your answer", text: Binding(get: { model.form.drafts[qi].text }, set: { model.form.setOther(qi, text: $0.replacingOccurrences(of: "\n", with: " ")) }), prompt: Text(verbatim: ""))
                         .focused($typing, equals: qi)
                         .submitLabel(model.form.complete ? .send : .next)
-                        .onSubmit { if model.typed(qi) { keys.take() } }
+                        .onSubmit { if takesPress(), model.typed(qi) { keys.take() } }
                         .accessibilityLabel("Your answer to: \(model.form.questions[qi].question)")
                 }
                 // A form with more to it has its own Answer under everything.
                 if model.form.instant, model.form.complete {
-                    Button { model.tapAnswer() } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
+                    Button { if takesPress() { model.tapAnswer() } } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
                         .answer(look: .filled, centered: true)
                         .disabled(model.phase == .sending)
                         .transition(.moves(.opacity))
@@ -1334,6 +1509,7 @@ struct AskRow: View {
     var body: some View {
         if Self.shows(session) {
             AskPanelView(target: AskTarget(session: session), keyboard: AskKeyboard(scene: scene, key: session.key, leave: .composer(session.key)), onReply: { scene.requestFocus(.composer(session.key)) }, onUseTerminal: { scene.setSurface(.terminal, for: session.key) })
+                .environment(\.stands, session.questionCards.map(\.runId).joined(separator: " "))
         }
     }
 }

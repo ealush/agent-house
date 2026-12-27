@@ -27,7 +27,7 @@ export function pushRoutes({ apns, audit, auth, core, relay }: PushRouteDeps): R
       const events = body.events as { waiting?: unknown; done?: unknown } | undefined;
       try {
         // A renewal (sw.js, or the page finding its subscription forgotten): what it replaces keeps its settings.
-        if (typeof body.replaces === 'string' && !events) core.push.renew(str(body.replaces, 'replaces', 2048), body.subscription as never, String(body.label ?? ''), signInOf(caller));
+        if (!events) core.push.renew(str(body.replaces ?? '', 'replaces', 2048), body.subscription as never, String(body.label ?? ''), signInOf(caller));
         else core.push.subscribe(body.subscription as never, { waiting: events?.waiting !== false, done: events?.done === true }, String(body.label ?? ''), body.preview === 'private' ? 'private' : 'full', signInOf(caller));
       } catch (err) {
         throw new HttpError(400, (err as Error).message);
@@ -106,7 +106,16 @@ export function pushRoutes({ apns, audit, auth, core, relay }: PushRouteDeps): R
       const endpoint = str((await readJson(req)).endpoint, 'endpoint', 2048);
       // The page asks as it opens.
       if (caller.kind !== 'token') core.push.seen(endpoint, signInOf(caller));
-      return send(res, 200, { events: core.push.settings(endpoint), preview: core.push.preview(endpoint) });
+      const failed = core.push.failed(endpoint);
+      return send(res, 200, { events: core.push.settings(endpoint), preview: core.push.preview(endpoint), ...(failed ? { failed } : {}) });
+    }),
+    // For the browser that asks, which alone knows its endpoint; a command line or script has no screen for it.
+    route('POST', /^\/api\/push\/test$/, async ({ req, res, caller }) => {
+      if (caller.kind === 'token') throw new HttpError(403, 'only a browser tests its own alerts');
+      const sent = await core.push.test(str((await readJson(req)).endpoint, 'endpoint', 2048));
+      if (sent === null) throw new HttpError(404, 'alerts are off for this browser', 'push_off');
+      audit(req, 'push.test', { sent });
+      return send(res, 200, { sent });
     }),
   ];
 }

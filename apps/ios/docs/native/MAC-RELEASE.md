@@ -54,6 +54,8 @@ This archives `Release` for Mac Catalyst, exports with Developer ID + Hardened R
 
 `--publish` refuses a build that isn't notarized (`--unsigned`, `--skip-notarize`), a tag that doesn't name `MARKETING_VERSION`, and a tag that already exists on another commit: a release's tag is the commit its DMG was built from (a new release is created on `HEAD`). The version is the iPhone and iPad app's (`project.yml`), so a Mac release goes with the App Store version of the same number.
 
+**Release the Mac before the version moves on.** Once a version is submitted to the App Store, a pull request raises `project.yml` to the next one ([app-store-auto-release.md](../app-store-auto-release.md)). Release the Mac's before you merge it: afterwards `main` is the next version, and publishing the old one from there is refused before anything is built. If you're late, tag the last commit whose `project.yml` still says it.
+
 ## 4. Automated GitHub Actions release
 
 `.github/workflows/mac-release.yml` runs only when you ask for it: never on a pull request or a push to `main`, so `ci.yml` stays green without any of these secrets. Push a tag matching `mac/v*` on the commit to release (or run the **mac-release** workflow manually via `workflow_dispatch`):

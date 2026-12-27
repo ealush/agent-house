@@ -214,6 +214,13 @@ enum Markdown {
         }.joined(separator: "\n\n")
     }
 
+    /// What a text quotes, quote by quote.
+    static func quotes(_ source: String) -> [[MarkdownBlock]] { quotes(in: parse(source)) }
+
+    static func quotes(in blocks: [MarkdownBlock]) -> [[MarkdownBlock]] {
+        blocks.compactMap { if case .quote(let inner) = $0 { inner } else { nil } }
+    }
+
     /// Blocks as selectable text draws them: paragraphs, headings and lists of plain items
     /// that follow one another make one run, so a finger can select across them; code,
     /// quotes, tables, rules, raw HTML and paragraphs holding images stand alone.
