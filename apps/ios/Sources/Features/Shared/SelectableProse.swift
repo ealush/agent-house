@@ -72,6 +72,10 @@ struct SelectableProse: UIViewRepresentable {
     let menu: TextMenu
     /// Each block's own Markdown, kept on its words (`.quoteSource`).
     var sources: [MarkdownSource]? = nil
+    /// Its points, and how the pull requests it names stand.
+    var points = ProsePoints.none
+    /// Opens a pull request's card at its name (its place in the view); none where a name opens the review at once.
+    var pullCard: (@MainActor (PullRef, UIView, CGRect) -> Void)? = nil
     @Environment(\.theme) private var theme
     @Environment(\.proseInk) private var ink
     @Environment(\.openURL) private var openURL
@@ -82,8 +86,12 @@ struct SelectableProse: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    private var look: Look {
+        Look(theme: theme, ink: ink, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor, points: points)
+    }
+
     func makeUIView(context: Context) -> UITextView {
-        let look = Look(theme: theme, ink: ink, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
+        let look = look
         let key = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
         let view: ProseTextView
         if let cached = ProseViewCache.shared.take(for: key) {
@@ -105,12 +113,16 @@ struct SelectableProse: UIViewRepresentable {
     private func wire(_ view: ProseTextView, _ coordinator: Coordinator) {
         view.wide = selectsAcross
         view.textMenu = menu
-        view.openLink = { [weak coordinator] url in coordinator?.openURL?(url) }
+        view.openLink = { [weak coordinator, weak view] url, rect in
+            guard let view else { return }
+            coordinator?.open(url, at: rect, in: view)
+        }
         view.linkMenu = { [weak coordinator] url in Self.linkMenu(for: url, openURL: coordinator?.openURL) }
     }
 
     func updateUIView(_ view: UITextView, context: Context) {
         context.coordinator.menu = menu
+        context.coordinator.pullCard = points.live ? pullCard : nil
         context.coordinator.openURL = openURL
         context.coordinator.messageTapped = messageTapped
         if let prose = view as? ProseTextView {
@@ -118,11 +130,16 @@ struct SelectableProse: UIViewRepresentable {
             wire(prose, context.coordinator)
         }
         // Only new words or a new look replace the text: replacing it drops a selection.
-        let look = Look(theme: theme, ink: ink, compact: compact, scheme: scheme, typeSize: typeSize, scale: AppTextScale.shared.factor)
-        guard context.coordinator.shown?.blocks != blocks || context.coordinator.shown?.look != look || context.coordinator.shown?.sources != sources else { return }
+        let look = look
+        let was = context.coordinator.shown
+        guard was?.blocks != blocks || was?.look != look || was?.sources != sources else { return }
+        // Only a mark changed: every word stands where it did, and what's selected stays so.
+        let kept = was?.blocks == blocks && was?.sources == sources ? view.selectedRange : nil
         context.coordinator.shown = (blocks, look, sources)
         context.coordinator.cacheKey = ProseViewCache.Key(blocks: blocks, look: look, sources: sources)
-        view.attributedText = ProseText(theme: theme, ink: ink ?? theme.text2, compact: compact).text(blocks, sources: sources)
+        let length = view.attributedText.length
+        view.attributedText = ProseText(theme: theme, ink: ink ?? theme.text2, compact: compact, points: points, scheme: scheme).text(blocks, sources: sources)
+        if let kept, kept.length > 0, view.attributedText.length == length { view.selectedRange = kept }
         context.coordinator.fits = [:]
         view.invalidateIntrinsicContentSize()
     }
@@ -144,6 +161,7 @@ struct SelectableProse: UIViewRepresentable {
         // each answer was a full TextKit 2 layout of the text: cache by width until the text changes.
         let width = proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? .greatestFiniteMagnitude
         if let fit = context.coordinator.fits[width] { return fit }
+        (uiView as? ProseTextView)?.foldPoints(width)
         let measured = uiView.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude))
         let fit = width == .greatestFiniteMagnitude ? measured : CGSize(width: width, height: ceil(measured.height))
         context.coordinator.fits[width] = fit
@@ -158,12 +176,14 @@ struct SelectableProse: UIViewRepresentable {
         let typeSize: DynamicTypeSize
         /// The app's text size (⌘+ ⌘− on the Mac): read here, so a change lays the words out again.
         let scale: CGFloat
+        let points: ProsePoints
     }
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
         var menu: TextMenu?
         var openURL: OpenURLAction?
+        var pullCard: (@MainActor (PullRef, UIView, CGRect) -> Void)?
         var messageTapped: (@MainActor @Sendable () -> Void)?
         var shown: (blocks: [MarkdownBlock], look: Look, sources: [MarkdownSource]?)?
         fileprivate var cacheKey: ProseViewCache.Key?
@@ -171,7 +191,7 @@ struct SelectableProse: UIViewRepresentable {
         var fits: [CGFloat: CGSize] = [:]
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            let drawn = (textView.attributedText.string as NSString).substring(with: range)
+            let drawn = textView.attributedText.said(in: range)
             let selected = TextMenu.Selected(markdown: Markdown.source(ofSelected: drawn), plain: drawn.withoutLinkMarks)
             // Right after the system's Copy, ahead of Look Up, Translate and Share.
             return UIMenu(children: suggestedActions.prefix(1) + (menu?.items(selected) ?? []) + suggestedActions.dropFirst())
@@ -181,7 +201,23 @@ struct SelectableProse: UIViewRepresentable {
         // system: a host path opens through the file API, a refused scheme not at all.
         func textView(_ textView: UITextView, primaryActionFor textItem: UITextItem, defaultAction: UIAction) -> UIAction? {
             guard case .link(let url) = textItem.content else { return defaultAction }
-            return UIAction { [openURL] _ in openURL?(url) }
+            return UIAction { [weak self, weak textView] _ in
+                guard let self, let textView else { return }
+                open(url, at: textView.rect(of: textItem.range), in: textView)
+            }
+        }
+
+        /// The link opened last, and when that was done.
+        private var opened: (url: URL, at: CFTimeInterval)?
+
+        /// A link pressed, at its place in the view: a pull request's name opens its card there. One press comes twice
+        /// where the row selects (`ProseTextView.wide`): by the view's own tap, and by the system's, which opens a
+        /// link in a text that isn't selectable too. Two cards opened, and a tap elsewhere closed one of them.
+        func open(_ url: URL, at rect: CGRect?, in view: UIView) {
+            if let opened, opened.url == url, CACurrentMediaTime() - opened.at < 0.3 { return }
+            defer { opened = (url, CACurrentMediaTime()) }
+            if let rect, let pullCard, let pull = PullLinks.target(fromLink: url.absoluteString)?.pull { return pullCard(pull, view, rect) }
+            openURL?(url)
         }
 
         func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
@@ -311,7 +347,7 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     }
     /// The row's items for selected words, which `WideSelection` shows after Copy.
     var textMenu: TextMenu?
-    var openLink: ((URL) -> Void)?
+    var openLink: ((URL, CGRect?) -> Void)?
     var linkMenu: ((URL) -> UIMenu)?
     private var highlight: SelectionHighlightView?
     private let tapRules = ProseTapRules()
@@ -341,7 +377,8 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
         guard !selectedAtTouch else { return }
         if wide {
             // Not selectable, the view opens no link itself.
-            if let url = link(at: tap.location(in: self)) { openLink?(url) } else { onTap() }
+            let point = tap.location(in: self)
+            if let url = link(at: point) { openLink?(url, linkRect(at: point)) } else { onTap() }
             return
         }
         if let position = closestPosition(to: tap.location(in: self)) {
@@ -356,7 +393,12 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
 
     /// The link under a point, on its words (not just beside them).
-    func link(at point: CGPoint) -> URL? {
+    func link(at point: CGPoint) -> URL? { link(under: point)?.url }
+
+    /// Its line under that point.
+    func linkRect(at point: CGPoint) -> CGRect? { link(under: point)?.rect }
+
+    private func link(under point: CGPoint) -> (url: URL, rect: CGRect)? {
         guard let text = attributedText, text.length > 0, let position = closestPosition(to: point) else { return nil }
         let index = offset(from: beginningOfDocument, to: position)
         for i in [index, index - 1] where i >= 0 && i < text.length {
@@ -365,17 +407,35 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
                   let start = self.position(from: beginningOfDocument, offset: range.location),
                   let end = self.position(from: start, offset: range.length),
                   let span = textRange(from: start, to: end),
-                  selectionRects(for: span).contains(where: { $0.rect.insetBy(dx: -4, dy: -4).contains(point) }) else { continue }
-            return value as? URL ?? (value as? String).flatMap(URL.init(string:))
+                  let rect = selectionRects(for: span).map(\.rect).first(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) else { continue }
+            return (value as? URL ?? (value as? String).flatMap(URL.init(string:))).map { ($0, rect) }
         }
         return nil
     }
 
     override var attributedText: NSAttributedString! {
-        didSet { setNeedsLayout() }
+        didSet {
+            foldedFor = nil
+            setNeedsLayout()
+        }
+    }
+
+    /// The width its points were last laid out for (`foldPoints`).
+    private var foldedFor: CGFloat?
+
+    /// What follows a point's opening: beside it where it fits there whole at this width, else under it.
+    func foldPoints(_ width: CGFloat) {
+        guard width > 0, foldedFor != width, let text = attributedText else { return }
+        if let folded = text.foldingPoints(width) {
+            let selected = selectedRange
+            attributedText = folded
+            if selected.length > 0 { selectedRange = selected }
+        }
+        foldedFor = width
     }
 
     override func layoutSubviews() {
+        foldPoints(bounds.width)
         super.layoutSubviews()
         layoutChips()
     }
@@ -388,8 +448,8 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
         guard bounds.width > 0 else { return }
         // Most prose has no @file or #session chips: skip forcing a full-document TextKit 2 layout.
         var hasChips = false
-        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, _, stop in
-            if let url = value as? URL, MentionChip.isChip(url.absoluteString) { hasChips = true; stop.pointee = true }
+        text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, stop in
+            if let url = value as? URL, MentionChip.isChip(url.absoluteString), text.attribute(.pullName, at: range.location, effectiveRange: nil) == nil { hasChips = true; stop.pointee = true }
         }
         guard hasChips else { chipsFor = (text, bounds.width); return }
         // TextKit 2 lays text out as it's shown: a reopened conversation's words may not be yet,
@@ -398,7 +458,7 @@ final class ProseTextView: UITextView, UIGestureRecognizerDelegate {
         var measured = true
         text.enumerateAttribute(.link, in: NSRange(location: 0, length: text.length)) { value, range, _ in
             guard let url = value as? URL,
-                  MentionChip.isChip(url.absoluteString),
+                  MentionChip.isChip(url.absoluteString), text.attribute(.pullName, at: range.location, effectiveRange: nil) == nil,
                   let font = text.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont else { return }
             let fill = text.attribute(.chipFill, at: range.location, effectiveRange: nil) as? UIColor ?? .clear
             let edge = text.attribute(.chipEdge, at: range.location, effectiveRange: nil) as? UIColor ?? .clear
@@ -573,7 +633,16 @@ extension ProseTextView: SelectionSegment {
     }
 
     func selectionPiece(_ range: NSRange) -> SelectionText.Piece {
-        .prose((attributedText?.string as NSString? ?? "").substring(with: range))
+        .prose(attributedText?.said(in: range) ?? "")
+    }
+}
+
+private extension UITextView {
+    /// Where some of its words are: their first line.
+    func rect(of range: NSRange) -> CGRect? {
+        guard let start = position(from: beginningOfDocument, offset: range.location),
+              let end = position(from: start, offset: range.length), let span = textRange(from: start, to: end) else { return nil }
+        return selectionRects(for: span).map(\.rect).first { !$0.isEmpty }
     }
 }
 
@@ -608,14 +677,25 @@ struct ProseText {
     /// Its paragraphs' and items' own.
     let ink: Color
     let compact: Bool
+    var points = ProsePoints.none
+    /// Its marks are pictures: drawn for this look, not whichever is current.
+    var scheme = ColorScheme.dark
 
+    private var traits: UITraitCollection { UITraitCollection(userInterfaceStyle: scheme == .dark ? .dark : .light) }
+    /// Between points, which are read one by one.
+    private let pointGap: CGFloat = 10
     /// Between list items and between an item's own paragraphs (MarkdownView's compact gap).
     private let itemGap: CGFloat = 6
     /// Between a list marker and its text (BlockView's HStack spacing).
-    private let markerGap: CGFloat = 8
+    private static let markerGap: CGFloat = 8
 
     /// `sources`: each block's own Markdown, kept on its lines (`.quoteSource`).
     func text(_ blocks: [MarkdownBlock], sources: [MarkdownSource]? = nil) -> NSAttributedString {
+        if let opens = points.opens, let point = Markdown.point(.init(blocks: blocks)) {
+            var line: [NSAttributedString] = []
+            append(point, of: .init(blocks: blocks), number: opens.number, column: opens.column, marked: opens.marked, to: &line, before: 0, indent: 0)
+            return line[0]
+        }
         var lines: [NSAttributedString] = []
         for (i, block) in blocks.enumerated() {
             let from = lines.count
@@ -636,7 +716,7 @@ struct ProseText {
         var room: [Int: CGFloat] = [:]
         out.enumerateAttribute(.link, in: NSRange(location: 0, length: out.length)) { value, range, _ in
             guard let url = value as? URL,
-                  MentionChip.isChip(url.absoluteString),
+                  MentionChip.isChip(url.absoluteString), out.attribute(.pullName, at: range.location, effectiveRange: nil) == nil,
                   let font = out.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont else { return }
             let ns = out.string as NSString
             // Right to left, its own last letter may be at either end of it (a path reads from the
@@ -686,6 +766,16 @@ struct ProseText {
             lines.append(paragraph(inline(inlines, style: .body, color: UIColor(ink), rtl: direction == .rightToLeft), before: before, first: indent, rest: indent, direction: direction))
         case .list(let ordered, let start, let items):
             let font = AhType.uiFont(.body)
+            if points.lists, let all = Markdown.points(items) {
+                let column = ordered ? Self.numbers(start, items.count) : 0
+                for (index, item) in items.enumerated() {
+                    let from = lines.count
+                    append(all[index], of: item, number: ordered ? start + index : nil, column: column, marked: Self.marked(all, ordered: ordered, points), to: &lines,
+                           before: index == 0 ? before : pointGap, indent: indent)
+                    if let sources, sources.indices.contains(index) { mark(&lines, from: from, sources[index]) }
+                }
+                return
+            }
             for (index, item) in items.enumerated() {
                 let marker: NSAttributedString
                 if let task = item.task {
@@ -696,7 +786,7 @@ struct ProseText {
                     marker = NSAttributedString(string: ordered ? "\(start + index)." : "•", attributes: [.font: font, .foregroundColor: UIColor(theme.muted)])
                 }
                 // The text starts a gap after this item's own marker, as BlockView's HStack has it.
-                let textIndent = indent + ceil(marker.size().width) + markerGap
+                let textIndent = indent + ceil(marker.size().width) + Self.markerGap
                 let itemBefore = index == 0 ? before : itemGap
                 let from = lines.count
                 defer { if let sources, sources.indices.contains(index) { mark(&lines, from: from, sources[index]) } }
@@ -711,7 +801,7 @@ struct ProseText {
                         line.append(inline(inlines, style: .body, color: UIColor(ink), rtl: direction == .rightToLeft))
                         lines.append(paragraph(line, before: itemBefore, first: indent, rest: textIndent, tab: textIndent, direction: direction))
                     } else {
-                        append(inner, to: &lines, before: first ? itemBefore : itemGap, indent: textIndent)
+                        within.append(inner, to: &lines, before: first ? itemBefore : itemGap, indent: textIndent)
                     }
                     first = false
                 }
@@ -720,6 +810,75 @@ struct ProseText {
             // Markdown.runs keeps everything else out of a run of prose.
             break
         }
+    }
+
+    /// For what's in an item: a list there stays as written, whatever its items open with.
+    private var within: ProseText {
+        var inner = self
+        inner.points.lists = false
+        return inner
+    }
+
+    /// Where a point's words begin: after its mark, or after its number and, where one can come, its mark.
+    static func edge(numbered: Bool, column: CGFloat, marked: Bool) -> CGFloat {
+        let mark = PointMark.side(AhType.uiFont(.body)) + markerGap
+        return numbered ? column + markerGap + (marked ? mark : 0) : mark
+    }
+
+    /// Whether a list's points have a column of marks: always in a bullet's place; beside numbers, where one
+    /// can come for a pull request.
+    static func marked(_ all: [MarkdownPoint], ordered: Bool, _ points: ProsePoints) -> Bool {
+        !ordered || all.contains { points.marks($0.pull) }
+    }
+
+    /// How wide the numbers of a list of points are, the widest of them: every point's words begin at one edge.
+    static func numbers(_ start: Int, _ count: Int) -> CGFloat {
+        (start..<start + count).map { ceil(("\($0)." as NSString).size(withAttributes: [.font: AhType.uiFont(.body)]).width) }.max() ?? 0
+    }
+
+    /// An item of a list of points: its mark, what it opens with, and what follows, beside or under it.
+    private func append(_ point: MarkdownPoint, of item: MarkdownBlock.ListItem, number: Int?, column: CGFloat, marked: Bool, to lines: inout [NSAttributedString], before: CGFloat, indent: CGFloat) {
+        let font = AhType.uiFont(.body)
+        let direction = Bidi.direction(item)
+        let side = PointMark.side(font)
+        let mark = PointMark.attachment(points.live ? points[point.pull] : nil, dot: number == nil, font: font, theme: theme, traits: traits)
+        let line = NSMutableAttributedString()
+        var tab = indent + side + Self.markerGap
+        var rest = tab
+        if let number {
+            let numeral = NSAttributedString(string: "\(number).", attributes: [.font: font, .foregroundColor: UIColor(theme.muted)])
+            line.append(numeral)
+            tab = indent + column + Self.markerGap
+            rest = tab
+        } else {
+            line.append(mark)
+        }
+        line.append(NSAttributedString(string: "\t", attributes: [.font: font]))
+        if number != nil, marked {
+            // After the number, as a link's mark is: neither it nor its space is among the words copied.
+            let space = NSMutableAttributedString(string: LinkMarkImage.gap, attributes: [.font: font])
+            space.addAttribute(.kern, value: Self.markerGap - ceil(space.size().width), range: NSRange(location: 0, length: space.length))
+            line.append(mark)
+            line.append(space)
+            rest += side + Self.markerGap
+        }
+        line.append(words(point, rtl: direction == .rightToLeft))
+        lines.append(paragraph(line, before: before, first: indent, rest: rest, tab: tab, direction: direction))
+        for inner in item.blocks.dropFirst() { within.append(inner, to: &lines, before: itemGap, indent: rest) }
+    }
+
+    /// A point's words: its opening, then the rest, quieter where the opening ends.
+    private func words(_ point: MarkdownPoint, rtl: Bool) -> NSAttributedString {
+        let out = inline(point.lead, style: .body, color: UIColor(ink), face: Face(own: points.live ? point.pull : nil), rtl: rtl)
+        guard !point.rest.isEmpty else { return out }
+        let was = point.spaced ? " " : ""
+        if point.apart {
+            out.append(NSAttributedString(string: " ", attributes: [.font: AhType.uiFont(.body), .pointBreak: was]))
+        } else {
+            out.append(NSAttributedString(string: was, attributes: [.font: AhType.uiFont(.body)]))
+        }
+        out.append(inline(point.rest, style: .body, color: UIColor(point.apart ? theme.text2 : ink), rtl: rtl))
+        return out
     }
 
     /// `direction`: the way its words read (`Bidi`), which sets its base direction and the side
@@ -752,6 +911,9 @@ struct ProseText {
         let out = NSMutableAttributedString(attributedString: text)
         out.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: out.length))
         out.addAttribute(.baselineOffset, value: leading / 2, range: NSRange(location: 0, length: out.length))
+        text.enumerateAttribute(.pointMark, in: NSRange(location: 0, length: text.length)) { value, at, _ in
+            if value != nil { out.removeAttribute(.baselineOffset, range: at) }
+        }
         if out.length == 0 {
             // An empty paragraph still needs its face, or its line takes the system's height.
             out.append(NSAttributedString(string: "\u{200B}", attributes: [.font: AhType.uiFont(.body), .paragraphStyle: style, .baselineOffset: leading / 2]))
@@ -763,6 +925,8 @@ struct ProseText {
         var bold = false
         var italic = false
         var mono = false
+        /// The pull request the point they open is about: its mark says how it stands, so its name is a word.
+        var own: PullRef?
     }
 
     /// `rtl`: in a right-to-left paragraph, where code reads as one left-to-right run of its own
@@ -797,12 +961,23 @@ struct ProseText {
                     out.append(inline(children, style: style, weight: weight, color: color, face: face, rtl: rtl))
                     continue
                 }
+                let pull = PullLinks.target(fromLink: url)?.pull
+                if let own = face.own, let pull, PullStands.key(pull) == PullStands.key(own) {
+                    let name = inline(children, style: style, weight: weight, color: UIColor(theme.muted), face: face, rtl: rtl)
+                    name.addAttributes([.link: target, .pullName: true, .underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: UIColor(theme.lineStrong)],
+                                       range: NSRange(location: 0, length: name.length))
+                    out.append(name)
+                    continue
+                }
                 let chip = MentionChip.isChip(url) ? theme.mention : nil
                 let ink = chip?.words ?? theme.uiLink
                 let link = inline(children, style: style, weight: weight, color: ink, face: face, rtl: rtl)
                 // Where it goes, before its words: a pull request, a review, a session's agent, a
                 // file, GitHub, the web (`LinkMark`). Inside the link, so a chip takes it in.
-                if let mark = LinkMark.of(url), link.length > 0,
+                if let shown = points[pull], link.length > 0,
+                   let lead = PointMark.lead(shown, font: font(style, weight: weight, face), tint: ink, theme: theme, traits: traits) {
+                    link.insert(lead, at: 0)
+                } else if let mark = LinkMark.of(url), link.length > 0,
                    let lead = LinkMarkImage.attachment(mark, font: font(style, weight: weight, face), chip: MentionChip.isChip(url), tint: ink, ink: UIColor(theme.text)) {
                     link.insert(lead, at: 0)
                 }

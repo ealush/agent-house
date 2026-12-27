@@ -167,6 +167,8 @@ final class HubStore {
     private(set) var reviewBranches: [ReviewStateDTO.Branch]?
     private(set) var supportsReviewLinks = false
     private(set) var supportsKnownPulls = false
+    /// How the pull requests on screen stand (`reviewPullStates`); a host that can't say is never asked.
+    let pullStands = PullStands()
     /// The host can alert through a relay; whether it has one it says itself (`RelayStatus.configured`).
     private(set) var supportsPushRelay = false
 
@@ -208,6 +210,11 @@ final class HubStore {
         if links != supportsReviewLinks { supportsReviewLinks = links }
         let pulls = hub.state?.supports("reviewKnownPulls") == true
         if pulls != supportsKnownPulls { supportsKnownPulls = pulls }
+        let stands = hub.state?.supports("reviewPullStates") == true
+        if stands != pullStands.serves {
+            let review = ReviewAPI(api: api)
+            if stands { pullStands.serve { try await review.pullStates(repo: $0, numbers: $1) } } else { pullStands.serve(nil) }
+        }
         let relay = hub.state?.supports("pushRelay") == true
         if relay != supportsPushRelay { supportsPushRelay = relay }
     }
@@ -223,6 +230,7 @@ final class HubStore {
 
     init(api: APIClient, source: @escaping @MainActor (APIClient) -> any StateSource = { StateStream(api: $0) }) {
         self.api = api
+        barePulls = BarePulls { try await ReviewAPI(api: api).knownPulls(repo: $0, numbers: $1) }
         self.source = source
         hostUpdate = HostUpdater(api: api)
     }
@@ -630,35 +638,12 @@ final class HubStore {
         return reviewRepos
     }
 
-    /// What the host said are pull requests, per repository (lowercased "owner/name"): a "#286" is
-    /// a chip only for one of these (`reviewKnownPulls`). Kept while the app runs.
-    private(set) var knownPullNumbers: [String: Set<Int>] = [:]
-    /// When each number was asked about, so one that isn't a pull request is asked again only after a while.
-    @ObservationIgnored private var pullsAsked: [String: [Int: Date]] = [:]
+    private let barePulls: BarePulls
 
     /// The "#<n>" of `numbers` the host knows are pull requests in `repo`, asking about the rest
     /// (drawn again once it answers); nil on a host that can't say, where every "#<n>" is a chip.
-    func knownPulls(repo: String, numbers: Set<Int>, now: Date = Date()) -> Set<Int>? {
-        guard supportsKnownPulls else { return nil }
-        let key = repo.lowercased()
-        let yes = knownPullNumbers[key] ?? []
-        let ask = numbers.subtracting(yes).filter { n in pullsAsked[key]?[n].map { now.timeIntervalSince($0) > 600 } ?? true }.sorted()
-        if !ask.isEmpty {
-            for n in ask { pullsAsked[key, default: [:]][n] = now }
-            for batch in stride(from: 0, to: ask.count, by: 50).map({ Array(ask[$0..<min($0 + 50, ask.count)]) }) {
-                Task { [api, weak self] in
-                    do {
-                        let found = try await ReviewAPI(api: api).knownPulls(repo: repo, numbers: batch)
-                        guard let self, !found.pulls.isEmpty else { return }
-                        self.knownPullNumbers[key, default: []].formUnion(found.pulls)
-                    } catch {
-                        // Unanswered: asked again the next time it draws.
-                        for n in batch { self?.pullsAsked[key]?[n] = nil }
-                    }
-                }
-            }
-        }
-        return yes.intersection(numbers)
+    func knownPulls(repo: String, numbers: Set<Int>) -> Set<Int>? {
+        supportsKnownPulls ? barePulls.known(numbers, in: repo) : nil
     }
 
     /// A session's own repository (`PullLinks.homeRepo`), where "#286" names a pull request.

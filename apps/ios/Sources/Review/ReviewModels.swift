@@ -501,8 +501,12 @@ struct Candidates: Codable, Equatable, Sendable {
 
 struct ReviewRepo: Codable, Equatable, Sendable, Hashable { let root: String; let repo: String; let trunk: String }
 
-/// `GET /api/review/pulls/known`: which of the asked numbers are pull requests in `repo`.
-struct KnownPulls: Codable, Equatable, Sendable { let repo: String; let pulls: [Int] }
+/// `GET /api/review/pulls/known`: which of the asked numbers are pull requests in `repo`. `none`: which
+/// aren't; one in neither is one GitHub gave no word on. nil: an older host, which doesn't say.
+struct KnownPulls: Codable, Equatable, Sendable { let repo: String; let pulls: [Int]; var none: [Int]? }
+/// `GET /api/review/pulls/states`: how they stand, and which of the numbers are no pull requests. One in
+/// neither is one GitHub gave no word on.
+struct PullStandsDTO: Codable, Equatable, Sendable { let repo: String; let pulls: [PullStand]; let none: [Int] }
 
 struct SessionStack: Codable, Equatable, Sendable {
     struct PR: Codable, Equatable, Sendable, Hashable {

@@ -781,6 +781,7 @@ private struct PartView: View {
         case .text(let text):
             MarkdownView(text)
                 .said()
+                .environment(\.drawsPoints, true)
         case .reasoning(let text):
             if !stepsHidden {
                 // Folded like a tool step: what it thought about, a line of it, and the same
