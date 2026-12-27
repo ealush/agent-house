@@ -115,8 +115,8 @@ async function open(theme: string, desktop: boolean, where: 'inbox' | 'gui' | 't
   // In a conversation the card is drawn at once, under the line that says it's loading, and goes under the messages as they come.
   if (where === 'gui' && !slow) await page.locator('.gui .gui-feed .msg.agent').waitFor();
   if (SHOTS) await page.screenshot({ path: join(SHOTS, `${where}-${kind}-${desktop ? 'desktop' : 'phone'}-${theme}.png`) });
-  /** The same request, as the host has more of it in sight or less: under the same id (server/sessions.ts readRequest). */
-  const becomes = (next: Kind) => page.evaluate((next) => (window as unknown as { hear: (next: unknown) => void }).hear(next), { ...state, windows: [{ ...session, ...ASKS[next] }] });
+  /** The same request, as the host has more of it in sight or less: under the same id (server/sessions.ts readRequest); `id`: another one. */
+  const becomes = (next: Kind, id?: number) => page.evaluate((next) => (window as unknown as { hear: (next: unknown) => void }).hear(next), { ...state, windows: [{ ...session, ...ASKS[next], ...(id === undefined ? {} : { askId: `q${id}`, lastAskAt: now + id }) }] });
   return { ctx, page, card, becomes };
 }
 
@@ -297,21 +297,59 @@ for (const desktop of [false, true]) test(`${desktop ? 'desktop' : 'phone'}: fol
   await ctx.close();
 });
 
-for (const agent of ['claude', 'codex'] as const) test(`${agent}: the note that part may be missing goes without moving an answer, in the Inbox, the conversation and over the terminal`, { skip, timeout: 60_000 }, async () => {
-  for (const [desktop, size] of [[true, null], [false, null], [false, { width: 844, height: 390 }]] as const) for (const where of ['inbox', 'gui', 'terminal'] as const) {
-    const { ctx, page, card, becomes } = await open('light', desktop, where, `${agent}Part`);
-    if (size) await page.setViewportSize(size);
-    await page.waitForTimeout(500);
-    const what = `${desktop ? 'desktop' : size ? 'phone on its side' : 'phone'}, ${where}`;
-    const places = () => card.locator('.ask-option').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)));
-    const before = await places();
-    assert.equal(before.length, 3, what);
-    assert.equal(await card.locator('.ask-cut:visible').count(), 1, `${what}: it says so`);
-    await becomes(`${agent}All`);
-    await card.locator('.ask-cut').waitFor({ state: 'hidden' });
-    await page.waitForTimeout(300);
-    assert.deepEqual(await places(), before, what);
-    assert.doesNotMatch(await card.innerText(), /may be missing/, what);
+for (const agent of ['claude', 'codex'] as const) for (const way of ['comes', 'goes'] as const) test(`${agent}: the note that part may be missing ${way} without moving an answer, in the Inbox, the conversation and over the terminal`, { skip, timeout: 60_000 }, async () => {
+  const wrong: string[] = [];
+  await Promise.all(([[true, null], [false, null], [false, { width: 844, height: 390 }]] as const).map(async ([desktop, size]) => {
+    for (const where of ['inbox', 'gui', 'terminal'] as const) {
+      const [from, to] = way === 'comes' ? ['All', 'Part'] as const : ['Part', 'All'] as const;
+      const { ctx, page, card, becomes } = await open('light', desktop, where, `${agent}${from}`);
+      if (size) await page.setViewportSize(size);
+      await page.waitForTimeout(500);
+      const what = `${desktop ? 'desktop' : size ? 'phone on its side' : 'phone'}, ${where}`;
+      const places = () => card.locator('.ask-option').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().top)).join(' '));
+      const note = card.locator('.ask-cut:visible');
+      const before = await places();
+      assert.equal(before.split(' ').length, 3, what);
+      assert.equal(await note.count(), way === 'comes' ? 0 : 1, what);
+      await becomes(`${agent}${to}`);
+      await card.locator('.ask-cut').waitFor({ state: way === 'comes' ? 'visible' : 'hidden' });
+      await page.waitForTimeout(300);
+      const after = await places();
+      if (after !== before) wrong.push(`${what}: ${before}, then ${after}`);
+      assert.equal(/may be missing/.test(await card.innerText()), way === 'comes', what);
+      await ctx.close();
+    }
+  }));
+  assert.deepEqual(wrong, []);
+});
+
+for (const [size, desktop, width] of [['desktop', true, 1280], ['phone', false, 390], ['phone on its side', false, 844]] as const) test(`${size}: at any height, wherever its card is scrolled to, the note comes and goes over the terminal without moving an answer`, { skip, timeout: 90_000 }, async () => {
+  const wrong: string[] = [];
+  let held = 0;
+  await Promise.all((['claude', 'codex'] as const).map(async (agent) => {
+    const { ctx, page, card, becomes } = await open('light', desktop, 'terminal', `${agent}All`);
+    const settled = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 30)))));
+    // An answer that's there, and where; none where the card has no room for what it asks.
+    const places = () => card.locator('.ask-option').evaluateAll((all) => all.filter((e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((e) => Math.round(e.getBoundingClientRect().top)).join(' '));
+    let id = 0;
+    for (let height = 760; height >= 220; height -= 30) for (const to of ['begin', 'top', 'end'] as const) {
+      await page.setViewportSize({ width, height });
+      await becomes(`${agent}All`, ++id);
+      await settled();
+      if (to !== 'begin') await page.locator('.term-foot').evaluate((e, end) => { e.scrollTop = end ? e.scrollHeight : 0; }, to === 'end');
+      await settled();
+      const before = await places();
+      for (const next of ['Part', 'All', 'Part'] as const) {
+        await becomes(`${agent}${next}`, id);
+        await settled();
+        assert.equal(/may be missing/.test(await card.locator('.ask-summary').evaluate((e) => (e.querySelector('.ask-cut:not(.gone)') as HTMLElement | null)?.textContent ?? '')), next === 'Part');
+        const after = await places();
+        if (before && after === before) held++;
+        if (after && after !== before) wrong.push(`${agent}, ${height} px, ${to}, ${next}: ${before || 'none'}, then ${after}`);
+      }
+    }
     await ctx.close();
-  }
+  }));
+  assert.deepEqual(wrong, []);
+  assert.ok(held > 150, `answers held ${held} times`);
 });

@@ -41,7 +41,7 @@ const NOTES: [string, number, number, BrowserContextOptions][] = [['noted on its
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
 /** The same, for what comes after: every height, the next request, the card put aside. */
 const NOTED_ON: [string, number, BrowserContextOptions][] = [['noted at any height on its side', 844, PHONE], ['noted at any height on a phone', 390, PHONE], ['noted at any height on a desktop', 1280, {}]];
-const MORE = [...NOTES.map(([name]) => name), ...NOTED_ON.map(([name]) => name), 'noted, then the next', 'noted, then folded', ...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), ...[900, 1280, 1600].flatMap((wide) => ['', ' and 1', ' and 2', ' and 3'].map((n) => `beside ${wide}${n}`)), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...NOTES.flatMap(([name]) => [name, `${name}, late`]), ...NOTED_ON.map(([name]) => name), 'noted, then the next', 'noted, then folded', 'noted and back', ...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), ...[900, 1280, 1600].flatMap((wide) => ['', ' and 1', ' and 2', ' and 3'].map((n) => `beside ${wide}${n}`)), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -589,55 +589,96 @@ for (const [engine, type, path] of ENGINES)
 
 const placesOf = (page: Page) => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.ask-banner .ask-option')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; })));
 
-/** Its request with the note that part may be missing, and `drawnAnew`: the agent draws it at the window's new width, and the host sees all of it. */
-async function noted(name: string, width: number, height: number, options: BrowserContextOptions) {
+/**
+ * Its request with the note that part may be missing, and `drawnAnew`: the agent draws it at the window's new width, and the host sees
+ * all of it. `late`: the request stands whole first, and `narrowed` brings the note.
+ */
+async function noted(name: string, width: number, height: number, options: BrowserContextOptions, late = false) {
   const { ctx, page } = await open(name, width, height, 14, options);
   await steady(name);
   const file = files.get(name)![0];
   const id = (await windows()).find((w) => w.name === files.get(name)![1])!.id;
-  // It draws nothing anew while this is there: the moment between the window's new width and the agent's next drawing.
-  writeFileSync(`${file}.hold`, '');
-  asks(name);
-  await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('Do you want to proceed?'), 5000, 'it is drawn');
-  ah.tmux('resize-window', '-t', id, '-x', '118', '-y', '60');
   const note = page.locator('.ask-banner .ask-cut');
-  await note.waitFor();
-  await page.waitForTimeout(1000);
+  const narrowed = async () => {
+    // It draws nothing anew while this is there: the moment between the window's new width and the agent's next drawing.
+    writeFileSync(`${file}.hold`, '');
+    ah.tmux('resize-window', '-t', id, '-x', '118', '-y', '60');
+    await note.waitFor();
+  };
   const drawnAnew = async () => {
     rmSync(`${file}.hold`);
     await note.waitFor({ state: 'hidden' });
   };
-  return { ctx, page, file, note, drawnAnew };
+  if (!late) writeFileSync(`${file}.hold`, '');
+  asks(name);
+  await until(() => ah.tmux('capture-pane', '-p', '-t', id).includes('Do you want to proceed?'), 5000, 'it is drawn');
+  if (!late) await narrowed();
+  await page.locator('.ask-banner .ask-option').first().waitFor();
+  await page.waitForTimeout(1000);
+  assert.equal(await note.count(), late ? 0 : 1);
+  return { ctx, page, file, note, narrowed, drawnAnew };
 }
 
 for (const [name, width, height, options] of NOTES)
-  test(`${name}: the note that part may be missing goes, no answer moves into its place, and a press on Yes is a Yes`, { skip, timeout: 60_000 }, async () => {
-    const { ctx, page, file, drawnAnew } = await noted(name, width, height, options);
-    const before = await placesOf(page);
-    const [[top, bottom]] = JSON.parse(before) as [number, number][];
-    const left = (await page.locator('.ask-banner .ask-option').first().boundingBox())!.x;
-    // Every place they take from here on, frame by frame.
-    await page.evaluate(() => {
-      const w = window as unknown as { places: string[] };
-      w.places = [];
-      const look = () => {
-        const at = JSON.stringify([...document.querySelectorAll('.ask-banner .ask-option')].map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)]; }));
-        if (w.places.at(-1) !== at) w.places.push(at);
-        requestAnimationFrame(look);
-      };
-      look();
+  for (const late of [false, true])
+    test(`${name}: the note that part may be missing ${late ? 'comes late' : 'goes'}, no answer moves, and a press on one is that one`, { skip, timeout: 60_000 }, async () => {
+      const { ctx, page, file, narrowed, drawnAnew } = await noted(late ? `${name}, late` : name, width, height, options, late);
+      const before = await placesOf(page);
+      const rows = JSON.parse(before) as [number, number][];
+      const x = (await page.locator('.ask-banner .ask-option').first().boundingBox())!.x + 40;
+      // Every place they're painted at from here on: an IntersectionObserver reads each frame as the page has corrected it, a frame's
+      // own callback before that.
+      await page.evaluate(() => {
+        const w = window as unknown as { places: string[] };
+        w.places = [];
+        const look = () => {
+          const painted = new IntersectionObserver((seen) => {
+            painted.disconnect();
+            const at = JSON.stringify(seen.map((e) => [Math.round(e.boundingClientRect.top), Math.round(e.boundingClientRect.bottom)]).sort((a, b) => a[0] - b[0]));
+            if (w.places.at(-1) !== at) w.places.push(at);
+          });
+          for (const one of document.querySelectorAll('.ask-banner .ask-option')) painted.observe(one);
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      await (late ? narrowed() : drawnAnew());
+      // Longer than a press that was under way is held back.
+      await page.waitForTimeout(600);
+      const places = await page.evaluate(() => (window as unknown as { places: string[] }).places);
+      // What a finger finds where each one was: the same one, or none (the note, or what it asks, may lie over it).
+      const found = await page.evaluate(({ rows, x }) => rows.map(([top, bottom]) => { const on = document.elementFromPoint(x, (top + bottom) / 2)?.closest('.ask-option'); return on ? [...document.querySelectorAll('.ask-banner .ask-option')].indexOf(on) + 1 : 0; }), { rows, x });
+      assert.deepEqual(found.filter((n, i) => n && n !== i + 1), [], `each in its place: ${found}`);
+      const seen = await card(page);
+      assert.deepEqual(seen.wrong, [], 'what it asks stands over a Yes');
+      const pressed = late ? found.findLastIndex(Boolean) : found.findIndex(Boolean);
+      const [top, bottom] = rows[pressed];
+      await (options.hasTouch ? page.touchscreen.tap(x, (top + bottom) / 2) : page.mouse.click(x, (top + bottom) / 2));
+      await until(() => existsSync(`${file}.got`), 5000, 'the press on its old place answers');
+      await page.waitForTimeout(100);
+      assert.deepEqual([readFileSync(`${file}.got`, 'utf8'), places], [String(pressed + 1), [before]], 'that answer, and they stood still');
+      await ctx.close();
     });
-    await drawnAnew();
-    // Longer than a press that was under way is held back.
-    await page.waitForTimeout(600);
-    const places = await page.evaluate(() => (window as unknown as { places: string[] }).places);
-    const [x, y] = [left + 40, (top + bottom) / 2];
-    await (options.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-    await until(() => existsSync(`${file}.got`), 5000, 'the press on the old Yes answers');
-    await page.waitForTimeout(100);
-    assert.deepEqual([readFileSync(`${file}.got`, 'utf8'), places], ['1', [before]], 'a Yes, and they stood still');
-    await ctx.close();
-  });
+
+test('a note that comes late and goes again leaves the card as it was, its Yes where it was', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, file, narrowed, drawnAnew } = await noted('noted and back', 844, 460, PHONE, true);
+  const yes = page.locator('.ask-banner .ask-option').first();
+  const before = await placesOf(page);
+  const { x, y, height } = (await yes.boundingBox())!;
+  const there = () => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('.ask-option') === document.querySelector('.ask-banner .ask-option'), { x: x + 40, y: y + height / 2 });
+  assert.equal(await there(), true);
+  await narrowed();
+  await page.waitForTimeout(600);
+  assert.equal(await placesOf(page), before, 'with the note');
+  await drawnAnew();
+  await page.waitForTimeout(600);
+  assert.equal(await placesOf(page), before, 'without it');
+  assert.equal(await there(), true, 'no empty place lies over it');
+  await page.touchscreen.tap(x + 40, y + height / 2);
+  await until(() => existsSync(`${file}.got`), 5000, 'it answers');
+  assert.equal(readFileSync(`${file}.got`, 'utf8'), '1');
+  await ctx.close();
+});
 
 for (const [name, width, options] of NOTED_ON)
   test(`${name}: with the note's place left empty, a Yes still has the beginning of what it's for over it`, { skip, timeout: 60_000 }, async () => {

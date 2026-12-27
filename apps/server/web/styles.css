@@ -9877,6 +9877,9 @@ ul.queue-items {
 .ask-cut.gone {
   visibility: hidden;
 }
+.term-foot.note-left .ask-cut.gone {
+  display: none;
+}
 .ask-cut .icon {
   flex: none;
 }

@@ -156,9 +156,9 @@ export function AskSummary({ w, id, onRead, aside }: { w: Win; id?: string; /** 
 function CutNote({ onRead, gone }: { onRead?: () => void; /** Only its place: hidden from eyes, keys and screen readers alike. */ gone?: boolean }) {
   const icon = <Icon name="alert" size={16} />;
   const className = `ask-cut${gone ? ' gone' : ''}`;
-  if (!onRead) return <p className={className}>{icon}Part of this may be missing. Read it in the terminal before you answer.</p>;
+  if (!onRead) return <p className={className} aria-hidden={gone || undefined}>{icon}Part of this may be missing. Read it in the terminal before you answer.</p>;
   return (
-    <button type="button" className={className} data-harmless onClick={onRead}>
+    <button type="button" className={className} aria-hidden={gone || undefined} data-harmless onClick={onRead}>
       {icon}
       <span>Part of this may be missing. <u>Read it in the terminal</u></span>
     </button>
