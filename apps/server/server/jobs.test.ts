@@ -313,6 +313,81 @@ for (const why of ['its own sessions wait for you', 'it is paused', 'its agent i
     assert.equal(b.launched.length, before + 1, 'and only that one');
   });
 
+/** What's said of a pass that failed, while `run` goes. */
+async function complaints(run: () => Promise<unknown>): Promise<string[]> {
+  const said: string[] = [];
+  const real = console.error;
+  console.error = (...a: unknown[]) => void said.push(a.map(String).join(' '));
+  try {
+    await run();
+  } finally {
+    console.error = real;
+  }
+  return said;
+}
+
+// A question to the database takes a thousand or so values, and one that names them all fails for good.
+for (const [what, jobs, tried] of [['2,000 jobs wait, a run each', 2000, false], ['2,000 runs of one second were tried before', 1, true]] as const)
+  test(`scheduler: ${what}: a message that takes no place goes, and what finishes makes room for the oldest`, async () => {
+    const b = await fullBed(1);
+    const held = await b.db.jobRun.findUniqueOrThrow({ where: { id: b.held[0] } });
+    const job = await b.db.job.findUniqueOrThrow({ where: { id: held.jobId } });
+    const some = Array.from({ length: 2000 }, (_, i) => i);
+    if (jobs > 1) await b.db.job.createMany({ data: some.map((i) => ({ ...job, id: `j${i}` })) });
+    await b.db.jobRun.createMany({ data: some.map((i) => ({ ...held, id: `r${i}`, jobId: jobs > 1 ? `j${i}` : job.id, seq: 1000 + i, idempotencyKey: `r${i}`, scheduledFor: 100, ...(tried ? { deliveryJson: '{"dispatchingAt":1}' } : {}) })) });
+    b.sessions.set('w1', { uid: 'w1', status: 'idle', queue: [], transcript: [] });
+    const told = await b.sched.runNow((await b.sched.create({ name: 'Tell', action: { kind: 'send', target: 'w1', text: 'last in line' }, trigger: { kind: 'manual' }, policy: { until: 'delivered' }, createdBy: 'device:Mac' })).id);
+    const said = await complaints(async () => {
+      await b.settle();
+      assert.deepEqual(b.sent.filter((x) => x.uid === 'w1').map((x) => x.text), ['last in line']);
+      assert.equal(await b.stateOf(told.id), 'succeeded');
+      assert.equal(b.launched.length, 1, 'the limit still holds the others');
+      const [first] = b.sessions.values();
+      first.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+      await b.settle();
+      assert.deepEqual([await b.db.jobRun.count({ where: { state: 'succeeded', sessionUid: first.uid } }), b.launched.length], [1, 2]);
+      const at = await b.db.jobRun.findMany({ where: { state: 'running' } });
+      assert.deepEqual(at.map((r) => r.id), [held.id], 'of one second, the one that came first');
+    });
+    assert.deepEqual(said, []);
+  });
+
+test('scheduler: starts that fail hold up nothing else, and are said once', async () => {
+  const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 });
+  const tell = async (target: string) => {
+    b.sessions.set(target, { uid: target, status: 'idle', queue: [], transcript: [] });
+    return (await b.sched.runNow((await b.sched.create({ name: target, action: { kind: 'send', target, text: `to ${target}` }, trigger: { kind: 'manual' }, policy: { until: 'delivered' }, createdBy: 'device:Mac' })).id)).id;
+  };
+  b.setBehave((s, text) => void s.transcript.push({ role: 'user', text, at: Date.now() }));
+  const work = await b.sched.runNow((await b.sched.create({ name: 'work', action: launchAction, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id);
+  await b.settle();
+  const state = async (id: string) => (await b.sched.run(id)).state;
+
+  // One that can't even be looked at.
+  b.deps.harnessOf = (uid) => { if (uid === 'broken') throw new Error('no such agent'); return null; };
+  const broken = await tell('broken');
+  const behind = await tell('behind');
+  const said = await complaints(b.settle);
+  assert.deepEqual([await state(broken), await state(behind)], ['eligible', 'succeeded']);
+  assert.equal(said.length, 1, said.join('\n'));
+  assert.match(said[0], /no such agent/);
+
+  // None of them can.
+  const real = b.db.jobRun.updateMany;
+  const claims = (o: { data?: { state?: string } }) => o.data?.state === 'running';
+  (b.db.jobRun as { updateMany: unknown }).updateMany = (o: never) => (claims(o) ? Promise.reject(new Error('disk full')) : real.call(b.db.jobRun, o));
+  b.deps.harnessOf = () => null;
+  const more = await complaints(async () => {
+    [...b.sessions.values()][0].transcript.push({ role: 'assistant', text: 'All done', at: Date.now() });
+    await b.settle();
+  });
+  assert.equal(await state(work.id), 'succeeded', 'what finished is seen');
+  assert.equal(more.length, 1, more.join('\n'));
+  (b.db.jobRun as { updateMany: unknown }).updateMany = real;
+  assert.deepEqual(await complaints(b.settle), []);
+  assert.equal(await state(broken), 'succeeded', 'and it goes once it can');
+});
+
 const question = { kind: 'decide', title: 'Ship it?', then: { kind: 'launch', preset: 'claude', cwd: '/w', prompt: 'ship it' } };
 
 for (const waiting of [1, 60])

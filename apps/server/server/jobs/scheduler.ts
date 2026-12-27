@@ -82,10 +82,13 @@ export type Policy = {
 export { JobError };
 
 export type Limits = { maxConcurrent: number; maxLaunchesPerHour: number; maxRetriesPerMinute: number };
-/** How many runs a pass reads at a time. */
-const PASS_RUNS = 50;
+/** How much of the line a pass reads at a time, and how many of its runs whole. */
+const LINE = 2000;
+const PASS_RUNS = 200;
 /** What was done for a run (`deliveryJson`) while nothing has been. */
 const UNTRIED = '{}';
+/** One in the line of runs whose turn has come. `place`: among those of the same second, in the order they came. */
+type InLine = { at: number; place: number; id: string; jobId: string; untried: boolean };
 export const DEFAULT_LIMITS: Limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetriesPerMinute: 10 };
 
 export type OverlapFact = {
@@ -1315,10 +1318,21 @@ export class Scheduler {
   /** One pass, from the core tick: due triggers, dependencies, starts within limits, watches. */
   tick(windows: WindowView[]): Promise<void> {
     if (this.stopped) return this.ticking ?? Promise.resolve();
-    this.ticking ??= this.pass(windows)
-      .catch((err) => console.error('scheduler pass failed:', err))
-      .finally(() => (this.ticking = null));
+    this.ticking ??= this.part('pass', () => this.pass(windows)).finally(() => (this.ticking = null));
     return this.ticking;
+  }
+
+  /** What each part of a pass failed with last. */
+  private failing = new Map<string, string>();
+  /** Does it: a failure ends that part alone, and is said once, not at every pass until it's over. */
+  private async part(what: string, run: () => Promise<void>): Promise<void> {
+    try {
+      await run();
+      this.failing.delete(what);
+    } catch (err) {
+      if (this.failing.get(what) !== String(err)) console.error(`scheduler ${what} failed:`, err);
+      this.failing.set(what, String(err));
+    }
   }
 
   private async pass(windows: WindowView[]) {
@@ -1543,7 +1557,7 @@ export class Scheduler {
     }
     await this.sweep();
     await this.tidy(windows);
-    await this.start(windows);
+    await this.part('start', () => this.start(windows));
     for (const run of await this.db.jobRun.findMany({ where: { state: 'running', owner: this.instance } })) {
       if (this.executing.has(run.id)) continue;
       const job = await this.db.job.findUnique({ where: { id: run.jobId } });
@@ -1593,20 +1607,31 @@ export class Scheduler {
   }
 
   /**
-   * The runs whose turn has come, oldest first, a page at a time. `stuck`: jobs of which nothing more starts at
-   * this pass. Their runs that were never tried, which do just what the job says, are left out of the pages
-   * after: every other run is seen, however many wait ahead of it.
+   * The runs whose turn has come, oldest first, with their jobs. `stuck`: jobs of which nothing more starts at
+   * this pass. Their runs that were never tried, which do just what the job says, are passed over: every other
+   * run is seen, however many wait ahead of it. No question names what it leaves out, as one takes only so many
+   * values, and between them the rest of ah goes on: the database answers without letting anything else in.
    */
-  private async *due(t: number, stuck: ReadonlySet<string>): AsyncGenerator<RunRow> {
-    let from = 0;
-    let seen: string[] = [];
+  private async *due(t: number, stuck: ReadonlySet<string>): AsyncGenerator<{ run: RunRow; job: JobRow | undefined }> {
+    const starts = (r: InLine) => !r.untried || !stuck.has(r.jobId);
+    let last: Pick<InLine, 'at' | 'place'> = { at: -1, place: 0 };
     for (;;) {
-      const page = await this.db.jobRun.findMany({ where: { state: 'eligible', scheduledFor: { gte: from, lte: t }, id: { notIn: seen }, NOT: { jobId: { in: [...stuck] }, deliveryJson: UNTRIED } }, orderBy: { scheduledFor: 'asc' }, take: PASS_RUNS });
-      yield* page;
-      if (page.length < PASS_RUNS) return;
-      const last = page.at(-1)!.scheduledFor;
-      seen = [...(last === from ? seen : []), ...page.filter((r) => r.scheduledFor === last).map((r) => r.id)];
-      from = last;
+      const rows = await this.db.$queryRaw<Record<keyof InLine, unknown>[]>`
+        SELECT scheduledFor AS at, rowid AS place, id, jobId, deliveryJson = ${UNTRIED} AS untried FROM JobRun
+        WHERE state = 'eligible' AND scheduledFor <= ${t} AND (scheduledFor, rowid) > (${last.at}, ${last.place})
+        ORDER BY scheduledFor, rowid LIMIT ${LINE}`;
+      const line = rows.map((r): InLine => ({ at: Number(r.at), place: Number(r.place), id: String(r.id), jobId: String(r.jobId), untried: !!Number(r.untried) }));
+      for (let i = 0; i < line.length; ) {
+        const page: InLine[] = [];
+        for (; i < line.length && page.length < PASS_RUNS; i++) if (starts(line[i])) page.push(line[i]);
+        if (!page.length) break;
+        const runs = new Map((await this.db.jobRun.findMany({ where: { id: { in: page.map((r) => r.id) }, state: 'eligible' } })).map((r) => [r.id, r]));
+        const jobs = new Map((await this.db.job.findMany({ where: { id: { in: [...new Set(page.map((r) => r.jobId))] } } })).map((j) => [j.id, j]));
+        for (const r of page) if (starts(r) && runs.has(r.id)) yield { run: runs.get(r.id)!, job: jobs.get(r.jobId) };
+        await new Promise((go) => setImmediate(go));
+      }
+      if (line.length < LINE) return;
+      last = line.at(-1)!;
     }
   }
 
@@ -1614,7 +1639,7 @@ export class Scheduler {
   private async start(windows: WindowView[]) {
     const limits = this.deps.limits();
     const t = now();
-    if (!(await this.db.jobRun.count({ where: { state: 'eligible', scheduledFor: { lte: t } } }))) return;
+    if (!(await this.db.jobRun.findFirst({ where: { state: 'eligible', scheduledFor: { lte: t } }, select: { id: true } }))) return;
     const atWork = await this.db.jobRun.findMany({ where: { state: 'running' } });
     const theirs = new Map((await this.db.job.findMany({ where: { id: { in: atWork.map((r) => r.jobId) } } })).map((j) => [j.id, j]));
     // One whose session waits for you costs nothing until you answer, and you may be away for hours.
@@ -1627,11 +1652,12 @@ export class Scheduler {
     let launches = launchedRecently;
     let retries = retriesLastMinute;
     const stuck = new Set<string>();
-    for await (const run of this.due(t, stuck)) {
-      const job = await this.db.job.findUnique({ where: { id: run.jobId } });
+    const keysTaken = new Set<string>();
+    const limitOf = new Map<string, { until: number; why: string } | null>();
+    const consider = async (run: RunRow, job: JobRow | undefined): Promise<void> => {
       if (!job || job.state === 'cancelled' || job.state === 'paused') {
         stuck.add(run.jobId);
-        continue;
+        return;
       }
       const action = this.doing(run, job);
       // What holds this one back holds back the job's other runs too: not a question's, which may be answered, or not yet asked.
@@ -1642,32 +1668,38 @@ export class Scheduler {
       // Its own job's runs that wait for you count for it: one that asks each time would start session after session while you're away.
       if (costs && running + asks.filter((r) => r.jobId === run.jobId).length >= limits.maxConcurrent) {
         stop();
-        continue;
+        return;
       }
       if (action.kind === 'launch' && launches >= limits.maxLaunchesPerHour) {
         stop();
-        continue;
+        return;
       }
       // The agent is at a limit its provider stated: the run waits for the reset rather than
       // start work that can't go anywhere (never a switch to another provider).
       const agent = action.kind === 'launch' ? action.preset : action.kind === 'send' ? this.deps.harnessOf?.(action.target) : null;
-      const held = agent ? await this.deps.capacity?.(agent).catch(() => null) : null;
+      if (agent && !limitOf.has(agent)) limitOf.set(agent, (await this.deps.capacity?.(agent).catch(() => null)) ?? null);
+      const held = agent ? limitOf.get(agent) : null;
       if (held) {
         if (!run.error?.startsWith('waiting for')) await this.setRun(run.id, { error: `waiting for ${agent}'s limit to reset at ${new Date(held.until * 1000).toISOString()} (${held.why})` });
         stop();
-        continue;
+        return;
       }
-      if (run.attempt > 1 && retries >= limits.maxRetriesPerMinute) continue;
+      if (run.attempt > 1 && retries >= limits.maxRetriesPerMinute) return;
       if (policy.concurrencyKey) {
-        const busy = await this.db.jobRun.findMany({ where: { state: { in: ['running', 'waiting'] }, NOT: { id: run.id } } });
-        const keys = await Promise.all(busy.map(async (b) => parse<Policy>((await this.db.job.findUnique({ where: { id: b.jobId } }))?.policyJson, {}).concurrencyKey));
-        if (keys.includes(policy.concurrencyKey)) {
+        if (!keysTaken.has(policy.concurrencyKey)) {
+          const busy = await this.db.jobRun.findMany({ where: { state: { in: ['running', 'waiting'] }, NOT: { id: run.id } }, select: { jobId: true } });
+          for (const j of await this.db.job.findMany({ where: { id: { in: [...new Set(busy.map((r) => r.jobId))] } }, select: { policyJson: true } })) {
+            const key = parse<Policy>(j.policyJson, {}).concurrencyKey;
+            if (key) keysTaken.add(key);
+          }
+        }
+        if (keysTaken.has(policy.concurrencyKey)) {
           stop();
-          continue;
+          return;
         }
       }
       const claimed = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'eligible' }, data: { state: 'running', owner: this.instance, leaseUntil: t + 300, startedAt: run.startedAt ?? t, error: null, updatedAt: t } });
-      if (!claimed.count) continue;
+      if (!claimed.count) return;
       if (costs) running++;
       if (action.kind === 'launch') launches++;
       if (run.attempt > 1) retries++;
@@ -1677,7 +1709,11 @@ export class Scheduler {
         this.executing.delete(run.id);
         this.kick();
       });
-    }
+    };
+    // One that can't be looked at leaves the others their turn.
+    let failed: { err: unknown } | undefined;
+    for await (const { run, job } of this.due(t, stuck)) await consider(run, job).catch((err) => (failed ??= { err }));
+    if (failed) throw failed.err;
   }
 
   /**

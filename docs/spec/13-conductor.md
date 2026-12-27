@@ -490,6 +490,8 @@ A session that ends first fails the run (retryable); so does the timeout.
   beside the ones started meanwhile: more than `maxConcurrent` can be at work, and nothing new
   starts until there's a place again. Two jobs that must never work at once need the same
   `concurrencyKey`: with it the second waits, also while the first waits for you.
+  However many runs wait, of one job or of thousands, each pass gets to every job that can
+  start; a run that fails to start holds up no other, nor what's at work.
 - **A Chief's own watches tell what is so.** What ah tells a Chief of its workers (waiting
   for input, finished) is one notice at most for each worker and watch: a newer one takes
   the older one's turn in the Chief's queue, with the latest reply. A question answered by
