@@ -1145,6 +1145,9 @@ test('desktop: Quote and React stay while a hand gets to them, on words and on c
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
     await page.waitForTimeout(700);
     assert.equal(await acts.count(), 1, `${name}: still there under the pointer`);
+    // The conversation may still have been settling: a hand sees them move, and goes after them.
+    const now = (await acts.getByRole('button', { name }).boundingBox())!;
+    await page.mouse.move(now.x + now.width / 2, now.y + now.height / 2, { steps: 3 });
   };
   await reach(reply.locator('p').last(), 'Quote in Reply');
   await page.mouse.down();
@@ -1162,6 +1165,125 @@ test('desktop: Quote and React stay while a hand gets to them, on words and on c
   await reach(reply.locator('p').last(), 'React');
   await page.mouse.move(5, 5);
   await acts.waitFor({ state: 'detached', timeout: 3000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: the conversation goes on under a hand: Quote stays where it is, and quotes what it stood beside', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('Moving on');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const acts = page.locator('.block-acts');
+  const words = page.locator('.gui-feed > .msg.agent .md').locator('p').last();
+  await words.scrollIntoViewIfNeeded();
+  const [said, was] = [await words.innerText(), (await words.elementHandle())!];
+  await words.hover({ position: { x: 20, y: 6 } });
+  await acts.waitFor({ timeout: 3000 });
+  const quote = acts.getByRole('button', { name: 'Quote in Reply' });
+  const at = (await quote.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2, { steps: 12 });
+  const top = async () => (await was.boundingBox())!.y;
+  const before = await top();
+  await say(uid, 'and the next step');
+  await until(async () => (await top()) < before - 40, 10_000, 'the conversation moved up');
+  await page.waitForTimeout(700);
+  assert.equal(await acts.count(), 1, 'still there under the pointer');
+  const now = (await quote.boundingBox())!;
+  assert.ok(Math.abs(now.x - at.x) < 1 && Math.abs(now.y - at.y) < 1, `where it was (${at.x},${at.y} → ${now.x},${now.y})`);
+  await page.mouse.down();
+  await page.mouse.up();
+  const card = page.locator('.snippet.quote');
+  await card.waitFor({ timeout: 3000 });
+  assert.ok((await card.innerText()).includes(said.slice(0, 24)), 'the words it was shown for');
+  // React the same, and the reactions wait over it while the hand goes on to them.
+  const next = page.locator('.gui-feed > .msg.agent .md').filter({ hasText: 'and the next step' }).locator('p').last();
+  await next.waitFor({ timeout: 10_000 });
+  await page.waitForTimeout(500);
+  const later = (await next.elementHandle())!;
+  await next.hover({ position: { x: 20, y: 6 } });
+  await acts.waitFor({ timeout: 3000 });
+  const react = (await acts.getByRole('button', { name: 'React' }).boundingBox())!;
+  await page.mouse.move(react.x + react.width / 2, react.y + react.height / 2, { steps: 12 });
+  const stood = (await later.boundingBox())!.y;
+  await say(uid, 'and the last one');
+  await until(async () => (await later.boundingBox())!.y < stood - 40, 10_000, 'the conversation moved up again');
+  await page.waitForTimeout(1200);
+  await page.mouse.down();
+  await page.mouse.up();
+  const bar = page.getByRole('toolbar', { name: 'React' });
+  await bar.waitFor({ timeout: 3000 });
+  // Where it's set, not its box: it grows in.
+  const place = () => bar.evaluate((el) => `${el.style.left} ${el.style.top}`);
+  const opened = await place();
+  const lit = (await later.boundingBox())!.y;
+  await say(uid, 'and one more');
+  await until(async () => (await later.boundingBox())!.y < lit - 40, 10_000, 'the conversation moved up with the reactions open');
+  await page.waitForTimeout(600);
+  assert.equal(await bar.count(), 1, 'the reactions still there');
+  const over = (await bar.boundingBox())!;
+  await page.mouse.move(over.x + over.width / 2, over.y + over.height / 2, { steps: 12 });
+  await page.waitForTimeout(400);
+  assert.equal(await place(), opened, 'the reactions where they opened');
+  // Your own scroll puts them away.
+  await page.mouse.move(700, 300);
+  await page.mouse.wheel(0, -60);
+  await bar.waitFor({ state: 'detached', timeout: 3000 });
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('desktop: the conversation moves under a pointer at rest: Quote and React go along with its words, or come for the ones it is on now', { skip, timeout: 90_000 }, async () => {
+  const uid = await session('At rest');
+  const { ctx, page, errors } = await open(desktop, uid);
+  const acts = page.locator('.block-acts');
+  const words = page.locator('.gui-feed > .msg.agent .md > p');
+  await words.last().scrollIntoViewIfNeeded();
+  await words.last().hover({ position: { x: 20, y: 18 } });
+  await acts.waitFor({ timeout: 3000 });
+  const scroller = page.locator('.gui-scroll');
+  /** The feed up by `by`, as a reader's wheel would; and how the buttons stand to a paragraph's last line. */
+  const up = (by: number) =>
+    scroller.evaluate((el, by) => {
+      el.dispatchEvent(new WheelEvent('wheel', { deltaY: -by }));
+      el.scrollBy({ top: -by, behavior: 'instant' });
+    }, by);
+  const beside = (i: number) =>
+    until(
+      () =>
+        page.evaluate((i) => {
+          const a = document.querySelector('.block-acts')?.getBoundingClientRect();
+          const p = [...document.querySelectorAll('.gui-feed > .msg.agent .md > p')].at(i)!;
+          const r = document.createRange();
+          r.selectNodeContents(p);
+          const line = [...r.getClientRects()].at(-1)!;
+          return !!a && Math.abs((a.top + a.bottom) / 2 - (line.top + line.bottom) / 2) < 3;
+        }, i),
+      3000,
+      `the buttons beside paragraph ${i}`,
+    );
+  await beside(-1);
+  // A little: it's still on the same words.
+  await up(12);
+  await beside(-1);
+  // Further, until the words before stand where these did.
+  const far = (await words.last().boundingBox())!.y - (await words.nth(-2).boundingBox())!.y;
+  await up(far);
+  await beside(-2);
+  // Words being selected: none comes for a pointer that's pressed.
+  await up(-far);
+  await page.mouse.down();
+  const on = (await words.last().boundingBox())!;
+  await page.mouse.move(on.x + 60, on.y + on.height / 2, { steps: 4 });
+  await page.waitForTimeout(700);
+  assert.equal(await acts.count(), 0, 'nothing while you select');
+  await page.mouse.up();
+  await page.mouse.move(on.x + 66, on.y + on.height / 2);
+  await acts.waitFor({ timeout: 3000 });
+  // Off the words: they go, and stay away.
+  await page.mouse.move(5, 5);
+  await acts.waitFor({ state: 'detached', timeout: 3000 });
+  await up(12);
+  await page.waitForTimeout(700);
+  assert.equal(await acts.count(), 0, 'nothing under the pointer');
   assert.deepEqual(errors, []);
   await ctx.close();
 });
