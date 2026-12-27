@@ -72,7 +72,9 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   own Yes, gave the row back, and so on. The terminal moves up so that its last words stand over the card; a
   wheel or a finger shows the rows that went out of sight, then the history. The size goes out for a real change:
   the window, the keyboard, the font size, the line that it asks you something. In a low window what it
-  asks gives way first (two lines at least), never the answers or the terminal's last two rows.
+  asks gives way first (two lines at least, "Show all" under them); where that isn't enough the card starts at what
+  it asks and its answers are a scroll away: a Yes never stands beside a request that's out of sight or cut without a
+  word. The terminal's last two rows stay in sight.
 - **Terminal pool:** a terminal you leave is parked 4 s and adopted if you come
   back; "Attaching…" shows only after 400 ms.
 - Omarchy theme and font when Appearance is Omarchy (SET-2).

@@ -2310,14 +2310,10 @@ a.side-session {
   max-height: calc(100% - var(--last-rows));
   overflow-y: auto;
   overscroll-behavior: contain;
-  /* Starts at its end: with no room for all of a card, its answers are what's in sight. */
-  display: flex;
-  flex-direction: column-reverse;
   background: var(--canvas);
 }
 
 .term-foot > div {
-  flex: none;
   display: flex;
   flex-direction: column;
 }
@@ -2327,7 +2323,7 @@ a.side-session {
 }
 
 .term-foot .ask-command.open {
-  max-height: min(60vh, max(2lh, var(--ask-room, 60vh)));
+  max-height: min(60vh, max(6lh, var(--ask-room, 60vh)));
 }
 
 .term-wrap {

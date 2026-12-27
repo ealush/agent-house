@@ -86,10 +86,17 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
   useLayoutEffect(() => {
     const [box, foot] = [room.current, over.current];
     if (!box || !foot || !card) return term.current?.cover(0);
+    let put = 0;
     const measure = () => {
       // What it asks gives way in a low window, not its answers, nor the terminal's last rows.
       const said = foot.querySelector<HTMLElement>('.ask-command');
       if (said) box.style.setProperty('--ask-room', `calc(${box.clientHeight - (foot.firstElementChild!.scrollHeight - said.offsetHeight)}px - var(--last-rows))`);
+      // With no room for all of a card, it starts at what it asks: a yes is never in sight without that, or without the sign that there's more of it.
+      const asks = foot.querySelector('.ask-summary > :not(.card-kind)') ?? foot.querySelector('.ask-banner');
+      if (asks && Math.abs(foot.scrollTop - Math.min(put, foot.scrollHeight - foot.clientHeight)) <= 1) {
+        foot.scrollTop += asks.getBoundingClientRect().top - foot.getBoundingClientRect().top;
+        put = foot.scrollTop;
+      }
       term.current?.cover(foot.offsetHeight - parseFloat(getComputedStyle(box).paddingBottom));
     };
     measure();
@@ -98,7 +105,7 @@ export const TerminalSurface = forwardRef<SurfaceHandle, SurfaceProps>(function 
     seen.observe(foot);
     seen.observe(box);
     return () => seen.disconnect();
-  }, [card, asking]);
+  }, [card, asking, w.askId]);
 
   async function pasteClipboard() {
     if (pasting) return;

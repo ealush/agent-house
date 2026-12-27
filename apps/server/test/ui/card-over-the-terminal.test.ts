@@ -27,7 +27,7 @@ const CASES: [string, number, number, number, number, BrowserContextOptions][] =
   ['phone, a longer request', 390, 676, 14, 12, PHONE],
   ['phone, a small one', 390, 660, 11, 12, PHONE],
 ];
-const MORE = ['scrolled', 'touched', 'resized', 'shared', 'low', 'on its side'];
+const MORE = ['scrolled', 'touched', 'resized', 'shared', 'low', 'on its side', 'lower', 'over the keys'];
 
 let ah: Ah;
 let browser: Browser;
@@ -232,5 +232,40 @@ for (const [name, width, height, font, options] of [['low', 1280, 400, 14, {}], 
     assert.ok(at.foot.top - at.room.top >= 35, `the terminal's: ${JSON.stringify(at)}`);
     assert.ok(at.command.top >= at.foot.top - 1 && at.command.top + at.command.line <= at.foot.bottom, `the command's first line: ${JSON.stringify(at)}`);
     assert.ok(at.answers.length && at.answers.every((a) => a.top >= at.foot.top && a.bottom <= at.foot.bottom), `the answers: ${JSON.stringify(at)}`);
+    await ctx.close();
+  });
+
+/** At every height a Yes in sight has the command's first line in sight too, and what says there's more of it where it's cut. */
+for (const [name, width, options] of [['lower', 1280, {}], ['over the keys', 390, PHONE]] as [string, number, BrowserContextOptions][])
+  test(`${name}: with no room for all of a card, a Yes never stands beside a command that's out of sight or cut without a word`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(name, width, 760, 14, options);
+    // The host sees all of it throughout, so the Yes stays.
+    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    asks(name);
+    await page.locator('.ask-banner .ask-option').first().waitFor();
+    const wrong: string[] = [];
+    let beside = 0;
+    const heights = Array.from({ length: 16 }, (_, i) => 520 - i * 20);
+    for (const height of [...heights, ...heights.toReversed()]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(130);
+      const at = await page.evaluate(() => {
+        /** How much of it is in sight, from its top; none where its top isn't. */
+        const seen = (e: Element | null) => {
+          if (!e) return 0;
+          const { top, bottom } = e.getBoundingClientRect();
+          let [from, to] = [top, Math.min(bottom, document.querySelector('.keybar')?.getBoundingClientRect().top ?? innerHeight)];
+          for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const b = p.getBoundingClientRect(); [from, to] = [Math.max(from, b.top), Math.min(to, b.bottom)]; }
+          return from > top + 1 ? Math.min(0, to - from) : to - from;
+        };
+        const command = document.querySelector<HTMLElement>('.ask-command')!;
+        const yes = document.querySelector('.ask-banner .ask-option');
+        return { yes: seen(yes) > 4, line: seen(command) >= parseFloat(getComputedStyle(command).lineHeight) - 1, cut: command.scrollHeight > command.clientHeight + 1, says: seen(document.querySelector('.ask-banner .ask-all')) >= 20 };
+      });
+      if (at.yes && at.cut) beside++;
+      if (at.yes && (!at.line || (at.cut && !at.says))) wrong.push(`${height} px: ${JSON.stringify(at)}`);
+    }
+    assert.ok(beside > 4, `a Yes beside a cut command at ${beside} heights: enough to tell by`);
+    assert.deepEqual(wrong, []);
     await ctx.close();
   });
