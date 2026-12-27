@@ -15,7 +15,7 @@ import { badBranch } from './branchNames.ts';
 import { clashes } from './names.ts';
 import { halfway, names } from './stays.ts';
 import { SECRET_READ, secretIn, secretName } from './secrets.ts';
-import { at, line, list, run, sha256, shown, text, WorkError, type Run } from './workGit.ts';
+import { asBytes, at, line, list, run, sha256, shown, text, WorkError, type Run } from './workGit.ts';
 
 /** One changed file: how it is on disk, at HEAD, and staged when that's another version (null: staged as deleted, or not staged). */
 export type Item = {
@@ -114,7 +114,7 @@ export async function listWork(root: string, also: string[] = []): Promise<Work>
       else await add(path, was);
     }
   }
-  const copied = await copiedHere(root);
+  const copied = (await copiedHere(root)).map(asBytes);
   for (const path of [...(await hidden(o, root)).filter((p) => !copied.includes(p)), ...also]) if (!items.has(path)) await add(path, { untracked: false, staged: false, head: null, index: null });
   return { root, branch, head, items: [...items.values()].sort((a, b) => (a.path < b.path ? -1 : 1)), copied, stamp };
 }
@@ -289,7 +289,7 @@ export async function stackedOn(root: string, branch: string | null): Promise<{ 
       // A git that can't say how that branch has it (before 2.40) can't say it's all there.
       return !secrets.length && !partly.length && (await inLfs(o, (await filesInCommits(root, id, [head])).map((f) => f.path), id).then((l) => !l.length, () => false));
     };
-    if (Buffer.from(name).toString('latin1') !== raw || badBranch(name) || go.length >= BRANCHES_MOST || !(await clean())) stay.push(name);
+    if (asBytes(name) !== raw || badBranch(name) || go.length >= BRANCHES_MOST || !(await clean())) stay.push(name);
     else go.push({ name, id });
   }
   return { go, stay };
@@ -381,7 +381,7 @@ export type Agreed = {
 /** What was agreed to for a move: a file that looks like a secret and is in none of these stops it. */
 export type Bring = Pick<Agreed, 'leave' | 'secrets' | 'committed' | 'branches'>;
 
-const bytesOf = (paths: string[] = []) => new Set(paths.map((p) => Buffer.from(p).toString('latin1')));
+const bytesOf = (paths: string[] = []) => new Set(paths.map(asBytes));
 
 /**
  * Packs the work in the checkout at `root` into `dir`, a folder of ah's own that isn't there yet.

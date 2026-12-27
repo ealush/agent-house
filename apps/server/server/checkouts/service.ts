@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, realpath, rm, stat } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
-import { createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
+import { CopiesDiffer, createWorktree, folderIn, leftoverSettled, placeIn, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';
 import {
@@ -1203,6 +1203,7 @@ export class CheckoutsService {
         await removeWorktree(row.path, force);
       } catch (err) {
         const msg = (err as Error).message;
+        if (err instanceof CopiesDiffer) throw new CheckoutError(409, 'checkout_dirty', `${msg.replace('worktree', 'Checkout')}. Keep what you need of it, or remove with force.`);
         if (/uncommitted changes/i.test(msg)) {
           throw new CheckoutError(409, 'checkout_dirty', 'Checkout has uncommitted changes. Commit, archive, or remove with force.');
         }

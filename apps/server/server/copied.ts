@@ -90,11 +90,12 @@ export async function butCopied(root: string, folders = false): Promise<string[]
 /** A pattern of git's for the file `name` and nothing under it, which a plain path covers too: its first character is written as one that could be special. */
 const only = (name: string) => name.replace(/^[^]|[*?[\\]/g, '\\$&');
 
-/** Whether each is still what the project's main checkout has. One an agent has written in since is its work, and nobody else's to throw away. */
-export async function copiedUnchanged(root: string, main: string): Promise<boolean> {
+/** Those that aren't what the project's main checkout has. One an agent has written in since is its work, and nobody else's to throw away. */
+export async function copiedChanged(root: string, main: string): Promise<string[]> {
+  const changed: string[] = [];
   for (const n of await copiedHere(root)) {
     const [mine, theirs] = await Promise.all([root, main].map((at) => readFile(join(at, n)).catch(() => null)));
-    if (mine && !(theirs && mine.equals(theirs))) return false;
+    if (mine && !(theirs && mine.equals(theirs))) changed.push(n);
   }
-  return true;
+  return changed;
 }

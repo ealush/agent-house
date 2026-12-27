@@ -7,7 +7,7 @@ import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat,
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
-import { butCopied, copiedHere, copiedStaged, copiedUnchanged } from './copied.ts';
+import { butCopied, copiedChanged, copiedHere, copiedStaged } from './copied.ts';
 import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
 import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -523,9 +523,17 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
 const KEPT_FOR = /modified or untracked|is dirty/;
 const saidBy = (err: unknown) => String((err as { stderr?: string }).stderr ?? err).trim();
 
-/** Whether nothing keeps a worktree but files as ah copied them into it: new to git once its branch stopped ignoring them, or staged. */
-async function onlyCopied(root: string, main: string): Promise<boolean> {
-  return !!(await copiedHere(root)).length && (await copiedUnchanged(root, main)) && !(await gitBut(root, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')).trim();
+/** Whether nothing keeps a worktree but files ah copied into it: new to git once its branch stopped ignoring them, or staged. */
+async function onlyCopied(root: string): Promise<boolean> {
+  return !!(await copiedHere(root)).length && !(await gitBut(root, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')).trim();
+}
+
+/** Nothing keeps it but copies that aren't as the project has them, which no list of changes shows: so they're named. */
+export class CopiesDiffer extends GitError {
+  constructor(names: string[]) {
+    const [first, ...more] = names;
+    super(`worktree has uncommitted changes: ${first}${more.length ? ` and ${more.length} more, copied from the project’s main checkout, aren’t` : ', copied from the project’s main checkout, isn’t'} the same there now`);
+  }
 }
 
 export async function removeWorktree(path: string, force: boolean): Promise<void> {
@@ -538,10 +546,13 @@ export async function removeWorktree(path: string, force: boolean): Promise<void
   try {
     await remove(force).catch(async (err) => {
       // Git's own look at it, but for the copies, and then git's own removal: they go with the checkout or not at all.
-      if (force || !KEPT_FOR.test(saidBy(err)) || !(await onlyCopied(abs, main))) throw err;
+      if (force || !KEPT_FOR.test(saidBy(err)) || !(await onlyCopied(abs))) throw err;
+      const changed = await copiedChanged(abs, main);
+      if (changed.length) throw new CopiesDiffer(changed);
       await remove(true);
     });
   } catch (err) {
+    if (err instanceof CopiesDiffer) throw err;
     const msg = saidBy(err);
     throw new GitError(KEPT_FOR.test(msg) ? 'worktree has uncommitted changes' : msg);
   }

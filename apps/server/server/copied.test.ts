@@ -17,7 +17,8 @@ import { changeContext, repoToolEnv, runRepoTool } from './sidechat.ts';
 
 const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const WORDS = 'words-of-the-secret';
-const NAMES = ['.env.local', ':odd*', 'local/deep'];
+// What git writes in quotes when it isn't asked not to, and what more than one byte a letter makes of a name, among them.
+const NAMES = ['.env.local', ':odd*', 'local/deep', '.env.né', 'סוד.loc', '😀.loc', '"said".loc', 'two\nlines.loc', ' lead.loc', 'local/ü/\ttab'];
 const put = (root: string, path: string, text: string) => (mkdirSync(dirname(join(root, path)), { recursive: true }), writeFileSync(join(root, path), text));
 
 /** A session's checkout with three files copied into it, and one new file of its own. `ignored`: its branch still ignores them. */
@@ -26,7 +27,7 @@ async function bed(ignored: boolean) {
   const main = join(parent, 'demo');
   mkdirSync(main);
   git(main, 'init', '-q', '-b', 'main');
-  put(main, '.gitignore', '.env*\n:odd*\nlocal/\n');
+  put(main, '.gitignore', '.env*\n:odd*\nlocal/\n*.loc\n');
   put(main, 'a.txt', 'a\n');
   git(main, 'add', '.');
   git(main, 'commit', '-qm', 'one');
@@ -60,7 +61,7 @@ for (const ignored of [true, false]) {
     };
     await none('as copied');
     git(root, 'add', '-f', ...NAMES.map((n) => `:(literal)${n}`));
-    await none('staged by the agent', NAMES);
+    await none('staged by the agent', [...NAMES].sort());
     const heard = (await changeContext(root)).diff;
     for (const word of [WORDS, ...NAMES]) assert.ok(!heard.includes(word), `staged, the side chat isn’t told: ${word}`);
     git(root, 'reset', '-q');
@@ -106,13 +107,13 @@ for (const ignored of [true, false]) {
     execFileSync('git', ['clone', '-q', '--bare', '--no-local', root, there]);
     assert.ok(!blobs(there).includes(WORDS));
     for (const b of [packed.commits, packed.work]) if (b) git(there, 'fetch', '-q', b.path, '+refs/*:refs/packed/*');
-    const names = git(there, '-c', 'core.quotePath=false', 'log', '--all', '--name-only', '--format=');
-    assert.match(names, /new\.txt/);
+    const names = execFileSync('git', ['-C', there, 'log', '--all', '--name-only', '--format=', '-z'], { encoding: 'utf8' }).split(/\0+/);
+    assert.ok(names.includes('new.txt'), JSON.stringify(names));
     for (const n of NAMES) assert.ok(!names.includes(n), n);
     assert.ok(!blobs(there).includes(WORDS));
     const s = await survey(root, root, 'x');
     assert.equal(s.dirty, 1);
-    assert.deepEqual(s.stays.settings?.some, ['.env.local']);
+    assert.deepEqual(s.stays.settings?.some, ['.env.local', '.env.né']);
     if (staged) assert.deepEqual(git(root, 'diff', '--cached', '--name-only').split('\n').length, NAMES.length + 1, 'the agent’s own index is as it was');
   });
 
@@ -206,7 +207,12 @@ for (const staged of [false, true]) test(`work in a folder that took a copy’s 
 test('a copy the agent has written in, that git doesn’t ignore, keeps the checkout: only what ah put there goes unasked', async () => {
   const { root, main } = await bed(false);
   put(root, NAMES[0], `KEY=${WORDS}\nMINE=1\n`);
-  await assert.rejects(removeWorktree(root, false), /uncommitted changes/);
+  // No list of changes shows it, so what keeps the checkout is named.
+  assert.deepEqual((await changes(root)).files, []);
+  await assert.rejects(removeWorktree(root, false), /uncommitted changes: \.env\.local, copied from the project’s main checkout, isn’t the same there now$/);
+  put(main, '.env.né', 'KEY=changed since\n');
+  await assert.rejects(removeWorktree(root, false), /uncommitted changes: \.env\.local and 1 more, copied from the project’s main checkout, aren’t the same there now$/);
+  put(main, '.env.né', `KEY=${WORDS}\n`);
   put(root, NAMES[0], `KEY=${WORDS}\n`);
   await removeWorktree(root, false);
   assert.ok(!existsSync(root));
@@ -216,7 +222,7 @@ test('one its branch has committed is the project’s: its changes show like any
   const { root } = await bed(false);
   git(root, 'add', '.env.local');
   git(root, 'commit', '-qm', 'committed on purpose');
-  assert.deepEqual([await copiedInto(root), await copiedHere(root)], [NAMES, [':odd*', 'local/deep']]);
+  assert.deepEqual([await copiedInto(root), await copiedHere(root)], [[...NAMES].sort(), NAMES.slice(1).sort()]);
   put(root, '.env.local', 'KEY=other\n');
   assert.deepEqual((await changes(root)).files.map((f) => f.path), ['.env.local']);
 });
