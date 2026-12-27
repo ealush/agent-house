@@ -101,7 +101,16 @@ export function pushRoutes({ apns, audit, auth, core, relay }: PushRouteDeps): R
     }),
     route('POST', /^\/api\/push\/status$/, async ({ req, res }) => {
       const endpoint = str((await readJson(req)).endpoint, 'endpoint', 2048);
-      return send(res, 200, { events: core.push.settings(endpoint), preview: core.push.preview(endpoint) });
+      const failed = core.push.failed(endpoint);
+      return send(res, 200, { events: core.push.settings(endpoint), preview: core.push.preview(endpoint), ...(failed ? { failed } : {}) });
+    }),
+    // For the browser that asks, which alone knows its endpoint; a command line or script has no screen for it.
+    route('POST', /^\/api\/push\/test$/, async ({ req, res, caller }) => {
+      if (caller.kind === 'token') throw new HttpError(403, 'only a browser tests its own alerts');
+      const sent = await core.push.test(str((await readJson(req)).endpoint, 'endpoint', 2048));
+      if (sent === null) throw new HttpError(404, 'alerts are off for this browser', 'push_off');
+      audit(req, 'push.test', { sent });
+      return send(res, 200, { sent });
     }),
   ];
 }

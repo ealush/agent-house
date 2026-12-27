@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { chosen, pushSupport, type PushChoice } from './notify.ts';
-import { disablePush, enablePush, pushState } from './pushSetup.ts';
+import { disablePush, enablePush, pushState, testPush, type PushFailed } from './pushSetup.ts';
+import { age } from './agents.ts';
+import { useNow } from './clock.ts';
 import { errorText } from './errors.ts';
 
 // Per-device notification opt-in (F25), rendered flat wherever it is needed.
@@ -17,6 +19,12 @@ function offBecause(choice: PushChoice | null, active: boolean): { text: string;
   return { text: "Alerts stopped: this device's subscription was lost (the browser or the host dropped it).", again: 'Turn On Again' };
 }
 
+function whyFailed({ at, status }: PushFailed, now: number): string {
+  const when = age(at / 1000, now);
+  const said = when === 'now' ? 'just now' : /^\d+[mh]$/.test(when) ? `${when} ago` : /:/.test(when) ? `at ${when}` : when;
+  return `The last alert didn't get here, ${said}: this browser's push service ${status === null ? "didn't answer" : `turned it down (${status})`}.`;
+}
+
 export function NotifySettings({ onChange }: { onChange: (active: boolean) => void }) {
   const support = pushSupport();
   const [choice, setChoice] = useState<PushChoice>({ waiting: false, done: false, preview: 'full' });
@@ -24,17 +32,36 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
   const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<PushFailed | null>(null);
+  const [sent, setSent] = useState(false);
+  const now = useNow();
 
+  const look = () =>
+    pushState().then((s) => {
+      if (s) setChoice({ ...s.events, preview: s.preview });
+      setActive(!!s);
+      setFailed(s?.failed ?? null);
+    });
   useEffect(() => {
     if (support !== 'ok') return;
-    pushState()
-      .then((s) => {
-        if (s) setChoice({ ...s.events, preview: s.preview });
-        setActive(!!s);
-      })
+    look()
       .catch(() => {})
       .finally(() => setChecked(true));
   }, []);
+
+  async function test() {
+    setBusy(true);
+    setError(null);
+    setSent(false);
+    try {
+      setSent(await testPush());
+      await look();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save(next: PushChoice) {
     setBusy(true);
@@ -72,6 +99,11 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
           )}
         </div>
       )}
+      {active && !off && failed && (
+        <div className="warn notify-off" role="status">
+          <span>{whyFailed(failed, now)}</span>
+        </div>
+      )}
       {support === 'ok' && (
         <>
           <label className="check">
@@ -99,6 +131,14 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
             </span>
           </label>
         </>
+      )}
+      {active && !off && (
+        <div className="notify-test">
+          <button type="button" className="btn small" disabled={busy} onClick={test}>
+            Send a Test
+          </button>
+          <span role="status">{sent && "Sent. It should show here in a moment. If it doesn't, this device holds back the browser's notifications."}</span>
+        </div>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
     </>

@@ -93,6 +93,7 @@ const PROTECTED: Array<[string, string, unknown?]> = [
   ['POST', '/api/push/subscribe', {}],
   ['POST', '/api/push/unsubscribe', {}],
   ['POST', '/api/push/status', {}],
+  ['POST', '/api/push/test', {}],
   ['GET', '/api/worktrees'],
   ['DELETE', '/api/worktrees', {}],
   ['GET', '/api/prompts'],

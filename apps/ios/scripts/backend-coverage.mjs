@@ -26,6 +26,7 @@ const ELSEWHERE = {
   'POST /api/push/subscribe': 'Web Push is for browsers; the app gets notifications through APNs (`/api/push/apns`).',
   'POST /api/push/unsubscribe': 'Web Push is for browsers; the app gets notifications through APNs (`/api/push/apns`).',
   'POST /api/push/status': 'Web Push is for browsers; the app gets notifications through APNs (`/api/push/apns`).',
+  'POST /api/push/test': 'Web Push is for browsers; the app tests its own (`/api/push/relay/test`).',
   'POST /api/auth/register/options': 'Passkeys are how browsers sign in; the app enrolls a device key (`/api/auth/native/enroll/…`).',
   'POST /api/auth/register/verify': 'Passkeys are how browsers sign in; the app signs in with its device key (`/api/auth/native/…`).',
   'POST /api/auth/login/options': 'Passkeys are how browsers sign in; the app signs in with its device key (`/api/auth/native/login/…`).',

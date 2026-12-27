@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
+import { testAlert } from '../../server/push.ts';
 import { ASKS } from './asks.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
@@ -391,6 +392,18 @@ test('a push about the session on screen shows no banner; one about another show
   }
 });
 
+test('a test alert shows, and sounds, with the page that asked for it in front', { skip, timeout: 60_000 }, async () => {
+  const { ctx, sw } = await withWorker('#settings/notifications');
+  try {
+    await pushed(sw, testAlert());
+    await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
+    const [shown] = await shownBy(sw);
+    assert.deepEqual([shown.title, shown.silent], ['Alerts get here', false]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('a needs-you alert stays until it’s seen, and says when it happened; finished goes as alerts do', { skip, timeout: 90_000 }, async () => {
   const { ctx, page, sw } = await withWorker('');
   try {
@@ -477,6 +490,42 @@ test('a subscription lost says so; Turn On Again subscribes with what was chosen
     await until(async () => !(await toggle(page, 'Hide what they say').isChecked()), 5000, 'the switch off');
   } finally {
     await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint } });
+    await ctx.close();
+  }
+});
+
+test('Settings says when the last alert didn’t get here, and why; Send a Test asks for one here alone, and says how it went', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, endpoint } = await notifications({ chosen: { waiting: true, done: false, preview: 'full' }, subscribes: true });
+  try {
+    const asked: object[] = [];
+    let fails: { at: number; status: number | null } | undefined = { at: Date.now() - 12 * 60_000, status: null };
+    let sent = false;
+    await page.route('**/api/push/status', async (r) => r.fulfill({ json: { events: { waiting: true, done: false }, preview: 'full', ...(fails ? { failed: fails } : {}) } }));
+    await page.route('**/api/push/test', async (r) => (asked.push(r.request().postDataJSON()), r.fulfill({ json: { sent } })));
+    await page.evaluate((endpoint) => ((window as any).subscribed = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => true }), endpoint);
+    const again = async () => { await page.evaluate(() => (location.hash = '#settings/appearance')); await toggle(page, 'Needs you').waitFor({ state: 'detached' }); await page.evaluate(() => (location.hash = '#settings/notifications')); await toggle(page, 'Needs you').waitFor(); };
+    await again();
+    const last = page.locator('.notify-off', { hasText: "didn't get here" });
+    assert.match(await last.innerText(), /The last alert didn't get here, 12m ago: this browser's push service didn't answer\./);
+    await shot(page, 'notify-failed.png');
+    // Not sent: said again, with what the push service said now.
+    fails = { at: Date.now(), status: 403 };
+    await page.getByRole('button', { name: 'Send a Test' }).click();
+    await page.locator('.notify-off', { hasText: 'turned it down (403)' }).waitFor();
+    // Sent: that line goes.
+    sent = true;
+    fails = undefined;
+    await page.getByRole('button', { name: 'Send a Test' }).click();
+    await page.getByText('Sent. It should show here in a moment.').waitFor();
+    await last.waitFor({ state: 'detached' });
+    await shot(page, 'notify-test-sent.png');
+    assert.deepEqual(asked, [{ endpoint }, { endpoint }]);
+    // Nothing to try where alerts are off.
+    await page.route('**/api/push/status', async (r) => r.fulfill({ json: { events: null } }));
+    await again();
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole('button', { name: 'Send a Test' }).count(), 0);
+  } finally {
     await ctx.close();
   }
 });

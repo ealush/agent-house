@@ -799,3 +799,48 @@ test('another request, 5 seconds after the first, is told when the 30 seconds ar
     t.mock.timers.reset();
   }
 });
+
+test("the last alert that didn't get to a browser is remembered for it, with why, until one does", async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  push.subscribe(SUB(30), { waiting: false, done: true }, 'Firefox');
+  push.subscribe(SUB(31), { waiting: false, done: true }, 'Mac');
+  const a = win('lost', 'busy');
+  const finishes = async (s: number) => {
+    at(s), push.observe([a]);
+    at(s + 1), push.observe([{ ...a, status: 'attention' }]);
+    at(s + 40), push.observe([{ ...a, status: 'attention' }]);
+    await answered();
+  };
+  how.fails = (e) => (e === SUB(30).endpoint ? 403 : undefined);
+  await finishes(0);
+  assert.equal(out.length, 2);
+  assert.deepEqual(push.failed(SUB(30).endpoint), { at: Date.now(), status: 403 });
+  assert.equal(push.failed(SUB(31).endpoint), null, 'the other one heard it');
+  how.fails = (e) => (e === SUB(30).endpoint ? null : undefined);
+  await finishes(1000);
+  assert.equal(push.failed(SUB(30).endpoint)!.status, null, 'no answer at all');
+  // Turned on again, or ah restarted: it's still what happened last.
+  await push.settled();
+  const next = new Push();
+  made.push(next);
+  assert.equal(next.failed(SUB(30).endpoint)!.status, null);
+  how.fails = () => undefined;
+  await finishes(2000);
+  assert.equal(push.failed(SUB(30).endpoint), null, 'one got there');
+});
+
+test('a test alert goes to the browser that asks for it, and to no other, whatever they take', async (t) => {
+  clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const n of [32, 33, 34]) push.subscribe(SUB(n), { waiting: true, done: true }, `n${n}`);
+  assert.equal(await push.test(SUB(33).endpoint), true);
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.event]), [[SUB(33).endpoint, 'test']]);
+  how.fails = () => 500;
+  assert.equal(await push.test(SUB(33).endpoint), false);
+  assert.equal(push.failed(SUB(33).endpoint)!.status, 500);
+  assert.equal(await push.test('https://push.example/nobody'), null);
+  assert.equal(out.length, 2);
+});

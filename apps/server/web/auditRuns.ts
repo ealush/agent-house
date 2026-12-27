@@ -167,6 +167,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'voice.settings': 'Changed voice settings',
   'push.subscribe': 'Turned on notifications in a browser',
   'push.unsubscribe': 'Turned off notifications in a browser',
+  'push.test': 'Sent a test notification to a browser',
   'push.apns.register': 'Turned on notifications on a device',
   'push.apns.unregister': 'Turned off notifications on a device',
   'push.relay.register': 'Turned on notifications on a device',

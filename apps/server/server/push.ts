@@ -23,7 +23,18 @@ export type PushEvents = { waiting: boolean; done: boolean };
 /** What an alert says on this device: everything, or (private) only that a session needs you or finished, as the app's lock-screen setting. */
 export type PushPreview = 'full' | 'private';
 type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } };
-type Device = { subscription: Subscription; events: PushEvents; label: string; at: number; preview?: PushPreview };
+type Device = {
+  subscription: Subscription;
+  events: PushEvents;
+  label: string;
+  at: number;
+  preview?: PushPreview;
+  /** The last thing it was sent didn't get there: when, and what its push service said (null: nothing). */
+  failed?: Failed;
+};
+type Failed = { at: number; status: number | null };
+/** "Send a Test", as sw.js shows it: as loud as any alert, though the page that asked is in front. */
+export const testAlert = () => ({ title: 'Alerts get here', body: `A test from ${hostName()}.`, tag: 'ah:test', url: '/#settings/notifications', event: 'test', at: Date.now() });
 /** A private alert's title: no session's name or question on a lock screen (apns.ts apnsPayload). */
 const PRIVATE_TITLE = { waiting: 'A session needs you', done: 'A session finished' };
 
@@ -41,6 +52,8 @@ const KEPT_S = 28 * 86_400;
 /** One that wasn't taken is tried again after this long, then twice as long, up to every quarter of an hour. */
 const AGAIN_S = 30;
 const AGAIN_MAX_S = 900;
+/** A test is for someone looking at the screen. */
+const TEST_TTL_S = 60;
 /** A push service that says nothing for this long didn't take it. */
 const ANSWER_MS = 20_000;
 /** A session that was told of before ah started, and isn't listed, ended: unless its machine is still coming back. */
@@ -149,6 +162,18 @@ export class Push {
 
   settings(endpoint: string): PushEvents | null {
     return this.devices.get(endpoint)?.events ?? null;
+  }
+
+  /** Why the last thing sent there didn't get there, or null when it did. */
+  failed(endpoint: string): Failed | null {
+    return this.devices.get(endpoint)?.failed ?? null;
+  }
+
+  /** An alert for this browser and no other, whatever it takes: whether its push service took it; null for one the host doesn't know. */
+  async test(endpoint: string): Promise<boolean | null> {
+    const d = this.devices.get(endpoint);
+    if (!d) return null;
+    return this.deliver(endpoint, d, JSON.stringify(testAlert()), 'high', TEST_TTL_S);
   }
 
   /** What this device's alerts say (`full` for one the host doesn't know). */
@@ -420,11 +445,21 @@ export class Push {
   /** Whether the push service took it. */
   private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<boolean> {
     return webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }).then(
-      () => true,
+      () => {
+        if (d.failed) {
+          delete d.failed;
+          this.persist();
+        }
+        return true;
+      },
       (err) => {
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
         if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
-        else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+        else {
+          console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
+          d.failed = { at: Date.now(), status: err?.statusCode ?? null };
+          this.persist();
+        }
         return false;
       },
     );

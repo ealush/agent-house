@@ -14,13 +14,23 @@ function keyBytes(base64url: string): Uint8Array {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
+/** The last alert didn't get here: when, and what the push service said (null: nothing). */
+export type PushFailed = { at: number; status: number | null };
+
 /** This device's current opt-in as the host has it, or null when it isn't subscribed. */
-export async function pushState(): Promise<{ events: PushEvents; preview: Preview } | null> {
+export async function pushState(): Promise<{ events: PushEvents; preview: Preview; failed: PushFailed | null } | null> {
   const reg = await registerWorker();
   const sub = await reg?.pushManager.getSubscription();
   if (!sub) return null;
-  const { events, preview } = await post<{ events: PushEvents | null; preview?: Preview }>('/api/push/status', { endpoint: sub.endpoint });
-  return events ? { events, preview: preview ?? 'full' } : null;
+  const { events, preview, failed } = await post<{ events: PushEvents | null; preview?: Preview; failed?: PushFailed }>('/api/push/status', { endpoint: sub.endpoint });
+  return events ? { events, preview: preview ?? 'full', failed: failed ?? null } : null;
+}
+
+/** An alert to this browser alone: whether its push service took it. */
+export async function testPush(): Promise<boolean> {
+  const sub = await (await registerWorker())?.pushManager.getSubscription();
+  if (!sub) throw new Error("Alerts are off here: this browser's subscription was lost.");
+  return (await post<{ sent: boolean }>('/api/push/test', { endpoint: sub.endpoint })).sent;
 }
 
 export async function pushStatus(): Promise<PushEvents | null> {
