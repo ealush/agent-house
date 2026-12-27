@@ -1603,6 +1603,38 @@ final class ConversationLayoutUITests: XCTestCase {
         settle(1)
     }
 
+    /// 50. A tap on what you quoted goes to where it's from: near the end, and in a part not read in yet.
+    func test50ATapOnAQuoteGoesToItsParagraph() async throws {
+        try await host.send(Self.main, ["/long 120"])
+        open(Self.main)
+        // A point of the 118th turn's list and one of the first turn's, each there once.
+        for request in [2357, 17] {
+            let point = "Point 2: the users query misses the cache on request \(request)."
+            try await host.send(Self.main, ["> - \(point)\n\nWhy this one?"])
+            let said = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: ' AND label CONTAINS %@", "request \(request).")).firstMatch
+            XCTAssertTrue(said.waitForExistence(timeout: 20), "the message with the quote isn't there")
+            // Its answer says the words again; until it's in, the message moves up under the finger.
+            XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value BEGINSWITH 'Done: noted' AND value CONTAINS %@", point)).firstMatch.waitForExistence(timeout: 40), "\(request): no answer")
+            let latest = app.buttons["jump-to-latest"].firstMatch
+            settle(2)
+            if latest.exists { latest.tap(); settle(1.5) }
+            keep("quote \(request), before")
+            // Its first lines are the quote's, your words are under them.
+            said.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0)).withOffset(CGVector(dx: 0, dy: 22)).tap()
+            let list = app.textViews.matching(NSPredicate(format: "value CONTAINS %@ AND value CONTAINS 'Point 1:'", point)).firstMatch
+            XCTAssertTrue(list.waitForExistence(timeout: 60), "\(request): the conversation didn't go there")
+            settle(2.5)
+            keep("quote \(request), gone to")
+            XCTAssertTrue(list.exists, "\(request): it left again")
+            // The point is the list's second: its text starts a little over the edge the point stands under.
+            XCTAssertLessThan(list.frame.minY, topEdge + 20, "\(request): the point isn't at the top")
+            XCTAssertGreaterThan(list.frame.maxY, topEdge + 20, "\(request): the point is over the top edge")
+            XCTAssertTrue(latest.exists, "\(request): no way back to the end")
+            latest.tap()
+            settle(1.5)
+        }
+    }
+
     private var modelChip: XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Model,'")).firstMatch }
 
     private func assertChipsOnTheBox(_ when: String, file: StaticString = #filePath, line: UInt = #line) {

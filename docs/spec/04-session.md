@@ -136,6 +136,17 @@ older pages on demand). Same live session; switching views restarts nothing.
   scrolling the conversation at its edges; Copy and Quote in Reply give it as
   Markdown (code in its fence, cells as the table's rows). Where there's nothing to quote, and from the
   screen's left edge, a swipe right is Back.
+- **A tap on a quote** in one of your own messages, in the app, goes to where it's from: that paragraph, item of a
+  list, code block or table's row comes to a little under the top edge and is marked for a moment, as a search's hit
+  is (that block alone, not its whole message). The quote keeps no source: its words are looked for in the messages
+  before yours, the nearest first, by the rule and the cases in `packages/protocol/quote-cases.json`, so quotes sent
+  long ago lead somewhere too. A quote in an earlier message of yours is never the source. What isn't loaded yet is
+  read in, as far back as for a link to a message; a finger that scrolls, a second tap or another jump gives up.
+  Found nowhere, it says "Not found in this conversation", and "Not found in the messages loaded so far" while there
+  are earlier ones. The arrow to the end brings you back. A link in the quote opens the link; holding, swiping and
+  the message's own actions (a tap beside the quote) are as before. Reduce Motion: no glide, only the mark.
+  VoiceOver has "Go to the quoted text" among the message's actions, one for each quote; reading message by message
+  from the keyboard, `q` goes to the message's quotes, one after another (beside `c`, copy, and `r`, restore).
 - **Reacting to a reply**: a few common answers to one block of a reply (a
   paragraph, a list's item, a code block, a table), each sent at once, as your
   message: 👍 Agree, 👎 Disagree, ❓ Explain, ✅ Do it, 🚢 Ship it, in that order
