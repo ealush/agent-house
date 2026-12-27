@@ -372,7 +372,7 @@ or a mouse for its first 400 ms, in the conversation and under the terminal as i
 of two quick taps isn't a yes to the next command, nor to "Submit answers". **What the same session asks next after your answer
 rests a whole second** (web, `nextAfterYours`), for keys as well: it comes up under the finger that has just answered. It goes by the
 request's name, whichever the page hears of first, the reply to your answer or the next request, and whether the card
-went in between or not (then for 5 s after your answer). A press on it says it wasn't sent. The next part of the same
+went in between or not (then for 5 s after your answer). So does the look back of a form ("Submit answers"), which sends it all. A press on it says it wasn't sent. The next part of the same
 question counts from your last press. A press on what has stood answers at once, and a key's or a screen
 reader's press isn't held back by this. Until then nothing in it shrinks or lights up under a pointer, so
 no press looks taken that wasn't. A sign-in stays the same request while the words around its link, code or
