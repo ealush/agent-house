@@ -389,11 +389,29 @@ conversation's "Working" line say so.
   lone one), which opens it among the message's pictures. Any
   chip drags to another place in the text (a press past a few points, a caret
   where it lands); a drag doesn't open it.
-- **Quotes** (app): a quoted reply sits over the words as a quotation, its
-  first lines beside a bar, never as `> ` lines in the text: a tap edits it, its
-  × takes all of it out. The message carries it as `> ` lines ahead of the
-  words. The same block quoted twice is one quote. A reused prompt or a long
-  paste is a chip in a row under the quotes.
+- **Quotes** stand in the message where you write, as many as you like, each a
+  card with a bar and its first lines, never as `> ` lines: drag to reply, write
+  your reply under the quote, drag the next paragraph, write under that one. A
+  quote goes in on a line of its own under the line the caret is in (over it with
+  the caret at its very start; under a block of code, never into it), and the
+  caret stands on an empty line under it with the keyboard up. In a box you
+  aren't writing in, that's where you last were, else the end. What's sent is
+  what you see, in that order: `> ` lines, a blank line, your words, a blank
+  line, the next quote. The same block quoted twice in a row is one quote;
+  further down it may stand again.
+  - A tap on a quote edits it, its × takes it out. Backspace right under it (or
+    Delete right over it) marks it, a second takes it out; your words on either
+    side are joined with a line break. Undo brings it back in its place.
+  - The caret, a selection, copy, cut, undo, dictation and input methods go on
+    through the whole message: the caret never stands in a quote, a selection
+    takes it whole, and it's copied as `> ` lines, whole.
+  - A draft keeps no more than its text: a run of `> ` lines with a blank line or
+    the text's end on either side is a quote when it's opened (on another device,
+    from the queue, back from "Not sent"), unless it's in a block of code, or the
+    draft wouldn't be sent as the same text again. Both clients are held to one
+    list of cases, `packages/protocol/quotes-in-place-cases.json`.
+  - A reused prompt or a long paste is a chip in a row over the message, and goes
+    first in it.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn.
 - **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the

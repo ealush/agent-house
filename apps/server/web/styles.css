@@ -7299,9 +7299,9 @@ ul.queue-items {
   background: var(--canvas, var(--bg));
 }
 
-/* Chips over the words (SnippetChips.tsx, the app's SnippetChips): quotes as cards with an accent
-   bar and their first lines, newest showing when they outgrow 160 px; a reused prompt or a long paste
-   as a pill with its size and first words. Either opens to be changed; ✕ takes it out. */
+/* Chips over the words (SnippetChips.tsx, the app's SnippetChips): a reused prompt or a long paste
+   as a pill with its size and first words. A quote (QuoteCard.tsx) is a card in the words, with an
+   accent bar and its first lines. Either opens to be changed; ✕ takes it out. */
 .composer-snippets {
   flex: none;
   display: flex;
@@ -7310,22 +7310,9 @@ ul.queue-items {
   padding: 2px 0 6px;
 }
 
-/* Scrollers (no minimum height of their own): never squeezed by the box's column. */
-.snippet-quotes,
+/* A scroller (no minimum height of its own): never squeezed by the box's column. */
 .snippet-pills {
   flex: none;
-}
-
-.snippet-quotes {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: 160px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.snippet-pills {
   display: flex;
   gap: 8px;
   overflow-x: auto;
@@ -7387,6 +7374,40 @@ ul.queue-items {
   white-space: pre-line;
   font-size: var(--type-13);
   line-height: 1.4;
+}
+
+/* A quote in the box: a block over the lines it takes there, the card as high as they are but for a
+   gap over and under it. Its own letters never show. */
+.quote-lines {
+  position: relative;
+  display: block;
+  color: transparent;
+}
+
+.quote-lines .snippet {
+  position: absolute;
+  inset: 2px 0;
+  overflow: hidden;
+  white-space: normal;
+  pointer-events: auto;
+}
+
+.quote-lines .snippet-open {
+  padding-block: 0;
+}
+
+.quote-lines .snippet-open::before {
+  margin-block: 5px;
+}
+
+.quote-lines .snippet-quoted {
+  text-align: start;
+  line-height: 1.3;
+}
+
+/* The next Backspace takes it out. */
+.quote-lines .snippet[data-marked] {
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .snippet-glyph {
