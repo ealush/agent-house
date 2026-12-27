@@ -190,7 +190,7 @@ export function parse(text: string): Script {
       words = [];
       redirects = [];
     };
-    /** Of a `case`: where its last way ended. */
+    /** Of a `case`: where its last way ended; below 0 within one, which only `;;` ends. */
     let way = 0;
     /** Right behind a group: only redirections belong there. */
     let behind = false;
@@ -294,10 +294,13 @@ export function parse(text: string): Script {
         add({ script: [{ words: [{ parts: [{ text: 'echo' }], row: false }, ...its.flatMap((i) => i.words)], redirects: [], piped: false }], proc: false });
       } else if (c === '(' && word && words.length && sign()) {
         // "!(keep)": whatever stands there but that.
-        for (let open = 0; at < text.length; ) {
+        const from = at;
+        for (let open = 0; ; ) {
           const it = text[at++];
           if (it === '(') open++;
           else if (it === ')' && --open === 0) break;
+          // Only letters and the signs of a pattern: anything else may be a command, or close it elsewhere than here.
+          else if (!it || at - from > 2000 || !/[\w.*?|/[\]-]/.test(it)) throw new Unread();
         }
         add({ text: '*', wild: true });
       } else if (c === '(') {
@@ -310,7 +313,15 @@ export function parse(text: string): Script {
         closes(false);
         at++;
         // What stood before it in a `case` is a pattern, and runs nothing.
-        if (end === 'esac') (all.length = Math.min(all.length, Math.max(1, way))), (piped = false);
+        if (end === 'esac') {
+          const pattern = all.splice(Math.max(1, way));
+          if (way < 0 || pattern.some((it) => it.group || it.redirects.length)) throw new Unread();
+          // But what's put into it by a command is run.
+          const put = pattern.flatMap((it) => it.words.flatMap((w) => w.parts.filter((p) => 'script' in p)));
+          if (put.length) all.push({ words: [{ parts: [{ text: 'echo' }], row: false }, { parts: put, row: false }], redirects: [], piped: false });
+          piped = false;
+          way = -1;
+        }
       }
       else {
         const plain = /[^\s\\'"`$#<>|;&()*?[\]{}]+/y;

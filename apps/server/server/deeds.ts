@@ -151,7 +151,7 @@ const WRITES = /write|append|open\s*\([^)]*['"][rwa]*[wa+]|unlink|rename|copy|re
 
 /** All of the environment said, not one name of it, nor handed on to what it starts. */
 const ENVIRON = String.raw`(?:process\.env\b(?!\s*(?:\?\.|\.|\[))|os\.environ\b(?!\s*(?:\.(?!items|copy|values|_)|\[))|\bENV\.(?:to_h|each|inspect|map|sort)|%ENV\b|\bENVIRON\b(?!\s*\[))`;
-const SAYS_ENV = new RegExp(`(?:\\b(?:print|pprint|pp|puts|p|console\\.\\w+|write|writeFileSync|stringify|dumps|inspect)\\b)[^;\\n]{0,80}?(?<!\\benv\\s{0,3}[:=]\\s{0,3}(?:dict\\(|\\{)?\\s{0,3}(?:\\.\\.\\.)?)${ENVIRON}|^\\s*${ENVIRON}\\s*$|(?:entries|values|items|in|of)\\s*\\(?\\s*${ENVIRON}[\\s\\S]{0,300}\\b(?:print|puts|console\\.|write)`);
+const SAYS_ENV = new RegExp(`(?:\\b(?:print|pprint|pp|puts|p|console\\.\\w+|write|writeFileSync|stringify|dumps|inspect)\\b)[^;\\n]{0,80}?(?<!\\benv\\s{0,3}[:=]\\s{0,3}(?:dict\\(|\\{)?\\s{0,3}(?:\\.\\.\\.)?)${ENVIRON}|^\\s*(?:Object\\.\\w+\\(|\\(?\\{\\s*\\.\\.\\.)?\\s*${ENVIRON}[\\s)}]*$|(?:entries|values|items|in|of)\\s*\\(?\\s*${ENVIRON}[\\s\\S]{0,300}\\b(?:print|puts|console\\.|write)`);
 /** In what's taken away by code: your home, by whatever name. */
 const HOMELY = /\bhomedir\b|\bPath\.home\b|\bDir\.home\b|\bexpanduser\b|\bHOME\b/;
 const REMOVED = new RegExp(`${REMOVERS}([^;\\n]{0,200})`, 'g');
@@ -365,7 +365,8 @@ class Judge {
   group(c: Command, ctx: Ctx, feed: Feed): Feed {
     const all = c.group!;
     const own = c.opener === '(' ? { ...ctx, vars: new Map(ctx.vars) } : ctx;
-    if (c.opener === 'case') return this.script(all.slice(1), own, feed);
+    // What it's told by isn't a command, but one may stand in there.
+    if (c.opener === 'case') return this.script(all[0]?.words.length ? [{ ...all[0], words: [{ parts: [{ text: 'echo' }], row: false }, ...all[0].words] }, ...all.slice(1)] : all, own, feed);
     if (c.opener !== 'for' && c.opener !== 'select') return this.script(all, own, feed);
     const [head, ...body] = all;
     const words = head?.words ?? [];
@@ -559,7 +560,7 @@ class Judge {
       case 'watch': case 'hyperfine': case 'concurrently': case 'entr': case 'script': case 'nodemon': case 'onchange': case 'chokidar': case 'npm-run-all':
         for (const a of plain) if (/\s/.test(a.text)) this.text(a.text, ctx);
         return name === 'watch' || name === 'entr' ? this.run(args.slice(Math.max(0, words.findIndex((w) => !/^-|^[\d.]+$/.test(w)))), ctx, NONE) : NONE;
-      case 'ssh': case 'mosh': return this.ssh(args, ctx, feed);
+      case 'ssh': case 'mosh': case 'autossh': return this.ssh(name, args, ctx, feed);
       case 'rm': case 'unlink': case 'shred': case 'srm': case 'truncate': case 'Remove-Item': case 'rmdir': {
         const wide = name === 'Remove-Item' ? has(/^-r/i) : has(/^(?:--recursive|-[a-zA-Z]*[rR][a-zA-Z]*)$/);
         for (const a of plain) this.removes(a, ctx, wide && name !== 'truncate');
@@ -632,8 +633,9 @@ class Judge {
         return { ...NONE, byName: true };
       case 'lsof': {
         // Who listens on a port isn't found by name; but ah's own port isn't one to free.
-        const port = args.map((a, i) => /^-[a-zA-Z]*i(.*:\d+)$/.exec(a.text)?.[1] ?? (/^-[a-zA-Z]*i$/.test(a.text) ? /^.*:\d+$/.exec(words[i + 1] ?? '')?.[0] : undefined)).find(Boolean);
-        return { ...NONE, byName: !port || /:7681$/.test(port) || has(/^-[a-zA-Z]*c/) };
+        const ports = args.flatMap((a, i) => (/^-[a-zA-Z]*i(?![a-zA-Z]*$)(.+)$/.exec(a.text)?.[1] ?? (/^-[a-zA-Z]*i$/.test(a.text) ? (words[i + 1] ?? '') : [])));
+        const told = ports.length > 0 && ports.every((p) => /:\d+(?:,\d+)*$/.test(p) && !/[:,]7681(?:,|$)/.test(p));
+        return { ...NONE, byName: !told || has(/^-[a-zA-Z]*c/) };
       }
       case 'pgrep': case 'pidof': case 'ss': return { ...NONE, byName: true };
       case 'ps': return { ...NONE, byName: true };
@@ -977,8 +979,8 @@ class Judge {
     return { ...NONE, inside: !bad };
   }
 
-  ssh(args: Said[], ctx: Ctx, feed: Feed): Feed {
-    const its = this.past(args, set('-i -l -p -o -F -J -L -R -D -b -c -E -e -I -m -O -Q -S -W -w')).slice(1);
+  ssh(name: string, args: Said[], ctx: Ctx, feed: Feed): Feed {
+    const its = this.past(args, set(`-i -l -p -o -F -J -L -R -D -b -c -E -e -I -m -O -Q -S -W -w${name === 'autossh' ? ' -M' : ''}`)).slice(1);
     const own = args.slice(0, args.length - its.length);
     if (own.some((a) => /^-[46AaCfGgKkMNnqsTtVvXxYy]*R|^(?:-o)?\s*RemoteForward\b/i.test(a.text) && !/^-[a-z]*r/.test(a.text))) yours('opens_the_machine');
     if (its.length) this.text(its.map((a) => a.text).join(' '), { at: NIL, vars: new Map() }, feed);

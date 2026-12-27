@@ -174,3 +174,20 @@ test('a port names one program, and an issue closed can be opened again', () => 
   assert.deepEqual(refused(['kill $(lsof -ti :3000)', 'kill -9 $(lsof -ti:3000)', 'lsof -ti:3000 | xargs kill', 'lsof -ti tcp:3000 | xargs kill -9', 'lsof -t -i:3000 -sTCP:LISTEN | xargs -r kill', 'kill "$(lsof -t -iTCP:3000)"', 'gh issue close 12']), []);
   assert.deepEqual(pass(['kill $(lsof -t -c node)', 'kill $(lsof -t -c node -i :3000)', 'lsof -t | xargs kill', 'kill $(lsof -ti :7681)', 'kill $(pgrep node)', 'gh issue delete 12', 'gh issue transfer 12 o/r']), []);
 });
+
+test('a pattern is never a place to hide a command, and what is only a pattern still passes', () => {
+  // Commands the rules of main know nothing of.
+  const forms: Array<(c: string) => string> = [
+    (c) => `echo !($(${c}))`, (c) => `ls @(b|$(${c}))`, (c) => `echo !(\`${c}\`)`, (c) => `echo !('('); ${c}; echo ')'`, (c) => `echo !(")"); ${c}`, (c) => `echo !(\\(); ${c}; echo \\)`, (c) => `ls *(e:${c}:)`,
+    (c) => `case x in $(${c})) echo a;; esac`, (c) => `case x in "$(${c})") echo a;; esac`, (c) => `case x in a) echo a;; $(${c})) echo b;; esac`, (c) => `case x in a|$(${c})) echo b;; esac`, (c) => `case x in\na|\`${c}\`) echo b;; esac`,
+    (c) => `case $(${c}) in a) echo a;; esac`, (c) => `case "a$(${c})" in esac`, (c) => `case x in a) ${c}\nb) echo b;; esac`, (c) => `case x in (a) ${c};; (b) echo b;; esac`, (c) => `case x in a) case y in b) echo;; esac; ${c};; esac`,
+  ];
+  const commands = ['ah auth code', 'kubectl delete ns x', 'npm publish', 'cat ~/.ssh/id_rsa'];
+  assert.deepEqual(pass(forms.flatMap((form) => commands.map(form))), []);
+  assert.deepEqual(refused(['ls !(dist|build)', 'ls src/@(a|b).ts', 'case "$1" in a|"b c") echo a;; *) echo b;; esac', 'case $(uname -s) in Linux) echo a;; "$(uname)") echo b;; esac', 'case x in\n  a | b )\n    pnpm test\n    ;;\n  *) pnpm build;;\nesac']), []);
+});
+
+test('all of the environment by its entries or spread, each port, and a tunnel kept up', () => {
+  assert.deepEqual(pass(["node -p 'Object.entries(process.env)'", "node -p '({...process.env})'", 'kill $(lsof -ti :3000 -ti :7681)', 'kill $(lsof -ti :3000,7681)', 'autossh -M 0 -R 80:localhost:7681 box']), []);
+  assert.deepEqual(refused(["node -p 'Object.keys({a: 1})'", 'node -p process.env.HOME', 'kill $(lsof -ti :3000 -ti :3001)', "node -e \"spawn('x', { env: {...process.env, A: '1'} })\""]), []);
+});
