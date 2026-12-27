@@ -75,6 +75,37 @@ private final class SocketHost: HTTPTransport, @unchecked Sendable {
     return (TerminalOutbox(connection, undelivered: undelivered), host.socket)
 }
 
+/// On a slow road, closed while pieces wait: what was typed still goes out, the emulator's answers don't, and the
+/// connection ends after them.
+@MainActor @Test func aClosingTerminalSendsWhatWasTypedAndAnswersNoMore() async throws {
+    let (outbox, socket) = try await attached()
+    socket.hold()
+    outbox.put(.typed("a"))
+    try await until { socket.waiting == 1 }
+    outbox.put(.answer("\u{1b}[8;15;49t"))
+    outbox.put(.typed("b"))
+    outbox.put(.answer("\u{1b}[4;300;500t"))
+    outbox.close()
+    outbox.put(.answer("\u{1b}[?1;2c"))
+    socket.release()
+    try await until { socket.isClosed }
+    #expect(socket.input == ["a", "b"])
+}
+
+/// A key that finds no connection is said not to be sent; an answer nobody typed isn't.
+@MainActor @Test func onlyWhatWasTypedIsReportedAsNotSent() async throws {
+    let api = APIClient(origin: URL(string: "https://box.tail.ts.net")!, transport: SocketHost(), credentials: AccountCredentials(token: "device", onRejected: {}), device: DeviceDescriptor(name: "iPad", client: "test"))
+    var reported = 0
+    let outbox = TerminalOutbox(TerminalConnection(api: api) { "@1" }) { reported += 1 }
+    outbox.put(.answer("\u{1b}[8;15;49t"))
+    outbox.put(.typed("a"))
+    outbox.put(.answer("\u{1b}[4;300;500t"))
+    outbox.put(.typed("b"))
+    try await until { reported >= 2 }
+    #expect(reported == 2)
+    outbox.close()
+}
+
 @MainActor private func until(_ met: () async -> Bool) async throws {
     for _ in 0..<2000 {
         if await met() { return }

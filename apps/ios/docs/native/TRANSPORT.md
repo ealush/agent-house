@@ -27,7 +27,7 @@ A machine joined to the host is asked through the host too, but not under a path
 ## Feed and terminal
 
 - `FeedStream`: the transcript snapshot then appends over SSE, older pages on demand, a sealed cached page painted first (never over live data).
-- `TerminalConnection`: resolves the session's current tmux window at each attach (ids change across restarts), sends input/resize/scroll frames, and reports `signedOut` on 4401.
+- `TerminalConnection`: resolves the session's current tmux window at each attach (ids change across restarts), sends input/resize/scroll frames, and reports `signedOut` on 4401. `TerminalOutbox` sends them one after another in their order; the emulator's own answers to tmux (size, device, colours) are apart from what's typed and stop when the terminal closes. tmux needs both answers about its size, the one in cells first: one that comes after the other is typed into the agent's input.
 
 ## Push
 

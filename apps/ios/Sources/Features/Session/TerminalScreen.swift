@@ -245,6 +245,9 @@ final class TerminalController: NSObject, TerminalViewDelegate {
     /// Bytes from the key bar or a hardware key: sent only on a live socket.
     func send(_ text: String) { outbox.put(.typed(text)) }
 
+    /// What the emulator answers by itself (`AppTerminalView.send(source: Terminal…)`).
+    func answer(_ text: String) { outbox.put(.answer(text)) }
+
     /// What's selected in the terminal now, if anything.
     var selection: String? {
         let text = view.getSelection() ?? ""
@@ -342,6 +345,15 @@ final class AppTerminalView: TerminalView {
     private var focusTarget: SceneModel.FocusTarget? { sessionKey.map { attached ? .attachedTerminal($0) : .terminal($0) } }
     var sticky: StickyModifiers?
     private var panRemainder: CGFloat = 0
+
+    /// The emulator's own words to the host: its answers to tmux (a mouse report comes this way too). What's typed or
+    /// pasted goes through the delegate. The main queue keeps their order, as the superclass's own way there does.
+    nonisolated override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        let text = String(decoding: data, as: UTF8.self)
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.controller?.answer(text) }
+        }
+    }
 
     override func becomeFirstResponder() -> Bool {
         let became = super.becomeFirstResponder()
