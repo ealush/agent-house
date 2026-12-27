@@ -37,7 +37,7 @@ const CUT: [string, number, number, BrowserContextOptions][] = [['cut on a deskt
 /** Where the card leaves few rows of the terminal it says to read: it can be put aside there. */
 const FOLDS: [string, number, number, BrowserContextOptions][] = [['cut and folded on a phone', 375, 480, PHONE], ['cut and folded on its side', 844, 390, PHONE], ['cut and folded on a desktop', 1280, 420, {}], ['cut and folded in Firefox', 1280, 420, {}], ['cut and folded in WebKit', 1280, 420, {}]];
 const others = (name: string, n: number) => Array.from({ length: n }, (_, i) => `${name}, from ${i + 1}`);
-const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
+const MORE = [...CUT.map(([name]) => name), ...FOLDS.map(([name]) => name), 'folded anywhere', 'folded without room', 'folded by key, a plain Approve', ...ENGINES.map(([name]) => `cut, by key in ${name}`), ...ENGINES.flatMap(([name]) => ['bar', 'Answer'].map((on) => `over, on ${on} in ${name}`)), 'folded on a tablet', ...ENGINES.map(([name]) => `words in ${name}`), ...[900, 1280, 1600].flatMap((wide) => ['', ' and 1', ' and 2', ' and 3'].map((n) => `beside ${wide}${n}`)), 'tapped in Chromium', 'tapped in WebKit', 'scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name), ...ENGINES.map(([name]) => `covered in ${name}`), ...NOTICED.flatMap(([name, , , n]) => [name, ...others(name, n)])];
 const YES = ' ❯ 1. Yes';
 const ANSWERS: Record<number, string[]> = {
   2: [YES, '   2. No'],
@@ -754,6 +754,79 @@ for (const [engine, type, path] of ENGINES)
       await ctx.close();
     });
   }
+
+for (const wide of [900, 1280, 1600])
+  test(`${wide} px wide: another session's notice stands clear of the folded card, come before it or after, and so do three; the second press on Answer isn't theirs`, { skip, timeout: 90_000 }, async () => {
+    const name = `beside ${wide}`;
+    const { ctx, page } = await open(name, wide, 720, 12, {});
+    asks(name);
+    const small = page.getByRole('button', { name: 'Fold this card' });
+    const answer = page.getByRole('button', { name: 'Answer', exact: true });
+    const notices = page.locator('.nudge-stack');
+    const fold = async () => {
+      await small.waitFor();
+      await page.waitForTimeout(700);
+      await small.click();
+      await answer.waitFor();
+    };
+    /** Every frame for so long: what lies on Answer that isn't it. */
+    const over = (ms: number) => page.evaluate((ms) => new Promise<string[]>((done) => {
+      const seen = new Set<string>();
+      const end = performance.now() + ms;
+      const look = () => {
+        const b = document.querySelector('.ask-folded > .btn');
+        const r = b?.getBoundingClientRect();
+        if (r) for (const x of [r.left + 2, (r.left + r.right) / 2, r.right - 2]) {
+          const at = document.elementFromPoint(x, (r.top + r.bottom) / 2);
+          if (at && !b!.contains(at)) seen.add(at.closest('.nudge-stack') ? 'a notice' : at.className);
+        }
+        if (performance.now() < end) requestAnimationFrame(look);
+        else done([...seen]);
+      };
+      look();
+    }), ms);
+    const clear = async (what: string, many: number) => {
+      const [bar, box] = [(await page.locator('.term-foot').boundingBox())!, (await notices.boundingBox())!];
+      assert.ok(box.y + box.height <= bar.y && box.y + box.height >= bar.y - 24, `${what}: right above the bar (${box.y + box.height}, the bar at ${bar.y})`);
+      assert.equal(await page.locator('.nudge').count(), many, what);
+    };
+    await fold();
+    // One that comes once it's folded: from its first frame.
+    const first = over(3500);
+    asks(`${name} and 1`);
+    await notices.waitFor();
+    assert.deepEqual(await first, [], 'come after');
+    await clear('come after', 1);
+    // Pressed twice, as an impatient hand does: the notice isn't under the second one.
+    const home = page.url();
+    for (const gap of [90, 170, 250, 330, 500]) {
+      const b = (await answer.boundingBox())!;
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await page.mouse.up();
+      await page.waitForTimeout(gap);
+      const under = await page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.nudge-stack'), [b.x + b.width / 2, b.y + b.height / 2]);
+      assert.equal(under, false, `${gap} ms after Answer a notice is under the pointer`);
+      // There before it folds again.
+      await fold();
+      await page.waitForTimeout(450); // Placed again every 200 ms: twice.
+      assert.deepEqual(await over(300), [], 'come before');
+      await clear('come before', 1);
+    }
+    for (const n of [2, 3]) asks(`${name} and ${n}`);
+    await page.locator('.nudge').nth(2).waitFor();
+    await page.waitForTimeout(500);
+    assert.deepEqual(await over(300), [], 'three');
+    await clear('three', 3);
+    await answer.click();
+    await page.locator('.ask-folded').waitFor({ state: 'detached' });
+    assert.equal(page.url(), home, 'still here');
+    // The card open again, they're in the corner as ever.
+    await page.waitForTimeout(1400);
+    const box = (await notices.boundingBox())!;
+    assert.equal(Math.round(720 - box.y - box.height), 16);
+    await ctx.close();
+  });
 
 for (const [engine, type, path] of ENGINES)
   test(`${engine}: a press on the folded bar's words leaves the keyboard where it was, in the terminal or on the bar`, { skip: skip || (path && existsSync(path) ? false : `no ${engine}`), timeout: 90_000 }, async (t) => {

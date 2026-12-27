@@ -83,7 +83,7 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   elsewhere a small arrow in the heading's row is. Folded, no key approves; back again, its answers rest 400 ms, as a second press on
   Answer lands on one. The next request comes with its card (told in the same second, it stays folded). Nor does the card give an answer while
   anything lies over what it asks (`inSight.ts`: a menu, a notice, a phone's keyboard, by what is on top there), and for
-  400 ms after: its answers are faded, and no press or key gives one. A phone's notices keep off it (`corner.ts`). Typing and
+  400 ms after: its answers are faded, and no press or key gives one. A phone's notices keep off it, a wide window's stand above its folded bar (`corner.ts`). Typing and
   the next request bring the terminal back to its last words.
 - **Terminal pool:** a terminal you leave is parked 4 s and adopted if you come
   back; "Attaching…" shows only after 400 ms.
