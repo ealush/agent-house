@@ -153,7 +153,8 @@ const outOfReach = (lid: Locator) => lid.evaluate((el) => {
   const line = document.querySelector('.composer .composer-actions')!.getBoundingClientRect().top;
   const all = el.getBoundingClientRect();
   const cross = () => {
-    const b = el.querySelector('[aria-label="Close"]');
+    // (What waits is closed by its line.)
+    const b = el.matches('.queue-rows') ? document.querySelector('.queue-fold') : el.querySelector('[aria-label="Close"]');
     const r = b?.getBoundingClientRect();
     return !b || b.contains(document.elementFromPoint(r!.x + r!.width / 2, r!.y + r!.height / 2));
   };
@@ -176,8 +177,10 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
     for (const f of ['total.ts', 'total.test.ts', 'Total.tsx', 'totals.md', 'total.css', 'totalled.ts', 'total-old.ts']) writeFileSync(join(ah.dir, 'files', `Opens ${name} ${whole}`.replace(/\W/g, '-'), f), 'x\n');
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'SLOW 60000 refactor', enter: true } })).status, 200);
     await until(async () => (await windowOf(uid))?.status === 'busy', 20_000, 'working');
+    for (const text of ['Then tag it', 'And tell support', 'Then the docs', 'Then the site', 'And the notes']) assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).status, 200);
     const { ctx, page, errors, box, words } = await open(options, uid);
     const press = (l: Locator) => (name === 'desktop' ? l.click() : l.tap());
+    await box.locator('.queue-behind', { hasText: '+4' }).waitFor();
     await words.fill(lines(14));
     if (whole) {
       await press(box.getByRole('button', { name: 'All the height for your message' }));
@@ -195,7 +198,9 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
       const { rows, out } = await outOfReach(lid);
       assert.deepEqual(out, [], `${what}: out of reach`);
       assert.ok(rows >= atLeast, `${what}: ${rows} rows`);
-      assert.ok((await at(lid)).height >= Math.min(132, await lid.evaluate((el) => el.scrollHeight)), `${what}: room for three rows of it`);
+      // (On its side, with a line for what waits too, three lines of your words come first.)
+      const least = options === sideways ? 110 : 132;
+      assert.ok((await at(lid)).height >= Math.min(least, await lid.evaluate((el) => el.scrollHeight)), `${what}: room for three rows of it: ${(await at(lid)).height}`);
       assert.deepEqual([await at(box), await at(said)], stood, `${what}: nothing else moves`);
     };
     const closed = async (what: string, lid: Locator) => {
@@ -207,6 +212,7 @@ for (const [name, options] of [['desktop', desktop], ['phone', phone], ['phone o
       ['what + holds', box.getByRole('button', { name: 'Add to message' }), 5],
       ['when it goes', box.locator('.composer-when'), 2],
       ['the settings', box.getByRole('button', { name: /^Session settings/ }), 3],
+      ['what waits', box.locator('.queue-fold'), 15],
     ] as const) {
       await press(button);
       const lid = box.locator('.popover.up');

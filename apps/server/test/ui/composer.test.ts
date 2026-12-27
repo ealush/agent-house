@@ -1200,9 +1200,12 @@ test('phone: a queued message edited and queued again goes back to its place', {
     assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/send`, { body: { text } })).json().outcome, 'queued');
   }
   const { ctx, page, composer, input, errors } = await open(devices['iPhone 15 Pro'], uid, 'dark');
+  const line = composer.locator('.queue-fold');
+  await line.getByText('+2').waitFor();
+  await line.tap();
   const tray = page.getByRole('list', { name: 'Queued messages' });
   await tray.getByRole('listitem').filter({ hasText: 'third' }).waitFor();
-  await tray.getByRole('listitem').filter({ hasText: 'second' }).getByRole('button', { name: 'Edit', exact: true }).tap();
+  await tray.getByRole('button', { name: 'Change: second', exact: true }).tap();
   await until(async () => (await input.inputValue()) === 'second', 5000, 'the middle one back in the box');
   await input.fill('second, reworded');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-edit.png') });
@@ -1211,7 +1214,9 @@ test('phone: a queued message edited and queued again goes back to its place', {
   let order = '';
   await until(async () => (order = JSON.stringify((await http(ah, 'GET', `/api/sessions/${uid}/queue`)).json().map((q: any) => q.text))) === placed, 8000, 'back in its place')
     .catch(() => assert.fail(`the queue reads ${order}`));
-  await until(async () => JSON.stringify(await tray.locator('.queue-text').allInnerTexts()) === placed, 8000, 'the tray shows it in its place');
+  await line.getByText('+2').waitFor();
+  await line.tap();
+  await until(async () => JSON.stringify(await tray.locator('.queue-text').allInnerTexts()) === placed, 8000, 'the list shows it in its place');
   assert.deepEqual(await tray.locator('.queue-number').allInnerTexts(), ['1', '2', '3'], 'numbered as they go');
   if (shots) await page.screenshot({ path: join(shots, 'phone-queue-edit-placed.png') });
   assert.deepEqual(errors, []);

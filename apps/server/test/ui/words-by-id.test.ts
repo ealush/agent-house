@@ -69,10 +69,8 @@ async function busy(uid: string, ms: number) {
   await until(async () => (await windows(ah)).find((w) => w.uid === uid)?.status === 'busy', 15_000, 'working');
 }
 async function pressEdit(page: Page, text: string) {
-  const row = page.locator('.queue-row', { hasText: text });
-  if (!(await row.isVisible())) await page.locator('.queue-fold').click();
-  await row.hover();
-  await row.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.locator('.queue-fold[aria-expanded=false]').click();
+  await page.locator('.queue-row', { hasText: text }).getByRole('button', { name: /^Change/ }).click();
 }
 /** The host takes it out of the queue, and says so to nobody. */
 async function unanswered(ctx: BrowserContext, after: (r: Route) => unknown) {

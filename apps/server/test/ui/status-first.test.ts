@@ -107,7 +107,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     await page.locator('.tool-head', { hasText: 'Testing' }).click();
     await page.locator('.tool-body', { hasText: 'pnpm test payments' }).waitFor();
     await page.locator('.tool-head').click();
-    await page.locator('.queue-text').waitFor();
+    await page.locator('.composer .queue-words', { hasText: 'Review refunds' }).waitFor();
     // Stop and the queue are at the box: the header doesn't say them again.
     await page.locator('.composer .send-btn.stop').waitFor();
     assert.equal(await page.locator('.session-head :is(.stop-btn, .queue-link)').count(), 0);
@@ -118,7 +118,7 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
       await page.locator('.queue-dock .queue-text').waitFor();
       assert.equal(await page.locator('.queue-text').count(), 1);
       await page.getByRole('button', { name: 'Close panel' }).click();
-      await page.locator('.queue-tray + .composer').waitFor();
+      await page.locator('.composer .queue-words').waitFor();
     }
     // A toast never covers what you type in: above the composer on a desktop, at the top on a phone.
     // A pointer that was already resting there doesn't keep it.
@@ -141,6 +141,9 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     assert.equal(await box.getAttribute('dir'), 'rtl');
     if (width > 500) await box.press('Enter');
     else await page.locator('.composer .send-btn').click();
+    // It's behind the one that waits at once, before the host has answered.
+    await page.locator('.queue-behind', { hasText: '+1' }).waitFor();
+    await page.locator('.queue-fold').click();
     await page.locator('.queue-row.pending').waitFor();
     assert.equal(await page.locator('.queue-text').count(), 2);
     hold.resolve();
@@ -154,6 +157,8 @@ test('a chief, a question and one queue from the Inbox through a mixed-script se
     await failed.waitFor();
     assert.equal(await box.inputValue(), retry);
     await page.locator('.composer .send-btn').click(); // its words are in the box, so it's sent from there
+    await page.locator('.queue-behind', { hasText: '+2' }).waitFor();
+    await page.locator('.queue-fold[aria-expanded=false]').click();
     await page.locator('.queue-row:not(.pending) .queue-text', { hasText: retry }).waitFor();
     assert.equal(await failed.count(), 0);
     assert.deepEqual(sent, [message, retry, retry]);

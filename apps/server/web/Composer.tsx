@@ -22,7 +22,7 @@ import { addOutgoing, askedById, dropFailed, failedSends, failSend, flights, for
 import { OtherWords, withoutLost } from './OtherWords.tsx';
 import { dropOther, keepOther, letGo, onCleared, onWords, othersOf, wordsVersion, type Words } from './words.ts';
 import { onlyHeld } from './pageChange.ts';
-import { QueueRoom } from './QueueRoom.tsx';
+import { QueueStandIn } from './QueueRoom.tsx';
 import type { QueueTrayHandle } from './QueueTray.tsx';
 import { putBack } from './requeue.ts';
 import { forNow, forOf, keepFor, OLD, stillFor, type For } from './writtenFor.ts';
@@ -171,6 +171,9 @@ const places = new Map<string, { at: number; text: string }>();
 const attachments = new Map<string, Attachment[]>();
 /** Per session: the chips over the words (a reused prompt, a long paste). */
 const snippetsBy = new Map<string, Snippet[]>();
+/** What can be open over your words. */
+type Lid = 'add' | 'when' | 'settings' | 'queue';
+
 // A queued message taken out to edit: the one it goes back in front of when it's
 // queued again. Let go once the box is emptied, so a later message isn't moved for it.
 const requeueBefore = new Map<string, string>();
@@ -246,6 +249,8 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const turn = useTurn(w, target);
   const working = turn.kind === 'working';
   const outbox = useOutbox(target);
+  /** What you've just sent that goes in later: the queue's own part, which says it, may still be on its way. */
+  const yoursWait = outbox.filter((o) => o.state === 'queued');
 
   // An upload can finish after you've moved to another session: it lands in that
   // session's list, which this box shows only while it's the one open.
@@ -464,16 +469,16 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     });
   }, !isShell && !chief);
   const { suggesting } = picker;
-  // One thing is open over your words at a time: what + holds, when they go, the settings, or what you're naming.
-  const [lid, setLid] = useState<'add' | 'when' | 'settings' | null>(null);
+  // One thing is open over your words at a time: what + holds, when they go, the settings, what waits, or what you're naming.
+  const [lid, setLid] = useState<Lid | null>(null);
   const dismiss = useRef(completion.dismiss);
   dismiss.current = completion.dismiss;
   const lids = useMemo(() => {
-    const set = (which: 'add' | 'when' | 'settings') => (open: boolean) => {
+    const set = (which: Lid) => (open: boolean) => {
       if (open) dismiss.current();
       setLid((now) => (open ? which : now === which ? null : now));
     };
-    return { add: set('add'), when: set('when'), settings: set('settings') };
+    return { add: set('add'), when: set('when'), settings: set('settings'), queue: set('queue') };
   }, []);
   const syncCaret = () => {
     setCaret(area.current?.selectionStart ?? 0);
@@ -1042,9 +1047,13 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     const el = form.current!;
     const { top, bottom, height } = el.getBoundingClientRect();
     const head = parseFloat(getComputedStyle(el).getPropertyValue('--mobile-header-height')) || 64;
-    const over = filling || (!!lid && box && height > 150 && top - head < 240);
+    const foot = bottom - el.querySelector('.composer-actions')!.getBoundingClientRect().top;
+    // What waits is closed by its line at the box's top: that stays in sight over the list.
+    const most = lid === 'queue' ? height - foot - 56 : 999;
+    const over = filling || (!!lid && box && height > 150 && top - head < Math.min(240, most));
     el.toggleAttribute('data-over', over);
-    el.style.setProperty('--under', `${over ? bottom - el.querySelector('.composer-actions')!.getBoundingClientRect().top : height}px`);
+    el.style.setProperty('--under', `${over ? foot : height}px`);
+    el.style.setProperty('--most', `${most}px`);
     if (filling && naming) void wholeBox().then((m) => m.caretInSight(area.current!));
   }, [lid, naming, filling, text]);
   // Your words wait for the turn's end unless you choose otherwise, for this message and this turn only: the page may
@@ -1150,7 +1159,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   useEffect(() => {
     if (!asksWhen) lids.when(false);
   }, [asksWhen]);
-  const lidOf = useMemo(() => ({ add: { open: lid === 'add', set: lids.add }, when: { open: lid === 'when', set: lids.when } }), [lid, lids]);
+  const lidOf = useMemo(() => ({ add: { open: lid === 'add', set: lids.add }, when: { open: lid === 'when', set: lids.when }, queue: { open: lid === 'queue', set: lids.queue } }), [lid, lids]);
   const agentName = launch.preset?.name ?? 'the agent';
   // + in the box's leading corner, on every width (the app's AttachMenu): the same element from key
   // to key (its items reach the newest recall).
@@ -1256,26 +1265,6 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
     {w?.cwdGone && !isShell && !chief && (
       <p className="folder-gone" role="status">This session's folder is gone. The agent can't read or change files in it.</p>
     )}
-    {w && !chief && (
-      <Suspense fallback={!queueSlot && w.queued + w.unsent > 0 ? <QueueRoom uid={w.uid} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
-      <QueueTray
-        key={target}
-        ref={tray}
-        asks={w.status === 'waiting' && !!w.ask}
-        slot={queueSlot}
-        client={client}
-        uid={target}
-        queued={w.queued}
-        notSent={w.unsent}
-        heldReason={w.queueHeld?.reason}
-        heldSince={w.queueHeld?.since}
-        canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
-        undoes={canUndoDelete(features(w.host), 2)}
-        onChange={onTrayChange}
-        on={machine}
-      />
-      </Suspense>
-    )}
     <form
       ref={form}
       className={`composer ${!isShell && !chief ? 'message-box' : ''} ${compact ? 'mobile' : ''} ${isShell ? 'cmd' : ''} ${chief ? 'chief' : ''} ${listening ? 'listening' : ''} ${working && !isShell ? 'thinking' : ''}`}
@@ -1284,7 +1273,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
       data-open={open ? '' : undefined}
       data-stops={stops ? '' : undefined}
       data-long={long ? '' : undefined}
-      data-lid={box && (lid || naming) ? '' : undefined}
+      data-lid={(box || lid === 'queue') && (lid || naming) ? '' : undefined}
       data-naming={naming ? '' : undefined}
       aria-label={isShell ? 'Command composer' : 'Message composer'}
       onSubmit={(e) => {
@@ -1299,6 +1288,28 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
         else submit(stops && at !== 'send');
       }}
     >
+      {w && !chief && (
+        <Suspense fallback={!queueSlot && w.queued + w.unsent + yoursWait.length > 0 ? <QueueStandIn client={client} uid={w.uid} mine={yoursWait} queued={w.queued} unsent={w.unsent} heldReason={w.queueHeld?.reason} heldSince={w.queueHeld?.since} /> : null}>
+          <QueueTray
+            key={target}
+            ref={tray}
+            held={lidOf.queue}
+            works={working}
+            asks={w.status === 'waiting' && !!w.ask}
+            slot={queueSlot}
+            client={client}
+            uid={target}
+            queued={w.queued}
+            notSent={w.unsent}
+            heldReason={w.queueHeld?.reason}
+            heldSince={w.queueHeld?.since}
+            canResume={(features(w.host)?.resumeInPlace ?? 0) > 0}
+            undoes={canUndoDelete(features(w.host), 2)}
+            onChange={onTrayChange}
+            on={machine}
+          />
+        </Suspense>
+      )}
       {failures.map((f) => (
         <div key={f.id} className="failed-draft" role="status">
           <span className="hint" title={f.maybe && !f.named ? 'Check the conversation before sending it again.' : undefined}>{f.maybe ? 'May have been sent' : f.asked ? 'Not sent: it asked something since' : 'Not sent'}</span>

@@ -363,7 +363,7 @@ test('desktop: when it goes by keys; Enter does what Send says; the choice is fo
   await page.waitForTimeout(PAUSE_MS + 100);
   await page.keyboard.press('Enter');
   await until(() => calls.length === 1, 5000, 'sent');
-  await page.locator('.queue-row:not(.pending)').waitFor();
+  await page.locator('.composer .queue-words').waitFor();
   assert.deepEqual(calls, ['send'], 'it waits its turn');
   await words.fill('Now, please');
   await when.click();
@@ -741,7 +741,7 @@ test('phone: Send held asks when it goes and sends nothing; pressed, it sends', 
   await until(() => calls.length === 1, 5000, 'pressed, it sends');
   assert.deepEqual(calls, ['send']);
   // What opens is over the messages that wait, every row of it under your finger.
-  await page.locator('.queue-row:not(.pending)').waitFor();
+  await page.locator('.composer .queue-words').waitFor();
   await words.fill('And the fonts');
   for (const [from, name] of [[box.locator('.composer-when'), 'When it goes'], [box.getByRole('button', { name: 'Add to message' }), 'Add to message']] as const) {
     await from.tap();

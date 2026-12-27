@@ -6799,7 +6799,7 @@ ul.queue-items {
     padding: 6px;
   }
 
-  :root .composer:not([data-grown], [data-open], [data-lid], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft)) {
+  :root .composer:not([data-grown], [data-open], [data-lid], .composer-like, :has(.composer-files, .composer-snippets, .composer-from, .failed-draft, .queue-tray)) {
     border-radius: var(--radius-full);
   }
 }
@@ -6962,7 +6962,7 @@ ul.queue-items {
   background: color-mix(in srgb, var(--text) 9%, transparent);
 }
 
-.composer.message-box :is(.popover.up, .suggest) {
+:is(.composer.message-box :is(.popover.up, .suggest), .composer .queue-rows.popover) {
   inset-inline: 0;
   bottom: 100%;
   min-width: 0;
@@ -6986,6 +6986,10 @@ ul.queue-items {
 /* Too little room over the box, or none: over its words, on its bottom line. */
 .composer.message-box[data-over] :is(.popover.up, .suggest) {
   bottom: var(--under);
+}
+
+.composer.message-box[data-over] .queue-rows.popover {
+  --lid: min(420px, var(--most));
 }
 
 /* What you're naming takes its room from the words. */
@@ -7445,108 +7449,86 @@ ul.queue-items {
   margin: 0 8px calc(6px + var(--safe-pad));
 }
 
-/* Queued follow-ups, a card of their own over the composer, as the app's: what waits is neither the
-   conversation nor what you're typing. Warmed with the accent: these are yours, waiting their turn. Its marks and
-   numbers stand over the box's plus, its words over the box's words, its last button over Send. */
+/* What waits, in the box over your words (QueueTray.tsx): one line, the next one's words, and behind it the edges of
+   what's behind it. As high for one as for ten, so nothing moves as they come and go. */
 .queue-tray {
-  --queue-edge: 47px;
-  --queue-in: 0px;
-  --muted: var(--queue-muted);
-  --danger: var(--queue-danger);
-  container: queue / inline-size;
-  /* Its head stays over its rows, not over what opens from the box under it. */
-  isolation: isolate;
   flex: none;
-  list-style: none;
-  margin: 8px 16px;
-  padding: 0 0 4px;
-  max-height: min(44vh, 300px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line));
-  border-radius: var(--corner-composer);
-  background: var(--queue);
+  min-width: 0;
+  padding-top: 8px;
 }
 
-/* The phone's box has more room before its plus. */
-.mobile-composer-dock > .queue-tray {
-  --queue-edge: 49px;
-  --queue-in: 5px;
+.queue-tray[data-behind='-1'] {
+  padding-top: 0;
 }
 
-.session-main > .queue-tray {
-  width: var(--col);
-  margin: 8px auto;
+.queue-fold::before,
+.queue-fold::after {
+  position: absolute;
+  height: 16px;
+  border-radius: var(--corner-block) var(--corner-block) 0 0;
+  background: inherit;
+  clip-path: inset(0 0 12px);
 }
 
-.queue-tray + .composer,
-.session-main > .queue-tray + .composer {
-  margin-top: 0;
+.queue-tray:is([data-behind='1'], [data-behind='2']) > .queue-fold::after {
+  content: '';
+  inset: -4px 8px auto;
 }
 
-.narrow .queue-tray {
-  width: auto;
-  margin: 0 10px 8px;
-}
-
-.mobile-composer-dock > .queue-tray {
-  flex: 0 1 auto;
-  min-height: 40px;
-  width: min(var(--measure-prose), 100%);
-  margin: 0 0 8px;
-  max-height: min(38dvh, 320px);
-  scroll-padding-block: 56px 12px;
-}
-
-/* The tray's head: what's next and how many, folding the rows away, and Send now. It stays as the rows scroll. */
-.queue-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 48px;
-  padding: 6px 7px 3px 0;
-  background: var(--queue);
-}
-
-.queue-tray.folded {
-  padding-bottom: 0;
-}
-
-.queue-tray.folded .queue-head {
-  padding-block: 3px;
+.queue-tray[data-behind='2'] > .queue-fold::before {
+  content: '';
+  inset: -8px 18px auto;
+  opacity: 0.6;
 }
 
 .queue-fold {
-  flex: 1;
-  min-width: 0;
+  position: relative;
   display: flex;
   align-items: center;
-  padding: 0;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 44px;
+  padding: 0 14px;
   border: 0;
-  border-radius: var(--corner-row);
-  background: none;
-  color: var(--muted);
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
   font: inherit;
+  font-size: var(--type-14);
   text-align: start;
   cursor: pointer;
 }
 
-.queue-mark,
-.queue-grip,
-.queue-grip-slot {
-  flex: none;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: var(--queue-edge);
-  padding-inline-start: var(--queue-in);
+:where(:root:not([data-touch])) .queue-fold:hover {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
 }
 
-.queue-mark {
-  color: var(--queue-ink);
+/* Open, it says how they go in, and closes them: under the finger that opened it. */
+.queue-fold[aria-expanded='true'] {
+  background: none;
+}
+
+.queue-label,
+.queue-behind,
+.queue-fold > .icon {
+  flex: none;
+  color: var(--queue-muted);
+}
+
+.queue-behind {
+  font-size: var(--type-13);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.queue-fold > .icon {
+  rotate: 180deg;
+  transition: rotate var(--dur-1) var(--ease-fade);
+}
+
+.queue-fold[aria-expanded='true'] > .icon {
+  rotate: 0deg;
 }
 
 .queue-said {
@@ -7556,116 +7538,88 @@ ul.queue-items {
   flex-direction: column;
 }
 
-.queue-title {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: var(--type-13);
-  font-weight: 600;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.queue-title .icon,
-.queue-all .icon {
-  flex: none;
-  color: var(--muted);
-  transition: rotate var(--dur-1) var(--ease-fade);
-}
-
-.queue-tray.folded .queue-title .icon {
-  rotate: -90deg;
-}
-
+.queue-words,
 .queue-line {
-  font-size: var(--type-12);
-  color: var(--muted);
-}
-
-.queue-tray.folded .queue-line {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The accent's tint, not its fill: the box's Send is the one filled button. */
-.queue-now {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 30px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--queue-tint);
-  color: var(--queue-ink);
-  font: inherit;
-  font-size: var(--type-13);
+.queue-words {
   font-weight: 600;
-  cursor: pointer;
 }
 
-.queue-now .icon {
-  fill: currentColor;
-}
-
-:where(:root:not([data-touch])) .queue-now:hover {
-  background: var(--queue-tint-over);
-}
-
-/* A phone's head says when they go on one line. */
-.narrow .queue-head {
-  gap: 4px;
-}
-
-.narrow .queue-now {
-  gap: 4px;
-  padding-inline: 10px;
+.queue-line {
+  color: var(--queue-muted);
   font-size: var(--type-12);
+}
+
+.queue-fold[aria-expanded='true'] .queue-line {
+  font-size: var(--type-13);
+}
+
+/* All of them, open over your words, or in the side panel's Queue. */
+.queue-rows,
+.queue-maybes {
+  container: queue / inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px;
+  list-style: none;
+}
+
+.queue-maybes {
+  padding: 0 0 8px;
+}
+
+.queue-dock .queue-rows {
+  padding: 0;
 }
 
 .queue-row {
   display: flex;
   align-items: center;
-  min-height: 32px;
-  padding-inline-end: 7px;
-  color: var(--muted);
+  min-height: 44px;
+  border-radius: var(--corner-block);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--queue-muted);
 }
 
-:where(:root:not([data-touch])) .queue-row:hover {
-  background: color-mix(in srgb, var(--accent) 5%, transparent);
+:where(:root:not([data-touch])) .queue-row:not(.unsent, .pending):hover {
+  background: color-mix(in srgb, var(--text) 13%, transparent);
 }
 
-/* Its place in the queue, and with two or more its handle: a pointer over the row, or the keyboard, shows the grip there. */
-.queue-number {
+.queue-grip,
+.queue-grip-slot {
+  flex: none;
   display: grid;
   place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding-inline: 4px;
-  border-radius: var(--radius-full);
-  background: var(--queue-tint);
-  color: var(--queue-ink);
-  font-size: var(--type-11);
-  font-weight: 700;
+  align-self: stretch;
+  box-sizing: border-box;
+  width: 44px;
+}
+
+/* Its place, and with two or more its handle: a pointer over the row, or the keyboard, shows the grip there. */
+.queue-number {
+  font-size: var(--type-13);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
-.queue-row.pending .queue-number {
+.queue-row.pending :is(.queue-number, .queue-text) {
   opacity: 0.6;
 }
 
 .queue-grip {
-  align-self: stretch;
-  padding-block: 0;
-  padding-inline-end: 0;
+  padding: 0;
   border: 0;
-  border-radius: var(--corner-icon);
+  border-radius: var(--corner-block);
   background: none;
-  color: var(--text);
+  color: inherit;
   cursor: grab;
-  /* A drag on touch moves the row, never scrolls the tray. */
+  /* A drag on touch moves the row, never scrolls the list. */
   touch-action: none;
 }
 
@@ -7673,9 +7627,9 @@ ul.queue-items {
   grid-area: 1 / 1;
 }
 
-/* Its ring inside the card, which would cut it. */
-.queue-grip:focus-visible {
-  outline-offset: -4px;
+.queue-grip:focus-visible,
+.queue-take:focus-visible {
+  outline-offset: -3px;
 }
 
 .queue-grip > .icon {
@@ -7701,7 +7655,7 @@ ul.queue-items {
 .queue-row.dragging {
   position: relative;
   z-index: 1;
-  background: color-mix(in srgb, var(--accent) 10%, var(--queue));
+  background: color-mix(in srgb, var(--text) 16%, var(--fill, var(--reading)));
   box-shadow: 0 4px 14px color-mix(in srgb, var(--shadow) 40%, transparent);
 }
 
@@ -7709,7 +7663,24 @@ ul.queue-items {
   cursor: grabbing;
 }
 
-/* Two lines of a message, clear of the next one's; a row of one line is no taller for it. */
+/* Its words: pressed, they're in the box again. */
+.queue-take {
+  flex: 1;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--corner-row);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+/* Two lines of a message. */
 .queue-text {
   flex: 1;
   min-width: 0;
@@ -7717,17 +7688,10 @@ ul.queue-items {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+  margin-block: 8px;
   white-space: pre-line;
   overflow-wrap: anywhere;
   color: var(--text);
-}
-
-.queue-row > .queue-text {
-  margin-block: 5px;
-}
-
-.queue-row.pending .queue-text {
-  opacity: 0.6;
 }
 
 .queue-body {
@@ -7735,35 +7699,35 @@ ul.queue-items {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  padding-block: 4px;
+  padding-block: 8px;
 }
 
 .queue-body > .queue-text {
   flex: none;
+  margin-block: 0;
 }
 
 /* What another session or the host sent, in its place in the queue (server/queue.ts). */
-.queue-row.theirs .queue-text {
-  color: var(--muted);
-}
-
 .queue-from {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--type-12);
-  color: var(--muted);
 }
 
 .queue-from b {
   font-weight: 600;
-  color: var(--queue-ink);
+  color: var(--text);
+}
+
+.queue-row.theirs .queue-text {
+  color: inherit;
 }
 
 /* Typed in and never seen to arrive. */
 .queue-row.unsent .queue-grip-slot,
 .queue-unsent {
-  color: var(--danger);
+  color: var(--queue-danger);
 }
 
 .queue-unsent {
@@ -7775,59 +7739,14 @@ ul.queue-items {
   display: flex;
   align-items: center;
   gap: 4px;
-  margin-inline-start: 12px;
+  margin-inline: 8px 6px;
 }
 
 .queue-state {
   flex: none;
+  padding-inline-end: 8px;
   font-size: var(--type-12);
-  color: var(--muted);
   font-variant-numeric: tabular-nums;
-}
-
-/* A message on its way into the queue: what's said of it stands where its buttons will be. */
-.queue-room {
-  visibility: hidden;
-}
-
-.queue-acts.coming {
-  display: grid;
-  align-items: center;
-  justify-items: end;
-}
-
-.queue-acts.coming > * {
-  grid-area: 1 / 1;
-  margin: 0;
-}
-
-/* The rest of them, or fewer again: its words where the rows' are. */
-.queue-all {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 0 12px 0 0;
-  border: 0;
-  border-radius: var(--corner-row);
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  font-size: var(--type-12);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.queue-all .icon {
-  box-sizing: content-box;
-  padding-inline: calc((var(--queue-edge) + var(--queue-in) - 1em) / 2) calc((var(--queue-edge) - var(--queue-in) - 1em) / 2);
-}
-
-.queue-all[aria-expanded='true'] .icon {
-  rotate: 180deg;
-}
-
-:where(:root:not([data-touch])) .queue-all:hover {
-  color: var(--text);
 }
 
 /* A finger's buttons, side by side: 44 each way. */
@@ -7838,16 +7757,12 @@ ul.queue-items {
 
 :root[data-touch] .queue-acts {
   gap: 0;
-  margin-inline-start: 4px;
+  margin-inline: 0;
 }
 
-/* It stops the agent's turn; the one beside it only opens the message. */
+/* It stops the agent's turn, or sends again; the one beside it doesn't. */
 :root[data-touch] .queue-row .queue-steer {
   margin-inline-end: 8px;
-}
-
-:root[data-touch] .queue-row {
-  padding-inline-end: 6px;
 }
 
 /* A column narrower than a phone's, beside an iPad's open panel: the words have its width, and the buttons are under
@@ -7858,29 +7773,19 @@ ul.queue-items {
     justify-content: flex-end;
   }
 
-  .queue-row > :is(.queue-text, .queue-body) {
+  .queue-row > :is(.queue-grip, .queue-grip-slot) {
+    width: 40px;
+  }
+
+  .queue-row > :is(.queue-take, .queue-body) {
     flex: 1 1 auto;
-    max-width: calc(100% - var(--queue-edge));
+    max-width: calc(100% - 40px);
   }
 }
 
-/* Its place while its messages are read (QueueRoom): the rows' room, nothing in them. */
-.queue-tray.waiting {
-  position: relative;
-}
-
-.queue-tray.waiting :is(.queue-number, .icon-btn, .queue-now) {
-  visibility: hidden;
-}
-
-.queue-unread {
-  position: absolute;
-  inset: auto 0 8px;
-  text-align: center;
-}
-
-.queue-tray.folded > .queue-unread {
-  position: static;
+/* Its place while its messages are read (QueueRoom). */
+.queue-tray.waiting .queue-fold {
+  cursor: default;
 }
 
 /* Over the message box, when nothing is at the session's folder any more: said quietly, on the page's own ground. */
@@ -8245,6 +8150,12 @@ ul.queue-items {
 :root[data-keyboard] .mobile-composer-dock.floating .composer.message-box.mobile textarea {
   --box-room: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 120px));
   max-height: min(calc(13 * 24rem / 14 + 20px), max(48px, min(84px, calc(var(--box-room) - 150px)), calc(var(--box-room) - 230px)));
+}
+
+/* What waits has a line of it. */
+.composer.message-box.mobile:has(.queue-fold) textarea,
+:root[data-keyboard] .mobile-composer-dock.floating .composer.message-box.mobile:has(.queue-fold) textarea {
+  --box-room: calc(var(--keyboard-vh, 100dvh) - var(--safe-top) - var(--mobile-header-height, 120px) - 44px);
 }
 
 /* All the height there is (wholeBox.ts): the words have what the bottom line leaves. */
@@ -8816,13 +8727,6 @@ ul.queue-items {
   height: calc(max(8px, var(--safe-bottom)) + 28px);
   background: linear-gradient(to top, var(--canvas, var(--bg)) max(8px, var(--safe-bottom)), transparent);
   pointer-events: none;
-}
-/* With a queue over the box, two cards and the space between them: the conversation ends over the first,
-   and none of it runs on between the two or at their corners. */
-.mobile-composer-dock.floating:has(> .queue-tray)::before {
-  inset: 8px 0 0;
-  height: auto;
-  background: var(--canvas, var(--bg));
 }
 .mobile-composer-dock > * {
   pointer-events: auto;
@@ -15397,9 +15301,6 @@ label:has(> input[type='checkbox'][switch]) {
   .tool-head,
   .tool-fold,
   .reasoning-head,
-  .queue-fold,
-  .queue-now,
-  .queue-all,
   .keymap-bind,
   .diff-file,
   .ctx-line,
@@ -15431,9 +15332,6 @@ label:has(> input[type='checkbox'][switch]) {
   .tool-head,
   .tool-fold,
   .reasoning-head,
-  .queue-fold,
-  .queue-now,
-  .queue-all,
   .keymap-bind,
   .diff-file,
   .ctx-line,
@@ -15454,10 +15352,10 @@ label:has(> input[type='checkbox'][switch]) {
 :root[data-touch] :is(.tool:has(+ .tool) > .tool-head, .app:not(.narrow) .session-line .name)::after {
   inset-block-end: 0;
 }
-:root[data-touch] :is(.tool + .tool > .tool-head, .session-meta .pill, .queue-all, .ctx-line)::after {
+:root[data-touch] :is(.tool + .tool > .tool-head, .session-meta .pill, .ctx-line)::after {
   inset-block-start: 0;
 }
-:root[data-touch] :is(.session-meta .pill, .queue-all)::after {
+:root[data-touch] .session-meta .pill::after {
   inset-block-end: min(0px, calc(100% - var(--hit)));
 }
 /* A path's folders stand side by side, each in its own width and half the slash, and its bar scrolls:

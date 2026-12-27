@@ -542,13 +542,19 @@ still: the header's ring and the conversation's "Working" line say so.
 - Enter sends, Shift+Enter is a new line; Enter in an empty composer steers
   the top queued message; Esc in an empty composer stops the turn. Neither does so within 700 ms of a key that
   did something (sent, answered, closed a menu or a dialog), nor as that key repeats.
-- **Queue tray** above the box while anything is queued (SES-6): a card of its own, clear of the
-  conversation and of the box, drawn as the app's: warmed with the accent, its marks over the box's plus and its
-  words over the box's. Its head says how many wait and when they go, folds the rows away and has **Send now**
-  for the next one. In the app what you just added is named there for a moment, also folded or with no room for the
-  queue (a phone on its side, the keyboard up): a message is never in neither place. Each row has its place's number, which with two or more is the handle it's dragged by, two
-  lines of its words, and Send now, Edit and Remove beside them (under them in a column
-  narrower than a phone's).
+- **What waits** (SES-6) is one line in the box, over your words, as high for one message as for five: "Next", the
+  first one's words, and how many are behind it ("+2"). It says why instead when something holds them, and "Queuing…" while
+  one is on its way. What you send stands in it from the first frame: with others before it, the line says "Queued" and its words
+  until the host has it, 5 s at least, then "Next" again; also held sideways, with the connection lost, and while the queue's own
+  part is still loading. Sent as the turn had ended without the page knowing, it goes from the line into the conversation, with no
+  moment in neither. Pressed, the messages open over the conversation, which stays where it is, as does the box: each with its
+  place's number, which with two or more is the handle it's dragged by (↑ and ↓ on it too), two lines of its words, a bolt
+  that sends that one now, and Remove, 44 px each for a finger. While a turn is on the bolt's name is **Stop and send this now**, else
+  **Send this now**. A message pressed comes into the box to be changed, and goes back to its place. Another session's message
+  isn't yours to change; it can be sent now or removed, and the line says whose it is ("Chips padding finished its turn"). (Enter in an empty box sends the first one now.) An Enter held, or pressed twice, does one thing here: Remove takes out that one, and Undo wants an Enter of its own. The line pressed again, Escape,
+  a press outside, writing on, or anything else opened from the box closes it. One that may not have arrived stays in sight above the line. The app has a card of its own over the box,
+  warmed with the accent, with **Send now** in its head for the next one. What you just added is named there for a moment, also folded or with no room for the
+  queue (a phone on its side, the keyboard up): a message is never in neither place.
 - **Its folder is gone** (the window's `cwdGone`, there while nothing is at its `cwd`): a quiet line over the box says so, and
   that the agent can't read or change files in it. You can still write to it.
 - **Draft** kept on the host (CON-4), and whose it is as the host knows it: "Sender unknown" when it can't say, and no session writes one; "from iPhone" when it came from another
