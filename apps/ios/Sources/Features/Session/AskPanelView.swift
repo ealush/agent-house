@@ -734,10 +734,7 @@ final class RowCursor {
     var index: Int?
     var sent: String?
 
-    func move(_ by: Int, count: Int) {
-        guard count > 0 else { return }
-        index = index.map { max(0, min(count - 1, $0 + by)) } ?? 0
-    }
+    func move(_ by: Int, among standing: [Int]) { index = AnswerRing.moved(index, by: by, among: standing) }
 }
 
 /// Approve / Deny for a plain permission prompt (or Reply when it needs words). With the
@@ -937,7 +934,7 @@ struct ScreenChoicesView: View {
     private var sent: String? { cursor.sent ?? target.answering }
 
     var body: some View {
-        let sent = sent
+        let sent = sent, ring = AnswerRing.on(cursor.index, among: Self.standing(shown, of: options))
         VStack(alignment: .leading, spacing: AnswerLayout.apart) {
             ForEach(Array(shown.enumerated()), id: \.element.key) { index, option in
                 Button {
@@ -951,7 +948,7 @@ struct ScreenChoicesView: View {
                         sending: sent == option.key
                     )
                 }
-                .answer(look: index == primary ? .filled : .plain, ring: keys.focused && cursor.index == index)
+                .answer(look: index == primary ? .filled : .plain, ring: keys.focused && ring.map { options[$0].key } == option.key)
                 .disabled(sent != nil)
                 .modifier(StepsBack(on: sent != nil && sent != option.key))
             }
@@ -960,15 +957,20 @@ struct ScreenChoicesView: View {
         .background(KeyHandler(keys: keys) { [cursor, options, shown, target, leave] key in Self.key(key, cursor: cursor, options: options, shown: shown, target: target, leave: leave) })
     }
 
+    private static func standing(_ shown: [AskDTO.ScreenOption], of options: [AskDTO.ScreenOption]) -> [Int] {
+        options.indices.filter { index in shown.contains { $0.key == options[index].key } }
+    }
+
     /// `options`: all it has, which its numbers count; `shown`: those that stand here.
     private static func key(_ key: AskKey, cursor: RowCursor, options: [AskDTO.ScreenOption], shown: [AskDTO.ScreenOption], target: AskTarget, leave: () -> Void) -> Bool {
         func stands(_ option: AskDTO.ScreenOption) -> Bool { shown.contains { $0.key == option.key } }
+        let standing = standing(shown, of: options)
         switch key {
-        case .up: cursor.move(-1, count: shown.count)
-        case .down: cursor.move(1, count: shown.count)
+        case .up: cursor.move(-1, among: standing)
+        case .down: cursor.move(1, among: standing)
         case .choose:
-            guard let index = cursor.index, let option = shown[safe: index] else { return false }
-            pick(option, cursor: cursor, target: target)
+            guard let index = AnswerRing.on(cursor.index, among: standing) else { return false }
+            pick(options[index], cursor: cursor, target: target)
         case .leave: leave()
         case .digit(let n):
             // A row's own hotkey wins over its position ("(y)" on row 1).

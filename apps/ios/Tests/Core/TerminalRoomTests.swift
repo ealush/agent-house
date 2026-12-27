@@ -154,3 +154,20 @@ private func sizesTold(room: Double, question: Double = 0, request: Int, withYes
     #expect(TerminalLook.end(of: ["words", "──────", ""], cursor: 0) == 2)
     #expect(TerminalLook.end(of: ["words", "", "· one", ""], cursor: 0) == 3)
 }
+
+@Test func theRingStaysOnItsAnswerWhenAYesComesBack() {
+    // Yes, "Yes, don't ask again" and No, with no room for a yes: the ring goes to the No. Then the keyboard goes.
+    let no = AnswerRing.moved(nil, by: 1, among: [2])
+    #expect(AnswerRing.on(no, among: [2]) == 2)
+    #expect(AnswerRing.on(no, among: [0, 1, 2]) == 2)
+    // On a yes that's left out it's on nothing, and an arrow brings it to what stands.
+    let yes = AnswerRing.moved(nil, by: 1, among: [0, 1, 2])
+    #expect(AnswerRing.on(yes, among: [0, 1, 2]) == 0)
+    #expect(AnswerRing.on(yes, among: [2]) == nil)
+    #expect(AnswerRing.on(AnswerRing.moved(yes, by: 1, among: [2]), among: [2]) == 2)
+    // With all of them there it goes one at a time and stops at both ends.
+    let second = AnswerRing.moved(yes, by: 1, among: [0, 1, 2])
+    #expect(AnswerRing.on(second, among: [0, 1, 2]) == 1)
+    #expect(AnswerRing.on(AnswerRing.moved(second, by: 5, among: [0, 1, 2]), among: [0, 1, 2]) == 2)
+    #expect(AnswerRing.on(AnswerRing.moved(second, by: -5, among: [0, 1, 2]), among: [0, 1, 2]) == 0)
+}
