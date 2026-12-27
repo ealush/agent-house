@@ -9,8 +9,9 @@ import { chrome, markReviewed, reviewHost, type ReviewHost } from './reviewHost.
 
 const skip = chrome ? false : 'no Chromium';
 let host: ReviewHost;
-type L = { pr: number; status: string; current: unknown; reviewed: unknown };
-const at = async (n: number): Promise<L> => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json().layers.find((l: L) => l.pr === n);
+type L = { pr: number; status: string; current: unknown; reviewed: unknown; dispatch: { state: string; phase?: string } | null };
+const stack = async (): Promise<{ syncedAt: number; layers: L[] }> => (await http(host.ah, 'GET', `/api/review/stacks/${host.stackId}`)).json();
+const at = async (n: number): Promise<L> => (await stack()).layers.find((l) => l.pr === n)!;
 
 before(async () => {
   if (skip) return;
@@ -22,13 +23,17 @@ before(async () => {
   const pid = host.ah.tmux('display-message', '-p', '-t', w.id, '#{pane_pid}').trim();
   const secret = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').find((e) => e.startsWith('AH_SESSION_TOKEN='))!.slice(17);
   const headers = { 'x-ah-session': host.agentUid!, 'x-ah-session-token': secret };
-  for (const n of [1, 2]) {
+  // Each fix is pushed once its message is typed in: what's pushed while it waits is an earlier turn's.
+  // #1's is the newer: its card stands open in the Inbox, and #2's is a folded line under it.
+  for (const [n, file, text] of [[2, 'd.ts', 'export const d = 2;\n'], [1, 'b.ts', 'export const b = 2;\n']] as const) {
     const sent = await http(host.ah, 'POST', `/api/review/stacks/${host.stackId}/layers/${n}/dispatch`, { token: host.ah.localToken(), headers, body: { text: 'Return 2', targetUid: host.agentUid } });
     assert.equal(sent.status, 200, sent.body);
+    await until(async () => (await at(n)).dispatch?.phase !== 'queued', 40_000, `#${n}'s message, typed in`);
+    // One that had to wait: the host has seen it typed in once it has read the stack again. It looks every few seconds.
+    const typed = Date.now() / 1000;
+    if (sent.json().outcome === 'queued') await until(async () => (await stack()).syncedAt > typed || (await at(n)).dispatch?.phase === 'working', 40_000, `#${n}'s message, seen by the host`);
+    await host.push(n, file, text);
   }
-  // #1's is the newer: its card stands open in the Inbox, and #2's is a folded line under it.
-  await host.push(2, 'd.ts', 'export const d = 2;\n');
-  await host.push(1, 'b.ts', 'export const b = 2;\n');
   await until(async () => (await at(1)).status === 'rereview' && (await at(2)).status === 'rereview', 20_000, 'both came back');
 });
 after(async () => {
