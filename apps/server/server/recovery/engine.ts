@@ -106,7 +106,7 @@ const parse = <T>(s: string, d: T): T => {
 type Mark = { failure?: number; at?: number; notices?: string[]; late?: number; from?: number; until?: number | null };
 const markOf = (row: Row) => parse<Mark>(row.markJson, {});
 /** A limit's notices, as `limitNotice` labels them: the one it was recorded from, and what its screen has said of it since. */
-const noticesOf = (row: Row): string[] => markOf(row).notices ?? [limitNotice(row.evidence, row.createdAt)?.label ?? row.evidence];
+const noticesOf = (row: Row): string[] => markOf(row).notices ?? [limitNotice(row.key.split(':')[0], row.evidence, row.createdAt)?.label ?? row.evidence];
 const together = (a: string[], b: Array<string | null | undefined>) => [...new Set([...a, ...b.filter((x) => !!x) as string[]])].slice(-6);
 /** The time a notice names is that of the limit already known: to the minute, or a time of day alone ("resets 3pm") read anew a day or more on. */
 const sameTime = (notice: string, at: number, known: number) =>
@@ -327,7 +327,7 @@ export class RecoveryEngine {
         if (is.answered && done) done.until = null;
         const error = lastError(t.adapter, lines);
         // Read as it's written, a line without a time of its own was written now.
-        const f = error && classify(error.text, error.at ?? (from === undefined ? undefined : now()));
+        const f = error && classify(error.text, error.at ?? (from === undefined ? undefined : now()), t.adapter);
         const limited = f?.reason === 'rate_limit';
         // The agent answered since it failed: whoever moved it on, and while ah was down too, it's going
         // again. At the first look only what follows that failure tells: the end can hold older ones.
@@ -344,7 +344,7 @@ export class RecoveryEngine {
         } else {
           // It wrote real work since the failure. At a limit a message to it isn't that: it may refuse it.
           if (open && row.reason !== 'rate_limit' && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
-          for (const text of transcriptErrors(t.adapter, lines).slice(0, -1)) await this.note(w.uid, key, classify(text, now()), 'transcript', got!.size);
+          for (const text of transcriptErrors(t.adapter, lines).slice(0, -1)) await this.note(w.uid, key, classify(text, now(), t.adapter), 'transcript', got!.size);
           if (f) await this.note(w.uid, key, f, 'transcript', got!.size);
         }
       }
@@ -382,7 +382,7 @@ export class RecoveryEngine {
     if (v?.settled && this.quotes.get(key)?.version === v.version) return;
     const entries = await this.deps.entries(t.file, t.adapter).catch(() => null);
     this.answeredLast.set(key, !entries);
-    if (entries) this.quotes.set(key, { version: v?.settled ? v.version : undefined, notices: entries.slice(-50).flatMap((e) => noticesIn(e.parts.filter((p) => p.type !== 'notice'), e.at / 1000)) });
+    if (entries) this.quotes.set(key, { version: v?.settled ? v.version : undefined, notices: entries.slice(-50).flatMap((e) => noticesIn(t.adapter, e.parts.filter((p) => p.type !== 'notice'), e.at / 1000)) });
   }
 
   private budget(): boolean {

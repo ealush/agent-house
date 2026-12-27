@@ -27,7 +27,7 @@ import { hookOnlyEnds, turnRowShows } from './codexTurn.ts';
 import { wholeQuestion } from './wholeQuestion.ts';
 import { supervisionOf, type Supervision } from './supervision.ts';
 import { waitedSince, type Request } from './waitClock.ts';
-import { noticeOn, noticeSince, resetTime, screenLimit } from './limitWords.ts';
+import { limitSeen } from './limitWords.ts';
 
 // busy: working · waiting: needs your input/permission · attention: finished since
 // you last looked · idle: nothing new. When unsure we say done/idle, never "waiting".
@@ -1305,12 +1305,11 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
       let limitResetsAt: number | null = null;
       if (agent) {
         const was = rec.meta['ah.limitSeen'] as { text: string; at: number } | undefined;
-        const seen = noticeSince(was, noticeOn(tail), status === 'busy', now);
+        // One that ah runs under another name (a preset of your own) words it as the agent it is.
+        const { seen, notice } = limitSeen(preset?.feed ?? agent, tail, was, status === 'busy', now);
         if (seen !== was) registry.setMeta(uid, 'ah.limitSeen', seen);
-        const seenAt = seen?.at ?? now;
-        limit = screenLimit(tail, seenAt, now);
-        const when = limit?.match(/resets (.+)$/)?.[1];
-        limitResetsAt = when ? resetTime(when, seenAt, limit!) : null;
+        limit = notice?.label ?? null;
+        limitResetsAt = notice?.resetsAt ?? null;
       }
       const prompt = !agent && !hookDetail && atShellPrompt(w.command, procs, w.panePid, quiet);
       const detail = limit && status !== 'busy' && status !== 'waiting'

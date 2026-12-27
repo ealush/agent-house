@@ -404,44 +404,46 @@ function hostIn<T>(zone: string, read: () => T): T {
   }
 }
 
+const limitOn = (...of: Parameters<typeof screenLimit>) => screenLimit(...of)?.label ?? null;
+
 test("an agent's usage-limit notice reads as the limit and when it resets, until then", () => {
   hostIn('Asia/Jerusalem', () => {
     const at = new Date(2026, 9, 12, 22, 30).getTime() / 1000; // 10:30pm
     const claude = ['● Working on it', "  ⎿  You've hit your session limit · resets 12am (Asia/Jerusalem)", '❯ '];
-    assert.equal(screenLimit(claude, at, at + 60), 'Session limit · resets 12am');
-    assert.equal(screenLimit(claude, at, at + 2 * 3600), null, 'past midnight it no longer holds');
+    assert.equal(limitOn('claude', claude, at, at + 60), 'Session limit · resets 12am');
+    assert.equal(limitOn('claude', claude, at, at + 2 * 3600), null, 'past midnight it no longer holds');
     const codex = ["■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), or try again at 11:33 PM.", '› '];
-    assert.equal(screenLimit(codex, at, at + 60), 'Usage limit · resets 11:33 PM');
-    assert.equal(screenLimit(['all good'], at, at), null);
+    assert.equal(limitOn('codex', codex, at, at + 60), 'Usage limit · resets 11:33 PM');
+    assert.equal(limitOn('claude', ['all good'], at, at), null);
     assert.equal(resetTime('1:50am', at), new Date(2026, 9, 13, 1, 50).getTime() / 1000, 'the next 1:50am');
     assert.equal(resetTime('Oct 16, 7am', at), new Date(2026, 9, 16, 7, 0).getTime() / 1000);
     assert.equal(resetTime('soon', at), null);
     // Codex's words for another day, wrapped by its screen.
     const weekly = ["■ You've hit your usage limit. Upgrade to Pro", '(https://chatgpt.com/explore/pro) or try again at Oct', '16th, 2026 7:00 AM.', '› '];
-    assert.equal(screenLimit(weekly, at, at + 60), 'Usage limit · resets Oct 16th, 2026 7:00 AM');
+    assert.equal(limitOn('codex', weekly, at, at + 60), 'Usage limit · resets Oct 16th, 2026 7:00 AM');
     assert.equal(resetTime('Oct 16th, 2026 7:00 AM', at), new Date(2026, 9, 16, 7, 0).getTime() / 1000);
     // The day nearest to it, whichever year that's in.
     const eve = new Date(2026, 11, 28, 13, 0).getTime() / 1000;
     assert.equal(resetTime('Jan 2, 7am', eve), new Date(2027, 0, 2, 7, 0).getTime() / 1000);
     assert.equal(resetTime('Dec 31, 7am', new Date(2027, 0, 2, 13, 0).getTime() / 1000), new Date(2026, 11, 31, 7, 0).getTime() / 1000);
     // The latest notice, not the first.
-    assert.equal(screenLimit([...claude, "You've hit your weekly limit · resets Oct 16, 7am (Asia/Jerusalem)"], at, at + 60), 'Weekly limit · resets Oct 16, 7am');
+    assert.equal(limitOn('claude', [...claude, "You've hit your weekly limit · resets Oct 16, 7am (Asia/Jerusalem)"], at, at + 60), 'Weekly limit · resets Oct 16, 7am');
   });
   // An agent in another time zone than its host: its words mean its own clock, and say whose.
   hostIn('UTC', () => {
     const at = Date.UTC(2026, 11, 20, 13, 0) / 1000;
     const notice = ["You've hit your session limit · resets 12pm (America/New_York)"];
-    assert.equal(screenLimit(notice, at, at + 60), 'Session limit · resets 12pm (America/New_York)');
+    assert.equal(limitOn('claude', notice, at, at + 60), 'Session limit · resets 12pm (America/New_York)');
     assert.equal(resetTime('12pm (America/New_York)', at), at + 4 * 3600);
-    assert.equal(screenLimit(notice, at, at + 4 * 3600), null);
+    assert.equal(limitOn('claude', notice, at, at + 4 * 3600), null);
     assert.equal(resetTime('12pm (Nowhere/Atall)', at), null);
   });
 });
 
 test('a notice counts from when it was first seen: through what covers it, and a restart, until a turn has run without it', () => {
   const lines = ['● Working on it', "  ⎿  You've hit your session limit · resets 3pm (Europe/Berlin)", '❯ '];
-  const notice = noticeOn(lines);
-  assert.equal(noticeOn(['● Working on it', "  ⎿  You've hit your session limit ·", 'resets 3pm (Europe/Berlin)', '❯ ']), notice, 'however wide its screen');
+  const notice = noticeOn('claude', lines);
+  assert.equal(noticeOn('claude', ['● Working on it', "  ⎿  You've hit your session limit ·", 'resets 3pm (Europe/Berlin)', '❯ ']), notice, 'however wide its screen');
   const first = noticeSince(undefined, notice, false, 100);
   assert.deepEqual(first, { text: notice, at: 100 });
   assert.equal(noticeSince(first, notice, false, 200), first);
@@ -456,9 +458,9 @@ test("agy's quota notice reads as the limit, its countdown as the time it resets
   const at = new Date(2026, 10, 24, 8, 15, 20).getTime() / 1000;
   // As ah reads a screen: its non-empty lines.
   const screen = AGY_QUOTA_NARROW.filter((l) => l.trim());
-  assert.equal(screenLimit(screen, at, at + 60), 'Quota reached · resets 9:24am', '8:15:20 + 1h7m49s, up to the minute: the latest notice, not the first');
+  assert.equal(limitOn('gemini', screen, at, at + 60), 'Quota reached · resets 9:24am', '8:15:20 + 1h7m49s, up to the minute: the latest notice, not the first');
   assert.equal(resetTime('9:24am', at), new Date(2026, 10, 24, 9, 24).getTime() / 1000);
-  assert.equal(screenLimit(screen, at, at + 2 * 3600), null, 'past the reset it no longer holds');
+  assert.equal(limitOn('gemini', screen, at, at + 2 * 3600), null, 'past the reset it no longer holds');
   assert.match(agyQuota(screen) ?? '', /1h7m49s\. Error ID: .*1803$/, 'the notice is its own text, Error ID and all: a new one is seen anew');
   // A later turn under it: the notice scrolled up is over, whether agy is working or done.
   const said = screen.slice(0, -4);
@@ -466,12 +468,12 @@ test("agy's quota notice reads as the limit, its countdown as the time it resets
   const rule = box[0];
   const working = [...said, rule, '> Proceed', '● Explored 4 files (ctrl+o to expand)', '⠿ Reading file...', ...box];
   assert.equal(agyQuota(working), null);
-  assert.equal(screenLimit(working, at, at + 60), null);
-  assert.equal(screenLimit([...said, rule, '> Proceed', 'Done: the review is up.', ...box], at, at + 60), null);
+  assert.equal(limitOn('gemini', working, at, at + 60), null);
+  assert.equal(limitOn('gemini', [...said, rule, '> Proceed', 'Done: the review is up.', ...box], at, at + 60), null);
   // A draft typed into the box doesn't hide it; days away carry the date.
-  assert.equal(screenLimit([...said, rule, '> try again', rule, box[3]], at, at + 60), 'Quota reached · resets 9:24am');
+  assert.equal(limitOn('gemini', [...said, rule, '> try again', rule, box[3]], at, at + 60), 'Quota reached · resets 9:24am');
   const days = screen.map((l) => l.replace('1h7m49s.', '2d3h.'));
-  assert.equal(screenLimit(days, at, at + 60), 'Quota reached · resets Nov 26, 11:16am');
+  assert.equal(limitOn('gemini', days, at, at + 60), 'Quota reached · resets Nov 26, 11:16am');
   assert.equal(resetTime('Nov 26, 11:16am', at), new Date(2026, 10, 26, 11, 16).getTime() / 1000);
 });
 

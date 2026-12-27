@@ -140,7 +140,10 @@ function reply(text) {
   }
 }
 
-/** As Claude Code 2.1 and Codex word it, on the screen and in the conversation. `exact`: the second, as older Claude Codes wrote it there. */
+/**
+ * As Claude Code 2.1 and Codex 0.180 word it: on the screen, and Claude Code's in its conversation too; Codex keeps
+ * its errors out of that. `exact`: the second, as older Claude Codes wrote it there.
+ */
 function limitNotice(seconds, exact) {
   // Both show minutes: rounded up, so nothing goes in before the limit is over.
   const t = new Date(Math.ceil((Date.now() + seconds * 1000) / 60000) * 60000);
@@ -152,9 +155,7 @@ function limitNotice(seconds, exact) {
     process.stdout.write(`\r\n  ⎿  ${words}\r\n`);
     claudeLine('assistant', [{ type: 'text', text: exact ? `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + seconds}` : words }], { isApiErrorMessage: true, error: 'rate_limit' });
   } else {
-    const words = `You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro) or try again at ${h}:${m} ${ap.toUpperCase()}.`;
-    process.stdout.write(`\r\n■ ${words}\r\n`);
-    codexLine('event_msg', { type: 'error', message: words });
+    process.stdout.write(`\r\n■ You’ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at ${h}:${m} ${ap.toUpperCase()}.\r\n`);
   }
 }
 

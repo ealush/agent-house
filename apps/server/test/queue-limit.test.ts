@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanup, http, until } from './helpers.ts';
-import { launch, startBed, windows } from './fake-agents.ts';
+import { cleanup, http, startAh, until } from './helpers.ts';
+import { bedDir, fakePresets, launch, startBed, windows } from './fake-agents.ts';
 import { sessionToken } from './hosts-bed.ts';
 
 test('what’s queued at a usage limit waits for the reset, and says so; yours goes in when you say', async () => {
@@ -106,6 +106,33 @@ test('yours goes past what another session has waiting, also sent the moment the
     const order = readFileSync(log, 'utf8');
     assert.ok(order.indexOf('yours, first') < order.indexOf('yours, second'), 'in their order');
     assert.deepEqual((await waiting()).map((q) => [/from another session/.test(q.text), 'past' in q]), [[true, false]]);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('Codex’s limit is known from its screen alone, also in a preset of your own that runs it', async () => {
+  const { dir, bin, project } = bedDir();
+  const log = join(dir, 'prompts.log');
+  // The stand-in is given its log by its own command, so no other test's environment is touched.
+  const presets = fakePresets(bin).map((p) => (p.id === 'codex' ? { ...p, id: 'mine', name: 'My Codex', command: `FAKE_HARNESS_LOG=${log} ${p.command}` } : p));
+  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets, recovery: { auto: false } }, dir);
+  const got = (text: string) => (existsSync(log) ? readFileSync(log, 'utf8') : '').split('\n').filter((l) => l.includes(text)).length;
+  try {
+    // Under a name of your own its conversation may not be known: its screen is.
+    const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'mine', cwd: project } });
+    assert.equal(made.status, 201, made.body);
+    const s = await until(async () => (await windows(ah)).find((w) => w.uid === made.json().uid && w.agent === 'mine'), 15_000, 'it’s up');
+    const send = (text: string) => http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text } });
+    const view = async () => (await windows(ah)).find((w) => w.uid === s.uid);
+    await send('SLOW 2500');
+    await until(async () => (await view())?.status === 'busy', 10_000, 'working');
+    await send('RATELIMIT 3600');
+    await send('queued by you');
+    await until(async () => (await view())?.queueHeld?.reason === 'limit', 30_000, 'says what it waits for');
+    assert.match((await view()).limit, /^Usage limit · resets \d/);
+    await new Promise((res) => setTimeout(res, 3000));
+    assert.equal(got('queued by you'), 0);
   } finally {
     await cleanup(ah);
   }
