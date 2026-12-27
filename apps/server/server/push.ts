@@ -6,7 +6,7 @@ import type { GateKind } from './agentgate.ts';
 import { titleAmong } from './names.ts';
 import webpush from 'web-push';
 import { createHmac } from 'node:crypto';
-import { Agent } from 'node:https';
+import { Agent, globalAgent } from 'node:https';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -64,13 +64,27 @@ const NEVER = new Set([400, 401, 403, 404, 410]);
 const UNSURE_TRIES = 3;
 /** `unsure`: it didn't answer, so it may have it. `away`: no connection to it ever stood, so it has nothing. */
 type Went = 'taken' | 'later' | 'never' | 'unsure' | 'away';
-/** One send's own connection, which knows whether it ever stood. */
+/** One send's own connection: by the host's proxy where Node is told to use one, as any other. */
 class Line extends Agent {
+  /** It got through, so what was sent may have arrived. */
   stood = false;
-  override createConnection(...how: Parameters<Agent['createConnection']>) {
-    const socket = super.createConnection(...how);
-    socket?.once('secureConnect', () => (this.stood = true));
-    return socket;
+  private socket?: ReturnType<Agent['createConnection']>;
+  constructor() {
+    super({ proxyEnv: globalAgent.options.proxyEnv });
+  }
+  override createConnection(...[options, tunnelled]: Parameters<Agent['createConnection']>) {
+    // Through a proxy, Node hands over the finished connection here; without one, it never calls this.
+    this.socket = super.createConnection(options, (err, socket) => {
+      if (!err) this.stood = true;
+      tunnelled?.(err, socket);
+    });
+    this.socket?.once('secureConnect', () => (this.stood = true));
+    return this.socket;
+  }
+  /** Nothing gets through it any more: one that hasn't by now never will. */
+  end() {
+    this.socket?.destroy();
+    this.destroy();
   }
 }
 /**
@@ -565,13 +579,17 @@ export class Push {
     return Promise.race([webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, agent: line, ...(topic ? { topic } : {}) }), ends]).then(
       (): Went => 'taken',
       (err): Went => {
+        line.end();
+        // A proxy's refusal has a number too, and isn't the push service's.
+        const status: number | undefined = line.stood ? err?.statusCode : undefined;
         // Gone/expired subscriptions are dropped; anything else is logged and kept.
-        if (err?.statusCode === 404 || err?.statusCode === 410) {
+        if (status === 404 || status === 410) {
           const { events, preview, label } = this.devices.get(endpoint) ?? d;
           this.gone.set(endpoint, { events, preview, label });
           this.unsubscribe(endpoint);
         } else console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-        return !err?.statusCode ? (line.stood ? 'unsure' : 'away') : NEVER.has(err.statusCode) ? 'never' : 'later';
+        if (!line.stood) return 'away';
+        return !status ? 'unsure' : NEVER.has(status) ? 'never' : 'later';
       },
     );
   }

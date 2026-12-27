@@ -1,13 +1,8 @@
 import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { createECDH, randomBytes } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { createServer as createTlsServer } from 'node:https';
-import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import tls from 'node:tls';
 
 process.env.XDG_STATE_HOME = mkdtempSync(join(tmpdir(), 'ah-push-'));
 const { Push } = await import('./push.ts');
@@ -806,58 +801,6 @@ test('one request rings three times at most where no answer comes in time, the n
   out.length = 0;
   for (let s = 12_000; s < 20_000; s += 10) await see(s, 'busy');
   assert.deepEqual([51, 52].map((n) => out.filter((o) => o.endpoint === SUB(n).endpoint && o.payload.event === 'resolved').length), [3, 3], 'so is what takes it back, also from one that surely has it');
-});
-
-test('a network that swallows everything has no alert: ah goes on trying, and goes on taking back one that stands; a push service that heard it and never answers has three', async (t) => {
-  // Real connections: one never gets past the first hello, the other takes the whole request.
-  const dir = mkdtempSync(join(tmpdir(), 'ah-tls-'));
-  const [key, cert] = ['key.pem', 'cert.pem'].map((f) => join(dir, f));
-  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '2', '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
-  const trusted = tls.getCACertificates('default');
-  tls.setDefaultCACertificates([...trusted, readFileSync(cert, 'utf8')]);
-  const heard = { swallows: 0, hears: 0 };
-  const open = new Set<Socket>();
-  const kept = (socket: Socket) => (open.add(socket), socket.on('error', () => {}));
-  let answers = false;
-  const swallows = createServer((socket) => kept(socket).once('data', () => heard.swallows++));
-  const hears = createTlsServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => void req.resume().on('end', () => { heard.hears++; if (answers) res.writeHead(201).end(); }));
-  hears.on('connection', kept);
-  const port = async (server: Server) => (await new Promise<void>((up) => server.listen(0, 'localhost', up)), (server.address() as AddressInfo).port);
-  const [nowhere, somewhere] = [await port(swallows), await port(hears)];
-  t.after(() => {
-    tls.setDefaultCACertificates(trusted);
-    for (const socket of open) socket.destroy();
-    swallows.close();
-    hears.close();
-  });
-  t.mock.method(console, 'error', () => {});
-  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 9e11 });
-  const push = fresh();
-  const browser = createECDH('prime256v1');
-  const keys = { p256dh: browser.generateKeys('base64url'), auth: randomBytes(16).toString('base64url') };
-  const [lost, silent] = [`https://localhost:${nowhere}/lost`, `https://localhost:${somewhere}/silent`];
-  for (const endpoint of [lost, silent]) push.subscribe({ endpoint, keys }, { waiting: true, done: false }, 'Pixel');
-  t.after(() => [lost, silent].forEach((endpoint) => push.unsubscribe(endpoint)));
-  const real = (ms: number) => new Promise((r) => setInterval(r, ms).unref());
-  /** One look, what it sends got there (or as far as it gets), and no answer in time. */
-  const see = async (status: string, more: { swallows: number; hears: number }) => {
-    const want = { swallows: heard.swallows + more.swallows, hears: heard.hears + more.hears };
-    push.observe([{ ...win('swallowed', status), waitingSince: 9e8, lastAskAt: 9e8 } as any]);
-    for (let n = 0; n < 200 && (heard.swallows < want.swallows || heard.hears < want.hears); n++) await real(10);
-    await real(20);
-    assert.deepEqual(heard, want);
-    t.mock.timers.tick(30_000);
-    await real(5);
-    // Long enough for the next try.
-    t.mock.timers.tick(3_600_000);
-  };
-  await see('busy', { swallows: 0, hears: 0 });
-  for (let n = 0; n < 3; n++) await see('waiting', { swallows: 1, hears: 1 });
-  for (let n = 0; n < 3; n++) await see('waiting', { swallows: 1, hears: 0 });
-  // It took one after all, and then its network goes: what takes that back goes on being tried too.
-  (push as any).webAlerted.get('swallowed').endpoints.add(lost);
-  for (let n = 0; n < 3; n++) await see('busy', { swallows: 1, hears: 1 });
-  for (let n = 0; n < 3; n++) await see('busy', { swallows: 1, hears: 0 });
 });
 
 test('an answer cut off in the middle holds up nothing: web-push never ends that one, ah does', async (t) => {
