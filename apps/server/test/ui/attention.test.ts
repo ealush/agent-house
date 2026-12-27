@@ -598,7 +598,9 @@ test('a tap on "Open ah to keep alerts here" loads a page anew that knows nothin
     await until(async () => (await shownBy(sw)).length === 1, 5000, 'the notice');
     await tap(sw, STOPPED.tag);
     await until(() => page.evaluate(() => !(window as any).stillHere).catch(() => false), 10_000, 'loaded anew');
-    await page.waitForURL((u) => u.pathname === '/' && u.hash === '#all', { timeout: 10_000 });
+    // The whole Inbox, at ah's own address.
+    await page.waitForURL((u) => u.pathname === '/' && !u.hash, { timeout: 10_000 });
+    await page.locator('.nav-item.on', { hasText: 'Inbox' }).waitFor({ timeout: 10_000 });
   } finally {
     await ctx.close();
   }
