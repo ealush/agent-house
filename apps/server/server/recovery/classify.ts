@@ -95,29 +95,20 @@ export function lastError(adapter: string, lines: string[]): { text: string; at?
   return null;
 }
 
-/** What stands in a conversation as yours and was never sent to the model: a command, its output, the harness's own notes. */
-const UNSENT = /^\s*(?:<(?:command-|local-command-|bash-|user_shell_command|environment_context)|# AGENTS\.md instructions)/;
-/** You ended its turn: what you had asked wasn't refused. */
-const STOPPED = /^\s*(?:\[Request interrupted by user|<turn_aborted>)/;
 const wordsIn = (content: unknown): string =>
   typeof content === 'string' ? content : Array.isArray(content) ? content.map((c) => (typeof c?.text === 'string' ? c.text : '')).join(' ') : '';
-function askedBy(content: unknown): 'asked' | 'stopped' | null {
-  const said = wordsIn(content);
-  return STOPPED.test(said) ? 'stopped' : UNSENT.test(said) ? null : 'asked';
-}
-
 /**
  * What a transcript line is, between an agent and its provider: the model's own word or work, an error
- * in place of it, something for it to answer (a message, a tool's output), or you ending its turn. Null for the rest.
+ * in place of it, or something for it to answer (a message, a command's output). Null for the rest.
  */
-function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: number) => Entry | null): 'answer' | 'error' | 'asked' | 'stopped' | null {
+function lineOf(adapter: string, line: string, entry?: (line: unknown, seq: number) => Entry | null): 'answer' | 'error' | 'asked' | null {
   const d = read(line);
   if (!d) return null;
   if (errorIn(adapter, d) !== null) return 'error';
-  if (adapter === 'claude') return d.isMeta || d.isApiErrorMessage ? null : d.type === 'assistant' ? 'answer' : d.type === 'user' ? askedBy(d.message?.content) : null;
+  if (adapter === 'claude') return d.isMeta || d.isApiErrorMessage ? null : d.type === 'assistant' ? 'answer' : d.type === 'user' ? 'asked' : null;
   if (adapter === 'codex') {
     const of = d.type === 'response_item' ? d.payload : null;
-    if (of?.type === 'message') return of.role === 'assistant' ? 'answer' : of.role === 'user' ? askedBy(of.content) : null;
+    if (of?.type === 'message') return of.role === 'assistant' ? 'answer' : of.role === 'user' ? 'asked' : null;
     return /_output$/.test(of?.type ?? '') ? 'asked' : /^reasoning$|_call$/.test(of?.type ?? '') ? 'answer' : null;
   }
   const e = entry?.(d, 0) ?? null;
@@ -139,7 +130,7 @@ export function quotedIn(adapter: string, lines: string[], entry?: (line: unknow
  * How an agent stands with its provider by these lines. `answered`: the model has answered since the
  * last error in them, or at all when they have none. `last`: what they end on.
  */
-export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: ReturnType<typeof lineOf> } {
+export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: 'answer' | 'error' | 'asked' | null } {
   let last: ReturnType<typeof lineOf> = null;
   for (const line of lines.toReversed()) {
     const is = lineOf(adapter, line, entry);
