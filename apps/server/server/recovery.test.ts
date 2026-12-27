@@ -150,8 +150,8 @@ test('an attempt that comes due while ah is down gets the same half minute, from
 });
 
 /** An engine with automatic recovery on, whose agent's conversation is what the test says it is. */
-async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[] }) {
-  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
+async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[]; path?: string }) {
+  const path = o.path ?? join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
   await ensureMigrated(path);
   const did: string[] = [];
   let looks = 0;
@@ -173,7 +173,7 @@ async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[
   });
   const tick = (agent: string | null, status: string, more: object = {}) => engine.tick([{ uid: 'u1', agent, status, harnessId: 'c1', ...more } as unknown as WindowView]);
   const until = (more: object = {}) => engine.limitedUntil({ uid: 'u1', agent: harness, harnessId: 'c1', ...more } as unknown as WindowView);
-  return { did, tick, until, engine, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
+  return { did, tick, until, engine, path, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
 }
 const muse = (event: object) => JSON.stringify({ payload_type: 'runtime.session', payload: { kind: 'run', event } });
 
@@ -279,4 +279,34 @@ test('at its limit until the time the provider named, and no longer than it take
   assert.equal(c.until(again), again.limitResetsAt);
   await c.engine.control('u1', 'retry', [{ uid: 'u1', agent: 'claude', status: 'idle', harnessId: 'c1' } as unknown as WindowView]);
   assert.deepEqual([c.did, c.until(again)], [['Go on'], null]);
+});
+
+test('a limit the agent went on from stays over when ah starts again, and when it went on while ah was down', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const resets = Math.floor(Date.now() / 1000) + 5 * 86_400;
+  const line = (text: string, error = false) => JSON.stringify({ type: 'assistant', isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+  const notice = { limit: 'Weekly limit · resets Dec 25', limitResetsAt: resets + 30 };
+  const lines: string[] = [];
+  const before = await engineOn('claude', { lines });
+  await before.tick('claude', 'busy');
+  lines.push(line(`Claude AI usage limit reached|${resets}`, true));
+  await before.tick('claude', 'idle', notice);
+  assert.equal(before.until(notice), resets);
+
+  const during = await engineOn('claude', { lines, path: before.path });
+  await during.tick('claude', 'idle', notice);
+  assert.equal(during.until(notice), resets, 'still at it after a restart');
+  lines.push(line('Done'));
+  await during.tick('claude', 'idle', notice);
+  assert.equal(during.until(notice), null);
+
+  // Far enough back that the limit is no longer in the end of its conversation ah reads first.
+  const after = await engineOn('claude', { lines: [line('Done'), line('And the tests pass')], path: before.path });
+  await after.tick('claude', 'idle', notice);
+  assert.deepEqual([after.until(notice), after.state()], [null, undefined], 'the notice on its screen is the old one');
+
+  // Another House: it ran into its limit and went on, all while ah was down.
+  const down = await engineOn('claude', { lines: [line(`Claude AI usage limit reached|${resets}`, true), line('Done')] });
+  await down.tick('claude', 'idle', notice);
+  assert.deepEqual([down.until(notice), down.state()], [null, undefined]);
 });

@@ -103,7 +103,7 @@ export class RecoveryEngine {
   /** Each session's agent and status at the last pass: an agent that vanished mid-turn crashed. */
   private seen = new Map<string, { agent: string | null; status: string }>();
   /** Limits already recovered from, by key: their notice can linger on screen; it isn't news. */
-  private settled = new Map<string, { resetsAt: number | null; evidence: string }>();
+  private settled = new Map<string, Pick<Row, 'resetsAt' | 'evidence'>>();
   /** When a due attempt (by its `nextAttemptAt`) first found its window looking busy, by key. */
   private lookedBusy = new Map<string, { due: number; at: number }>();
   /** The last look for an answer in a conversation that's a database, by key: how it stood, and since when one was looked for. */
@@ -115,8 +115,10 @@ export class RecoveryEngine {
   }
 
   private load(): Promise<void> {
-    return (this.loaded ??= this.db.recovery.findMany({ where: { state: { notIn: ['resolved'] } } }).then((rows) => {
-      for (const r of rows) this.rows.set(r.key, r);
+    // Those over before their reset too: the notice may still be on the screen, for days when it's a weekly one.
+    const over = { state: 'resolved', reason: 'rate_limit', resetsAt: { gt: now() } };
+    return (this.loaded ??= this.db.recovery.findMany({ where: { OR: [{ state: { not: 'resolved' } }, over] } }).then((rows) => {
+      for (const r of rows) r.state === 'resolved' ? this.settled.set(r.key, r) : this.rows.set(r.key, r);
     }));
   }
 
@@ -269,9 +271,13 @@ export class RecoveryEngine {
           const tail = await this.deps.readLines(t.file, Math.max(0, end - 256 * 1024)).catch(() => null);
           this.offsets.set(key, tail?.size ?? end);
           const errors = tail ? transcriptErrors(t.adapter, tail.lines) : [];
-          if (tail && errors.length && (await this.deps.fresh(t.file, 6 * 3600))) {
+          if (tail && errors.length) {
+            const f = classify(errors[errors.length - 1]);
             const lastError = tail.lines.map((l) => transcriptErrors(t.adapter, [l]).length > 0).lastIndexOf(true);
-            if (!progressed(t.adapter, tail.lines.slice(lastError + 1))) await this.note(w.uid, key, classify(errors[errors.length - 1]), 'transcript', tail.size);
+            const wentOn = progressed(t.adapter, tail.lines.slice(lastError + 1));
+            // Went on while ah was down: its notice, still on the screen, is of a limit that's over.
+            if (wentOn && f.reason === 'rate_limit') this.settled.set(key, { resetsAt: f.resetsAt ?? null, evidence: f.text });
+            else if (!wentOn && (await this.deps.fresh(t.file, 6 * 3600))) await this.note(w.uid, key, f, 'transcript', tail.size);
           }
         } else {
           const got = await this.deps.readLines(t.file, from).catch(() => null);

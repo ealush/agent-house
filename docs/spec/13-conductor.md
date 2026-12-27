@@ -569,6 +569,10 @@ stopped            you paused it
 resolved           the agent is working again (by the attempt, by itself, or by you)
 ```
 
+A limit the agent went on from before its reset (more was bought, another account signed in)
+is over, though its notice can stay on the screen for days: ah still knows after a restart,
+and sees it when the agent went on while ah was down.
+
 **An attempt**, when its time comes, checks first: the agent isn't already working, the
 conversation hasn't moved on since the failure (a newer turn in Claude Code's or Codex's
 transcript; for every other agent ah can read, an answer from the model, as the chat shows
