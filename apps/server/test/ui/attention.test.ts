@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, devices, type Browser, type BrowserContext, type BrowserContextOptions, type Page } from 'playwright-core';
+import { STOPPED, testAlert } from '../../server/push.ts';
 import { ASKS } from './asks.ts';
+import { withoutWorker } from './withoutWorker.ts';
 import { cleanup, http, startAh, until, type Ah } from '../helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -50,7 +52,8 @@ before(async () => {
   }
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle');
   url = `http://localhost:${ah.port}/`;
-  browser = await chromium.launch({ executablePath: CHROME });
+  // Alerts come through the worker, so every context here asks for it (`allow`).
+  browser = withoutWorker(await chromium.launch({ executablePath: CHROME }));
   if (SHOTS) mkdirSync(SHOTS, { recursive: true });
 });
 
@@ -79,7 +82,7 @@ async function asking() {
  * closed (`closed`): a headless browser keeps none to look at.
  */
 async function open(hash = '', options: BrowserContextOptions = { viewport: { width: 1280, height: 900 } }) {
-  const ctx = await browser.newContext(options);
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', ...options });
   await ctx.addInitScript(() => {
     const made: string[] = ((window as any).made = []);
     const closed: string[] = ((window as any).closed = []);
@@ -315,7 +318,7 @@ test('opening a session takes its alerts down, needing you included', { skip, ti
   const { name, uid } = await asking();
   await until(async () => (await statusOf(uid)) === 'waiting', 30_000, 'asking');
   // The device's list of alerts, as the browser hands it to the page (a headless one keeps none).
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1280, height: 900 } });
   await ctx.addInitScript((uid) => {
     const closed: string[] = ((window as any).closedTags = []);
     const n = (tag: string, data: object) => ({ tag, data, close: () => closed.push(tag) });
@@ -391,6 +394,18 @@ test('a push about the session on screen shows no banner; one about another show
   }
 });
 
+test('a test alert shows, and sounds, with the page that asked for it in front', { skip, timeout: 60_000 }, async () => {
+  const { ctx, sw } = await withWorker('#settings/notifications');
+  try {
+    await pushed(sw, testAlert());
+    await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
+    const [shown] = await shownBy(sw);
+    assert.deepEqual([shown.title, shown.silent], ['Alerts get here', false]);
+  } finally {
+    await ctx.close();
+  }
+});
+
 test('a needs-you alert stays until it’s seen, and says when it happened; finished goes as alerts do', { skip, timeout: 90_000 }, async () => {
   const { ctx, page, sw } = await withWorker('');
   try {
@@ -411,8 +426,8 @@ test('a needs-you alert stays until it’s seen, and says when it happened; fini
 const toggle = (page: Page, name: string) => page.locator('label.check', { hasText: new RegExp(`^${name}`) }).locator('input');
 
 /** Settings → Notifications, with the browser's push stood in for (a headless one can't subscribe). */
-async function notifications(o: { permission?: NotificationPermission; chosen?: object; subscribes?: boolean } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+async function notifications(o: { permission?: NotificationPermission; chosen?: object; subscribes?: boolean } = {}, standIns?: (ctx: BrowserContext) => Promise<unknown>) {
+  const ctx = await browser.newContext({ serviceWorkers: 'allow', viewport: { width: 1280, height: 900 } });
   if (o.permission !== 'denied') await ctx.grantPermissions(['notifications']);
   const endpoint = `https://push.example/settings-${++n}`;
   await ctx.addInitScript(
@@ -422,7 +437,7 @@ async function notifications(o: { permission?: NotificationPermission; chosen?: 
       const w = window as any;
       w.canSubscribe = o.subscribes !== false;
       w.subscribed = null;
-      const sub = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => ((w.subscribed = null), true) };
+      const sub = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => (w.subscribed?.endpoint === endpoint && (w.subscribed = null), true) };
       PushManager.prototype.getSubscription = async () => w.subscribed;
       PushManager.prototype.subscribe = async () => {
         if (!w.canSubscribe) throw new DOMException('push service unavailable', 'AbortError');
@@ -431,6 +446,8 @@ async function notifications(o: { permission?: NotificationPermission; chosen?: 
     },
     { endpoint, o },
   );
+  // Before the page opens, or the worker may take it past them (withoutWorker.ts).
+  await standIns?.(ctx);
   const page = await ctx.newPage();
   await page.goto(`${url}#settings/notifications`, { waitUntil: 'domcontentloaded' });
   await toggle(page, 'Needs you').waitFor();
@@ -481,6 +498,103 @@ test('a subscription lost says so; Turn On Again subscribes with what was chosen
   }
 });
 
+test('Settings says when the last alert didn’t get here, and why; Send a Test asks for one here alone, and says how it went', { skip, timeout: 60_000 }, async () => {
+  const asked: object[] = [];
+  let events: object | null = { waiting: true, done: false };
+  let fails: { at: number; status: number | null } | undefined = { at: Date.now() - 12 * 60_000, status: null };
+  let sent = false;
+  let answer = () => {};
+  const { ctx, page, endpoint } = await notifications({ chosen: { waiting: true, done: false, preview: 'full' }, subscribes: true }, async (ctx) => {
+    await ctx.route('**/api/push/status', (r) => r.fulfill({ json: events ? { events, preview: 'full', ...(fails ? { failed: fails } : {}) } : { events } }));
+    await ctx.route('**/api/push/test', async (r) => (asked.push(r.request().postDataJSON()), await new Promise<void>((go) => (answer = go)), r.fulfill({ json: { sent } })));
+  });
+  try {
+    await page.evaluate((endpoint) => ((window as any).subscribed = { endpoint, toJSON: () => ({ endpoint, keys: { p256dh: 'p', auth: 'a' } }), unsubscribe: async () => true }), endpoint);
+    const again = async () => { await page.evaluate(() => (location.hash = '#settings/appearance')); await toggle(page, 'Needs you').waitFor({ state: 'detached' }); await page.evaluate(() => (location.hash = '#settings/notifications')); await toggle(page, 'Needs you').waitFor(); };
+    await again();
+    const last = page.locator('.notify-off', { hasText: 'The last alert' });
+    // No answer in time: it may be here all the same.
+    assert.equal(await last.innerText(), "The last alert may not have got here, 12m ago: this browser's push service didn't answer in time.");
+    await shot(page, 'notify-failed.png');
+    // Not sent: said again, with what the push service said now.
+    fails = { at: Date.now(), status: 403 };
+    await page.getByRole('button', { name: 'Send a Test' }).click();
+    // On its way, which may take a while, it says so.
+    const how = page.locator('.notify-test [role=status]');
+    await how.getByText('Sending…').waitFor();
+    const left = async () => (await how.boundingBox())!.x - (await page.getByRole('button', { name: 'Send a Test' }).boundingBox())!.x;
+    const beside = await left();
+    assert.ok(beside > 50, 'beside the button');
+    await shot(page, 'notify-test-sending.png');
+    answer();
+    await page.getByText("The last alert didn't get here, just now: this browser's push service turned it down (403).").waitFor();
+    assert.equal(await how.innerText(), '');
+    await shot(page, 'notify-refused.png');
+    // Sent, by the keyboard, which stays on the button: that line goes.
+    sent = true;
+    fails = undefined;
+    await page.getByRole('button', { name: 'Send a Test' }).focus();
+    await page.keyboard.press('Enter');
+    await how.getByText('Sending…').waitFor();
+    answer();
+    await how.getByText("Sent. It should show here in a moment. If it doesn't, this device may be holding back the browser's notifications.").waitFor();
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Send a Test');
+    await last.waitFor({ state: 'detached' });
+    assert.equal(await left(), beside, 'where Sending… was');
+    await shot(page, 'notify-test-sent.png');
+    assert.deepEqual(asked, [{ endpoint }, { endpoint }]);
+    // Nothing to try where alerts are off.
+    events = null;
+    await again();
+    await page.waitForTimeout(300);
+    assert.equal(await page.getByRole('button', { name: 'Send a Test' }).count(), 0);
+  } finally {
+    await ctx.close();
+  }
+});
+
+for (const [what, name, ends] of [
+  ['hide what they say', 'Hide what they say', { events: { waiting: true, done: false }, preview: 'private' }],
+  ['no alerts', 'Needs you', { events: null }],
+] as const)
+test(`a choice said just as the push service moves this browser holds at its new address: ${what}`, { skip, timeout: 40_000 }, async () => {
+  const { ctx, page, endpoint, host } = await notifications({ chosen: { waiting: true, done: false, preview: 'full' }, subscribes: true });
+  const moved = `${endpoint}-moved`;
+  const said = async () => (await http(ah, 'POST', '/api/push/status', { body: { endpoint: moved } })).json();
+  try {
+    // The page turns them on again by itself; Settings as it's opened after that.
+    await until(async () => !!(await host()).events, 10_000, 'on');
+    await page.evaluate(() => (location.hash = '#settings/appearance'));
+    await toggle(page, 'Needs you').waitFor({ state: 'detached' });
+    await page.evaluate(() => (location.hash = '#settings/notifications'));
+    await until(async () => await toggle(page, 'Needs you').isChecked(), 10_000, 'shown on');
+    // The next word to the host is overtaken by the worker's, that this browser has another address.
+    await page.evaluate((moved) => {
+      const real = window.fetch;
+      window.fetch = async (...a) => {
+        if (/\/api\/push\/(un)?subscribe$/.test(String(a[0]))) {
+          window.fetch = real;
+          const w = window as any;
+          const old = w.subscribed.endpoint;
+          const toJSON = () => ({ endpoint: moved, keys: { p256dh: 'p', auth: 'a' } });
+          w.subscribed = { endpoint: moved, toJSON, unsubscribe: async () => ((w.subscribed = null), true) };
+          await real('/api/push/subscribe', { method: 'POST', headers: { 'content-type': 'application/json', 'x-ah': '1' }, body: JSON.stringify({ subscription: toJSON(), replaces: old }) });
+          // The browser ends the one it was asked to, which is no more.
+          w.overtaken = true;
+        }
+        return real(...a);
+      };
+    }, moved);
+    await toggle(page, name).click();
+    await page.waitForFunction(() => (window as any).overtaken);
+    let last: any;
+    await until(async () => JSON.stringify((last = await said()).events) === JSON.stringify(ends.events) && ('preview' in ends ? last.preview === ends.preview : true), 5000, 'said there').catch((e) => assert.fail(`${e.message}: ${JSON.stringify(last)}`));
+  } finally {
+    for (const e of [endpoint, moved]) await http(ah, 'POST', '/api/push/unsubscribe', { body: { endpoint: e } });
+    await ctx.close();
+  }
+});
+
 test('the page’s own notification keeps what it says off the lock screen when that was chosen', { skip, timeout: 90_000 }, async () => {
   const { ctx, page } = await open();
   try {
@@ -521,6 +635,13 @@ test('a needs-you alert answered elsewhere is replaced in place, quietly; one al
     });
     await pushed(sw, { title: 'Rename the tables needs you', body: 'p · Wants to run psql', tag: 'r-1', url: '/#r-1', event: 'waiting', badge: '2' });
     await until(async () => (await shownBy(sw)).length === 1, 5000, 'the alert');
+    // The same one again (its push service was late to say it had it), and then another request.
+    for (const [i, [asks, at]] of ([['psql', 1000], ['psql', 1000], ['ls', 2000]] as const).entries()) {
+      await pushed(sw, { title: 'Rename the tables needs you', body: `p · Wants to run ${asks}`, tag: 'r-1', url: '/#r-1', event: 'waiting', badge: '2', at });
+      await until(async () => (await shownBy(sw)).length === i + 2, 5000, `alert ${i + 2}`);
+    }
+    assert.deepEqual((await shownBy(sw)).splice(1).map((x) => x.silent), [false, true, false], 'the same alert rings once, another one rings');
+    await sw.evaluate(() => ((self as any).shownLog.splice(1), (self as any).badges.splice(1)));
     await pushed(sw, { title: 'Rename the tables · answered elsewhere', body: '', tag: 'r-1', url: '/#r-1', event: 'resolved', badge: '1' });
     await until(async () => (await shownBy(sw)).length === 2, 5000, 'the replacement');
     assert.deepEqual(
@@ -574,6 +695,32 @@ test('a tapped alert has the open page go there itself, as a tap in it would: th
     // As a tap in the page: Back returns to the session you were in.
     await page.goBack();
     await page.waitForURL(new RegExp(`#${idle}$`), { timeout: 5000 });
+  } finally {
+    await ctx.close();
+  }
+});
+
+// An open page from before the update would go to ah's own address in place, and its alerts stay stopped (server/push.ts STOPPED).
+test('a tap on "Open ah to keep alerts here" loads a page anew that knows nothing of asking again', { skip, timeout: 90_000 }, async () => {
+  const { ctx, page, sw } = await withWorker('#settings/notifications');
+  try {
+    await page.waitForTimeout(2000);
+    await page.evaluate(() => {
+      (window as any).stillHere = true;
+      // What such a page answers: this address isn't its own, so it's the worker's to open.
+      const add = MessagePort.prototype.postMessage;
+      MessagePort.prototype.postMessage = function (this: MessagePort, m: any, ...rest: any[]) {
+        return add.call(this, m && 'ok' in m ? { ok: false } : m, ...(rest as []));
+      };
+    });
+    await watchMoves(sw);
+    await pushed(sw, { ...STOPPED });
+    await until(async () => (await shownBy(sw)).length === 1, 5000, 'the notice');
+    await tap(sw, STOPPED.tag);
+    await until(() => page.evaluate(() => !(window as any).stillHere).catch(() => false), 10_000, 'loaded anew');
+    // The whole Inbox, at ah's own address.
+    await page.waitForURL((u) => u.pathname === '/' && !u.hash, { timeout: 10_000 });
+    await page.locator('.nav-item.on', { hasText: 'Inbox' }).waitFor({ timeout: 10_000 });
   } finally {
     await ctx.close();
   }

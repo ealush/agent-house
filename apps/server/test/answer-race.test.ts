@@ -67,15 +67,17 @@ async function asking(screens: string[], asked: string | object | null = 'pnpm t
   };
   if (asked) asks(asked);
   let last = '';
+  let since: number | undefined;
   const bare = (l: string) => l.replace(/\s+/g, '');
-  /** The next request, once ah tells of it. */
+  /** The next request, once ah tells of it: one that was answered and still stands there gets a new id too, and keeps its time. */
   const waiting = () => until(async () => {
     const w = await window();
-    if (w?.status !== 'waiting' || w.askId === last || (asked && w.statusSource !== 'hook')) return null;
+    if (w?.status !== 'waiting' || w.askId === last || (asked && (w.statusSource !== 'hook' || w.waitingSince === since))) return null;
     // Known from the screen alone, and that was read half drawn, as its window took its size: a moment later it's another
     // request to ah, which refuses an answer to the first. Nobody has read it by then, so it isn't what's answered here.
     if (!asked && !screens.some((l) => bare(l).includes(bare(w.ask.text)))) return null;
     last = w.askId;
+    since = w.waitingSince;
     return w;
   }, 10_000, 'needs you');
   const keys = () => (existsSync(join(cwd, 'keys.log')) ? readFileSync(join(cwd, 'keys.log'), 'utf8').trim().split('\n') : []);
@@ -262,6 +264,8 @@ for (const [name, hook] of [
 test('two requests cut off at the same end are two, once the hook has told of the second', { timeout: 60_000 }, async () => {
   const s = await asking([cutOff('&& echo done')], WHOLE);
   const first = await s.waiting();
+  // A hook tells its time in whole seconds: two within one are the same request to ah where their rows are the same.
+  await sleep(1100);
   s.asks('rm -rf ./data && echo done');
   const r = await s.post('answer', { answer: 'approve', prompt: first.askId });
   assert.deepEqual([r.status, r.json().code], [409, 'prompt_changed'], r.body);
@@ -316,8 +320,9 @@ for (const [name, preset, screen, offers] of OFFERS)
       // What ah tells once the window has its size and the request is drawn in it: until then its line over it is another width.
       const rows = screen.split('\n').map((l) => l.trimEnd());
       await until(async () => { const seen = ah.tmux('capture-pane', '-p', '-t', s.id).split('\n'); return rows.every((l, i) => (seen[i] ?? '').trimEnd() === l) || null; }, 10_000, 'drawn');
+      // One without rows to pick counts once its screen has gone quiet: some 6 s, and 9 with the host held up.
       let before = '';
-      const w = await until(async () => { await sleep(600); const w = await s.window(); const same = w?.askId === before; before = w?.askId ?? ''; return same && w?.status === 'waiting' ? w : null; }, 10_000, 'waits');
+      const w = await until(async () => { await sleep(600); const w = await s.window(); const same = w?.askId === before; before = w?.askId ?? ''; return same && w?.status === 'waiting' ? w : null; }, 30_000, 'waits');
       // It may still tell of the window at its first width, where the line was too short: withheld, and right within 1.2 s in 48 of 48.
       const settled = Date.now() + 2500;
       const as = (w: any) => `${w.answerable} ${w.denies} ${w.ask.unseen}`;
@@ -398,6 +403,38 @@ test('the next request never gets the yes of one that looks alike: an old one, o
   assert.deepEqual(wrong, []);
 });
 
+// Cut off, both show the same rows, and no hook says which is which: only that the first was answered tells them apart.
+const BLIND: Array<[string, string, string]> = [
+  ['codex', 'codex', codex(['ls &&', '[… 29 lines] ^a view all'])],
+  ['claude', 'Claude Code without its hooks', cutOff('&& make clean')],
+];
+for (const [preset, name, screen] of BLIND)
+  for (const [how, between] of [['at once', []], ['after a moment of work', ['✳ Working… (3s)\n\n› ']]] as const)
+    test(`a yes tapped twice never answers the next request that looks the same: ${name}, ${how}`, { timeout: 60_000 }, async () => {
+      const s = await asking([`${screen}{next}`, ...between, screen], null, preset);
+      const w = await s.waiting();
+      assert.equal(w.ask.unseen, true);
+      const [yes] = w.ask.options;
+      const tap = (prompt: string) => s.post('choose', { key: yes.key, prompt });
+      // Drawn again, wider and back, however long it stands: the same request, and the first tap on it goes in.
+      for (const cols of ['120', '100']) { ah.tmux('resize-window', '-t', s.id, '-x', cols); await sleep(1200); }
+      assert.equal((await s.window()).askId, w.askId, 'a redraw is no other request');
+      const first = await tap(w.askId);
+      assert.equal(first.status, 200, first.body);
+      await until(() => s.keys().length, 5000, 'the yes');
+      if (between.length) { await sleep(1500); s.next(); }
+      await sleep(5000);
+      const again = await tap(w.askId);
+      assert.deepEqual([again.status, s.keys().length], [409, 1], `the same tap 5 s later: ${again.body} ${s.keys()}`);
+      const next = await until(async () => { const w2 = await s.window(); return w2?.status === 'waiting' && w2.askId !== w.askId ? w2 : null; }, 5000, 'the next one, as another');
+      // It stands as long as you like, and stays that one.
+      for (const cols of ['120', '100']) { ah.tmux('resize-window', '-t', s.id, '-x', cols); await sleep(2500); }
+      assert.equal((await s.window()).askId, next.askId, 'nor is a redraw of the second');
+      const second = await tap(next.askId);
+      assert.deepEqual([second.status, s.keys().length], [200, 2], second.body);
+      await s.end();
+    });
+
 // Every step of a question's dialog as Claude Code draws it: what ah offers there goes in. `rows`: a row picked by its key.
 const FIX = fileURLToPath(new URL('../server/fixtures/question-dialog/', import.meta.url));
 const drawn = (name: string) => readFileSync(join(FIX, `${name}.txt`), 'utf8').trimEnd();
@@ -436,16 +473,15 @@ for (const hooked of [true, false])
         const question = f.startsWith('question');
         const file = join(SCREENS, 'question-dialog', /-multi-/.test(f) ? 'ask-multi.json' : /-two-/.test(f) ? 'ask-two.json' : 'ask.json');
         const s = await asking([readFileSync(join(SCREENS, f), 'utf8').trimEnd()], !hooked ? null : question ? { all: JSON.parse(readFileSync(file, 'utf8')) } : 'pnpm test', 'claude', [Number(cols), Number(rows)]);
-        // Known as it stands: told by its hook where it has one, and the same request twice in a row.
-        let before = '';
-        const known = await until(async () => {
+        // As its hook told it, and for longer than a pass takes: until then ah may tell of the pass before, read off the screen
+        // alone, and refuses an answer to that one.
+        let w = await s.window();
+        for (let since = Date.now(), until = since + 15_000; Date.now() < until && ((hooked && w.statusSource !== 'hook') || Date.now() - since < 2000);) {
           await sleep(200);
-          const w = await s.window();
-          const same = w?.askId === before;
-          before = w?.askId ?? '';
-          return same && w?.status === 'waiting' && (!hooked || w.statusSource === 'hook') ? w : null;
-        }, 10_000, 'waits').catch(() => null);
-        const w = known ?? await s.window();
+          const now = await s.window();
+          if ([now.askId, now.status, now.statusSource].join() !== [w.askId, w.status, w.statusSource].join()) since = Date.now();
+          w = now;
+        }
         const prompt = w.askId;
         const [way, sent] = w.status !== 'waiting' ? ['not waiting']
           : w.ask.options?.length ? ['a row', s.post('choose', { key: w.ask.options[0].key, prompt })]

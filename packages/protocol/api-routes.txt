@@ -173,6 +173,7 @@ PUT    ^\/api\/push\/relay$
 POST   ^\/api\/push\/relay\/test$
 DELETE ^\/api\/push\/relay$
 POST   ^\/api\/push\/status$
+POST   ^\/api\/push\/test$
 GET    ^\/api\/notices$
 POST   ^\/api\/notices$
 POST   ^\/api\/notices\/dismiss$

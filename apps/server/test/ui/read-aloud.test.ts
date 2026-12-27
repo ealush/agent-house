@@ -131,10 +131,15 @@ test('desktop: read to its end the pill goes by itself; nobody reading says wher
 test('phone: a tap on a reply opens its menu with Read Aloud', { skip, timeout: 90_000 }, async () => {
   await host.use({ reading: { subscriptionId: host.groq, model: ORPHEUS, voice: 'hannah', narration: 'warm' } });
   const { ctx, page, errors } = await host.open(phone, uid);
+  // The piece after the first is still on its way when it's stopped.
+  let asked = 0;
+  await page.route('**/api/voice/speak', (route) => (++asked === 1 ? route.continue() : undefined));
   const menu = await openReply(page, 'phone');
   await menu.getByRole('menuitem', { name: 'Read Aloud' }).click();
   await page.locator('.reading-pill').filter({ hasText: /Reading Aloud|Getting Audio/ }).waitFor({ timeout: 10_000 });
+  await until(() => asked === 2, 10_000, 'the next piece asked for');
   await page.locator('.reading-pill').getByRole('button', { name: 'Stop' }).tap();
+  await page.locator('.reading-pill').waitFor({ state: 'detached', timeout: 5000 });
   assert.deepEqual(errors, []);
   await ctx.close();
 });

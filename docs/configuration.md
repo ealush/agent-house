@@ -36,7 +36,7 @@ variables are in **Settings**.
 
 | Key | Default | What it does |
 |---|---|---|
-| `auth.idleHours` | `24` | Signs a device out after this long unused |
+| `auth.idleHours` | `24` | Signs a device out after this long unused. The app's alerts go on until `auth.maxDays`, or until you sign it out |
 | `auth.maxDays` | `30` | Signs a device out after this long, used or not |
 | `auth.mode` | `"passkey"` | `"off"` removes sign-in |
 

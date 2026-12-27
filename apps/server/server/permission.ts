@@ -7,7 +7,7 @@
 // be read whole, that is what's said, never another command.
 import { createHash } from 'node:crypto';
 import { plain, WHOLE_MAX } from './askLine.ts';
-import { asksOverBox } from './agentgate.ts';
+import { asksOverBox, inputBoxUp, pickerLast } from './agentgate.ts';
 import { approveRow, leftOut, parsePicker, type Begins } from './choices.ts';
 import type { Ask } from './sessions.ts';
 import { noticeSteady } from './steady.ts';
@@ -63,7 +63,7 @@ function unhang(rows: string[]): string[] {
 }
 
 /**
- * Whether `rows` are `said` as the window broke it: each row to the letter, with nothing but space
+ * Whether `rows` have the letters of `said`: each row to the letter, with nothing but space
  * where one ends. Spaces within a row count: `rm -rf / tmp/x` isn't `rm -rf /tmp/x`.
  */
 function drawnAs(rows: string[], said: string): boolean {
@@ -76,6 +76,49 @@ function drawnAs(rows: string[], said: string): boolean {
   return !said.slice(at).trim();
 }
 
+const words = (command: string) => command.replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+const digest = (text: string) => createHash('sha256').update(text).digest('hex');
+/** A command's digest as its hook tells it (bin/ah-hook.js): half of it is of its letters, half of the command to the letter. */
+export const digestOf = (command: string): string => digest(bare(words(command))).slice(0, 32) + digest(words(command)).slice(0, 32);
+
+/** The cells a terminal draws it in: two for the wide letters of Chinese, Japanese and Korean and for pictures, none for a mark on the letter before. */
+const cellsIn = (t: string) => [...t].reduce((n, c) => n + (/[\p{M}\u200d]/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\u303e\u3041-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff01-\uff60\uffe0-\uffe6]|\p{Emoji_Presentation}|[\u{20000}-\u{3fffd}]/u.test(c) ? 2 : 1), 0);
+
+/** How many cells of its window each of the command's rows fills, by the screen they stand on; null where they aren't found there. */
+function filled(tail: string[], rows: string[]): number[] | null {
+  // Rows with nothing in them, but for the bar, aren't among the command's.
+  const seen = tail.slice(0, Math.max(0, tail.findLastIndex((l) => QUESTION.test(l)))).map((l) => l.trimEnd()).filter((l) => !/^[\s│]*$/.test(l));
+  for (let i = seen.length - rows.length; i >= 0; i--) if (rows.every((r, n) => seen[i + n]!.endsWith(r.trim()))) return rows.map((_, n) => cellsIn(seen[i + n]!));
+  return null;
+}
+
+/**
+ * Whether `said` is what `rows` show, its spaces and line breaks too: `drawnAs`, and nothing speaks against any row's end. "# tidy up",
+ * then "rm -rf ~/work" on a row of its own, isn't "# tidy up rm -rf ~/work". Claude Code (2.1.358) leaves the window's last cell free: it
+ * ends a row at a space only where the next word had no room, and within a word only where the row is full. A line break of the
+ * command's own where the next word had no room looks the same as a space: then it takes `known`, that its hook told of these very words.
+ */
+function endsAs(rows: string[], said: string, cells: number[] | null, width: number, known: boolean): boolean {
+  if (!drawnAs(rows, said)) return false;
+  if (rows.length < 2) return true;
+  if (!cells || !width) return false;
+  let at = 0;
+  let last = -1;
+  return rows.every((row, i) => {
+    // An empty row is a line of its own, and counts with the break before the next one.
+    if (!row.trim()) return last >= 0;
+    const gap = /^\s*/.exec(said.slice(at))![0];
+    const next = /^\S*/.exec(said.slice(at + gap.length))![0];
+    const [before, breaks] = [last, gap.split('\n').length - 1];
+    at += gap.length + row.trim().length;
+    last = i;
+    if (before < 0) return true;
+    const room = width - 1 - cells[before]!;
+    if (!breaks) return i - before === 1 && (gap ? gap.length + cellsIn(next) > room : room <= (cellsIn(next.slice(0, 1)) > 1 ? 1 : 0));
+    return known || (breaks === i - before && gap.endsWith(`\n${/^\s*/.exec(row)![0]}`) && 1 + cellsIn(next) <= room);
+  });
+}
+
 export type Permission = {
   ask: Ask;
   /** The command a yes runs, when the screen shows it whole: the session's `detail` while it waits ("$ …"). */
@@ -85,6 +128,16 @@ export type Permission = {
   /** No request is on the screen that ah can read: nothing to answer from outside the terminal. */
   unread?: true;
 };
+
+/**
+ * Whether Claude Code's screen has a request for leave: its question right over its answers, drawn last (it stays in sight however
+ * short the window is); one over words in the box; or its own word that one waits under the view that lies over it.
+ */
+export function leaveStands(tail: string[]): boolean {
+  const lines = tail.filter((l) => l.trim());
+  if (asksOverBox(lines) || /^\s*dialog waiting\b/.test(lines.at(-1) ?? '')) return true;
+  return pickerLast(lines) && !inputBoxUp(lines) && !!parsePicker(lines)?.context.trimEnd().split('\n').slice(-4).some((l) => QUESTION.test(l));
+}
 
 /**
  * The line an alert may put Approve beside: it says all that a yes runs. A short list of what is proven,
@@ -181,21 +234,64 @@ const mayBe = (t: string, drawn: { text: string; sub: boolean; signed: boolean }
   return open(t) && (drawn.signed || length === 'x' || (Number(length) > drawn.text.length && !(drawn.sub && /^main$/i.test(whose!))));
 };
 
-/** Of the command that's drawn: which of those told it is (`entry`), and whether that was told alone, so all of it stands there (`alone`). */
-function toldHere(rows: string[], width: number, said: string): { told: string[]; text: string; entry?: string; alone: boolean } {
+/** Of the command that's drawn: which of those told it is (`entry`), and whether that was told alone, so all of it stands there (`alone`). Two that differ in
+ *  spaces and line breaks alone may be drawn alike, so with another such one told, asking or only begun, it isn't. */
+function toldHere(rows: string[], width: number, said: string): { told: string[]; text: string; entry?: string; alone: boolean; /** Of all told with these letters, the one digest of their spaces and line breaks. */ exact?: string; /** More than one: they differ in those alone. */ twins?: true } {
   const all = said.split(' ').filter((t) => CALL.test(t));
   const told = all.filter((t) => /^[ms]/.test(t)).slice(0, MOST);
   // One that asked before may be the one that's drawn: with more than one waiting, or as long as nothing asked since.
   const waits = all.filter((t) => /^[ms]/.test(t) || BEFORE.test(t)).slice(0, MOST);
-  const drawn = waits.length ? drawnCommand(rows, width) : null;
+  const drawn = all.length ? drawnCommand(rows, width) : null;
   if (!drawn?.text) return { told, text: '', alone: false };
-  const is = `:${drawn.text.length}:${createHash('sha256').update(drawn.text).digest('hex')}:`;
+  const letters = digest(drawn.text);
+  const is = `:${drawn.text.length}:${letters.slice(0, 32)}`;
+  const spaced = new Set(all.filter((t) => t.includes(is) && (/^[ms]/.test(t) || open(t))).map((t) => t.split(':')[2]!)
+    // Told by the hook as it was before an update, all of it is of the letters: nothing is known of its spaces.
+    .filter((d) => d !== letters).map((d) => d.slice(32)));
+  const [exact] = spaced;
+  const twins = spaced.size > 1;
   const entry = waits.slice(0, drawn.count || MOST).find((t) => t.toLowerCase().startsWith(drawn.sub ? 'sub' : 'main') && t.includes(is))?.toLowerCase();
-  return { told, text: drawn.text, entry, alone: !said.startsWith('tells full') && told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
+  return { told, text: drawn.text, entry, ...(twins ? { twins } : exact && !said.startsWith('tells full') ? { exact } : {}), alone: !twins && !said.startsWith('tells full') && told.length === 1 && entry === told[0] && drawn.count < 2 && !all.some((t) => mayBe(t, drawn)) };
 }
 
 /** Whether all of the command that's asked about stands on the screen, as its hook told it: then no words of its own stand for lines left out. */
 export const drawnWhole = (rows: string[], width: number, said: string): boolean => toldHere(rows, width, said).alone;
+
+/** A call as its hook told it: whose it is, and whether `command` is it, to the letter. */
+export type ToldCall = { digest: string; sub: string | null; is: (command: string) => boolean };
+const toldCall = (entry: string): ToldCall => {
+  const [whose, , digest] = entry.split(':');
+  return { digest: digest!, sub: /^sub-(.+)$/i.exec(whose!)?.[1]?.toLowerCase() ?? null, is: (command) => digestOf(command) === digest };
+};
+
+/**
+ * Where a command's end is all of it that's in sight: the one request that waits, as it was told, and those `beside` it that may be the one that's
+ * drawn: one that asked before, or has begun and may ask yet. `ends`: whether what's drawn is the end of a command. Null where that can't be told.
+ */
+export function toldEnd(rows: string[], width: number, said: string): { asked: ToldCall; beside: ToldCall[]; ends: (command: string) => boolean } | null {
+  const all = said.split(' ').filter((t) => CALL.test(t) && (/^[ms]/.test(t) || open(t)));
+  const [asked, ...more] = all.filter((t) => /^[ms]/.test(t));
+  // One with a hidden sign has no digest of its letters: it may be anything.
+  if (!asked || more.length || said.startsWith('tells full') || all.some((t) => t.split(':')[1] === 'x')) return null;
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const top = rows.findLastIndex((l, i) => i < foot && roundCommand(l, width));
+  const drawn = bare(rows.slice(top + 1, Math.max(0, foot)).map((l) => l.replace(/^\s*│/, '')).join('\n'));
+  return drawn ? { asked: toldCall(asked), beside: all.filter((t) => t !== asked).map(toldCall), ends: (command) => bare(words(command)).endsWith(drawn) } : null;
+}
+
+/**
+ * A request seen in part, said with all of its command: `command`, proven to be this one's (`toldEnd`), over what stands under it on
+ * the screen. `unseen` stays: the screen doesn't show it whole, so there's still no Approve, nor a yes from anyone but you. Only such a one is
+ * `unseen` and not `cut`: the page says no more that part is missing, and an alert says what it said (askLine.ts).
+ */
+export function saidWhole(ask: Ask, rows: string[], width: number, { command, about, sub }: { command: string; about: string | null; sub: boolean }): Ask {
+  const question = rows.findLastIndex((l) => QUESTION.test(l));
+  const foot = rows.findLastIndex((l, i) => i < question && roundCommand(l, width));
+  const text = ['Bash command', ...command.split('\n').map((l) => `  ${l}`), ...(about ? [`  ${about}`] : []), ...(sub ? ['  From a subagent'] : []),
+    ...rows.slice(foot + 1, question + 1).filter((l) => l.trim()).map((l) => l.trimEnd())].join('\n');
+  return stillTold(ask, { ...ask, kind: 'command', text, cut: false });
+}
 
 /**
  * Keeps with `ask` what its agent's hooks told of it, and gives it back with a warning where part of it may be out of sight.
@@ -213,17 +309,20 @@ export function tellOf(ask: Ask, rows: string[], width: number, hook: Ask | null
   if (!command && !tells) return ask;
   const text = ask.text ?? '';
   const all = said.split(' ').filter((t) => CALL.test(t));
-  const { told, text: drawn, alone, ...here } = toldHere(rows, width, said);
+  const { told, text: drawn, alone, exact, ...here } = toldHere(rows, width, said);
+  // Nor may what's drawn be another of the same letters, one that only its spaces and line breaks tell from this one: among those told, or the
+  // hook's last call, which nothing was told of before this agent's first request.
+  const twins = here.twins || (!!exact && bare(command) === drawn && exact !== digest(words(command)).slice(0, 32));
   const entry = here.entry && bare(text).includes(drawn) ? here.entry : undefined;
-  const proven = alone && !!entry;
-  const shown = proven || (!!entry && !leftOut(text));
+  const proven = alone && !twins && !!entry;
   const heading = bare(text.split('\n')[0]!);
-  // A command with a hidden sign may have drawn any heading.
+  // A command with a hidden sign may have drawn any heading, and the very rows of one without it.
   const forged = all.some((t) => t.split(':')[1] === 'x' && (/^[ms]/.test(t) || open(t)));
+  const shown = proven || (!!entry && !forged && !leftOut(text));
   const top = topOf(rows, width);
   const headed = !!heading && !forged && top >= 0 && bare(rows[top + 1] ?? '') === heading;
   // Not to be found there, though these hooks tell. Another tool's request has a heading of its own; a command that lost its top may have such a row too.
-  const warn = tells && !shown && !ask.cut && (RUNS.test(text.split('\n')[0]!) || (!headed && (told.length > 0 || asksLeave(hook))));
+  const warn = tells && !ask.cut && (twins || !shown && (RUNS.test(text.split('\n')[0]!) || (!headed && (told.length > 0 || asksLeave(hook)))));
   const { whole: _, ...rest } = ask;
   const now: Ask = warn ? { ...rest, kind: ask.kind === 'command' ? 'tool' : ask.kind, text: `${PART_NOTE}\n${text}`, cut: true } : ask;
   records.set(now, { command, tells, headed, proven, shown, said, ...(entry ? { entry } : {}) });
@@ -238,9 +337,11 @@ export const isUnread = (ask: Ask | null) => ask?.text === UNREAD;
 /**
  * `hook`: the call the hook had open as the prompt came (bin/ah-hook.js), which may be another
  * agent's. A command is given first, then what the agent and Claude Code say about it: the order
- * every client reads one in.
+ * every client reads one in. `on`: the window's width, and what its hooks told (`tellOf`).
  */
-export function readPermission(tail: string[], hook: Ask | null, begins?: Begins, told = false): Permission {
+export function readPermission(tail: string[], hook: Ask | null, begins?: Begins, on: { width?: number; said?: string } = {}): Permission {
+  const { width = 0, said: tells = '' } = on;
+  const { alone: told, exact } = tells ? toldHere(tail, width, tells) : { alone: false, exact: undefined };
   const picker = parsePicker(tail, 8, begins);
   // Over a box with words in it, a key would go into them, whatever its rows say.
   if (!picker || !picker.context.trim() || asksOverBox(tail)) return { ask: { kind: 'tool', text: UNREAD, cut: true }, still: UNREAD, command: null, unread: true };
@@ -279,7 +380,9 @@ export function readPermission(tail: string[], hook: Ask | null, begins?: Begins
     rows = end >= 0 ? all.slice(0, end + 1) : all;
     rest = [...(end >= 0 ? all.slice(end + 1).map((l) => `  ${l}`) : []), ...from];
   }
-  const command = said !== null && drawnAs(rows, said) ? said : rows.join('\n');
+  // The hook's last call may be another one with the same letters. Where these hooks tell, it has to be the one they told of, to the letter.
+  const known = said !== null && !!exact && exact === digest(words(said)).slice(0, 32);
+  const command = said !== null && (known || !tells) && endsAs(rows, said, filled(tail, rows), width, known) ? said : rows.join('\n');
   const text = (drawn: string[]) => ['Bash command', ...rows.map((l) => `  ${l}`), ...rest, ...drawn.slice(under)].join('\n');
   // `cut` stays unsaid where the screen doesn't show the command's end: nobody may take it for all of it.
   const whole = ended && !picker.clipped && hook?.exact && approveRow(picker, ['Enter'])?.plain ? proven(tail, lines, hook.text) : null;

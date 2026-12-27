@@ -27,6 +27,7 @@ import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
 import type { Alert, HeldAlert } from '../heldAlerts.ts';
 import { asSession, clipped, titleAsSender } from '../names.ts';
+import { wordsInSight } from '../wholeCommand.ts';
 
 export type LaunchAction = { kind: 'launch'; preset: string; cwd: string; prompt: string; name?: string; model?: string; effort?: string; mode?: string; worktree?: boolean; /** The host of this House it runs on (server/hosts); this one when absent. */ hostId?: string };
 /**
@@ -1405,7 +1406,7 @@ export class Scheduler {
           uid: w?.uid ?? rec?.id ?? trig.uid,
           title: titleAsSender(w?.title ?? w?.name ?? rec?.title, w?.uid ?? rec?.id ?? trig.uid),
           agent: w?.agent ?? rec?.harness ?? null,
-          ...(w?.ask ? { ask: w.ask.text.slice(0, 2000) } : {}),
+          ...(w?.ask ? { ask: wordsInSight(w.ask).slice(0, 2000) } : {}),
           ...(w?.askId ? { askId: w.askId } : {}),
           ...(w ? { answerable: w.answerable } : {}),
           ...(w?.reply ? { reply: w.reply.text.slice(0, 4000) } : {}),

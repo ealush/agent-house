@@ -2,7 +2,7 @@
 // listed, looked into and removed by the person whose it is. Each is a folder in ah's state, read
 // by this user only: two bundles, and `about.json`. Its names are for that person, and never logged.
 import { existsSync } from 'node:fs';
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rename, rm, rmdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PackedSaid } from './manifest.ts';
 import type { Inside } from './pack.ts';
@@ -11,6 +11,8 @@ import type { Inside } from './pack.ts';
 export const KEPT_MS = 30 * 24 * 60 * 60_000;
 export const ABOUT = 'about.json';
 export const MOVE_ID = /^mg-[0-9a-f]{8}$/;
+/** What one is called while it's deleted: ah ended halfway, the rest is known by its name, as what told its age may be gone. */
+const GOING = '.going';
 
 /** `without`: the secrets that went and aren't in it. `committed`: files in its commits that look like secrets, agreed to go, which are. */
 export type KeptWork = { id: string; uid: string; cwd: string; root: string; at: number; without: string[]; committed?: string[]; files: string[]; packed: PackedSaid; inside?: Inside };
@@ -54,18 +56,34 @@ export async function showKept(root: string, id: string): Promise<KeptShown | nu
   return a && { ...(await said(dir, id, a)), dir, bundles: a.files, repository: a.root, files: a.inside?.files ?? [], packed: a.packed.files, log: a.inside?.log ?? [], without: a.without, committed: a.committed ?? [] };
 }
 
+async function remove(root: string, id: string): Promise<void> {
+  const [dir, going] = [join(root, id), join(root, id + GOING)];
+  if (existsSync(dir)) {
+    await rm(going, { recursive: true, force: true });
+    await rename(dir, going).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'ENOENT') throw err; }); // removed twice at once
+  }
+  await rm(going, { recursive: true, force: true });
+}
+
 /** Whether there was one. */
 export async function dropKept(root: string, id: string): Promise<boolean> {
-  if (!MOVE_ID.test(id) || !existsSync(join(root, id))) return false;
-  await rm(join(root, id), { recursive: true, force: true });
+  if (!MOVE_ID.test(id) || ![id, id + GOING].some((f) => existsSync(join(root, f)))) return false;
+  await remove(root, id);
   return true;
 }
 
-/** Those whose time is up go. */
+/** Those whose time is up go, and what's left of a deletion that was cut off. */
 export async function sweepKept(root: string): Promise<void> {
-  for (const id of await readdir(root).catch(() => [] as string[])) {
-    if (!MOVE_ID.test(id)) continue;
-    const at = (await about(join(root, id)))?.at ?? (await stat(join(root, id)).catch(() => null))?.mtimeMs;
-    if (at !== undefined && at < Date.now() - KEPT_MS) await rm(join(root, id), { recursive: true, force: true }).catch((err) => console.warn('work kept past its time:', (err as NodeJS.ErrnoException).code));
+  for (const name of await readdir(root).catch(() => [] as string[])) {
+    const dir = join(root, name);
+    let gone: Promise<void> | undefined;
+    if (name.endsWith(GOING) && MOVE_ID.test(name.slice(0, -GOING.length))) gone = rm(dir, { recursive: true, force: true });
+    else if (MOVE_ID.test(name)) {
+      // An empty one is what an ah before `.going` left; rmdir leaves one with anything in it alone.
+      if (await rmdir(dir).then(() => true, () => false)) continue;
+      const at = (await about(dir))?.at ?? (await stat(dir).catch(() => null))?.mtimeMs;
+      if (at !== undefined && at < Date.now() - KEPT_MS) gone = remove(root, name);
+    }
+    await gone?.catch((err) => console.warn('work kept past its time:', (err as NodeJS.ErrnoException).code));
   }
 }

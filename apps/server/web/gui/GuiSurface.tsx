@@ -4,7 +4,7 @@ import { Stay } from '../stay.ts';
 // It renders the agent's typed event stream (server/feed) and talks back through
 // the same send/answer API the terminal path uses.
 import { forwardRef, memo, startTransition, useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type WheelEvent as ReactWheelEvent } from 'react';
-import type { FeedPrompt, ToolResult } from '../../server/feed/schema.ts';
+import type { FeedPrompt, ToolResult, ToolCall } from '../../server/feed/schema.ts';
 import { AskPanel, useKeyboardBack, type AskHandle } from '../AskPanel.tsx';
 import type { SurfaceHandle, SurfaceProps } from '../surface.ts';
 import type { HistoryItem, HostApi, SnapshotInfo } from '../api.ts';
@@ -28,6 +28,7 @@ import { projector, type Block } from './reducer.ts';
 import { GuiContext, type GuiActions } from './context.ts';
 import { GroupView, PartView, UserParts, UserText, grouped, sameResults } from './router.tsx';
 import { AwaitingTool, TurnLive } from './tools.tsx';
+import { callsAsked, NO_CALLS } from './callsAsked.ts';
 import { feedHeight, toFeedEnd } from './feedHeight.ts';
 import { MessageRail, type RailItem } from './MessageRail.tsx';
 import { Glyph } from './glyphs.tsx';
@@ -1309,23 +1310,15 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       el.removeEventListener('touchcancel', up);
     };
   }, [empty]);
-  // What a waiting agent asks about is the newest call still without a result in this turn: the
-  // command or edit a permission prompt is for, or the question it put to you. A command is on its card alone; the rest read "Waiting for you".
-  const awaitingCall = useMemo(() => {
-    // Read off the screen, only what a yes lets go on is known to be its call.
-    if (!waiting || !w.ask || (w.ask.kind === 'screen' && !readAsk(w.ask, w.detail).approves)) return null;
-    for (let i = blocks.length - 1; i >= 0; i--) {
+  const awaitingCalls = useMemo(() => {
+    const open: ToolCall[] = [];
+    for (let i = blocks.length - 1; waiting && i >= 0; i--) {
       const b = blocks[i];
-      if (b.kind === 'user' || b.kind === 'from') return null;
-      if (b.kind !== 'agent') continue;
-      for (let j = b.items.length - 1; j >= 0; j--) {
-        const it = b.items[j];
-        const open = it.kind === 'tools' ? it.calls.findLast((c) => !state.results[c.id] || state.results[c.id].running) : undefined;
-        if (open) return open.id;
-      }
+      if (b.kind === 'user' || b.kind === 'from') break;
+      if (b.kind === 'agent') for (const it of b.items.toReversed()) if (it.kind === 'tools') open.push(...it.calls.filter((c) => !state.results[c.id] || state.results[c.id].running).toReversed());
     }
-    return null;
-  }, [waiting, w.askId, w.ask?.kind, blocks, state.results]);
+    return waiting && w.ask ? callsAsked(w.ask, w.detail, open) : NO_CALLS;
+  }, [waiting, w.askId, w.ask, w.detail, blocks, state.results]);
 
   /** Into the box as a chip (snippets.ts), the box taking the keyboard. */
   const chip = (kind: 'quote' | 'reuse', body: string) => window.dispatchEvent(new CustomEvent('ah:snippet', { detail: { uid: w.uid, kind, body } }));
@@ -1360,7 +1353,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
   return (
     <GuiContext.Provider value={actions}>
-      <AwaitingTool.Provider value={awaitingCall}>
+      <AwaitingTool.Provider value={awaitingCalls}>
       <TurnLive.Provider value={turn.kind === 'working' || turn.kind === 'waiting'}>
       <div className={`surface gui ${hidden ? 'hidden' : ''}`}>
         {/* What the session is doing, said once as it changes: there from the start, so it's heard. */}

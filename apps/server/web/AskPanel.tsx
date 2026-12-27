@@ -106,7 +106,7 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         <GateText text={w.ask.text} gate={w.ask.gate} />
       </div>
     );
-  const parts = readAsk(w.ask, w.detail);
+  const parts = readAsk(w.ask, w.detail, w.agent);
   return (
     <div className="ask-summary" id={id}>
       {/* The question says it all when it asks to send what's listed under it. */}
@@ -125,7 +125,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
       {/* With none of its answers in sight, DenyOnly says where to give one. */}
-      {(parts.cut || w.ask.unseen) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
+      {/* (`unseen` and not `cut`: only its end is on the screen, and all of it stands here.) */}
+      {(parts.cut || (w.ask.unseen && w.ask.cut !== false)) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
@@ -135,7 +136,7 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
   );
 }
 
-const terminalTextOf = (w: Win) => (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail).context : undefined);
+const terminalTextOf = (w: Win) => (w.ask && !w.ask.gate ? readAsk(w.ask, w.detail, w.agent).context : undefined);
 
 /** Everything else the screen says, on request, under the answers: what they approve stays right above them. */
 export function TerminalText({ w }: { w: Win }) {

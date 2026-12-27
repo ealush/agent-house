@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { HostApi, Subscription } from '../api.ts';
-import { attachKey, fromFork, sentLine, shownAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
+import { attachKey, fromFork, sentLine, shownAt, stillAt, STATUS_WORD, type Attachment, type DiffOut, type Finding, type Layer, type LayerChecksDetail, type LayerContext, type ReviewApi, type Stack } from '../reviewApi.ts';
 import { askConfirm, showError } from '../ask.tsx';
 import { askText } from '../askMore.ts';
 import { Glide } from '../Glide.tsx';
@@ -629,6 +629,10 @@ export function LayerView({
     onStack();
     throw e;
   };
+  /** Done with this layer: on to the next one, for whoever is still on it. */
+  const goOn = (next: number | null) => {
+    if (stillAt(stack.id, layer.pr)) onNavigate(next);
+  };
   const approve = (on: boolean) =>
     run(
       async () => {
@@ -676,7 +680,7 @@ export function LayerView({
         const next = out.next ? stack.layers.find((l) => l.pr === out.next) : null;
         if (out.waiting) toast(out.waiting === 'queue' ? `${label} is in the merge queue` : `GitHub is merging ${label}`);
         else toast(`Merged ${out.merged.length > 1 ? `${out.merged.length} layers` : label} into ${stack.trunk}${out.restack.length ? ` · ${out.restack.length} to restack` : ''}${next ? ` · next: ${next.role || `#${next.pr}`}` : ''}`);
-        onNavigate(out.next);
+        goOn(out.next);
       },
       "Couldn't merge",
       approveHead ? 'Approving & merging…' : 'Merging…',
@@ -691,7 +695,7 @@ export function LayerView({
         const next = await api.removeLayer(stack.id, layer.pr);
         toast(`Took #${layer.pr} out of the stack; its PR is still open`);
         onStack(next);
-        return onNavigate(next.next);
+        return goOn(next.next);
       }
       const openCount = stack.layers.filter((l) => l.state === 'open').length;
       const res = await api.closeLayer(stack.id, layer.pr, { comment: r.note || undefined, removeIfDone: openCount <= 1 });
@@ -700,7 +704,7 @@ export function LayerView({
         onRemoved?.();
       } else if (res.stack) {
         onStack(res.stack);
-        onNavigate(res.stack.next);
+        goOn(res.stack.next);
       }
     } finally {
       setBusyLabel(null);

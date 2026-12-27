@@ -31,7 +31,7 @@ before(async () => {
   const saved = process.env.AH_DIST;
   process.env.AH_DIST = dist;
   try {
-    ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Claude', command: `exec ${process.execPath} ${join(root, 'test/fixtures/transcript-agent.js')}`, match: '^node$', feed: 'claude' }] });
+    ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Claude', command: `exec ${process.execPath} ${join(root, 'test/fixtures/transcript-agent.js')} --box`, match: '^node$', feed: 'claude' }] });
   } finally {
     if (saved === undefined) delete process.env.AH_DIST;
     else process.env.AH_DIST = saved;
@@ -92,6 +92,8 @@ async function open() {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(15_000);
+  const sent: string[] = [];
+  page.on('websocket', (ws) => ws.on('framesent', ({ payload }) => /^\{"t":"[iw]"/.test(String(payload)) && sent.push(JSON.parse(String(payload)).d)));
   await page.addInitScript(() => {
     localStorage.setItem('ah.view', 'terminal');
     const w = window as unknown as { hold: number };
@@ -101,7 +103,7 @@ async function open() {
   });
   await page.goto(`http://localhost:${ah.port}/#${uids[n % 3]}`);
   await page.locator('.xterm').first().waitFor();
-  return { ctx, page };
+  return { ctx, page, /** What went to its terminals. */ sent };
 }
 
 for (const [how, keys] of DIALOGS) {
@@ -141,15 +143,166 @@ for (const [how, keys] of DIALOGS) {
     await ctx.close();
   });
 
-  test(`words typed right after choosing in ${how} are sent by their own Enter, at any speed`, { skip, timeout: 60_000 }, async () => {
-    const { ctx, page } = await open();
+  test(`words typed right after choosing in ${how} stand there, at any speed, and their own Enter sends them`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page, sent } = await open();
     const r = await ready(page, keys);
     await page.keyboard.press('Enter');
     await r.arrived();
     await page.keyboard.type(' go');
+    // An Enter sooner than its screen would be a blind one, below.
+    await until(() => sent.filter((d) => !d.startsWith('\x1b')).join('').endsWith(' go'), 5000, 'the words went to it');
     await page.keyboard.press('Enter');
     await until(() => got(r.to, `${r.words.to} go`), 5000, 'sent with what was typed');
     await r.over();
     await ctx.close();
   });
 }
+
+/** A page whose terminals take `ms` to connect, as from a phone far away; it says when each was first drawn on and what was sent to it. */
+async function faraway(ms: number, { asks = false, old = false } = {}) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15_000);
+  await page.addInitScript(({ ms, old }) => {
+    localStorage.setItem('ah.view', 'terminal');
+    const said: string[] = ((window as unknown as { said: string[] }).said = []);
+    const Real = WebSocket;
+    const Far = function (url: string, p?: string[]) {
+      if (!/\/ws\/(@|%40)/.test(url)) return new Real(url, p);
+      let real: WebSocket | undefined;
+      const far = {
+        readyState: 0, binaryType: 'blob' as BinaryType,
+        onopen: null as ((e: Event) => void) | null, onmessage: null as ((e: MessageEvent) => void) | null, onclose: null as ((e: CloseEvent) => void) | null,
+        send: (d: string) => {
+          const { t, d: keys } = JSON.parse(d);
+          if (t === 'i' || t === 'w') said.push(t === 'w' ? `words: ${keys}` : keys);
+          // A host from before `w` knows nothing of it.
+          if (t !== 'w' || !old) real!.send(d);
+        },
+        close: () => ((far.readyState = 3), real?.close()),
+      };
+      setTimeout(() => {
+        if (far.readyState === 3) return;
+        real = new Real(url);
+        real.binaryType = far.binaryType;
+        real.onopen = (e) => ((far.readyState = 1), far.onopen?.(e));
+        real.onmessage = (e) => (said.includes('(drawn)') || said.push('(drawn)'), far.onmessage?.(e));
+        real.onclose = (e) => ((far.readyState = 3), far.onclose?.(e));
+      }, ms);
+      return far;
+    };
+    window.WebSocket = Object.assign(Far, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 }) as unknown as typeof WebSocket;
+  }, { ms, old });
+  const i = n++ % 3;
+  const begun = asks ? 'ASKS' : `begun ${n}`;
+  ah.tmux('send-keys', '-t', await pane(i), '-l', begun);
+  if (asks) {
+    ah.tmux('send-keys', '-t', await pane(i), 'Enter');
+    await until(async () => ah.tmux('capture-pane', '-p', '-t', await pane(i)).includes('Do you want to proceed?'), 5000, 'it asks');
+  }
+  await page.goto(`http://localhost:${ah.port}/#${uids[i]}`);
+  await page.locator('.xterm').first().waitFor();
+  await page.locator('.xterm-helper-textarea').first().focus();
+  assert.deepEqual(await page.evaluate(() => (window as unknown as { said: string[] }).said), [], 'not connected yet');
+  return {
+    page,
+    has: (words: string) => got(i, `${begun}${words}`),
+    shows: async (words: string) => ah.tmux('capture-pane', '-p', '-t', await pane(i)).includes(words),
+    /** What was typed that reached it, and when: xterm's own answers to tmux aside. */
+    said: async () => (await page.evaluate(() => (window as unknown as { said: string[] }).said)).filter((d) => !d.startsWith('\x1b')),
+    over: async () => {
+      ah.tmux('send-keys', '-t', await pane(i), 'Enter');
+      await ctx.close();
+    },
+  };
+}
+
+/** Once it's there: what reached it of `keys`, pressed before. */
+async function pressedBlind(keys: string[], ms = 1500) {
+  const far = await faraway(ms);
+  for (const k of keys) await far.page.keyboard.press(k);
+  assert.deepEqual(await far.said(), [], 'still not connected');
+  await until(async () => (await far.said()).length > 0, 12_000, 'connected');
+  await far.page.waitForTimeout(600);
+  return far;
+}
+
+test('words typed before the terminal has connected stand in it once it has, and are yours to send', { skip, timeout: 60_000 }, async () => {
+  // Begun again after an Enter they would run on from the first ones.
+  const far = await pressedBlind(['Space', 'g', 'o', 'x', 'Backspace', 'Space', 'o', 'n', 'Enter', 'a', 'Enter']);
+  assert.deepEqual(await far.said(), ['(drawn)', 'words:  go on']);
+  assert.equal(await far.has(' go on'), false, 'not sent');
+  assert.equal(await told(far.page), 'a', 'what came after the Enter would have run on from them');
+  await far.page.keyboard.press('Enter');
+  await until(() => far.has(' go on'), 8000, 'sent by an Enter of now');
+  await far.over();
+});
+
+const NOTICE = 'What you typed didn’t all reach the terminal';
+/** What the page says was lost, as its Copy hands it over; null when it says nothing. */
+async function told(page: Page, ms = 0): Promise<string | null> {
+  const toast = page.locator('.toast', { hasText: NOTICE });
+  if (ms) await toast.waitFor({ timeout: ms });
+  if (!(await toast.count())) return null;
+  await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t: string) => void ((window as unknown as { copied: string }).copied = t) } }));
+  await toast.getByRole('button', { name: 'Copy' }).click();
+  await page.locator('.xterm').first().click();
+  return page.evaluate(() => (window as unknown as { copied: string }).copied);
+}
+
+test('words typed before a terminal that asks something answer nothing, and you’re told, with the words to copy; so where the host is too old to say', { skip, timeout: 90_000 }, async () => {
+  for (const old of [false, true]) {
+    const far = await faraway(1200, { asks: !old, old });
+    await far.page.keyboard.type('1');
+    assert.equal(await told(far.page), null, 'not while they may still go in');
+    assert.equal(await told(far.page, 12_000), '1', old ? 'an old host' : 'a request');
+    if (!old) {
+      assert.equal(await far.shows('ANSWERED:'), false);
+      await far.page.keyboard.type('2');
+      await until(() => far.shows('ANSWERED:2'), 5000, 'a key of now does');
+    }
+    await far.over();
+  }
+});
+
+test('no key that acts is sent to a terminal nobody has seen: Enter, Ctrl+C, Escape, an arrow', { skip, timeout: 90_000 }, async () => {
+  for (const keys of [['Enter'], ['Control+c', 'Control+c', 'Control+c'], ['g', 'o', 'Control+c'], ['Escape', '1'], ['ArrowDown', 'Enter'], ['Tab', 'y']]) {
+    const far = await pressedBlind(keys, 700);
+    assert.deepEqual(await far.said(), ['(drawn)'], keys.join(' '));
+    assert.equal(await far.has(''), false, `${keys.join(' ')}: what was begun there isn't sent`);
+    const words = keys.filter((k) => k.length === 1).join('');
+    assert.equal(await told(far.page), words || null, `${keys.join(' ')}: words are never lost without a word, a key alone is`);
+    await far.over();
+  }
+});
+
+test('lines pasted before the terminal has connected are not sent one by one, nor what was typed around them', { skip, timeout: 60_000 }, async () => {
+  const far = await faraway(1500);
+  await far.page.keyboard.type(' a');
+  await far.page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'one\ntwo\n');
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  await far.page.keyboard.type('b');
+  await until(async () => (await far.said()).length > 0, 8000, 'connected');
+  await far.page.waitForTimeout(600);
+  assert.deepEqual(await far.said(), ['(drawn)']);
+  assert.match((await told(far.page)) ?? '', /^ aone\stwo\sb$/);
+  await far.over();
+});
+
+test('words typed long before the terminal connected stand in it all the same, not sent', { skip, timeout: 60_000 }, async () => {
+  const far = await faraway(5000);
+  await far.page.keyboard.type(' go');
+  await far.page.keyboard.press('Enter');
+  await until(async () => (await far.said()).length > 0, 12_000, 'connected');
+  await far.page.waitForTimeout(600);
+  assert.deepEqual(await far.said(), ['(drawn)', 'words:  go']);
+  assert.equal(await far.has(' go'), false, 'not sent');
+  // And from then on it's a terminal as ever.
+  await far.page.keyboard.type(' now');
+  await far.page.keyboard.press('Enter');
+  await until(() => far.has(' go now'), 5000, 'typed once it was there');
+  await far.over();
+});

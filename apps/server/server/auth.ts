@@ -74,6 +74,8 @@ type Session = {
   passkeyId?: string;
   /** Derived from another sign-in (a native app's preview web view); ends with it. */
   parent?: string;
+  /** An app's, unused past the idle limit: its alerts go on till `expiresAt`, and it lets nobody in. For good: the app signs in anew. */
+  alertsOnly?: boolean;
 };
 /** A native app's device key: uncompressed P-256 point (X9.63), base64url. */
 type NativeKey = { id: string; publicKey: string; label: string; createdAt: number; lastUsedAt: number };
@@ -162,8 +164,14 @@ export class Auth {
     return (this.store.nativeKeys ??= []);
   }
 
-  /** Called when a sign-in ends (signed out, revoked, expired), e.g. to forget its APNs token. */
-  onSessionEnd: (id: string) => void = () => {};
+  /** Called when a sign-in or a token ends (signed out, revoked, expired), e.g. to forget its APNs token. `expired`: it ran out, nobody ended it. */
+  onSessionEnd: (id: string, expired: boolean) => void = () => {};
+  /** Whether the app has alerts on by this sign-in. */
+  hasAlerts: (id: string) => boolean = () => false;
+  /** An app's sign-in lets nobody in any more, and its alerts go on. */
+  onAlertsOnly: (id: string) => void = () => {};
+  /** The app signed in again: its alerts are the new sign-in's (`to`) from now on. */
+  onAlertsMoved: (from: string, to: string) => void = () => {};
 
   private save() {
     mkdirSync(dirname(FILE), { recursive: true, mode: 0o700 });
@@ -251,8 +259,8 @@ export class Auth {
   /** The caller for a session that still holds, or null (and ended) once it expired. */
   private live_(s: Session): Caller | null {
     const t = now();
-    if (t > s.expiresAt || t - s.lastSeenAt > this.config.idleHours * 3600_000) {
-      this.endSession(s.id, 'expired');
+    if (this.over(s, t)) {
+      this.runOut(s, t);
       return null;
     }
     if (t - s.lastSeenAt > 60_000) {
@@ -262,16 +270,45 @@ export class Auth {
     return { kind: 'session', session: s };
   }
 
+  /** Whether a sign-in lets nobody in any more: past its days, or unused too long. */
+  private over(s: Session, t: number): boolean {
+    return !!s.alertsOnly || t > s.expiresAt || t - s.lastSeenAt > this.config.idleHours * 3600_000;
+  }
+
+  /**
+   * A sign-in that's over ends. Only an app's that ran out unused, with its alerts on, stays, for those alone:
+   * till its days are up, or it's ended like any other. One a device, so none after it signed in again.
+   */
+  private runOut(s: Session, t: number) {
+    const latest = !!s.keyId && !this.store.sessions.some((x) => x.bearer && x.keyId === s.keyId && x.createdAt > s.createdAt);
+    if (t > s.expiresAt || !s.bearer || !latest || !this.hasAlerts(s.id)) return this.endSession(s.id, 'expired');
+    if (s.alertsOnly) return;
+    s.alertsOnly = true;
+    this.save();
+    this.audit('auth.alerts_only', { session: s.id });
+    this.closeAll(s.id, 'expired');
+    this.onAlertsOnly(s.id);
+  }
+
+  /** Whether alerts may still go out by this sign-in: it lets someone in, or is kept for them. */
+  mayAlert(id: string): boolean {
+    return this.store.sessions.some((s) => s.id === id && now() <= s.expiresAt);
+  }
+
   /**
    * Whether `caller`, let in earlier, still would be. It only looks: a sign-in counts as used when its
    * device asks for something, not because a page of it was left open.
    */
   holds(caller: Caller): boolean {
     if (caller.kind === 'open') return !this.enabled;
-    if (caller.kind === 'token') return caller.token.id === 'local' || this.store.tokens.some((t) => t.id === caller.token.id);
-    const s = this.store.sessions.find((x) => x.id === caller.session.id);
-    const t = now();
-    return !!s && t <= s.expiresAt && t - s.lastSeenAt <= this.config.idleHours * 3600_000;
+    return this.stands(caller.kind === 'token' ? caller.token.id : caller.session.id);
+  }
+
+  /** Whether the sign-in or token `id` still lets anyone in. */
+  stands(id: string): boolean {
+    if (id === 'local' || this.store.tokens.some((t) => t.id === id)) return true;
+    const s = this.store.sessions.find((x) => x.id === id);
+    return !!s && !this.over(s, now());
   }
 
   /** Registers something to close when what let the caller in ends: its sign-in, or its machine's token (WebSocket, event stream). */
@@ -324,16 +361,15 @@ export class Auth {
    * never used again would otherwise only be noticed if it came back.
    */
   prune(t = now()) {
-    const dead = this.store.sessions.filter((s) => t > s.expiresAt || t - s.lastSeenAt > this.config.idleHours * 3600_000);
-    for (const s of dead) this.endSession(s.id, 'expired');
+    for (const s of this.store.sessions.filter((s) => this.over(s, t))) this.runOut(s, t);
     // The next to run out ends then, with what it has open. Used meanwhile it ends later, and is
     // looked at once for nothing. A machine that slept is late by its sleep: main.ts looks hourly too.
     clearTimeout(this.next);
-    const ends = this.store.sessions.map((s) => Math.min(s.expiresAt, s.lastSeenAt + this.config.idleHours * 3600_000));
+    const ends = this.store.sessions.map((s) => (s.alertsOnly ? s.expiresAt : Math.min(s.expiresAt, s.lastSeenAt + this.config.idleHours * 3600_000)));
     if (ends.length) this.next = setTimeout(() => this.prune(), Math.min(Math.max(Math.min(...ends) - now() + 1, 1), LONGEST_TIMER_MS)).unref();
   }
 
-  /** The sign-ins that still hold. */
+  /** The sign-ins there are, those kept for their alerts too. */
   sessionIds(): Set<string> {
     return new Set(this.store.sessions.map((s) => s.id));
   }
@@ -345,10 +381,22 @@ export class Auth {
       this.save();
       this.audit('auth.signout', { session: id, reason });
     }
+    this.onSessionEnd(id, reason === 'expired');
+    this.closeAll(id, reason);
+  }
+
+  /** What a sign-in has open closes, and the sign-ins derived from it (a native app's preview web view) end with it. */
+  private closeAll(id: string, reason: string) {
     this.cut(id);
-    this.onSessionEnd(id);
-    // Sign-ins derived from this one (a native app's preview web view) end with it.
     for (const child of this.store.sessions.filter((s) => s.parent === id)) this.endSession(child.id, reason);
+  }
+
+  /** Signing out of one left only its alerts, by its own secret: it lets nobody in, so nobody is calling. Any other secret ends nothing. */
+  signOutAlerts(req: IncomingMessage) {
+    const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
+    const hash = bearer && sha256(bearer);
+    const s = hash && this.store.sessions.find((x) => x.alertsOnly && safeEqual(x.hash, hash));
+    if (s) this.endSession(s.id, 'signed out');
   }
 
   /** Is this caller a native app's sign-in (bearer secret, not a browser cookie)? */
@@ -420,7 +468,7 @@ export class Auth {
 
   /** What a signed-in device began adding (a passkey, an app) is taken only while that sign-in holds: ended, it can't let itself back in. */
   private stillSignedIn(ch: { sessionId?: string }, req: IncomingMessage) {
-    if (ch.sessionId && !this.store.sessions.some((s) => s.id === ch.sessionId)) this.fail('the device that started this was signed out', req);
+    if (ch.sessionId && !this.stands(ch.sessionId)) this.fail('the device that started this was signed out', req);
   }
 
   /** Step 1 of adding a passkey: either with a host-issued code, or from a signed-in device. */
@@ -608,7 +656,13 @@ export class Auth {
     const secret = newSecret();
     const t = now();
     const session: Session = { id: shortId(), hash: sha256(secret), label: device.label, via: 'native', createdAt: t, lastSeenAt: t, expiresAt: t + this.config.maxDays * 86400_000, bearer: true, keyId: device.id };
+    // Its alerts are this one's from now on, also those of a sign-in that still holds: one phone rings once, and ending this one ends them.
+    const before = this.store.sessions.filter((s) => s.bearer && s.keyId === device.id).sort((a, b) => a.createdAt - b.createdAt);
     this.store.sessions.push(session);
+    for (const s of before) {
+      this.onAlertsMoved(s.id, session.id);
+      if (s.alertsOnly) this.endSession(s.id, 'signed in again');
+    }
     this.prune(t);
     this.save();
     this.audit('auth.signin', { via: 'native', device: device.label, session: session.id, from: who(req) });
@@ -657,6 +711,8 @@ export class Auth {
           expiresAt: s.expiresAt,
           current: current?.kind === 'session' && current.session.id === s.id,
           native: !!s.bearer,
+          /** Unused too long to let anyone in: only its alerts go on, till `expiresAt`. */
+          alertsOnly: !!s.alertsOnly,
           deviceId: s.keyId ?? null,
           /** The passkeys that can have made it: one when it's known, more when it can't be told, none when none did. */
           madeWith: this.makers(s).map((p) => p.id),
@@ -707,6 +763,7 @@ export class Auth {
     this.save();
     this.audit('auth.token_removed', { id });
     this.cut(id);
+    this.onSessionEnd(id, false);
   }
 
   signOutEverywhere(except?: string) {
