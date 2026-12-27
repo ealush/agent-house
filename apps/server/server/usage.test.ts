@@ -2,9 +2,11 @@
 // what stays unknown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import { parseUsageLine, readFrom, type ParseState } from './usage/ingest.ts';
 import { estimate, priceOf } from './usage/prices.ts';
 import { ensureMigrated, getDb } from './db.ts';
@@ -43,8 +45,11 @@ test('prices: list price with its basis, your price over it, and no price for wh
   const opus = priceOf('claude-opus-5-5');
   assert.equal(opus?.basis, 'list_price');
   assert.equal(estimate(t, opus), 4 + 20 + 0.2 + 5);
-  assert.deepEqual(priceOf('claude-opus-5-6')?.price, { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 });
-  assert.deepEqual(priceOf('claude-sonnet-5-6')?.price, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
+  assert.deepEqual(priceOf('claude-opus-5-6')?.price, { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5, cacheWrite1h: 8 });
+  assert.deepEqual(priceOf('claude-sonnet-5-6')?.price, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5, cacheWrite1h: 4 });
+  assert.equal(estimate({ ...t, cacheWrite1hTokens: 750_000 }, opus), 4 + 20 + 0.2 + 0.25 * 5 + 0.75 * 8, 'a write kept for an hour is twice the input, one for five minutes 1.25 times');
+  const own = { mine: { input: 1, output: 2, cacheWrite: 3 } };
+  assert.equal(estimate({ ...t, cacheWrite1hTokens: 1_000_000 }, priceOf('mine', own)), 1 + 2 + 1 + 3, 'your one price for a cache write is for both');
   assert.equal(priceOf('claude-opus-4-8-20260101')?.price.input, 5, 'a dated id names its model');
   assert.equal(priceOf('claude-fable-5-2')?.price.input, 8);
   assert.equal(priceOf('gpt-6.3-astra')?.price.output, 40);
@@ -109,4 +114,52 @@ test('the service: incremental, never double, copies skipped, rewrites recounted
   const csv = await svc.export('csv');
   assert.match(csv.split('\n')[0], /^day,host,conversation/);
   assert.ok(csv.includes('local_telemetry'));
+});
+
+/** A Claude message that wrote 1000 to the cache, `hour` of it for an hour. */
+const wrote = (id: string, hour: number | null) => JSON.stringify({ type: 'assistant', timestamp: '2026-11-14T10:00:00Z', message: { id, model: 'claude-opus-5-5', content: [], usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 1000, ...(hour === null ? {} : { cache_creation: { ephemeral_5m_input_tokens: 1000 - hour, ephemeral_1h_input_tokens: hour } }) } } });
+
+test('cache writes for an hour are told apart, also in what was counted before they were: each transcript read again once, nothing added', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-usage-'));
+  const dbPath = join(dir, 'ah.db');
+  // The database as it was, counted by the ah before this one.
+  const before = join(dir, 'prisma');
+  cpSync(fileURLToPath(new URL('../prisma', import.meta.url)), before, { recursive: true });
+  rmSync(join(before, 'migrations', '20261227010000_hour_cache_writes'), { recursive: true });
+  await ensureMigrated(dbPath, join(before, 'schema.prisma'));
+  const file = (id: string, lines: string[]) => {
+    const f = join(dir, `${id}.jsonl`);
+    writeFileSync(f, lines.join('\n') + '\n');
+    return { harness: 'claude', harnessId: id, file: f, updatedAt: Math.floor(Date.now() / 1000), size: lines.join('\n').length + 1 };
+  };
+  const old = file('old', [wrote('m1', 1000), wrote('m1', 1000), wrote('m2', 500)]);
+  // A fork's: two messages were counted where they happened, and one here.
+  const fork = file('fork', [wrote('m1', 1000), wrote('m2', 1000), wrote('m3', 1000)]);
+  const gone = { harness: 'claude', harnessId: 'gone', file: join(dir, 'gone.jsonl'), updatedAt: 0, size: 10 };
+  const raw = new DatabaseSync(dbPath);
+  const rows = raw.prepare(`INSERT INTO "UsageDaily" (id, day, convKey, harness, provider, model, cacheWriteTokens, messages) VALUES (?, '2026-11-14', ?, 'claude', 'anthropic', 'claude-opus-5-5', ?, ?)`);
+  const cursors = raw.prepare(`INSERT INTO "UsageCursor" (file, "offset") VALUES (?, ?)`);
+  for (const [t, tokens, messages] of [[old, 2000, 2], [fork, 1000, 1], [gone, 1000, 1]] as const) {
+    rows.run(`2026-11-14|claude:${t.harnessId}|claude-opus-5-5`, `claude:${t.harnessId}`, tokens, messages);
+    cursors.run(t.file, t.size);
+  }
+  raw.close();
+  // Written to since, by the time the new ah reads it.
+  appendFileSync(old.file, wrote('m4', 0) + '\n' + wrote('m5', null) + '\n');
+
+  await ensureMigrated(dbPath);
+  const svc = new UsageService(getDb(dbPath), { host: () => 'h', transcripts: async () => [old, fork], uidOf: () => null, config: () => DEFAULT_USAGE, liveLimits: () => [] });
+  const costs = async () => Object.fromEntries((JSON.parse(await svc.export('json', { from: '2026-11-01', to: '2026-11-30' })).rows as Array<Record<string, number | string>>).map((r) => [r.conversation, [r.cache_write_tokens, r.cache_write_1h_tokens, r.messages, r.estimate_usd]]));
+  const want = {
+    'claude:old': [4000, 1500, 4, (2500 * 5 + 1500 * 8) / 1e6],
+    'claude:fork': [1000, 1000, 1, 0.008],
+    // Its transcript is no more: nothing says which they were.
+    'claude:gone': [1000, 0, 1, 0.005],
+  };
+  await svc.ingest();
+  assert.deepEqual(await costs(), want);
+  await svc.ingest();
+  appendFileSync(fork.file, wrote('m6', 200) + '\n');
+  await svc.ingest();
+  assert.deepEqual(await costs(), { ...want, 'claude:fork': [2000, 1200, 2, (800 * 5 + 1200 * 8) / 1e6] });
 });
