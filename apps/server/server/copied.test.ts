@@ -4,7 +4,7 @@ import '../test/scratch.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { changedFilesSinceBase } from './checkouts/git.ts';
@@ -12,6 +12,7 @@ import { butCopied, copiedHere, copiedInto, noteCopied } from './copied.ts';
 import { changes, createSnapshot, headInfo, listBranches, listWorktrees, removeWorktree, restoreSnapshot, workingPatch, workingStat, worktreeRoot } from './git.ts';
 import { packWork, sayWork } from './migrate/pack.ts';
 import { survey } from './migrate/stays.ts';
+import { SourceControl } from './scm.ts';
 import { changeContext, repoToolEnv, runRepoTool } from './sidechat.ts';
 
 const git = (cwd: string, ...a: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -32,7 +33,7 @@ async function bed(ignored: boolean) {
   const root = join(worktreeRoot(main), 'x');
   git(main, 'worktree', 'add', '-q', '-b', 'x', root);
   await noteCopied(root, NAMES);
-  for (const n of NAMES) put(root, n, `KEY=${WORDS}\n`);
+  for (const n of NAMES) for (const at of [main, root]) put(at, n, `KEY=${WORDS}\n`);
   if (!ignored) {
     put(root, '.gitignore', '\n');
     git(root, 'commit', '-qam', 'ignores nothing');
@@ -171,6 +172,44 @@ test('the side chat can’t read a copied file, by its name, another way of writ
   assert.ok(!(await read('.env.local')).includes(WORDS), 'staged');
   git(root, 'commit', '-qm', 'the project’s now');
   assert.match(await read('.env.local'), new RegExp(WORDS), 'committed, it’s the project’s like any other');
+});
+
+for (const staged of [false, true]) test(`work in a folder that took a copy’s name${staged ? ', staged,' : ''} is work like any: seen, counted, moved, kept`, async () => {
+  const { root, main, base, parent } = await bed(false);
+  const [name] = NAMES;
+  // The copy itself was staged before, and is still in the index in the folder's stead.
+  git(root, 'add', '-f', `:(literal)${name}`);
+  rmSync(join(root, name));
+  put(root, `${name}/work.ts`, 'hours of work\n');
+  if (staged) git(root, 'add', '-A', '--', `:(literal)${name}/work.ts`);
+  const path = `${name}/work.ts`;
+  assert.ok((await changes(root)).files.some((f) => f.path === path && !f.copied), JSON.stringify((await changes(root)).files));
+  assert.ok((await changedFilesSinceBase(root, base, 'main')).files.includes(path));
+  assert.deepEqual([(await headInfo(root)).dirty > 0, (await listWorktrees([main]))[0].dirty > 0, (await sayWork(root)).n], [true, true, 1]);
+  const scm = new SourceControl({ pulls: async () => [] });
+  await scm.refresh([{ uid: 'u1', root, main, branch: 'x' }]);
+  assert.ok(scm.peek({ uid: 'u1', root, main, branch: 'x' })!.dirty! > 0);
+  const snap = await createSnapshot(root, { uid: 'u1', turn: 1, indexFile: join(parent, 'idx'), parent: null, maxFileBytes: 1024 });
+  assert.ok(git(root, 'ls-tree', '-r', '--name-only', snap.commit).split('\n').includes(path));
+  assert.ok(!git(root, 'show', snap.commit).includes(WORDS) && !(await workingPatch(root)).includes(WORDS));
+  const packed = await packWork(root, join(parent, 'packed'));
+  assert.equal(packed.count, 1);
+  const there = join(parent, 'there.git');
+  execFileSync('git', ['clone', '-q', '--bare', '--no-local', root, there]);
+  for (const b of [packed.commits, packed.work]) if (b) git(there, 'fetch', '-q', b.path, '+refs/*:refs/packed/*');
+  assert.ok(git(there, 'log', '--all', '--name-only', '--format=').split('\n').includes(path));
+  assert.ok(!blobs(there).includes(WORDS));
+  await assert.rejects(removeWorktree(root, false), /uncommitted changes/);
+  assert.equal(readFileSync(join(root, path), 'utf8'), 'hours of work\n');
+});
+
+test('a copy the agent has written in, that git doesn’t ignore, keeps the checkout: only what ah put there goes unasked', async () => {
+  const { root, main } = await bed(false);
+  put(root, NAMES[0], `KEY=${WORDS}\nMINE=1\n`);
+  await assert.rejects(removeWorktree(root, false), /uncommitted changes/);
+  put(root, NAMES[0], `KEY=${WORDS}\n`);
+  await removeWorktree(root, false);
+  assert.ok(!existsSync(root));
 });
 
 test('one its branch has committed is the project’s: its changes show like any', async () => {

@@ -192,10 +192,11 @@ export function ChangesPanel({ client, uid, onComment }: { client: HostApi; uid:
           ))}
           {copied.length > 0 && (
             <section>
-              <div className="diff-file">
-                <span className="grow">about to be committed: copied in from the project, contents not shown</span>
+              <div className="diff-file diff-warn">
+                <span className="grow">Copied files about to be committed</span>
                 <span className="add-n">{copied.length.toLocaleString()}</span>
               </div>
+              <p className="diff-note">ah copied these into the checkout. They may hold secrets, so their contents aren’t shown.</p>
               {copied.map((c) => (
                 <div key={c.path} className="dl ctx">
                   <span className="ln">!</span>

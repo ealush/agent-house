@@ -261,8 +261,11 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   changes, a move and kept work leave them out by name (`server/copied.ts`), also once the branch stops
   ignoring them, and staged ones too. A side chat that asks for one is refused, by any name or link. They
   keep no finished checkout from cleanup, and go with it or not at all. One the branch commits is the project's from then on.
-- **One that's staged is said**: the agent's next commit takes it. The changes view names it, "about to be
-  committed" (`copied: true` on its file), and never shows what's in it.
+- **Only what ah put there.** A name stands for that file: what's in a folder that took the name is the session's work
+  like any. A copy that has been written in since, where git doesn't ignore it, keeps the checkout (`uncommitted
+  changes`) until you remove it yourself.
+- **One that's staged is said**: the agent's next commit takes it. The changes view names it under
+  *Copied files about to be committed* (`copied: true` on its file), and never shows what's in it.
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there

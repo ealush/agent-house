@@ -5,7 +5,7 @@
 //
 // The names are kept in the worktree's own git folder, which git removes with it.
 import { execFile } from 'node:child_process';
-import { readFile, rename, stat, writeFile } from 'node:fs/promises';
+import { lstat, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -74,8 +74,27 @@ export async function isCopied(root: string, path: string): Promise<boolean> {
   return false;
 }
 
-/** What to put last in a `git status`, `diff` or `ls-files` of the whole checkout, for all of it but those. Nothing when there are none. */
-export async function butCopied(root: string): Promise<string[]> {
-  const names = await copiedHere(root);
-  return names.length ? ['--', ':/', ...names.map((n) => `:(top,exclude,literal)${n}`)] : [];
+/**
+ * What to put last in a `git status`, `diff` or `ls-files` of the whole checkout, for all of it but those. Nothing when
+ * there are none. The very file, and not what's in a folder that took its name: that's the session's own. `folders`:
+ * for a git that names a new folder and not what's in it, which leaves out one of such a name whole.
+ */
+export async function butCopied(root: string, folders = false): Promise<string[]> {
+  let names = await copiedHere(root);
+  if (folders) {
+    const taken = await Promise.all(names.map((n) => lstat(join(root, n)).then((s) => s.isDirectory(), () => false)));
+    names = names.filter((_, i) => !taken[i]);
+  }
+  return names.length ? ['--', ':/', ...names.map((n) => `:(top,exclude,glob)${only(n)}`)] : [];
+}
+/** A pattern of git's for the file `name` and nothing under it, which a plain path covers too: its first character is written as one that could be special. */
+const only = (name: string) => name.replace(/^[^]|[*?[\\]/g, '\\$&');
+
+/** Whether each is still what the project's main checkout has. One an agent has written in since is its work, and nobody else's to throw away. */
+export async function copiedUnchanged(root: string, main: string): Promise<boolean> {
+  for (const n of await copiedHere(root)) {
+    const [mine, theirs] = await Promise.all([root, main].map((at) => readFile(join(at, n)).catch(() => null)));
+    if (mine && !(theirs && mine.equals(theirs))) return false;
+  }
+  return true;
 }

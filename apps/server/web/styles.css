@@ -4462,6 +4462,18 @@ a.btn {
   overflow-wrap: anywhere;
 }
 
+/* No file's name: what's about to happen to those under it. */
+.diff-warn {
+  color: var(--limited);
+}
+.diff-note {
+  margin: 0;
+  padding: 0 16px 6px;
+  font: var(--type-13)/1.45 var(--sans);
+  color: var(--text);
+  text-wrap: pretty;
+}
+
 .add-n {
   color: var(--done);
 }

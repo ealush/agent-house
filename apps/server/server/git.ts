@@ -7,7 +7,7 @@ import { access, constants, mkdir, readdir, readFile, realpath, rm, rmdir, stat,
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
-import { butCopied, copiedHere, copiedStaged } from './copied.ts';
+import { butCopied, copiedHere, copiedStaged, copiedUnchanged } from './copied.ts';
 import { beingMade, forgetMaking, newMark, reasonOf, writeMaking, type Making } from './making.ts';
 import { processStarted } from './procs.ts';
 import { repoPlace } from './repoPlace.ts';
@@ -33,7 +33,7 @@ export async function git(cwd: string, ...args: string[]): Promise<string> {
 }
 
 /** `git status` or `git diff` of a whole checkout, but for the files ah copied into it (copied.ts). */
-const gitBut = async (root: string, ...args: string[]): Promise<string> => git(root, ...args, ...(await butCopied(root)));
+const gitBut = async (root: string, ...args: string[]): Promise<string> => git(root, ...args, ...(await butCopied(root, !args.includes('--untracked-files=all'))));
 
 /** git with extra environment (temp index, snapshot identity), and a minute to answer. */
 export async function gitEnv(cwd: string, env: Record<string, string>, args: string[]): Promise<string> {
@@ -523,9 +523,9 @@ export async function listWorktrees(repos: string[]): Promise<WorktreeInfo[]> {
 const KEPT_FOR = /modified or untracked|is dirty/;
 const saidBy = (err: unknown) => String((err as { stderr?: string }).stderr ?? err).trim();
 
-/** Whether nothing keeps a worktree but files ah copied into it: new to git once its branch stopped ignoring them, or staged. */
-async function onlyCopied(root: string): Promise<boolean> {
-  return !!(await copiedHere(root)).length && !(await gitBut(root, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')).trim();
+/** Whether nothing keeps a worktree but files as ah copied them into it: new to git once its branch stopped ignoring them, or staged. */
+async function onlyCopied(root: string, main: string): Promise<boolean> {
+  return !!(await copiedHere(root)).length && (await copiedUnchanged(root, main)) && !(await gitBut(root, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none')).trim();
 }
 
 export async function removeWorktree(path: string, force: boolean): Promise<void> {
@@ -538,7 +538,7 @@ export async function removeWorktree(path: string, force: boolean): Promise<void
   try {
     await remove(force).catch(async (err) => {
       // Git's own look at it, but for the copies, and then git's own removal: they go with the checkout or not at all.
-      if (force || !KEPT_FOR.test(saidBy(err)) || !(await onlyCopied(abs))) throw err;
+      if (force || !KEPT_FOR.test(saidBy(err)) || !(await onlyCopied(abs, main))) throw err;
       await remove(true);
     });
   } catch (err) {
@@ -1053,7 +1053,7 @@ export async function createSnapshot(
     if (head) await gitEnv(root, env, ['read-tree', head]);
     // What ah copied in is no work of the session's. Only those git would take: it won't have an ignored file named.
     const copied = await copiedHere(root);
-    const taken = copied.length ? (await gitEnv(root, env, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...copied.map((p) => `:(top,literal)${p}`)])).split('\0').filter(Boolean) : [];
+    const taken = copied.length ? (await gitEnv(root, env, ['ls-files', '--others', '--exclude-standard', '-z', '--', ...copied.map((p) => `:(top,literal)${p}`)])).split('\0').filter((p) => copied.includes(p)) : [];
     await gitEnv(root, env, ['add', '-A', '--', '.', ...[...new Set([...skipped, ...taken])].map((p) => `:(exclude,literal)${p}`)]);
     const tree = (await gitEnv(root, env, ['write-tree'])).trim();
     const parent = o.parent ?? head;
