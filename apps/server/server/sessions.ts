@@ -19,7 +19,7 @@ import type { SubagentSummary } from './subagents/model.ts';
 import type { QueueHold } from './queue.ts';
 import type { Config, Preset } from './config.ts';
 import { screenAudit } from './audit.ts';
-import { asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
+import { REPORT, asksLeave, drawnWhole, isUnread, onlyBegun, readPermission, someAsked, stillTold, tellOf, toldOf, type Permission } from './permission.ts';
 import { asksNothing, asksOverBox, compileGates, inputBoxUp, mayHaveScrolled, ownBoxUp, pickerAtBottom, pickerLast, readGate, type Gate } from './agentgate.ts';
 import { beginsOn, screenLines, agyWriting, approves, approving, readsAsNo, dialogStyle, isAgyQuestion, isV2QuestionDialog, isV2Review, parseAgyQuestion, parsePicker, onlyDenies, parseQuestionDialog, pickerAtStart, promptAbove, v2Review, type Question, type Begins, type Screen, type AgyAsked, type ScreenOption, type ScreenQuestion } from './choices.ts';
 import { agyAsking } from './feed/adapters/agy.ts';
@@ -223,11 +223,17 @@ export function askFingerprint(ask: Ask | null, asked?: Question[], since?: numb
  * twice (as the tool starts, then as a notification). `still`: as in `askFingerprint`.
  */
 export function requestOf(ask: Ask, hook: { ask: Ask | null; at: number } | null, still = ask.text): Request {
-  const bare = (...words: string[]) => words.join('').replace(/\s+/g, '');
+  // Nor the lines of the box it's drawn in, as long as its window is wide, or a hint there's only room for in a wide one.
+  const bare = (...words: string[]) => words.flatMap((w) => w.split('\n')).map((l) => l.replace(REPORT, '')).join('').replace(/[\s\u2500-\u257f▔▁]+/g, '');
   if (ask.gate) return { key: `gate:${ask.gate.kind}`, drawn: true };
   if (hook) return { key: `hook:${asksLeave(hook.ask) ? hook.at : bare(hook.ask?.text ?? '', ...(hook.ask?.questions ?? []).map((q) => q.question))}`, at: hook.at };
   const words = ask.dialog ? [ask.dialog.question, ...ask.dialog.options.map((o) => o.label)] : [still];
   return { key: bare(...words), drawn: true, ...(ask.cut ? { cut: true } : {}) };
+}
+
+/** The same, from a screen just read (`readRequest`). */
+export function requestIn(read: Read, hook: { ask: Ask | null; at: number } | null): Request {
+  return { ...requestOf(read.asks, hook, read.still), ...(hook ? { asDrawn: () => { const drawn = read.drawn?.(); return drawn ? requestOf(drawn.asks, null, drawn.still) : null; } } : {}) };
 }
 
 /**
@@ -649,7 +655,7 @@ const toldBy = (config: Config, agent: string | null, told: string) => (agent ==
 /** How many of a screen's last lines tell what its agent is doing: what it asks may begin above them. */
 const TAIL = 40;
 
-type Read = { ask: Ask; /** What it asks, without what ah says about it: its clock goes by this. */ asks: Ask; /** Its words with what moves outside of them standing still: its id and its clock go by these. */ still: string; permission: Permission | null; askId: string | null };
+type Read = { ask: Ask; /** What it asks, without what ah says about it: its clock goes by this. */ asks: Ask; /** Its words with what moves outside of them standing still: its id and its clock go by these. */ still: string; /** Told by a hook: the same read off its screen alone. */ drawn?: () => Read; permission: Permission | null; askId: string | null };
 
 /**
  * What a waiting window asks, and its id: from its screen and what its hook reported, nothing else. `begins`: how what's to
@@ -721,7 +727,9 @@ export function readRequest(o: { screen: Screen; agent: string | null; begins: B
   const unseen = yes && !ask.gate && ask.kind !== 'question' && ask.kind !== 'choice' && (!begins || (!!ask.cut && !plan));
   if (unseen) ask = stillTold(ask, { ...ask, unseen: true, ...(ask.options ? { options: ask.options.filter((o) => readsAsNo(o.label)) } : {}) });
   still ??= plain.text;
-  return { ask, asks: plain, still, permission, askId: askFingerprint(plain, hook?.ask?.questions, permission ? hook!.at : undefined, still) };
+  // As it was read before its hook told of it: the same request, in the words its screen has.
+  const drawn = hook && (gate || promptAbove(tail)) ? () => readRequest({ ...o, hook: null }) : undefined;
+  return { ask, asks: plain, still, ...(drawn ? { drawn } : {}), permission, askId: askFingerprint(plain, hook?.ask?.questions, permission ? hook!.at : undefined, still) };
 }
 
 /** What of Approve and Deny a request can be given from outside its terminal. */
@@ -1391,7 +1399,7 @@ async function readWindows(config: Config, viewerMap: Map<string, string[]>, reg
         busyClock.delete(w.windowId);
       }
       const busySince = status === 'busy' ? (busyClock.get(w.windowId) ?? Math.floor(now)) : null;
-      const waitingSince = waitedSince(registry, uid, status === 'waiting' && request ? requestOf(request.asks, hooked ? { ask: hookAsk, at: w.hookAt } : null, request?.still) : null, w.createdAt);
+      const waitingSince = waitedSince(registry, uid, status === 'waiting' && request ? requestIn(request, hooked ? { ask: hookAsk, at: w.hookAt } : null) : null, w.createdAt);
       return {
         id: w.windowId,
         session: w.session,

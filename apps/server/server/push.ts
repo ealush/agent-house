@@ -54,6 +54,12 @@ const namesIn = (windows: WindowView[]) => {
   return (w: WindowView) => titleAmong(w.title || w.name, w.uid, all);
 };
 
+/**
+ * Which request a waiting session is at, by its clock (server/waitClock.ts): the same however its window
+ * is drawn, and whoever tells of it. `askId` isn't: another width changes it. Null from a host that doesn't say.
+ */
+const requestAt = (w: WindowView): number | null => w.lastAskAt ?? w.waitingSince ?? null;
+
 export class Push {
   /** Numbers each write's part file, unique across this process's hosts (save). */
   private static writes = 0;
@@ -61,8 +67,8 @@ export class Push {
   private devices = new Map<string, Device>();
   private last = new Map<string, string>(); // uid → last status seen
   private lastSent = new Map<string, number>();
-  /** The request (`askId`; null: one that can't be read) each waiting session was told of, or had as ah started. */
-  private told = new Map<string, string | null>();
+  /** The request (`requestAt`) each waiting session was told of, or had as ah started. */
+  private told = new Map<string, number | null>();
   /** Sessions whose "needs you" alert went out and is still standing: resolved when they move on. */
   private alerted = new Set<string>();
   /** Browsers that were told a session needs you (its title, their endpoints): told again when it no longer does. */
@@ -185,7 +191,7 @@ export class Push {
       }
       // The first pass only learns current state; restarting ah must not replay alerts, nor one it told of that is only listed now.
       if (!this.primed || back) {
-        if (w.status === 'waiting') this.told.set(w.uid, w.askId ?? null);
+        if (w.status === 'waiting') this.told.set(w.uid, requestAt(w));
         continue;
       }
       let event: 'waiting' | 'done' | null = null;
@@ -216,7 +222,7 @@ export class Push {
       const place = besides(w.project);
       if (event === 'waiting') {
         this.alerted.add(w.uid);
-        this.told.set(w.uid, w.askId ?? null);
+        this.told.set(w.uid, requestAt(w));
       }
       this.titles.set(w.uid, title);
       this.send(event, {
@@ -257,13 +263,11 @@ export class Push {
 
   /**
    * Whether a waiting session asks something nobody was told of: it has just begun to wait, or went on to
-   * another request, which can take less than a pass. One that can't be read for a moment is the same one.
+   * another request, which can take less than a pass.
    */
   private untold(w: WindowView): boolean {
     const told = this.told.get(w.uid);
-    if (told === undefined) return true;
-    if (told === null && w.askId) this.told.set(w.uid, w.askId);
-    return !!told && !!w.askId && w.askId !== told;
+    return told === undefined || (told !== null && requestAt(w) !== null && told !== requestAt(w));
   }
 
   private seenHere = new Map<string, { since: number | undefined; at: number; pass: number }>();
