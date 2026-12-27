@@ -16,7 +16,8 @@ test('a new conversation’s page and your messages in it are there at once, not
       await new Promise((r) => setTimeout(r, 3100));
       await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'the first words' } });
       await until(() => transcriptFile(ah, s.harnessId), 15_000, 'on disk');
-      const [page, prompts] = [await get(''), await get('/prompts')];
+      // Both at once, as ah itself asks for them.
+      const [page, prompts] = await Promise.all([get(''), get('/prompts')]);
       assert.deepEqual([page.status, prompts.status], [200, 200], `${agent}: ${page.body.slice(0, 200)}`);
     }
   } finally {

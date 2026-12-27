@@ -1214,20 +1214,30 @@ export async function discover(maxAgeMs = 15_000): Promise<Transcript[]> {
   return running;
 }
 
-/** Conversations looked for afresh and not found, and when: one its agent hasn't written yet doesn't cost a scan at every ask. */
-const missed = new Map<string, number>();
+/** Conversations looked for afresh, when, and until the look has ended: one its agent hasn't written yet doesn't cost a scan at every ask. */
+const looked = new Map<string, { at: number; ended: Promise<unknown> }>();
 const LOOK_AGAIN_MS = 3000;
 
 /** One conversation, from the last scan (`maxAgeMs`), or by a new one when it isn't in it: it may have begun since. */
 export async function discoverOne(harness: string, harnessId: string, maxAgeMs = 15_000): Promise<Transcript | undefined> {
   const pick = (list: Transcript[]) => list.find((t) => t.harness === harness && t.harnessId === harnessId);
   const asked = scans;
-  let found = pick(await discover(maxAgeMs));
+  const found = pick(await discover(maxAgeMs));
+  if (found) return found;
   const key = `${harness}:${harnessId}`;
-  if (found || Date.now() - (missed.get(key) ?? 0) < LOOK_AGAIN_MS) return found;
-  if (missed.size > 1000) missed.clear();
-  missed.set(key, Date.now());
-  // Only one begun since it was asked for counts: one under way before may have been past its place already.
-  if (scans === asked || running) do found = pick(await discover(0)); while (!found && scans === asked);
-  return found;
+  const before = looked.get(key);
+  if (before && Date.now() - before.at < LOOK_AGAIN_MS) {
+    // Somebody else asked a moment ago: what their look finds is in the list once it has ended.
+    await before.ended;
+    return pick(last?.value ?? []);
+  }
+  const look = (async () => {
+    // Only one begun since it was asked for counts: one under way before may have been past its place already.
+    let now: Transcript | undefined;
+    if (scans === asked || running) do now = pick(await discover(0)); while (!now && scans === asked);
+    return now;
+  })();
+  if (looked.size > 1000) looked.clear();
+  looked.set(key, { at: Date.now(), ended: look.catch(() => {}) });
+  return look;
 }

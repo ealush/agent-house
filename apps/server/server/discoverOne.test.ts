@@ -26,7 +26,7 @@ test('a conversation that began after the last look is found at once; one not th
 
   later(1000);
   begin('new');
-  assert.equal(await one('new'), 'new');
+  assert.deepEqual(await Promise.all([one('new'), one('new')]), ['new', 'new'], 'by both who ask at once');
 
   // Its agent has written nothing yet.
   later(1000);
