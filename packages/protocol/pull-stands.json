@@ -1,0 +1,35 @@
+{
+  "about": "How a pull request a reply names is shown to stand: the mark on its point and its name, and the same in words (a screen reader's, and its card's). From GET /api/review/pulls/states. {time}: `at`, as the reader's clock writes it. `said`: none (the answer lists it in `none`) or silent (it's in neither list, or there was no answer: no word on it so far).",
+  "how": [
+    "`mark`: pass, fail, pending, merged, closed, draft, open (it has no checks, or GitHub won't say: `unknown`), old (GitHub gave no word since `at`: `current` false, or none at all), none (no pull request has this number). Merged stays merged, so it's never old.",
+    "Each mark has a shape of its own: they're told apart without color.",
+    "A draft whose checks failed is marked fail: that's what needs somebody. Not answered yet, or an older host: no mark, a point's plain dot.",
+    "Old is the client's to say too: three minutes without news of one that isn't merged, and a question since that wasn't answered. One look that fails changes nothing.",
+    "Asked for a whole reply at a time while it's on screen, up to 50 in one question: again after 1 minute (open, draft), 5 (closed) or 10 (merged, none); without a word after 5, 10, 20 and 35 seconds, then each minute; and when its card opens, unless it was asked in the last 30 seconds."
+  ],
+  "cases": [
+    { "state": "open", "checks": "pass", "current": true, "mark": "pass", "words": "Checks passed" },
+    { "state": "open", "checks": "fail", "current": true, "mark": "fail", "words": "Checks failed" },
+    { "state": "open", "checks": "pending", "current": true, "mark": "pending", "words": "Checks are running" },
+    { "state": "open", "checks": null, "current": true, "mark": "open", "words": "Open, no checks" },
+    { "state": "draft", "checks": "pass", "current": true, "mark": "draft", "words": "Draft, checks passed" },
+    { "state": "draft", "checks": "fail", "current": true, "mark": "fail", "words": "Draft, checks failed" },
+    { "state": "draft", "checks": "pending", "current": true, "mark": "draft", "words": "Draft, checks are running" },
+    { "state": "draft", "checks": null, "current": true, "mark": "draft", "words": "Draft" },
+    { "state": "merged", "checks": "pass", "current": true, "mark": "merged", "words": "Merged" },
+    { "state": "merged", "checks": "fail", "current": true, "mark": "merged", "words": "Merged" },
+    { "state": "closed", "checks": "fail", "current": true, "mark": "closed", "words": "Closed" },
+    { "state": "open", "checks": "pass", "current": false, "mark": "old", "words": "Checks had passed at {time}. No word from GitHub since" },
+    { "state": "open", "checks": "fail", "current": false, "mark": "old", "words": "Checks had failed at {time}. No word from GitHub since" },
+    { "state": "open", "checks": "pending", "current": false, "mark": "old", "words": "Checks were running at {time}. No word from GitHub since" },
+    { "state": "open", "checks": null, "current": false, "mark": "old", "words": "Open at {time}. No word from GitHub since" },
+    { "state": "draft", "checks": "fail", "current": false, "mark": "old", "words": "A draft at {time}. No word from GitHub since" },
+    { "state": "closed", "checks": null, "current": false, "mark": "old", "words": "Closed at {time}. No word from GitHub since" },
+    { "state": "merged", "checks": "pass", "current": false, "mark": "merged", "words": "Merged" },
+    { "state": "open", "checks": "unknown", "current": true, "mark": "open", "words": "Open, checks unknown" },
+    { "state": "draft", "checks": "unknown", "current": true, "mark": "draft", "words": "Draft, checks unknown" },
+    { "state": "open", "checks": "unknown", "current": false, "mark": "old", "words": "Open at {time}. No word from GitHub since" },
+    { "said": "none", "mark": "none", "words": "No pull request by this number" },
+    { "said": "silent", "mark": "old", "words": "No word from GitHub yet" }
+  ]
+}

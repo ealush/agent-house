@@ -1,10 +1,10 @@
-// A link to a pull request opens its review here, as a chip in what the agent said and in the
-// box: real page → disposable host → a stand-in GitHub (me/proj, #1 ← #2 ← #3 in review) and a
+// A link to a pull request is a chip in what the agent said, whose card opens its review here, and in
+// the box, where a press opens it at once: real page → disposable host → a stand-in GitHub (me/proj, #1 ← #2 ← #3 in review) and a
 // stand-in agent whose answer links #2 (test/ui/reviewHost.ts).
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { devices, type Page } from 'playwright-core';
+import { devices, type Locator, type Page } from 'playwright-core';
 import { http, until } from '../helpers.ts';
 import { chrome, reviewHost, shotsDir, type ReviewHost } from './reviewHost.ts';
 import { openLevel } from './menus.ts';
@@ -12,6 +12,12 @@ import { openLevel } from './menus.ts';
 const skip = chrome ? false : 'no Chromium';
 const shots = shotsDir('AH_PULL_LINK_SHOTS');
 let host: ReviewHost;
+
+/** Its name opens its card, and Review there its review (Points.tsx). */
+async function toReview(page: Page, chip: Locator) {
+  await chip.click();
+  await page.locator('.pull-card').getByRole('button', { name: 'Review' }).click();
+}
 
 const SAYS = 'The confirmation fix is up as PR #2 (https://github.com/me/proj/pull/2). On the simulator, your message now turns into the host’s copy without moving. Upstream it is https://github.com/someone/else/pull/5, as vest’s #77 was.';
 
@@ -51,7 +57,7 @@ for (const [name, options] of [
     // In review already: the live state says where, so it opens without asking the host.
     const asked: string[] = [];
     page.on('request', (r) => r.url().includes('/api/review/pulls/open') && asked.push(r.url()));
-    await chip.click();
+    await toReview(page, chip);
     await until(async () => (await page.evaluate(() => location.hash)) === `#review/${host.stackId}/2`, 10_000, 'its review');
     // The pull request's own title: the rail beside it has one too, hidden where there's no room.
     await page.locator('.layer-title').getByText('Add c').first().waitFor({ timeout: 20_000 });
@@ -322,7 +328,7 @@ test('a pull request not in review says its review is being created, then opens 
   const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip', { hasText: 'proj#2' });
   await chip.waitFor({ timeout: 20_000 });
   const release = await holdAnswer(page);
-  await chip.click();
+  await toReview(page, chip);
   const dialog = page.locator('dialog.creating-review');
   await dialog.getByText('Creating review').waitFor({ timeout: 5_000 });
   await dialog.getByText('proj#2').waitFor();
@@ -351,7 +357,7 @@ test('back to the session while it is created: a notice says when it is ready, a
   const chip = page.locator('.msg').filter({ hasText: 'The confirmation fix is up' }).last().locator('a.pull-chip', { hasText: 'proj#2' });
   await chip.waitFor({ timeout: 20_000 });
   const release = await holdAnswer(page);
-  await chip.click();
+  await toReview(page, chip);
   await page.getByRole('button', { name: 'Back to session' }).click();
   assert.equal(await page.locator('dialog.creating-review').count(), 0);
   release();
@@ -384,7 +390,7 @@ test('an answer within 600 ms opens the review without the Creating review dialo
   // A quick answer, as for a review that's done: the host knows it in a moment (stood in here: a
   // real one takes GitHub a second or two to make).
   await page.route('**/api/review/pulls/open', (route) => setTimeout(() => void route.fulfill({ json: { stack: { id: 'quick1' }, pr: 2, created: false } }), 150));
-  await chip.click();
+  await toReview(page, chip);
   await until(async () => (await page.evaluate(() => location.hash)) === '#review/quick1/2', 20_000, 'its review');
   await page.waitForTimeout(800);
   assert.equal(await page.evaluate(() => (window as unknown as { flashed: boolean }).flashed), false, 'no dialog for a quick answer');

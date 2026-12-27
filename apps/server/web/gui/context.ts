@@ -33,8 +33,9 @@ export type GuiActions = {
   /** A link to a pull request in a repository this host reviews: a chip that opens its review (web/pullLinks.ts).
    *  `repos`: null until the host has said which those are.
    *  `home`: the session's own repository, where a bare "#<n>" names a pull request, as on GitHub.
-   *  `known`: the host says which "#<n>" are pull requests there (`reviewKnownPulls`), so only those are chips. */
-  pulls?: { repos: Set<string> | null; open: (pull: PullRef) => void; home?: string | null; known?: boolean };
+   *  `known`: the host says which "#<n>" are pull requests there (`reviewKnownPulls`), so only those are chips.
+   *  `stands`: it says how one stands now too (`reviewPullStates`): on its point and its chip (Points.tsx). */
+  pulls?: { repos: Set<string> | null; open: (pull: PullRef) => void; home?: string | null; known?: boolean; stands?: boolean };
   /** A link to a review on this page's host (`origin`): a chip with its stack's title that opens it (web/reviewLinks.ts). */
   reviews?: { origin: string; label: (ref: ReviewRef) => string; open: (ref: ReviewRef) => void };
 };
