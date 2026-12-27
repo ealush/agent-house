@@ -1609,7 +1609,9 @@ export class Scheduler {
     if (!eligible.length) return;
     const atWork = await this.db.jobRun.findMany({ where: { state: 'running' } });
     const theirs = new Map((await this.db.job.findMany({ where: { id: { in: atWork.map((r) => r.jobId) } } })).map((j) => [j.id, j]));
-    let running = atWork.filter((r) => theirs.has(r.jobId) && this.takesPlace(r, theirs.get(r.jobId)!)).length;
+    // One whose session waits for you costs nothing until you answer, and you may be away for hours.
+    const asking = new Set(windows.filter((w) => w.status === 'waiting').map((w) => w.uid));
+    let running = atWork.filter((r) => !(r.sessionUid && asking.has(r.sessionUid)) && theirs.has(r.jobId) && this.takesPlace(r, theirs.get(r.jobId)!)).length;
     const launchedRecently = await this.db.jobRun.count({ where: { startedAt: { gte: t - 3600 }, deliveryJson: { contains: '"launchedAt"' } } });
     const retriesLastMinute = await this.db.jobRun.count({ where: { attempt: { gt: 1 }, startedAt: { gte: t - 60 } } });
     let launches = launchedRecently;

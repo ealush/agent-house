@@ -91,7 +91,7 @@ Setting a list replaces the default list.
 
 | Key | Default | What it does |
 |---|---|---|
-| `jobs.maxConcurrent` | `3` | Jobs running at once |
+| `jobs.maxConcurrent` | `3` | Jobs running at once, not counting those that wait for you |
 | `jobs.maxLaunchesPerHour` | `20` | Sessions jobs may start in an hour |
 | `jobs.maxRetriesPerMinute` | `10` | Retries in a minute |
 | `recovery.auto` | `false` | Continue after usage limits, provider errors and crashes |

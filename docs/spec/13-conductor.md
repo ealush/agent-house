@@ -483,7 +483,10 @@ A session that ends first fails the run (retryable); so does the timeout.
   a session's start, a turn watched to its end. Decisions don't count, nor does an answer on its
   way back to the session that asked, nor a message while it waits for its session to take it
   (`until: 'delivered'`: not at all): none waits for a run ahead of it, however many, so a session
-  at work for hours holds up nobody else's.
+  at work for hours holds up nobody else's. A run whose session waits for you (a permission, a
+  question, a sign-in) gives up its place until you answer, so away from your desk nothing else is
+  held up. Then it goes on at once, for a while beside the ones started meanwhile: more than
+  `maxConcurrent` can be at work, and nothing new starts until there's a place again.
 - **A Chief's own watches tell what is so.** What ah tells a Chief of its workers (waiting
   for input, finished) is one notice at most for each worker and watch: a newer one takes
   the older one's turn in the Chief's queue, with the latest reply. A question answered by

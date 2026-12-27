@@ -206,6 +206,36 @@ test('scheduler: limits hold runs back instead of dropping them; cancel stops wh
   assert.equal((await b.sched.get(jobs[2].id)).runs[0].state, 'eligible', 'held, not dropped');
 });
 
+test('scheduler: a run whose session waits for you gives up its place, and has it back once you answer', async () => {
+  const b = await bed();
+  b.setBehave((s, text) => s.transcript.push({ role: 'user', text, at: Date.now() })); // takes it, never answers
+  const start = async (name: string) => (await b.sched.runNow((await b.sched.create({ name, action: { ...launchAction, prompt: name }, trigger: { kind: 'manual' }, createdBy: 'device:Mac' })).id)).id;
+  const now = (status: FakeSession['status'], ...uids: string[]) => uids.forEach((uid) => (b.sessions.get(uid)!.status = status));
+  for (const name of ['one', 'two', 'three']) await start(name);
+  await b.settle();
+  const asking = [...b.launched];
+  now('busy', ...asking);
+  const fourth = await start('four');
+  await b.settle();
+  assert.equal(b.launched.length, 3, 'three at work, and no more');
+
+  now('waiting', ...asking); // each asks for a yes, and you're away
+  await b.settle();
+  assert.equal((await b.sched.run(fourth)).state, 'running', 'it holds up nothing');
+  assert.equal(b.launched.length, 4);
+
+  now('busy', ...b.launched); // you're back, and said yes to all three
+  const fifth = await start('five');
+  await b.settle();
+  assert.equal((await b.sched.run(fifth)).state, 'eligible', 'four at work: the next waits its turn');
+  for (const uid of b.launched.slice(0, 2)) {
+    now('idle', uid);
+    b.sessions.get(uid)!.transcript.push({ role: 'assistant', text: 'done', at: Date.now() });
+  }
+  await b.settle();
+  assert.equal((await b.sched.run(fifth)).state, 'running');
+});
+
 /** One run at work, holding the only place, and `waiting` more behind it, oldest first (at 100, 101, …). */
 async function fullBed(waiting: number) {
   const b = await bed({ maxConcurrent: 1, maxLaunchesPerHour: 100, maxRetriesPerMinute: 10 });
