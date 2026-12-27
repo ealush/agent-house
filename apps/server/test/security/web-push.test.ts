@@ -67,7 +67,9 @@ test('a sign-in that runs out stops its alerts, and keeps the choices for the ne
     assert.equal((await http(idle, 'GET', '/api/auth/overview', { cookie })).status, 401);
     assert.equal(file()?.subscription.endpoint, sub('idle').endpoint);
     const again = await signIn(idle, 'idle again');
-    assert.deepEqual((await http(idle, 'POST', '/api/push/status', { cookie: again, body: { endpoint: sub('idle').endpoint } })).json(), { events: { waiting: true, done: true }, preview: 'private' });
+    const { failed, ...said } = (await http(idle, 'POST', '/api/push/status', { cookie: again, body: { endpoint: sub('idle').endpoint } })).json();
+    assert.deepEqual(said, { events: { waiting: true, done: true }, preview: 'private' });
+    assert.equal(failed.status, null, 'and that the last one, that they stopped, did not get there');
   } finally {
     await cleanup(idle);
   }

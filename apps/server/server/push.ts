@@ -104,6 +104,9 @@ export class Push {
   private started = Date.now() / 1000;
   /** What each browser hasn't been told yet of a session's request, by both. */
   private owed = new Map<string, Word>();
+  /** How many were sent, and the newest of them each browser's push service answered, or didn't in time. */
+  private sends = 0;
+  private ended = new Map<string, number>();
   /** Each alerting session's title, as its alert named it. */
   private titles = new Map<string, string>();
   /** When each waiting session first entered `waiting` (epoch seconds), for fail-open escalation. */
@@ -154,7 +157,9 @@ export class Push {
     if (!subscription?.endpoint?.startsWith('https://') || !subscription.keys?.p256dh || !subscription.keys?.auth) {
       throw new Error('invalid push subscription');
     }
-    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview, signIn });
+    // Another choice doesn't bring the last alert here.
+    const failed = this.devices.get(subscription.endpoint)?.failed;
+    this.devices.set(subscription.endpoint, { subscription, events, label: label.slice(0, 80), at: Date.now(), preview, signIn, ...(failed ? { failed } : {}) });
     this.persist();
   }
 
@@ -211,6 +216,7 @@ export class Push {
   }
 
   unsubscribe(endpoint: string) {
+    this.ended.delete(endpoint);
     if (this.devices.delete(endpoint)) this.persist();
   }
 
@@ -523,14 +529,23 @@ export class Push {
     });
   }
 
+  /** What came of the `nth` thing sent, for a browser that may have chosen anew since: an older one's end says nothing over a newer one's. */
+  private went(endpoint: string, nth: number, failed?: Failed) {
+    const d = this.devices.get(endpoint);
+    if (!d || nth < (this.ended.get(endpoint) ?? 0)) return;
+    this.ended.set(endpoint, nth);
+    if (!failed && !d.failed) return;
+    if (failed) d.failed = failed;
+    else delete d.failed;
+    this.persist();
+  }
+
   /** Whether the push service took it. */
   private deliver(endpoint: string, d: Device, payload: string, urgency: 'high' | 'normal', ttl = TTL_S, topic?: string): Promise<boolean> {
+    const nth = ++this.sends;
     return webpush.sendNotification(d.subscription, payload, { TTL: ttl, urgency, timeout: ANSWER_MS, ...(topic ? { topic } : {}) }).then(
       () => {
-        if (d.failed) {
-          delete d.failed;
-          this.persist();
-        }
+        this.went(endpoint, nth);
         return true;
       },
       (err) => {
@@ -538,8 +553,7 @@ export class Push {
         if (err?.statusCode === 404 || err?.statusCode === 410) this.unsubscribe(endpoint);
         else {
           console.error(`push to ${d.label || 'device'} failed:`, err?.statusCode ?? err);
-          d.failed = { at: Date.now(), status: err?.statusCode ?? null };
-          this.persist();
+          this.went(endpoint, nth, { at: Date.now(), status: err?.statusCode ?? null });
         }
         return false;
       },

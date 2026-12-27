@@ -801,6 +801,8 @@ test('another request, 5 seconds after the first, is told when the 30 seconds ar
 });
 
 test("the last alert that didn't get to a browser is remembered for it, with why, until one does", async (t) => {
+  // Earlier tests' hosts save into the same folder.
+  await Promise.all(made.map((p) => p.settled()));
   const at = clock(t);
   const push = fresh();
   const { out, how } = await pushed(t, push);
@@ -942,4 +944,46 @@ test('a browser from before ah kept its sign-in is told so once an open page had
   push.tellStopped();
   assert.deepEqual(tries, ['Open ah to keep alerts here', 'Open ah to keep alerts here'], 'once more, then no more');
   push.unsubscribe(SUB(22).endpoint);
+});
+
+test('why the last alert did not get here outlasts a changed setting, and an older one never speaks over a newer', async (t) => {
+  clock(t);
+  const push = fresh();
+  const webpush = (await import('web-push')).default;
+  const going: Array<{ ok: () => void; no: (status?: number) => void }> = [];
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(webpush, 'sendNotification', () => new Promise<any>((ok, no) => going.push({ ok: () => ok({}), no: (statusCode) => no(Object.assign(new Error('not taken'), statusCode ? { statusCode } : {})) })));
+  const [some, all] = [{ waiting: true, done: false }, { waiting: true, done: true }];
+  const why = () => push.failed(SUB(35).endpoint)?.status;
+  const sends = () => (push.test(SUB(35).endpoint), going.pop()!);
+  push.subscribe(SUB(35), all, 'Mac');
+  t.after(() => push.unsubscribe(SUB(35).endpoint));
+  sends().no(403);
+  await answered();
+  push.subscribe(SUB(35), some, 'Mac');
+  assert.equal(why(), 403, 'a toggle changed');
+  // Changed while one is on its way.
+  const during = sends();
+  push.subscribe(SUB(35), all, 'Mac');
+  during.no(500);
+  await answered();
+  assert.equal(why(), 500);
+  // An older one that times out after a newer one got there; and one that gets there after a newer one didn't.
+  let old = sends();
+  sends().ok();
+  await answered();
+  assert.equal(why(), undefined);
+  old.no();
+  await answered();
+  assert.equal(why(), undefined, 'the last one got here');
+  old = sends();
+  sends().no(502);
+  await answered();
+  old.ok();
+  await answered();
+  assert.equal(why(), 502, 'the last one did not');
+  // Renewed: the new address has had nothing yet.
+  push.renew(SUB(35).endpoint, SUB(36));
+  t.after(() => push.unsubscribe(SUB(36).endpoint));
+  assert.equal(push.failed(SUB(36).endpoint), null);
 });
