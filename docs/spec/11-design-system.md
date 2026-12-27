@@ -433,7 +433,12 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   decision, Restore and Dismiss, and the confirming Merge and Move, whose list may have changed (then a second).
   A press on a request its card hasn't shown yet is held too, and starts that one's moment.
   VoiceOver, Switch Control and Voice Control press without a finger: that press counts as coming now, so the
-  first moment is all it ever waits. An alert's and a Live Activity's Approve names its request to the host instead.
+  first moment is all it ever waits.
+  **What the same session asks next after your answer stands for a whole second first** (`YourAnswers`, the web's `nextAfterYours`),
+  for a finger, a click and a key, in the Inbox, the conversation and over the terminal: it comes up under the finger that has just
+  answered. A question an agent puts to you itself counts as its session's. It goes by the request's name, whichever is heard of
+  first, the host's reply or the next request, and also when the card went in between, then for 5 s after your answer. The next part of the
+  same question is none, and an answer that was refused or lost leaves its own request free. Nothing shows for it. An alert's and a Live Activity's Approve names its request to the host instead.
 - **A key or a typed number answers only the request in sight** (`AskSight`; iPhone, iPad and Mac): Approve and Deny
   by their keys, the menu or the palette, a key in the empty message box or on the card, and a number sent as a message.
   In sight is the beginning of its command, or of its question without one, clear of the bars. Out of sight, or with its yes left

@@ -49,10 +49,12 @@ final class HubStore {
             refreshSlots()
         }
     }
+    /// The last of them by session, for what it asks next.
+    @ObservationIgnored let yours = YourAnswers()
     /// The questions and go-aheads that wait on you, answered from the Inbox or from a session's conversation:
     /// one model for both, so what's written, on its way or answered in one is so in the other.
     @ObservationIgnored private(set) lazy var decisions: JobsModel = {
-        let model = JobsModel(api: api)
+        let model = JobsModel(api: api, yours: yours)
         model.putInBox = { [weak self] words, session in await self?.put(words, inBoxOf: session) ?? false }
         return model
     }()
@@ -902,6 +904,9 @@ extension HubStore {
         let request = prompt.map { id in row?.request.flatMap { $0.id == id ? $0 : nil } ?? AskedRequest(id: id) }
         let before = answers[key].flatMap { given in Self.same(given.request, request) ? given : nil }
         if let before, before.stage != .doubted { return .alreadyHere }
+        // The host can be ahead of the card that was pressed: then it's known by the name it was answered by.
+        let shown = row?.sessionAsk.flatMap { prompt == nil || row?.dto.askId == prompt ? $0 : nil }
+        yours.answered(shown ?? SessionAsk(session: key, name: prompt ?? ""))
         answerStamp += 1
         let stamp = answerStamp
         answers[key] = AnswerHere(stamp: stamp, request: request, choice: choice)

@@ -8,6 +8,8 @@ import Observation
 @Observable
 final class JobsModel {
     let api: APIClient
+    /// What was answered last of each session: its questions to you count as its requests do.
+    let yours: YourAnswers
     private(set) var jobs: [JobDTO] = []
     /// Runs of the jobs looked at, newest first, by job id.
     private(set) var runs: [String: [JobRunDTO]] = [:]
@@ -75,7 +77,10 @@ final class JobsModel {
     /// The cards' order as last shown, by run: one that's kept stays between its neighbours.
     @ObservationIgnored private var order: [String] = []
 
-    init(api: APIClient) { self.api = api }
+    init(api: APIClient, yours: YourAnswers = YourAnswers()) {
+        self.api = api
+        self.yours = yours
+    }
 
     /// The host's list is this now.
     func follow(_ waiting: [JobsStateDTO.Waiting], over: [JobsStateDTO.Over] = []) {
@@ -186,6 +191,7 @@ final class JobsModel {
         busy.insert(run)
         defer { busy.remove(run) }
         refused[run] = nil
+        if let ask = (kept + listed).first(where: { $0.runId == run })?.sessionAsk { yours.answered(ask) }
         do {
             settle(try await api.decideRun(run, answer), here: true)
             error = nil
