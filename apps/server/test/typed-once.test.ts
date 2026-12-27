@@ -20,7 +20,8 @@ said="$*"
 [[ "$said" == *source-file* ]] && said+=" $(cat "\${!#}")"
 for f in ${faults}/*.on; do
   [ -f "$f" ] || continue
-  mapfile -t l < "$f"
+  l=() # line by line: a Mac's own bash is 3.2, without mapfile
+  while IFS= read -r line; do l+=("$line"); done < "$f"
   hit=1
   for w in "\${l[@]:1}"; do [[ "$said" == *"$w"* ]] || hit=; done
   [ -n "$hit" ] && mv "$f" "$f.done" 2>/dev/null || continue
