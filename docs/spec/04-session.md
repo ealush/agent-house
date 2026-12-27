@@ -75,8 +75,13 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   things give way in this order (`cardRoom`): what it asks, to two lines with "Show all" under them; the card's
   heading; the terminal's last two rows. Then the answers scroll, under what they answer, which stays: a Yes that can be
   pressed never stands without the beginning of what it's for, and a sign that there's more of it, wherever the card is
-  scrolled to. A fade over the card's edge says more answers are below, and another request starts at its beginning. Where even that has no
-  room the card offers no answer, nor do its keys, and says to answer in the terminal or make the window taller. Nor does it while
+  scrolled to. A shadow at the card's edge says more answers are below (a fade drew them as switched off), and another request starts at its beginning. Where even that has no
+  room the card offers no answer, nor do its keys: it says so, and what gives it room (a taller window; the keyboard closed, on a phone
+  with it up), over a button to answer in the terminal. **The card folds**, to read the terminal it lies over: to one low bar, *Waiting for
+  you* and **Answer**, which brings it back as it was. The terminal then has its room, and the keyboard where there's one. Where part of a
+  request may be missing and fewer than six rows are in sight, the line that says so is the button for it, *Read it in the terminal*;
+  elsewhere a small arrow in the heading's row is. Folded, no key approves; back again, its answers rest 400 ms, as a second press on
+  Answer lands on one. The next request comes with its card. Nor does the card give an answer while
   anything lies over what it asks (`inSight.ts`: a menu, a notice, a phone's keyboard, by what is on top there), and for
   400 ms after: its answers are faded, and no press or key gives one. A phone's notices keep off it (`corner.ts`). Typing and
   the next request bring the terminal back to its last words.

@@ -1388,3 +1388,73 @@ test('desktop, an older host: a queued send whose answer was lost is found in it
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('Switch model before its page is here: the menu has the keys at once, so what you type and Enter stay out of the box; the models as they come', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, input, errors } = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', (page) =>
+    page.addInitScript(() => localStorage.setItem('ah.shortcuts.v1', JSON.stringify({ 'pick-model': [{ key: 'u', ctrl: true, alt: true }] }))));
+  let come!: () => void;
+  const here = new Promise<void>((r) => (come = r));
+  let asked = 0;
+  const sends: string[] = [];
+  page.on('request', (r) => { if (r.method() === 'POST' && /\/send$/.test(r.url())) sends.push(r.postDataJSON().text); });
+  const menu = page.getByRole('dialog', { name: 'Session settings', exact: true });
+  const model = menu.locator('.picker[aria-label="Model"]');
+  const has = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName);
+  // As it is with its page there: where the keys go.
+  await input.fill('Half a thought');
+  await page.keyboard.press('Control+Alt+u');
+  await model.waitFor();
+  const keys = await has();
+  await ctx.route('**/assets/pickerPages-*.js', async (route) => (asked++, await here, route.continue()));
+  await page.reload();
+  await input.waitFor();
+  await input.fill('Half a thought');
+  await page.keyboard.press('Control+Alt+u');
+  await page.keyboard.type('yes');
+  await menu.waitFor();
+  assert.ok(asked > 0, 'its page was asked for');
+  assert.equal(await model.count(), 0, 'and is still to come');
+  assert.equal(await has(), keys, 'the keys go where they always do');
+  come();
+  await model.getByRole('button', { name: 'Sonnet' }).waitFor();
+  assert.equal(await has(), keys);
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(300);
+  assert.deepEqual(sends, [], 'nothing was sent');
+  assert.equal(await input.inputValue(), 'Half a thought');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});
+
+test('Switch model when its page can\'t be had: the menu says so with Try again, the rest of the page stays; then the models, and the menu has the keys', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page, input, errors } = await open({ viewport: { width: 1440, height: 900 } }, uid, 'light', (page) =>
+    page.addInitScript(() => {
+      localStorage.setItem('ah.shortcuts.v1', JSON.stringify({ 'pick-model': [{ key: 'u', ctrl: true, alt: true }] }));
+      // The page has just loaded again for a missing part: it doesn't once more.
+      sessionStorage.setItem('ah.chunkReload', String(Date.now()));
+    }));
+  let gone = true;
+  await ctx.route('**/assets/pickerPages-*.js', (route) => (gone ? route.fulfill({ status: 404, body: 'Not found' }) : route.continue()));
+  await page.reload();
+  await input.waitFor();
+  await input.fill('Half a thought');
+  await page.keyboard.press('Control+Alt+u');
+  const menu = page.getByRole('dialog', { name: 'Session settings', exact: true });
+  const said = menu.getByRole('alert');
+  await said.waitFor();
+  assert.match(await said.innerText(), /couldn’t load/i);
+  assert.equal(await page.getByText('Something broke').count(), 0);
+  if (shots) await page.screenshot({ path: join(shots, 'model-page-missing.png') });
+  // Still not there: said again.
+  await said.getByRole('button', { name: 'Try again' }).click();
+  await said.getByRole('button', { name: 'Try again' }).waitFor();
+  gone = false;
+  await said.getByRole('button', { name: 'Try again' }).press('Enter');
+  await menu.locator('.picker[aria-label="Model"]').getByRole('button', { name: 'Sonnet' }).waitFor();
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('dialog')), true, 'the menu has the keys');
+  await page.keyboard.press('Escape');
+  await menu.waitFor({ state: 'detached' });
+  assert.equal(await input.inputValue(), 'Half a thought');
+  assert.deepEqual(errors, []);
+  await ctx.close();
+});

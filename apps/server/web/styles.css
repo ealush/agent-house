@@ -2327,16 +2327,16 @@ a.side-session {
   max-height: min(60vh, var(--ask-room, 60vh));
 }
 
-/* Over its edge while there's more below, taking no room. */
+/* A shadow at its edge while there's more below, taking no room: a fade would draw the answers under it as switched off. */
 .term-foot::after {
   content: '';
   position: sticky;
   bottom: 0;
   z-index: 1;
   display: block;
-  height: 28px;
-  margin-top: -28px;
-  background: linear-gradient(to bottom, transparent, var(--canvas));
+  height: 10px;
+  margin-top: -10px;
+  background: linear-gradient(to top, color-mix(in srgb, #000 24%, transparent), transparent);
   opacity: 0;
   pointer-events: none;
 }
@@ -2360,7 +2360,55 @@ a.side-session {
 
 .no-room-words {
   display: none;
+}
+
+.no-room-words > p {
   margin: 0;
+}
+
+:root:not([data-keyboard]) .with-keyboard {
+  display: none;
+}
+
+/* Put aside to read the terminal: one low bar in the card's place, and the card as it was once it's back. */
+.term-foot.folded .ask-banner {
+  display: none;
+}
+
+.ask-folded {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--line-2);
+  background: var(--ask-ground);
+  color: var(--text);
+  font-size: var(--type-14);
+}
+
+.term-foot .ask-banner {
+  position: relative;
+}
+
+/* In the row of the heading, where there is one, so it takes none of its own. */
+.ask-fold {
+  display: none;
+  position: absolute;
+  inset: 8px 8px auto auto;
+  z-index: 2;
+}
+
+.term-foot:not(.no-room) .ask-banner:has(> .ask-summary > .card-kind) > .ask-fold {
+  display: grid;
+}
+
+:root[data-touch] .ask-fold {
+  inset: 0 0 auto auto;
+}
+
+:root[data-touch] .ask-folded > .btn {
+  min-height: 44px;
 }
 
 /* Out of sight and out of reach, at the size it had: whether there's room is measured on it. */
@@ -3070,6 +3118,11 @@ a.btn {
   color: var(--muted);
   font-size: var(--type-13);
   font-weight: 400;
+}
+
+/* A session that's here in a moment says nothing first (AfterABeat's wait). */
+.hint.opening {
+  animation: fade-in var(--dur-fade) var(--delay-word) backwards;
 }
 
 .spacer {
@@ -8459,6 +8512,14 @@ ul.queue-items {
   min-width: 0;
 }
 
+.composer-options .picker-missing {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
 .composer-options .picker-title {
   display: none;
 }
@@ -9759,7 +9820,8 @@ ul.queue-items {
   max-height: 60vh;
   overflow: auto;
 }
-.ask-all {
+.ask-all,
+.to-terminal {
   align-self: flex-start;
   min-height: 28px;
   padding: 0;
@@ -9772,7 +9834,7 @@ ul.queue-items {
   text-underline-offset: 3px;
   cursor: pointer;
 }
-:root[data-touch] .ask-all {
+:root[data-touch] :is(.ask-all, .to-terminal) {
   min-height: 44px;
 }
 .ask-review {
@@ -9797,6 +9859,23 @@ ul.queue-items {
 }
 .ask-cut .icon {
   flex: none;
+}
+button.ask-cut {
+  align-self: stretch;
+  align-items: center;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+button.ask-cut u {
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+:root[data-touch] button.ask-cut {
+  min-height: 44px;
 }
 .ask-command .prompt {
   color: var(--faint);

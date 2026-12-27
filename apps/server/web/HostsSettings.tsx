@@ -4,7 +4,8 @@ import { AhMenu } from './AhMenu.tsx';
 import { contextMenu } from './contextMenu.ts';
 import { Icon } from './icons.tsx';
 import { api, ApiError, type HouseHost, type KeptWork, type State } from './api.ts';
-import { askConfirm, askText } from './ask.tsx';
+import { askConfirm } from './ask.tsx';
+import { askText } from './askMore.ts';
 import { authApi } from './auth.ts';
 import { useAhDialog } from './dialog.tsx';
 import { errorText } from './errors.ts';
@@ -13,7 +14,7 @@ import { copyText } from './selection.ts';
 import { SheetBar } from './sheet.tsx';
 import { Loading, RoomWait, useRoom } from './loadingStates.tsx';
 import { useBriefly } from './useBriefly.ts';
-import { clearWords, onMachine } from './words.ts';
+import { clearWords, onMachine } from './wordsOut.ts';
 
 /** What GET /api/hosts leaves out for the ah itself, which never introduced itself to anyone. */
 type Here = { version: string | null; roots: string[] };

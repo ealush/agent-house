@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { echoAgent, startAh, cleanup, http, until } from './helpers.ts';
@@ -136,6 +136,97 @@ test('a test’s ah knows no repository of the machine it runs on', async () => 
     const overview = await http(ah, 'GET', '/api/checkouts');
     assert.equal(overview.status, 200, overview.body);
     assert.deepEqual(overview.json().repositories, []);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('an agent in a checkout is started with its own ports, and with the port ah answers on', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const agent = join(dir, 'env-agent');
+  // What it's started with is what counts: launch lays its own variables over the checkout's.
+  writeFileSync(agent, `#!/bin/sh\nenv > "${dir}/$AH_WORKSPACE_ID.part" && mv "${dir}/$AH_WORKSPACE_ID.part" "${dir}/$AH_WORKSPACE_ID.env"\nexec sleep 600\n`, { mode: 0o755 });
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    presets: [{ id: 'env-agent', name: 'Env Agent', command: agent }],
+    checkouts: { portRange: [43100, 43199], portsPerCheckout: 4 },
+  }, dir);
+  try {
+    const repo = join(ah.dir, 'files', 'ports-repo');
+    mkdirSync(join(repo, '.ah'), { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'config', 'user.name', 't');
+    // `${AH_PORT}` is what a repository's file has said until now: it goes on meaning the checkout's first port.
+    writeFileSync(join(repo, '.ah', 'workspace.json'), JSON.stringify({ env: { OLD_WAY: '${AH_PORT}-${AH_PORT_END}', NEW_WAY: '${AH_DEV_PORT}-${AH_DEV_PORT_END}' } }));
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'init');
+
+    for (const [label, first] of [['One', 43100], ['Two', 43104]] as const) {
+      const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'env-agent', cwd: repo, label } });
+      assert.equal(made.status, 201, made.body);
+      const view = (await http(ah, 'GET', `/api/checkouts?repo=${encodeURIComponent(repo)}`)).json();
+      const own = view.checkouts.find((c: { id: string }) => c.id === made.json().checkoutId);
+      assert.deepEqual(own.ports, { start: first, end: first + 3 });
+      const file = join(dir, `${own.id}.env`);
+      await until(() => existsSync(file), 10000, `${label}'s environment`);
+      const env = Object.fromEntries(readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+      assert.deepEqual([env.AH_DEV_PORT, env.AH_DEV_PORT_END], [String(first), String(first + 3)], 'its own ports');
+      assert.equal(env.AH_PORT, String(ah.port), "ah's own port, which its `ah` commands need");
+      assert.equal(env.AH_PORT_END, undefined, "no end to a block that doesn't begin at AH_PORT");
+      assert.deepEqual([env.OLD_WAY, env.NEW_WAY], [`${first}-${first + 3}`, `${first}-${first + 3}`]);
+    }
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('an agent started in a folder of the project starts in that folder of its own checkout, and comes back to it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const agent = echoAgent(dir, 'fake-agent');
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    presets: [{ id: 'fake-agent', name: 'Fake Agent', command: agent, resume: agent, resumeId: agent, match: '^fake-agent$' }],
+  }, dir);
+  try {
+    const repo = join(ah.dir, 'files', 'mono');
+    const app = join(repo, 'packages', 'app');
+    mkdirSync(app, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'config', 'user.name', 't');
+    writeFileSync(join(app, 'app.ts'), 'export const v = 1;\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'init');
+    const windowOf = async (uid: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+    const start = async (cwd: string, label: string) => {
+      const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'fake-agent', cwd, label } });
+      assert.equal(made.status, 201, made.body);
+      await until(async () => !!(await windowOf(made.json().uid)), 10000, `${label} live`);
+      return made.json();
+    };
+
+    const out = await start(app, 'App');
+    assert.ok(out.worktree && !out.worktree.includes('packages'), 'the checkout is the whole project');
+    assert.equal((await windowOf(out.uid)).cwd, join(out.worktree, 'packages', 'app'));
+
+    // Not in any commit, so not in the checkout: the nearest folder above it that is.
+    mkdirSync(join(app, 'drafts', 'new'), { recursive: true });
+    const draft = await start(join(app, 'drafts', 'new'), 'Draft');
+    assert.equal((await windowOf(draft.uid)).cwd, join(draft.worktree, 'packages', 'app'));
+
+    // Its checkout cleaned up: resumed, the whole of it is back where it was, and the session in its folder.
+    assert.equal((await http(ah, 'POST', `/api/sessions/${out.uid}/terminate`)).status, 200);
+    await until(async () => !(await windowOf(out.uid)), 10000, 'ended');
+    const removed = await http(ah, 'DELETE', `/api/checkouts/${out.checkoutId}`);
+    assert.equal(removed.status, 200, removed.body);
+    assert.equal(existsSync(out.worktree), false);
+    const resumed = await http(ah, 'POST', `/api/sessions/${out.uid}/resume`);
+    assert.equal(resumed.status, 201, resumed.body);
+    assert.ok(existsSync(join(out.worktree, '.git')), 'the checkout is back at its own path');
+    assert.ok(existsSync(join(out.worktree, 'packages', 'app', 'app.ts')));
+    await until(async () => !!(await windowOf(out.uid)), 10000, 'resumed');
+    assert.equal((await windowOf(out.uid)).cwd, join(out.worktree, 'packages', 'app'));
   } finally {
     await cleanup(ah);
   }
