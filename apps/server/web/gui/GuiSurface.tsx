@@ -38,6 +38,7 @@ import { AfterABeat } from '../loadingStates.tsx';
 import { AhMenu, type MenuEntry } from '../AhMenu.tsx';
 import { toast } from '../toast.tsx';
 import { markJump } from './jumpMark.ts';
+import { useQuoteGo } from './useQuoteGo.ts';
 import { installSwipeQuote } from './swipeQuote.ts';
 import { useBlockReactions } from './BlockReactions.tsx';
 import { MESSAGES, room } from './room.ts';
@@ -176,7 +177,8 @@ function menuPress(open: () => void) {
       open();
     },
     onClick: (e: React.MouseEvent) => {
-      if (lastPointer !== 'touch' || selected() || (e.target as Element).closest(NOT_THE_MESSAGE)) return;
+      // A quote's tap goes to where it's from.
+      if (lastPointer !== 'touch' || selected() || (e.target as Element).closest(`${NOT_THE_MESSAGE}, .quote-goes`)) return;
       open();
     },
   };
@@ -213,7 +215,7 @@ function BlockViewImpl({ block, results, agent, snap, onRestore, freshAfter, onM
     return (
       <div className={`msg user ${landed ? 'landed' : ''}`} data-seq={seq} tabIndex={-1} {...menuPress(openMenu)}>
         <div className="bubble">
-          <UserParts parts={block.parts} />
+          <UserParts parts={block.parts} mine />
         </div>
         <div className="msg-meta">
           {snap && (
@@ -459,7 +461,8 @@ function Blank({ recent, onResume, onStart }: { recent: HistoryItem[]; onResume:
 }
 
 const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({ w, client, hidden, onAnswer, onReply, onUseTerminal, refresh, recent, onResume, snippetRun, onOpenSubagent, hostSessions, onOpenSession }, ref) {
-  const { state, loadOlder, older, olderFrom } = useFeed(client, w.uid);
+  const feed = useFeed(client, w.uid);
+  const { state, loadOlder, older, olderFrom } = feed;
   const turn = useTurn(w, w.uid);
   // What was already there when the conversation opened draws still; what arrives after rises in.
   const freshAfter = useRef<number | null>(null);
@@ -807,7 +810,26 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
   const prevFirst = useRef<number | undefined>(undefined);
   const prevOut = useRef(0);
 
+  const { go: goToQuote, drop: dropQuote } = useQuoteGo({
+    scroller,
+    feed,
+    allShown,
+    showAll: () => setShownCount(Infinity),
+    arrive: (block, byKey) => {
+      const el = scroller.current;
+      if (!el) return;
+      stopGlide();
+      stick.current = false;
+      jumpSeq.current = null;
+      jumped.current = performance.now();
+      el.scrollTo({ top: el.scrollTop + block.getBoundingClientRect().top - room(el).top - 12, behavior: calm() ? 'instant' : 'smooth' });
+      markJump(block, true);
+      if (byKey) block.closest<HTMLElement>('.msg')?.focus({ preventScroll: true });
+    },
+  });
+
   function jumpLatest() {
+    dropQuote();
     stick.current = true;
     fromTop.current = false;
     // Asked for the end: the smooth scroll there is no scroll of the reader's own, whatever the wheel did just before.
@@ -956,6 +978,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
         return root && p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p;
       },
       snippetRun,
+      goToQuote,
       openSubagent: onOpenSubagent,
       mentions: filesThere ? { fs: client.fs, cwd: w.cwd, open: (path: string) => setPreview({ fs: client.fs, path, media: streams }) } : undefined,
       // A video grows out of what was pressed (SES-12); the preview is a sheet a finger pulls down to put away.
@@ -964,7 +987,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
       pulls,
       reviews,
     }),
-    [client, w.uid, w.cwd, w.projectPath, snippetRun, onOpenSubagent, filesThere, streams, opensSessions, sessionLookup, pulls, reviews],
+    [client, w.uid, w.cwd, w.projectPath, snippetRun, goToQuote, onOpenSubagent, filesThere, streams, opensSessions, sessionLookup, pulls, reviews],
   );
 
   // Search jump (issue #9): a result asked for one entry by seq. Page older
@@ -985,6 +1008,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     const accept = (jump: { host?: string; uid?: string; seq?: number }) => {
       if (jump.host !== w.host || jump.uid !== w.uid || typeof jump.seq !== 'number') return;
       sessionStorage.removeItem('ah.seqJump');
+      dropQuote();
       jumpSeq.current = jump.seq; jumpTries.current = jumpFailures.current = 0; jumpKind.current = 'search'; stick.current = false;
       setJumpVersion((n) => n + 1);
     };
@@ -1048,6 +1072,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
     // Your own message brings you back down to it; not one sent from another device, or from the queue.
     const yours = outgoing.filter((o) => !o.adopted).length;
     if (yours > prevOut.current) {
+      dropQuote();
       stick.current = true;
       intent.current = leaving.current = -Infinity;
     }
@@ -1403,7 +1428,7 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
 
             {outgoing.map((o) => (
               <div key={o.id} className="msg user pending" data-out={o.id}>
-                <div className="bubble"><UserText text={o.text} /></div>
+                <div className="bubble"><UserText text={o.text} mine /></div>
                 <div className="msg-meta">
                   {o.upload !== undefined ? (
                     // Sent before its files were up: how far they are (the app's UploadBar).
@@ -1434,10 +1459,12 @@ const GuiSurface = forwardRef<SurfaceHandle, SurfaceProps>(function GuiSurface({
             items={railItems}
             scroller={scroller}
             onJump={() => {
+              dropQuote();
               stick.current = false;
               jumped.current = performance.now();
             }}
             onSeek={(seq) => {
+              dropQuote();
               jumpSeq.current = seq; jumpTries.current = 0; jumpKind.current = 'rail';
               setJumpVersion((n) => n + 1);
             }}

@@ -130,6 +130,27 @@
   }
 }
 
+/* A list's item with its mark, on the side it's on. */
+.gui li.jump-mark::after {
+  inset: -6px auto;
+  inset-inline: -24px -12px;
+}
+
+.gui li.jump-mark::before {
+  left: auto;
+  inset-inline-start: -24px;
+}
+
+/* A table's row, or all of one: its cells are washed (a box laid under a row would be a cell). */
+.gui :is(tr, table).jump-mark::before,
+.gui :is(tr, table).jump-mark::after {
+  content: none;
+}
+
+.gui :is(tr.jump-mark, table.jump-mark tr) > * {
+  background-color: color-mix(in srgb, var(--accent) calc(var(--mark) * 100%), transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .gui .jump-mark {
     --mark: 0.14;
@@ -1013,6 +1034,22 @@
   padding-inline-start: 12px;
   border-inline-start: 3px solid var(--line-2);
   color: var(--muted);
+}
+
+/* In your own message, it goes to where it's from. */
+.gui .md .quote-goes {
+  position: relative;
+  cursor: pointer;
+}
+
+:where(:root:not([data-touch])) .gui .md .quote-goes:hover {
+  color: var(--text);
+}
+
+.gui .md .quote-goes:has(> .quote-go:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+  border-radius: var(--corner-block);
 }
 
 .gui .md-table {

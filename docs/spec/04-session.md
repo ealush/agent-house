@@ -152,6 +152,23 @@ older pages on demand). Same live session; switching views restarts nothing.
   message's menu and selected words' menu have **React** too, for all of it
   (or the words), as do VoiceOver's actions. Your own bubble and a tool's step
   have no reactions. Not in a session that has ended.
+- **A quote goes to where it's from**: a tap (a click) on a quoted block in one
+  of your messages scrolls to the paragraph, list item, code block or table it
+  quotes, a table's rows to the first of them: a little under the top edge, lit
+  as a search result is. Reduced motion: no glide. **Jump to latest** brings you
+  back. It's found by its words, not its Markdown, in the messages before
+  yours, so quotes sent long ago work too: a whole block, else the block the
+  quoted words begin in, the nearest message first. Under 12 characters the
+  words must be a whole block, or stand in one place only. What you quoted
+  yourself is never the source; your own words are. While it isn't in what's
+  loaded, earlier messages are read ("Looking in earlier messages…"): a second
+  tap or a scroll gives up. Nowhere: "Not found in this conversation", and
+  nothing moves. Selecting words, a hold's menu, swipes and links in the quote
+  stay as they are. For the keyboard and a screen reader each quote has a button,
+  "Go to the quoted text". Both clients follow one list of cases,
+  [`quote-cases.json`](../../packages/protocol/quote-cases.json). In the browser
+  a tap on the quote is this, not the message's menu, which the rest of the
+  bubble and its ··· open.
 - **Files open in their best form**: a link to a file on the host opens in
   the viewer over the conversation (⌘-click: a tab of its own). A Markdown
   document reads rendered, its own Markdown look at a page's width, with
