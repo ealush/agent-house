@@ -11,7 +11,7 @@ import { PERSON_ONLY } from '../supervision.ts';
 import type { Core } from '../core.ts';
 import { draftParts, type Drafts, type DraftWriter } from '../drafts.ts';
 import { route, type Audit, type Route } from './router.ts';
-import { failure } from '../errors.ts';
+import { DomainError, failure } from '../errors.ts';
 
 export type InputRouteDeps = {
   audit: Audit;
@@ -23,6 +23,11 @@ export type InputRouteDeps = {
 const promptSeen = (body: any): string | undefined => (body.prompt === undefined || body.prompt === null ? undefined : str(body.prompt, 'prompt', 64));
 
 export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
+  /** A yes that's yours alone, asked for by someone else: by which rule, never the command (its session's conversation has it). */
+  const refused = (req: IncomingMessage, uid: string) => (err: unknown): never => {
+    if (err instanceof DomainError && err.code === 'guardrail_blocked') audit(req, 'session.approve.refused', { uid, rule: err.more?.rule });
+    throw err;
+  };
   /** A person's sign-in, for telling their own draft from one of another device. Through a hub it's known by its device's name. */
   const signinOf = (req: IncomingMessage, caller: Caller | null): string | undefined =>
     !byPerson(req, caller) ? undefined : caller?.kind === 'session' ? caller.session.id : `hub:${personDevice(req, caller) ?? ''}`;
@@ -60,8 +65,8 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
       const answer = body.answer;
       if (answer !== 'approve' && answer !== 'deny') throw new HttpError(400, 'answer must be approve or deny');
       const prompt = promptSeen(body);
-      await core.answer(m[1], answer, prompt, actorUid(req), ownerAsks(req));
-      audit(req, `session.${answer}`, { uid: m[1] });
+      const { judged } = await core.answer(m[1], answer, prompt, actorUid(req), ownerAsks(req)).catch(refused(req, m[1]));
+      audit(req, `session.${answer}`, { uid: m[1], ...(judged ? { judged } : {}) });
       devlog.event('answer', { uid: m[1], answer, prompt });
       return send(res, 200, { ok: true });
     }),
@@ -77,8 +82,8 @@ export function inputRoutes({ audit, core, drafts }: InputRouteDeps): Route[] {
     route('POST', /^\/api\/sessions\/([\w-]{1,40})\/choose$/, async ({ req, res, m, caller }) => {
       const body = await readJson(req);
       const key = str(body.key, 'key', 8);
-      const option = await core.choose(m[1], key, actorUid(req), promptSeen(body), byPerson(req, caller), personDevice(req, caller), ownerAsks(req));
-      audit(req, 'session.choose', { uid: m[1], key, label: option.label.slice(0, 80) });
+      const option = await core.choose(m[1], key, actorUid(req), promptSeen(body), byPerson(req, caller), personDevice(req, caller), ownerAsks(req)).catch(refused(req, m[1]));
+      audit(req, 'session.choose', { uid: m[1], key, label: option.label.slice(0, 80), ...(option.judged ? { judged: option.judged } : {}) });
       return send(res, 200, { ok: true, label: option.label });
     }),
     // The screen in front of an agent's prompt: what it asks to have typed (a code, an

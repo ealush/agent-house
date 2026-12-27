@@ -7,7 +7,7 @@ import type { RecoveryView } from './recovery/engine.ts';
 import { hostName } from './host.ts';
 import { readFileSync, existsSync } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve, basename } from 'node:path';
+import { dirname, isAbsolute, join, resolve, basename } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { withInterruptions, type InterruptionsState } from './interruptions.ts';
@@ -76,6 +76,7 @@ import { fingerprint } from './env.ts';
 import { features } from './features.ts';
 import type { NoticesState } from './notices/store.ts';
 import { projectOfFolder, type KnownProjects } from './knownProjects.ts';
+import { approvals, approvedLine, approvedWhat, byName, withApproval } from './approved.ts';
 import { given, givenLine, noted, projectFolder, type Given } from './trusted.ts';
 import { addedFolder, ADDS_FOLDER } from './wholeQuestion.ts';
 import { isSpaceFolder, seenFolder, type KnownSpaces, type SeenFolder, type SpaceFolder } from './knownSpaces.ts';
@@ -319,6 +320,16 @@ const TICK_MS = 1500;
 const now = () => Math.floor(Date.now() / 1000);
 
 export type { Sender } from './envelope.ts';
+
+/** Whether a project's own packages have a program by this name, from `dir` up: then `npx` fetches none (deeds.ts). */
+function hasProgram(dir: string, name: string): boolean {
+  if (!isAbsolute(dir) || !/^(?:@[\w.-]+\/)?\w[\w.-]*$/.test(name)) return false;
+  for (let at = dir, up = 0; up < 40; up++, at = dirname(at)) {
+    if (existsSync(join(at, 'node_modules', '.bin', basename(name)))) return true;
+    if (at === dirname(at)) return false;
+  }
+  return false;
+}
 
 /** "Trust the folder automatically" was on as it started: `true`, or `used` once its project's question was answered with it. */
 const answersTrust = (meta: Record<string, unknown> | undefined) => meta?.['ah.launch.trust'] === true || meta?.['ah.launch.trust'] === 'used';
@@ -966,9 +977,30 @@ export class Core {
     return { adapter, harness, file: found?.file ?? null };
   }
 
-  /** ah's own lines in a session's conversation: each folder question it answered for you. */
+  /** ah's own lines in a session's conversation: each folder question it answered for you, and what another session approved. */
   saidIn(ref: string): Array<{ at: number; text: string }> {
-    return given(this.registry.get(this.registry.uidOf(ref) ?? ref)?.meta).map((g) => ({ at: g.at, text: givenLine(g) }));
+    const meta = this.registry.get(this.registry.uidOf(ref) ?? ref)?.meta;
+    return [...given(meta).map((g) => ({ at: g.at, text: givenLine(g) })), ...approvals(meta).map((a) => ({ at: a.at, text: approvedLine(a) }))].sort((a, b) => a.at - b.at);
+  }
+
+  /**
+   * Types another session's yes, written down first, as `sayYes` does. Yours needs no line. Answers what it was judged by, for
+   * the audit log: the command its hook proved, or what its screen showed.
+   */
+  private async approving(uid: string, ask: WindowView['ask'], actorUid: string | null | undefined, send: () => Promise<unknown>): Promise<'proven' | 'screen' | undefined> {
+    if (!actorUid) return void (await send());
+    const told = toldOf(ask);
+    const judged = told?.proven ? 'proven' : 'screen';
+    if (!asksLeave(ask ?? null)) return await send(), judged;
+    const mine = { at: Date.now(), by: byName(this.registry.get(actorUid)?.title), what: approvedWhat(ask, told) };
+    this.registry.setMeta(uid, 'ah.approved', withApproval(this.registry.get(uid)?.meta, mine));
+    try {
+      await send();
+    } catch (err) {
+      this.registry.setMeta(uid, 'ah.approved', approvals(this.registry.get(uid)?.meta).filter((a) => a.at !== mine.at));
+      throw err;
+    }
+    return judged;
   }
 
   /**
@@ -2492,19 +2524,23 @@ export class Core {
     const w = check((await this.beforeTyping(this.tick())).windows.find((w) => w.uid === uid));
     const keys = answer === 'approve' ? this.preset(w.agent!).approveKeys : this.preset(w.agent!).denyKeys;
     if (!keys?.length) throw new CoreError(400, `no ${answer} keys configured for ${w.agent}`);
+    let judged: 'proven' | 'screen' | undefined;
     await this.withInput(uid, async () => {
-      await this.answerOnce(uid, w.askId, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
-        // The rule it was offered by (WindowView.answerable), on what stands there now.
-        if (answer === 'approve') {
-          this.guard({ ...w, ask: asks }, actorUid, owner);
-          const is = approves(lines, words, keys, asks);
-          if (!is.yes) throw new CoreError(409, is.unseen ? unseen(asks) : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
-        }
-        return keys;
-      }));
+      await this.answerOnce(uid, w.askId, async () => {
+        judged = await this.approving(uid, w.ask, answer === 'approve' ? actorUid : null, () => this.whileAsking(w, ({ lines, words, ask: asks }) => {
+          // The rule it was offered by (WindowView.answerable), on what stands there now.
+          if (answer === 'approve') {
+            this.guard({ ...w, ask: asks }, actorUid, owner);
+            const is = approves(lines, words, keys, asks);
+            if (!is.yes) throw new CoreError(409, is.unseen ? unseen(asks) : is.row ? `approving would pick "${is.row.slice(0, 60)}": pick the one you mean` : "a plain yes to this can't be seen on its screen: answer it in its terminal", 'not_a_yes');
+          }
+          return keys;
+        }));
+      });
       this.requestOver(w);
     });
     this.tick().catch(() => {});
+    return { judged };
   }
 
   /** What was told of a request goes with its answer: the next one is proven by its own. Which one it was isn't known where several wait and none is all in sight: then they stay. */
@@ -2526,8 +2562,8 @@ export class Core {
     if (ask?.kind === 'choice') this.toYou(actorUid, !!owner);
     // Whether to read the rest first is theirs to decide, and they aren't there to.
     if (owner === 'unattended' && ask?.unseen) throw new CoreError(403, "it can't be checked that its screen shows all of what it asks, and nobody looks when a job runs: answer it yourself", 'guardrail_blocked');
-    const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir() }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
-    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked');
+    const blocked = owner ? null : guarded(ask, toldOf(ask), { cwd: cwd || null, places: { home: homedir(), temp: tmpdir(), has: hasProgram }, tells: agent === 'claude' || this.feedOf(uid, agent) === 'claude' });
+    if (blocked) throw new CoreError(403, actorUid ? blocked.reason : blocked.rule === 'not_on_screen' ? "only you can approve this: it can't be checked that its screen shows all of it" : blocked.rule === 'not_told' ? "only you can approve this: its Claude Code didn't tell ah which command it is (run `ah hooks install` and restart the session)" : `${yoursOnly('approve this one')} (${blocked.rule})`, 'guardrail_blocked', { rule: blocked.rule });
   }
 
   /** A question an agent puts to its user: the agent takes the answer as theirs. Its supervisor answers it by name; a caller nobody can name doesn't. */
@@ -2607,6 +2643,7 @@ export class Core {
     // and a cursor list is moved from where its cursor is now.
     let trusted: string | null = null;
     let added: SeenFolder | null = null;
+    let by: 'proven' | 'screen' | undefined;
     const option = await this.withInput(uid, async () => {
       // A yes from anyone but the owner is judged again by what stands there now.
       const judged = (now: AskingNow) => {
@@ -2627,7 +2664,7 @@ export class Core {
       const space = this.askedSpace(uid, lines);
       const seen = space && found.label === ADDS_FOLDER ? seenFolder(space) : null;
       await this.answerOnce(uid, w.askId, async () => {
-        await this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key));
+        by = await this.approving(uid, w.ask, yes ? actorUid : null, () => this.whileAsking(w, (now) => pickKeys(pickedIn(judged(now).lines).picker, key)));
         if (w.ask?.gate) await this.pickMoved(w, picker, key);
       });
       this.requestOver(w);
@@ -2647,7 +2684,7 @@ export class Core {
       .then((src) => src && src !== 'no-adapter' && src.file && picked.remember(src.file, option.label, at))
       .catch(() => {});
     this.tick().catch(() => {});
-    return option;
+    return { ...option, judged: by };
   }
 
   /**

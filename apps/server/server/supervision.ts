@@ -322,7 +322,7 @@ const UNSEEN = { rule: 'not_on_screen', reason: "it can't be checked that its sc
 const UNTOLD = { rule: 'not_told', reason: "its Claude Code didn't tell ah which command this is, so it can't be checked that the screen shows all of it (run `ah hooks install` and restart the session, or update Claude Code): forward this prompt to the user instead" };
 
 /** Whether `command` is the very one the proof is of (`Told.entry`): the last its hook told may be another agent's. */
-function isTold(command: string | null | undefined, entry: string | null | undefined): command is string {
+export function isTold(command: string | null | undefined, entry: string | null | undefined): command is string {
   const [, length, digest] = (entry ?? '').split(':');
   const bare = (command ?? '').replace(/[ \t\n]+/g, '');
   return !!bare && bare.length === Number(length) && createHash('sha256').update(bare).digest('hex') === digest;

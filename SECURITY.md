@@ -45,8 +45,13 @@ only the computer's owner. Tagged devices, other users and unknown owners get 40
 
 - answering a question put to you, and a job's go-ahead;
 - a yes that says more than yes ("don't ask again", "allow this host in the future");
-- a dangerous command (removing a folder outside the session's own and the system's temporary ones is one, and so
-  is removing what can't be read: a variable, a command's answer but `mktemp -d`'s, what `xargs` hands on), and what lands on the trunk or lets it: a merge, an approval, a write to a branch
+- a dangerous command, judged by what it does and not by how it's written (`server/deeds.ts`): running what it
+  downloads, and what the project doesn't have (`npx` of a package not installed); anything as root; removing a folder
+  outside the session's own and the system's temporary ones, or what can't be read (a variable, a command's answer but
+  `mktemp -d`'s, what `xargs` hands on); throwing away changes that aren't committed, even of one file; publishing,
+  deleting on another machine or service, changing infrastructure or a database's tables; writing settings that decide
+  what runs later; showing a private key or the whole environment; installing software for the whole machine, starting
+  or stopping services, ending programs by name; and any command that can't be read for sure. And what lands on the trunk or lets it: a merge, an approval, a write to a branch
   through GitHub's API, or a push. A push is ordinary only when each branch it names isn't the trunk, or it names none;
 - putting a session in a mode that lets it do more without asking than the one it has;
 - starting an agent with arguments of your own, which can carry a first message, a conversation or settings
@@ -64,7 +69,8 @@ A session is refused, and so are an agent's own page previewed in the app, an AP
 nobody can name: the `ah` command in your own terminal looks the same as an agent's shell that lost its
 identity. That terminal keeps two things, because they're how you get in when no device is signed in:
 `ah auth code` and `ah auth password`. A supervisor that names itself still approves its workers' plain
-prompts. Settings → Security says of each decision whether it was you, on which device, which session,
+prompts: what it approved stands in the worker's conversation, with its name, and the security log says how that was judged
+(`proven`: by the command the agent's hook told; `screen`: by what its screen showed) or which rule refused it, never the command. Settings → Security says of each decision whether it was you, on which device, which session,
 the command line or an API token.
 
 **What nobody can be named for says so.** A message, a mail, a question, a notice, a job's words or a draft
@@ -148,7 +154,9 @@ Approve and Deny check that the session is still asking the same thing before th
   (time-of-check/time-of-use); that's within this boundary.
 - **A compromised Tailscale account or tailscaled.** Tailscale is the network trust
   root.
-- **What your agents do.** ah relays your approvals; it doesn't sandbox agents.
+- **What your agents do.** ah relays your approvals; it doesn't sandbox agents. A command a supervisor may approve is
+  read, not run: what a script, a Makefile, a container or an installed package (`npm install` runs their own scripts)
+  does by itself isn't seen.
 
 ## What leaves your machine
 
