@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -132,6 +133,28 @@ test('a window you went to with tmux’s own keys is yours to type in, until tha
     page.close();
   } finally {
     await cleanup(ah);
+  }
+});
+
+test('a tmux that doesn’t know the hook still opens the terminal, on its own window', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-old-tmux-'));
+  const real = execFileSync('sh', ['-c', 'command -v tmux']).toString().trim();
+  writeFileSync(join(dir, 'tmux'), `#!/bin/sh\nfor a; do shift; [ "$a" = session-window-changed ] && a=no-such-hook && echo asked >> '${dir}/asked'; set -- "$@" "$a"; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const ah = await startBed({}, { PATH: `${dir}:${process.env.PATH}` });
+  try {
+    const near = await session(ah, ah, { cwd: ah.project });
+    const own = await session(ah, ah, { cwd: ah.project });
+    const page = await open(ah, own.id);
+    await until(() => existsSync(join(dir, 'asked')), 5000, 'the hook was asked for');
+    await pause(300);
+    page.type('echo typed-$((40+2))\r');
+    await until(() => /typed-42/.test(ah.tmux('capture-pane', '-p', '-t', own.there)), 5000, 'it takes what is typed');
+    assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-t', near.there), /typed/);
+    assert.equal(page.end(), null);
+    page.close();
+  } finally {
+    await cleanup(ah);
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

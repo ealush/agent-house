@@ -100,14 +100,16 @@ function clamp(n: number, min: number, max: number, fallback: number): number {
  */
 export function staysOn(viewer: string, windowId: string): string[] {
   const here = `=${viewer}`;
-  const there = (id: string) => `#{W:#{?#{==:#{window_id},${id}},1,}}`;
   const end = `kill-session -t '${here}'`;
+  const stillThere = '#{W:#{?#{==:#{window_id},#{@ah-on}},1,}}';
   return [
-    ';', 'set-option', 'detach-on-destroy', 'on',
     ';', 'set-option', '@ah-on', windowId,
-    ';', 'set-hook', 'session-window-changed', `if-shell -F -t '${here}:' '${there('#{@ah-on}')}' "set-option -F -t '${here}' @ah-on '#{window_id}'" "${end}"`,
-    // Closed since we looked: never left on whichever window the group had open.
-    ';', 'if-shell', '-F', there(windowId), `select-window -t '${viewer}:${windowId}'`, end,
+    // On its window, or nowhere: closed since we looked, it was left on whichever one the group had open.
+    // (By if-shell: tmux drops the rest of a line after an error, and the end is said on the next.)
+    ';', 'if-shell', '-F', '1', `select-window -t '${viewer}:${windowId}'`,
+    ';', 'if-shell', '-F', '-t', `${here}:`, `#{==:#{window_id},${windowId}}`, 'set-option detach-on-destroy on', end,
+    // Last: a tmux that doesn't know the hook still opens the terminal, on its own window.
+    ';', 'set-hook', 'session-window-changed', `if-shell -F -t '${here}:' '${stillThere}' "set-option -F -t '${here}' @ah-on '#{window_id}'" "${end}"`,
   ];
 }
 
