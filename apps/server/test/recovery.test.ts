@@ -163,15 +163,22 @@ test('at their limit when tmux stops, and brought back by ah itself: each goes o
     const [left, written, codex] = [await launch(ah, 'claude', ah.project, 'Left'), await launch(ah, 'claude', ah.project, 'Written to'), await launch(ah, 'codex', ah.project, 'Codex')];
     const all = [left, written, codex];
     const win = async (uid: string) => (await windows(ah)).find((w) => w.uid === uid);
-    for (const s of all) await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 40 exact' } });
+    // (Codex names the minute alone, so its reset is up to one later than asked for.)
+    for (const s of all) await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: `RATELIMIT ${s === codex ? 25 : 40} exact` } });
     const resets = await Promise.all(all.map((s) => atLimit(ah, s.uid)));
     ah.tmux('kill-server');
-    for (const s of all) await until(async () => { const w = await win(s.uid); return w?.agent && w.harnessId; }, 30000, 'brought back');
+    // By the new server's own windows: ah's list can still be the one from before the stop.
+    const there = () => { try { return ah.tmux('list-windows', '-a', '-F', '#{@ah-uid}').split('\n'); } catch { return []; } };
+    await until(async () => all.every((s) => there().includes(s.uid)), 30000, 'brought back');
+    for (const s of all) await until(async () => { const w = await win(s.uid); return w?.agent && w.harnessId; }, 15000, 'running again');
     assert.ok(Date.now() / 1000 < Math.min(...resets) - 3, 'before its reset');
     await http(ah, 'POST', `/api/sessions/${written.uid}/send`, { body: { text: 'Now the tests' } });
     const said = async (s: { uid: string }, what: string) => ((await transcriptOf(ah, s.uid)) ?? '').split(`Got: ${what}`).length - 1;
     const got = async () => [await said(left, CONT), await said(codex, CONT), await said(written, 'Now the tests')];
-    assert.deepEqual(await got(), [0, 0, 0], 'nothing before it');
+    // What you send goes in at once, at a limit too. Nobody is told to go on yet.
+    await until(async () => (await got())[2] === 1, 15000, 'yours gone in');
+    assert.ok(Date.now() / 1000 < Math.min(...resets), 'still before the resets');
+    assert.deepEqual(await got(), [0, 0, 1], 'nothing of ah’s before them');
     await until(async () => (await got()).every((n) => n > 0), Math.max(...resets) * 1000 - Date.now() + 25000, 'gone on').catch(async (e) => assert.fail(`${e.message}: ${await got()}\n${(await Promise.all(all.map((s) => answers(ah, s.uid)))).join('\n')}`));
     await new Promise((res) => setTimeout(res, 5000));
     assert.deepEqual([...(await got()), await said(written, CONT)], [1, 1, 1, 0]);

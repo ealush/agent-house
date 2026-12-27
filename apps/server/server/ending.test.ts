@@ -129,6 +129,23 @@ test('ended, and it runs on: what was marked on it is taken back, or past at the
   assert.deepEqual([how(), endedBy(r.get('u1')!)], ['left', 'you']);
 });
 
+test('ended while it’s being brought back, and that start comes to nothing: the End stands, and it isn’t interrupted any more', async () => {
+  for (const by of ['you', null]) {
+    const r = new Registry(await migrated());
+    const f = { harness: 'claude', harnessId: 'c1', cwd: '/x', title: 'x', status: 'idle', tmux: { session: 's', windowId: '@1' }, activity: 1 };
+    r.live('u1', f);
+    r.reconcile(new Set());
+    const was = { cause: 'tmux_server', at: 1, incident: 'x' };
+    r.setMeta('u1', INTERRUPTED, was);
+    const life = lifeOf(r.get('u1'));
+    const undo = r.starting('u1', { harness: 'claude', cwd: '/x', title: 'x', tmux: f.tmux });
+    if (by) await endOnPurpose(r, 'u1', by, async () => {}, async () => true);
+    r.abandonStart(undo);
+    const now = r.get('u1')!;
+    assert.deepEqual([endingOf(now, true), endedBy(now), now.meta[INTERRUPTED], lifeOf(now)], by ? ['left', 'you', undefined, life] : ['cut', null, was, life]);
+  }
+});
+
 test('ended twice at once: the second End finds its window gone, and leaves the first one’s mark', async () => {
   const fails = async () => Promise.reject(new Error("can't find window: @1"));
   const setup = async () => {

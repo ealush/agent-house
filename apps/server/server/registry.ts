@@ -8,7 +8,7 @@ import { hostName } from './host.ts';
 import { randomUUID } from 'node:crypto';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import { defaultDbPath, getDb } from './db.ts';
-import { newLife } from './ending.ts';
+import { endedBy, endMark, INTERRUPTED, newLife } from './ending.ts';
 
 /** "Saved" (history only) is not a registry state: those come from transcript discovery. */
 export type Lifecycle = 'starting' | 'live' | 'ended' | 'unavailable';
@@ -449,6 +449,12 @@ export class Registry {
         else delete meta[k];
       }
       // And the fields it set (the record it made from scratch otherwise stays as it is now).
+      // Ended on purpose while it started: that stands, for the life it's back in, and it isn't one cut off to bring back.
+      const by = endedBy(now);
+      if (by !== null) {
+        meta['ah.endedBy'] = endMark({ meta }, by);
+        delete meta[INTERRUPTED];
+      }
       const restored: Record<string, unknown> = { ...now, meta: withQueue(meta) };
       for (const k of ['lifecycle', 'status', 'tmux', 'pendingResume', 'endedAt', 'lastActivityAt', 'createdAt', 'cwd', 'title', 'harnessId', 'model', 'exitCode', 'host', 'hostId'] as const) {
         if (k in undo.before) restored[k] = undo.before[k];
