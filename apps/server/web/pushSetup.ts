@@ -14,7 +14,7 @@ function keyBytes(base64url: string): Uint8Array {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-/** The last alert didn't get here: when, and what the push service said (null: nothing). */
+/** The last alert didn't get here: when, and what the push service said (null: nothing in time, so it may have). */
 export type PushFailed = { at: number; status: number | null };
 
 /** This device's current opt-in as the host has it, or null when it isn't subscribed. */

@@ -22,7 +22,10 @@ function offBecause(choice: PushChoice | null, active: boolean): { text: string;
 function whyFailed({ at, status }: PushFailed, now: number): string {
   const when = age(at / 1000, now);
   const said = when === 'now' ? 'just now' : /^\d+[mh]$/.test(when) ? `${when} ago` : /:/.test(when) ? `at ${when}` : when;
-  return `The last alert didn't get here, ${said}: this browser's push service ${status === null ? "didn't answer" : `turned it down (${status})`}.`;
+  // Answered late or not at all, it may well be here.
+  return status === null
+    ? `The last alert may not have got here, ${said}: this browser's push service didn't answer in time.`
+    : `The last alert didn't get here, ${said}: this browser's push service turned it down (${status}).`;
 }
 
 export function NotifySettings({ onChange }: { onChange: (active: boolean) => void }) {
@@ -33,7 +36,8 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [failed, setFailed] = useState<PushFailed | null>(null);
-  const [sent, setSent] = useState(false);
+  /** How a test goes. */
+  const [test, setTest] = useState<'sending' | 'sent' | null>(null);
   const now = useNow();
 
   const look = () =>
@@ -49,14 +53,15 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
       .finally(() => setChecked(true));
   }, []);
 
-  async function test() {
+  async function sendTest() {
     setBusy(true);
     setError(null);
-    setSent(false);
+    setTest('sending');
     try {
-      setSent(await testPush());
+      setTest((await testPush()) ? 'sent' : null);
       await look();
     } catch (e) {
+      setTest((t) => (t === 'sending' ? null : t));
       setError(errorText(e));
     } finally {
       setBusy(false);
@@ -134,10 +139,13 @@ export function NotifySettings({ onChange }: { onChange: (active: boolean) => vo
       )}
       {active && !off && (
         <div className="notify-test">
-          <button type="button" className="btn small" aria-disabled={busy} onClick={() => void (busy || test())}>
+          <button type="button" className="btn small" aria-disabled={busy} onClick={() => void (busy || sendTest())}>
             Send a Test
           </button>
-          <span role="status">{sent && "Sent. It should show here in a moment. If it doesn't, this device holds back the browser's notifications."}</span>
+          <span role="status">
+            {test === 'sending' && 'Sending…'}
+            {test === 'sent' && "Sent. It should show here in a moment. If it doesn't, this device may be holding back the browser's notifications."}
+          </span>
         </div>
       )}
       {error && <p className="form-error" role="alert">{error}</p>}
