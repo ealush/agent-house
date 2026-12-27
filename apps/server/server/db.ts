@@ -2,7 +2,7 @@
 // The file (and its directory) are created owner-only before first use.
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -55,6 +55,9 @@ export async function disconnectAll(): Promise<void> {
   }
 }
 
+/** How long a database another program holds is waited for. */
+const BUSY_MS = 5000;
+
 /**
  * Has the database already applied every committed migration, unchanged? Read
  * straight from Prisma's own bookkeeping table (the checksum is the sha256 of
@@ -63,7 +66,7 @@ export async function disconnectAll(): Promise<void> {
 export async function upToDate(path: string, migrations: string): Promise<boolean> {
   try {
     const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(path, { readOnly: true });
+    const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
     try {
       const rows = db.prepare('SELECT migration_name, checksum FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL').all() as Array<{ migration_name: string; checksum: string }>;
       const applied = new Map(rows.map((r) => [r.migration_name, r.checksum]));
@@ -73,7 +76,7 @@ export async function upToDate(path: string, migrations: string): Promise<boolea
       db.close();
     }
   } catch {
-    return false; // no table yet (a new database), or unreadable: let Prisma decide
+    return false; // no table yet (a new database), or unreadable: ensureMigrated looks closer
   }
 }
 
@@ -134,15 +137,33 @@ export function migrateBackupDir(path: string): string {
 /**
  * Copy the database at `path` to `dest` (`VACUUM INTO`): a consistent snapshot even while
  * another connection writes (a running server, its WAL), compacted, owner-only like the original.
+ * It has its name only once it's whole: one cut short (no room, killed) is never taken for a copy.
  */
 export async function copyDb(path: string, dest: string): Promise<void> {
   const { DatabaseSync } = await import('node:sqlite');
   mkdirSync(dirname(dest), { recursive: true, mode: 0o700 });
-  rmSync(dest, { force: true });
-  closeSync(openSync(dest, 'wx', 0o600)); // VACUUM INTO fills an empty file, keeping its mode
-  const source = new DatabaseSync(path, { readOnly: true });
+  const part = `${dest}.part`;
+  // One cut short, and the journal SQLite leaves beside it.
+  const clear = () => readdirSync(dirname(dest)).forEach((f) => f.includes('.db.part') && rmSync(join(dirname(dest), f), { force: true }));
+  clear();
+  const source = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   try {
-    source.prepare('VACUUM INTO ?').run(dest);
+    // Known beforehand, a disk isn't filled to the brim to find out.
+    const { bytes } = source.prepare('SELECT (page_count - freelist_count) * page_size AS bytes FROM pragma_page_count, pragma_freelist_count, pragma_page_size').get() as { bytes: number };
+    const disk = statfsSync(dirname(dest));
+    if (disk.bavail * disk.bsize < bytes) throw new Error('there is no room for it');
+    closeSync(openSync(part, 'wx', 0o600)); // VACUUM INTO fills an empty file, keeping its mode
+    source.prepare('VACUUM INTO ?').run(part);
+    const written = openSync(part, 'r+');
+    try {
+      fsyncSync(written);
+    } finally {
+      closeSync(written);
+    }
+    renameSync(part, dest);
+  } catch (err) {
+    clear();
+    throw err;
   } finally {
     source.close();
   }
@@ -151,28 +172,44 @@ export async function copyDb(path: string, dest: string): Promise<void> {
 /**
  * Put the copy at `saved` in place of the database at `path`, which nothing may have open
  * (a server starting, or stopped). What SQLite left beside the file goes too: it would
- * replay a stale journal into the copy.
+ * replay a stale journal into the copy. But only once the copy is whole beside it: without room
+ * for that, the journal is what repairs the database there is.
  */
 export function restoreDb(saved: string, path: string): void {
+  try {
+    copyFileSync(saved, `${path}.restoring`);
+  } catch (err) {
+    rmSync(`${path}.restoring`, { force: true });
+    throw err;
+  }
   for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
-  copyFileSync(saved, `${path}.restoring`);
   renameSync(`${path}.restoring`, path);
 }
 
-/** Has the database at `path` been migrated before (so it holds state worth a copy)? */
-async function hasMigrations(path: string): Promise<boolean> {
+/** Is there anything in the database at `path`, what a killed process left beside it too? Only one with nothing is new. */
+function holds(path: string): boolean {
+  return ['', '-wal', '-journal'].some((side) => (statSync(path + side, { throwIfNoEntry: false })?.size ?? 0) > 0);
+}
+
+/** Does any of its own tables have a row? Not Prisma's bookkeeping, nor what a search index keeps for itself. */
+async function hasRows(path: string): Promise<boolean> {
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(path, { readOnly: true, timeout: BUSY_MS });
   try {
-    if (statSync(path).size === 0) return false;
-    const { DatabaseSync } = await import('node:sqlite');
-    const db = new DatabaseSync(path, { readOnly: true });
-    try {
-      return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'").get();
-    } finally {
-      db.close();
-    }
-  } catch {
-    return false;
+    const tables = db.prepare("SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name <> '_prisma_migrations'").all() as Array<{ name: string }>;
+    return tables.some(({ name }) => !!db.prepare(`SELECT 1 FROM "${name.replaceAll('"', '""')}" LIMIT 1`).get());
+  } finally {
+    db.close();
   }
+}
+
+/** Where a person finds the database's copies: the newest taken before a migration, and before an update. */
+function copiesOf(path: string): string {
+  const newest = [migrateBackupDir(path), join(dirname(path), 'backups', 'update')].flatMap((dir) => {
+    const last = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.db')).sort().at(-1) : undefined;
+    return last ? [join(dir, last)] : [];
+  });
+  return newest.length ? `The newest copy ah took of it: ${newest.join(', or ')}.` : 'ah has taken no copy of it.';
 }
 
 /** Keep the newest `keep` copies in `dir`; their names sort by when they were taken. */
@@ -187,9 +224,8 @@ function prune(dir: string, keep: number) {
  * killed process left in its journal.
  */
 async function cutOff(path: string): Promise<boolean> {
-  if (statSync(path).size === 0) return false;
   const { DatabaseSync } = await import('node:sqlite');
-  const db = new DatabaseSync(path);
+  const db = new DatabaseSync(path, { timeout: BUSY_MS });
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_prisma_migrations'").get()) return false;
     return !!db.prepare('SELECT 1 FROM _prisma_migrations WHERE finished_at IS NULL AND rolled_back_at IS NULL').get();
@@ -209,7 +245,7 @@ function noteMigrating(path: string, copy: string) {
   renameSync(`${note}.new`, note);
 }
 
-/** Put the database back as it was: the copy named, or empty when there was none. */
+/** Put the database back as it was: the copy named, or empty when it was (never on a guess: `holds`, `hasRows`). */
 function putBack(path: string, copy: string) {
   if (copy) return restoreDb(join(migrateBackupDir(path), copy), path);
   for (const side of ['-wal', '-shm', '-journal']) rmSync(path + side, { force: true });
@@ -219,13 +255,14 @@ function putBack(path: string, copy: string) {
 /**
  * Undo a migration that was cut off, from the copy noted before it. With no note, or one
  * older than the newest copy (so about another migration), which copy holds the state isn't
- * known: change nothing, take no copy (that would push the good ones out), and say so.
+ * known: change nothing, take no copy (that would push the good ones out), and say so. A note that
+ * there was nothing before isn't believed of one with rows: an older ah wrote it when it couldn't look.
  */
-function undoCutOff(path: string) {
+async function undoCutOff(path: string) {
   const dir = migrateBackupDir(path);
   const note = migratingNote(path);
   const copy = existsSync(note) ? readFileSync(note, 'utf8') : null;
-  if (copy === null || (copy !== '' && readdirSync(dir).filter((f) => f.endsWith('.db')).sort().at(-1) !== copy)) {
+  if (copy === null || (copy === '' && (await hasRows(path))) || (copy !== '' && readdirSync(dir).filter((f) => f.endsWith('.db')).sort().at(-1) !== copy)) {
     throw new Error(`A migration of ${path} was cut off, and ah can't tell which copy was taken before it, so nothing was changed. With ah stopped, put a copy from ${dir} in its place (and delete its -wal, -shm and -journal files).`);
   }
   putBack(path, copy);
@@ -238,7 +275,8 @@ function undoCutOff(path: string) {
  * A migration that fails must not leave the database half-applied, or marked failed in
  * Prisma's bookkeeping (which `migrate deploy` then refuses forever, P3009): every update
  * after it would fail too. So a database that holds state is copied first (backups/migrate,
- * the newest two kept), and put back when deploy fails; a new one is emptied again. The
+ * the newest two kept), and put back when deploy fails; a new one is emptied again. New is one
+ * with nothing in it, and no other: one that can't be read or copied stops the start untouched. The
  * error still stops the server: the code wants a schema it can't have. When ah itself is
  * killed during a migration, the next start puts the copy back first.
  */
@@ -248,12 +286,20 @@ export async function ensureMigrated(path = defaultDbPath(), schema = SCHEMA): P
     rmSync(migratingNote(path), { force: true });
     return;
   }
-  if (await cutOff(path)) undoCutOff(path);
+  if (holds(path)) {
+    const half = await cutOff(path).catch((err: Error) => {
+      throw new Error(`ah can't read its database at ${path} (${err.message}), so it didn't start, and changed nothing. ${copiesOf(path)}`);
+    });
+    if (half) await undoCutOff(path);
+  }
   let saved: string | null = null;
-  if (await hasMigrations(path)) {
+  if (holds(path)) {
     const dir = migrateBackupDir(path);
     saved = join(dir, `ah-${new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')}.db`);
-    await copyDb(path, saved);
+    await copyDb(path, saved).catch((err: Error) => {
+      const mb = Math.ceil(statSync(path).size / 1e6);
+      throw new Error(`ah copies its database before it changes it, and couldn't (${err.message}), so it didn't start, and changed nothing. The copy needs about ${mb} MB in ${dir}. ${copiesOf(path)}`);
+    });
     prune(dir, MIGRATE_BACKUPS_KEPT);
   }
   const prismaPkg = require.resolve('prisma/package.json');

@@ -1,16 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { cp, mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { chmod, cp, mkdir, mkdtemp, readdir, rm, stat, truncate, writeFile } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ensureMigrated, getDb, MIGRATE_BACKUPS_KEPT, migrateBackupDir, upToDate } from './db.ts';
+import { ensureMigrated, getDb, MIGRATE_BACKUPS_KEPT, migrateBackupDir, restoreDb, upToDate } from './db.ts';
 import { importLegacyJson } from './migrate.ts';
 import { Registry } from './registry.ts';
 import { PromptStore } from './prompts.ts';
 import { SideChatStore } from './sidechat.ts';
+import { restoreDb as watchdogRestoreDb } from './updateWatchdog.ts';
 
 async function freshDb() {
   const path = join(tmpdir(), `ah-migrate-test-${process.pid}-${Math.random().toString(36).slice(2)}.db`);
@@ -237,4 +239,134 @@ test('only the newest copies taken before migrating are kept', async () => {
   assert.equal(kept[0], 'ah-20200103T000000Z.db');
   assert.match(kept[1], /^ah-\d{8}T\d{6}Z\.db$/, 'the one just taken');
   await rm(dir, { recursive: true });
+});
+
+const bytes = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+/** A migrated database with nothing in it, made once: each test starts from a copy. */
+let migrated: Promise<string> | undefined;
+async function migratedDb(name: string): Promise<string> {
+  migrated ??= (async () => {
+    const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-made-')), 'ah.db');
+    await ensureMigrated(path);
+    return path;
+  })();
+  const path = join(await mkdtemp(join(tmpdir(), `ah-migrate-${name}-`)), 'ah.db');
+  await cp(await migrated, path);
+  return path;
+}
+/** A database of its own with a setting in it, and two copies taken before. */
+async function withState(name: string): Promise<{ path: string; dir: string; copies: string[] }> {
+  const path = await migratedDb(name);
+  const live = new DatabaseSync(path);
+  live.exec("INSERT INTO Setting (key, value) VALUES ('kept', 'yes')");
+  live.close();
+  const dir = migrateBackupDir(path);
+  await mkdir(dir, { recursive: true });
+  const copies = ['ah-20200101T000000Z.db', 'ah-20200102T000000Z.db'];
+  for (const copy of copies) await cp(path, join(dir, copy));
+  return { path, dir, copies };
+}
+const NEXT = { '29990101000000_next': 'CREATE TABLE "Next" ("id" INTEGER);' };
+
+test("a database that isn't empty is never taken for a new one: whatever a failed migration does, it's as it was", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), 'ah-migrate-tables-')), 'ah.db');
+  // Tables with rows, and no record of a migration: Prisma refuses it (P3005).
+  const other = new DatabaseSync(path);
+  other.exec("CREATE TABLE Mine (id INTEGER); INSERT INTO Mine VALUES (7)");
+  other.close();
+  await assert.rejects(ensureMigrated(path), /prisma migrate deploy failed/);
+  assert.deepEqual(read(path, 'SELECT id FROM Mine'), [{ id: 7 }]);
+  assert.equal((await readdir(migrateBackupDir(path))).length, 1, 'and copied first');
+});
+
+test('a note that says the database was new empties none that has rows: an older ah could write it for one it only failed to read', async () => {
+  const { path, dir, copies } = await withState('wrong-note');
+  const live = new DatabaseSync(path);
+  live.exec("INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_next', 0)");
+  live.close();
+  await writeFile(`${path}.migrating`, '');
+  const before = bytes(path);
+  await assert.rejects(ensureMigrated(path, await schemaWith(NEXT)), (err: Error) => /was cut off/.test(err.message) && err.message.includes(dir));
+  assert.equal(bytes(path), before);
+  assert.deepEqual((await readdir(dir)).sort(), copies);
+});
+
+test("a first install cut off half way has nothing to lose: it starts over", async () => {
+  const path = await migratedDb('first');
+  const live = new DatabaseSync(path);
+  live.exec("INSERT INTO _prisma_migrations (id, checksum, migration_name, started_at) VALUES ('x', 'x', '29990101000000_next', 0)");
+  live.close();
+  await writeFile(`${path}.migrating`, '');
+  await ensureMigrated(path, await schemaWith(NEXT));
+  assert.deepEqual(read(path, "SELECT name FROM sqlite_master WHERE name = 'Next'"), [{ name: 'Next' }]);
+});
+
+test("a database that can't be read stops the start: why, where its copies are, and nothing changed", async () => {
+  const next = await schemaWith(NEXT);
+  const ruin: Record<string, (path: string) => Promise<unknown>> = {
+    'not a database': (path) => writeFile(path, 'x'.repeat(8192)),
+    'cut short': (path) => truncate(path, 5000),
+    'no permission': (path) => chmod(path, 0),
+  };
+  for (const [what, spoil] of Object.entries(ruin)) {
+    // Root reads it regardless.
+    if (what === 'no permission' && process.getuid!() === 0) continue;
+    const { path, dir, copies } = await withState('unreadable');
+    await spoil(path);
+    const seen = async () => (what === 'no permission' ? (await stat(path)).size : bytes(path));
+    const before = await seen();
+    await assert.rejects(ensureMigrated(path, next), (err: Error) => {
+      assert.match(err.message, /^ah can't read its database at .+ so it didn't start, and changed nothing\. /, what);
+      assert.ok(err.message.includes(join(dir, copies[1])), `${what}: the newest copy is named`);
+      return true;
+    });
+    assert.equal(await seen(), before, what);
+    assert.deepEqual((await readdir(dir)).sort(), copies, what);
+  }
+});
+
+test('one that another program holds for a moment is waited for, not failed', async () => {
+  const { path } = await withState('busy');
+  const other = new DatabaseSync(path);
+  other.exec('BEGIN EXCLUSIVE');
+  const child = spawn(process.execPath, ['--input-type=module', '-e', `import { ensureMigrated } from ${JSON.stringify(join(import.meta.dirname, 'db.ts'))}; process.send('on'); await ensureMigrated(${JSON.stringify(path)}, ${JSON.stringify(await schemaWith(NEXT))}); process.disconnect();`], { stdio: ['ignore', 'ignore', 'pipe', 'ipc'] });
+  let said = '';
+  child.stderr!.on('data', (d) => (said += d));
+  const ended = new Promise((done) => child.once('exit', done));
+  await new Promise((done) => child.once('message', done));
+  await new Promise((done) => setTimeout(done, 700));
+  other.exec('COMMIT');
+  other.close();
+  assert.equal(await ended, 0, said);
+  assert.deepEqual(read(path, "SELECT value FROM Setting WHERE key = 'kept'"), [{ value: 'yes' }]);
+});
+
+test('no room for the copy: nothing is migrated, no copy goes, and the half-written one is not taken for a good one', async () => {
+  const { path, dir, copies } = await withState('full');
+  const live = new DatabaseSync(path);
+  live.exec("CREATE TABLE Big AS WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 3000) SELECT randomblob(1000) AS b FROM c");
+  live.close();
+  const before = bytes(path);
+  // A file may grow to 1 MB in there: the copy fails half way, as on a full disk.
+  const code = `import { ensureMigrated } from ${JSON.stringify(join(import.meta.dirname, 'db.ts'))}; await ensureMigrated(${JSON.stringify(path)}, ${JSON.stringify(await schemaWith(NEXT))});`;
+  const child = spawn('bash', ['-c', `trap '' XFSZ; ulimit -f 1024; exec "$0" --input-type=module -e "$1"`, process.execPath, code], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let said = '';
+  child.stderr.on('data', (d) => (said += d));
+  assert.equal(await new Promise((done) => child.once('exit', done)), 1);
+  assert.match(said, /ah copies its database before it changes it, and couldn't .+ so it didn't start, and changed nothing\. The copy needs about [3-9] MB in /);
+  assert.equal(bytes(path), before);
+  assert.deepEqual((await readdir(dir)).sort(), copies);
+  assert.equal(existsSync(`${path}.migrating`), false);
+});
+
+test("a copy that can't be put back leaves the database its journal", async () => {
+  for (const restore of [restoreDb, watchdogRestoreDb]) {
+    const { path, dir } = await withState('put-back');
+    await writeFile(`${path}-journal`, 'what repairs it');
+    const before = bytes(path);
+    assert.throws(() => restore(join(dir, 'gone.db'), path));
+    assert.equal(readFileSync(`${path}-journal`, 'utf8'), 'what repairs it');
+    assert.equal(bytes(path), before);
+    assert.equal(existsSync(`${path}.restoring`), false);
+  }
 });
