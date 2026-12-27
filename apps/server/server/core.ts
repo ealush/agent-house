@@ -1941,6 +1941,11 @@ export class Core {
     return this.recordsOf(ref).some((r) => this.queues.waits(r.id, id));
   }
 
+  /** Whether that message, queued now, was typed in before (queue.ts `typedBefore`). */
+  messageTypedBefore(ref: string, id: string): boolean {
+    return this.recordsOf(ref).some((r) => this.queues.typedBefore(r.id, id));
+  }
+
   private applyLaunchChange(uid: string, change: LaunchChange) {
     if (change.model !== undefined) this.registry.setMeta(uid, 'ah.launch.model', change.model === 'default' ? undefined : change.model);
     if (change.effort !== undefined) this.registry.setMeta(uid, 'ah.launch.effort', change.effort === 'default' ? undefined : change.effort);

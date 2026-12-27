@@ -1275,9 +1275,11 @@ test('the same words sent twice: the turn of one is no proof of the other, befor
 test('a conversation written late: a message about to be typed again that is there by now is done', async () => {
   const { q, win, ask, ticks, says, typed, queued, unsent } = await talking();
   ask('m', 'run the tests');
+  assert.equal(q.typedBefore('u1', 'm'), false);
   await ticks();
   await q.confirmDeliveries([win()]);
   assert.deepEqual(queued(), ['m'], 'never seen: to be typed again');
+  assert.equal(q.typedBefore('u1', 'm'), true, 'the conversation may have it all the same');
   says('run the tests');
   await ticks(2);
   assert.deepEqual([typed.length, queued(), unsent()], [1, [], []]);

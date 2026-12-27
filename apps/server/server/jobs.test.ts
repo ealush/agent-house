@@ -2131,6 +2131,8 @@ async function waitingBed(t: TestContext, o: Waiting = {}) {
   b.deps.queueIds = (uid) => (o.away ? [] : (b.sessions.get(uid)?.queue ?? []));
   b.deps.waits = (uid, id) => !o.away && uid === 'one' && (s.queue.includes(id) || typed.has(id));
   b.deps.away = (uid) => !!o.away && uid === 'one';
+  const typedBefore = new Set<string>();
+  b.deps.typedBefore = (_, id) => typedBefore.has(id);
   b.deps.unqueue = (uid, id) => {
     const q = b.deps.queueIds(uid);
     if (!q.includes(id)) return false;
@@ -2162,7 +2164,7 @@ async function waitingBed(t: TestContext, o: Waiting = {}) {
   await go(1);
   assert.equal(s.queue.length, 1);
   return {
-    ...b, s, go, goesIn, job, words,
+    ...b, s, go, goesIn, job, words, typedBefore,
     heard: () => heard.map((id) => words.get(id)),
     runs: async () => (await sched.get(job.id)).runs.toReversed(),
     states: async () => (await sched.get(job.id)).runs.toReversed().map((r) => r.state),
@@ -2174,6 +2176,16 @@ async function waitingBed(t: TestContext, o: Waiting = {}) {
   };
 }
 const ONCE = ['Run the checks'];
+
+/** The way to another machine: `down`, it answers nothing, and what's said there can't be read. */
+function awayNet(deps: SchedulerDeps): { down: boolean } {
+  const net = { down: false };
+  const { send, readTranscript } = deps;
+  const gone = () => Object.assign(new Error('mac isn’t answering'), { status: 503, code: 'host_unavailable' });
+  deps.send = async (...a) => { if (net.down) throw gone(); return send(...a); };
+  deps.readTranscript = async (...a) => { if (net.down) throw gone(); return readTranscript(...a); };
+  return net;
+}
 
 test('scheduler: a message that waits in a queue past its time limit is one message at every try: the agent gets it once', async (t) => {
   const b = await waitingBed(t);
@@ -2288,6 +2300,74 @@ test('scheduler: on another machine the message is asked for again under its own
   assert.deepEqual([(await b.states()).at(-1), b.heard(), b.words.size], ['succeeded', ONCE, 1]);
 });
 
+test('scheduler: a try that fails as it asks for the waiting message leaves it to the next one', async (t) => {
+  const b = await waitingBed(t);
+  await b.go(50);
+  const send = b.deps.send;
+  b.deps.send = async () => {
+    b.deps.send = send;
+    throw new Error('the session couldn’t be read');
+  };
+  await b.go(15);
+  assert.deepEqual([await b.states(), b.s.queue.length, b.words.size], [['failed', 'failed', 'running'], 1, 1]);
+  b.goesIn();
+  await b.go(5);
+  assert.deepEqual([(await b.states()).at(-1), b.heard()], ['succeeded', ONCE]);
+});
+
+for (const back of [10, 40, 90]) {
+  test(`scheduler: a message taken and answered while its machine is away has that answer once it’s back, ${back} s into the next tries`, async (t) => {
+    const b = await waitingBed(t, { away: true });
+    const net = awayNet(b.deps);
+    await b.go(30);
+    net.down = true;
+    b.goesIn();
+    await b.go(30 + back);
+    net.down = false;
+    await b.go(150);
+    const last = (await b.runs()).at(-1)!;
+    assert.deepEqual([last.state, last.outcome.reply, b.heard(), b.words.size], ['succeeded', 'Done', ONCE, 1]);
+  });
+}
+
+test('scheduler: a job edited between two tries has its earlier message taken out of the queue, on another machine too', async (t) => {
+  for (const away of [false, true]) {
+    const b = await waitingBed(t, { away });
+    b.deps.unqueueThere = async (uid, id) => {
+      assert.equal(uid, 'one');
+      b.s.queue.splice(b.s.queue.indexOf(id), 1);
+    };
+    await b.go(50);
+    await b.sched.update(b.job.id, { by: 'device:Mac', action: { kind: 'send', target: 'one', text: 'Run the other checks' } });
+    await b.go(20);
+    assert.deepEqual(b.s.queue.map((id) => b.words.get(id)), ['Run the other checks'], away ? 'there' : 'here');
+    b.goesIn();
+    await b.go(10);
+    assert.deepEqual([(await b.states()).at(-1), b.heard()], ['succeeded', ['Run the other checks']]);
+    t.mock.timers.reset();
+  }
+});
+
+test('scheduler: on another machine, what a session said to somebody else before the message went in is no answer to it', async (t) => {
+  const b = await waitingBed(t, { away: true });
+  await b.go(30);
+  b.s.transcript.push({ role: 'user', text: 'Count the boats', at: Date.now() }, { role: 'assistant', text: 'Nine boats', at: Date.now() });
+  await b.go(40);
+  assert.deepEqual(await b.states(), ['failed', 'running']);
+  // It's in the conversation before that machine says its agent is at work.
+  b.s.queue.length = 0;
+  b.s.transcript.push({ role: 'user', text: 'Run the checks', at: Date.now() });
+  b.s.status = 'idle';
+  await b.go(3);
+  b.s.status = 'busy';
+  await b.go(20);
+  b.s.transcript.push({ role: 'assistant', text: 'All green', at: Date.now() });
+  b.s.status = 'idle';
+  await b.go(3);
+  const last = (await b.runs()).at(-1)!;
+  assert.deepEqual([last.state, last.outcome.reply], ['succeeded', 'All green']);
+});
+
 test('scheduler: an agent with no readable conversation has taken a message once it isn’t being typed in any more', async (t) => {
   const b = await waitingBed(t, { noTranscript: true });
   b.goesIn(30);
@@ -2330,6 +2410,27 @@ test('scheduler: a job whose message waits doesn’t take the answer another one
   await b.go(5);
   const last = (await b.runs()).at(-1)!;
   assert.deepEqual([last.state, last.outcome.reply, b.words.size, b.s.queue.length], ['succeeded', 'Done', 1, 0]);
+});
+
+test('scheduler: a message the agent wrote down late, back in the queue meanwhile, is still its own: no answer missed, nothing said twice', async (t) => {
+  // How long it's back in line for with its words in the conversation already, and whether the limit passes in that time.
+  for (const [back, before] of [[3, 5], [15, 50]] as const) {
+    const b = await waitingBed(t);
+    await b.go(before);
+    // Typed in; no sign of it for a while, so it's in line again, to be typed once more.
+    const [id] = b.s.queue;
+    b.typedBefore.add(id);
+    b.s.transcript.push({ role: 'user', text: 'Run the checks', at: Date.now() }, { role: 'assistant', text: 'Done', at: Date.now() + 1000 });
+    await b.go(back);
+    assert.equal((await b.states()).at(-1), 'running', 'nothing is decided while it’s in line');
+    // About to type it, ah sees it there: out of the queue, and not typed.
+    b.s.queue.length = 0;
+    b.s.status = 'idle';
+    // Quiet for a moment with it there: only then is the answer after it its own.
+    await b.go(10);
+    assert.deepEqual([(await b.states()).at(-1), (await b.runs()).at(-1)!.outcome.reply, b.words.size, b.s.queue.length], ['succeeded', 'Done', 1, 0], `${back} s in line again`);
+    t.mock.timers.reset();
+  }
 });
 
 test('scheduler: a message that’s neither waiting nor in the conversation is sent again', async (t) => {

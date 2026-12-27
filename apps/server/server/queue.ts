@@ -977,6 +977,11 @@ export class QueueManager {
     return this.items(uid).some((q) => q.id === id) || this.typing.get(uid)?.id === id || unseen(this.unconfirmed.get(uid)).some((u) => u.item.id === id);
   }
 
+  /** Whether message `id`, in the queue, was typed in before: put back for want of a sign of it, which may still come (`wroteLate`). */
+  typedBefore(uid: string, id: string): boolean {
+    return this.items(uid).some((q) => q.id === id && (!!q.retyped || !!q.since));
+  }
+
   /** The delivery to the session still waiting to be seen in its conversation, as it was sent. */
   watched(uid: string): QueueItem | null {
     return this.unconfirmed.get(uid)?.item ?? null;

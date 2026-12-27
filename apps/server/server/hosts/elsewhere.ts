@@ -810,11 +810,11 @@ export class Elsewhere {
     );
   }
 
-  /** One of its operations, asked by the hub itself (moving it). */
-  async ask(uid: string, op: 'terminate' | 'resume' | 'restore' | 'terminal.close', body: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+  /** One of its operations, asked by the hub itself (moving it, a job's). `parts`: what its path names. */
+  async ask(uid: string, op: 'terminate' | 'resume' | 'restore' | 'terminal.close' | 'queue.clear', body: Record<string, unknown> = {}, parts: string[] = []): Promise<Record<string, unknown>> {
     const rec = this.d.registry.get(uid)!;
     this.reachable(rec);
-    const reply = await this.d.links.call(rec.hostId!, 'session', { uid, op, parts: [], query: '', body: JSON.stringify(body), actor: null, mode: 'control', house: this.house(uid) }, START_MS);
+    const reply = await this.d.links.call(rec.hostId!, 'session', { uid, op, parts, query: '', body: JSON.stringify(body), actor: null, mode: 'control', house: this.house(uid) }, START_MS);
     if (reply.status >= 400) throw refusal(reply);
     return this.shown(rec.hostId!, uid, (reply.body ?? {}) as Record<string, unknown>);
   }

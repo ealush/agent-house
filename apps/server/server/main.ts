@@ -498,11 +498,13 @@ const scheduler = new Scheduler(getDb(), {
   freshUid: () => core.registry.freshId(),
   queueIds: (uid) => sessions.queueIds(uid),
   waits: (uid, id) => core.messageWaits(uid, id),
+  typedBefore: (uid, id) => core.messageTypedBefore(uid, id),
   unqueue: (uid, id) => {
     if (!sessions.queueIds(uid).includes(id)) return false;
     void core.clearQueue(uid, id).catch((err) => console.warn(`taking a notice back from ${uid}'s queue:`, (err as Error).message));
     return true;
   },
+  unqueueThere: async (uid, id) => void (await elsewhere.ask(uid, 'queue.clear', {}, [id])),
   readTranscript: async (uid, from) => {
     const rec = core.registry.get(uid);
     return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from) : saidHere(uid, from);

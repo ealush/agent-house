@@ -470,8 +470,10 @@ A session that ends first fails the run (retryable); so does the timeout.
 `timeoutSeconds` counts from when the agent took the message, or from when the try began while it hasn't.
 A try that ends with its message still on its way (queued, being typed in, or typed in and not in the
 conversation) leaves it there, and the next one asks for that very message: the queue holds and types an
-id once, on another machine and after a restart too. If it has arrived by then, that try has its answer.
-While it's in the queue, the same words in the conversation are another message's, and so is their answer.
+id once, on another machine and after a restart too. If it has arrived by then, that try has its answer, also one given
+while that machine was away. One that asks for something else by then (the job was edited) has the old one taken out.
+While it's in the queue, the same words in the conversation are another message's, and so is their answer. One that was
+typed in and put back in line may have been written down late: whose words those are shows once it has left the queue.
 Nothing is taken out of a queue before what goes in its place is in one: twice in rare doubt, never lost.
 
 ### Never twice on a guess
