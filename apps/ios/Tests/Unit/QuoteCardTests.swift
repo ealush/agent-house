@@ -19,7 +19,7 @@ private let mark = String(QuotedMessage.mark)
     view.textContainerInset = UIEdgeInsets(top: 6, left: 40, bottom: 6, right: 44)
     view.frame = CGRect(x: 10, y: 100, width: 373, height: 500)
     window.rootViewController?.view.addSubview(view)
-    view.fill(drawing.replacingOccurrences(of: "¶", with: mark), quotes: snippets(quotes), undoable: false)
+    view.fill(drawing.replacingOccurrences(of: "¶", with: mark), quotes: snippets(quotes), caret: nil)
     view.becomeFirstResponder()
     view.layoutIfNeeded()
     return (view, window)
@@ -60,24 +60,41 @@ private func snippets(_ bodies: [String]) -> [ComposerModel.Snippet] {
 @Test @MainActor func undoTakesAQuoteAwayAndBringsItBack() throws {
     let (view, window) = try box("Words.")
     defer { window.isHidden = true }
-    view.fill("Words.\n\(mark)\n", quotes: snippets(["q"]), undoable: true)
+    view.selectedRange = NSRange(location: 3, length: 0)
+    view.fill("Words.\n\(mark)\n", quotes: snippets(["q"]), caret: 9)
     #expect(shown(view) == "Words.\n¶\n|q")
     let undo = try #require(view.undoManager)
     try #require(undo.canUndo, "putting a quote in is a step to undo")
     undo.undo()
-    #expect(shown(view) == "Words.")
+    #expect(shown(view) == "Words." && view.selectedRange == NSRange(location: 3, length: 0))
     undo.redo()
     #expect(shown(view) == "Words.\n¶\n|q" && cards(view).count == 1)
+    #expect(view.selectedRange == NSRange(location: 9, length: 0))
 }
 
 @Test @MainActor func undoBringsBackAQuoteTakenOut() throws {
     let (view, window) = try box("One\n¶\nTwo", "q")
     defer { window.isHidden = true }
     #expect(view.undoManager?.canUndo == false, "a draft that opened isn't a step to undo")
-    view.fill("One\nTwo", quotes: [], undoable: true)
+    view.selectedRange = NSRange(location: 9, length: 0)
+    view.fill("One\nTwo", quotes: [], caret: 3)
     #expect(shown(view) == "One\nTwo" && cards(view).isEmpty)
     try #require(view.undoManager).undo()
     #expect(shown(view) == "One\n¶\nTwo|q")
+    #expect(view.selectedRange == NSRange(location: 9, length: 0), "the quote isn't left selected, for the next letter to replace")
+}
+
+@Test @MainActor func whatIsTypedBesideAQuoteGoesOnALineOfItsOwn() throws {
+    let (view, window) = try box("¶\nBelow", "q")
+    defer { window.isHidden = true }
+    view.selectedRange = NSRange(location: 1, length: 0)
+    view.insertText("after")
+    view.partQuotes()
+    #expect(shown(view) == "¶\nafter\nBelow|q" && view.selectedRange.location == 7)
+    view.selectedRange = NSRange(location: 0, length: 0)
+    view.insertText("over")
+    view.partQuotes()
+    #expect(shown(view) == "over\n¶\nafter\nBelow|q" && view.selectedRange.location == 4)
 }
 
 @Test @MainActor func anInputMethodsUnfinishedWordLeavesTheQuoteAlone() throws {

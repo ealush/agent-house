@@ -1335,7 +1335,10 @@ final class ConversationLayoutUITests: XCTestCase {
         let cards = app.descendants(matching: .any).matching(identifier: "snippet-chip-quote")
         let before = cards.count
         for y in [0.93, 0.8, 0.65, 0.5] {
-            let shown = try XCTUnwrap(pointsOnScreen(), "no list of points on screen to swipe")
+            // Its top may be under the bar: the box grew, the keyboard is up.
+            let lists = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Point 1: the users query'")).allElementsBoundByIndex
+            let shown = try XCTUnwrap(lists.last { $0.frame.maxY < dock.frame.minY && $0.frame.maxY > topEdge + 40 }, "no list of points on screen to swipe")
+            guard shown.frame.minY + shown.frame.height * y > topEdge + 20 else { continue }
             let start = shown.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y))
             start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: window.width * 0.45, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.6)
             settle(1)

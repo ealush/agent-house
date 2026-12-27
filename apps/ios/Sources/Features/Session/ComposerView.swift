@@ -1530,7 +1530,7 @@ struct ComposerTextField: UIViewRepresentable {
             context.coordinator.filling = true
             // Something you did (a quote in or out) can be undone; a draft that opened, or a box
             // emptied by Send, can't.
-            view.fill(composer.text, quotes: quotes, undoable: composer.placeCaret != nil)
+            view.fill(composer.text, quotes: quotes, caret: composer.placeCaret)
             context.coordinator.filling = false
             view.invalidateIntrinsicContentSize()
             // Where the change left the caret (after a picked file, a snippet put in, dictation's
@@ -1631,6 +1631,9 @@ struct ComposerTextField: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             guard !filling else { return }
+            filling = true
+            (textView as? ComposerTextView)?.partQuotes()
+            filling = false
             // SwiftUI measures the box again only when told: a line more or less is a new size.
             textView.invalidateIntrinsicContentSize()
             scene.fieldState = fieldState(textView)
@@ -1958,11 +1961,13 @@ class ComposerTextView: UITextView {
         return (String(decoding: units, as: UTF16.self), found)
     }
 
-    /// The model's text in the box. `undoable`: around a quote only what differs is put in, as
-    /// typing would, a step for Undo with those before it still there.
-    func fill(_ words: String, quotes next: [ComposerModel.Snippet], undoable: Bool) {
+    /// The model's text in the box. With a `caret` it's something you did: around a quote only what
+    /// differs is put in, as typing would, a step for Undo with those before it still there, and
+    /// Undo and Redo put the caret back too (by themselves they leave the quote selected, and the
+    /// next letter took its place).
+    func fill(_ words: String, quotes next: [ComposerModel.Snippet], caret: Int?) {
         defer { quotes = next; styleQuotes() }
-        guard undoable, !next.isEmpty || !quotes.isEmpty, markedTextRange == nil else {
+        guard let caret, !next.isEmpty || !quotes.isEmpty, markedTextRange == nil else {
             text = words
             return
         }
@@ -1977,11 +1982,42 @@ class ComposerTextView: UITextView {
         for (i, at) in (piece.string as NSString).utf16Offsets(of: 0xFFFC).enumerated() where before + i < next.count {
             piece.addAttribute(.attachment, value: attachment(next[before + i]), range: NSRange(location: at, length: 1))
         }
+        caretStep(undo: selectedRange.location, redo: nil)
         guard let from = position(from: beginningOfDocument, offset: start), let to = position(from: beginningOfDocument, offset: old.count - end), let range = textRange(from: from, to: to),
               (self as any UITextInput).replace?(range, withAttributedText: piece) != nil, text == words else {
             text = words
             return
         }
+        caretStep(undo: nil, redo: caret)
+    }
+
+    /// Where Undo, and Redo after it, put the caret. One is registered before a change (Undo comes
+    /// to it last) and one after it (Redo does), so each has the last word on its way.
+    private func caretStep(undo: Int?, redo: Int?) {
+        undoManager?.registerUndo(withTarget: self) { view in
+            if let undo { view.selectedRange = NSRange(location: min(undo, view.textStorage.length), length: 0) }
+            view.caretStep(undo: redo, redo: undo)
+        }
+    }
+
+    /// A quote has its line to itself: what's typed or pasted right beside one goes on the line over
+    /// or under it. Not while an input method's word is unfinished, nor on the way back by Undo.
+    func partQuotes() {
+        guard !quotes.isEmpty, markedTextRange == nil, undoManager?.isUndoing != true, undoManager?.isRedoing != true else { return }
+        let string = textStorage.string as NSString
+        var caret = selectedRange.location
+        var breaks: [Int] = []
+        for at in string.utf16Offsets(of: 0xFFFC) {
+            if at > 0, string.character(at: at - 1) != 10 { breaks.append(at) }
+            if at + 1 < string.length, string.character(at: at + 1) != 10 { breaks.append(at + 1) }
+        }
+        guard !breaks.isEmpty else { return }
+        for at in breaks.reversed() {
+            guard let place = position(from: beginningOfDocument, offset: at), let range = textRange(from: place, to: place) else { continue }
+            replace(range, withText: "\n")
+            if at < caret { caret += 1 }
+        }
+        selectedRange = NSRange(location: caret, length: 0)
     }
 
     private func attachment(_ quote: ComposerModel.Snippet) -> QuoteAttachment {
