@@ -422,7 +422,13 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   another one, so the second tap of two never answers what has just come up. A card that has stood
   answers at once. (Keys: half a second, and never one that was down before.) In the app the moment starts when
   the card is on screen, and a finger, a click or a key counts from when it came down, however late a busy app
-  hears of it.
+  hears of it. **The button itself asks**, as it's pressed and before anything is felt, shown or sent
+  (`AnswerDoor`): what lies over the answers can be passed by, as the system looks once for what's under a
+  finger, and an answer that comes there afterwards still gets its lift. So does every answer of a request, whatever gives it:
+  a card's in the Inbox, a conversation or over the terminal, a question's Answer, a sign-in's Send, a job's
+  decision, Restore and Dismiss, and the confirming Merge and Move, whose list may have changed (then a second).
+  VoiceOver, Switch Control and Voice Control press without a finger: that press counts as coming now, so the
+  first moment is all it ever waits. An alert's and a Live Activity's Approve names its request to the host instead.
 - **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
   the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
   light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its

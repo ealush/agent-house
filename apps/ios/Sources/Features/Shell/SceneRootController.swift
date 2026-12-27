@@ -811,6 +811,11 @@ private final class OverlayWindow: UIWindow {
 
     required init?(coder: NSCoder) { fatalError() }
 
+    override func sendEvent(_ event: UIEvent) {
+        PressesDown.shared.saw(event)
+        super.sendEvent(event)
+    }
+
     /// The keyboard stays with the app's window beneath.
     override var canBecomeKey: Bool { false }
 

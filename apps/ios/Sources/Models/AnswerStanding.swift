@@ -53,17 +53,21 @@ struct AnswerStanding: Equatable, Sendable {
 /// Whether a card takes a finger that came down then: what it asks must have been on screen for a moment. An answer
 /// acts at once, and the next request takes the place of the one just answered.
 struct CardStanding: Equatable, Sendable {
-    let moment: TimeInterval
+    private(set) var moment: TimeInterval
     private var request: String?
     /// Since when it's on screen; nil while it's only on its way there.
     private var since: TimeInterval?
 
     init(moment: TimeInterval) { self.moment = moment }
 
+    var isAsked: Bool { request != nil }
+
     /// What it asks now. Whether that's another request, not on screen yet.
-    mutating func asks(_ request: String) -> Bool {
+    /// `moment`: how long that one needs, where it isn't as long as the last.
+    mutating func asks(_ request: String, moment: TimeInterval? = nil) -> Bool {
         guard request != self.request else { return false }
         self.request = request
+        if let moment { self.moment = moment }
         since = nil
         return true
     }

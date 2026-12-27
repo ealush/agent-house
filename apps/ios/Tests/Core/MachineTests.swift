@@ -468,6 +468,28 @@ private func client(_ host: MovingHost) -> APIClient {
     #expect(!move.asksAgain && move.moveError == nil)
 }
 
+/// What it does can change under a finger that is on its way to Move.
+@MainActor
+@Test func aPressThatCameBeforeItsPlanMovesNothing() async throws {
+    let host = MovingHost()
+    let move = MoveModel(uid: "u1", agent: "codex", from: nil, machines: try machines(), api: client(host))
+    await move.refresh()
+    #expect(move.list == 1)
+    let now = ProcessInfo.processInfo.systemUptime
+    _ = move.door.asks("1")
+    #expect(await move.move() == nil && host.bodies.count == 1, "not on screen yet")
+    move.door.drawn(at: now)
+    #expect(await move.move() == nil && host.bodies.count == 1, "nor for a moment")
+    await move.refresh()
+    #expect(move.list == 1, "the same again is the same list")
+    move.folder = "~/work/app"
+    await move.refresh()
+    #expect(move.list == 2)
+    _ = move.door.asks("2")
+    move.door.drawn(at: now - 5)
+    #expect(await move.move()?.uid == "u1")
+}
+
 /// Once it's gone the sheet only has to close: it doesn't show its form again meanwhile, nor that
 /// the session, at work on the other machine by then, can't be moved.
 @MainActor

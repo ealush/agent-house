@@ -275,11 +275,14 @@ struct JobDecisionCard: View {
     let model: JobsModel
     /// Under what the asking session said: who asks is plain there.
     var inItsChat = false
+    /// What it stands among there: another one that comes or goes may move it under a finger.
+    var among = ""
     @Environment(\.theme) private var page
     /// On a request's card.
     private var theme: Theme { page.inRequest }
     @State private var expanded = false
     @State private var copied = false
+    @State private var door = AnswerDoor()
     @FocusState private var typing: Bool
 
     /// Kept by the question's run: a row scrolled away and back, or the Inbox's card, has them as they were.
@@ -287,7 +290,10 @@ struct JobDecisionCard: View {
         Binding { model.drafts[decision.runId] ?? "" } set: { model.drafts[decision.runId] = $0.isEmpty ? nil : $0 }
     }
     private var said: String { words.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private func answer(_ answer: DecisionAnswer) { Task { _ = await model.decide(run: decision.runId, answer) } }
+    private func answer(_ answer: DecisionAnswer) {
+        guard door.takes() else { return }
+        Task { _ = await model.decide(run: decision.runId, answer) }
+    }
     /// Who asks, and until when.
     private var source: String? {
         let until = decision.expiresAt.map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) }
@@ -338,7 +344,7 @@ struct JobDecisionCard: View {
         }
         .disabled(model.busy.contains(decision.runId))
         // Over with your words on it, other buttons stand where the answers were.
-        .settles(as: model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)")
+        .settles(as: (model.late[decision.runId] == nil ? decision.runId : "late \(decision.runId)") + among, by: door)
         .decisionCard()
         .accessibilityElement(children: .contain)
     }

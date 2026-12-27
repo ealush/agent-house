@@ -603,7 +603,7 @@ final class SceneModel {
 
     /// Not within a moment of another card coming under the finger: that press was for the one read there.
     func openNudge(_ nudge: Nudge, at now: Date = Date()) {
-        guard pile.takesPress(at: now) else { return }
+        guard pile.takesPress(at: now, pressed: PressesDown.shared.age()) else { return }
         pile.remove { $0.key == nudge.key }
         pile.fold(at: now)
         open(nudge.key)
@@ -611,7 +611,7 @@ final class SceneModel {
 
     /// One of them; folded, there's only the whole pile to put away. Each still stands in the Inbox.
     func dismissNudge(_ nudge: Nudge, at now: Date = Date()) {
-        pile.putAway(nudge, at: now)
+        pile.putAway(nudge, at: now, pressed: PressesDown.shared.age())
     }
 
     /// The finished ones' time is up.

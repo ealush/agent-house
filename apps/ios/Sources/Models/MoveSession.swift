@@ -52,6 +52,12 @@ final class MoveModel {
     /// That list has just come: a tap meant for the one before doesn't accept it.
     private(set) var settling = false
     @ObservationIgnored private let settle: Duration
+    /// What Move does as it's on screen, for `door`: another one after each change.
+    private(set) var list = 0
+    /// One the host changed under the tap needs longer than one you asked for.
+    private(set) var moment = AnswerDoor.usual
+    /// What Move asks as it's pressed (`takesPress`).
+    @ObservationIgnored let door = AnswerDoor()
 
     /// `from`: the machine it's on (nil: the hub).
     init(uid: String, agent: String?, from: String?, machines: Machines, api: APIClient, settle: Duration = .seconds(1)) {
@@ -97,6 +103,10 @@ final class MoveModel {
         do {
             let answer = try await api.movePlan(uid, to: asked.machine, cwd: asked.folder, secrets: asked.secrets)
             guard choice == asked else { return }
+            if plan != answer {
+                list += 1
+                moment = AnswerDoor.usual
+            }
             plan = answer
             agreed = false
             answered = asked
@@ -121,10 +131,13 @@ final class MoveModel {
         return !planning && !moving && !settling && (agreed || !plan.asks)
     }
 
+    /// Whether the press behind what happens now may move it: it came down after what's shown had stood for its moment.
+    var takesPress: Bool { canMove && door.takes() }
+
     /// Moves it, having shown what the plan said. Nil when it didn't go: `moveError` says why,
     /// and the plan is asked for again when the host refused, as what it said may have changed.
     func move() async -> MovedSessionDTO? {
-        guard canMove, let plan, let asked = choice else { return nil }
+        guard takesPress, let plan, let asked = choice else { return nil }
         moving = true
         moveError = nil
         asksAgain = false
@@ -149,6 +162,8 @@ final class MoveModel {
 
     private func askAgain() {
         asksAgain = true
+        list += 1
+        moment = settle / Duration.seconds(1)
         settling = true
         Task { [settle] in
             try? await Task.sleep(for: settle)

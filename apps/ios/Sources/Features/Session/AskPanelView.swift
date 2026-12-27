@@ -106,6 +106,8 @@ struct AskTarget {
     var forms: AskFormStore?
     /// Holds back a key pressed before the request was up (an Inbox card takes none).
     var gate: AnswerGate?
+    /// The card's, which each press asks as it answers.
+    var door: AnswerDoor?
 
     init(row: SessionRow, hub: HubStore, notify: @escaping (String, Bool) -> Void) {
         self.row = row
@@ -126,6 +128,9 @@ struct AskTarget {
         gate.asks(row.asking)
         return gate.takes()
     }
+
+    /// Whether the press behind what happens now may answer: it came down after what's asked had stood for a moment.
+    func takesPress() -> Bool { door?.takes() ?? true }
 
     /// The answer on its way to this request, from here or anywhere else in the app.
     var answering: String? { hub.answering(row) }
@@ -270,7 +275,14 @@ struct AskPanelView: View {
         ([askId ?? ""] + questions.flatMap { [$0.question] + $0.options }).joined(separator: "\n")
     }
 
-    let target: AskTarget
+    private let given: AskTarget
+    @State private var door = AnswerDoor()
+    /// Every answer on the card goes through its door.
+    private var target: AskTarget {
+        var target = given
+        target.door = door
+        return target
+    }
     var compact = false
     /// Over the terminal: how tall it can be. Its words scroll in that, and its answers are held at its foot.
     var room: CGFloat? = nil
@@ -279,6 +291,16 @@ struct AskPanelView: View {
     var onUseTerminal: (() -> Void)? = nil
     @Environment(\.theme) private var theme
     @State private var keys = AskKeyInput()
+
+    init(target: AskTarget, compact: Bool = false, room: CGFloat? = nil, keyboard: AskKeyboard? = nil, onReply: (() -> Void)? = nil, onUseTerminal: (() -> Void)? = nil) {
+        given = target
+        self.compact = compact
+        self.room = room
+        self.keyboard = keyboard
+        self.onReply = onReply
+        self.onUseTerminal = onUseTerminal
+    }
+
     /// How tall the answers are, with the space round them.
     @State private var answersHeight: CGFloat = 0
     /// Where the command starts, from the card's top; nil without one.
@@ -306,7 +328,7 @@ struct AskPanelView: View {
                 let dialog = !review && ask.kind == .choice && questions.isEmpty ? ask.dialog : nil
                 if ask.kind == .choice, !questions.isEmpty {
                     let id = Self.form(row.dto.askId, questions.map { ($0.question, $0.options.map(\.label)) })
-                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, kept: target.forms.map { ($0, id) }) { answers in
+                    QuestionFormView(form: QuestionForm(questions: questions), progress: nil, keys: keys, edge: edge, leave: leave, chat: { await target.chatAbout(question: nil) }, terminal: onUseTerminal, door: door, kept: target.forms.map { ($0, id) }) { answers in
                         await target.answerQuestions(answers)
                     }
                     .modifier(CardScroll(on: room != nil, toTheFoot: true))
@@ -325,6 +347,7 @@ struct AskPanelView: View {
                         leave: leave,
                         chat: { await target.chatAbout(question: dialog.question) },
                         terminal: onUseTerminal,
+                        door: door,
                         kept: target.forms.map { ($0, id) }
                     ) { answers in
                         guard let answer = answers.first else { return false }
@@ -365,7 +388,7 @@ struct AskPanelView: View {
                     }
                 }
             }
-            .settles(as: Self.form(row.asking, [(ask.text, (ask.options ?? []).map(\.label))] + (ask.questions ?? []).map { ($0.question, $0.options.map(\.label)) } + (ask.dialog.map { [($0.question, $0.options.map(\.label))] } ?? [])))
+            .settles(as: Self.form(row.asking, [(ask.text, (ask.options ?? []).map(\.label))] + (ask.questions ?? []).map { ($0.question, $0.options.map(\.label)) } + (ask.dialog.map { [($0.question, $0.options.map(\.label))] } ?? [])), by: door)
             // Its answers' column is narrower than the card on a Mac: the card keeps its width.
             .frame(maxWidth: MacCheck.on ? .infinity : nil, alignment: .leading)
             .padding(compact ? 0 : 16)
@@ -380,7 +403,7 @@ struct AskPanelView: View {
                 if keyboard != nil { keys.press((note.object as? String) == "up" ? .up : .down) }
             }
             #endif
-            .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() } }
+            .onChange(of: row.asking, initial: true) { keys.takes = { [target] in target.keyAnswers() && target.takesPress() } }
             .environment(\.theme, compact ? theme : theme.inRequest)
             // The keyboard's place is a ring on the answer it's at, never one around the card.
             .modifier(OwnGround(on: !compact))
@@ -780,7 +803,7 @@ struct ApproveDenyView: View {
     private func answer(_ approve: Bool) { Self.answer(approve, cursor: cursor, target: target) }
 
     static func answer(_ approve: Bool, cursor: RowCursor, target: AskTarget) {
-        guard cursor.sent == nil else { return }
+        guard cursor.sent == nil, target.takesPress() else { return }
         // Felt as pressed. Whether it worked is felt when the host has replied (`AskTarget.give`).
         if approve { Haptics.tap() } else { Haptics.threshold() }
         cursor.sent = approve ? "approve" : "deny"
@@ -951,7 +974,7 @@ struct ScreenChoicesView: View {
     }
 
     static func pick(_ option: AskDTO.ScreenOption, cursor: RowCursor, target: AskTarget) {
-        guard cursor.sent == nil else { return }
+        guard cursor.sent == nil, target.takesPress() else { return }
         cursor.sent = option.key
         Haptics.selection()
         Task {
@@ -1050,7 +1073,7 @@ final class QuestionFormModel {
         return true
     }
 
-    /// The Answer button. Only keys are held back (`AskKeyInput.press`): a tap is always meant.
+    /// The Answer button.
     func tapAnswer() {
         guard form.complete, phase == .idle else { return }
         Haptics.tap()
@@ -1077,6 +1100,8 @@ struct QuestionFormView: View {
     var chat: (() async -> Bool)? = nil
     /// To the session's terminal, where there is one to go to.
     var terminal: (() -> Void)? = nil
+    /// The card's, asked by the press itself and not by what it sends: a form kept with the session outlives its card.
+    var door: AnswerDoor? = nil
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -1086,7 +1111,7 @@ struct QuestionFormView: View {
 
     /// `kept`: the session's store and this form's identity there, so the form drawn again (a
     /// transcript row scrolled back to) has what was picked.
-    init(form: QuestionForm, progress: String?, keys: AskKeyInput, edge: CGFloat = 0, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, terminal: (() -> Void)? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
+    init(form: QuestionForm, progress: String?, keys: AskKeyInput, edge: CGFloat = 0, leave: @escaping () -> Void = {}, chat: (() async -> Bool)? = nil, terminal: (() -> Void)? = nil, door: AnswerDoor? = nil, kept: (AskFormStore, String)? = nil, submit: @escaping ([QuestionAnswer]) async -> Bool) {
         let make = { QuestionFormModel(form: form, submit: submit) }
         _model = State(initialValue: kept.map { $0.0.model($0.1, make: make) } ?? make())
         self.progress = progress
@@ -1095,7 +1120,10 @@ struct QuestionFormView: View {
         self.leave = leave
         self.chat = chat
         self.terminal = terminal
+        self.door = door
     }
+
+    private func takesPress() -> Bool { door?.takes() ?? true }
 
     /// From the answers to what isn't one: sending them, the other ways out.
     private static let apart: CGFloat = 14
@@ -1142,7 +1170,7 @@ struct QuestionFormView: View {
                     (typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 16)) : AnyLayout(HStackLayout(spacing: 16))) {
                         if !model.form.instant {
                             Button {
-                                model.tapAnswer()
+                                if takesPress() { model.tapAnswer() }
                             } label: {
                                 Text(model.phase == .sending ? "Sending…" : "Answer").fontWeight(.semibold).lineLimit(1)
                             }
@@ -1165,6 +1193,7 @@ struct QuestionFormView: View {
                         MoreWaysToAnswer(chat: chat.map { chat in
                             {
                                 // Declines the questions and goes back to the conversation.
+                                guard takesPress() else { return }
                                 Task {
                                     chatting = true
                                     chatting = await chat()
@@ -1202,7 +1231,7 @@ struct QuestionFormView: View {
         let draft = model.form.drafts[qi]
         let on = draft.picked.contains(oi) && !(draft.other && !multi)
         return Button {
-            model.choose(qi, oi)
+            if takesPress() { model.choose(qi, oi) }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 // Only where you pick first and answer after: a lone question is answered by the press.
@@ -1265,12 +1294,12 @@ struct QuestionFormView: View {
                     TextField("Type your answer", text: Binding(get: { model.form.drafts[qi].text }, set: { model.form.setOther(qi, text: $0.replacingOccurrences(of: "\n", with: " ")) }), prompt: Text(verbatim: ""))
                         .focused($typing, equals: qi)
                         .submitLabel(model.form.complete ? .send : .next)
-                        .onSubmit { if model.typed(qi) { keys.take() } }
+                        .onSubmit { if takesPress(), model.typed(qi) { keys.take() } }
                         .accessibilityLabel("Your answer to: \(model.form.questions[qi].question)")
                 }
                 // A form with more to it has its own Answer under everything.
                 if model.form.instant, model.form.complete {
-                    Button { model.tapAnswer() } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
+                    Button { if takesPress() { model.tapAnswer() } } label: { Text("Answer").fontWeight(.semibold).lineLimit(1).fixedSize() }
                         .answer(look: .filled, centered: true)
                         .disabled(model.phase == .sending)
                         .transition(.moves(.opacity))

@@ -508,6 +508,7 @@ private struct MacRecoveryRow: View {
     let lit: Bool
     @Binding var open: Bool
     let show: (HistoryRow) -> Void
+    @State private var door = AnswerDoor()
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -530,19 +531,19 @@ private struct MacRecoveryRow: View {
                 .accessibilityHint("Shows when and why")
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
                 HStack(spacing: MacSpace.s) {
-                    Button("Dismiss") { Task { await model.dismiss(incident) } }.ahQuiet().takesSteadyTaps()
-                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { Task { await model.restoreAll(incident) } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
+                    Button("Dismiss") { if door.takes() { Task { await model.dismiss(incident) } } }.ahQuiet().takesSteadyTaps()
+                    Button(restoring ? "Restoring…" : incident.incident.count == 1 ? "Restore" : "Restore All") { if door.takes() { Task { await model.restoreAll(incident) } } }.buttonStyle(MacRaisedStyle()).takesSteadyTaps()
                 }
                 .lineLimit(1).fixedSize()
                 // "These two" can become "all of them" where the pointer is: the Space went, or you left it.
-                .settles(as: incident.id)
+                .settles(as: incident.id, by: door)
                 .disabled(restoring || incident.sessions.contains { model.busy.contains($0.dto.ref) })
             }
             if open || !incident.failures.isEmpty || model.errors[incident.id] != nil {
                 VStack(alignment: .leading, spacing: MacSpace.s) {
                     if open {
                         Text(words).font(.ah(.callout)).foregroundStyle(theme.text2).frame(maxWidth: 740, alignment: .leading)
-                        if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, open: show) }
+                        if incident.sessions.count > 1 { InterruptedSessions(incident: incident, model: model, door: door, open: show) }
                     }
                     InterruptedFailures(incident: incident, error: model.errors[incident.id])
                 }

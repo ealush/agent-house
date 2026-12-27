@@ -556,6 +556,24 @@ final class AnswerUITests: XCTestCase {
         try await tapsTwice("the session")
     }
 
+    /// The next request can come up between UIKit's look for what's under the finger and the finger's lift: then
+    /// nothing that lies over its answers is ever asked (4 of 10 on an iPad). So with nothing over them it must hold too.
+    func testTwoTapsInTheSessionAnswerOneRequestWithNothingOverTheAnswers() async throws {
+        app.launchArguments += ["-AHNoGrounds"]
+        try launch(touch: true)
+        try await ask("/rotate twice")
+        try open()
+        try await tapsTwice("the session, nothing over its answers")
+    }
+
+    func testTwoTapsOnTheInboxCardAnswerOneRequestWithNothingOverTheAnswers() async throws {
+        app.launchArguments += ["-AHNoGrounds"]
+        try launch(touch: true)
+        try await ask("/rotate twice")
+        if !answer("Yes").waitForExistence(timeout: 5) { try tap(request) }
+        try await tapsTwice("the Inbox's card, nothing over its answers")
+    }
+
     func testTwoTapsOnTheInboxCardAnswerOneRequest() async throws {
         try launch(touch: true)
         try await ask("/rotate twice")

@@ -100,7 +100,7 @@ final class SteadyGroundView: UIView {
     }
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard let window, bounds.contains(point) else { return nil }
+        guard let window, bounds.contains(point), !answersLieBare else { return nil }
         if event?.isPress == false { return nil }
         let now = CACurrentMediaTime()
         // News to the finger too: this look has seen it set off, so the watch wouldn't, and nobody saw it arrive.

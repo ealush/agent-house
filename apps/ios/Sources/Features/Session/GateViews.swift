@@ -153,7 +153,7 @@ private struct CallbackPasteView: View {
 
     private func send() {
         let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !address.isEmpty, !sending else { return }
+        guard !address.isEmpty, !sending, target.takesPress() else { return }
         sending = true
         Task {
             if await target.finishSignIn(address) {
@@ -208,7 +208,7 @@ private struct GateInputView: View {
 
     private func send() {
         let value = text.trimmingCharacters(in: .whitespaces)
-        guard !value.isEmpty, !sending else { return }
+        guard !value.isEmpty, !sending, target.takesPress() else { return }
         sending = true
         Task {
             if await target.answerGate(value) {
@@ -227,6 +227,7 @@ struct GateBackButton: View {
 
     var body: some View {
         Button {
+            guard target.takesPress() else { return }
             busy = true
             Task {
                 await target.gateBack()

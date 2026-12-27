@@ -100,6 +100,24 @@ private func model(_ host: StackHost) -> ReviewModel {
     #expect(host.asked.count == 1)
 }
 
+/// The button can be reached with the list still new to you: what counts is when the press came down.
+@MainActor
+@Test func aPressThatCameBeforeItsListMergesNothing() async {
+    let shown = stack([layer(1), layer(2)]), host = StackHost(shown)
+    let dialog = MergeDialog(.stack, stack: shown, settle: .zero), now = ProcessInfo.processInfo.systemUptime
+    _ = dialog.door.asks("0")
+    await dialog.merge(with: model(host), hostHoldsPlan: true)
+    #expect(host.asked.isEmpty, "not on screen yet")
+    dialog.door.drawn(at: now)
+    await dialog.merge(with: model(host), hostHoldsPlan: true)
+    #expect(host.asked.isEmpty, "nor for a moment")
+    // Another list, read.
+    _ = dialog.door.asks("1")
+    dialog.door.drawn(at: now - 5)
+    await dialog.merge(with: model(host), hostHoldsPlan: true)
+    #expect(host.asked.count == 1)
+}
+
 @MainActor
 @Test func oneLayerIsAskedForWithWhatGitHubLandsUnderIt() async {
     // GitHub's order isn't the review's: #3 lies under #2 there.

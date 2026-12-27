@@ -4509,6 +4509,7 @@ private struct MergeLayerSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: dialog.failure == nil ? .cancel : .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(dialog.merging ? "Merging…" : approveHead ? "Approve & Merge" : "Merge") {
+                        guard dialog.takesPress else { return }
                         Haptics.tap()
                         Task {
                             guard let outcome = await dialog.merge(with: model, hostHoldsPlan: scene.hub?.state(host: nil)?.supports("reviewMergePlan") == true) else { return }
@@ -4528,6 +4529,7 @@ private struct MergeLayerSheet: View {
             }
         }
         .presentationDetents([.medium, .large])
+        .shows("\(dialog.list)", to: dialog.door, moment: dialog.moment)
         .interactiveDismissDisabled(dialog.merging)
     }
 
@@ -4651,6 +4653,7 @@ struct StackMergeSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: dialog.result == nil ? .cancel : .close) { dismiss() }.keyboardShortcut(.cancelAction).tint(.primary) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(dialog.merging ? "Merging…" : "Merge") {
+                        guard dialog.takesPress else { return }
                         Task {
                             await dialog.merge(with: model, hostHoldsPlan: hostHoldsPlan)
                             if dialog.result?.merged.isEmpty == false { Haptics.success() } else if dialog.changed != nil || dialog.failure != nil { Haptics.failure() }
@@ -4662,6 +4665,7 @@ struct StackMergeSheet: View {
                 }
             }
         }
+        .shows("\(dialog.list)", to: dialog.door, moment: dialog.moment)
         .interactiveDismissDisabled(dialog.merging)
     }
 

@@ -171,6 +171,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         ClientLog.shared.event("app", ["phase": .string("active")])
         // A key let go while another app was in front never said so.
         KeysDown.shared.forget()
+        PressesDown.shared.forget()
         SpentKey.shared.forget()
         guard let model else { return }
         var shown = Set(model.workspace.visibleKeys)
@@ -356,6 +357,7 @@ final class KeyboardSensingWindow: UIWindow {
     var onTouch: (() -> Void)?
 
     override func sendEvent(_ event: UIEvent) {
+        PressesDown.shared.saw(event)
         if let presses = event as? UIPressesEvent, presses.allPresses.contains(where: { $0.key != nil }) {
             if onHardwareKey?(presses) == true { return }
         } else if event.type == .touches, event.allTouches?.contains(where: { $0.phase == .began && $0.type == .direct }) == true {

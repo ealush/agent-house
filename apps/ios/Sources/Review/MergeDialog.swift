@@ -64,6 +64,12 @@ final class MergeDialog {
     /// A list that has just changed can't be confirmed by a tap that was meant for the one before.
     private(set) var settling = false
     private let settle: Duration
+    /// The list on screen, for `door`: another one after each change.
+    private(set) var list = 0
+    /// How long that list needs before a press on Merge is meant for it: a changed one longer than the one you opened.
+    var moment: TimeInterval { list == 0 ? AnswerDoor.usual : settle / Duration.seconds(1) }
+    /// What Merge asks as it's pressed (`takesPress`).
+    @ObservationIgnored let door = AnswerDoor()
 
     init(_ what: What, stack: ReviewStack, settle: Duration = .seconds(1)) {
         self.what = what
@@ -92,13 +98,15 @@ final class MergeDialog {
     }
 
     var canMerge: Bool { !lands.isEmpty && !merging && !settling && result == nil && !stuck }
+    /// Whether the press behind what happens now may merge: it came down after this list had stood for its moment.
+    var takesPress: Bool { canMerge && door.takes() }
     /// This layer can't be asked for again from here: it needs your review, or isn't open any more.
     private(set) var stuck = false
 
     /// Ask the host for exactly what's listed. For one layer, what became of it.
     @discardableResult
     func merge(with model: ReviewModel, hostHoldsPlan: Bool) async -> ReviewModel.MergeOutcome? {
-        guard canMerge else { return nil }
+        guard takesPress else { return nil }
         let confirmed = lands.map(\.landing)
         merging = true
         changed = nil
@@ -131,6 +139,7 @@ final class MergeDialog {
         stack = now
         if !now.methods.contains(method) { method = now.mergeMethod }
         changed = why
+        list += 1
         settling = true
         Task { [settle] in
             try? await Task.sleep(for: settle)
