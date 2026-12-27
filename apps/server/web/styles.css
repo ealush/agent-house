@@ -6652,12 +6652,13 @@ ul.queue-items {
   color: var(--read-box-hint);
 }
 
-/* One line at every width: the empty box is one line high, its buttons beside its words. */
+/* One line at every width: the empty box is one line high, its buttons beside its words. `pre`, not `nowrap`:
+   where spaces collapse, Safari could lose the first letter typed after the box was emptied. */
 .composer textarea:placeholder-shown,
 .composer textarea::placeholder {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 
 /* The caret says the keyboard is here; the fill is a shade stronger with it. No ring. */
@@ -16551,11 +16552,12 @@ select.space-select {
 :root[data-touch] .ns-screen .ns-dock .composer-like textarea {
   line-height: calc(24rem / 14);
 }
-/* One line until you write more: an agent's long name is cut, not a second row. */
+/* One line until you write more: an agent's long name is cut, not a second row
+   (`pre`, as in a session's box). */
 .ns-screen .ns-dock .composer-like textarea:placeholder-shown {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: pre;
 }
 /* A shell's box has no + before the words: they keep clear of its round corner themselves. */
 .ns-screen .ns-dock .composer-row > .composer-input:first-child textarea {
