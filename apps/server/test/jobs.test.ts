@@ -174,7 +174,7 @@ test('a job whose agent crashes, or whose turn an error broke off, is not sure, 
     const { hub } = house;
     const last = async (id: string) => (await http(hub, 'GET', `/api/jobs/${id}`)).json().runs[0];
     const over = (id: string, what: string) => until(async () => ((r) => ['succeeded', 'failed', 'uncertain'].includes(r?.state) && r)(await last(id)), 80_000, what);
-    const cases: Array<[string, string, (uid: string, job: string) => Promise<unknown>, [string, string | undefined, RegExp | null]]> = [
+    const cases: Array<[string, string, (uid: string, job: string) => Promise<unknown>, [string, string | undefined, RegExp | null], object?]> = [
       ['crashed', 'CRASH 2500 COMMAND Run the checks', async () => {}, ['uncertain', undefined, /its agent went away in the middle of its turn/]],
       ['crashed after a word, and resumed by hand', 'CRASH 2500 COMMAND TALKING Run the checks', async (uid) => {
         await until(async () => ((w) => w && !w.agent)(await windowOf(hub, uid)), 20_000, 'its agent gone');
@@ -187,22 +187,35 @@ test('a job whose agent crashes, or whose turn an error broke off, is not sure, 
         assert.equal((await last(job)).state, 'running');
         await http(hub, 'POST', `/api/sessions/${uid}/send`, { body: { text: 'Count the boats' } });
       }, ['uncertain', undefined, /its turn broke off, and another message came before it went on/]],
+      // Taken, it's never said again by itself.
+      ['stopped, and its window closed', 'SLOW 1500 STOPPED Run the checks', async (uid, job) => {
+        await until(async () => (await last(job)).delivery.observedAt, 20_000, 'taken');
+        await new Promise((r) => setTimeout(r, 2000));
+        await http(hub, 'POST', `/api/sessions/${uid}/terminate`);
+      }, ['uncertain', undefined, /its turn was stopped before it was done/], { retries: 2, backoffSeconds: 0 }],
+      ['its window closed in a command', 'SLOW 60000 COMMAND Run the checks', async (uid, job) => {
+        await until(async () => (await last(job)).delivery.observedAt, 20_000, 'taken');
+        await http(hub, 'POST', `/api/sessions/${uid}/terminate`);
+      }, ['uncertain', undefined, /the session ended before its turn finished/], { retries: 2, backoffSeconds: 0 }],
+      ['over its time limit', 'SLOW 60000 COMMAND Run the checks', async () => {}, ['uncertain', undefined, /it didn't finish within 6 seconds/], { retries: 2, backoffSeconds: 0, timeoutSeconds: 6 }],
+      ['its conversation cleared', 'SLOW 2500 CLEARED Run the checks', async () => {}, ['uncertain', undefined, /its conversation went on in another file in the middle of its turn/], { retries: 2, backoffSeconds: 0 }],
       ['a quiet command', 'SLOW 40000 COMMAND Run the checks', async () => {}, ['succeeded', 'Got: SLOW 40000 COMMAND Run the checks', null]],
     ];
     const failed: string[] = [];
-    await Promise.all((['here', 'there'] as const).flatMap((where) => (['claude', 'codex'] as const).flatMap((preset) => cases.map(async ([what, text, then, want]) => {
+    await Promise.all((['here', 'there'] as const).flatMap((where) => (['claude', 'codex'] as const).flatMap((preset) => cases.map(async ([what, text, then, want, policy = { retries: 0 }]) => {
       const which = `${preset} ${where}, ${what}`;
       try {
         const made = await http(hub, 'POST', '/api/windows', { body: { preset, label: what, cwd: where === 'here' ? house.project : house.farProject, ...(where === 'here' ? {} : { hostId: house.farId }) } });
         assert.equal(made.status, 201, made.body);
         const { uid } = made.json();
         await until(async () => ((w) => w?.agent === preset && w.harnessId && w.status !== 'busy')(await windowOf(hub, uid)), 40_000, 'up');
-        const job = (await http(hub, 'POST', '/api/jobs', { body: { name: which, action: { kind: 'send', target: uid, text }, trigger: { kind: 'manual' }, policy: { retries: 0 } } })).json().id;
+        const job = (await http(hub, 'POST', '/api/jobs', { body: { name: which, action: { kind: 'send', target: uid, text }, trigger: { kind: 'manual' }, policy } })).json().id;
         assert.equal((await http(hub, 'POST', `/api/jobs/${job}/run`)).status, 200);
         await then(uid, job);
         const run = await over(job, 'over');
         assert.deepEqual([run.state, run.outcome.reply], want.slice(0, 2), JSON.stringify(run));
         if (want[2]) assert.match(run.error, want[2]);
+        assert.equal((await http(hub, 'GET', `/api/jobs/${job}`)).json().runs.length, 1, 'said once');
       } catch (err) {
         failed.push(`${which}: ${(err as Error).message}`);
       }

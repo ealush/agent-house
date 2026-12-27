@@ -78,14 +78,15 @@ async function ownIn(file: string, adapter: string, from: number, o: Sought): Pr
   return f.own;
 }
 
-/** Where the message `own` stands in a session's conversation (null: it isn't in it), and what came after it. */
-export async function ownAfter(file: string, adapter: string, from: number, own: OwnAsk, place: Place): Promise<(AfterMark & { own: Own | null }) | null> {
-  const size = (await stat(file).catch(() => null))?.size;
-  if (size === undefined || !ADAPTERS[adapter]) return null;
+/** Where the message `own` stands in a session's conversation (null: it isn't in it), and what came after it. `file`: the one it's in now; null: it was cleared, and has none yet. */
+export async function ownAfter(file: string | null, adapter: string, from: number, own: OwnAsk, place: Place): Promise<(AfterMark & { own: Own | null }) | null> {
   const o = seek(own, place);
   // In the file it was found in: the session may have begun another conversation since.
   const where = o?.sure && place && typeof place === 'object' ? place.file : file;
-  return { size, user: [], replies: [], own: o && (await ownIn(where, adapter, from, o)) };
+  const size = where === null ? undefined : (await stat(file ?? where).catch(() => null))?.size;
+  if (where === null || size === undefined || !ADAPTERS[adapter]) return null;
+  const found = o && (await ownIn(where, adapter, from, o));
+  return { size, user: [], replies: [], own: found && where !== file ? { ...found, moved: true } : found };
 }
 
 async function slice(file: string, from: number, length: number): Promise<string> {

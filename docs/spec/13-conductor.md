@@ -474,7 +474,7 @@ What has become of its turn is told by two things: how that turn stands in the c
 the session's agent is still in its window. This table is the whole rule (`server/jobs/turn.ts`, a row of its test for each
 line). *At rest* is the session neither working nor waiting for you.
 
-| How its turn stands | Its agent there | Its agent gone from the window | Another turn has begun since |
+| How its turn stands | Its agent there | Its agent gone from the window | Another turn has begun since, or the conversation goes on in another file |
 |---|---|---|---|
 | **Ended by itself**: the agent's own mark says so (Claude Code's `end_turn`, Codex's `final_answer` and `task_complete`) | done, at rest | done | done |
 | **Words are the last**, of an agent that marks nothing | done, at rest | not sure | done |
@@ -487,7 +487,11 @@ line). *At rest* is the session neither working nor waiting for you.
 | Which message is its own can't be told | not sure, at rest | not sure | not sure |
 
 - *Done* carries the last the agent said in that turn after the message. *Not sure* is **`uncertain`**, with why: never done, and
-  not said again by itself. Only this one alerts you. *Awaited* goes on till the run's time limit.
+  not said again by itself. Only this one alerts you.
+- *Awaited* goes on till the run's time limit. An agent that has taken the message by then may have done half of it: not sure. Only a
+  message it never took fails the run, and is tried again.
+- The whole window closed, or its machine restarted, says no more than its agent gone: done when the turn had ended by itself, not
+  sure in the middle of it, at once. Closed before the agent took the message, the run fails and is tried again.
 - *Gone* counts after 10 s, and not while ah is about to start that agent again and have it go on (automatic recovery).
 - Another message is in the same turn when it comes before the agent has done anything, or behind a command's result: that's
   where agents take one while at work. That turn's last words answer both, so the run is done all the same, and wherever its
@@ -496,11 +500,14 @@ line). *At rest* is the session neither working nor waiting for you.
 - After a turn broke off, only two things lead to an answer: ah's own go-on, or that turn going on by itself. Somebody else's
   message in between, also right behind ah's go-on, leaves it not sure. What was said before the break is no answer, nor is
   the error's own notice.
+- *Send now* over this turn is no stop of yours: ah puts the message back in line, and the answer of its next turn counts.
+- A turn that ended with a background task or a subagent still at work is done, with its last words. What the agent says
+  once that comes back is another turn's.
+- Compacting stays in the same file. Only a conversation that was cleared, or was resumed as a copy, goes on in another.
 
 On another machine that machine says all this. An older ah there can't: only what came after the message was
 first seen there counts, and only while no other message came; that its agent went isn't known then.
 An agent whose conversation ah can't read has done it once its session is at rest, and is not sure when it's gone by then.
-A session that ends, its window closed, in the middle of the turn or before it, fails the run (retryable); so does the timeout.
 `timeoutSeconds` counts from when the agent took the message, or from when the try began while it hasn't.
 A try that ends with its message still on its way (queued, being typed in, or typed in and not in the
 conversation) leaves it there, and the next one asks for that very message: the queue holds and types an

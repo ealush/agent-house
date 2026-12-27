@@ -169,7 +169,11 @@ test('a long turn is followed whole, however much was written, a line at a time'
 test('it’s read in the conversation it was found in; one that was written anew can’t tell', async () => {
   const c = conversation(you('Run the checks'), agent('All green'));
   const next = conversation(you('Hello'), agent('Hi'));
-  assert.equal(said((await ownAfter(next.file, 'claude', 0, { id: 'run-1', want: 'Run the checks' }, c.at(0)))!.own), 'All green');
+  const there = (await ownAfter(next.file, 'claude', 0, { id: 'run-1', want: 'Run the checks' }, c.at(0)))!.own!;
+  assert.deepEqual([said(there), there.moved, (await c.own(c.at(0)))!.moved], ['All green', true, undefined]);
+  // Just cleared, it has no file yet.
+  assert.equal((await ownAfter(null, 'claude', 0, { id: 'run-1', want: 'Run the checks' }, c.at(0)))!.own!.moved, true);
+  assert.equal(await ownAfter(null, 'claude', 0, { id: 'run-1', want: 'Run the checks' }, 'typed'), null);
   writeFileSync(c.file, agent('Hi'));
   assert.equal((await c.own(c.at(5000)))!.at, null);
 });

@@ -57,7 +57,7 @@ import { readRequest, type WindowView } from './sessions.ts';
 import { beginsOn, screenLines } from './choices.ts';
 import type { GateRead } from './agentgate.ts';
 
-type FakeSession = { uid: string; status: WindowView['status']; queue: string[]; transcript: Array<{ role: 'user' | 'assistant' | 'call' | 'tool' | 'cut' | 'error' | 'end'; text: string; at: number; from?: Entry['from'] }>; ended?: boolean; /** Its agent isn't in its window. */ gone?: boolean; recovery?: WindowView['recovery']; box?: string; /** Where its queue saw each message land; without, it knows of none that it was typed in elsewhere. */ stands?: Map<string, number> };
+type FakeSession = { uid: string; status: WindowView['status']; queue: string[]; transcript: Array<{ role: 'user' | 'assistant' | 'call' | 'tool' | 'cut' | 'error' | 'end'; text: string; at: number; from?: Entry['from'] }>; ended?: boolean; /** Its agent isn't in its window. */ gone?: boolean; /** Its conversation is another file by now. */ moved?: boolean; recovery?: WindowView['recovery']; box?: string; /** Where its queue saw each message land; without, it knows of none that it was typed in elsewhere. */ stands?: Map<string, number> };
 
 /** One message in a stand-in conversation, as a session's host reads it (jobs/transcript.ts). */
 function ownIn(s: FakeSession, from: number, own: NonNullable<Parameters<SchedulerDeps['readTranscript']>[2]>, waits = s.queue.includes(own.id)) {
@@ -117,7 +117,8 @@ async function bed(limits = { maxConcurrent: 3, maxLaunchesPerHour: 20, maxRetri
     readTranscript: async (uid, from, own) => {
       const s = sessions.get(uid);
       if (!s) return null;
-      if (own) return { size: s.transcript.length, user: [], replies: [], own: ownIn(s, from, own), ...(s.gone ? { gone: true as const } : {}) };
+      const found = own && ownIn(s, from, own);
+      if (own) return { size: s.transcript.length, user: [], replies: [], own: found && s.moved ? { ...found, moved: true } : found!, ...(s.gone ? { gone: true as const } : {}) };
       const all = s.transcript.slice(Math.min(from, s.transcript.length));
       return { size: s.transcript.length, user: all.filter((e) => e.role === 'user').map((e) => e.text), replies: all.filter((e) => e.role === 'assistant').map((e) => ({ text: e.text, at: e.at })) };
     },
@@ -2264,7 +2265,7 @@ test('scheduler: one that arrived between two tries is answered already: the nex
   assert.deepEqual([await b.states(), b.heard(), (await b.runs())[1].outcome.reply], [['failed', 'succeeded'], ONCE, 'Done']);
 });
 
-test('scheduler: the limit counts from when the agent took the message; one it took and didn’t finish is sent again', async (t) => {
+test('scheduler: the limit counts from when the agent took the message; one it took and didn’t finish isn’t sent again', async (t) => {
   const b = await waitingBed(t);
   const answered = b.deps.readTranscript;
   // At work on it: no reply yet.
@@ -2276,7 +2277,9 @@ test('scheduler: the limit counts from when the agent took the message; one it t
   await b.go(50);
   assert.deepEqual([await b.states(), b.heard()], [['running'], ONCE]);
   await b.go(15);
-  assert.deepEqual([(await b.states()).length, b.words.size], [2, 2]);
+  assert.match((await b.runs())[0].error!, /^it didn't finish within 1 minute \(check the session/);
+  await b.go(130);
+  assert.deepEqual([await b.states(), b.words.size, b.heard(), b.alerts], [['uncertain'], 1, ONCE, ['Ask: not sure']]);
 });
 
 for (const what of ['paused', 'cancelled', 'given fewer tries'] as const) {
@@ -2517,15 +2520,15 @@ for (const away of [false, true]) {
       await slow.go(3);
       assert.deepEqual(await ended(slow), ['succeeded', 'All green', 1], `slow to begin, try ${tries}`);
       t.mock.timers.reset();
-      // The session ends in its turn, with some of the work done: tried again, as before.
+      // The session ends in its turn, with some of the work done: not said again by itself.
       const cut = await waited();
       cut.says('assistant', 'I’ll look');
       cut.says('tool', 'ls');
       await cut.go(4);
       cut.s.ended = true;
-      await cut.go(1);
-      const runs = await cut.runs();
-      assert.deepEqual([runs[tries - 1].state, runs[tries - 1].error], ['failed', 'the session ended before its turn finished'], `ended, try ${tries}`);
+      await cut.go(90);
+      assert.deepEqual(await ended(cut), ['uncertain', null, 1], `ended, try ${tries}`);
+      assert.match((await cut.runs()).at(-1)!.error!, /^the session ended before its turn finished \(check the session/);
       t.mock.timers.reset();
     }
   });
@@ -2723,6 +2726,57 @@ for (const away of [false, true]) {
       await b.go(3);
       assert.deepEqual([...(await ended(b)), b.alerts], ['uncertain', null, 1, ['Ask: not sure']], goesOn ? 'yours right behind ah’s own go-on' : 'yours after the error');
       assert.match((await b.runs()).at(-1)!.error!, /its turn broke off, and another message came before it went on/);
+      t.mock.timers.reset();
+    }
+  });
+
+  test(`scheduler: ${where}, what its agent has taken is never said again by itself: its window closed, over its time limit, or gone on in another file`, async (t) => {
+    const at = async (...lines: Array<[FakeSession['transcript'][number]['role'], string]>) => {
+      const b = await waitingBed(t, { away });
+      await b.go(30);
+      b.lands();
+      for (const [role, text] of lines) b.says(role, text);
+      return b;
+    };
+    const unsure = async (b: Awaited<ReturnType<typeof at>>, why: RegExp, what: string) => {
+      await b.go(130);
+      assert.deepEqual([...(await ended(b)), await b.states(), b.alerts], ['uncertain', null, 1, ['uncertain'], ['Ask: not sure']], what);
+      assert.match((await b.runs())[0].error!, why, what);
+      t.mock.timers.reset();
+    };
+    const closed = await at(['call', 'make'], ['cut', '']);
+    closed.s.ended = true;
+    await unsure(closed, /its turn was stopped/, 'stopped, then its window closed');
+    for (const lines of [[], [['call', 'make']], [['call', 'make'], ['tool', 'make']], [['error', 'You’ve hit your limit']]] as const) {
+      const b = await at(...lines.map(([r, x]): [typeof r, string] => [r, x]));
+      b.s.ended = true;
+      await unsure(b, /the session ended before its turn finished/, `closed after ${lines.map(([r]) => r).join(', ') || 'nothing'}`);
+    }
+    // Closed before it took it: that one is said again.
+    const never = await waitingBed(t, { away });
+    never.s.queue.length = 0;
+    never.s.ended = true;
+    await never.go(1);
+    assert.match((await never.runs())[0].error!, /the session ended before it took the message/);
+    assert.deepEqual([(await never.runs())[0].state, never.alerts], ['failed', []]);
+    t.mock.timers.reset();
+    await unsure(await at(['call', 'make']), /didn't finish within 1 minute/, 'a command that never ends');
+    const limited = await at(['error', 'You’ve hit your limit']);
+    limited.s.status = 'idle';
+    await unsure(limited, /didn't finish within 1 minute/, 'a limit it never went on from');
+    for (const lines of [[], [['call', 'make']], [['call', 'make'], ['tool', 'make']], [['error', 'You’ve hit your limit']]] as const) {
+      const b = await at(...lines.map(([r, x]): [typeof r, string] => [r, x]));
+      b.s.moved = true;
+      await b.go(1);
+      assert.equal((await b.states())[0], 'uncertain', 'at once: nothing more comes there');
+      await unsure(b, /went on in another file/, `another file after ${lines.map(([r]) => r).join(', ') || 'nothing'}`);
+    }
+    // Its turn had ended by then: done.
+    for (const how of ['moved', 'ended'] as const) {
+      const b = await at(['assistant', 'All green'], ['end', '']);
+      b.s[how] = true;
+      await b.go(2);
+      assert.deepEqual(await ended(b), ['succeeded', 'All green', 1], how);
       t.mock.timers.reset();
     }
   });

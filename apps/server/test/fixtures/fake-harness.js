@@ -19,6 +19,7 @@
 //                        reads as working however long, not one gone quiet)
 //                        STOPPED: says one thing, and then its turn is stopped, as Escape does
 //                        JOINED: another message comes in the same turn, before it answers
+//                        CLEARED: it has another conversation from there on, empty until the next message
 //   SPAWN <n> <ms> [BG] [NEST]  spawns n subagents in the harness's own format (Claude Code:
 //                        subagents/agent-<id>.jsonl + .meta.json; Codex: a rollout per
 //                        thread) that work for ms each, or with HOLD until the test makes
@@ -325,6 +326,12 @@ function submit(text) {
       reply('On it', true);
       if (kind === 'claude') claudeLine('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
       else codexLine('event_msg', { type: 'turn_aborted', reason: 'interrupted' });
+    }
+    else if (slow && / CLEARED\b/.test(first)) {
+      const was = id;
+      id = kind === 'claude' ? randomUUID() : threadId();
+      file = join(dirname(file), basename(file).replace(was, id));
+      tmuxSet({ '@ah-harness-id': id });
     }
     else {
       if (slow && / JOINED\b/.test(first)) joined('Count the boats');

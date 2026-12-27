@@ -81,7 +81,7 @@ export function parseOwn(v: unknown): Own | null | undefined {
   const r = isObject(v.reply) && typeof v.reply.text === 'string' ? { text: v.reply.text, at: typeof v.reply.at === 'number' ? v.reply.at : 0 } : null;
   const turn = TURNS.find((t) => t === v.turn);
   if (!turn) return undefined;
-  return { at: v.at as number | null, turn, ...(r ? { reply: r } : {}), ...(v.shared === true ? { shared: true } : {}), ...(v.over === true ? { over: true } : {}) };
+  return { at: v.at as number | null, turn, ...(r ? { reply: r } : {}), ...(v.shared === true ? { shared: true } : {}), ...(v.over === true ? { over: true } : {}), ...(v.moved === true ? { moved: true } : {}) };
 }
 
 /** What a host says of one that ended there, beyond what the hub keeps of it: only those with something to say. */

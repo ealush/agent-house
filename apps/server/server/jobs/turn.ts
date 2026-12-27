@@ -44,6 +44,8 @@ export type Own = {
   shared?: true;
   /** That turn is closed, or another has begun since: this is all there'll be. */
   over?: true;
+  /** The session's conversation is another file by now: nothing more of that turn comes in this one. */
+  moved?: true;
 };
 
 /** Where the session's queue says a message stands; that it `waits` still; that it was `typed` in, with no line known; null: it isn't known there. */
@@ -168,11 +170,11 @@ export function brokenOff(f: Following): Following {
  * this turn, some time ago, and neither the turn nor ah has gone on since.
  */
 export function comesTo(own: Own, o: { settled: boolean; quiet: boolean; gone: boolean; left: boolean }): 'done' | { why: string } | null {
-  const rests = o.settled || o.gone || !!own.over;
+  const rests = o.settled || o.gone || !!own.over || !!own.moved;
   if (own.at === null) return rests ? { why: 'which answer in the conversation is to its message can’t be told' } : null;
   if (own.turn === 'ended') return rests ? 'done' : null;
   if (own.turn === 'stopped') return rests ? { why: 'its turn was stopped before it was done' } : null;
-  if (own.over) return own.turn === 'said' ? 'done' : { why: 'its turn broke off, and another message came before it went on' };
+  if (own.over || own.moved) return own.turn === 'said' ? 'done' : { why: own.over ? 'its turn broke off, and another message came before it went on' : 'its conversation went on in another file in the middle of its turn' };
   if (o.left) return { why: 'its agent went away in the middle of its turn' };
   if (o.gone || !o.settled) return null;
   return own.turn === 'said' || (own.turn === 'did' && o.quiet) ? 'done' : null;

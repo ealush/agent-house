@@ -393,11 +393,16 @@ core.afterTick.add(() => portable.reconcile());
 /** What was said in a session of this machine after that byte of its transcript. */
 async function saidHere(uid: string, from: number, own?: OwnAsk) {
   const t = await sessions.transcriptOf(uid);
-  if (!t) return null;
-  if (!own) return readAfter(t.file, t.adapter, from);
+  if (!own) return t && readAfter(t.file, t.adapter, from);
+  const rec = core.registry.get(uid);
+  const adapter = t?.adapter ?? core.presets().find((p) => p.id === rec?.harness)?.feed;
+  if (!adapter || !rec?.harnessId) return null;
+  const place = core.messagePlace(uid, own.id);
+  // A cleared conversation has no file until its next message.
+  const file = t?.file ?? (place && typeof place === 'object' && basename(place.file).includes(rec.harnessId) ? place.file : null);
   // Asked first: an agent that's gone by now has written all it will.
   const gone = await core.agentGoneFrom(uid);
-  const said = await ownAfter(t.file, t.adapter, from, own, core.messagePlace(uid, own.id));
+  const said = await ownAfter(file, adapter, from, own, place);
   return said && gone ? { ...said, gone } : said;
 }
 

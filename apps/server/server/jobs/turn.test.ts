@@ -130,6 +130,14 @@ const TABLE: Array<[string, string, string[], string[], string | null]> = [
   ['a result, then yours is answered', 'JtrBW', ['another'], [waits, done, done, waits, unsure], '+Green'],
 ];
 
+test('gone on in another file: as when another turn has begun since', () => {
+  for (const [lines, agents, want] of [
+    ...['J', 'Jt', 'Jtr', 'Jtrb', 'Jtre', 'Jtrec', 'Jtx'].map((l) => [l, ALL, unsure] as const),
+    ['Jw', MARKED, unsure], ['JtrW', ALL, done], ['JtrWE', MARKED, done],
+  ] as const)
+    for (const agent of agents) assert.deepEqual(verdicts({ ...read(agent, lines), moved: true }), Array(5).fill(want), `${agent} ${lines}`);
+});
+
 for (const [what, lines, agents, want, answer] of TABLE)
   test(`${what}: ${lines}`, () => {
     for (const agent of agents) {

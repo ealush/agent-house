@@ -1242,16 +1242,18 @@ export class Scheduler {
     const from = parse<Delivery>(run.deliveryJson, {}).observedAt ?? run.startedAt;
     if (from && now() - from > timeout) {
       const n = Math.round(timeout / 60);
-      const minutes = `${n} minute${n === 1 ? '' : 's'}`;
-      if (observed || !stillQueued) return this.fail(run.id, `it didn't finish within ${minutes}`, true);
+      const minutes = timeout < 60 ? `${timeout} seconds` : `${n} minute${n === 1 ? '' : 's'}`;
+      // Its agent has it: said again it might be done twice.
+      if (observed) return this.doubt(run, job, `it didn't finish within ${minutes}`);
+      if (!stillQueued) return this.fail(run.id, `its message wasn’t seen in the conversation within ${minutes}`, true);
       // It stays in the queue and goes in once: the next try asks for that very one.
       return this.fail(run.id, w?.host ? `its message wasn’t seen to go in within ${minutes}: it may still wait in the session’s queue there` : `its message waited ${minutes} in the session’s queue: it goes in when its turn comes`, true);
     }
     if (!w && rec && (rec.lifecycle === 'ended' || rec.lifecycle === 'unavailable')) {
-      const last = own && own.turn !== 'stopped' ? comesTo(own, { settled: true, quiet: false, gone: false, left: false }) : null;
+      const last = own ? comesTo(own, { settled: true, quiet: false, gone: false, left: false }) : null;
       if (last === 'done') return this.succeed(run, answerOf(own));
-      if (last) return this.doubt(run, job, last.why);
-      return this.fail(run.id, observed ? 'the session ended before its turn finished' : 'the session ended before it took the message', true);
+      if (last || observed) return this.doubt(run, job, last?.why ?? 'the session ended before its turn finished');
+      return this.fail(run.id, 'the session ended before it took the message', true);
     }
   }
 
