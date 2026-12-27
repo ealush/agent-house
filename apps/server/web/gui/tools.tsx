@@ -13,12 +13,13 @@ import { CodeBlock } from './CodeBlock.tsx';
 import { Markdown } from './Markdown.tsx';
 import { useGui } from './context.ts';
 import { useStepsHidden } from './steps.ts';
+import { type CallsAsked, NO_CALLS } from './callsAsked.ts';
 import { Pictures } from './Gallery.tsx';
 
 export type ToolProps = { call: ToolCall; result: ToolResult | undefined };
 
-/** The call a permission prompt is asking about, while it waits: drawn open, marked as waiting for you. */
-export const AwaitingTool = createContext<string | null>(null);
+/** The calls a permission prompt is or may be asking about, while it waits: drawn open, marked as waiting for you. */
+export const AwaitingTool = createContext<CallsAsked>(NO_CALLS);
 /** False once the session is neither working nor waiting: a call still without a result never got one (denied, interrupted). */
 export const TurnLive = createContext(true);
 
@@ -413,7 +414,8 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   const [pressed, setPressed] = useState(false);
   // A command that handed back what it had so far is still going.
   const running = !result || !!result.running;
-  const awaiting = useContext(AwaitingTool) === call.id && running;
+  const asks = useContext(AwaitingTool);
+  const awaiting = asks.has(call.id) && running;
   const turnLive = useContext(TurnLive);
   const stopped = running && !awaiting && !turnLive;
   // What it wants to do is the question: show it (an edit as its diff) without a click.
@@ -440,7 +442,7 @@ export function ToolRow({ call, result, onOpen, thoughts = [] }: ToolProps & { o
   const summary = tests ?? toolDetail(view.summary(call, result), view === Question);
   const Body = view.Body ?? Default.Body!;
   // A command that waits for your yes isn't running, and its card says all of it.
-  if (awaiting && view === Shell) return null;
+  if (awaiting && view === Shell && asks.get(call.id)) return null;
   return (
     <div className={`tool ${status} ${open ? 'open' : ''} ${folded ? 'folded' : ''}`}>
       <button className="tool-head" onClick={() => { if (!open) onOpen?.(call.id); setPressed(true); setOpen(!open); }} aria-expanded={open}>
@@ -527,7 +529,7 @@ export function ToolGroup({ steps, results, newest }: { steps: Step[]; results: 
   const awaiting = useContext(AwaitingTool);
   const turnLive = useContext(TurnLive);
   const calls = steps.filter(isCall);
-  const asking = calls.some((c) => c.id === awaiting || (TOOLS[c.name] === Question && !results[c.id] && turnLive));
+  const asking = calls.some((c) => awaiting.has(c.id) || (TOOLS[c.name] === Question && !results[c.id] && turnLive));
   if (stepsHidden && !asking) {
     const said = calls.filter((c) => TOOLS[c.name] === Question);
     const rest = calls.filter((c) => TOOLS[c.name] !== Question);
@@ -545,7 +547,7 @@ export function ToolGroup({ steps, results, newest }: { steps: Step[]; results: 
     if (opened.has(s.id) || (newest && i === steps.length - 1)) return false;
     if (!isCall(s)) return true;
     const r = results[s.id];
-    return !!r && !r.running && !r.isError && s.id !== awaiting && !TOOLS[s.name]?.open && !TOOLS[s.name]?.own;
+    return !!r && !r.running && !r.isError && !awaiting.has(s.id) && !TOOLS[s.name]?.open && !TOOLS[s.name]?.own;
   };
   const runs: Step[][] = [];
   steps.forEach((s, i) => {

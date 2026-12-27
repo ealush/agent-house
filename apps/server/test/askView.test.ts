@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { gist, readAsk } from '../web/askView.ts';
+import { gist, inLine, readAsk } from '../web/askView.ts';
+import { callsAsked } from '../web/gui/callsAsked.ts';
 import { readPermission } from '../server/permission.ts';
 
 test('a screen-read command ask reads as its command and description, not the raw screen', () => {
@@ -107,4 +108,41 @@ test('the card shows every line a yes runs, also one that looks like an agent at
       assert.ok(readAsk(ask, `$ ${command}`).approves?.includes(line), `${line}, told by its hook`);
     }
   }
+});
+
+test('two rows of a command are one only where the host says so: with the note, or without its word, each stands as drawn', () => {
+  for (const long of [30, 40, 45, 55, 64, 70, 80]) {
+    const rows = [`echo ${'x'.repeat(long - 15)} # tidy up`, 'rm -rf ~/work'];
+    const text = `Bash command\n${rows.map((l) => `  ${l}`).join('\n')}\nDo you want to proceed?`;
+    const noted = `(Part of this may be missing: read it in the terminal.)\n${text}`;
+    for (const [what, ask, detail] of [
+      ['with the note', { kind: 'tool', cut: true, text: noted }, null], ['the note, and a detail', { kind: 'command', cut: true, text: noted }, `$ ${rows.join(' ')}`],
+      ['no detail', { kind: 'command', cut: false, text }, null], ['read off the screen', { kind: 'screen', text }, null], ['told as drawn', { kind: 'command', cut: false, text }, `$ ${rows.join('\n')}`],
+    ] as const) {
+      const p = read(ask, detail as string);
+      assert.equal(p.approves, rows.join('\n'), `${long}, ${what}`);
+      assert.ok(!Object.values(p).some((shown) => typeof shown === 'string' && shown.replace(/\n/g, '⏎').includes(rows.join(' '))), `${long}, ${what}: ${JSON.stringify(p)}`);
+      assert.equal(inLine(p.approves!), `${rows[0]} … and more`, 'in a list');
+    }
+    assert.equal(read({ kind: 'command', cut: false, text }, `$ ${rows.join(' ')}`).approves, rows.join(' '), 'one, by the host');
+  }
+  // With the note the line about it isn't told apart from the command.
+  assert.equal(read({ kind: 'tool', cut: true, text: 'Bash command\n  rm -rf build\n  README.md\nDo you want to proceed?' }).approves, 'rm -rf build\nREADME.md');
+});
+
+test('of the commands that are open, the one the card says to the letter is on it; one that only has its letters may be', () => {
+  const [asked, twin] = ['cd app # tidy up\nrm -rf ~/work', 'cd app # tidy up rm -rf ~/work'];
+  const open = (...commands: string[]) => commands.map((command, i) => ({ id: `c${i}`, name: 'Bash', args: { command } }));
+  const text = (command: string) => `Bash command\n${command.split('\n').map((l) => `  ${l}`).join('\n')}\n  Tidy up\nDo you want to proceed?`;
+  const on = (ask: object, detail: string | null, calls: object[]) => [...callsAsked(ask as any, detail, calls as any)];
+  const card = { kind: 'command', cut: false, text: text(asked) };
+  for (const calls of [open(asked, twin), open(twin, asked)]) assert.deepEqual(on(card, `$ ${asked}`, calls), [[calls.find((c) => c.args.command === asked)!.id, true]]);
+  assert.deepEqual(on(card, `$ ${asked}`, open(twin)), [['c0', false]], "a subagent's, and the main agent runs the twin");
+  assert.deepEqual(on({ ...card, kind: 'tool', cut: true }, null, open(asked, twin)), [['c0', false], ['c1', false]], 'with the note');
+  assert.deepEqual(on(card, `$ ${asked}`, open('ls')), [], 'another');
+  assert.deepEqual(on({ kind: 'tool', cut: true, text: text('… +12 lines') }, null, open('pnpm test', 'ls')), [['c0', false]], 'hardly any of it in sight: the newest may be');
+  assert.deepEqual(on({ kind: 'screen', text: text('./keys/rotate.sh') }, null, open('./keys/rotate.sh')), [['c0', true]], 'read off the screen');
+  const edit = { kind: 'tool', cut: false, text: 'Edit file\nsrc/app.tsx\nDo you want to make this edit to app.tsx?' };
+  assert.deepEqual(on(edit, null, [{ id: 'e', name: 'Edit', args: {} }, ...open('ls')]), [['e', true]]);
+  assert.deepEqual(on(edit, null, open('ls')), [], 'not the command that runs beside it');
 });

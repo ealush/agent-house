@@ -36,7 +36,7 @@ const now = Math.floor(Date.now() / 1000);
 const [ORBIT, ATLAS] = ['bbe90020', 'bbe90021'];
 type Question = { id: string; title: string; body?: string; options?: string[]; uid?: string; ago?: number };
 type Over = { id: string; title: string; event?: string; text: string; ago?: number };
-type Now = { asks?: Question[]; over?: Over[]; /** Orbit is at a prompt of its own. */ prompt?: boolean; /** The command it asks for, as its card has it, and those open in its chat. */ runs?: { asks: string; drawn?: string[]; open: string[] }; /** Its messages. */ messages?: number; draft?: string };
+type Now = { asks?: Question[]; over?: Over[]; /** Orbit is at a prompt of its own. */ prompt?: boolean; /** The command it asks for, as its card has it, and those open in its chat. */ runs?: { asks: string; /** With the note that part of it may be missing. */ noted?: boolean; open: string[] }; /** Its messages. */ messages?: number; draft?: string };
 const WHERE: Question = { id: 'jr-where', title: 'Where should the nightly copy go?', body: 'Both have room. The notes are at https://orbit.example/notes/12', options: ['The studio disk', 'The atlas share'], ago: 60 };
 const WHEN: Question = { id: 'jr-when', title: 'When should it run?', options: ['At night', 'At noon'], ago: 30 };
 
@@ -55,7 +55,10 @@ function stateOf(c: Now) {
       ...one, uid, id: `@2${i}`, name: title, title, agent: 'claude', launch: 'claude', feed: 'claude', harnessId: uid, status: waits ? 'waiting' : i ? 'idle' : 'busy', limit: null, queued: 0, unsent: 0, draft: null, supervision: null, pinned: false,
       lastActive: now - 60, busySince: i || waits ? null : now - 5, turnSince: now - 300, askId: waits ? 'own' : null, answerable: !!waits,
       ask: waits ? { kind: 'command', text: 'Bash command\n\n  ./copy.sh\n  Copy it\n\nDo you want to proceed?', options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] } : null,
-      ...(waits && c.runs ? { detail: `$ ${c.runs.asks}`, ask: { kind: 'command', cut: false, text: `Bash command\n${(c.runs.drawn ?? c.runs.asks.split('\n')).map((l) => `  ${l}`).join('\n')}\n  Tidy up\nDo you want to proceed?`, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] } } : {}),
+      ...(waits && c.runs ? {
+        detail: c.runs.noted ? null : `$ ${c.runs.asks}`,
+        ask: { kind: c.runs.noted ? 'tool' : 'command', cut: !!c.runs.noted, text: `${c.runs.noted ? '(Part of this may be missing: read it in the terminal.)\n' : ''}Bash command\n${c.runs.asks.split('\n').map((l) => `  ${l}`).join('\n')}\n  Tidy up\nDo you want to proceed?`, options: [{ key: '1', label: 'Yes' }, { key: '2', label: 'No' }] },
+      } : {}),
     };
   });
   return state;
@@ -456,22 +459,26 @@ test('an option pressed too late says which counted; the same one as counted say
 });
 
 // The newest call that's open was left out of the chat as the one on the card, whatever the card said: beside one with the same letters, the
-// asked one read as running, and the one that ran was nowhere.
-test('of the commands that are open, only the one its card says to the letter leaves the chat; in doubt all of them stay', { skip, timeout: 60_000 }, async () => {
-  const [asked, twin] = ['cd app # tidy up\nrm -rf ~/work', 'cd app # tidy up rm -rf ~/work'];
-  for (const [what, runs, stay] of [
-    ['the twin began last', { asks: asked, open: [asked, twin] }, [twin]],
-    ['the twin began first', { asks: asked, open: [twin, asked] }, [twin]],
+// asked one read as running, and the one that ran was nowhere. And the card made one row of two, as soon as the first was 45 letters long.
+test('a command stands on its card as drawn, and leaves the chat only where the card says it to the letter', { skip, timeout: 90_000 }, async () => {
+  const [asked, twin] = [`echo ${'x'.repeat(40)} # tidy up\nrm -rf ~/work`, `echo ${'x'.repeat(40)} # tidy up rm -rf ~/work`];
+  const [runs, waits] = ['Running a command', 'Run a command'];
+  for (const [what, now, stay] of [
+    ['the twin began last', { asks: asked, open: [asked, twin] }, [runs]],
+    ['the twin began first', { asks: asked, open: [twin, asked] }, [runs]],
     ['alone', { asks: asked, open: [asked] }, []],
-    ['said as its window drew it', { asks: 'ls docs\n--all', open: ['ls docs --all'] }, ['ls docs --all']],
+    ['both, with the note', { asks: asked, noted: true, open: [asked, twin] }, [waits, waits]],
+    ['said as its window drew it', { asks: 'ls docs\n--all', open: ['ls docs --all'] }, [waits]],
   ] as const) {
-    const { ctx, page, errors } = await open({ runs: { ...runs, open: [...runs.open] } });
+    const { ctx, page, errors } = await open({ runs: { ...now, open: [...now.open] } });
     try {
-      await page.locator('.gui .ask-option, .gui .ask button', { hasText: 'Yes' }).first().waitFor();
-      const rows = page.locator('.gui .tool-summary');
-      await page.waitForFunction((n) => document.querySelectorAll('.gui .tool-summary').length === n, stay.length);
-      const flat = (l: string) => l.replace(/\s+/g, ' ').trim();
-      assert.deepEqual((await rows.allInnerTexts()).map(flat), stay.map(flat), what);
+      const drawn = page.locator('.gui .ask-command');
+      await drawn.first().waitFor();
+      assert.equal((await drawn.innerText()).replace(/^\$ /, '').split('\n').slice(0, 2).join('\n'), now.asks, `${what}: its card`);
+      await page.waitForFunction((n) => document.querySelectorAll('.gui .tool-label').length === n, stay.length);
+      assert.deepEqual(await page.locator('.gui .tool-label').allInnerTexts(), [...stay], what);
+      const line = await page.locator('.side-session', { hasText: 'Orbit' }).first().innerText();
+      assert.ok(!line.includes(twin), `${what}: its row in the list: ${line}`);
       assert.deepEqual(errors, []);
     } finally {
       await ctx.close();
