@@ -83,3 +83,18 @@ struct AnswerRoom: Equatable, Sendable {
     /// it scrolls as one, without a yes.
     var under: Double? { yes ? min(answers, room - beginning) : nil }
 }
+
+/// The keyboard's ring on a request's answers, of which a yes may be left out for a while (`AnswerRoom`). It's kept by
+/// the answer's number among all of them, so it never slides to another one as a yes goes or comes back.
+/// `standing`: the numbers of those that stand here now.
+enum AnswerRing {
+    /// Where an arrow takes it; from nowhere, or from one that's left out, to the first that stands.
+    static func moved(_ at: Int?, by: Int, among standing: [Int]) -> Int? {
+        guard !standing.isEmpty else { return at }
+        guard let place = at.flatMap(standing.firstIndex(of:)) else { return standing[0] }
+        return standing[max(0, min(standing.count - 1, place + by))]
+    }
+
+    /// The answer it's on; nil on one that's left out.
+    static func on(_ at: Int?, among standing: [Int]) -> Int? { at.flatMap { standing.contains($0) ? $0 : nil } }
+}
