@@ -12,7 +12,7 @@ import type { Core, SendResult } from './core.ts';
 import type { Says } from './envelope.ts';
 import { withCatalog } from './catalog.ts';
 import { buildLaunch, type LaunchSelection } from './launch.ts';
-import { createWorktree, removeWorktree, type Worktree } from './git.ts';
+import { createWorktree, folderIn, placeIn, removeWorktree, sameFolderIn, type Worktree } from './git.ts';
 import { hasBranch, recreateWorktree as recreateGitWorktree } from './checkouts/git.ts';
 import type { CheckoutsService } from './checkouts/service.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -99,7 +99,7 @@ export class SessionGateway {
     try {
       const out = await this.core.launch({
         preset,
-        cwd: worktree?.path ?? o.cwd,
+        cwd: worktree ? await sameFolderIn(worktree.path, (o.worktree || null)?.root ?? o.cwd) : o.cwd,
         session,
         name: o.name,
         command: plan.command,
@@ -128,7 +128,7 @@ export class SessionGateway {
    * with its idempotency id, and not remembered in your recent prompts.
    */
   sendAs(uid: string, text: string, id: string, by: Says, actorUid?: string | null): Promise<SendResult> {
-    return this.core.send(uid, text, true, undefined, { id, remember: false, by, actorUid });
+    return this.core.send(uid, text, true, undefined, { id, remember: false, by, actorUid, unattended: true });
   }
 
   /** The uid for a session uid or `harness:harnessId`, among the sessions ah knows. */
@@ -213,7 +213,7 @@ export class SessionGateway {
     const wtPath = row?.path ?? (wtMeta?.path ? resolve(wtMeta.path) : null);
     const branch = row?.branch ?? wtMeta?.branch ?? null;
     if (!repoRoot || !(await this.isDir(repoRoot))) return null;
-    const sub = wtPath && absCwd.startsWith(wtPath + '/') ? absCwd.slice(wtPath.length + 1) : '';
+    const sub = (wtPath && (await placeIn(wtPath, absCwd))) || '';
     const subPath = sub ? join(repoRoot, sub) : '';
     const repoDest = subPath && (await this.isDir(subPath)) ? subPath : repoRoot;
     if (branch && wtPath && (await hasBranch(repoRoot, branch))) {
@@ -222,13 +222,17 @@ export class SessionGateway {
     return { mode: 'repo', repoRoot, worktreePath: wtPath, cwd: repoDest, branch: null, fallbackCwd: repoDest };
   }
 
-  /** Recreates a removed worktree from its preserved branch; returns false if git refuses. */
-  async recreateWorktree(repoRoot: string, targetPath: string, branch: string): Promise<boolean> {
+  /**
+   * Recreates a removed worktree from its preserved branch, and says where in it to go on: in `cwd`, or
+   * the nearest folder above it when the branch has none like it any more. Null if git refuses.
+   */
+  async recreateWorktree(repoRoot: string, targetPath: string, branch: string, cwd: string): Promise<string | null> {
     try {
+      const place = (await placeIn(targetPath, cwd)) ?? '';
       await recreateGitWorktree(repoRoot, targetPath, branch, '');
-      return await this.isDir(targetPath);
+      return (await this.isDir(targetPath)) ? await folderIn(targetPath, place) : null;
     } catch {
-      return false;
+      return null;
     }
   }
 }

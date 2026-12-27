@@ -16,7 +16,7 @@ import { useFileDrop } from './useFileDrop.ts';
 import { HostFeaturesContext } from './ModelPicker.tsx';
 import { noFilesFor } from './machines.ts';
 import { toast } from './toast.tsx';
-import { useAsked } from './asks.ts';
+import { useAsked } from './asked.ts';
 import { Icon } from './icons.tsx';
 
 const coarse = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;

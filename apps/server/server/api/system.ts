@@ -12,7 +12,7 @@ import { rebuildFailure, rebuildWeb } from '../rebuild.ts';
 import { applyUpdate, buildWorkspace, checkUpdate, handOver, hostVersion, lastUpdate, migratesBetween, parseRequires, repoRoot, startedFrom, updateInProgress, UpdateError, type Requires, type Running, type UpdateCheck, type UpdateResult } from '../update.ts';
 import { copyDb } from '../db.ts';
 import { execFile, spawn } from 'node:child_process';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import type { Auth } from '../auth.ts';
@@ -157,8 +157,9 @@ export function updater({ root, dist, stateDir, dbPath, listening }: Pick<System
           const dir = join(stateDir, 'backups', 'update');
           const dest = join(dir, `ah-before-${from.slice(0, 12)}.db`);
           try {
-            await rm(dir, { recursive: true, force: true });
             await copyDb(dbPath, dest);
+            // Only once the new one is whole.
+            for (const old of await readdir(dir)) if (join(dir, old) !== dest) await rm(join(dir, old), { recursive: true, force: true });
           } catch (err) {
             throw new UpdateError(500, `Couldn't copy the database before updating: ${(err as Error).message}`, 'backup_failed');
           }

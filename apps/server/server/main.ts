@@ -36,7 +36,7 @@ import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import * as t from './tmux.ts';
-import { createWorktree, changes, projectId } from './git.ts';
+import { createWorktree, changes, projectId, sameFolderIn } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
@@ -354,7 +354,10 @@ const portable = new PortableService(new PortableStore(getDb()), {
     return out;
   },
   removeCopy: (file) => removeCopiedTranscript(file),
-  worktree: (cwd, name, fromRef) => createWorktree(cwd, name, fromRef),
+  worktree: async (cwd, name, fromRef) => {
+    const wt = await createWorktree(cwd, name, fromRef);
+    return { ...wt, cwd: await sameFolderIn(wt.path, cwd) };
+  },
   checkLaunch: async (id, sel) => void (await sessions.checkLaunch(id, sel)),
   fork: async (ref, o) => {
     const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });
@@ -362,7 +365,7 @@ const portable = new PortableService(new PortableStore(getDb()), {
   },
   isDir: (p) => sessions.isDir(p),
   fallbackCwd: (cwd, uid) => sessions.fallbackCwd(cwd, uid),
-  recreateWorktree: (repoRoot, targetPath, branch) => sessions.recreateWorktree(repoRoot, targetPath, branch),
+  recreateWorktree: (repoRoot, targetPath, branch, cwd) => sessions.recreateWorktree(repoRoot, targetPath, branch, cwd),
   uploadDirs: () => [UPLOAD_DIR],
   changed: () => sessions.changed(),
 });
@@ -1849,7 +1852,7 @@ const runner: Runner | null = joined
         registry: core.registry,
         launches,
         settleLaunch: settleHere,
-        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device }),
+        say: (uid, text, o) => core.send(uid, text, o.enter, undefined, { id: o.id, remember: false, actorUid: o.actor, said: o.said, owner: o.person || o.open, person: o.person, device: o.device, unattended: o.unattended }),
         windowOf: async (uid) => {
           const w = (await core.tick()).windows.find((x) => x.uid === uid);
           return w ? { id: w.id, epoch: await tmuxEpoch(), cwd: expandHome(w.cwd) } : null;

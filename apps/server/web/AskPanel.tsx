@@ -124,8 +124,8 @@ export function AskSummary({ w, id }: { w: Win; id?: string }) {
         </dl>
       )}
       {parts.approves && <Approves key={parts.approves} text={parts.approves} command={!!parts.command} />}
-      {/* Where a yes is withheld, DenyOnly says where to give it. */}
-      {parts.cut && !(w.denies && w.ask.unseen) && (
+      {/* With none of its answers in sight, DenyOnly says where to give one. */}
+      {(parts.cut || w.ask.unseen) && !(w.denies && w.ask.unseen && !w.ask.options?.length) && (
         <p className="ask-cut">
           <Icon name="alert" size={16} />
           Part of this may be missing. Read it in the terminal before you answer.
@@ -222,8 +222,9 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
   const asking = nameOf(w);
   useLayoutEffect(() => asksAnew(root.current), [asking]);
   if (!ask) return null;
-  // Its No is Deny's, where a yes is for the terminal.
-  const options = ask.unseen && w.denies ? [] : (ask.options ?? []);
+  const options = ask.options ?? [];
+  // It has a way to the terminal of its own.
+  const denyOnly = !options.length && w.denies;
   const dialog = ask.kind === 'choice' && !ask.questions?.length ? ask.dialog : undefined;
   // Declines the question; the conversation goes on in words, so the box gets the keyboard.
   const asks = dialog?.question ?? ask.questions?.[0]?.question;
@@ -331,10 +332,10 @@ export const AskPanel = forwardRef<AskHandle, Props>(function AskPanel({ w, clie
               </div>
             )
           )}
-          {ask.gate?.back || (onUseTerminal && !w.denies) || !compact ? (
+          {ask.gate?.back || (onUseTerminal && !denyOnly) || !compact ? (
             <div className="actions">
               {ask.gate?.back && <GateBack w={w} client={client} rests={rests ? RESTS : {}} />}
-              <MoreWays onUseTerminal={w.denies ? undefined : onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
+              <MoreWays onUseTerminal={denyOnly ? undefined : onUseTerminal} text={compact ? undefined : terminalTextOf(w)} />
             </div>
           ) : null}
         </>
@@ -435,7 +436,8 @@ const TERMINAL_KEY = /\s*\(esc\)$/i;
 const AGREES = /^(yes|allow|approve|accept|proceed|continue|run|trust|submit)\b/i;
 
 /**
- * A permission picker's rows as buttons. Digits (or the row's own hotkey) pick while focus is here.
+ * A permission picker's rows as buttons. Digits pick while focus is here, by the row's place where its own key is a letter
+ * (Codex's "Yes, proceed (y)"). That letter picks only from a row: on the question it's the first of a message.
  * Once one is sent the rows are aria-disabled, not disabled: focus stays on the answer
  * instead of falling to the page until the prompt goes.
  */
@@ -462,9 +464,10 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
   };
   // A click answers at once, so an answer looks like what it is: a button. A yes is the card's one filled one.
   const lead = AGREES.test(options[0]?.label ?? '');
+  const byDigit = (key: string) => (/^\d$/.test(key) ? options.find((o) => o.key === key) ?? options[Number(key) - 1] : undefined);
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || !group.current) return;
-    const hit = options.find((o) => o.key === e.key.toLowerCase()) ?? options[Number(e.key) - 1];
+    const hit = byDigit(e.key) ?? (group.current.contains(e.target as Node) ? options.find((o) => o.key === e.key.toLowerCase()) : undefined);
     if (hit) {
       e.preventDefault();
       void pick(hit.key);
@@ -480,7 +483,7 @@ function ScreenChoices({ keys, may, w, client, options }: { keys: AskKeys; may: 
     <div className="ask-options" role="group" aria-label="Choices" ref={group} onKeyDown={onKey}>
       {options.map((o, i) => (
         <button key={o.key} className={`ask-option ${i === 0 ? 'first' : ''} ${i === 0 && lead ? 'lead' : ''} ${sent === o.key ? 'on' : ''}`} aria-disabled={!!sent || undefined} {...rests} onClick={() => void pick(o.key)}>
-          <kbd>{o.key.startsWith('nav:') ? i + 1 : o.key.toUpperCase()}</kbd>
+          <kbd>{o.key.startsWith('nav:') || byDigit(`${i + 1}`) === o ? i + 1 : o.key.toUpperCase()}</kbd>
           <span className="ask-row-text">
             <span className="ask-label" dir="auto"><Coded text={o.label.replace(TERMINAL_KEY, '')} /></span>
             {o.description && <span className="ask-desc" dir="auto"><Coded text={o.description} /></span>}

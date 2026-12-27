@@ -147,7 +147,10 @@ version doesn't answer within three minutes, Agent House goes back to the versio
 included, and tells you why.
 
 Before each database change it saves a copy in `~/.local/state/ah/backups/migrate/` and keeps the two
-newest.
+newest. If Agent House is stopped in the middle of a change (a reboot, a power cut), the next start
+puts that copy back and tries again. The copy needs as much free space as the database. Without it, or when
+the database can't be read, Agent House doesn't start: it changes nothing, and says why and where the newest
+copy is.
 
 With [several computers joined together](features.md#several-computers), updating the main one updates the
 others too. Set `"updatesFromHub": false` on a computer to stop that.
