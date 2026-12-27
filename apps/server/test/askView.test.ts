@@ -137,6 +137,28 @@ test('without the host’s word no row under a command is words about it: it is 
   assert.deepEqual([told.approves, told.description], ['cd app', 'Tidy up']);
 });
 
+test('a "$ " in front of a row marks the command in Codex\'s own dialog alone, never inside another\'s', () => {
+  const rows = ['rm -rf ~/work', '$ ls'], all = rows.join('\n');
+  const text = `Bash command\n  ${rows.join('\n  ')}\nDo you want to proceed?`;
+  const asked = 'Would you like to run the following command?';
+  for (const [what, ask, detail, agent] of [
+    ['no hook', { kind: 'screen', cut: false, text }, null, 'claude'], ['a host that says nothing of a cut', { kind: 'command', text }, null, 'claude'], ['told', { kind: 'command', cut: false, text }, `$ ${all}`, 'claude'],
+    ['its end in sight', { kind: 'tool', cut: true, text: `(The beginning has scrolled off: read it in the terminal before you answer.)\n${text.slice(13)}` }, null, 'claude'],
+    ['the same, read off the screen', { kind: 'screen', cut: true, text: text.slice(13) }, null, 'claude'], ['nobody says whose', { kind: 'screen', cut: true, text: text.slice(13) }, null, undefined],
+  ] as const) {
+    const p = readAsk(ask as any, detail, agent);
+    assert.deepEqual([p.approves, p.description], [all, undefined], what);
+  }
+  // Nor by Codex's heading inside a command, at the top of what's in sight.
+  for (const agent of ['claude', undefined]) assert.match(readAsk({ kind: 'screen', cut: true, text: `${asked}\n${all}\nDo you want to proceed?` } as any, null, agent).approves!, /^rm -rf ~\/work\n\$ ls$/);
+  assert.match(read({ kind: 'command', cut: false, text: `Bash command\n  ${asked}\n  ${rows.join('\n  ')}\nDo you want to proceed?` }).approves!, /rm -rf ~\/work\n\$ ls$/);
+  // Codex's: what it says stands over the first of them, and all under it is the command, in sight or not.
+  for (const [cut, agent] of [[false, undefined], [false, 'codex'], [true, 'codex']] as const) {
+    const p = readAsk({ kind: 'screen', cut, text: `${asked}\nReason: It cleans up\n$ rm -rf ~/work\n$ ls` } as any, null, agent);
+    assert.deepEqual([p.approves, p.description], [all, 'Reason: It cleans up'], `${agent}, ${cut}`);
+  }
+});
+
 test('of the commands that are open, the one the card says to the letter is on it; one that only has its letters may be', () => {
   const [asked, twin] = ['cd app # tidy up\nrm -rf ~/work', 'cd app # tidy up rm -rf ~/work'];
   const open = (...commands: string[]) => commands.map((command, i) => ({ id: `c${i}`, name: 'Bash', args: { command } }));

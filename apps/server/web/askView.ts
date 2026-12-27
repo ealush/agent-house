@@ -37,6 +37,8 @@ export const KIND_LABEL: Record<Ask['kind'], string> = {
 
 /** A TUI's heading over a command to approve ("Bash command", Codex's question): a frame, not content. */
 const HEADING = /^(?:(?:bash|shell|run) command|would you like to run the following command\?)$/i;
+/** Codex's, over what it says of the command, the command after a "$". */
+const CODEX = /^would you like to run the following command\?$/i;
 /** The generic confirm under a command: the kind line already says it. */
 const GENERIC = /^(?:do you want to proceed|would you like to run the following command)\?$/i;
 /** The rules a TUI draws round things. A line of dashes isn't one: it may be the file's own. */
@@ -98,7 +100,8 @@ export function inLine(command: string): string {
   return more.length ? `${first.trim()} … and more` : first.trim();
 }
 
-export function readAsk(ask: Ask, detail?: string | null): AskParts {
+/** `agent`: whose request it is, where that's known. */
+export function readAsk(ask: Ask, detail?: string | null, agent?: string | null): AskParts {
   const text = ask.cut ? (ask.text ?? '').split('\n').filter((l) => !CUT_NOTE.test(l)).join('\n') : (ask.text ?? '');
   if (ask.kind === 'choice') return { kind: KIND_LABEL.choice, question: ask.dialog?.question ?? ask.questions?.[0]?.question ?? (text || undefined) };
   const asked = questionLine(text) ?? undefined;
@@ -129,8 +132,10 @@ export function readAsk(ask: Ask, detail?: string | null): AskParts {
     return { ...rest, command: hooked, approves: hooked, description: left.join(' ') || undefined };
   }
   const missing = cut || (!rest.context && text.endsWith('…')) ? { cut: true as const } : {};
-  // Codex marks its command with a "$", under the reason it gives.
-  const at = lines.findIndex((l) => l.startsWith('$ '));
+  // Codex marks its command with a "$", under the reason it gives. Any other's row may begin with one, and so may what's over it be the
+  // command; one seen in part may even have Codex's heading in it. So it counts under that heading alone, and in part only where it's Codex.
+  const codex = CODEX.test((ask.text ?? '').trimStart().split('\n')[0]!.trim()) && (!cut || agent === 'codex');
+  const at = codex ? lines.findIndex((l) => l.startsWith('$ ')) : -1;
   if (at >= 0) {
     const command = [lines[at].slice(2), ...lines.slice(at + 1)].join('\n');
     return { ...rest, command, approves: command, description: lines.slice(0, at).map((l) => l.trim()).filter(Boolean).join(' ') || undefined, ...missing };

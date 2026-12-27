@@ -47,7 +47,7 @@ const ending = (text: string) => {
 };
 
 function asking(w: Win): ReactNode {
-  const ask = readAsk(w.ask!, w.detail);
+  const ask = readAsk(w.ask!, w.detail, w.agent);
   if (ask.cut) return CUT_LINE;
   if (ask.command)
     return (
