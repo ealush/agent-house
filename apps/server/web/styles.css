@@ -2978,6 +2978,11 @@ a.btn {
   font-weight: 400;
 }
 
+/* A session that's here in a moment says nothing first (AfterABeat's wait). */
+.hint.opening {
+  animation: fade-in var(--dur-fade) var(--delay-word) backwards;
+}
+
 .spacer {
   flex: 1;
 }
