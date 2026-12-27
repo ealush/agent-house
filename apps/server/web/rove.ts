@@ -184,7 +184,9 @@ export function keepListFocus(): () => void {
     const usable = (x: HTMLElement) => !x.hasAttribute('disabled') && x.getClientRects().length > 0 && x.closest('[data-rove]') === box;
     const at = Math.min(index, list.length - 1);
     const next = list.slice(at).find(usable) ?? list.slice(0, at).reverse().find(usable);
-    if (next) handTo(next);
+    // The page stays where you left it: the item is still drawn where it glides from (useFlip.ts), and scrolling to
+    // that took everything else along.
+    if (next) handTo(next, { preventScroll: true });
   });
   const onClick = (e: MouseEvent) => {
     if (!given?.el.contains(e.target as Node) || mayAnswer(given.at)) return;
