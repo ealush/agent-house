@@ -157,6 +157,41 @@ test('fork end to end: copied transcript, own worktree, lineage, honest refusals
   }
 });
 
+test('a fork of a session in a folder of the project is in that folder of its worktree, its conversation too', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-fork-it-'));
+  const app = join(dir, 'files', 'proj', 'packages', 'app');
+  mkdirSync(app, { recursive: true });
+  const repo = join(dir, 'files', 'proj');
+  git(repo, 'init', '-q');
+  writeFileSync(join(app, 'a.txt'), 'one\n');
+  git(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'add', '.');
+  git(repo, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'first');
+  const id = '33333333-2222-3333-4444-555555555555';
+  const bucket = join(dir, 'claude', 'projects', encode(app));
+  mkdirSync(bucket, { recursive: true });
+  writeFileSync(join(bucket, `${id}.jsonl`), `{"type":"user","isSidechain":false,"cwd":"${app}","sessionId":"${id}","message":{"role":"user","content":"fix the app"}}\n`);
+  const claude = echoAgent(dir, 'claude');
+  const ah = await startAh({ auth: { mode: 'off' }, idleAfter: 1, presets: [{ id: 'claude', name: 'Claude Code', command: claude, resume: claude, resumeId: claude, feed: 'claude', match: '^claude$' }] }, dir);
+  try {
+    const resumed = await http(ah, 'POST', `/api/sessions/${encodeURIComponent(`claude:${id}`)}/resume`);
+    assert.equal(resumed.status, 201, resumed.body);
+    const parent = resumed.json().uid;
+    const windowOf = async (uid: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: any) => w.uid === uid);
+    await until(async () => ['idle', 'attention'].includes((await windowOf(parent))?.status), 15000, 'parent ready to fork');
+    const forked = await http(ah, 'POST', `/api/sessions/${parent}/fork`, { body: { name: 'app risky' } });
+    assert.equal(forked.status, 201, forked.body);
+    const out = forked.json();
+    const there = join(out.worktree, 'packages', 'app');
+    await until(async () => !!(await windowOf(out.uid)), 10000, 'the fork is live');
+    assert.equal((await windowOf(out.uid)).cwd, there);
+    // The agent looks for a conversation under the folder it's started in.
+    const copy = readFileSync(join(dir, 'claude', 'projects', encode(there), `${out.harnessId}.jsonl`), 'utf8');
+    assert.ok(copy.includes(`"cwd":"${there}"`), copy);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
 test("a Muse fork follows the conversation Muse makes of the copy, not the copy", async () => {
   const dir = mkdtempSync(join(tmpdir(), 'ah-fork-it-'));
   const repo = join(dir, 'files', 'proj');

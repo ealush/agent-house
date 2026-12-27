@@ -13,7 +13,7 @@ import { holdKeyboard } from './holdKeyboard.ts';
 import { noteTitle, type Note, type NotesBook } from './notes.ts';
 import { age, look } from './agents.ts';
 import { frontAgents } from './frontAgents.ts';
-import { useKeepChosen } from './heldPick.ts';
+import { useKeepChosen } from './heldList.ts';
 import {
   ApiError,
   waitForWindow,
@@ -27,7 +27,8 @@ import {
   type State,
   type Win,
 } from './api.ts';
-import { askConfirm, canUndoDelete, offerUndo, sayNotStarted } from './ask.tsx';
+import { askConfirm, canUndoDelete, offerUndo } from './ask.tsx';
+import { sayNotStarted } from './askMore.ts';
 import { copyText } from './selection.ts';
 import { errorText } from './errors.ts';
 import { sendAgain } from './outbox.ts';

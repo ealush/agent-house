@@ -8,6 +8,7 @@ import { ensureMigrated, getDb } from './db.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import type { WindowView } from './sessions.ts';
 import { classify, transcriptErrors, progressed } from './recovery/classify.ts';
+import type { Entry } from './feed/schema.ts';
 
 test('classify: limits with their reset, provider trouble, network, credentials, and the unknown', () => {
   assert.deepEqual(classify('Claude AI usage limit reached|1763112000'), { reason: 'rate_limit', retryable: true, text: 'Claude AI usage limit reached|1763112000', resetsAt: 1763112000 });
@@ -47,6 +48,8 @@ test('a crashed agent’s window that still looks busy isn’t the agent working
     record: () => rec as never,
     transcript: async () => null,
     readLines: async () => ({ size: 0, lines: [] }),
+    entries: async () => null,
+    version: async () => null,
     fresh: async () => false,
     send: async () => ({ outcome: 'sent' }),
     resume: async () => {},
@@ -75,6 +78,8 @@ test('a limit that’s over while the window only looks busy is still continued;
     record: () => ({ id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} }) as never,
     transcript: async () => ({ adapter: 'claude', file: 'f' }) as never,
     readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
+    entries: async () => null,
+    version: async () => null,
     fresh: async () => true,
     send: async (_uid, text) => (sent.push(text), { outcome: 'sent' }),
     resume: async () => {},
@@ -116,6 +121,8 @@ test('an attempt that comes due while ah is down gets the same half minute, from
         record: () => ({ id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} }) as never,
         transcript: async () => ({ adapter: 'claude', file: 'f' }) as never,
         readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
+        entries: async () => null,
+        version: async () => null,
         fresh: async () => true,
         send: async (_uid, text) => (sent.push(text), { outcome: 'sent' }),
         resume: async () => {},
@@ -139,5 +146,97 @@ test('an attempt that comes due while ah is down gets the same half minute, from
     later(settles ? 5 : 11);
     await engine.tick(w(settles ? 'idle' : 'busy'));
     assert.deepEqual([sent, engine.view('claude:c1')?.state], settles ? [['Go on'], 'resuming'] : [[], undefined], settles ? 'continued once it’s quiet' : 'half a minute at work is work');
+  }
+});
+
+/** An engine with automatic recovery on, whose agent's conversation is what the test says it is. */
+async function engineOn(harness: string, o: { lines?: string[]; entries?: Entry[] }) {
+  const path = join(mkdtempSync(join(tmpdir(), 'ah-recovery-')), 'ah.db');
+  await ensureMigrated(path);
+  const did: string[] = [];
+  let looks = 0;
+  const engine = new RecoveryEngine(getDb(path), {
+    config: () => ({ auto: true, prompt: 'Go on', backoffSeconds: 0, maxBackoffSeconds: 0, jitterSeconds: 0, maxAttempts: 5, maxActionsPerMinute: 10 }) as never,
+    record: () => ({ id: 'u1', harness, harnessId: 'c1', meta: {} }) as never,
+    transcript: async () => ({ adapter: harness, file: 'f' }) as never,
+    // A database read as lines is noise, of a size that says nothing.
+    readLines: async (_f, from) => (o.lines ? { size: o.lines.length, lines: o.lines.slice(from) } : { size: 4096, lines: [] }),
+    entries: async () => (looks++, o.entries ?? null),
+    version: async () => ({ version: JSON.stringify(o.entries ?? null), settled: true }),
+    fresh: async () => true,
+    send: async () => (did.push('Go on'), { outcome: 'sent' }),
+    resume: async () => {},
+    restartInPlace: async () => (did.push('restart'), true),
+    queueIds: () => [],
+    alert: () => {},
+    changed: () => {},
+  });
+  const tick = (agent: string | null, status: string, more: object = {}) => engine.tick([{ uid: 'u1', agent, status, harnessId: 'c1', ...more } as unknown as WindowView]);
+  return { did, tick, looks: () => looks, state: () => engine.view(`${harness}:c1`)?.state };
+}
+const muse = (event: object) => JSON.stringify({ payload_type: 'runtime.session', payload: { kind: 'run', event } });
+
+test('an agent ah reads line by line is told to go on once, and left alone when it has: any of them, not only Claude Code and Codex', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
+  const lines = [muse({ kind: 'started', prompt: 'Fix it' }), muse({ kind: 'assistant_message_committed', text: 'On it' })];
+  const { did, tick, state } = await engineOn('muse', { lines });
+  const upTo = async (what: string[]) => {
+    for (let i = 0; i < 20 && did.length < what.length; i++) {
+      later(10);
+      await tick(did.includes('restart') ? 'muse' : null, 'idle');
+    }
+    assert.deepEqual(did, what);
+  };
+  await tick('muse', 'busy');
+  await tick(null, 'idle'); // it crashed
+  await upTo(['restart', 'Go on']);
+  lines.push(muse({ kind: 'started', prompt: 'Go on' }));
+  await tick('muse', 'busy');
+  assert.equal(state(), 'resuming', 'the message itself is no answer to it');
+  lines.push(muse({ kind: 'assistant_message_committed', text: 'Done: it’s fixed' }));
+  await tick('muse', 'idle');
+  assert.equal(state(), undefined, 'it answered');
+  for (let i = 0; i < 12; i++) {
+    later(601);
+    await tick('muse', 'idle');
+  }
+  assert.deepEqual(did, ['restart', 'Go on'], 'finished, and not told to go on again');
+});
+
+test('an agent whose conversation is a database is seen going on too, by when it answered', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const later = (s: number) => t.mock.timers.setTime(Date.now() + s * 1000);
+  const entry = (seq: number, role: Entry['role'], text: string): Entry => ({ seq, id: String(seq), role, step: 'message', at: Date.now(), parts: [{ type: 'text', text }] });
+  for (const how of ['continued', 'by you', 'refused'] as const) {
+    const entries = [entry(1, 'user', 'Fix it'), entry(2, 'assistant', 'On it')];
+    const { did, tick, state, looks } = await engineOn('gemini', { entries });
+    later(30);
+    const limit = { limit: 'Quota reached · resets 11am', limitResetsAt: Math.floor(Date.now() / 1000) + 3600 };
+    await tick('gemini', 'idle', limit);
+    assert.equal(state(), 'scheduled');
+    for (let i = 0; i < 5; i++) await tick('gemini', 'idle', limit);
+    assert.ok(looks() <= 1, `read again only when it has changed: ${looks()} times`);
+    if (how === 'by you') {
+      // Another account, another model: it answered before the reset.
+      later(60);
+      entries.push(entry(3, 'user', 'try now'), entry(4, 'assistant', 'Done'));
+      await tick('gemini', 'idle', limit);
+      assert.equal(state(), undefined, 'you moved it on');
+    }
+    later(3700);
+    await tick('gemini', 'idle');
+    assert.deepEqual(did, how === 'by you' ? [] : ['Go on'], how);
+    later(5);
+    entries.push(entry(5, 'user', 'Go on'));
+    if (how === 'continued') entries.push(entry(6, 'assistant', 'Done: it’s fixed'));
+    await tick('gemini', 'idle');
+    for (let i = 0; i < 3; i++) {
+      later(601);
+      await tick('gemini', 'idle');
+      await tick('gemini', 'idle');
+    }
+    if (how === 'refused') assert.ok(did.length > 1, 'no answer: tried again');
+    else assert.deepEqual([did.length, state()], [how === 'by you' ? 0 : 1, undefined], how);
   }
 });

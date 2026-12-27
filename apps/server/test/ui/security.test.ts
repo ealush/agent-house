@@ -282,6 +282,24 @@ test("phone: Security shows what follows the devices only once it knows them, so
   await ctx.close();
 });
 
+test('phone: an app left only its alerts says so, with the day they end, and signing it out says what stops', { skip, timeout: 60_000 }, async () => {
+  const ctx = await signedIn({ ...devices['iPhone 13'] });
+  const page = await ctx.newPage();
+  await page.route('**/api/auth/overview', async (r) => {
+    const o = await (await r.fetch()).json();
+    o.sessions.unshift({ ...o.sessions[0], id: 'idle', label: 'Old iPhone', via: 'native', current: false, native: true, alertsOnly: true, expiresAt: new Date(2031, 4, 9, 12).getTime() });
+    return r.fulfill({ json: o });
+  });
+  await page.goto(`http://localhost:${ah.port}/#settings/security`, { waitUntil: 'networkidle' });
+  const row = page.locator('.sec-row', { hasText: 'Old iPhone' });
+  await row.getByText(/^alerts only, until (9 May|May 9) · last seen /).waitFor();
+  assert.equal(await page.getByText(/alerts only/).count(), 1, 'nobody else');
+  await shot(page, 'security-4-alerts-only.png');
+  await row.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog').getByText('Its alerts stop now.', { exact: true }).waitFor();
+  await ctx.close();
+});
+
 test('desktop: an API token is made with its name and its secret shown once; Revoke and Sign out ask first', { skip, timeout: 90_000 }, async () => {
   const other = await signIn(ah, 'Old phone · Safari');
   const ctx = await signedIn({ viewport: { width: 1440, height: 900 }, permissions: ['clipboard-read', 'clipboard-write'] });

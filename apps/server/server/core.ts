@@ -32,7 +32,7 @@ import { boxHolds } from './imagePaths.ts';
 import * as t from './tmux.ts';
 import { descendants, procTree } from './procs.ts';
 import { settledWithin, stoppingNow } from './stopping.ts';
-import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, listWorktrees, mainRepo, removeWorktree, removeWorktreesBulk, GitError, type Worktree } from './git.ts';
+import { restoreSnapshot as restoreSnapshotFiles, createWorktree, headInfo, listWorktrees, mainRepo, removeWorktree, removeWorktreesBulk, sameFolderIn, GitError, type Worktree } from './git.ts';
 import { invalidateSize } from './size.ts';
 import { SnapshotStore, type SnapshotInfo } from './snapshots.ts';
 import { TurnSnapshots } from './turnSnapshots.ts';
@@ -214,7 +214,7 @@ export type CoreConnections = {
   port?: () => number;
   /** Called when a Chief session starts, resumes, or is promoted to ensure Space event wakes exist. */
   /** Says something to a session on another host of this House (server/hosts/elsewhere.ts). */
-  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
+  sayElsewhere?: (uid: string, m: { text: string; /** Who said it, when it wasn't you. */ from: MessageFrom | null; enter: boolean; id?: string; /** The request it answers. */ prompt?: string; actor: string | null; mode: 'control' | 'upward_communicate'; person?: true; device?: string; unattended?: true }) => Promise<SendResult>;
   onChiefActive?: (o: { uid: string; space: string | null }) => Promise<void> | void;
   /** Called when a Chief session is demoted so its auto-subscribed wakes are cancelled. */
   onChiefInactive?: (uid: string) => Promise<void> | void;
@@ -238,10 +238,13 @@ const GATE_FIRST: Record<GateKind, string> = {
   setup: 'answer the screen in front of its prompt first',
 };
 
+/** Whether a message is one key, as a row is picked by. */
+const oneKey = (text: string) => /^[0-9a-z]$/i.test(text.trim());
+
 /** The picker row a message names by its key ("2", "y"); a cursor list's rows by their number. */
 export function pickerRow(options: ScreenOption[] | undefined, text: string): ScreenOption | undefined {
   const typed = text.trim().toLowerCase();
-  if (!options?.length || !/^[0-9a-z]$/.test(typed)) return undefined;
+  if (!options?.length || !oneKey(typed)) return undefined;
   return options.find((o, i) => o.key === typed || (o.key.startsWith('nav:') && String(i + 1) === typed));
 }
 
@@ -337,6 +340,8 @@ export type SendOptions = {
   /** A person signed in said it, on `device` (`choose`). */
   person?: boolean;
   device?: string | null;
+  /** The request its sender saw (`askId`): as an answer it's for that one and no other. */
+  prompt?: string;
   /** Said by a program (a job, a continuation): whoever's words they are, nobody sees what it meets there. */
   unattended?: boolean;
 } & ({ by: Says } | { /** From this host's hub: who said it, or null for the owner. */ said: MessageFrom | null; /** The hub says the owner asks. */ owner: boolean });
@@ -1464,7 +1469,7 @@ export class Core {
     }
     await this.tick();
     const forkUid = o.uid ?? this.registry.freshId();
-    const { copied, wt, head, name, checkoutId, checkoutEnv, rollbackCheckout } = await this.withInput(parent.uid, async () => {
+    const { copied, wt, at, head, name, checkoutId, checkoutEnv, rollbackCheckout } = await this.withInput(parent.uid, async () => {
       const live = (await this.current()).windows.find((w) => w.uid === parent.uid);
       const found = (await discover()).find((x) => x.harness === parent.harness && x.harnessId === parent.harnessId);
       if (!found) throw new CoreError(422, 'no transcript found for this conversation; it may have been cleared or rotated');
@@ -1476,6 +1481,8 @@ export class Core {
 
       const name = (o.name?.trim() || `${live?.title || parent.title} (fork)`).slice(0, 80);
       let wt: Worktree;
+      /** Where in it the fork works: its parent's folder. */
+      let at: string;
       let checkoutId: string | null = null;
       let checkoutEnv: Record<string, string> = {};
       let rollbackCheckout: () => Promise<void> = async () => {};
@@ -1490,11 +1497,13 @@ export class Core {
             fromRef: head.head,
           });
           wt = acq.worktree!;
+          at = acq.cwd;
           checkoutId = acq.checkoutId;
           checkoutEnv = acq.env;
           rollbackCheckout = acq.rollback;
         } else {
           wt = await createWorktree(cwd, name, head.head);
+          at = await sameFolderIn(wt.path, cwd);
           rollbackCheckout = async () => {
             await removeWorktree(wt.path, true).catch(() => {});
           };
@@ -1508,7 +1517,7 @@ export class Core {
       let copied: { harnessId: string; file: string } | null = null;
       if (!native) {
         try {
-          copied = await copyTranscript(parent.harness, found.file, wt.path);
+          copied = await copyTranscript(parent.harness, found.file, at);
           this.copied(copied.file);
         } catch (err) {
           await rollbackCheckout();
@@ -1516,13 +1525,13 @@ export class Core {
           throw new CoreError(500, `fork failed while copying the conversation: ${(err as Error).message}`);
         }
       }
-      return { copied, wt, head, name, checkoutId, checkoutEnv, rollbackCheckout };
+      return { copied, wt, at, head, name, checkoutId, checkoutEnv, rollbackCheckout };
     });
 
     const parentChosen = parent.rec ? chosenSpace(parent.rec.meta) : undefined;
-    const forkSpaceLookup = parentChosen === undefined ? this.spaceOfDir(wt.path) : parentChosen;
+    const forkSpaceLookup = parentChosen === undefined ? this.spaceOfDir(at) : parentChosen;
     const preparedSpace = forkSpaceLookup && this.prepareSpaceContext
-      ? await this.prepareSpaceContext(forkSpaceLookup, wt.path, { explicit: true }).catch(() => null)
+      ? await this.prepareSpaceContext(forkSpaceLookup, at, { explicit: true }).catch(() => null)
       : null;
     const inherited = parent.rec ? resumeSelection(parent.rec.meta as Record<string, unknown>) : {};
     const sel = { mode: o.mode ?? inherited.mode, model: o.model ?? inherited.model, effort: o.effort ?? inherited.effort };
@@ -1568,7 +1577,7 @@ export class Core {
     try {
       out = await this.launch({
         preset,
-        cwd: wt.path,
+        cwd: at,
         session,
         name,
         command,
@@ -1695,17 +1704,23 @@ export class Core {
       return this.sendElsewhere(there, text, enter, controlMode, o, actorUid, owner);
     }
     const target = await this.resume(ref);
-    const state = target.resumed ? await this.tick() : await this.current();
+    /** Not a message: what picks a row of the request its sender saw. Its screen is read now, not as it last was. */
+    const picks = !!o.prompt && enter && oneKey(text);
+    const state = target.resumed || picks ? await this.tick() : await this.current();
     // A message that is just one of the picker's keys ("2", "y") picks that row, as
     // typing it in the terminal would; anything else waits for the picker to go. Never what ah
     // says itself: your answer to one question ("2") isn't one to whatever it asks now.
     const shown = state.windows.find((w) => w.id === target.windowId);
+    // One key for a request that's gone is no message either: it would wait in line, or start a turn of one letter.
+    if (picks && (shown?.status !== 'waiting' || shown.askId !== o.prompt)) {
+      throw shown?.status === 'waiting' ? new CoreError(409, 'it is asking something else now', 'prompt_changed') : new CoreError(409, 'it is no longer waiting', 'not_waiting');
+    }
     const row = enter && from0?.by !== 'ah' && !target.resumed && shown?.agent && shown.status === 'waiting' ? pickerRow(shown.ask?.options, text) : undefined;
     if (row) {
       if (controlMode === 'upward_communicate') {
         throw new CoreError(403, 'unidirectional control: a child session cannot answer its supervisor\'s prompt', 'upward_control_denied');
       }
-      await this.choose(shown!.uid, row.key, actorUid, undefined, o.person === true && !from0, o.device, owner && !from0 && (o.unattended ? 'unattended' : true));
+      await this.choose(shown!.uid, row.key, actorUid, o.prompt, o.person === true && !from0, o.device, owner && !from0 && (o.unattended ? 'unattended' : true));
       if (o.id) this.queues.noteDelivered(shown!.uid, o.id);
       return queuedForGood(this.registry, shown!.uid, { outcome: 'delivered', windowId: target.windowId, resumed: false, queued: 0 });
     }
@@ -1767,6 +1782,8 @@ export class Core {
         // Yours from the command line waits in line behind a picker, as ah's own does: only what would answer it now is refused.
         if (actorUid || (asking && from0?.by !== 'ah')) this.guard(w, actorUid, owner);
       }
+      // Words are typed as the answer to what it asks: not to another question than the one they were written for.
+      if (asking && enter && o.prompt && w.askId !== o.prompt) throw new CoreError(409, 'it is asking something else now', 'prompt_changed');
       if (asking && enter && !this.answers.claim(w.uid, w.askId ?? null, Date.now())) throw new CoreError(409, 'that question was just answered', 'already_answered');
       const answering = asking;
       // One not yet seen in the conversation goes first: this one waits its turn behind it.
@@ -2033,7 +2050,7 @@ export class Core {
     const by = saysOf(o);
     const from = enter && rec.harness !== 'shell' && typeof by !== 'string' ? this.senderOf(by, await this.published(), rec.id) : null;
     // Signed there: only its own host can tell a message ah wrapped from words that look like one.
-    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}), ...(o.unattended ? { unattended: true as const } : {}) });
+    const out = await this.sayElsewhere!(rec.id, { text, from, enter, ...(o.id ? { id: o.id } : {}), ...(o.prompt ? { prompt: o.prompt } : {}), actor: actorUid, mode, ...(actorUid || from ? {} : o.person ? { person: true as const, ...(o.device ? { device: o.device } : {}) } : owner ? { open: true as const } : {}), ...(o.unattended ? { unattended: true as const } : {}) });
     if (o.remember !== false && yours(o)) this.remember(text);
     return out;
   }
