@@ -299,7 +299,7 @@ export function checkApprovalGuardrail(ask: Ask | null | undefined, /** The sess
   const text = ask.text ?? '';
   if (ask.cut) return { rule: 'not_seen_whole', reason: "the beginning of what it asks about has scrolled off its screen, so it can't be checked: forward this prompt to the user instead" };
   // All of it, and what may be Codex's command by itself: a "#" in the reason its agent gives would leave out all that's under it.
-  const ways = [text, ...(codexCommands(text) ?? [])].map((t) => readings(madeFolders(t)));
+  const ways = [text, ...(codexCommands(text) ?? []).map((its) => its.text)].map((t) => readings(madeFolders(t)));
   if (ways.includes(null) || ways.flat().reduce((n, t) => n + t!.length, 0) > CHECKED_WORK) return TOO_LONG;
   // What lands on the trunk is the owner's (trunk.ts), and so is what can't be undone.
   let broken: string | undefined;

@@ -1316,47 +1316,75 @@ export function deedOf(text: string, { cwd = null, places = NO_PLACES, exact = n
   const head = drawn[from]!.trim();
   const command = /^bash command(?:\s+·\s+from\s.*)?$/i.test(head);
   const marked = codexCommands(text);
-  if (underCodex(drawn, from) < 0) {
+  if (!underCodex(drawn, from)) {
     let asks = true;
     const changed = command ? null : caught(() => void (asks = !changes(drawn.slice(from).map((l) => l.trim()), new Judge(cwd, places))));
     const its = changed ?? (asks ? judged(drawn.slice(command ? from + 1 : from), found) : null);
     if (its || !marked) return its;
   }
   if (!marked?.length) return 'unread';
-  for (const its of marked) {
-    const deed = judged(its.split('\n'), found);
+  for (const { text: its, typed } of marked) {
+    let deed = typed ? null : judged(its.split('\n'), found);
+    // Typed into what runs there: a shell, Python or Node, and nothing says which.
+    if (typed) for (const by of ['', 'python3 -c ', 'node -e ']) deed ??= found(by ? `${by}'${its.replaceAll("'", "'\\''")}'` : its);
     if (deed) return deed;
   }
   return null;
 }
 
-/** Codex's question over a command, with what the agent says of it under that, and then the command after a "$". */
-const CODEX_ASKS = 'would you like to run the following command?';
-/** The most rows that begin with a "$" which are each judged; with more, nobody but the owner says yes. */
+/**
+ * Codex's questions (0.180) over what runs, with what the agent says of it under that: a command, after a "$", and what is typed into
+ * a terminal that already runs, after "Input:". Its others name no command: edits, permissions, network access, a server's tool.
+ */
+const CODEX_ASKS = /^would you like to (?:run the following command|(send input to (?:terminal \d+|the existing terminal)))\?$/i;
+/** The most rows that begin so which are each judged; with more, nobody but the owner says yes. */
 const MARKED_MOST = 12;
-/** The row under that question, where it begins at row `k`: a narrow window breaks it in two. Else -1. */
-function underCodex(rows: string[], k: number): number {
+/** The row under that question, where it begins at row `k`: a narrow window breaks it. `typed`: it's of input. */
+function underCodex(rows: string[], k: number): { at: number; typed: boolean } | null {
   let said = '';
-  for (let i = k; i < rows.length; i++) {
-    const row = rows[i]!.trim().toLowerCase();
-    said = said ? `${said} ${row}` : row;
-    if (said === CODEX_ASKS) return i + 1;
-    if (!row || !CODEX_ASKS.startsWith(said)) return -1;
+  for (let i = k; i < k + 4 && rows[i]?.trim(); i++) {
+    said = `${said} ${rows[i]!.trim()}`.trim();
+    const is = CODEX_ASKS.exec(said);
+    if (is) return { at: i + 1, typed: !!is[1] };
   }
-  return -1;
+  return null;
 }
 
+/** `typed`: what a terminal gets, line by line as it was told, with no break of the window's in it. */
+type Marked = { text: string; typed: boolean };
 /**
- * Under Codex's question, all that may be the command: from each row that begins with a "$" to the end. Which of them is it nobody can
- * say, for the agent wrote what stands over it: each is judged, so its words can only make that stricter. Empty: none, or too many;
- * null: not Codex's.
+ * Under Codex's question, all that may be the command: from each row that begins with its mark to the end. Which of them is it nobody can
+ * say, for the agent wrote what stands over it: each is judged, so its words can only make that stricter. Empty: none, too many, or
+ * one that can't be read; null: not Codex's.
  */
-export function codexCommands(text: string): string[] | null {
+export function codexCommands(text: string): Marked[] | null {
   const rows = text.split('\n').map((l) => l.trimEnd());
-  const under = rows.map((_, k) => underCodex(rows, k)).find((k) => k > 0);
+  const under = rows.map((_, k) => underCodex(rows, k)).find((k) => k);
   if (!under) return null;
-  const marked = rows.flatMap((l, k) => (k >= under && /^\s*\$(?:\s|$)/.test(l) ? [k] : []));
-  return marked.length > MARKED_MOST ? [] : marked.map((k) => [rows[k]!.replace('$', ' '), ...rows.slice(k + 1)].join('\n'));
+  const marked = rows.flatMap((l, k) => (k >= under.at && (under.typed ? /^\s*input:(?:\s|$)/i : /^\s*\$(?:\s|$)/).test(l) ? [k] : []));
+  if (marked.length > MARKED_MOST) return [];
+  if (!under.typed) return marked.map((k) => ({ text: [rows[k]!.replace('$', ' '), ...rows.slice(k + 1)].join('\n'), typed: false }));
+  const typed = marked.map((k) => typedIn([rows[k]!.replace(/input:/i, ''), ...rows.slice(k + 1)]));
+  return typed.includes(null) ? [] : typed.flatMap((ways) => ways!.map((way) => ({ text: way, typed: true })));
+}
+
+/** Rows of what is typed that are read: each may be broken inside a word. */
+const TYPED_ROWS = 40;
+/** What Codex shows as `"npm test\n"`, in each way the window may have broken it; null when that can't be read, or leaves a line half typed. */
+function typedIn(drawn: string[]): string[] | null {
+  const rows = drawn.map((l) => l.trim()).filter(Boolean);
+  if (rows.length > TYPED_ROWS) return null;
+  const ways = rows.map((_, broken) => rows.map((l, k) => (k === rows.length - 1 ? l : l + (k === broken - 1 ? '' : ' '))).join(''));
+  const typed = ways.map((way) => {
+    if (!/^"(?:[^"\\]|\\.)*"$/.test(way)) return null;
+    // Ctrl+C alone ends what runs there. Any other key without a sign may call back an earlier line, or fill one in.
+    if (/^"\\u(?:\{0*3\}|0003)"$/.test(way)) return '';
+    const own = way.slice(1, -1).replace(/\\([^nr"'\\])|\\(.)/g, (_, key?: string, sign?: string) => (key ? '\0' : /[nr]/.test(sign!) ? '\n' : sign!));
+    if (own.includes('\0') || (own && !own.endsWith('\n'))) return null;
+    // Where that terminal stands by now nobody can say.
+    return own && `cd "$ELSEWHERE"\n${own}`;
+  });
+  return typed.includes(null) || !typed.length ? null : (typed as string[]);
 }
 
 /** What of a command is the owner's, by its rows as drawn. */
@@ -1375,7 +1403,8 @@ function judged(drawn: string[], found: (code: string) => Deed | null): Deed | n
   if (joined && (first || !SOFT.has(joined))) return joined;
   for (let k = 0; k < rows.length - 1; k++) {
     const broken = fills(k, 0) ? found(one(k)) : null;
-    if (broken && !SOFT.has(broken)) return broken;
+    // A key's path may be what the window broke.
+    if (broken && broken !== 'unread') return broken;
   }
   return null;
 }
