@@ -11,7 +11,7 @@ import { copyText } from './selection.ts';
 import { autoCopySelection } from './copyOnSelect.ts';
 import { terminalArrow } from './terminalKeys.ts';
 import { optionWrites } from './shortcuts.ts';
-import { TerminalLook } from './terminalLook.ts';
+import { rowsEnd, TerminalLook } from './terminalLook.ts';
 import { subscribeTheme, terminalFont, terminalTheme } from './theme.ts';
 
 // WebGL is fastest on desktop, but mobile Safari drops GL contexts when backgrounded
@@ -28,6 +28,8 @@ export type TerminalHandle = {
   focus: () => void;
   /** A card lies over its lowest `px`: its last words stand over the card. Never by its size, which the host is told. */
   cover: (px: number) => void;
+  /** How high one of its rows is. */
+  row: () => number;
   /** The words selected on its screen, if any. */
   selection: () => string;
 };
@@ -70,6 +72,8 @@ type Live = {
   ws: () => WebSocket | null;
   send: (data: string) => void;
   cover: (px: number) => void;
+  row: () => number;
+  typed: (data: string) => void;
   dispose: () => void;
   timer?: number;
 };
@@ -148,9 +152,8 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     const line = covered > 0 ? row() : 0;
     if (line) {
       const { active } = t.buffer;
-      let end = t.rows;
-      while (end > active.cursorY + 1 && !active.getLine(active.viewportY + end - 1)?.translateToString(true)) end--;
-      look.stand(Math.floor((el.clientHeight - covered) / line), end);
+      const end = rowsEnd(t.rows, (at) => active.getLine(active.viewportY + at)?.translateToString(true) ?? '');
+      look.stand(Math.floor((el.clientHeight - covered) / line), Math.max(end, active.cursorY + 1));
     } else look.stand(null, 0);
     const at = look.up ? `translateY(${-look.up * line}px)` : '';
     if (el.style.transform !== at) el.style.transform = at;
@@ -162,6 +165,12 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
     const rest = look.drag(rows);
     raise();
     return rest;
+  };
+  /** You typed: what you type is in sight. Not for what xterm answers tmux by itself, nor a mouse's report. */
+  const typed = (d: string) => {
+    if (covered <= 0 || /^\x1b(?:\[(?:[<?>MIO]|\d+;\d+R)|[P\]])/.test(d)) return;
+    look.settle();
+    raise();
   };
   let wheeled = 0;
   t.attachCustomWheelEventHandler((e) => {
@@ -193,6 +202,8 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
       covered = px;
       raise();
     },
+    row,
+    typed,
     dispose: () => {},
   };
   const setConn = (c: Conn) => {
@@ -232,7 +243,10 @@ function create(windowId: string, host: HTMLElement, on: Handlers): Live {
   });
 
   const stopSelectionCopy = autoCopySelection(el, t, () => navigator.clipboard);
-  t.onData((d) => live.send(!live.pasting && live.on.transform ? live.on.transform(d) : d));
+  t.onData((d) => {
+    typed(d);
+    live.send(!live.pasting && live.on.transform ? live.on.transform(d) : d);
+  });
   t.onBinary((d) => live.send(d));
 
   const safeFit = () => {
@@ -367,7 +381,10 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
   }, [conn]);
 
   useImperativeHandle(ref, () => ({
-    send: (data) => live.current?.send(data),
+    send: (data) => {
+      live.current?.typed(data);
+      live.current?.send(data);
+    },
     paste: (data) => {
       // xterm normalizes line endings and honors the app's bracketed-paste mode.
       // Clipboard content must not be changed by a pending one-shot modifier.
@@ -381,6 +398,7 @@ export const Terminal = forwardRef<TerminalHandle, Props>(function Terminal({ wi
       covered.current = px;
       live.current?.cover(px);
     },
+    row: () => live.current?.row() ?? 0,
     selection: () => live.current?.t.getSelection() ?? '',
   }), []);
 

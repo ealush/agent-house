@@ -5,7 +5,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,20 @@ const CASES: [string, number, number, number, number, BrowserContextOptions][] =
   ['phone, a longer request', 390, 676, 14, 12, PHONE],
   ['phone, a small one', 390, 660, 11, 12, PHONE],
 ];
-const MORE = ['scrolled', 'touched', 'resized', 'shared', 'low', 'on its side', 'lower', 'over the keys'];
+/** Scrolled to its answers in a low window when the next request comes: the reviewer's sizes. */
+const ANOTHER: [string, number, number, BrowserContextOptions][] = [['another on its side', 844, 390, PHONE], ['another on a phone', 390, 370, PHONE], ['another on a desktop', 1280, 340, {}]];
+const MORE = ['scrolled', 'touched', 'resized', 'shared', 'low', 'large', 'next', 'typed', 'opened', 'moved', 'moved by a finger', 'moved on a narrow phone', 'chord', ...ANOTHER.map(([name]) => name)];
+const YES = ' ❯ 1. Yes';
+const ANSWERS: Record<number, string[]> = {
+  2: [YES, '   2. No'],
+  3: [YES, "   2. Yes, and don't ask again for ./keys/rotate.sh", '   3. No, and tell Claude what to do differently (esc)'],
+  4: [YES, '   2. Yes, allow all edits during this session', "   3. Yes, and don't ask again for ./keys/rotate.sh", '   4. No, and tell Claude what to do differently (esc)'],
+};
+/** Every height, for a request of each kind with two, three and four answers. */
+const SWEEPS: [string, number, BrowserContextOptions][] = [['desktop', 1280, {}], ['phone', 390, PHONE], ['phone on its side', 844, PHONE]];
+const KINDS = [2, 3, 4].flatMap((answers) => (['Bash', 'edit'] as const).map((kind) => ({ kind, answers })));
+const command = (lines: number, answers = 2) => [' Bash command', ...Array.from({ length: lines }, (_, n) => `   ./keys/rotate.sh --step ${n + 1}`), '   Rotate the keys', ' Do you want to proceed?', ...ANSWERS[answers]].join('\n');
+const edit = (lines: number, answers: number) => [' Edit file', ' src/app.tsx', '╌'.repeat(118), ...Array.from({ length: lines }, (_, n) => ` ${n + 1} +  const a${n} = ${n};`), '╌'.repeat(118), ' Do you want to make this edit to app.tsx?', ...ANSWERS[answers]].join('\n');
 
 let ah: Ah;
 let browser: Browser;
@@ -45,7 +58,7 @@ before(async () => {
     `#!/bin/bash
 ${ASKS}draw() { size=$(stty size); { for i in $(seq 60); do echo "earlier words $i"; done; [ -e "$file.go" ] && { edge; cat "$file"; }; } > "$file.all"; printf '\\033[H\\033[2J%s' "$(tail -n "\${size% *}" "$file.all")"; }
 file=$1; draw; while [ ! -e "$file.go" ]; do sleep 0.1; done; draw
-while true; do IFS= read -rsn1 -t 0.2 key; [ $? -le 128 ] && break; [ "$(stty size)" = "$size" ] || draw; done
+while true; do IFS= read -rsn1 -t 0.2 key; heard=$?; [ $heard -eq 0 ] && { touch "$file.got"; break; }; [ $heard -le 128 ] && exit; [ -e "$file.next" ] && { mv "$file.next" "$file"; draw; }; [ "$(stty size)" = "$size" ] || draw; done
 sleep 600
 `,
   );
@@ -61,11 +74,15 @@ sleep 600
     else process.env.AH_DIST = saved.dist;
   }
   ah.tmux('new-session', '-d', '-s', 'it', '-n', 'zz-idle', '-x', '120', '-y', '60');
-  const all: [string, number][] = [...CASES.map(([name, , , needs]): [string, number] => [name, needs]), ...MORE.map((name): [string, number] => [name, 14])];
-  for (const [i, [name, needs]] of all.entries()) {
+  const all: [string, string][] = [
+    ...CASES.map(([name, , , needs]): [string, string] => [name, command(needs - 6)]),
+    ...MORE.map((name): [string, string] => [name, command(8, /moved|another/.test(name) ? 4 : 2)]),
+    ...SWEEPS.flatMap(([size]) => KINDS.map(({ kind, answers }): [string, string] => [`${size} ${kind} ${answers}`, kind === 'edit' ? edit(8, answers) : command(8, answers)])),
+  ];
+  for (const [i, [name, words]] of all.entries()) {
     const file = join(scratch, `ask-${i}`);
     files.set(name, [file, `asks-${i}`]);
-    writeFileSync(file, [' Bash command', ...Array.from({ length: needs - 6 }, (_, n) => `   ./keys/rotate.sh --step ${n + 1}`), '   Rotate the keys', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'].join('\n'));
+    writeFileSync(file, words);
     ah.tmux('new-window', '-d', '-t', 'it', '-n', `asks-${i}`, `claude ${file}`);
   }
   await until(async () => (await windows()).filter((w) => w.name.startsWith('asks-')).length === all.length, 30_000, 'every agent is there');
@@ -218,54 +235,231 @@ test('a phone and a desktop on one session: neither card changes the window unde
   await phone.ctx.close();
 });
 
-for (const [name, width, height, font, options] of [['low', 1280, 400, 14, {}], ['on its side', 844, 390, 12, PHONE]] as [string, number, number, number, BrowserContextOptions][])
-  test(`${name}: every answer, the command's first line and the terminal's last rows are in sight together`, { skip, timeout: 60_000 }, async () => {
-    const { ctx, page } = await open(name, width, height, font, options);
-    asks(name);
-    await page.locator('.ask-banner').waitFor();
-    await page.waitForTimeout(800);
-    const at = await page.evaluate(() => {
-      const box = (e: Element) => { const { top, bottom } = e.getBoundingClientRect(); return { top: Math.round(top), bottom: Math.round(bottom) }; };
-      const command = document.querySelector('.ask-command')!;
-      return { room: box(document.querySelector('.term-wrap')!), foot: box(document.querySelector('.term-foot')!), command: { ...box(command), line: parseFloat(getComputedStyle(command).lineHeight) }, answers: [...document.querySelectorAll('.ask-banner :is(.ask-option, .actions .btn)')].map(box) };
-    });
-    assert.ok(at.foot.top - at.room.top >= 35, `the terminal's: ${JSON.stringify(at)}`);
-    assert.ok(at.command.top >= at.foot.top - 1 && at.command.top + at.command.line <= at.foot.bottom, `the command's first line: ${JSON.stringify(at)}`);
-    assert.ok(at.answers.length && at.answers.every((a) => a.top >= at.foot.top && a.bottom <= at.foot.bottom), `the answers: ${JSON.stringify(at)}`);
-    await ctx.close();
+test("a phone's smaller window doesn't raise a desktop's terminal by the dots tmux fills it up with", { skip, timeout: 60_000 }, async () => {
+  const desk = await open('large', 1280, 900, 14, {});
+  const phone = await open('large', 390, 676, 12, PHONE);
+  asks('large');
+  await Promise.all([desk, phone].map(({ page }) => page.locator('.ask-banner').waitFor()));
+  await phone.page.setViewportSize({ width: 390, height: 370 });
+  await until(async () => (await rowsOf('large')) < 20, 5000, "the phone's size");
+  await desk.page.waitForTimeout(500);
+  assert.ok((await inSight(desk.page)).some((l) => l.includes('2. No')), `its words, not ${JSON.stringify((await inSight(desk.page)).slice(0, 3))}`);
+  await desk.ctx.close();
+  await phone.ctx.close();
+});
+
+/** Scrolled up to its beginning, with the last words out of sight under the card. */
+async function scrolledUp(name: string) {
+  const at = await open(name, 1280, 600, 14, {});
+  asks(name);
+  await at.page.locator('.ask-banner').waitFor();
+  await at.page.waitForTimeout(600);
+  const box = (await at.page.locator('.term').boundingBox())!;
+  await at.page.mouse.move(box.x + 200, box.y + 60);
+  // Only as far as the page has it hidden: past that the wheel is tmux's, back through its history.
+  for (let i = 0; i < 40 && (await inSight(at.page)).some((l) => l.includes('2. No')); i++) await at.page.mouse.wheel(0, -20);
+  await at.page.waitForTimeout(200);
+  assert.ok(!(await inSight(at.page)).some((l) => l.includes('2. No')), 'scrolled up, or this shows nothing');
+  return at;
+}
+
+test("the next request's last words stand over its card, wherever you had scrolled to", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await scrolledUp('next');
+  writeFileSync(`${files.get('next')![0]}.next`, command(8).replaceAll('rotate', 'publish'));
+  await page.locator('.ask-banner', { hasText: 'publish' }).waitFor();
+  await page.waitForTimeout(500);
+  assert.ok((await inSight(page)).some((l) => l.includes('2. No')), (await inSight(page)).join(' | '));
+  await ctx.close();
+});
+
+test('typing brings the last words back over the card', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await scrolledUp('typed');
+  await page.locator('.xterm-helper-textarea').focus();
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(150);
+  assert.ok((await inSight(page)).some((l) => l.includes('2. No')), (await inSight(page)).join(' | '));
+  await ctx.close();
+});
+
+/** What of the card is in sight: under its own edge, over the keys, and not behind what it asks. */
+const card = (page: Page) => page.evaluate(() => {
+  const foot = document.querySelector<HTMLElement>('.term-foot')!;
+  const said = document.querySelector<HTMLElement>('.ask-command')!;
+  const line = parseFloat(getComputedStyle(said).lineHeight);
+  const answers = [...document.querySelectorAll<HTMLElement>('.ask-banner .ask-option')];
+  const seen = (e: Element) => {
+    let { top, bottom } = e.getBoundingClientRect();
+    bottom = Math.min(bottom, document.querySelector('.keybar')?.getBoundingClientRect().top ?? innerHeight);
+    for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const b = p.getBoundingClientRect(); [top, bottom] = [Math.max(top, b.top), Math.min(bottom, b.bottom)]; }
+    return { top, bottom, high: bottom - top };
+  };
+  const start = foot.scrollTop;
+  const max = foot.scrollHeight - foot.clientHeight;
+  const reached = new Set<number>();
+  const wrong: string[] = [];
+  let yes = 0;
+  // As it opens, then wherever it can be scrolled to.
+  for (const at of [start, ...Array.from({ length: Math.ceil(max / 6) + 1 }, (_, i) => Math.min(max, i * 6))]) {
+    foot.scrollTop = at;
+    const under = document.querySelector('.ask-summary')!.getBoundingClientRect().bottom;
+    const high = (o: Element) => { const { top, bottom } = seen(o); return bottom - Math.max(top, under); };
+    answers.forEach((o, i) => high(o) >= o.offsetHeight - 1 && reached.add(i));
+    if (foot.classList.contains('no-room') || !answers.some((o) => /Yes/.test(o.innerText) && high(o) > 3)) continue;
+    yes++;
+    const [all, words] = [document.querySelector('.ask-banner .ask-all'), said.getBoundingClientRect()];
+    if (seen(said).top > words.top + 1 || seen(said).bottom < words.top + line - 1) wrong.push(`at ${at} its beginning is out of sight`);
+    if (said.scrollHeight > said.clientHeight + 1 && !said.classList.contains('open') && (!all || seen(all).high < 20)) wrong.push(`at ${at} it's cut without a word`);
+  }
+  foot.scrollTop = start;
+  return { none: foot.classList.contains('no-room'), says: seen(document.querySelector('.no-room-words')!).high > 10, yes, wrong: wrong.slice(0, 2), reached: reached.size, answers: answers.length, lines: said.clientHeight / line, free: foot.getBoundingClientRect().top - document.querySelector('.term')!.getBoundingClientRect().top };
+});
+
+/** The card at each of ten frames, when it isn't the same at all of them. */
+const restless = (page: Page) => page.evaluate(() => new Promise<string[]>((done) => {
+  const seen: string[] = [];
+  const look = () => {
+    const foot = document.querySelector<HTMLElement>('.term-foot')!;
+    seen.push(JSON.stringify([foot.getBoundingClientRect().top, foot.scrollTop, document.querySelector('.ask-option')!.getBoundingClientRect().top, foot.parentElement!.style.cssText]));
+    if (seen.length < 10) requestAnimationFrame(look);
+    else done([...new Set(seen)].slice(0, 3));
+  };
+  requestAnimationFrame(look);
+}).then((seen) => (seen.length > 1 ? seen : [])));
+
+for (const [size, width, options] of SWEEPS)
+  test(`${size}: at any height, wherever its card is scrolled to, a Yes has the beginning of what it's for over it`, { skip, timeout: 90_000 }, async () => {
+    const wrong: string[] = [];
+    let yes = 0;
+    await Promise.all(KINDS.map(async ({ kind, answers }) => {
+      const name = `${size} ${kind} ${answers}`;
+      const { ctx, page } = await open(name, width, 760, 14, options);
+      // The host sees all of it throughout: only the card can take its Yes away.
+      ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+      asks(name);
+      await page.locator('.ask-banner .ask-option').first().waitFor();
+      const heights = [760, 520, 460, 430, 400, 390, 370, 340, 320, 300, 280, 260, 220];
+      for (const height of [...heights, ...heights.toReversed()]) {
+        await page.setViewportSize({ width, height });
+        await page.waitForTimeout(150);
+        const moves = await restless(page);
+        if (moves.length) wrong.push(`${name}, ${height} px: it doesn't stand still: ${moves.join(' ')}`);
+        const at = await card(page);
+        if (at.yes) yes++;
+        if (at.wrong.length || (at.none ? !at.says || height > 380 : at.reached < at.answers)) wrong.push(`${name}, ${height} px: ${JSON.stringify(at)}`);
+      }
+      await ctx.close();
+    }));
+    assert.deepEqual(wrong, []);
+    assert.ok(yes > 80, `a Yes at ${yes} heights`);
   });
 
-/** At every height a Yes in sight has the command's first line in sight too, and what says there's more of it where it's cut. */
-for (const [name, width, options] of [['lower', 1280, {}], ['over the keys', 390, PHONE]] as [string, number, BrowserContextOptions][])
-  test(`${name}: with no room for all of a card, a Yes never stands beside a command that's out of sight or cut without a word`, { skip, timeout: 60_000 }, async () => {
+test("the terminal's last two rows stand over the card in a low window, also with large text", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open('low', 1280, 440, 14, {});
+  asks('low');
+  await page.locator('.ask-banner').waitFor();
+  for (const font of [14, 22]) {
+    await page.evaluate((size) => localStorage.setItem('ah.termFont', String(size)), font);
+    if (font > 14) await page.reload();
+    await page.locator('.ask-banner').waitFor();
+    await page.waitForTimeout(1000);
+    const rows = await inSight(page);
+    assert.ok(rows.length >= 2 && rows.at(-1)!.includes('2. No'), `at ${font} px: ${JSON.stringify(rows)}`);
+  }
+  await ctx.close();
+});
+
+test('"Show all" in a low window shows more, and the answers are still a scroll away', { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open('opened', 1280, 420, 14, {});
+  asks('opened');
+  const all = page.locator('.ask-banner .ask-all');
+  await all.waitFor();
+  await page.waitForTimeout(700);
+  const before = await card(page);
+  await all.click();
+  await page.waitForTimeout(400);
+  const after = await card(page);
+  assert.ok(after.lines >= before.lines + 4, `${before.lines} lines, then ${after.lines}`);
+  assert.deepEqual([after.wrong, after.reached], [[], after.answers]);
+  await ctx.close();
+});
+
+for (const [name, width, height, options] of [['moved', 1280, 340, {}], ['moved by a finger', 844, 390, PHONE], ['moved on a narrow phone', 390, 370, PHONE]] as [string, number, number, BrowserContextOptions][])
+  test(`${name === 'moved' ? 'a wheel' : 'a finger'} on an answer at ${width}x${height} moves the card, which says there's more, and answers nothing`, { skip, timeout: 60_000 }, async () => {
     const { ctx, page } = await open(name, width, 760, 14, options);
-    // The host sees all of it throughout, so the Yes stays.
     ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
     asks(name);
     await page.locator('.ask-banner .ask-option').first().waitFor();
-    const wrong: string[] = [];
-    let beside = 0;
-    const heights = Array.from({ length: 16 }, (_, i) => 520 - i * 20);
-    for (const height of [...heights, ...heights.toReversed()]) {
-      await page.setViewportSize({ width, height });
-      await page.waitForTimeout(130);
-      const at = await page.evaluate(() => {
-        /** How much of it is in sight, from its top; none where its top isn't. */
-        const seen = (e: Element | null) => {
-          if (!e) return 0;
-          const { top, bottom } = e.getBoundingClientRect();
-          let [from, to] = [top, Math.min(bottom, document.querySelector('.keybar')?.getBoundingClientRect().top ?? innerHeight)];
-          for (let p = e.parentElement; p; p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const b = p.getBoundingClientRect(); [from, to] = [Math.max(from, b.top), Math.min(to, b.bottom)]; }
-          return from > top + 1 ? Math.min(0, to - from) : to - from;
-        };
-        const command = document.querySelector<HTMLElement>('.ask-command')!;
-        const yes = document.querySelector('.ask-banner .ask-option');
-        return { yes: seen(yes) > 4, line: seen(command) >= parseFloat(getComputedStyle(command).lineHeight) - 1, cut: command.scrollHeight > command.clientHeight + 1, says: seen(document.querySelector('.ask-banner .ask-all')) >= 20 };
-      });
-      if (at.yes && at.cut) beside++;
-      if (at.yes && (!at.line || (at.cut && !at.says))) wrong.push(`${height} px: ${JSON.stringify(at)}`);
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+    const last = page.locator('.ask-banner .ask-option').last();
+    const more = () => page.locator('.term-foot').evaluate((e) => e.matches('.more-below') && getComputedStyle(e, '::after').opacity === '1');
+    assert.ok(await more(), 'a sign of the answers below');
+    const at = (await page.locator('.ask-banner .ask-option').first().boundingBox())!;
+    const [x, y] = [at.x + 60, at.y + 20];
+    if (name === 'moved') {
+      await page.mouse.move(x, y);
+      for (let i = 0; i < 10; i++) await page.mouse.wheel(0, 40);
+    } else {
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      for (let i = 1; i <= 18; i++) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - i * 10 }] });
+        await page.waitForTimeout(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     }
-    assert.ok(beside > 4, `a Yes beside a cut command at ${beside} heights: enough to tell by`);
-    assert.deepEqual(wrong, []);
+    await page.waitForTimeout(400);
+    const edge = await page.locator('.term-foot').evaluate((e) => e.getBoundingClientRect().bottom);
+    const box = (await last.boundingBox())!;
+    assert.ok(box.y + box.height <= edge + 1, `the last answer ends at ${box.y + box.height}, the card's room at ${edge}`);
+    assert.ok(!(await more()), 'at its end no sign of more');
+    assert.ok(!existsSync(`${files.get(name)![0]}.got`), 'the agent heard nothing');
+    await ctx.close();
+  });
+
+test("the key that approves does nothing where the card has no room for what it asks", { skip, timeout: 60_000 }, async () => {
+  const { ctx, page } = await open('chord', 1280, 760, 14, {});
+  ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get('chord')![1])!.id, 'window-size', 'manual');
+  asks('chord');
+  await page.locator('.ask-banner .ask-option').first().waitFor();
+  await page.setViewportSize({ width: 1280, height: 170 });
+  await page.locator('.no-room-words').waitFor();
+  await page.waitForTimeout(1500); // past every pause a fresh request asks for
+  await page.keyboard.press('Control+Alt+Enter');
+  await page.waitForTimeout(1200);
+  assert.ok(!existsSync(`${files.get('chord')![0]}.got`), 'the agent heard nothing');
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await page.waitForTimeout(800);
+  await page.keyboard.press('Control+Alt+Enter');
+  await until(async () => existsSync(`${files.get('chord')![0]}.got`), 5000, 'with room for it, it approves');
+  await ctx.close();
+});
+
+for (const [name, width, height, options] of ANOTHER)
+  test(`${name}: with the card scrolled to its answers the next request still starts at its beginning, its Yes under its command`, { skip, timeout: 60_000 }, async () => {
+    const { ctx, page } = await open(name, width, 760, 14, options);
+    ah.tmux('set-option', '-w', '-t', (await windows()).find((w) => w.name === files.get(name)![1])!.id, 'window-size', 'manual');
+    asks(name);
+    await page.locator('.ask-banner .ask-option').first().waitFor();
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(800);
+    const foot = page.locator('.term-foot');
+    for (const [i, program] of ['publish', 'revoke', 'expire'].entries()) {
+      const began = await foot.evaluate((e) => e.scrollTop);
+      if (i === 1) await page.locator('.ask-banner .ask-all').click();
+      await foot.evaluate((e) => { e.scrollTop = e.scrollHeight; });
+      await page.waitForTimeout(200);
+      assert.ok((await foot.evaluate((e) => e.scrollTop)) > began + 5, 'scrolled, or this shows nothing');
+      writeFileSync(`${files.get(name)![0]}.next`, command(8, 4).replaceAll('rotate', program));
+      await page.locator('.ask-command', { hasText: program }).waitFor();
+      await page.waitForTimeout(400);
+      const at = await page.evaluate(() => {
+        const [foot, said, yes] = ['.term-foot', '.ask-command', '.ask-banner .ask-option'].map((q) => document.querySelector<HTMLElement>(q)!.getBoundingClientRect());
+        return { scrolled: document.querySelector('.term-foot')!.scrollTop, said: said.top - foot.top, yes: yes.top - said.bottom, below: foot.bottom - yes.bottom, open: !!document.querySelector('.ask-command.open') };
+      });
+      assert.ok(at.said >= 0 && at.yes >= 0 && at.below >= 0 && !at.open && Math.abs(at.scrolled - began) <= 1, `${program}: ${JSON.stringify(at)}, the first began at ${began}`);
+      const seen = await card(page);
+      assert.deepEqual([seen.none, seen.wrong, seen.reached], [false, [], 4]);
+    }
     await ctx.close();
   });
