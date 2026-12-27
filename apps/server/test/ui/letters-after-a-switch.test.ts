@@ -71,10 +71,18 @@ async function open(options: { calm?: boolean; mac?: boolean } = {}) {
   page.setDefaultTimeout(15_000);
   await page.addInitScript(() => {
     localStorage.setItem('ah.view', 'gui');
-    const w = window as unknown as { hold: number };
+    const w = window as unknown as { hold: number; till: string };
     w.hold = 0;
+    w.till = '';
+    let came = () => {};
+    window.addEventListener('keydown', (e) => e.key === w.till && ((w.till = ''), came()), true);
+    /** For `hold` ms; first for the key `till`, if it hasn't come yet, however slow the machine is to send it. Never in the middle of that key. */
+    const held = async () => {
+      if (w.till) await new Promise<void>((r) => (came = r));
+      await new Promise((r) => setTimeout(r, w.hold));
+    };
     const start = document.startViewTransition?.bind(document);
-    if (start) document.startViewTransition = ((cb: () => void) => start(w.hold ? () => new Promise<void>((r) => setTimeout(() => r(cb()), w.hold)) : cb)) as typeof document.startViewTransition;
+    if (start) document.startViewTransition = ((cb: () => void) => start(w.hold || w.till ? () => held().then(cb) : cb)) as typeof document.startViewTransition;
   });
   if (options.mac) await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
   await page.goto(`http://localhost:${ah.port}/#${uids[0]}`);
@@ -421,6 +429,8 @@ for (const how of ['its row in the sidebar', 'another page still coming in', 'an
         const i = order.findIndex((n, j) => n !== at && j + 1 < order.length && order[j + 1] !== at);
         const from = i < 0 ? order.findIndex((n, j) => j + 1 < order.length && order[j + 1] !== at) : i;
         to = order[from + 1];
+        // Once the row's page is there the keyboard is in its message, and an arrow is no longer right behind the click.
+        await page.evaluate(() => void ((window as unknown as { till: string }).till = 'ArrowDown'));
         await rows.nth(from).click();
         await page.keyboard.press('ArrowDown');
         await page.keyboard.press('Enter');
@@ -533,7 +543,7 @@ test('the command palette, New session: letters right behind it are never in the
 
 test('the list keeps its own keys: arrows and Enter right behind a click', { skip, timeout: 60_000 }, async () => {
   const { ctx, page } = await open();
-  await page.evaluate(() => void ((window as unknown as { hold: number }).hold = 150));
+  await page.evaluate(() => void Object.assign(window, { hold: 150, till: 'ArrowDown' }));
   const order = await page.locator('a.side-session:not(.shellish)').allInnerTexts();
   const nth = (i: number) => page.locator('a.side-session:not(.shellish)').nth(i);
   // Another one than the one open.
