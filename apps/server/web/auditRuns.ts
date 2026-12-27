@@ -21,6 +21,7 @@ export const EVENT_TEXT: Record<string, string> = {
   'session.kill': 'Terminated a session',
   'session.send': 'Sent a message',
   'session.approve': 'Approved a prompt',
+  'session.approve.refused': 'Left an approval to you',
   'session.deny': 'Denied a prompt',
   'session.choose': 'Answered a prompt',
   'session.questions': "Answered an agent's questions",
