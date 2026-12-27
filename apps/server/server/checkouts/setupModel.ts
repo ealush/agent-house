@@ -1,4 +1,4 @@
-// What a project's setup may be, and when it holds (docs/spec/18-checkouts.md, CHK-9): one shell line and a
+// What a project's setup may be, and when it holds (docs/spec/18-checkouts.md, CHK-7): one shell line and a
 // few ignored files, for the copy of a project a session works in. The line may be somebody else's code: a
 // person has to have seen it, all of it, as it will be typed. Pure.
 

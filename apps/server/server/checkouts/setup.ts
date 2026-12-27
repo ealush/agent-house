@@ -11,7 +11,7 @@ import { basename, join } from 'node:path';
 import type { PrismaClient } from '../../generated/prisma/client.ts';
 import { DomainError } from '../errors.ts';
 import { mainRepo } from '../git.ts';
-import { projectOfFolder } from '../knownProjects.ts';
+import { folderId, projectOfFolder } from '../knownProjects.ts';
 import { badPath } from '../migrate/names.ts';
 import { SECRET_READ, secretIn, secretName } from '../migrate/secrets.ts';
 import { drawn, proposedIn, refusedLine, stateOf, suggested, type Answered, type Drawn, type SetupState } from './setupModel.ts';
@@ -23,7 +23,7 @@ const COUNT_MAX = 50;
 /** The project's own file: more than this isn't one somebody wrote. */
 const MANIFEST_MAX = 64 * 1024;
 
-export type SetupLine = { line: string; drawn: Drawn };
+export type SetupLine = { line: string; drawn: Drawn; /** It looks like it holds a key, which an agent there can read. */ secret: boolean };
 export type OfferedFile = { path: string; bytes: number; /** It looks like it holds one, by its name or what's in it: never ticked for you. */ secret: boolean; /** Too large to copy. */ large: boolean };
 export type SetupView = {
   /** Null where there's nothing to set up: no repository, or one without a checkout. */
@@ -46,7 +46,7 @@ export type SetupView = {
 /** What a start does about it: the setup, or why there's none (`none`: nobody wants one, or nothing asks for it). */
 export type SetupForStart = { state: 'set'; command: string | null; files: string[]; secrets: string[] } | { state: 'none' | 'ask' | 'changed' | 'untrusted' };
 
-const lineOf = (line: string): SetupLine => ({ line, drawn: drawn(line) });
+const lineOf = (line: string): SetupLine => ({ line, drawn: drawn(line), secret: secretIn(line) });
 const idOf = (proposal: string) => createHash('sha256').update(proposal).digest('hex').slice(0, 32);
 const list = (json: string): string[] => {
   try {
@@ -138,7 +138,9 @@ export class CheckoutSetups {
 
   private async answered(project: string): Promise<Answered | null> {
     const r = await this.db.checkoutSetup.findUnique({ where: { project } });
-    return r && { command: r.command, files: list(r.filesJson), secrets: list(r.secretsJson), proposal: r.proposal, at: r.at, by: r.by };
+    // About another project that was at that path: this one hasn't been asked about.
+    if (!r || r.folderId !== folderId(project)) return null;
+    return { command: r.command, files: list(r.filesJson), secrets: list(r.secretsJson), proposal: r.proposal, at: r.at, by: r.by };
   }
 
   async view(dir: string): Promise<SetupView> {
@@ -188,8 +190,13 @@ export class CheckoutSetups {
     }
     if (bytes > FILES_MAX) throw new DomainError(400, `those files are larger than ${FILES_MAX / 1024 / 1024} MB together`, 'setup_file');
     if (unticked.length) throw new DomainError(409, `${unticked.join(', ')} ${unticked.length === 1 ? 'looks' : 'look'} like a secret: tick each one you want copied`, 'setup_secret', { files: unticked });
-    const row = { command: o.command, filesJson: JSON.stringify(files), secretsJson: JSON.stringify(secrets), proposal, at: Math.floor(Date.now() / 1000), by: o.by };
+    const row = { folderId: folderId(at.project), command: o.command, filesJson: JSON.stringify(files), secretsJson: JSON.stringify(secrets), proposal, at: Math.floor(Date.now() / 1000), by: o.by };
     await this.db.checkoutSetup.upsert({ where: { project: at.project }, create: { project: at.project, ...row }, update: row });
+    // The trust taken back meanwhile took the answer with it; this one came after.
+    if (!this.trusted(at.main)) {
+      await this.forget(at.project);
+      throw new DomainError(409, 'you’ve stopped trusting the project meanwhile', 'project_not_trusted');
+    }
     return this.view(dir);
   }
 

@@ -1237,8 +1237,8 @@ houseUpdate?.resume();
 const { auth: authTable, routes } = apiRoutes({
   auth, readers, address: () => serveAddress(), hosts, hostLinks, joinedElsewhere: !!joined, elsewhere, places, moves, endOf, titleOf: (uid) => core.registry.get(uid)?.title || null, launches, settleHere, audit, checkouts, setups, config, core, harnesses, terminals, drafts, previews, isPreviewPort, listensOn,
   notices, interruptions, recovery, usage, sidechat, voice, portable, search, peers, apns, relay, envStore, spaces, hostTitle,
-  // What you agreed to run there goes with your trust in it: first, so that a failure leaves neither standing alone.
-  trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await setups.forget(project); await knownProjects.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
+  // What you agreed to run there goes with your trust in it, and after it: an answer that's being saved sees that it's gone.
+  trusted: new Trusted({ projects: { list: () => knownProjects.list(), forget: async (project) => { await knownProjects.forget(project); await setups.forget(project); } }, spaces: knownSpaces, spaceName: (id) => spaces.nameOf(id), shortPath }),
   graph: () => core.supervisionGraph(),
   sessionsInSpace: async (spaceName) => {
     const s = await core.published();

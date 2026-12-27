@@ -237,6 +237,8 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   Chief, an API token or the command line (`403 person_only`).
 - **Two answers.** Trusting a project doesn't accept its setup. Until it's trusted nothing can be
   set (`409 project_not_trusted`) and its files aren't looked through; taking the trust back forgets the setup.
+- **An answer is to that very project**: the git folder it was given for, and not only its path. Another one put
+  there later (a clone where the first one was moved away) is asked about anew, its trust too (SES-2).
 - **A project may propose the line**, as `setup` in `.ah/workspace.json`. It's read from the main
   checkout only, never from a session's own, where an agent could write one. It does nothing until
   you've answered. An answer names the proposal it was shown; one that has changed since is

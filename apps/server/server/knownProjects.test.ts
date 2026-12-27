@@ -155,6 +155,58 @@ test('they are read from the sessions once, and a yes is kept', async () => {
   assert.equal(next.has(app), false);
 });
 
+test('a yes is to the git folder it was given in: another project put at its path asks again', async () => {
+  const at = place();
+  const path = join(at, 'ah.db');
+  await ensureMigrated(path);
+  const db = getDb(path);
+  const app = repo(at, 'app');
+  const written = async (n: number) => {
+    let rows: Array<{ folderId: string | null }> = [];
+    for (let i = 0; i < 100; i++) {
+      rows = await db.trustedProject.findMany();
+      if (rows.length === n && rows.every((r) => r.folderId)) return rows.map((r) => r.folderId);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    return assert.fail(JSON.stringify(rows));
+  };
+  // One from before this was kept: it's the project that's there now.
+  await db.trustedProject.create({ data: { project: join(app, '.git'), how: 'yes', at: 1 } });
+  const load = async () => {
+    const k = new KnownProjects(db);
+    await k.load(() => new Set());
+    return k;
+  };
+  assert.equal((await load()).has(app), true);
+  const [first] = await written(1);
+  renameSync(app, join(at, 'gone'));
+  const known = await load();
+  assert.deepEqual([known.has(app), known.list().length], [false, 1], 'away, it’s still yours to take back');
+  repo(at, 'app');
+  assert.deepEqual([known.has(app), known.list()], [false, []]);
+  known.add(app);
+  assert.equal(known.has(app), true);
+  for (let i = 0; i < 100 && (await written(1))[0] === first; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal((await load()).has(app), true);
+  // Work in it moves nothing, and a repository whose git folder has another name is one too.
+  writeFileSync(join(app, 'a.txt'), 'a');
+  git(app, 'add', '.');
+  git(app, 'commit', '-qm', 'more');
+  git(app, 'gc', '-q');
+  assert.equal(known.has(app), true);
+  const bare = (name: string) => (execFileSync('git', ['clone', '-q', '--bare', app, join(at, name)]), git(join(at, name), 'worktree', 'add', '-q', join(at, `${name}-main`), 'main'), join(at, `${name}-main`));
+  const tree = bare('store');
+  known.add(tree);
+  assert.equal(known.has(tree), true);
+  renameSync(join(at, 'store'), join(at, 'store-old'));
+  rmSync(tree, { recursive: true });
+  assert.equal(known.has(bare('store')), false, 'another one at its path');
+  // A plain folder is known by where it is.
+  known.add(folder(at, 'plain'));
+  rmSync(join(at, 'plain'), { recursive: true });
+  assert.equal(known.has(folder(at, 'plain')), true);
+});
+
 test('only a person signed in is you: not a session, a token any session can read, or a host without sign-in', () => {
   const none = { headers: {} };
   const you = { kind: 'session', session: {} } as Caller;

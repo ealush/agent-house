@@ -83,6 +83,8 @@ yours again each time the session is resumed, brought back or relaunched.
   sign-in is off, and one a hub on an older ah passes on.
 - Known from the start are the projects where this machine's sessions say an agent has worked. A
   shell's folder isn't, nor where an agent that asks never got as far as a conversation.
+- It's that git folder, not only where it is: another repository put at the same path asks again.
+  A folder outside git is known by its path.
 - Each machine keeps its own: a session moved to another brings no trust with it.
 - **It's seen when it's used.** Each time ah gives that yes, for a project or for a Space's folder
   (SPC-4), the session keeps when, for which folder and what you'd trusted, and its conversation has

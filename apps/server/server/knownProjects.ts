@@ -1,9 +1,9 @@
 // The projects you've said yes to when an agent asked whether to trust the folder: ah answers
 // that question for you there, and nowhere else ("Trust the folder automatically",
 // docs/spec/02-sessions.md, SES-2). Kept per machine, for every agent.
-import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import type { PrismaClient } from '../generated/prisma/client.ts';
 import type { SessionRecord } from './registry.ts';
 import { canonicalProjectDir } from './sessions.ts';
@@ -41,6 +41,17 @@ export function projectOfFolder(dir: string, home = homedir()): string | null {
     if (repo) return cur === mine || within(mine, cur) ? at : repo;
     if (cur === dirname(cur)) return at;
   }
+}
+
+/**
+ * Which git folder is at `project`, and not only where: another project put at the same path later is another one.
+ * Null for a folder outside git, which is known by its path, and for one that isn't there.
+ */
+export function folderId(project: string): string | null {
+  const s = statSync(project, { bigint: true, throwIfNoEntry: false });
+  if (!s || !(basename(project) === '.git' || (existsSync(join(project, 'HEAD')) && existsSync(join(project, 'objects'))))) return null;
+  // Where no creation time is kept, the last change stands in for it, which a commit moves: git fills a folder after making it.
+  return s.birthtimeNs === s.ctimeNs ? `${s.ino}` : `${s.ino}:${s.birthtimeNs}`;
 }
 
 /**
@@ -94,7 +105,7 @@ export type KnownProject = { project: string; how: string; at: number; by: strin
 
 export class KnownProjects {
   private db: PrismaClient;
-  private known = new Map<string, Omit<KnownProject, 'project'>>();
+  private known = new Map<string, Omit<KnownProject, 'project'> & { folderId: string | null }>();
 
   constructor(db: PrismaClient) {
     this.db = db;
@@ -107,26 +118,39 @@ export class KnownProjects {
     const fresh = [...before()].filter((p) => !this.known.has(p));
     const at = now();
     await this.db.$transaction([
-      ...fresh.map((project) => this.db.trustedProject.create({ data: { project, how: 'before', at } })),
+      ...fresh.map((project) => this.db.trustedProject.create({ data: { project, how: 'before', at, folderId: folderId(project) } })),
       this.db.setting.create({ data: { key: SEEDED, value: String(at) } }),
     ]);
-    for (const p of fresh) this.known.set(p, { how: 'before', at, by: null });
+    for (const p of fresh) this.known.set(p, { how: 'before', at, by: null, folderId: folderId(p) });
   }
 
   has(dir: string): boolean {
     const project = projectOfFolder(dir);
-    return !!project && this.known.has(project);
+    return !!project && this.holds(project);
+  }
+
+  /** Your yes is to the git folder it was given in. One that's away for now (its disk, say) may be that one still. */
+  private holds(project: string): boolean {
+    const r = this.known.get(project);
+    if (!r) return false;
+    const there = folderId(project);
+    if (there && !r.folderId) {
+      // From before this was kept.
+      r.folderId = there;
+      void this.db.trustedProject.updateMany({ where: { project }, data: { folderId: there } }).catch((err) => console.error('keeping which folder a trusted project is:', err));
+    }
+    return !there || r.folderId === there;
   }
 
   list(): KnownProject[] {
-    return [...this.known].map(([project, r]) => ({ project, ...r }));
+    return [...this.known].filter(([project]) => this.holds(project)).map(([project, { folderId: _, ...r }]) => ({ project, ...r }));
   }
 
   /** You said yes there, on the device `by`. It holds from now on; one that can't be written down is asked again after a restart. */
   add(dir: string, by: string | null = null): void {
     const project = projectOfFolder(dir);
-    if (!project || this.known.get(project)?.how === 'yes') return;
-    const r = { how: 'yes', at: now(), by };
+    if (!project || (this.holds(project) && this.known.get(project)!.how === 'yes')) return;
+    const r = { how: 'yes', at: now(), by, folderId: folderId(project) };
     this.known.set(project, r);
     void this.db.trustedProject
       .upsert({ where: { project }, create: { project, ...r }, update: r })
