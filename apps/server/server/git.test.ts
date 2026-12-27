@@ -63,7 +63,7 @@ test("pullRequest: a fork's pull request from a branch of the same name isn't th
   const bin = await mkdtemp(join(tmpdir(), 'ah-gh-'));
   const of = (number: number, more: object) => ({ number, url: `https://github.com/ealush/ah/pull/${number}`, ...more });
   // As gh does: it finds a head branch by its name alone, a fork's too, newest first, and as many as it's asked for.
-  await writeFile(join(bin, 'gh'), `#!/usr/bin/env node\nconst n = Number(process.argv[process.argv.indexOf('--limit') + 1]);\nconsole.log(JSON.stringify(JSON.parse(process.env.AH_GH_PULLS).slice(0, n)));\n`);
+  await writeFile(join(bin, 'gh'), `#!/usr/bin/env node\nif (process.argv[2] === 'api') { if (process.env.AH_GH_LOGIN) console.log(process.env.AH_GH_LOGIN); process.exit(process.env.AH_GH_LOGIN ? 0 : 1); }\nconst n = Number(process.argv[process.argv.indexOf('--limit') + 1]);\nconsole.log(JSON.stringify(JSON.parse(process.env.AH_GH_PULLS).slice(0, n)));\n`);
   await chmod(join(bin, 'gh'), 0o755);
   const saved = process.env.PATH ?? '';
   process.env.PATH = `${bin}:${saved}`;
@@ -76,9 +76,17 @@ test("pullRequest: a fork's pull request from a branch of the same name isn't th
     assert.equal(await asked(fork), null);
     assert.equal(await asked(fork, of(42, { isCrossRepository: false })), 42, 'its own, behind a newer one of a fork');
     assert.equal(await asked(of(44, {})), null, "one GitHub doesn't say is from here");
+    // How one works on somebody else's project: from a fork of one's own, which is whoever gh is signed in as.
+    const mine = of(45, { isCrossRepository: true, headRepositoryOwner: { login: 'Me' }, author: { login: 'me' } });
+    const posing = of(46, { isCrossRepository: true, headRepositoryOwner: { login: 'contributor' }, author: { login: 'me' } });
+    assert.equal(await asked(mine), null, "not known who it's signed in as");
+    process.env.AH_GH_LOGIN = 'me';
+    assert.equal(await asked(posing, fork, mine), 45);
+    assert.equal(await asked(posing, fork), null, "somebody else's stays out, whoever it says wrote it");
   } finally {
     process.env.PATH = saved;
     delete process.env.AH_GH_PULLS;
+    delete process.env.AH_GH_LOGIN;
   }
 });
 

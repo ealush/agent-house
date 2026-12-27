@@ -10,6 +10,7 @@ import { cachedSize, invalidateSize, requestSize } from './size.ts';
 import { repoPlace } from './repoPlace.ts';
 import { DomainError } from './errors.ts';
 import { githubLimit, refusedForLimit } from './githubLimit.ts';
+import { yours } from './review/gh.ts';
 
 const exec = promisify(execFile);
 
@@ -544,11 +545,11 @@ const prCache = new Map<string, { at: number; pr: boolean; value: Promise<PullRe
 /** What a failed `gh` said of its failing (never its stdout: `gh pr checks` fails red, with the checks' own names there). */
 const ghSaid = (err: unknown): string => String((err as { stderr?: unknown }).stderr ?? '');
 
-/** gh finds a head branch by its name alone, so a fork's `main` too: only one GitHub says is from this repository counts. */
+/** gh finds a head branch by its name alone, so a stranger's fork's `main` too: only one that's `yours` counts. */
 async function lookupPr(root: string, current: string): Promise<PullRequest> {
   let out: string;
   try {
-    const res = await exec('gh', ['pr', 'list', '--head', current, '--json', 'number,url,isCrossRepository', '--limit', '100'], {
+    const res = await exec('gh', ['pr', 'list', '--head', current, '--json', 'number,url,isCrossRepository,headRepositoryOwner', '--limit', '100'], {
       cwd: root,
       maxBuffer: 1024 * 1024,
       timeout: 15_000,
@@ -569,7 +570,7 @@ async function lookupPr(root: string, current: string): Promise<PullRequest> {
   } catch {
     return null;
   }
-  const pr = Array.isArray(parsed) ? parsed.find((p) => p?.isCrossRepository === false) : undefined;
+  const pr = Array.isArray(parsed) ? parsed.find(await yours(root, parsed)) : undefined;
   if (!pr || typeof (pr as { number?: unknown }).number !== 'number' || typeof (pr as { url?: unknown }).url !== 'string') return null;
   return { number: (pr as { number: number }).number, url: (pr as { url: string }).url };
 }

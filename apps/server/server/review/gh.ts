@@ -793,6 +793,20 @@ export async function ghViewer(root: string): Promise<string | null> {
   if (login) viewers.set(root, login);
   return login;
 }
+
+/**
+ * Which of a repository's pull requests a session here may call its own: one from this repository, or from a fork of
+ * the account gh is signed in with, which is how you work on somebody else's project. Nobody else's, whatever its
+ * branch is called. Only for what's shown of a session: in Review's orders a fork is a fork, yours too.
+ */
+export async function yours(root: string, prs: unknown[]): Promise<(pr: unknown) => boolean> {
+  type Pr = { isCrossRepository?: unknown; headRepositoryOwner?: { login?: unknown } | null } | null;
+  const here = (p: unknown) => (p as Pr)?.isCrossRepository === false;
+  const owner = (p: unknown) => String((p as Pr)?.headRepositoryOwner?.login ?? '').toLowerCase();
+  const login = prs.some((p) => !here(p) && owner(p)) ? (await ghViewer(root))?.toLowerCase() : null;
+  return (p) => here(p) || (!!login && owner(p) === login);
+}
+
 /** A posted review: where it reads on GitHub. `refused` when GitHub wouldn't place its line comments (they're not in its diff). */
 export type PostedReview = { url: string | null } | { refused: string };
 
