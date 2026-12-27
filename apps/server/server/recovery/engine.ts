@@ -277,7 +277,15 @@ export class RecoveryEngine {
   /** Its process ended while it was working: what it wrote until then isn't it going on. */
   private async crashed(uid: string, key: string, text: string) {
     await this.readToCrash(uid, key);
-    await this.note(uid, key, { reason: 'process_exit', retryable: true, text }, 'lifecycle', this.offsets.get(key) ?? -1);
+    await this.note(uid, key, { reason: 'process_exit', retryable: true, text }, 'lifecycle', this.offsets.get(key) ?? (await this.endOf(uid)));
+  }
+
+  /** Where its transcript ends, for one ah hasn't read yet: gone while ah was down. -1 when it ends on an error, which is still to be read. */
+  private async endOf(uid: string): Promise<number> {
+    const t = await this.deps.transcript(uid).catch(() => null);
+    const end = t && !isDatabase(t.adapter) ? await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).catch(() => null) : null;
+    const got = end && (await this.deps.readLines(t!.file, Math.max(0, end.size - 256 * 1024)).catch(() => null));
+    return !got || standing(t!.adapter, got.lines).last === 'error' ? -1 : got.size;
   }
 
   /** A session found gone: if it was working and you didn't end it, it crashed (or the host restarted). */

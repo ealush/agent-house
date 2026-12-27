@@ -455,3 +455,30 @@ test('an agent that crashed, and that you brought back while ah was down, isn’
     assert.deepEqual([b.did, b.state()], [[], undefined], `restarted: ${restarted}`);
   }
 });
+
+test('gone while ah was down, brought back by you, and it answered while ah was down once more: it isn’t told to go on', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const said = (type: 'user' | 'assistant', text: string, error = false) => JSON.stringify({ type, timestamp: new Date().toISOString(), isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+  for (const answered of [true, false]) {
+    const lines = [said('user', 'Fix it'), said('assistant', 'On it')];
+    // ah starts, and finds a session gone that was at work.
+    const a = await engineOn('claude', { lines });
+    a.engine.sessionEnded({ id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} } as never, 'busy');
+    for (let i = 0; i < 200 && !a.state(); i++) await new Promise((r) => setImmediate(r));
+    assert.equal(a.state(), 'scheduled');
+    // You resume it before ah would, and ah goes down again.
+    if (answered) lines.push(said('user', 'carry on'), said('assistant', 'Done: it’s fixed'));
+    t.mock.timers.setTime(Date.now() + 600_000);
+    const b = await engineOn('claude', { lines, path: a.path });
+    for (let i = 0; i < 3; i++) await b.tick('claude', 'idle');
+    assert.deepEqual([b.did, b.state()], answered ? [[], undefined] : [['Go on'], 'resuming'], answered ? 'it had answered' : 'it had not');
+  }
+  // What it ended on is still read: refused, it didn't just crash.
+  const lines = [said('user', 'Fix it'), said('assistant', 'You’ve hit your session limit · resets 3pm (Europe/Berlin)', true)];
+  const a = await engineOn('claude', { lines });
+  a.engine.sessionEnded({ id: 'u1', harness: 'claude', harnessId: 'c1', meta: {} } as never, 'busy');
+  for (let i = 0; i < 200 && !a.state(); i++) await new Promise((r) => setImmediate(r));
+  const b = await engineOn('claude', { lines, path: a.path });
+  await b.tick('claude', 'busy');
+  assert.equal(b.engine.view('claude:c1')?.reason, 'rate_limit');
+});
