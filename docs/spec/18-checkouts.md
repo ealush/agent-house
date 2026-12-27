@@ -65,6 +65,11 @@ Isolation is skipped automatically when:
   job without one runs in place (no branch per run), or
 - the caller explicitly opted out (`worktree: false`, "Use main checkout").
 
+The session starts in the folder it was asked for: one started in the project's
+`packages/app` runs in the worktree's `packages/app`, as do a fork of it and a conversation
+continued in a new worktree. When the worktree's commit hasn't that folder (nobody
+committed it), it's the nearest one above it. `AH_WORKSPACE_ROOT` is the worktree's top.
+
 If session launch fails after creating a worktree, ah rolls back the checkout, ownership
 claim, and disposable temp directory immediately.
 

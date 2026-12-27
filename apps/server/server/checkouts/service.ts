@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs';
 import { mkdir, rm, stat } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { PrismaClient, Checkout as CheckoutRow } from '../../generated/prisma/client.ts';
-import { createWorktree, removeWorktree, type Worktree } from '../git.ts';
+import { createWorktree, removeWorktree, sameFolderIn, type Worktree } from '../git.ts';
 import { cachedSize, invalidateSize, requestSize } from '../size.ts';
 import type { CheckoutsConfig } from './settings.ts';
 import {
@@ -52,6 +52,9 @@ import {
   type Refs,
 } from './git.ts';
 import { titleAsSender } from '../names.ts';
+
+/** Whether `path` is `top` or in it. */
+const isIn = (top: string, path: string) => path === top || path.startsWith(top + '/');
 
 export type LiveSessionFact = {
   uid: string;
@@ -387,7 +390,7 @@ export class CheckoutsService {
       return {
         checkoutId: row.id,
         worktree: wt,
-        cwd: wt.path,
+        cwd: await sameFolderIn(wt.path, absCwd),
         env,
         ports: row.portStart !== null && row.portEnd !== null ? { start: row.portStart, end: row.portEnd } : null,
         rollback,
@@ -548,6 +551,7 @@ export class CheckoutsService {
    * Prepares a session's checkout for resume:
    * - If its managed worktree was previously reclaimed, recreates it at the original path
    *   from its preserved branch or commit (so harness transcripts match without rehoming).
+   *   The session may work in a folder of it: the worktree goes where it was, not there.
    * - Acquires exclusive writer ownership for coding agents.
    */
   async ensureForResume(input: ResumeAcquireInput): Promise<AcquiredResume> {
@@ -555,14 +559,19 @@ export class CheckoutsService {
     let recreated = false;
 
     if (!existsSync(absCwd)) {
-      const row = await this.db.checkout.findUnique({ where: { path: absCwd } });
-      const repoRoot = row?.repoRoot ?? input.worktreeMeta?.repo;
-      const branch = row?.branch ?? input.worktreeMeta?.branch ?? null;
+      const row = await this.rowAround(absCwd);
+      const kept = input.worktreeMeta && isIn(resolve(input.worktreeMeta.path), absCwd) ? input.worktreeMeta : undefined;
+      const top = row?.path ?? (kept ? resolve(kept.path) : null);
+      const repoRoot = row?.repoRoot ?? kept?.repo;
+      const branch = row?.branch ?? kept?.branch ?? null;
       const baseSha = row?.baseSha ?? '';
-      if (repoRoot && existsSync(repoRoot) && (row?.kind === 'worktree' || !!input.worktreeMeta)) {
+      if (top && repoRoot && existsSync(repoRoot) && (row?.kind === 'worktree' || !!kept)) {
         try {
-          const res = await recreateWorktree(repoRoot, absCwd, branch, baseSha);
+          const res = await recreateWorktree(repoRoot, top, branch, baseSha);
           recreated = res.recreated;
+          // Its branch may have done away with the folder since. Agents keep a conversation under the
+          // folder it was in, and find it only from there; git doesn't see an empty one.
+          await mkdir(absCwd, { recursive: true });
         } catch (err) {
           // Resume still works, in the home folder as it always did when a folder was gone.
           console.warn(`checkouts: could not recreate ${absCwd} for resume: ${(err as Error).message}`);
@@ -612,11 +621,16 @@ export class CheckoutsService {
 
   /** Looks up the checkout record for `cwd` (or a worktree enclosing `cwd`), including reclaimed ones. */
   async lookupByPath(cwd: string): Promise<{ path: string; repoRoot: string; branch: string | null; kind: string } | null> {
-    const abs = resolve(cwd);
-    const exact = await this.db.checkout.findUnique({ where: { path: abs }, select: { path: true, repoRoot: true, branch: true, kind: true } });
+    const row = await this.rowAround(resolve(cwd));
+    return row && { path: row.path, repoRoot: row.repoRoot, branch: row.branch, kind: row.kind };
+  }
+
+  /** The checkout at `abs`, else the worktree it's in: the innermost, should one be inside another. */
+  private async rowAround(abs: string): Promise<CheckoutRow | null> {
+    const exact = await this.db.checkout.findUnique({ where: { path: abs } });
     if (exact) return exact;
-    const rows = await this.db.checkout.findMany({ where: { kind: 'worktree' }, select: { path: true, repoRoot: true, branch: true, kind: true } });
-    return rows.find((r) => abs.startsWith(r.path + '/')) ?? null;
+    const rows = await this.db.checkout.findMany({ where: { kind: 'worktree' } });
+    return rows.filter((r) => isIn(r.path, abs)).sort((a, b) => b.path.length - a.path.length)[0] ?? null;
   }
 
   /** Releases exclusive writer ownership when a session ends. */

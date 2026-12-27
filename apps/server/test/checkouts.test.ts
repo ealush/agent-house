@@ -180,3 +180,54 @@ test('an agent in a checkout is started with its own ports, and with the port ah
     await cleanup(ah);
   }
 });
+
+test('an agent started in a folder of the project starts in that folder of its own checkout, and comes back to it', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ah-it-'));
+  const agent = echoAgent(dir, 'fake-agent');
+  const ah = await startAh({
+    auth: { mode: 'off' },
+    presets: [{ id: 'fake-agent', name: 'Fake Agent', command: agent, resume: agent, resumeId: agent, match: '^fake-agent$' }],
+  }, dir);
+  try {
+    const repo = join(ah.dir, 'files', 'mono');
+    const app = join(repo, 'packages', 'app');
+    mkdirSync(app, { recursive: true });
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'config', 'user.email', 't@t');
+    git(repo, 'config', 'user.name', 't');
+    writeFileSync(join(app, 'app.ts'), 'export const v = 1;\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'init');
+    const windowOf = async (uid: string) => (await http(ah, 'GET', '/api/state')).json().windows.find((w: { uid: string }) => w.uid === uid);
+    const start = async (cwd: string, label: string) => {
+      const made = await http(ah, 'POST', '/api/windows', { body: { preset: 'fake-agent', cwd, label } });
+      assert.equal(made.status, 201, made.body);
+      await until(async () => !!(await windowOf(made.json().uid)), 10000, `${label} live`);
+      return made.json();
+    };
+
+    const out = await start(app, 'App');
+    assert.ok(out.worktree && !out.worktree.includes('packages'), 'the checkout is the whole project');
+    assert.equal((await windowOf(out.uid)).cwd, join(out.worktree, 'packages', 'app'));
+
+    // Not in any commit, so not in the checkout: the nearest folder above it that is.
+    mkdirSync(join(app, 'drafts', 'new'), { recursive: true });
+    const draft = await start(join(app, 'drafts', 'new'), 'Draft');
+    assert.equal((await windowOf(draft.uid)).cwd, join(draft.worktree, 'packages', 'app'));
+
+    // Its checkout cleaned up: resumed, the whole of it is back where it was, and the session in its folder.
+    assert.equal((await http(ah, 'POST', `/api/sessions/${out.uid}/terminate`)).status, 200);
+    await until(async () => !(await windowOf(out.uid)), 10000, 'ended');
+    const removed = await http(ah, 'DELETE', `/api/checkouts/${out.checkoutId}`);
+    assert.equal(removed.status, 200, removed.body);
+    assert.equal(existsSync(out.worktree), false);
+    const resumed = await http(ah, 'POST', `/api/sessions/${out.uid}/resume`);
+    assert.equal(resumed.status, 201, resumed.body);
+    assert.ok(existsSync(join(out.worktree, '.git')), 'the checkout is back at its own path');
+    assert.ok(existsSync(join(out.worktree, 'packages', 'app', 'app.ts')));
+    await until(async () => !!(await windowOf(out.uid)), 10000, 'resumed');
+    assert.equal((await windowOf(out.uid)).cwd, join(out.worktree, 'packages', 'app'));
+  } finally {
+    await cleanup(ah);
+  }
+});

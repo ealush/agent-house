@@ -36,7 +36,7 @@ import { afresh, dial, listeners } from './procs.ts';
 import { Previews, removeStaleMappings, tailscalePublish } from './preview.ts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import * as t from './tmux.ts';
-import { createWorktree, changes, projectId } from './git.ts';
+import { createWorktree, changes, projectId, sameFolderIn } from './git.ts';
 import { SideChatStore } from './sidechat.ts';
 import { VoiceService } from './voice.ts';
 import { defaultDbPath, ensureClient, ensureMigrated, getDb } from './db.ts';
@@ -354,7 +354,10 @@ const portable = new PortableService(new PortableStore(getDb()), {
     return out;
   },
   removeCopy: (file) => removeCopiedTranscript(file),
-  worktree: (cwd, name, fromRef) => createWorktree(cwd, name, fromRef),
+  worktree: async (cwd, name, fromRef) => {
+    const wt = await createWorktree(cwd, name, fromRef);
+    return { ...wt, cwd: await sameFolderIn(wt.path, cwd) };
+  },
   checkLaunch: async (id, sel) => void (await sessions.checkLaunch(id, sel)),
   fork: async (ref, o) => {
     const out = await core.fork(ref, { name: o.name, model: o.model, effort: o.effort, mode: o.mode, owner: o.owner, uid: o.uid, house: o.house, by: o.by });

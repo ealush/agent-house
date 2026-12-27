@@ -69,7 +69,8 @@ export type PortableDeps = {
   /** Copies a transcript under a new id homed at `cwd`, cut at `uptoBytes` (server/fork.ts). */
   copyTranscript: (harness: string, file: string, cwd: string, uptoBytes?: number) => Promise<{ harnessId: string; file: string }>;
   removeCopy: (file: string) => Promise<void>;
-  worktree: (cwd: string, name: string, fromRef?: string) => Promise<{ path: string; branch: string }>;
+  /** A new worktree of the project `cwd` is in; its own `cwd` is the same folder there. */
+  worktree: (cwd: string, name: string, fromRef?: string) => Promise<{ path: string; branch: string; repo: string; cwd: string }>;
   /** Same-harness forks go through the existing fork (worktree, wait for the turn to end). */
   fork: (ref: string, o: { name?: string; uid?: string; house?: HouseRole; owner?: boolean; by: Says } & LaunchChoice) => Promise<{ uid: string; harnessId: string }>;
   isDir: (p: string) => Promise<boolean>;
@@ -296,7 +297,7 @@ export class PortableService {
       if (!fb) return blocked('cwd_missing', `the conversation's folder is gone: ${r.cwd}`);
       if (fb.mode === 'recreate' && fb.branch) {
         if (worktree) {
-          destCwd = fb.repoRoot;
+          destCwd = fb.fallbackCwd;
           worktreeFromRef = fb.branch;
         } else {
           destCwd = fb.cwd;
@@ -453,8 +454,8 @@ export class PortableService {
         if (!(await this.deps.isDir(cwd))) {
           throw new PortableError(409, 'cwd_missing', `the conversation's folder is gone: ${cwd}`);
         }
-        const wt = await this.deps.worktree(cwd, draft.destination.name, draft.worktreeFromRef);
-        cwd = wt.path;
+        const { cwd: there, ...wt } = await this.deps.worktree(cwd, draft.destination.name, draft.worktreeFromRef);
+        cwd = there;
         meta['ah.worktree'] = wt;
       } else {
         if (!(await this.deps.isDir(cwd)) && draft.recreate && this.deps.recreateWorktree) {

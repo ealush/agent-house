@@ -220,7 +220,7 @@ function portableFixture(opts: {
   const file = join(d, 'src.jsonl');
   writeFileSync(file, jsonl([claude('user', 'Help me debug this'), claude('assistant', [{ type: 'text', text: 'On it.' }])]));
   const links = new Map<string, Link>();
-  const launched: Array<{ preset: string; cwd: string; name: string }> = [];
+  const launched: Array<{ preset: string; cwd: string; name: string; meta: Record<string, unknown> }> = [];
   const worktrees: Array<{ cwd: string; name: string; fromRef?: string }> = [];
   const recreated: Array<{ repoRoot: string; targetPath: string; branch: string }> = [];
   let seq = 0;
@@ -257,7 +257,7 @@ function portableFixture(opts: {
     record: () => undefined,
     freshUid: () => `child-${++seq}`,
     launch: async (o) => {
-      launched.push({ preset: o.preset, cwd: o.cwd, name: o.name });
+      launched.push({ preset: o.preset, cwd: o.cwd, name: o.name, meta: o.meta });
       return { uid: o.uid, windowId: '@2' };
     },
     checkLaunch: async () => {},
@@ -267,7 +267,7 @@ function portableFixture(opts: {
     removeCopy: async () => {},
     worktree: async (cwd, name, fromRef) => {
       worktrees.push({ cwd, name, fromRef });
-      return { path: `${cwd}/../wt`, branch: 'ah/wt' };
+      return { path: '/repo/.worktrees/app/wt', branch: 'ah/wt', repo: '/repo', cwd: cwd.replace('/repo', '/repo/.worktrees/app/wt') };
     },
     fork: async () => { throw new Error('unused'); },
     isDir: async (p) => opts.existingDirs.has(p),
@@ -341,6 +341,25 @@ test('continuing when a reclaimed worktree still has its branch recreates it or 
   });
   await f3.svc.continue('u1', { by: 'owner', to: 'codex', worktree: true });
   assert.deepEqual(f3.worktrees[0], { cwd: '/repo', name: 'Debug', fromRef: 'ah/old-wt' });
+});
+
+test('a conversation of a folder in the project goes on in that folder of its new worktree', async () => {
+  const sub = '/repo/packages/app';
+  const f = portableFixture({ sourceCwd: sub, existingDirs: new Set(['/repo', sub]) });
+  await f.svc.continue('u1', { by: 'owner', to: 'codex', worktree: true });
+  assert.deepEqual(f.worktrees[0], { cwd: sub, name: 'Debug', fromRef: undefined });
+  assert.equal(f.launched[0].cwd, '/repo/.worktrees/app/wt/packages/app');
+  assert.deepEqual(f.launched[0].meta['ah.worktree'], { path: '/repo/.worktrees/app/wt', branch: 'ah/wt', repo: '/repo' });
+
+  // Its own worktree gone, its branch not: the new one is asked for from the same folder.
+  const wt = '/repo/.worktrees/app/old-wt';
+  const g = portableFixture({
+    sourceCwd: `${wt}/packages/app`,
+    existingDirs: new Set(['/repo', sub]),
+    fallback: { mode: 'recreate', repoRoot: '/repo', worktreePath: wt, cwd: `${wt}/packages/app`, branch: 'ah/old-wt', fallbackCwd: sub },
+  });
+  await g.svc.continue('u1', { by: 'owner', to: 'codex', worktree: true });
+  assert.deepEqual(g.worktrees[0], { cwd: sub, name: 'Debug', fromRef: 'ah/old-wt' });
 });
 
 test('continuing from a truly gone folder blocks in preview and refuses before creating a link', async () => {

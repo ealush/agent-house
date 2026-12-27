@@ -12,7 +12,7 @@ import type { Core, SendResult } from './core.ts';
 import type { Says } from './envelope.ts';
 import { withCatalog } from './catalog.ts';
 import { buildLaunch, type LaunchSelection } from './launch.ts';
-import { createWorktree, removeWorktree, type Worktree } from './git.ts';
+import { createWorktree, removeWorktree, sameFolderIn, type Worktree } from './git.ts';
 import { hasBranch, recreateWorktree as recreateGitWorktree } from './checkouts/git.ts';
 import type { CheckoutsService } from './checkouts/service.ts';
 import { discover, type Transcript } from './discovery.ts';
@@ -99,7 +99,7 @@ export class SessionGateway {
     try {
       const out = await this.core.launch({
         preset,
-        cwd: worktree?.path ?? o.cwd,
+        cwd: worktree ? await sameFolderIn(worktree.path, (o.worktree || null)?.root ?? o.cwd) : o.cwd,
         session,
         name: o.name,
         command: plan.command,

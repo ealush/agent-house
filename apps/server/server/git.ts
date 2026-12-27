@@ -3,7 +3,7 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, rmdir, stat, lstat } from 'node:fs/promises';
+import { mkdir, realpath, rm, rmdir, stat, lstat } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { cachedSize, invalidateSize, requestSize } from './size.ts';
@@ -116,6 +116,23 @@ export async function createWorktree(dir: string, name: string, fromRef?: string
     throw new GitError(String((err as { stderr?: string }).stderr ?? err).trim());
   }
   return { path, branch, repo: main };
+}
+
+/**
+ * Where `dir`, a folder of a project, is in another worktree of it: what's started in packages/app
+ * runs in the worktree's packages/app. The nearest folder above it when the worktree's commit
+ * hasn't that one (nobody committed it), and never one a link there leads out to.
+ */
+export async function sameFolderIn(worktree: string, dir: string): Promise<string> {
+  const top = await realpath(worktree).catch(() => worktree);
+  // git's word for it, not the path's: `dir` may be reached through a link.
+  const prefix = (await git(dir, 'rev-parse', '--show-prefix').catch(() => '')).replace(/\/?\n$/, '');
+  for (let at = prefix; at && at !== '.'; at = dirname(at)) {
+    const there = join(worktree, at);
+    const real = await realpath(there).catch(() => null);
+    if (real?.startsWith(top + sep) && (await stat(real).catch(() => null))?.isDirectory()) return there;
+  }
+  return worktree;
 }
 
 const origin = async (dir: string) => (await git(dir, 'remote', 'get-url', 'origin').catch(() => '')).trim();
