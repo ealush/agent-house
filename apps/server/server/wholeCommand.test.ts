@@ -59,6 +59,17 @@ test('a request seen in part is said with its whole command, once that is proven
   assert.equal(asks({ ask: whole, detail: `$ ${COMMAND}` }).whole, false);
 });
 
+test("the agent's own word for it is held short: it goes to every client with each state too", async () => {
+  const aboutOf = async (about: string) => readAsk((await card({ told: tells(COMMAND), main: [call(COMMAND, about)] })).whole as never, `$ ${COMMAND}`);
+  const usual = 'Check the reader on the real screens, then the types';
+  assert.equal((await aboutOf(usual)).description?.startsWith(usual), true, 'one of the usual length stands whole');
+  const { whole } = await card({ told: tells(COMMAND), main: [call(COMMAND, '🎉 a word '.repeat(40_000))] });
+  const line = whole.text.split('\n').find((l) => l.includes('🎉'))!;
+  assert.ok(line.length <= 302 && line.endsWith('…') && !/\p{Cs}/u.test(line), `${line.length} letters`);
+  assert.equal(wholeOf(whole), COMMAND, 'the command stands whole');
+  assert.match(whole.text, /Dangerous rm operation[^]*\n Do you want to proceed\?$/, 'and so does what Claude Code says under it');
+});
+
 test("a subagent's is found in its own conversation, and says whose it is", async () => {
   const id = 'a5a5a851ee351839a';
   const whose = `sub-${createHash('sha256').update(id).digest('hex').slice(0, 8)}`;
