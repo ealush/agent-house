@@ -62,6 +62,21 @@ private final class Page {
     /// What lies over the answer and may hold a press.
     var ground: SteadyGroundView? { Self.ground(in: host.view) }
 
+    /// Whether the answer holds a finger in its middle, asked itself; `came`: when that came down, now if nil.
+    /// Nil: nothing there to ask.
+    func holds(came: TimeInterval? = nil) -> Bool? {
+        guard let ground else { return nil }
+        return ground.hitTest(CGPoint(x: ground.bounds.midX, y: ground.bounds.midY), with: came.map { Finger(at: $0) }) != nil
+    }
+
+    /// Out of the window and back to where it was, as a page is when what holds it changes.
+    func takeOutAndPutBack() throws {
+        let view = try #require(host.view), holder = try #require(view.superview)
+        view.removeFromSuperview()
+        holder.addSubview(view)
+        window.layoutIfNeeded()
+    }
+
     private static func ground(in view: UIView) -> SteadyGroundView? {
         (view as? SteadyGroundView) ?? view.subviews.lazy.compactMap(ground).first
     }
@@ -227,6 +242,34 @@ private final class Page {
     #expect(page.takes(440) != true, "on its way")
     page.wait(2)
     #expect(page.takes(440) == true)
+}
+
+/// The page went out of the window and came back to the same place, with nothing moving: the answer stands there, and
+/// its first tap counts. It was swallowed however long it had stood, as nobody had looked.
+@MainActor
+@Test func anAnswerPutBackWhereItWasTakesTheFirstTap() throws {
+    let page = try #require(Page(top: 300))
+    defer { page.close() }
+    page.wait(1.5)
+    #expect(page.holds() == false)
+    try page.takeOutAndPutBack()
+    let back = CACurrentMediaTime()
+    page.wait(1)
+    #expect(page.holds(came: back) == true, "it had only just come back")
+    #expect(page.holds() == false, "it has stood there since")
+}
+
+/// Its slide starts later than anyone looks for: where it comes to rest is seen all the same.
+@MainActor
+@Test func anAnswerWhoseSlideWaitsTakesTheFirstTapOnceItStands() throws {
+    let page = try #require(Page(top: 300))
+    defer { page.close() }
+    page.wait(1.5)
+    let view = try #require(page.window.rootViewController?.view), set = CACurrentMediaTime()
+    UIView.animate(withDuration: 0.3, delay: 1) { view.transform = CGAffineTransform(translationX: 0, y: 120) }
+    page.wait(2.5)
+    #expect(page.holds(came: set + 1.4) == true, "it had only just come to rest")
+    #expect(page.holds() == false, "it has stood there since")
 }
 
 /// A pointer passing over it, or a wheel, isn't a press; whatever else asks is judged, a Mac's click too.
