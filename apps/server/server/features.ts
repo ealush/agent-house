@@ -112,8 +112,8 @@ export const FEATURES: Record<string, number> = {
   draftPreview: 1,
   /** GET /api/fs/complete?dir=&q=: the @ completion's files under a folder inside files.roots, for a box with no session (a note's Space). */
   folderFiles: 1,
-  /** A prompt is answered once: a second approve/deny/choose for the prompt just answered is 409 `already_answered`. */
-  answerOnce: 1,
+  /** A prompt is answered once: a second approve/deny/choose for the prompt just answered is 409 `already_answered`. 2: POST …/send takes `prompt` too, the `askId` its sender saw: one key ("2") or words that would answer another request are 409 `prompt_changed`, one key for none 409 `not_waiting`, and nothing is typed or queued. */
+  answerOnce: 2,
   /** Windows' `queueHeld` ({ reason, since }): why what's queued isn't going in now, and since when the oldest has waited. New reasons may be added: one a client doesn't know is its turn. */
   queueHeld: 1,
   /** Windows' `cwdGone`: true while nothing is at the session's `cwd` any more (its folder was deleted). */
