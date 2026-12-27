@@ -183,11 +183,14 @@ In a pane too short for its answers (a phone with its keyboard up) those in sigh
 "Cancel" is one too, as its foot says that Esc cancels: never a yes without a no. A job, a continuation or anything else
 that runs with nobody there gives no such yes, whoever set it up (`unattended`); its no goes in.
 
-Two requests that are cut off and show the same rows are one to ah: an answer given for the
-first can reach the second.
+Two requests that are cut off and show the same rows are told apart by the answer between them: a session's answers are
+counted, and the count is part of `askId` (`server/answers.ts`). It moves on only once an answer went in and the request
+was seen to go, or four seconds passed; no redraw moves it. So the same tap again never answers the next request. An
+answer typed in the terminal itself isn't counted: there, only a hook's report tells the two apart.
 
 Nothing inside a request is ever taken for something that moves: only a spinner over it or
-under it, and the countdown under the line that ends Claude Code's command. Right before
+under it, and the countdown under the line that ends Claude Code's command. (On a sign-in there's nothing
+to approve: a spinner is that wherever it stands alone, beside the field too.) Right before
 the key goes in, every row of the request is compared with the one the answer was given for.
 
 An answer goes only to the request it was given for. Right before its key the
