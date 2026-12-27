@@ -75,7 +75,7 @@ the TUI captures the mouse); links open; Unicode 11 widths.
   anything you type, goes back to the last words.
   A Yes stands on the card only with the beginning of its command in sight (`AnswerRoom`). The card opens at that
   beginning, for every request. In a low room (a phone on its side, the keyboard up) the beginning stays and the
-  answers scroll under it, fading where there's more; with no room for even one answer the Yes is left out, its
+  answers scroll under it, fading where there's more, never on the command's first line; with no room for even one answer the Yes is left out, its
   key too, and a line says to read the request in the terminal and answer there, or to make more room.
 - **Terminal pool:** a terminal you leave is parked 4 s and adopted if you come
   back; "Attaching…" shows only after 400 ms.

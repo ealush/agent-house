@@ -69,11 +69,11 @@ struct TerminalLook: Equatable, Sendable {
 /// How a request stands on a card with only so much room: what it asks over its answers.
 struct AnswerRoom: Equatable, Sendable {
     let room: Double
-    /// From the card's top to the end of the command's first line; without one, a heading and a line.
+    /// From the card's top to the end of the command's first line and the shortest fade; without one, a heading and a line.
     let beginning: Double
     /// All of the answers, with the space round them.
     let answers: Double
-    /// One answer, with that space and a piece of the next.
+    /// One answer, with that space: the next one shows, fading, in what's under it.
     let first: Double
 
     /// Whether a yes may stand there: only with the beginning of what it's a yes to. Not from `answers`, which are
@@ -82,6 +82,9 @@ struct AnswerRoom: Equatable, Sendable {
     /// How much the answers have under the beginning, which stays; they scroll in that when they need more. Nil: all of
     /// it scrolls as one, without a yes.
     var under: Double? { yes ? min(answers, room - beginning) : nil }
+    /// How far what it asks fades where it's cut: never over the command's first line.
+    var fade: Double { yes ? min(24, Self.shortest + room - beginning - min(answers, room - beginning)) : 24 }
+    static let shortest = 8.0
 }
 
 /// The keyboard's ring on a request's answers, of which a yes may be left out for a while (`AnswerRoom`). It's kept by

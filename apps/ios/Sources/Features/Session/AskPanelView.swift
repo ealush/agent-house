@@ -327,17 +327,17 @@ struct AskPanelView: View {
     @State private var answersHeight: CGFloat = 0
     /// Where the command starts, from the card's top; nil without one.
     @State private var commandTop: CGFloat?
-    /// The space over its first line, and that line; or a heading and a line about it.
-    @ScaledMetric(relativeTo: .body) private var firstLine: CGFloat = 30
+    /// The space over its first line, that line and the short fade under it; or a heading and a line about it.
+    @ScaledMetric(relativeTo: .body) private var firstLine: CGFloat = 38
     @ScaledMetric(relativeTo: .body) private var firstWords: CGFloat = 72
-    /// An answer and a piece of the next.
-    @ScaledMetric(relativeTo: .body) private var firstAnswer: CGFloat = 56
+    /// An answer. The space under it, where the next one shows, is all that fades.
+    @ScaledMetric(relativeTo: .body) private var firstAnswer: CGFloat = 48
 
     /// Over the terminal the answers stand under the words, and the first of those stay in sight with them. With less
     /// room (a phone on its side, the keyboard up) the answers scroll there; with none for that it all scrolls as one,
     /// from the top, and no yes is in it.
     private var stands: AnswerRoom? {
-        room.map { AnswerRoom(room: $0, beginning: commandTop.map { $0 + firstLine } ?? firstWords, answers: answersHeight, first: (MacCheck.on ? 40 : firstAnswer) + 28) }
+        room.map { AnswerRoom(room: $0, beginning: commandTop.map { $0 + firstLine } ?? firstWords, answers: answersHeight, first: (MacCheck.on ? 32 : firstAnswer) + 28) }
     }
 
     var body: some View {
@@ -387,6 +387,8 @@ struct AskPanelView: View {
                     // in the terminal, under More ways to answer.
                     let stands = self.stands
                     let asOne = stands?.yes == false
+                    // Its height is told from inside, as tall as it would be: 12 over it and 16 under it.
+                    let under: CGFloat? = stands?.under.flatMap { $0 < Double(answersHeight) ? CGFloat($0) - 28 : nil }
                     // Another request starts at its beginning, wherever the last one was scrolled to.
                     let request = row.dto.askId ?? ask.text
                     // So does one that's called for (`AskSight`), where it scrolls in its card.
@@ -402,13 +404,11 @@ struct AskPanelView: View {
                             answers(ask, row: row, yes: false)
                         }
                     }
-                    .modifier(CardScroll(on: room != nil, toTheFoot: asOne) { commandTop = $0 })
+                    .modifier(CardScroll(on: room != nil, toTheFoot: asOne, fade: CGFloat(stands?.fade ?? 24)) { commandTop = $0 })
                     .id(shown)
                     if !asOne {
-                        // Its height is told from inside, as tall as it would be: 12 over it and 16 under it.
-                        let under: CGFloat? = stands?.under.flatMap { $0 < Double(answersHeight) ? CGFloat($0) - 28 : nil }
                         answers(ask, row: row)
-                            .modifier(CardScroll(on: under != nil, toTheFoot: true))
+                            .modifier(CardScroll(on: under != nil, toTheFoot: true, fade: 16))
                             .frame(height: under)
                             .id(request)
                     }
@@ -504,6 +504,8 @@ private struct CardScroll: ViewModifier {
     let on: Bool
     /// Nothing stands under it on the card.
     let toTheFoot: Bool
+    /// How far it goes out: over no answer and no first line that has to be read there (`AnswerRoom.fade`).
+    var fade: CGFloat = 24
     /// Told where its first command starts.
     var command: (CGFloat?) -> Void = { _ in }
     @State private var cut = Cut()
@@ -525,9 +527,9 @@ private struct CardScroll: ViewModifier {
             .onScrollGeometryChange(for: Cut.self) { Cut(above: $0.contentOffset.y > 1, below: $0.contentOffset.y + $0.containerSize.height < $0.contentSize.height - 1) } action: { cut = $1 }
             .mask {
                 VStack(spacing: 0) {
-                    LinearGradient(colors: [cut.above ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                    LinearGradient(colors: [cut.above ? .clear : .black, .black], startPoint: .top, endPoint: .bottom).frame(height: fade)
                     Color.black
-                    LinearGradient(colors: [.black, cut.below ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: 24)
+                    LinearGradient(colors: [.black, cut.below ? .clear : .black], startPoint: .top, endPoint: .bottom).frame(height: fade)
                 }
             }
             .padding([.horizontal, .top], -16)

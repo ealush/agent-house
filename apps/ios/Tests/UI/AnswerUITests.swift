@@ -330,6 +330,8 @@ final class AnswerUITests: XCTestCase {
     /// dragged. With no room for both it's left out, and a line says so.
     func testAYesOverTheTerminalNeverStandsWithoutItsCommand() async throws {
         defer { XCUIDevice.shared.orientation = .portrait }
+        // With the keyboard up the terminal's caret blinks for ever, and every drag would wait a minute for it to end.
+        app.launchEnvironment["AH_STILL"] = "1"
         try launch(touch: true)
         for (place, keyboard) in [("on its side", false), ("keyboard up", true), ("on its side, keyboard up", true)] {
             try await ask("/rotate")
@@ -352,6 +354,9 @@ final class AnswerUITests: XCTestCase {
                 attach("\(place) \(step)")
             }
             XCUIDevice.shared.orientation = .portrait
+            // The app keeps a session on the side it was left on: back to its messages, for whoever opens it next.
+            app.open(URL(string: "agenthub://local/\(try await host.uid(Self.session))?view=gui")!)
+            guard app.textViews["composer"].waitForExistence(timeout: 10) else { throw Failure("\(place): it didn't go back to its messages") }
             app.terminate()
             try launch(touch: true)
             try open()
