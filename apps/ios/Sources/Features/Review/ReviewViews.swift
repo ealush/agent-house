@@ -3106,12 +3106,12 @@ private struct ReviewerQuestionField: View {
         let question = box.message
         guard !busy, !dictation.isWriting, !question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         Haptics.tap()
-        let typed = box.text, chips = box.snippets
+        let typed = box.words, chips = box.snippets.filter { $0.kind != .quote }
         box.text = ""
         for chip in chips { box.removeSnippet(chip.id) }
         Task {
             guard !(await model.ask(question, wholeStack: wholeStack)), box.isEmpty else { return }
-            box.text = typed
+            box.words = typed
             for chip in chips { box.addSnippet(kind: chip.kind, body: chip.body, source: chip.source) }
         }
     }
