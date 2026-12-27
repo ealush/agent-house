@@ -1309,8 +1309,21 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     /// A finger on the transcript, another tap or another jump: it stays where it is.
     private func giveUpQuoted() {
+        guard quoted != nil else { return }
         quoted?.cancel()
         quoted = nil
+        looked()
+    }
+
+    /// Says that it's looking, once that takes a while.
+    private var looking: Task<Void, Never>?
+    private static let lookingWords = "Looking through earlier messages…"
+
+    /// The search is over: its line goes at once. It lies over the arrow back to the end.
+    private func looked() {
+        looking?.cancel()
+        looking = nil
+        if let up = scene.toasts.first(where: { $0.text == Self.lookingWords }) { scene.dismissToast(up.id) }
     }
 
     /// To the block a quote in your message is from, marked a moment as a search's hit is. The quote is only words,
@@ -1330,8 +1343,6 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
 
     private func findQuoted(_ quote: [MarkdownBlock], from item: TranscriptItem) async {
         var read: [String: QuotedMessage] = [:]
-        var sign: Task<Void, Never>?
-        defer { sign?.cancel() }
         // As far back as a link to a message goes.
         for page in 0...20 {
             let before = blocks(before: item).filter { $0.block.isAgent || $0.block.isYours }
@@ -1344,13 +1355,15 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             }.value
             guard !Task.isCancelled else { return }
             read = looked.messages
-            if let place = looked.place { return await arrive(at: place, in: before[place.message].block) }
+            if let place = looked.place {
+                self.looked()
+                return await arrive(at: place, in: before[place.message].block)
+            }
             guard page < 20, session.feed.hasOlder else { break }
-            // Said once it takes a while.
             if page == 0 {
-                sign = Task { [weak self] in
+                looking = Task { [weak self] in
                     try? await Task.sleep(for: .milliseconds(400))
-                    if !Task.isCancelled { self?.scene.toast("Looking through earlier messages…") }
+                    if !Task.isCancelled { self?.scene.toast(Self.lookingWords) }
                 }
             }
             guard await session.loadOlder() == .added else { break }
@@ -1359,6 +1372,7 @@ final class TranscriptController: UIViewController, UICollectionViewDelegate, UI
             guard !Task.isCancelled else { return }
         }
         guard !Task.isCancelled else { return }
+        looked()
         // Further back than was looked, or the host didn't answer: that isn't "not there".
         scene.toast(session.feed.hasOlder ? "Not found in the messages loaded so far" : "Not found in this conversation")
     }
