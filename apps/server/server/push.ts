@@ -160,9 +160,13 @@ export class Push {
     this.persist();
   }
 
-  /** Signed out, revoked or removed: its browsers are forgotten at once, and hear nothing more. */
+  /** Signed out, revoked or removed: its browsers are forgotten at once, what they were told is taken back, and they hear nothing more. */
   forgetSession(signIn: string) {
-    for (const [endpoint, d] of this.devices) if (d.signIn === signIn) this.unsubscribe(endpoint);
+    for (const [endpoint, d] of this.devices) {
+      if (d.signIn !== signIn) continue;
+      this.takeAllBack(endpoint, d);
+      this.unsubscribe(endpoint);
+    }
   }
 
   /**
@@ -174,6 +178,7 @@ export class Push {
       if (d.told || this.holds(d.signIn)) continue;
       // From before ah kept it: ah may be open there, signed in, and about to say so.
       if (!d.signIn && Date.now() - this.began < COME_BACK_MS) continue;
+      this.takeAllBack(endpoint, d);
       const at = (d.told = Date.now());
       this.persist();
       void this.deliver(endpoint, d, JSON.stringify({ ...STOPPED, at }), 'normal', STOPPED_TTL_S).then((sent) => {
@@ -438,7 +443,11 @@ export class Push {
     this.persistTold();
     for (const endpoint of told.endpoints) {
       const d = this.devices.get(endpoint);
-      if (!d || !this.holds(d.signIn)) continue;
+      if (!d) continue;
+      if (!this.holds(d.signIn)) {
+        this.takeBack(uid, endpoint, d);
+        continue;
+      }
       const title = d.preview === 'private' ? `A session no longer needs you` : `${told.title} · ${why}`;
       const payload = JSON.stringify({ title, body: '', tag: uid, url: `/#${uid}`, badge, event: 'resolved', at: Date.now() });
       this.tell(uid, endpoint, payload, 'normal');
@@ -459,6 +468,26 @@ export class Push {
   /** Held for a device that's away, a later one on the same topic replaces it. The push service is told no session's name. */
   private topic(uid: string): string {
     return createHmac('sha256', this.keys.privateKey).update(uid).digest('base64url').slice(0, 32);
+  }
+
+  /**
+   * A browser whose sign-in ended may have a session's alert standing, or its push service holds one for when it's
+   * back (a laptop that was off): the session's name and what it asks go, for a word that has neither.
+   */
+  private takeBack(uid: string, endpoint: string, d: Device) {
+    const key = `${uid}\n${endpoint}`;
+    const { going } = this.owed.get(key) ?? {};
+    this.owed.delete(key);
+    const payload = JSON.stringify({ title: 'A session needed you', body: '', tag: uid, url: '/', badge: '0', event: 'resolved', at: Date.now() });
+    const send = () => void this.deliver(endpoint, d, payload, 'normal', KEPT_S, this.topic(uid));
+    // After one still on its way, or that would land in its place.
+    if (going) void going.then(send);
+    else send();
+  }
+  private takeAllBack(endpoint: string, d: Device) {
+    let any = false;
+    for (const [uid, told] of this.webAlerted) if (told.endpoints.delete(endpoint)) (any = true), this.takeBack(uid, endpoint, d);
+    if (any) this.persistTold();
   }
 
   private attempt(word: Word) {

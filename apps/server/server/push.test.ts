@@ -813,17 +813,17 @@ test('a browser hears of sessions only while its sign-in holds; run out, it is t
   asks();
   await answered();
   assert.deepEqual([to(20).length, to(21).length], [1, 1]);
-  // It runs out with an alert standing: not even what became of that one.
+  // It runs out with an alert standing: not what became of that one, only a word without its name in its place.
   live.delete('in-2');
   push.observe([w]);
   await answered();
   assert.deepEqual(to(20).map((p) => p.event), ['waiting', 'resolved']);
-  assert.equal(to(21).length, 1);
+  assert.deepEqual(to(21).slice(1).map((p) => [p.event, p.title, p.body, p.tag]), [['resolved', 'A session needed you', '', 's']]);
   push.tellStopped();
   push.tellStopped();
-  assert.equal(to(21).length, 2, 'told once');
-  assert.equal(to(21)[1].title, 'Open ah to keep alerts here');
-  assert.doesNotMatch(JSON.stringify(to(21)[1]), /Rotate|secrets/);
+  assert.equal(to(21).length, 3, 'told once');
+  assert.equal(to(21)[2].title, 'Open ah to keep alerts here');
+  assert.doesNotMatch(JSON.stringify(to(21).slice(1)), /Rotate|secrets/);
   assert.equal(to(20).length, 2, 'one that is signed in is told nothing');
   // Opened there again, signed in anew: with the choices it had.
   live.add('in-3');
@@ -832,15 +832,44 @@ test('a browser hears of sessions only while its sign-in holds; run out, it is t
   push.observe([{ ...w, uid: 's2', status: 'busy' }]);
   push.observe([{ ...w, uid: 's2', status: 'waiting' }]);
   assert.equal(to(21).at(-1).title, 'Rotate the keys needs you');
-  // Signed out or revoked: gone at once, with no word.
-  const before = to(21).length;
-  push.forgetSession('in-3');
+  // Signed out or revoked: gone at once, and what it was told of is taken back.
+  await answered();
   live.delete('in-3');
+  push.forgetSession('in-3');
+  assert.deepEqual([to(21).at(-1).title, to(21).at(-1).tag], ['A session needed you', 's2']);
+  const before = to(21).length;
   push.tellStopped();
   push.observe([w]);
   assert.equal(to(21).length, before);
   assert.equal(push.settings(SUB(21).endpoint), null);
   push.unsubscribe(SUB(20).endpoint);
+});
+
+test("what's still held for a browser that is off goes with its sign-in: the word in its place has no name, nor what was asked", async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  const live = new Set(['lost', 'old', 'mine']);
+  push.holds = (id) => !!id && live.has(id);
+  // One revoked, one that runs out, one that stays; and one revoked before its push service ever took it.
+  for (const [n, id] of [[27, 'lost'], [28, 'old'], [29, 'mine'], [30, 'lost']] as const) push.subscribe(SUB(n), { waiting: true, done: false }, id, 'full', id);
+  how.fails = (e) => (e === SUB(30).endpoint ? 503 : undefined);
+  const a = { ...win('held', 'busy'), title: 'Rotate the keys' };
+  const waits = { ...a, status: 'waiting', ask: { kind: 'command', text: 'cat secrets.env' } } as any;
+  push.observe([a]);
+  push.observe([waits]);
+  await answered();
+  const [first] = out;
+  out.length = 0;
+  live.delete('lost'), live.delete('old');
+  push.forgetSession('lost');
+  push.tellStopped();
+  how.fails = () => undefined;
+  for (let s = 5; s < 4000; s += 5) at(s), push.observe([waits]), await answered();
+  const got = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint);
+  for (const n of [27, 28]) assert.deepEqual([got(n)[0].topic, got(n)[0].ttl, got(n)[0].payload.event], [first.topic, first.ttl, 'resolved'], `in its place: ${n}`);
+  assert.deepEqual([27, 28, 29, 30].map((n) => got(n).map((o) => o.payload.title)), [['A session needed you'], ['A session needed you', 'Open ah to keep alerts here'], [], ['A session needed you']]);
+  assert.doesNotMatch(JSON.stringify(out), /Rotate|secrets/);
 });
 
 test('a browser from before ah kept its sign-in is told so once an open page had time to come back, and again later if it was not reached', async (t) => {
