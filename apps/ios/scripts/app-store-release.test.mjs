@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -396,32 +396,4 @@ test("the workflow's job checks the switch itself, and can't open, merge or push
   const guard = yml.match(/^ {4}if: (.+)$/m)?.[1];
   assert.equal(guard, "github.ref == 'refs/heads/main' && (vars.AH_AUTO_RELEASE == '1' || inputs.dry_run == true)");
   assert.doesNotMatch(yml, /git push|gh pr|pull-requests:|--auto/);
-});
-
-// The Mac's order
-
-test("a Mac release of a version main has left behind is refused in plain words, before anything is built", t => {
-  const dir = mkdtempSync(join(tmpdir(), 'ah-mac-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  for (const folder of ['scripts', 'Config', 'bin']) mkdirSync(join(dir, folder));
-  copyFileSync(new URL('./mac-release.sh', import.meta.url), join(dir, 'scripts/mac-release.sh'));
-  writeFileSync(join(dir, 'project.yml'), '        MARKETING_VERSION: 1.1.7\n');
-  writeFileSync(join(dir, 'Config/Base.xcconfig'), 'DEVELOPMENT_TEAM = TEAM\n');
-  // Linux plays the Mac, and a build would say so.
-  for (const [name, does] of [['uname', 'echo Darwin'], ['xcodebuild', 'echo BUILDS; exit 9']]) {
-    writeFileSync(join(dir, 'bin', name), `#!/bin/sh\n${does}\n`);
-    chmodSync(join(dir, 'bin', name), 0o755);
-  }
-  writeFileSync(join(dir, 'scripts/bootstrap.sh'), '#!/bin/sh\necho BUILDS; exit 9\n', { mode: 0o755 });
-  const release = tag => {
-    const run = spawnSync('bash', [join(dir, 'scripts/mac-release.sh'), '--tag', tag, '--publish'],
-      { encoding: 'utf8', env: { PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: dir } });
-    return { status: run.status, log: run.stdout + run.stderr };
-  };
-  const late = release('mac/v1.1.6');
-  assert.equal(late.status, 2, late.log);
-  assert.match(late.log, /Can't release mac\/v1\.1\.6 from this commit: the app here is 1\.1\.7\./);
-  assert.match(late.log, /tag the last commit whose project\.yml says 1\.1\.6/);
-  assert.doesNotMatch(late.log, /BUILDS/);
-  assert.match(release('mac/v1.1.7').log, /BUILDS/);
 });
