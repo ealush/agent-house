@@ -13,6 +13,15 @@ while (go && !existsSync(go)) {
   await new Promise((r) => setTimeout(r, 50));
 }
 
+// With `--box`, what's typed stands in an input box like Claude Code's, which takes pastes. "ASKS" puts a request in its
+// place until a key answers it; a paste doesn't, as with Claude Code 2.1.358 and Codex 0.180.0.
+let asks = false;
+const boxed = process.argv.includes('--box');
+const said = [];
+const show = (line) => (boxed ? (said.push(...line.split('\n')), draw()) : console.log(line));
+const foot = () => (asks ? [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No'] : ['─'.repeat(60), `❯ ${text}`, '─'.repeat(60), '  ? for shortcuts']);
+const draw = () => boxed && process.stdout.write(`\x1b[2J\x1b[H${[...said.slice(-12), ...foot()].join('\r\n')}`);
+
 const id = randomUUID();
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
 mkdirSync(dir, { recursive: true });
@@ -26,8 +35,9 @@ write('user', 'Start the fixture');
 write('assistant', [{ type: 'text', text: 'Ready.' }]);
 
 process.stdin.setRawMode(true);
-console.log('READY');
 let text = '';
+if (boxed) process.stdout.write('\x1b[?2004h');
+show('READY');
 let slow = null;
 process.stdin.on('data', (chunk) => {
   // Escape stops a slow turn as Codex does: the message stays in the conversation, unanswered.
@@ -36,18 +46,28 @@ process.stdin.on('data', (chunk) => {
       clearInterval(slow.ticking);
       clearTimeout(slow.done);
       slow = null;
-      console.log('\nINTERRUPTED');
+      show('\nINTERRUPTED');
     }
     text = '';
     return;
   }
-  for (const char of chunk.toString()) {
+  if (asks) {
+    const key = chunk.toString().replace(/\x1b\[200~.*?\x1b\[201~/gs, '').replace(/\x1b\[[?>\d;]*[a-zA-Z]/g, '')[0];
+    if (!key) return;
+    asks = false;
+    return show(`ANSWERED:${key}`);
+  }
+  for (const char of chunk.toString().replace(/\x1b\[20[01]~/g, '')) {
     if (char !== '\r' && char !== '\n') {
       text += char;
       continue;
     }
     const prompt = text;
     text = '';
+    if (boxed && prompt === 'ASKS') {
+      asks = true;
+      continue;
+    }
     // "HUSH …": taken in without a mark on the screen (an agent thinking before it draws
     // anything), answered 8 s later.
     if (prompt.startsWith('HUSH')) {
@@ -55,7 +75,7 @@ process.stdin.on('data', (chunk) => {
       setTimeout(() => write('assistant', [{ type: 'text', text: `Done: ${prompt}` }]), 8000);
       continue;
     }
-    console.log(`RECEIVED:${prompt}`);
+    show(`RECEIVED:${prompt}`);
     // "LOST …": taken from the box and never written down, as an agent restarting its turn loses it.
     if (prompt.startsWith('LOST')) continue;
     // "PICTURED …": its pictures' paths are written as Claude Code writes them: "[Image #1]" in the words, the
@@ -76,7 +96,7 @@ process.stdin.on('data', (chunk) => {
         clearInterval(ticking);
         slow = null;
         write('assistant', [{ type: 'text', text: `Done: ${prompt}` }]);
-        console.log('\nDONE');
+        show('\nDONE');
       }, 8000);
       slow = { ticking, done };
       continue;
@@ -95,4 +115,5 @@ process.stdin.on('data', (chunk) => {
       },
     ]);
   }
+  draw();
 });
