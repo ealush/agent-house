@@ -1164,6 +1164,34 @@ async function talking(rt: Partial<QueueRuntime> = {}) {
   return { ...s, typed, says, ask, ticks, queued: () => ids(s.q.items('u1')), unsent: () => ids(s.q.unsent('u1')) };
 }
 
+test('where a message its sender named stands in the conversation is kept: seen at once, written late, or by the next ah', async () => {
+  const { q, ask, ticks, says, unsent, restart } = await talking();
+  const named = (id: string, text: string) => q.enqueue('u1', { id, text, enter: true, at: 0, named: true });
+  says('run the tests');
+  named('one', 'run the tests');
+  await ticks();
+  assert.equal(q.placeOf('u1', 'one'), null, 'the same words from before it are not it');
+  says('run the tests');
+  await ticks();
+  const one = q.placeOf('u1', 'one')!;
+  assert.ok(one.turn > 0);
+  // Not seen, put back in line, and there after all.
+  named('two', 'and the docs');
+  await ticks(1);
+  await ticks(1);
+  says('and the docs');
+  await ticks(2);
+  assert.deepEqual(unsent(), []);
+  assert.ok(q.placeOf('u1', 'two')!.turn > one.turn);
+  // One nobody named isn't asked about.
+  ask('three', 'and the site');
+  await ticks();
+  says('and the site');
+  await ticks();
+  assert.equal(q.placeOf('u1', 'three'), null);
+  assert.deepEqual(restart().placeOf('u1', 'one'), one);
+});
+
 /** Where its conversation ends now. */
 const talkingMark = (q: QueueManager, win: () => any) => q.markFor(win(), { id: 'x', text: 'Plan for the week', enter: true, at: 0 });
 
@@ -1275,11 +1303,9 @@ test('the same words sent twice: the turn of one is no proof of the other, befor
 test('a conversation written late: a message about to be typed again that is there by now is done', async () => {
   const { q, win, ask, ticks, says, typed, queued, unsent } = await talking();
   ask('m', 'run the tests');
-  assert.equal(q.typedBefore('u1', 'm'), false);
   await ticks();
   await q.confirmDeliveries([win()]);
   assert.deepEqual(queued(), ['m'], 'never seen: to be typed again');
-  assert.equal(q.typedBefore('u1', 'm'), true, 'the conversation may have it all the same');
   says('run the tests');
   await ticks(2);
   assert.deepEqual([typed.length, queued(), unsent()], [1, [], []]);

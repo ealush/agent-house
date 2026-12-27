@@ -291,6 +291,8 @@ const UNSEEN_RETRIES = 1;
 
 /** A message its conversation has, and the turn it's in. */
 type Found = { id: string; text: string; turn: number };
+/** Where messages their senders named stand in a conversation (`ah.landed` in the session's record), oldest first. */
+type Landings = { file: string; at: Array<[id: string, turn: number]> };
 
 /** `u` with the turns that were other messages of ah's, where they'd be taken for one that holds it. */
 function without<T extends { item: QueueItem; taken?: number[] }>(u: T, turns: Found[]): T {
@@ -564,6 +566,23 @@ export class QueueManager {
     return ((this.registry.get(uid)?.meta['ah.delivered'] as string[] | undefined) ?? []).includes(id);
   }
 
+  /** The conversation has a message its sender named, in the turn it was found in. Kept for the conversation it's in now, as many as `noteDelivered` keeps. */
+  private noteLanded(uid: string, { id, named }: QueueItem, { file, turn }: Landing): void {
+    const r = this.registry.get(uid);
+    if (!r || !named || !file || turn === undefined) return;
+    const was = r.meta['ah.landed'] as Landings | undefined;
+    const at: Landings['at'] = was?.file === file ? was.at : [];
+    if (at.some(([i, t]) => i === id && t === turn)) return;
+    this.registry.setMeta(uid, 'ah.landed', { file, at: [...at.filter(([i]) => i !== id), [id, turn] as Landings['at'][number]].slice(-DELIVERED_KEEP) } satisfies Landings);
+  }
+
+  /** Where message `id` stands in the session's conversation; null when it wasn't seen there. */
+  placeOf(uid: string, id: string): { file: string; turn: number } | null {
+    const known = this.registry.get(uid)?.meta['ah.landed'] as Landings | undefined;
+    const at = known?.at.find(([i]) => i === id);
+    return at ? { file: known!.file, turn: at[1] } : null;
+  }
+
   /** Where a message its sender named is: not typed in yet, typed in, or neither (taken out of the queue). */
   whereIs(uid: string, id: string): 'queued' | 'delivered' | null {
     if (this.items(uid).some((q) => q.id === id) || this.notSentOf(uid).some((u) => u.item.id === id)) return 'queued';
@@ -612,6 +631,7 @@ export class QueueManager {
     const found = await this.rt.landed(uid, all.map(sought)).catch(() => all.map(() => UNSURE));
     // Seen there once, it is there, however much its turn has written since.
     if (pending?.seen && found[0].landed !== 'yes') found[0] = { landed: 'yes' };
+    all.forEach((u, i) => this.noteLanded(uid, u.item, found[i]));
     const there = new Set(shown.filter((_, i) => found[typed.length + i].landed === 'yes').map((u) => u.item.id));
     this.outOfBox(uid, all.flatMap((u, i) => (found[i].landed === 'yes' ? [u.item.text] : [])));
     const turns = all.flatMap((u, i): Found[] => (found[i].landed === 'yes' && found[i].turn !== undefined ? [{ id: u.item.id, text: u.item.text, turn: found[i].turn! }] : []));
@@ -854,6 +874,7 @@ export class QueueManager {
       // Not sure is no reason to hold it back: sending it again is your word.
       if (found[0].landed === 'yes') {
         const turn = found[0].turn;
+        this.noteLanded(uid, one.item, found[0]);
         this.setNotSent(uid, turn === undefined ? left : left.map((u) => without(u, [{ id: itemId, text: one.item.text, turn }])));
         devlog.event('queue', { action: 'landed-after-all', uid, item: itemId });
         return 'landed';
@@ -975,11 +996,6 @@ export class QueueManager {
   /** Whether message `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. */
   waits(uid: string, id: string): boolean {
     return this.items(uid).some((q) => q.id === id) || this.typing.get(uid)?.id === id || unseen(this.unconfirmed.get(uid)).some((u) => u.item.id === id);
-  }
-
-  /** Whether message `id`, in the queue, was typed in before: put back for want of a sign of it, which may still come (`wroteLate`). */
-  typedBefore(uid: string, id: string): boolean {
-    return this.items(uid).some((q) => q.id === id && (!!q.retyped || !!q.since));
   }
 
   /** The delivery to the session still waiting to be seen in its conversation, as it was sent. */
@@ -1113,8 +1129,10 @@ export class QueueManager {
   private async wroteLate(w: WindowView, item: QueueItem): Promise<boolean> {
     if (!item.since) return false;
     const was = { item, ...item.since };
-    const [{ landed }] = await this.rt.landed(w.uid, [sought(was)]).catch(() => [UNSURE]);
+    const [found] = await this.rt.landed(w.uid, [sought(was)]).catch(() => [UNSURE]);
+    const { landed } = found;
     if (landed === 'no') return false;
+    this.noteLanded(w.uid, item, found);
     // Let go of meanwhile: gone, not brought back.
     if (!this.items(w.uid).some((q) => q.id === item.id)) return true;
     if (landed === 'unsure') this.doubt(w.uid, was);

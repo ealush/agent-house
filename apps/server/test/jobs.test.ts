@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanup, http, until } from './helpers.ts';
 import { launch, say, startBed, transcriptOf, windows } from './fake-agents.ts';
+import { startHouse, windowOf } from './hosts-bed.ts';
 
 const HOOK = fileURLToPath(new URL('../bin/ah-hook.js', import.meta.url));
 
@@ -120,5 +121,48 @@ test('a job that asks a session at work, and tries again while its message waits
     assert.equal((await now()).queued, 0);
   } finally {
     await cleanup(ah);
+  }
+});
+
+test('a job has the answer to its own message, never one from before it: stopped, it’s not sure, here and on another machine', { timeout: 120_000 }, async () => {
+  const house = await startHouse();
+  try {
+    const { hub } = house;
+    const make = async (body: object) => {
+      const r = await http(hub, 'POST', '/api/jobs', { body: { trigger: { kind: 'manual' }, ...body } });
+      assert.equal(r.status, 201, r.body);
+      return r.json().id as string;
+    };
+    const go = async (id: string) => assert.equal((await http(hub, 'POST', `/api/jobs/${id}/run`)).status, 200);
+    const last = async (id: string) => (await http(hub, 'GET', `/api/jobs/${id}`)).json().runs[0];
+    const over = (id: string) => until(async () => ((r) => ['succeeded', 'failed', 'uncertain'].includes(r?.state) && r)(await last(id)), 40_000, 'over');
+    await Promise.all((['here', 'there'] as const).flatMap((where) => (['claude', 'codex'] as const).map(async (preset) => {
+      const which = `${preset} ${where}`;
+      const start = await make({ name: 'Start', action: { kind: 'launch', preset, cwd: where === 'here' ? house.project : house.farProject, prompt: 'Hello', ...(where === 'here' ? {} : { hostId: house.farId }) } });
+      await go(start);
+      const first = await over(start);
+      assert.equal(first.state, 'succeeded', JSON.stringify(first));
+      const target = first.sessionUid as string;
+      // At work for somebody else as the job asks: that answer comes after the job began, and before its message.
+      assert.equal((await http(hub, 'POST', `/api/sessions/${target}/send`, { body: { text: 'SLOW 6000 LOUD Count the boats' } })).status, 200);
+      await until(async () => (await windowOf(hub, target))?.status === 'busy', 15_000, `${which} at work`);
+      const stopped = await make({ name: 'Stopped', action: { kind: 'send', target, text: 'SLOW 3000 STOPPED Run the checks' } });
+      await go(stopped);
+      const run = await over(stopped);
+      assert.deepEqual([run.state, run.outcome.reply], ['uncertain', undefined], `${which}: ${JSON.stringify(run)}`);
+      assert.match(run.error, /its turn was stopped before it was done/);
+      const next = await make({ name: 'Next', action: { kind: 'send', target, text: 'Run the docs checks' } });
+      await go(next);
+      const done = await over(next);
+      assert.deepEqual([done.state, done.outcome.reply, done.outcome.shared], ['succeeded', 'Got: Run the docs checks', undefined], `${which}: ${JSON.stringify(done)}`);
+      const joined = await make({ name: 'Joined', action: { kind: 'send', target, text: 'SLOW 300 JOINED Run the tests' } });
+      await go(joined);
+      const both = await over(joined);
+      assert.deepEqual([both.state, both.outcome.reply, both.outcome.shared], ['succeeded', 'Got: SLOW 300 JOINED Run the tests', true], `${which}: ${JSON.stringify(both)}`);
+    })));
+    const { state } = (await http(hub, 'GET', '/api/jobs')).json();
+    assert.deepEqual([...new Set(state.uncertain.map((u: { name: string; why: string }) => `${u.name}: ${u.why}`))], ['Stopped: its turn was stopped before it was done (check the session, then send again or leave it)']);
+  } finally {
+    await house.close();
   }
 });

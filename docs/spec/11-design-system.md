@@ -449,7 +449,7 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   alert. A Shortcut sends no such number: nobody sees there what it would answer. **What's typed into the terminal
   itself stays raw**, its key bar too: there a key goes to the agent as it's pressed, and what it answers is on the
   terminal's own screen.
-- **Not sure it arrived** (Jobs): Send Again and Leave It ask the door too, and wait a moment as one of the runs beside them goes.
+- **Not sure how it went** (Jobs; each run says why): Send Again and Leave It ask the door too, and wait a moment as one of the runs beside them goes.
 - **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
   the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
   light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its

@@ -23,6 +23,7 @@ import { moveFile, moveOp } from './moveEnds.ts';
 import type { Launches, LaunchRow } from './launches.ts';
 import { decidedBy, headerText, hostRoute, opArgs, OPERATIONS, routeOf, type Decided } from './operations.ts';
 import { drawn, fromResponse, joinPort, pour } from './pipe.ts';
+import type { OwnAsk } from '../jobs/transcript.ts';
 import type { Said } from './protocol.ts';
 import type { Op } from './runner.ts';
 import type { SearchParams, SearchResponse } from '../search.ts';
@@ -51,8 +52,8 @@ export type ExecuteDeps = {
   listensOn: (uid: string) => Promise<Listener[] | null>;
   /** Its conversation as text (review/service.ts). */
   transcript: (uid: string) => Promise<Transcript | null>;
-  /** What was said in its conversation after that byte; null when it has none. */
-  said: (uid: string, from: number) => Promise<Said | null>;
+  /** What was said in its conversation after that byte, and what came of the message `own`; null when it has none. */
+  said: (uid: string, from: number, own?: OwnAsk) => Promise<Said | null>;
   /** A file a session here is giving the hub, by the name it was offered under. */
   offered: (offer: string) => string | null;
   /** Through these conversations; with `lineage`, only those of it. */
@@ -106,6 +107,13 @@ async function inside(path: string, roots: string[]): Promise<boolean> {
 const FROM = ['session', 'title', 'agent', 'role', 'space', 'event', 'subject', 'mail', 'question', 'run'] as const;
 
 /** Who the hub says a message is from, as this ah writes it on the message; null for you. */
+/** The message a run of the hub's asks about. */
+function ownAsked(v: unknown): OwnAsk | undefined {
+  const { id, want, at, words } = (v ?? {}) as Record<string, unknown>;
+  if (typeof id !== 'string' || !(want === null || typeof want === 'string')) return undefined;
+  return { id, want, ...(Number.isInteger(at) && (at as number) >= 0 ? { at: at as number } : {}), ...(words === true ? { words } : {}) };
+}
+
 function saidBy(v: unknown): MessageFrom | null {
   const f = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>;
   if (!['event', 'message', 'mail', 'answer'].includes(String(f.kind)) || typeof f.session !== 'string' || !/^[\w-]{1,40}$/.test(f.session)) return null;
@@ -320,9 +328,10 @@ export function operations(d: ExecuteDeps): Record<string, Op> {
     // Whether a scheduled message arrived, and what came of it (jobs/scheduler.ts): the latest of it.
     said: async (a) => {
       const from = typeof a.from === 'number' && a.from >= 0 ? a.from : 0;
-      const got = await d.said(known(a.uid).id, from);
+      const got = await d.said(known(a.uid).id, from, ownAsked(a.own));
       const cut = (t: string) => t.slice(0, 40_000);
-      return { status: 200, body: got && { size: got.size, user: got.user.slice(-50).map(cut), replies: got.replies.slice(-3).map((r) => ({ ...r, text: cut(r.text) })) } };
+      const own = got?.own;
+      return { status: 200, body: got && { size: got.size, user: got.user.slice(-50).map(cut), replies: got.replies.slice(-3).map((r) => ({ ...r, text: cut(r.text) })), ...(own === undefined ? {} : { own: own?.reply ? { ...own, reply: { ...own.reply, text: cut(own.reply.text) } } : own }) } };
     },
 
     // The hub's sessions here, by what was said in them: it names which are its own.

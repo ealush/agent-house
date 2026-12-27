@@ -466,14 +466,26 @@ transcript's length as `mark`) → `acceptedAt` (Send answered) → `queuedAt` /
 `observedAt` (the message is in the session's own transcript) → `finishedAt` (its turn
 ended with a reply). A run succeeds when the message was observed and the session
 settled with a reply (`until: finished`, default), or when observed (`until: delivered`).
-A session that ends first fails the run (retryable); so does the timeout.
+Which reply is its own is told by one thing, the place of its message in the conversation: the
+last the agent said after that message in the same turn, whenever it was written. The
+place is the line the session's queue saw the message land in, by its id; where no id is known, the
+one line with its words. Neither the time of an answer nor a session at rest says whose it is.
+A message that comes once the agent has said its last begins another turn, and what's said then isn't this run's; one
+that comes while the agent is at work is in the same turn. That turn's last words answer both, so the run is done all the
+same, and wherever its answer is shown it says *Answered together with another message* (`outcome.shared`).
+The words an error leaves (a usage limit's notice) are no answer, nor is what was said before it: the run goes on with the turn,
+and what ah itself types to have it go on is nobody's message.
+A run whose own answer can't be told is **`uncertain`**, with why, never done and not said again
+by itself: its turn was stopped, or its place isn't known. Only this one alerts you.
+On another machine that machine says all this. An older ah there can't: only what came after the message was
+first seen there counts, and only while no other message came.
+A session that ends first, or in the middle of the turn, fails the run (retryable); so does the timeout.
 `timeoutSeconds` counts from when the agent took the message, or from when the try began while it hasn't.
 A try that ends with its message still on its way (queued, being typed in, or typed in and not in the
 conversation) leaves it there, and the next one asks for that very message: the queue holds and types an
 id once, on another machine and after a restart too. If it has arrived by then, that try has its answer, also one given
 while that machine was away. One that asks for something else by then (the job was edited) has the old one taken out.
-While it's in the queue, the same words in the conversation are another message's, and so is their answer. One that was
-typed in and put back in line may have been written down late: whose words those are shows once it has left the queue.
+While it's in the queue, or taken out of it, the same words in the conversation are another message's, and so is their answer.
 Nothing is taken out of a queue before what goes in its place is in one: twice in rare doubt, never lost.
 
 ### Never twice on a guess
@@ -489,7 +501,7 @@ Nothing is taken out of a queue before what goes in its place is in one: twice i
   watched; a launched session whose prompt is nowhere gets it queued again under the
   same id (a second copy can't be queued). A message that may have been typed without
   its arrival being recorded becomes **`uncertain`**: never re-sent on its own; *Send
-  again* or *Leave it* is yours. Dependents a crash cut off are created at start.
+  again* or *Leave it* is yours, as for a run whose answer can't be told (above). Dependents a crash cut off are created at start.
 - **Bounded.** `jobs.maxConcurrent` (3) runs at once; `jobs.maxLaunchesPerHour` (20)
   sessions started by jobs; `jobs.maxRetriesPerMinute` (10). Past a limit a run waits
   its turn (still `eligible`); nothing is dropped. The places are for work that costs something:
@@ -534,7 +546,7 @@ Nothing is taken out of a queue before what goes in its place is in one: twice i
 Job = { id, name, state, action, trigger, policy, nextRunAt, runCount, createdAt, updatedAt, lastRun: Run | null }
 Run = { id, jobId, seq, state, triggeredBy, scheduledFor, attempt, sessionUid, delivery, outcome: { reply?, body?, decision?: 'approved' | 'declined' | 'answered' | 'expired', choice?, answer?, note?, skippedBecause? }, error, startedAt, endedAt, createdAt }
 JobsState = { next: [{ id, name, at }], running: [{ id, name, runId, sessionUid }],
-              waiting: [{ id, name, runId, title, body, options?, freeText?, expiresAt?, askedAt?, from?: { uid, title, agent } }], uncertain: [{ id, name, runId }] }   // also the state's `jobs`
+              waiting: [{ id, name, runId, title, body, options?, freeText?, expiresAt?, askedAt?, from?: { uid, title, agent } }], uncertain: [{ id, name, runId, why }] }   // also the state's `jobs`
 ```
 
 Decisions and failures notify your devices (Web Push and APNs, as "needs you").

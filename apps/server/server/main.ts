@@ -113,7 +113,7 @@ import { Runner } from './hosts/runner.ts';
 import type { Worktree } from './git.ts';
 import { projectOf, repoInfo, shellPromptCommand, shortPath } from './sessions.ts';
 import { resolveSpawnSupervision, shouldMuteAlert, supervisionOf } from './supervision.ts';
-import { linesAfter, readAfter } from './jobs/transcript.ts';
+import { linesAfter, ownAfter, readAfter, type OwnAsk } from './jobs/transcript.ts';
 import { RecoveryEngine } from './recovery/engine.ts';
 import { DOC_ADAPTERS } from './feed/feed.ts';
 import { storeVersion } from './feed/storeVersion.ts';
@@ -390,9 +390,10 @@ const portable = new PortableService(new PortableStore(getDb()), {
 core.afterTick.add(() => portable.reconcile());
 
 /** What was said in a session of this machine after that byte of its transcript. */
-async function saidHere(uid: string, from: number) {
+async function saidHere(uid: string, from: number, own?: OwnAsk) {
   const t = await sessions.transcriptOf(uid);
-  return t ? readAfter(t.file, t.adapter, from) : null;
+  if (!t) return null;
+  return own ? ownAfter(t.file, t.adapter, from, own, core.messagePlace(uid, own.id)) : readAfter(t.file, t.adapter, from);
 }
 
 /** Whether an agent can be started so; on another host of the House, by what that host says it has. */
@@ -498,16 +499,15 @@ const scheduler = new Scheduler(getDb(), {
   freshUid: () => core.registry.freshId(),
   queueIds: (uid) => sessions.queueIds(uid),
   waits: (uid, id) => core.messageWaits(uid, id),
-  typedBefore: (uid, id) => core.messageTypedBefore(uid, id),
   unqueue: (uid, id) => {
     if (!sessions.queueIds(uid).includes(id)) return false;
     void core.clearQueue(uid, id).catch((err) => console.warn(`taking a notice back from ${uid}'s queue:`, (err as Error).message));
     return true;
   },
   unqueueThere: async (uid, id) => void (await elsewhere.ask(uid, 'queue.clear', {}, [id])),
-  readTranscript: async (uid, from) => {
+  readTranscript: async (uid, from, own) => {
     const rec = core.registry.get(uid);
-    return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from) : saidHere(uid, from);
+    return rec && !core.registry.isLocal(rec) ? elsewhere.said(uid, from, own) : saidHere(uid, from, own);
   },
   inputBox: async (uid) => {
     const w = (await core.current()).windows.find((x) => x.uid === uid);

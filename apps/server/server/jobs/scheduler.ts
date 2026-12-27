@@ -22,6 +22,7 @@ import type { SessionRecord } from '../registry.ts';
 import type { WindowView } from '../sessions.ts';
 import { checkZone, nextRun, parseCron, CronError } from './cron.ts';
 import { JobError } from './error.ts';
+import type { AfterMark, Own, OwnAsk } from './transcript.ts';
 import { answerTo, answerWords, checkQuestion, isQuestion, OPEN_MAX, takenBack, tellAsker, type AnswerInput, type Answered, type Question } from './question.ts';
 import type { Sender } from '../core.ts';
 import { ahSays, jobSession, madeByUnknown, saysOf, SENDER_UNKNOWN, type MessageFrom, type Says } from '../envelope.ts';
@@ -113,10 +114,8 @@ export type SchedulerDeps = {
   queueIds: (uid: string) => string[];
   /** Whether message `id` is no turn yet: queued, being typed in, or typed in and not in the conversation so far. Without it, only what's in the queue's list. */
   waits?: (uid: string, id: string) => boolean;
-  /** Whether message `id`, in the queue, was typed in before and put back in line for want of a sign of it: the conversation may have it all the same. */
-  typedBefore?: (uid: string, id: string) => boolean;
-  /** Messages and replies in the session's transcript after byte `from`. */
-  readTranscript: (uid: string, from: number) => Promise<{ size: number; user: string[]; replies: Array<{ text: string; at: number }> } | null>;
+  /** Messages and replies in the session's transcript after byte `from`. `own`: also where that one message stands and what came after it (null: it isn't there); an older ah on another machine leaves that out. */
+  readTranscript: (uid: string, from: number, own?: OwnAsk) => Promise<(AfterMark & { own?: Own | null }) | null>;
   /** What sits unsent in the session's input box ('' empty, null unknown). */
   inputBox: (uid: string) => Promise<string | null>;
   alert: (p: Alert) => void;
@@ -216,10 +215,22 @@ const saidOf = (w: WindowView | undefined): string | null => (w?.reply ? `${w.re
  * past it, it goes again (it may be a turn that said something ah couldn't see).
  */
 const REPEAT_UNREAD_SECONDS = 600;
-/** How long a message is in the conversation before a session that does nothing counts as done with it: its machine says it's at work a moment later. */
-const SEEN_SECONDS = 5;
+/** How long a run is left open that may have been answered before an older ah on another machine was first asked: past it, that can't be told. */
+const UNTOLD_SECONDS = 30;
+/** Seconds a session is at rest, its conversation no further, before a turn that didn't end with words is over: how it stands is heard apart from what it said. */
+const REST_SECONDS = 10;
 /** How often a run another machine was asked for, and didn't answer, is asked about again. */
 const ASK_AGAIN_SECONDS = 5;
+
+/** Why the answer to a message can't be told, or null while it can, or may still come. */
+function doubtOf(own: Own): string | null {
+  if (own.at === null) return 'which answer in the conversation is to its message can’t be told';
+  return own.cut ? 'its turn was stopped before it was done' : null;
+}
+
+/** What a run whose turn is over came to: the last said in it, and whether that's to another message too. */
+const answerOf = (own: Own | null): { reply?: string; shared?: true } =>
+  own?.reply && !own.cut && !own.broke ? { reply: own.reply.text.slice(0, 16_000), ...(own.shared ? { shared: true } : {}) } : {};
 
 /** What to look for in a transcript to know a message arrived: its longest line, as written. */
 function needle(text: string): string {
@@ -256,8 +267,11 @@ type Kept = Delivery & {
   decide?: Put;
   /** The message it asked for again, sent by a try before it that never saw it arrive. Without: its own, by the run's id. */
   message?: string;
-  /** That one had arrived as this try began, or may have, on another machine: since when its answer is looked for. */
-  since?: number;
+  /**
+   * Where its message stands in the conversation (`at`). `from`: of an older ah on another machine, that doesn't
+   * say; its words were there by then, so what comes after stands after them. `early`: the agent had said something by then.
+   */
+  own?: { at?: number; from?: number; early?: true; /** At rest though the last it did wasn't to say something: how far the conversation was, and since when. */ rest?: { size: number; at: number } };
 };
 /** The id a run's message goes under, in its session's queue. */
 const messageOf = (run: RunRow): string => parse<Kept>(run.deliveryJson, {}).message ?? run.id;
@@ -267,13 +281,13 @@ const askedOf = (run: RunRow): Asked | undefined => parse<Kept>(run.deliveryJson
 /** Its follow-up, once you said yes: a failure isn't tried again by itself. */
 const decided = (run: RunRow): boolean => !!parse<{ decision?: string }>(run.outcomeJson, {}).decision;
 /** A message a try sent and never saw arrive. */
-type Unseen = { uid: string; id: string; mark: number; since: number; asked: Asked; outcome?: string; /** What to look for in the conversation. */ want: string | null };
+type Unseen = { uid: string; id: string; mark: number; asked: Asked; outcome?: string; /** What to look for in the conversation. */ want: string | null };
 /** What a session asks you (`ah ask`, `ask_user`). */
 type Asking = { question: string; context?: string; options?: string[]; expiresSeconds?: number; createdBy: string };
 /** Why a session can't be told something yet, and can later: a prompt it has up, its machine away or taking it over. */
 const notNow = (err: unknown): boolean => ['self_control_denied', 'already_answered', 'host_unavailable', 'session_moving'].includes((err as { code?: string }).code ?? '');
 export type JobView = { id: string; name: string; state: string; action: Action; trigger: Trigger; policy: Policy; nextRunAt: number | null; runCount: number; createdBy: string; createdAt: number; updatedAt: number; lastRun: RunView | null };
-export type RunView = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Delivery; outcome: { reply?: string; body?: string; decision?: string; choice?: string; answer?: string; note?: string; skippedBecause?: string; event?: SessionEventOutcome }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
+export type RunView = { id: string; jobId: string; seq: number; state: string; triggeredBy: string; scheduledFor: number; attempt: number; sessionUid: string | null; delivery: Delivery; outcome: { reply?: string; /** Said to another message as well, in the same turn. */ shared?: true; body?: string; decision?: string; choice?: string; answer?: string; note?: string; skippedBecause?: string; event?: SessionEventOutcome }; error: string | null; startedAt: number | null; endedAt: number | null; createdAt: number };
 
 const runView = (r: RunRow): RunView => ({
   id: r.id,
@@ -284,7 +298,7 @@ const runView = (r: RunRow): RunView => ({
   scheduledFor: r.scheduledFor,
   attempt: r.attempt,
   sessionUid: r.sessionUid,
-  delivery: (({ asked: _, decide: _d, message: _m, since: _s, ...d }: Kept) => d)(parse<Kept>(r.deliveryJson, {})),
+  delivery: (({ asked: _, decide: _d, message: _m, own: _o, ...d }: Kept) => d)(parse<Kept>(r.deliveryJson, {})),
   outcome: (({ person: _, ...o }: RunView['outcome'] & { person?: true }) => o)(parse(r.outcomeJson, {})),
   error: r.error,
   startedAt: r.startedAt,
@@ -298,7 +312,8 @@ export type JobsState = {
   running: Array<{ id: string; name: string; runId: string; sessionUid: string | null }>;
   /** `options`, `freeText`: how it's answered, when not by go ahead or stop. `from`: the session it's from. */
   waiting: Array<{ id: string; name: string; runId: string; title: string; body: string; options?: string[]; freeText?: boolean; expiresAt?: number; askedAt?: number; from?: { uid: string; title: string; agent: string | null }; /** A question or a decision that came without a session, and by no one signed in. */ unknown?: true }>;
-  uncertain: Array<{ id: string; name: string; runId: string }>;
+  /** `why`: what can't be told of it. */
+  uncertain: Array<{ id: string; name: string; runId: string; why: string }>;
   /** Questions of the last day that are over, `from` and `text` as the session's feed has them once it has read them. When
    *  that is, isn't known here (an answer may wait in its queue): a client leaves out what its feed already has. One taken
    *  back is told nowhere else. */
@@ -648,7 +663,7 @@ export class Scheduler {
     }
   }
 
-  private async setDelivery(run: RunRow, patch: Delivery): Promise<RunRow> {
+  private async setDelivery(run: RunRow, patch: Partial<Kept>): Promise<RunRow> {
     return this.setRun(run.id, { deliveryJson: JSON.stringify({ ...parse<Delivery>(run.deliveryJson, {}), ...patch }) });
   }
 
@@ -1071,12 +1086,10 @@ export class Scheduler {
     const older = await this.unseenBefore(run);
     // Once it has begun, what it asked for is settled: an answer that never came is asked for again as it was.
     const same = older && before.dispatchingAt === undefined ? await this.sameAgain(older, asked) : null;
-    // It may be answered already: on another machine, out of reach since, or typed in before and written down late. That answer is this one's too.
-    const past = older && same && (same === 'arrived' || this.deps.away?.(older.uid) || this.deps.typedBefore?.(older.uid, older.id)) ? { since: older.since } : {};
     if (asked.action.kind === 'launch') {
       const a = asked.action;
       if (older && same) {
-        run = await this.setRun(run.id, { sessionUid: older.uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), message: older.id, mark: older.mark, ...past }) });
+        run = await this.setRun(run.id, { sessionUid: older.uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), message: older.id, mark: older.mark }) });
         return this.accepted(run, { outcome: 'queued' });
       }
       // The uid first: a restart finds out whether the launch happened by looking for it.
@@ -1091,7 +1104,7 @@ export class Scheduler {
       const again = before.unsureAt !== undefined;
       // Asked again: what it looks for may have come since it was first asked.
       const mark = again ? (before.mark ?? 0) : older && same ? older.mark : ((await this.deps.readTranscript(uid, Number.MAX_SAFE_INTEGER).catch(() => null))?.size ?? 0);
-      run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark, text: from?.run ?? needle(text), ...(older && same ? { message: older.id, ...past } : {}) }) });
+      run = await this.setRun(run.id, { sessionUid: uid, startedAt: run.startedAt ?? now(), deliveryJson: JSON.stringify({ ...before, asked, dispatchingAt: now(), mark, text: from?.run ?? needle(text), ...(older && same ? { message: older.id } : {}) }) });
       if (same === 'arrived') return this.accepted(run, { outcome: 'delivered', typedAt: now() });
       const jobActor = jobSession(asked.createdBy);
       // The same "finished" as the last one told about that session, and nothing said there since
@@ -1126,10 +1139,9 @@ export class Scheduler {
     const older = id ? await this.db.jobRun.findUnique({ where: { id } }) : null;
     if (!older?.sessionUid) return null;
     const d = parse<Kept>(older.deliveryJson, {});
-    // One that couldn't ask passes on the message it was asking for, and since when that one's answer is looked for.
-    const since = d.since ?? d.acceptedAt ?? (d.message ? d.dispatchingAt : undefined);
-    if (!since || d.observedAt || !d.asked) return null;
-    return { uid: older.sessionUid, id: messageOf(older), mark: d.mark ?? 0, since, asked: d.asked, outcome: d.outcome, want: await this.textOf(older, await this.job(older.jobId)) };
+    // One that couldn't ask passes on the message it was asking for.
+    if (!(d.acceptedAt ?? (d.message ? d.dispatchingAt : undefined)) || d.observedAt || !d.asked) return null;
+    return { uid: older.sessionUid, id: messageOf(older), mark: d.mark ?? 0, asked: d.asked, outcome: d.outcome, want: await this.textOf(older, await this.job(older.jobId)) };
   }
 
   /**
@@ -1144,9 +1156,8 @@ export class Scheduler {
     const uid = now.kind === 'send' ? now.target : older.uid;
     const waits = this.waits(uid, older.id);
     if (uid !== older.uid && !waits) return null;
-    const t = await this.deps.readTranscript(older.uid, older.mark).catch(() => null);
-    // In the queue still, the same words in the conversation are another message's.
-    if (older.want && !this.deps.queueIds(uid).includes(older.id) && t?.user.some((u) => u.includes(older.want!))) return 'arrived';
+    const t = await this.deps.readTranscript(older.uid, older.mark, { id: older.id, want: older.want }).catch(() => null);
+    if (t && (t.own === undefined ? !!older.want && t.user.some((u) => u.includes(older.want!)) : t.own)) return 'arrived';
     // A new session starts for a launch whose prompt only waits in the old one's queue: its agent may never take it.
     if (now.kind === 'launch') return waits && !this.deps.queueIds(uid).includes(older.id) ? 'waits' : null;
     // Another machine says whether it has it. One that said it was typed in, with no sign of it since, is told anew.
@@ -1192,33 +1203,32 @@ export class Scheduler {
     // An answer is told once it's typed or queued: what the session makes of it isn't this run's.
     if (this.askerOf(job, putTo(run, actionOf(job.actionJson)))) return this.succeed(run, {});
     const w = windows.find((x) => x.uid === uid);
-    // An answer from before this try is its own only once the session has been seen quiet with the message in it for a
-    // while: just gone in, the last answer there is somebody else's.
-    const past = d.since !== undefined && (!w || (d.observedAt !== undefined && now() - d.observedAt > SEEN_SECONDS));
-    const since = (past ? d.since! : (d.observedAt ?? d.acceptedAt)) - 5;
     const rec = this.deps.record(uid);
-    const want = await this.textOf(run, job);
     const noTranscript = this.deps.hasTranscript ? !this.deps.hasTranscript(uid) : false;
-    const t = noTranscript ? null : await this.deps.readTranscript(uid, d.mark ?? 0).catch(() => null);
-    // Looked at after the conversation was read: what's in the queue and was never typed isn't in what was read.
-    const inQueue = this.deps.queueIds(uid).includes(messageOf(run));
-    let i = -1;
-    if (t && want) i = t.user.findIndex((u) => u.includes(want));
-    if (t && i >= 0 && inQueue) {
-      // Another message's, that says the same: this one's are looked for after it. One that was typed in before may
-      // have been written down late: whose they are shows once it has left the queue.
-      i = -1;
-      if (!this.deps.typedBefore?.(uid, messageOf(run))) run = await this.setDelivery(run, { mark: t.size });
-    }
+    const waits = this.waits(uid, messageOf(run));
+    const t = noTranscript || waits ? null : await this.deps.readTranscript(uid, d.mark ?? 0, { id: messageOf(run), want: await this.textOf(run, job), ...(d.own?.at === undefined ? {} : { at: d.own.at }), ...(d.outcome === 'typed' ? { words: true } : {}) }).catch(() => null);
     // Which messages wait on another machine isn't known here, only how many.
-    const stillQueued = inQueue || (i < 0 && this.waits(uid, messageOf(run))) || (!!w?.host && w.queued > 0);
-    const observed = i >= 0 || !!d.observedAt || (noTranscript && !stillQueued);
+    const waitsThere = !!w?.host && w.queued > 0;
+    // Only its own place says which answer is its own: neither the time of one, nor that the session is at rest.
+    let own = t?.own ?? null;
+    if (t && t.own === undefined) [run, own] = await this.fromOlder(run, job, t, waitsThere);
+    const stillQueued = waits || (!own && waitsThere);
+    const observed = !!own || !!d.observedAt || (noTranscript && !stillQueued);
     if (observed && !d.observedAt) run = await this.setDelivery(run, { observedAt: now() });
-    const reply = t && observed ? t.replies.filter((r) => r.at >= since * 1000).pop() : undefined;
     const settled = w && w.status !== 'busy' && w.status !== 'waiting' && !stillQueued;
-    if (observed && (policy.until === 'delivered' || (settled && (reply || (noTranscript && (w.status === 'attention' || now() - (d.typedAt ?? d.acceptedAt) >= 3)))))) {
-      return this.succeed(run, { ...(reply ? { reply: reply.text.slice(0, 16_000) } : {}) });
+    let kept = d.own;
+    if (typeof own?.at === 'number' && t?.own) {
+      const rest = own.open && settled ? (d.own?.rest?.size === t.size ? d.own.rest : { size: t.size, at: now() }) : undefined;
+      kept = { at: own.at, ...(rest ? { rest } : {}) };
+      if (JSON.stringify(kept) !== JSON.stringify(d.own)) run = await this.setDelivery(run, { own: kept });
     }
+    const doubt = own && doubtOf(own);
+    // Its turn is over by itself: another one has begun, or the session is at rest after its last words.
+    const ended = own && !doubt && !own.broke && (own.over || (settled && (own.open ? !!kept?.rest && now() - kept.rest.at >= REST_SECONDS : !!own.reply)));
+    if (observed && (policy.until === 'delivered' || ended || (settled && noTranscript && (w.status === 'attention' || now() - (d.typedAt ?? d.acceptedAt) >= 3)))) {
+      return this.succeed(run, answerOf(own));
+    }
+    if ((settled || own?.over) && doubt) return this.doubt(run, job, doubt);
     const timeout = policy.timeoutSeconds ?? 6 * 3600;
     // From when the agent took it: a message that waited long isn't sent again while it's worked on.
     const from = parse<Delivery>(run.deliveryJson, {}).observedAt ?? run.startedAt;
@@ -1230,9 +1240,35 @@ export class Scheduler {
       return this.fail(run.id, w?.host ? `its message wasn’t seen to go in within ${minutes}: it may still wait in the session’s queue there` : `its message waited ${minutes} in the session’s queue: it goes in when its turn comes`, true);
     }
     if (!w && rec && (rec.lifecycle === 'ended' || rec.lifecycle === 'unavailable')) {
-      if (observed && reply) return this.succeed(run, { reply: reply.text.slice(0, 16_000) });
+      if (own && !doubt && !own.broke && !own.open && own.reply) return this.succeed(run, answerOf(own));
+      if (doubt && !own!.cut) return this.doubt(run, job, doubt);
       return this.fail(run.id, observed ? 'the session ended before its turn finished' : 'the session ended before it took the message', true);
     }
+  }
+
+  /**
+   * The same from an older ah on another machine, which says what came after a byte and not in which order. What
+   * comes after the words were first seen there stands after them, and is their answer while no other message came.
+   */
+  private async fromOlder(run: RunRow, job: JobRow, t: AfterMark, waitsThere: boolean): Promise<[RunRow, Own | null]> {
+    const { own, observedAt = now() } = parse<Kept>(run.deliveryJson, {});
+    if (own?.from === undefined) {
+      const want = await this.textOf(run, job);
+      if (waitsThere || !want || !t.user.some((u) => u.includes(want))) return [run, null];
+      return [await this.setDelivery(run, { own: { from: t.size, ...(t.replies.length ? { early: true } : {}) } }), { at: t.size }];
+    }
+    const since = await this.deps.readTranscript(run.sessionUid!, own.from).catch(() => null);
+    const reply = since?.replies.at(-1);
+    if (!since || (!reply && !(own.early && now() - observedAt > UNTOLD_SECONDS))) return [run, { at: own.from }];
+    return [run, reply && !since.user.length ? { at: own.from, reply } : { at: null }];
+  }
+
+  /** What came of it can't be told: yours to say. Never done on a guess, nor said again. */
+  private async doubt(run: RunRow, job: JobRow, why: string): Promise<void> {
+    const error = `${why} (check the session, then send again or leave it)`;
+    const { count } = await this.db.jobRun.updateMany({ where: { id: run.id, state: 'running' }, data: { state: 'uncertain', owner: null, error, updatedAt: now() } });
+    if (count) this.tellOf(job, 'not sure', error);
+    this.deps.changed();
   }
 
   private async succeed(run: RunRow, outcome: Record<string, unknown>): Promise<void> {
@@ -1274,15 +1310,19 @@ export class Scheduler {
     await this.db.job.update({ where: { id: job.id }, data: { state, ...(spent ? { nextRunAt: null } : {}), updatedAt: now() } });
     if (how !== 'skipped') await this.cascade(run, how);
     if (how !== 'skipped' && (policy.notify || how === 'failed')) {
-      const out = parse<{ reply?: string }>(run.outcomeJson, {});
-      // The name is its maker's words: a session's, or nobody's ah can name, says whose job it is first.
-      const maker = this.askedBy(job);
-      const whose = maker ? (maker.title ? asSession(maker.title, maker.uid) : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
-      const ended = how === 'succeeded' ? 'done' : how;
-      const said = clipped(how === 'failed' ? (run.error ?? '') : (out.reply ?? ''), 180);
-      this.deps.alert({ title: whose ? `${whose}: job ${ended}` : `${job.name}: ${ended}`, body: whose ? [job.name, said].filter(Boolean).join(' · ') : said || job.name, tag: `job-${job.id}`, url: '/#jobs' });
+      const out = parse<{ reply?: string; shared?: true }>(run.outcomeJson, {});
+      this.tellOf(job, how === 'succeeded' ? 'done' : how, how === 'failed' ? (run.error ?? '') : `${out.shared ? 'Answered together with another message: ' : ''}${out.reply ?? ''}`);
     }
     this.deps.changed();
+  }
+
+  /** Your devices hear how a run of it ended. */
+  private tellOf(job: JobRow, ended: string, words: string): void {
+    // The name is its maker's words: a session's, or nobody's ah can name, says whose job it is first.
+    const maker = this.askedBy(job);
+    const whose = maker ? (maker.title ? asSession(maker.title, maker.uid) : 'An agent') : madeByUnknown(wordsOf(job)) ? SENDER_UNKNOWN : null;
+    const said = clipped(words, 180);
+    this.deps.alert({ title: whose ? `${whose}: job ${ended}` : `${job.name}: ${ended}`, body: whose ? [job.name, said].filter(Boolean).join(' · ') : said || job.name, tag: `job-${job.id}`, url: '/#jobs' });
   }
 
   /** Jobs waiting on this one: one run each per upstream run (unique key), or a skipped run saying why. */
@@ -1898,7 +1938,7 @@ export class Scheduler {
     const uncertain: JobsState['uncertain'] = [];
     for (const r of open) {
       if (r.state === 'running') running.push({ id: r.jobId, name: await nameOf(r.jobId), runId: r.id, sessionUid: r.sessionUid });
-      else if (r.state === 'uncertain') uncertain.push({ id: r.jobId, name: await nameOf(r.jobId), runId: r.id });
+      else if (r.state === 'uncertain') uncertain.push({ id: r.jobId, name: await nameOf(r.jobId), runId: r.id, why: r.error ?? '' });
       else {
         const job = byId.get(r.jobId) ?? (await this.db.job.findUnique({ where: { id: r.jobId } }));
         const a = actionOf(job?.actionJson);

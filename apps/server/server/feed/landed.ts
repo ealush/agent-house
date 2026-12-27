@@ -53,6 +53,8 @@ export type Landing = {
   landed: 'yes' | 'unsure' | 'no';
   /** The turn it's in, for `Sought.taken`. */
   turn?: number;
+  /** The conversation that turn is in. */
+  file?: string;
   /**
    * For a `no`: the agent wrote down that it has it and gives it to its model later (Claude Code's
    * own queue, ENQUEUED). Not in the conversation yet, and a stop can still throw it away; while
@@ -116,7 +118,7 @@ async function look(file: string, sought: Sought[]): Promise<{ turns: Turn[]; fo
     };
     const one = open.find((i) => (messages[i].words && messages[i].words === said.words && pictured(said, [messages[i]])) || both(i));
     const are = one !== undefined ? [one] : joined(said, open, messages, sought);
-    for (const i of are) found[i] = { landed: 'yes', turn: turn.key };
+    for (const i of are) found[i] = { landed: 'yes', turn: turn.key, file };
     if (!are.length) others.push({ turn, open: open.filter((i) => !said.words || besides[i]?.words !== said.words) });
   }
   const held = (i: number) => others.some((o) => o.open.includes(i) && couldBe(turnText(o.turn.entry), sought[i].text));

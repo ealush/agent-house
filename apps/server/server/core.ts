@@ -1941,9 +1941,12 @@ export class Core {
     return this.recordsOf(ref).some((r) => this.queues.waits(r.id, id));
   }
 
-  /** Whether that message, queued now, was typed in before (queue.ts `typedBefore`). */
-  messageTypedBefore(ref: string, id: string): boolean {
-    return this.recordsOf(ref).some((r) => this.queues.typedBefore(r.id, id));
+  /** Where that message stands in its conversation, as the queue that typed it saw; that it `waits` still; that it was `typed` in, with no line known; null: not known here. */
+  messagePlace(ref: string, id: string): { file: string; turn: number } | 'waits' | 'typed' | null {
+    const uids = this.recordsOf(ref).map((r) => r.id);
+    // First: one a stop handed back waits again, wherever it stood.
+    if (uids.some((uid) => this.queues.waits(uid, id))) return 'waits';
+    return uids.map((uid) => this.queues.placeOf(uid, id)).find(Boolean) ?? (uids.some((uid) => this.queues.wasDelivered(uid, id)) ? 'typed' : null);
   }
 
   private applyLaunchChange(uid: string, change: LaunchChange) {

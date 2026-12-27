@@ -15,6 +15,8 @@
 //   AUTHFAIL             answers with the harness's "sign in again" error
 //   SLOW <ms> [LOUD]     works that long before answering; LOUD prints as it goes (a turn ah
 //                        reads as working however long, not one gone quiet)
+//                        STOPPED: says one thing, and then its turn is stopped, as Escape does
+//                        JOINED: another message comes in the same turn, before it answers
 //   SPAWN <n> <ms> [BG] [NEST]  spawns n subagents in the harness's own format (Claude Code:
 //                        subagents/agent-<id>.jsonl + .meta.json; Codex: a rollout per
 //                        thread) that work for ms each, or with HOLD until the test makes
@@ -130,6 +132,12 @@ const codexLine = (type, payload) => appendFileSync(file, JSON.stringify({ times
 function prompt(text) {
   if (process.env.FAKE_HARNESS_LOG) appendFileSync(process.env.FAKE_HARNESS_LOG, `${kind} ${id} ${JSON.stringify(firstLine(text).slice(0, 120))}\n`);
   if (kind === 'claude') claudeLine('user', text);
+  else codexLine('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+}
+
+/** A message given to the model during its turn. */
+function joined(text) {
+  if (kind === 'claude') appendFileSync(file, JSON.stringify({ type: 'attachment', uuid: randomUUID(), sessionId: id, cwd, timestamp: now(), attachment: { type: 'queued_command', commandMode: 'prompt', prompt: text } }) + '\n');
   else codexLine('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
 }
 
@@ -284,7 +292,15 @@ function submit(text) {
       if (kind === 'claude') claudeLine('assistant', [{ type: 'text', text: 'Invalid API key · Please run /login' }], { isApiErrorMessage: true });
       else codexFailed('unexpected status 401 Unauthorized: Please run codex login', 'unauthorized');
     }
-    else reply(`Got: ${first.slice(0, 80)}`);
+    else if (slow && / STOPPED\b/.test(first)) {
+      reply('On it');
+      if (kind === 'claude') claudeLine('user', [{ type: 'text', text: '[Request interrupted by user]' }]);
+      else codexLine('event_msg', { type: 'turn_aborted', reason: 'interrupted' });
+    }
+    else {
+      if (slow && / JOINED\b/.test(first)) joined('Count the boats');
+      reply(`Got: ${first.slice(0, 80)}`);
+    }
     busy = false;
     state('done');
     console.log(`DONE ${first.slice(0, 40)}`);

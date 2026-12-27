@@ -308,3 +308,47 @@ test("Send later: a session's menu schedules a message to it for a time you pick
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('a run ah can’t tell how it went says why, with both answers beside it, on a computer and a phone', { skip, timeout: 90_000 }, async () => {
+  const { uid } = await launch(ah, 'claude', ah.project, 'Harbour tables');
+  const ids = await Promise.all(['Nightly checks of the harbour and tide tables', 'Docs'].map(async (name) => (await http(ah, 'POST', '/api/jobs', { body: { name, action: { kind: 'send', target: uid, text: `SLOW 500 STOPPED ${name}` }, trigger: { kind: 'manual' } } })).json().id as string));
+  for (const id of ids) await http(ah, 'POST', `/api/jobs/${id}/run`);
+  await until(async () => (await http(ah, 'GET', '/api/state')).json().jobs?.uncertain?.length === 2, 40_000, 'both not sure');
+  for (const [name, options] of [['desk', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15']]] as const) {
+    const ctx = await browser.newContext(options);
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#jobs`, { waitUntil: 'networkidle' });
+    const row = page.locator('.job-unsure', { hasText: name === 'desk' ? 'Docs' : 'Nightly checks' });
+    await row.waitFor();
+    assert.match(await row.innerText(), /Its turn was stopped before it was done \(check the session, then send again or leave it\)\./);
+    await shot(page, `jobs-unsure-${name}.png`);
+    const [words, ...answers] = await Promise.all([row.locator('.grow'), row.getByRole('button', { name: 'Send again' }), row.getByRole('button', { name: 'Leave it' })].map(async (l) => (await l.boundingBox())!));
+    assert.ok(words.width > 200, `room for the words: ${words.width}`);
+    const width = page.viewportSize()!.width;
+    for (const b of answers) assert.ok(b.x >= 0 && b.x + b.width <= width, 'whole on the screen');
+    await row.getByRole('button', { name: 'Leave it' }).click();
+    await row.waitFor({ state: 'detached' });
+    await ctx.close();
+  }
+});
+
+test('an answer that’s to another message too says so under it, on a computer and a phone', { skip, timeout: 90_000 }, async () => {
+  const { uid } = await launch(ah, 'claude', ah.project, 'Tide tables');
+  const { id } = (await http(ah, 'POST', '/api/jobs', { body: { name: 'Check the tide tables', action: { kind: 'send', target: uid, text: 'SLOW 300 JOINED Check every tide table against the harbour master’s own' }, trigger: { kind: 'manual' } } })).json();
+  await http(ah, 'POST', `/api/jobs/${id}/run`);
+  await until(async () => (await http(ah, 'GET', `/api/jobs/${id}`)).json().runs[0]?.state === 'succeeded', 40_000, 'done');
+  for (const [name, options] of [['desk', { viewport: { width: 1440, height: 900 } }], ['phone', devices['iPhone 15']]] as const) {
+    const ctx = await browser.newContext(options);
+    const page = await ctx.newPage();
+    await page.goto(`http://localhost:${ah.port}/#jobs`, { waitUntil: 'networkidle' });
+    const over = page.locator('.jobs-over');
+    if ((await over.count()) && (await over.getAttribute('aria-expanded')) === 'false') await over.click();
+    await page.locator('.job-open', { hasText: 'Check the tide tables' }).click();
+    const says = page.locator('.job-run-shared');
+    await says.waitFor();
+    assert.equal(await says.innerText(), 'Answered together with another message');
+    await shot(page, `jobs-shared-${name}.png`);
+    assert.ok(await says.evaluate((e) => e.scrollWidth <= e.clientWidth), 'whole, not cut');
+    await ctx.close();
+  }
+});
