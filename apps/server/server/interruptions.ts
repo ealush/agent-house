@@ -418,14 +418,15 @@ export class Interruptions {
     this.deps.changed();
   }
 
-  /** Forgets interruptions (and their unsent notes): they're ended, as if you'd ended them. */
-  dismiss(o: { uids?: string[]; incident?: string } = {}): number {
+  /** Forgets interruptions (and their unsent notes): they're ended, as if you'd ended them. `by`: who said so, and recovery leaves them ended too. */
+  dismiss(o: { uids?: string[]; incident?: string; by?: string } = {}): number {
     const want = o.uids ? new Set(o.uids) : null;
     let n = 0;
     for (const s of this.list()) {
       if ((want && !want.has(s.uid)) || (o.incident && s.incident !== o.incident)) continue;
       for (const q of this.deps.queue.items(s.uid)) if (q.id === `interrupted-${s.at}`) this.deps.queue.clear(s.uid, q.id);
       this.deps.setMeta(s.uid, INTERRUPTED, undefined);
+      if (o.by) this.deps.setMeta(s.uid, 'ah.endedBy', o.by);
       n++;
     }
     if (n) this.deps.changed();

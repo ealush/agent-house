@@ -1,5 +1,5 @@
 // What an agent's own error words say, and what they don't.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { migrated } from '../test/migrated.ts';
 import { getDb } from './db.ts';
@@ -7,6 +7,7 @@ import { RecoveryEngine } from './recovery/engine.ts';
 import type { WindowView } from './sessions.ts';
 import { classify, transcriptErrors, progressed } from './recovery/classify.ts';
 import type { Entry } from './feed/schema.ts';
+import { stoppingNow } from './stopping.ts';
 
 test('classify: limits with their reset, provider trouble, network, credentials, and the unknown', () => {
   assert.deepEqual(classify('Claude AI usage limit reached|1763112000'), { reason: 'rate_limit', retryable: true, text: 'Claude AI usage limit reached|1763112000', resetsAt: 1763112000 });
@@ -481,4 +482,159 @@ test('gone while ah was down, brought back by you, and it answered while ah was 
   const b = await engineOn('claude', { lines, path: a.path });
   await b.tick('claude', 'busy');
   assert.equal(b.engine.view('claude:c1')?.reason, 'rate_limit');
+});
+
+/** A limit at 8:00 that's over at 9:00, "Keep going" on; `rec` and `windows` are how the session stands, `resume` what sending to it does. */
+async function atItsLimit(t: TestContext, o: { send?: () => Promise<{ outcome: string }>; away?: () => boolean } = {}) {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const path = await migrated();
+  const did: string[] = [];
+  const alerts: string[] = [];
+  const rec = { id: 'u1', harness: 'claude', harnessId: 'c1', lifecycle: 'live', endedAt: null as number | null, meta: { 'ah.recovery.auto': true } as Record<string, unknown> };
+  const lines = [JSON.stringify({ type: 'user', message: { content: 'Fix it' } })];
+  const engine = new RecoveryEngine(getDb(path), {
+    config: () => ({ auto: false, prompt: 'Go on', backoffSeconds: 60, maxBackoffSeconds: 60, jitterSeconds: 0, maxAttempts: 2, maxActionsPerMinute: 10 }) as never,
+    record: () => rec as never,
+    away: () => o.away?.() ?? false,
+    transcript: async () => ({ adapter: 'claude', file: 'f' }) as never,
+    readLines: async (_f, from) => ({ size: lines.length, lines: lines.slice(from) }),
+    entries: async () => null,
+    version: async () => null,
+    fresh: async () => true,
+    send: async () => (did.push('Go on'), o.send ? o.send() : { outcome: 'sent' }),
+    resume: async () => void did.push('resume'),
+    restartInPlace: async () => (did.push('restart'), true),
+    queueIds: () => [],
+    alert: (a) => void alerts.push(a.title),
+    changed: () => {},
+  });
+  const tick = (open: boolean, status = 'idle') => engine.tick(open ? [{ uid: 'u1', agent: 'claude', status, harnessId: 'c1' } as unknown as WindowView] : []);
+  const at = (time: string) => t.mock.timers.setTime(Date.parse(`2026-12-20T${time}Z`));
+  const end = (by?: string) => Object.assign(rec, { lifecycle: 'ended', endedAt: Math.floor(Date.now() / 1000), meta: { ...rec.meta, ...(by ? { 'ah.endedBy': by } : {}) } });
+  const back = () => (Object.assign(rec, { lifecycle: 'live', endedAt: null }), delete rec.meta['ah.endedBy']);
+  await tick(true, 'busy');
+  lines.push(JSON.stringify({ type: 'assistant', timestamp: new Date().toISOString(), isApiErrorMessage: true, message: { content: [{ type: 'text', text: 'You’ve hit your session limit · resets 9am (UTC)' }] } }));
+  await tick(true);
+  const row = () => engine.view('claude:c1');
+  assert.equal(row()?.state, 'scheduled');
+  return { engine, did, alerts, tick, at, end, back, row };
+}
+
+test('ended on purpose at its limit, it stays ended at the reset, whoever ended it; a crash still goes on', async (t) => {
+  for (const by of ['you', 'cc-chief', 'move', undefined]) {
+    const s = await atItsLimit(t);
+    s.at('08:10:00');
+    s.end(by);
+    for (const time of ['08:59:00', '09:00:30', '09:05:00', '12:00:00']) {
+      s.at(time);
+      await s.tick(false);
+    }
+    assert.deepEqual([s.did, s.alerts], [by ? [] : ['Go on'], []], `ended by ${by ?? 'a crash'}`);
+    t.mock.timers.reset();
+  }
+});
+
+test('ended on purpose and resumed: before the reset it goes on by itself, after it that’s yours to say', async (t) => {
+  const early = await atItsLimit(t);
+  early.end('you');
+  early.at('08:30:00');
+  await early.tick(false);
+  early.back();
+  await early.tick(true);
+  assert.deepEqual(early.did, []);
+  early.at('09:00:30');
+  await early.tick(true);
+  assert.deepEqual(early.did, ['Go on']);
+  t.mock.timers.reset();
+  const late = await atItsLimit(t);
+  late.end('you');
+  late.at('09:30:00');
+  await late.tick(false);
+  assert.deepEqual([late.row()?.state, late.row()?.nextAttemptAt], ['waiting_capacity', null]);
+  // Asked for, it's done, though it's still marked as ended when that's asked.
+  await late.engine.control('u1', 'retry', []);
+  await late.tick(false);
+  assert.deepEqual([late.did, late.row()?.state], [['Go on'], 'resuming']);
+  late.back();
+  await late.tick(true);
+  assert.equal(late.row()?.state, 'resuming');
+});
+
+test('ended on purpose while an attempt is under way: no further one, and no word that it kept failing', async (t) => {
+  const s = await atItsLimit(t);
+  s.at('09:00:30');
+  await s.tick(true);
+  assert.deepEqual([s.did, s.row()?.state], [['Go on'], 'resuming']);
+  s.at('09:01:00');
+  s.end('you');
+  for (const time of ['09:01:10', '09:12:00', '09:14:00', '09:30:00', '11:00:00']) {
+    s.at(time);
+    await s.tick(false);
+  }
+  assert.deepEqual([s.did, s.alerts], [['Go on'], []]);
+});
+
+test('an attempt ah’s own stop cut off isn’t a try: it’s made again, with as many left', async (t) => {
+  let stopping = true;
+  const s = await atItsLimit(t, { send: async () => {
+    if (stopping) throw stoppingNow();
+    return { outcome: 'sent' };
+  } });
+  s.end();
+  for (const time of ['09:00:30', '09:00:40', '09:00:50']) {
+    s.at(time);
+    await s.tick(false);
+    assert.deepEqual([s.row()?.state, s.row()?.attempts, s.row()?.nextAttemptAt], ['scheduled', 0, Date.parse('2026-12-20T09:00:00Z') / 1000], time);
+  }
+  stopping = false;
+  s.at('09:01:00');
+  await s.tick(false);
+  assert.deepEqual([s.row()?.state, s.row()?.attempts], ['resuming', 1]);
+});
+
+test('a session that runs on another machine now is kept going there, not here', async (t) => {
+  let away = false;
+  const s = await atItsLimit(t, { away: () => away });
+  s.end('move');
+  s.at('08:20:00');
+  await s.tick(false);
+  assert.equal(s.row()?.state, 'scheduled', 'on its way, it can still come back');
+  away = true;
+  s.back(); // its record is written anew
+  s.at('09:00:30');
+  await s.tick(false);
+  assert.deepEqual([s.did, s.row()], [[], null]);
+  // Back here at a limit it meets again, that's read anew.
+  away = false;
+  s.at('08:40:00');
+  await s.tick(true);
+  assert.equal(s.row()?.state, 'scheduled');
+});
+
+test('its attempts spent, it answers and fails again before ah looks: that’s new trouble, and it’s told anew; without an answer it stays given up', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-20T08:00:00Z') });
+  const said = (type: 'user' | 'assistant', text: string, error = false) => JSON.stringify({ type, timestamp: new Date().toISOString(), isApiErrorMessage: error, message: { content: [{ type: 'text', text }] } });
+  const down = () => said('assistant', 'API Error: 529 Overloaded', true);
+  for (const restarted of [false, true]) {
+    for (const answered of [true, false]) {
+      const lines = [said('user', 'Fix it')];
+      const a = await engineOn('claude', { lines });
+      await a.tick('claude', 'busy');
+      // Refused, told to go on, refused again … until it's given up.
+      for (let i = 0; i < 12 && a.state() !== 'failed'; i++) {
+        lines.push(down());
+        await a.tick('claude', 'idle');
+        t.mock.timers.setTime(Date.now() + 5000);
+      }
+      assert.deepEqual([a.state(), a.did.length], ['failed', 5]);
+      // You move it on, and it runs into the next refusal seconds later.
+      if (answered) lines.push(said('user', 'carry on'), said('assistant', 'On it'));
+      t.mock.timers.setTime(Date.now() + 5000);
+      lines.push(down());
+      const b = restarted ? await engineOn('claude', { lines, path: a.path }) : a;
+      const before = b.did.length;
+      for (let i = 0; i < 3; i++) await b.tick('claude', 'idle');
+      assert.deepEqual([b.did.length - before, b.state()], answered ? [1, 'resuming'] : [0, 'failed'], `${restarted ? 'ah started again' : 'ah was up'}, ${answered ? 'it had answered' : 'it had not'}`);
+    }
+  }
 });

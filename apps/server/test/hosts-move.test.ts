@@ -554,3 +554,28 @@ test('what its person did with it meanwhile settles it: continued, forked or its
     await house.close();
   }
 });
+
+test('at its limit with "Keep going" on, a session that moves goes on after the reset where it runs now, once, and not where it was', async () => {
+  const recovery = { auto: false, backoffSeconds: 1, jitterSeconds: 0, maxAttempts: 3 };
+  const house = await startHouse({ config: { recovery } });
+  try {
+    const { hub, farId, farProject } = house;
+    const s = await begin(house);
+    assert.equal((await http(hub, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { auto: true } })).status, 200);
+    await http(hub, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 45' } });
+    const rec = await until(async () => { const r = (await windowOf(hub, s.uid))?.recovery; return r?.state === 'scheduled' && r; }, 15_000, 'at its limit');
+    const moved = await until(async () => { const r = await move(house, s.uid, { hostId: farId, cwd: farProject, acceptWarnings: true }); return r.json().code !== 'session_busy' && r; }, 20_000, 'at rest');
+    assert.equal(moved.status, 200, moved.body);
+    const there = await until(async () => { const w = await windowOf(hub, s.uid); return w?.host?.id === farId && w.recovery; }, 20_000, 'its limit, known there');
+    assert.deepEqual([there.state, there.auto, there.resetsAt], ['scheduled', true, rec.resetsAt]);
+    const GO_ON = 'Got: Continue where you left off.';
+    const times = async () => (await feedOf(house, s.uid)).split(GO_ON).length - 1;
+    await until(async () => (await times()) > 0, Math.max(0, there.nextAttemptAt * 1000 - Date.now()) + 30_000, 'gone on there');
+    await new Promise((r) => setTimeout(r, 5000));
+    assert.equal(await times(), 1);
+    assert.equal((await windowOf(hub, s.uid)).host.id, farId, 'still there');
+    assert.ok(!(await http(hub, 'GET', '/api/recovery')).json().recoveries.some((r: any) => r.uid === s.uid), 'nothing planned here');
+  } finally {
+    await house.close();
+  }
+});

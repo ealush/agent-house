@@ -143,9 +143,9 @@ export function limitNotice(agent: string, text: string, at: number): LimitNotic
   return said && read(said, at);
 }
 
-/** What refused an agent, by its own error: its notice, or in words not known here a limit and when it resets. */
+/** What refused an agent, by its own error: its notice, or in words not known here a limit, usage or credits and when they're back. */
 export function refusalNotice(agent: string, text: string, at: number): LimitNotice | null {
-  const when = /\blimit/i.test(text) ? plain(text).match(new RegExp(`\\b(?:resets?|again|available)(?: at| on)? (${TIME})`, 'i'))?.[1] : undefined;
+  const when = /\b(?:limit|usage|credits?\b)/i.test(text) ? plain(text).match(new RegExp(`\\b(?:resets?|again|available)(?: at| on)? (${TIME})`, 'i'))?.[1] : undefined;
   return limitNotice(agent, text, at) ?? (when ? read({ limit: 'Usage limit', when }, at) : null);
 }
 

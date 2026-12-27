@@ -26,6 +26,7 @@ import type { StoreVersion } from '../feed/storeVersion.ts';
 import { answered, classify, lastError, quotedIn, progressed as progressedIn, standing as standingIn, transcriptErrors, type Finding } from './classify.ts';
 import { limitNotice, noticesIn } from '../limitWords.ts';
 import { DomainError } from '../errors.ts';
+import { neverStarted } from '../stopping.ts';
 
 import type { RecoveryConfig } from './settings.ts';
 export { DEFAULT_RECOVERY, type RecoveryConfig } from './settings.ts';
@@ -33,6 +34,8 @@ export { DEFAULT_RECOVERY, type RecoveryConfig } from './settings.ts';
 export type RecoveryDeps = {
   config: () => RecoveryConfig;
   record: (uid: string) => SessionRecord | undefined;
+  /** It goes on elsewhere now, on another machine of the House or another host: that one keeps it going. */
+  away?: (uid: string) => boolean;
   /** The session's transcript file and its reader, when it has one. */
   transcript: (uid: string) => Promise<{ file: string; adapter: string } | null>;
   /** Complete lines written after byte `from` (bounded), and the file's length now. */
@@ -256,7 +259,7 @@ export class RecoveryEngine {
     const auto = this.auto(uid);
     const max = this.deps.config().maxAttempts;
     if (auto && attempts >= max) {
-      await this.save(key, { uid, state: 'failed', reason: f.reason, evidence, source, nextAttemptAt: null });
+      await this.save(key, { uid, state: 'failed', reason: f.reason, evidence, source, nextAttemptAt: null, ...(mark > 0 ? { markJson: JSON.stringify({ ...(prev ? markOf(prev) : {}), failure: mark, at }) } : {}) });
       await this.event(key, 'failed', `${evidence} — ${attempts} attempts made; stopped.`);
       this.deps.alert({ title: 'An agent kept failing', body: evidence.slice(0, 180), tag: `recovery-${key}`, url: `/#${uid}` });
       return;
@@ -286,6 +289,39 @@ export class RecoveryEngine {
     const end = t && !isDatabase(t.adapter) ? await this.deps.readLines(t.file, Number.MAX_SAFE_INTEGER).catch(() => null) : null;
     const got = end && (await this.deps.readLines(t!.file, Math.max(0, end.size - 256 * 1024)).catch(() => null));
     return !got || standing(t!.adapter, got.lines).last === 'error' ? -1 : got.size;
+  }
+
+  /**
+   * Ended on purpose, by you, another session or a move, and not brought back since: it's left ended,
+   * whatever "Keep going" says. A crash, or the limit itself, has no `ah.endedBy`.
+   */
+  leftEnded(uid: string): boolean {
+    return !!this.deps.record(uid)?.meta['ah.endedBy'];
+  }
+
+  /**
+   * What an end on purpose, or a move, leaves of a recovery; true when nothing more is to be done now.
+   * Resumed before its time, it still goes on by itself; after it, or with an attempt under way when it
+   * ended, going on is yours to say. (An attempt you ask for begins after the end, and clears it.)
+   */
+  private async heldBack(row: Row, open: boolean): Promise<boolean> {
+    if (!open && this.deps.away?.(row.uid)) {
+      await this.resolve(row.key, 'it goes on on another machine now, which looks after it');
+      // Should it come back, it's read as one never seen here.
+      this.settled.delete(row.key);
+      this.offsets.delete(row.key);
+      return true;
+    }
+    const rec = this.deps.record(row.uid);
+    const by = rec?.meta['ah.endedBy'];
+    if (!by) return false;
+    // Its window is still closing, or it's on its way and may yet stay.
+    if (open || by === 'move') return true;
+    const cut = row.state === 'resuming' && (rec.endedAt ?? 0) > (parse<{ at?: number }>(row.lastAttemptJson, {}).at ?? 0);
+    if (!cut && (row.state !== 'scheduled' || !row.nextAttemptAt || row.nextAttemptAt > now())) return row.state !== 'resuming';
+    await this.save(row.key, { uid: row.uid, state: row.reason === 'rate_limit' ? 'waiting_capacity' : 'recoverable', nextAttemptAt: null });
+    await this.event(row.key, 'waiting', 'it was ended on purpose: left ended, and going on is yours to say');
+    return true;
   }
 
   /** A session found gone: if it was working and you didn't end it, it crashed (or the host restarted). */
@@ -354,12 +390,17 @@ export class RecoveryEngine {
         // Read as it's written, a line without a time of its own was written now.
         const f = error && classify(error.text, error.at ?? (from === undefined ? undefined : now()), t.adapter);
         const limited = f?.reason === 'rate_limit';
+        // Given up on, or paused by you, it went on and failed again before this look: that's new trouble.
+        // (An attempt under way, or planned, is made in any case, and counts on.)
+        const anew = open && !!f && is.went && ['failed', 'stopped'].includes(row.state) && (from !== undefined || failedAt(row) > 0);
+        if (anew) await this.resolve(key, goingAgain(row));
+        const still = open && !anew;
         // The agent answered since it failed: whoever moved it on, and while ah was down too, it's going
         // again. At the first look only what follows that failure tells: the end can hold older ones.
-        if (open && (from === undefined ? await this.wentOn(t, row) : is.answered)) await this.resolve(key, goingAgain(row), w.limit, f?.notice);
+        if (still && (from === undefined ? await this.wentOn(t, row) : is.answered)) await this.resolve(key, goingAgain(row), w.limit, f?.notice);
         else if (is.answered) {
           // A limit it went on from: its notice, still on the screen, isn't news.
-          if (limited && !open) this.over(key, f.resetsAt, [f.notice]);
+          if (limited && !still) this.over(key, f.resetsAt, [f.notice]);
         } else if (from === undefined) {
           // What it ends on now is current evidence when it's an error with nothing after it, and recent (6 h).
           if (f && (limited || !progressed(t.adapter, afterLastError(t.adapter, lines)))) {
@@ -368,7 +409,7 @@ export class RecoveryEngine {
           }
         } else {
           // It wrote real work since the failure. At a limit a message to it isn't that: it may refuse it.
-          if (open && row.reason !== 'rate_limit' && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
+          if (still && row.reason !== 'rate_limit' && !f && progressed(t.adapter, lines)) await this.resolve(key, goingAgain(row));
           for (const text of transcriptErrors(t.adapter, lines).slice(0, -1)) await this.note(w.uid, key, classify(text, now(), t.adapter), 'transcript', got!.size);
           if (f) await this.note(w.uid, key, f, 'transcript', got!.size);
         }
@@ -423,6 +464,7 @@ export class RecoveryEngine {
   private async due(windows: WindowView[]) {
     const t = now();
     for (const row of [...this.rows.values()]) {
+      if (await this.heldBack(row, windows.some((x) => x.uid === row.uid))) continue;
       const phase = parse<{ phase?: string; at?: number; id?: string }>(row.lastAttemptJson, {});
       if (row.state === 'resuming' && phase.phase === 'restarting') {
         // The agent was restarted in its window: once it's up and settled, the continuation goes in.
@@ -473,6 +515,8 @@ export class RecoveryEngine {
     if (last.id && this.deps.queueIds(row.uid).includes(last.id)) return; // the last one is still on its way
     const t = await this.deps.transcript(row.uid).catch(() => null);
     if (t && (await this.wentOn(t, row))) return this.resolve(row.key, 'the conversation moved on since the failure; nothing to send');
+    // Ended meanwhile: sending to it would bring it back.
+    if (why === 'scheduled' && this.leftEnded(row.uid)) return;
     const attempts = row.attempts + 1;
     const id = `rc${attempts}-${row.key.replace(/[^\w]/g, '').slice(-12)}`;
     this.actions.push(now());
@@ -496,6 +540,12 @@ export class RecoveryEngine {
         await this.event(row.key, 'resuming', `attempt ${attempts}${why === 'you' ? ' (you asked)' : ''}: sent "${this.deps.config().prompt}" (${out.outcome})`);
       }
     } catch (err) {
+      // ah is stopping: nothing was tried. It's due again as it was, for the ah that starts next.
+      if (neverStarted(err)) {
+        this.actions.pop();
+        await this.save(row.key, { uid: row.uid, state: row.state, attempts: row.attempts, nextAttemptAt: row.nextAttemptAt, lastAttemptJson: row.lastAttemptJson });
+        return;
+      }
       await this.event(row.key, 'resuming', `attempt ${attempts} failed: ${(err as Error).message}`);
       const f: Finding = { reason: row.reason as Finding['reason'], retryable: true, text: row.evidence };
       const auto = this.auto(row.uid);
@@ -541,7 +591,7 @@ export class RecoveryEngine {
     const key = rec ? conversationKey(rec.harness, rec.harnessId, uid) : uid;
     const row = this.rows.get(key) ?? (await this.db.recovery.findUnique({ where: { key } }));
     const events = await this.db.recoveryEvent.findMany({ where: { key }, orderBy: { id: 'desc' }, take: 50 });
-    return { auto: this.auto(uid), recovery: row ? { ...this.view(key), state: row.state, key } : null, events: events.map((e) => ({ at: e.at, state: e.state, detail: e.detail })) };
+    return { auto: this.auto(uid), ...(this.leftEnded(uid) ? { leftEnded: true } : {}), recovery: row ? { ...this.view(key), state: row.state, key } : null, events: events.map((e) => ({ at: e.at, state: e.state, detail: e.detail })) };
   }
 
   /** The rows now, synchronously (usage's live limits). */

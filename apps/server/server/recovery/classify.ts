@@ -130,16 +130,12 @@ export function quotedIn(adapter: string, lines: string[], entry?: (line: unknow
 
 /**
  * How an agent stands with its provider by these lines. `answered`: the model has answered since the
- * last error in them, or at all when they have none. `last`: what they end on.
+ * last error in them, or at all when they have none. `last`: what they end on. `went`: it answered
+ * somewhere in them, whatever came after.
  */
-export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: 'answer' | 'error' | 'asked' | null } {
-  let last: ReturnType<typeof lineOf> = null;
-  for (const line of lines.toReversed()) {
-    const is = lineOf(adapter, line, entry);
-    last ??= is;
-    if (is === 'answer' || is === 'error') return { answered: is === 'answer', last };
-  }
-  return { answered: false, last };
+export function standing(adapter: string, lines: string[], entry?: (line: unknown, seq: number) => Entry | null): { answered: boolean; last: 'answer' | 'error' | 'asked' | null; went: boolean } {
+  const said = lines.flatMap((line) => lineOf(adapter, line, entry) ?? []);
+  return { answered: said.findLast((is) => is !== 'asked') === 'answer', last: said.at(-1) ?? null, went: said.includes('answer') };
 }
 
 /** The model said or did something. A message sent to it isn't that, nor a note that it was stopped. */

@@ -224,6 +224,13 @@ test('a closed window is an interruption only mid-turn; dismissing forgets it an
   assert.deepEqual(b.queues.get('a')!.map((q) => q.id), ['q1'], 'your prompt stays');
   assert.deepEqual(x.list(), []);
   assert.equal(b.records.get('a')!.meta[INTERRUPTED], undefined);
+  // Said by someone, it's ended on purpose: recovery leaves it so. Forgotten by ah alone, it isn't.
+  assert.equal(b.records.get('a')!.meta['ah.endedBy'], undefined);
+  b.records.set('c', rec('c', { status: 'busy' }));
+  end(b, x, b.records.get('c')!);
+  x.tick();
+  assert.equal(x.dismiss({ uids: ['c'], by: 'you' }), 1);
+  assert.equal(b.records.get('c')!.meta['ah.endedBy'], 'you');
 });
 
 test('after ah restarts: a new tmux server or a reboot is told apart from sessions you closed', async () => {

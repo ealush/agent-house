@@ -830,7 +830,8 @@ export function hostApi(base: string, machine = '') {
     continueIn: (ref: string, body: { to: string; intent?: 'continue' | 'fork'; worktree?: boolean; name?: string; model?: string; effort?: string; mode?: string; idempotencyKey: string }) =>
       r<{ operation: ContinueOp; existed: boolean }>('POST', `/api/portable/conversations/${enc(ref)}/continue`, body),
     continueOp: (id: string) => r<ContinueOp>('GET', `/api/portable/operations/${enc(id)}`),
-    recovery: (uid: string) => r<{ auto: boolean; recovery: (Recovery & { key: string }) | null; events: Array<{ at: number; state: string; detail: string }> }>('GET', `/api/sessions/${enc(uid)}/recovery`),
+    /** `leftEnded`: it was ended on purpose, and automatic recovery leaves it so (absent from older hosts). One that's over is `resolved`. */
+    recovery: (uid: string) => r<{ auto: boolean; leftEnded?: boolean; recovery: (Omit<Recovery, 'state'> & { state: Recovery['state'] | 'resolved'; key: string }) | null; events: Array<{ at: number; state: string; detail: string }> }>('GET', `/api/sessions/${enc(uid)}/recovery`),
     recoveryAction: (uid: string, body: { action: 'retry' | 'pause' | 'resume' | 'cancel' } | { auto: boolean }) => r<{ auto: boolean }>('POST', `/api/sessions/${enc(uid)}/recovery`, body),
     usage: (o: { by: 'day' | 'model' | 'provider' | 'harness' | 'session'; from?: string; to?: string }) =>
       r<UsageReport>('GET', on(`/api/usage?by=${o.by}${o.from ? `&from=${o.from}` : ''}${o.to ? `&to=${o.to}` : ''}`)),

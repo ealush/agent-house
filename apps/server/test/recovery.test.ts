@@ -151,3 +151,27 @@ test('an agent cut off by a host restart is picked up again in the same conversa
     await cleanup(ah);
   }
 });
+
+test('ended by you at its limit, with "Keep going" on: it stays ended at the reset, and says so, until you say otherwise', async () => {
+  const log = join(mkdtempSync(join(tmpdir(), 'ah-log-')), 'prompts.log');
+  const ah = await startBed({ recovery: fast }, { FAKE_HARNESS_LOG: log });
+  try {
+    const s = await launch(ah, 'claude', ah.project, 'Long task');
+    await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 12 exact' } });
+    const rec = await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.recovery, 15000, 'at its limit');
+    assert.equal(rec.state, 'scheduled');
+    assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/terminate`)).status, 200);
+    await until(async () => !(await windows(ah)).some((w) => w.uid === s.uid), 10000, 'ended');
+    await new Promise((r) => setTimeout(r, Math.max(0, rec.nextAttemptAt * 1000 - Date.now()) + 6000));
+    const said = async () => (await http(ah, 'GET', `/api/sessions/${s.uid}/recovery`)).json();
+    const after = await said();
+    assert.deepEqual([(await windows(ah)).some((w) => w.uid === s.uid), count(log, CONT)], [false, 0], 'left ended');
+    assert.deepEqual([after.auto, after.leftEnded, after.recovery.state, after.recovery.attempts], [true, true, 'waiting_capacity', 0]);
+    // Going on is yours to say, and brings it back.
+    assert.equal((await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { action: 'retry' } })).status, 200);
+    await until(async () => count(log, CONT) === 1, 20000, 'gone on').catch(why(ah, s.uid, log));
+    assert.equal((await said()).leftEnded, undefined);
+  } finally {
+    await cleanup(ah);
+  }
+});

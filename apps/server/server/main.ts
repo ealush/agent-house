@@ -709,6 +709,10 @@ apns.goneAs = (uid) => {
 const recovery = new RecoveryEngine(getDb(), {
   config: () => config.recovery,
   record: (uid) => core.registry.get(uid),
+  away: (uid) => {
+    const r = core.registry.get(uid);
+    return !!r && (!core.registry.isLocal(r) || !!r.meta['ah.movedTo']);
+  },
   transcript: (uid) => sessions.transcriptOf(uid),
   readLines: (file, from) => linesAfter(file, from),
   entries: async (file, adapter) => (await DOC_ADAPTERS[adapter]?.(file)) ?? null,

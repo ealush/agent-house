@@ -555,7 +555,7 @@ for word (`evidence`):
   that; another day for Codex, which leaves it out for today only. Then it has just passed.
   How each agent words it stands in one table (`WORDINGS`, `server/limitWords.ts`), taken from
   its CLI; which agent it is comes from the session. An agent's own error in other words
-  counts too, when it names a limit and when it resets. The transcript's word wins over the
+  counts too, when it names a limit, usage or credits and when they're back. The transcript's word wins over the
   screen's;
 - what an agent only quotes is no limit. Codex begins its own error with "■ " at the left
   edge, and nothing it quotes begins so; it keeps errors out of its transcript, so its screen
@@ -581,6 +581,9 @@ failed             attempts spent (maxAttempts, 5)
 stopped            you paused it
 resolved           the agent is working again (by the attempt, by itself, or by you)
 ```
+
+An agent that was given up on, or paused, and has answered since is going again. When it fails anew,
+that's new trouble with all its attempts, also when ah sees both at once (it was down meanwhile).
 
 A limit is over once the agent **answers**, whatever became of its recovery (paused, out of
 attempts) and also while ah was down: more was bought, another account signed in. A message
@@ -622,8 +625,15 @@ own resume command, only when the pane is at a shell prompt, and continued once 
 **It never changes model, provider or permissions.** Attempts back off exponentially with
 jitter, capped (`maxBackoffSeconds`), and at most `maxActionsPerMinute` (3) go out across
 the host. A continuation that doesn't get the agent going within ten minutes counts as a
-failed attempt. A limit already recovered from isn't re-detected from its notice still
+failed attempt; one that ah's own stop cut off before anything was started doesn't, and is made
+again when ah is back. A limit already recovered from isn't re-detected from its notice still
 on screen.
+
+**Ended on purpose stays ended**, whatever the switch says: by you, another session or a move,
+or by dismissing its interruption (`ah.endedBy`). A crash, or the limit itself, still goes on. Resumed before the attempt's time, it
+goes on by itself as planned; after it, that's yours to say (Go on now). Its page says why it
+stays ended, and how many messages still wait in it. A session that moved is kept going where it
+runs now; the machine it left forgets the attempt.
 
 **Off by default.** `recovery.auto` in config sets the host's default; each session has
 its own switch (session menu, `ah recovery <target> --auto on|off`, API). Jobs with
@@ -644,7 +654,7 @@ recovery: { state, reason, evidence, attempts, maxAttempts, nextAttemptAt, reset
 | Route | Body | Answer |
 |---|---|---|
 | `GET /api/recovery` | | `{ recoveries: [...], config: { auto, maxAttempts } }` |
-| `GET /api/sessions/:uid/recovery` | | `{ auto, recovery, events: [{ at, state, detail }] }` |
+| `GET /api/sessions/:uid/recovery` | | `{ auto, leftEnded?, recovery, events: [{ at, state, detail }] }`; `leftEnded`: ended on purpose |
 | `POST /api/sessions/:uid/recovery` | `{ action: 'retry' \| 'pause' \| 'resume' \| 'cancel' }` or `{ auto: boolean }` | the same |
 
 ### Surfaces

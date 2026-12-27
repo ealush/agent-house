@@ -95,3 +95,34 @@ test('what’s queued at the limit says it goes in at the reset, and Send now st
   assert.deepEqual(errors, []);
   await ctx.close();
 });
+
+test('ended on purpose at its limit, its page says why it stays ended and what still waits in it', { skip, timeout: 120_000 }, async () => {
+  const s = await launch(ah, 'claude', ah.project, 'Ended task');
+  await http(ah, 'POST', `/api/sessions/${s.uid}/recovery`, { body: { auto: true } });
+  await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'RATELIMIT 900' } });
+  await until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.recovery?.state === 'scheduled', 15000, 'limited');
+  const waits = (n: number) => until(async () => (await windows(ah)).find((w) => w.uid === s.uid)?.queued === n, 10000, `${n} waiting`);
+  await http(ah, 'POST', `/api/sessions/${s.uid}/send`, { body: { text: 'Then the tests' } });
+  await waits(1);
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
+  await page.goto(`http://localhost:${ah.port}/#${s.uid}`, { waitUntil: 'networkidle' });
+  await http(ah, 'POST', `/api/sessions/${s.uid}/terminate`);
+  const note = page.locator('.ended-session .interrupted-note');
+  await note.waitFor({ timeout: 15000 });
+  assert.equal(await note.innerText(), 'Keep going is on, but this session was ended on purpose, so it stays ended. A message still waits in it, and goes in after you resume.');
+  await shot(page, 'recovery-ended.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  await shot(page, 'recovery-ended-phone.png');
+  await ctx.close();
+  // One with nothing left in it says nothing of the kind.
+  const plain = await launch(ah, 'claude', ah.project, 'Plain');
+  await http(ah, 'POST', `/api/sessions/${plain.uid}/terminate`);
+  const quiet = await (await browser.newContext()).newPage();
+  await quiet.goto(`http://localhost:${ah.port}/#${plain.uid}`, { waitUntil: 'networkidle' });
+  await quiet.locator('.ended-session').waitFor({ timeout: 15000 });
+  await quiet.waitForTimeout(1000);
+  assert.equal(await quiet.locator('.ended-session .interrupted-note').count(), 0);
+  await quiet.context().close();
+});
