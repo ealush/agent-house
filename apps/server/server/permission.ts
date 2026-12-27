@@ -7,7 +7,7 @@
 // be read whole, that is what's said, never another command.
 import { createHash } from 'node:crypto';
 import { plain, WHOLE_MAX } from './askLine.ts';
-import { asksOverBox } from './agentgate.ts';
+import { asksOverBox, inputBoxUp, pickerLast } from './agentgate.ts';
 import { approveRow, leftOut, parsePicker, type Begins } from './choices.ts';
 import type { Ask } from './sessions.ts';
 import { noticeSteady } from './steady.ts';
@@ -85,6 +85,16 @@ export type Permission = {
   /** No request is on the screen that ah can read: nothing to answer from outside the terminal. */
   unread?: true;
 };
+
+/**
+ * Whether Claude Code's screen has a request for leave: its question right over its answers, drawn last (it stays in sight however
+ * short the window is); one over words in the box; or its own word that one waits under the view that lies over it.
+ */
+export function leaveStands(tail: string[]): boolean {
+  const lines = tail.filter((l) => l.trim());
+  if (asksOverBox(lines) || /^\s*dialog waiting\b/.test(lines.at(-1) ?? '')) return true;
+  return pickerLast(lines) && !inputBoxUp(lines) && !!parsePicker(lines)?.context.trimEnd().split('\n').slice(-4).some((l) => QUESTION.test(l));
+}
 
 /**
  * The line an alert may put Approve beside: it says all that a yes runs. A short list of what is proven,
