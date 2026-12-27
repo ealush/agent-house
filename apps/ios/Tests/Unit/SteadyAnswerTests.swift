@@ -12,6 +12,14 @@ private struct NoHost: HTTPTransport {
     func webSocket(for request: URLRequest) -> any WebSocketConnection { fatalError("not used") }
 }
 
+/// A finger that came down then, whenever it's asked about.
+private final class Finger: UIEvent {
+    let at: TimeInterval
+    init(at: TimeInterval) { self.at = at; super.init() }
+    override var type: UIEvent.EventType { .touches }
+    override var timestamp: TimeInterval { at }
+}
+
 /// One answer, `top` down the window; moved by setting it.
 @MainActor
 private final class Page {
@@ -43,9 +51,10 @@ private final class Page {
 
     func wait(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
-    /// Whether a finger there would reach the answer; nil where it would meet something else.
-    func takes(_ y: CGFloat) -> Bool? {
-        guard let hit = window.hitTest(CGPoint(x: 195, y: y), with: nil) else { return nil }
+    /// Whether a finger there would reach the answer; nil where it would meet something else. `came`: when it came
+    /// down, now if nil.
+    func takes(_ y: CGFloat, came: TimeInterval? = nil) -> Bool? {
+        guard let hit = window.hitTest(CGPoint(x: 195, y: y), with: came.map { Finger(at: $0) }) else { return nil }
         if hit is SteadyGroundView { return false }
         return hit.isDescendant(of: host.view) ? true : nil
     }
@@ -76,6 +85,37 @@ private final class Page {
     #expect(page.takes(392) == true)
 }
 
+/// The app is busy as the finger comes down, and hears of it when the answer has long stood there.
+@MainActor
+@Test func aFingerIsJudgedByWhenItCameDown() throws {
+    let page = try #require(Page(top: 300))
+    defer { page.close() }
+    page.wait(1)
+    page.move(to: 372)
+    let moved = CACurrentMediaTime()
+    page.wait(0.05)
+    Thread.sleep(forTimeInterval: 0.8)
+    #expect(page.takes(392, came: moved + 0.05) == false, "it had just moved here")
+    #expect(page.takes(392) == true, "it has stood here since")
+}
+
+/// And a card, which holds every tap for its first moment.
+@MainActor
+@Test func aCardJudgesAFingerByWhenItCameDown() throws {
+    let card = SettlingGroundView(frame: CGRect(x: 0, y: 0, width: 300, height: 200)), middle = CGPoint(x: 150, y: 100)
+    func holds(_ came: TimeInterval) -> Bool { card.hitTest(middle, with: Finger(at: came)) != nil }
+    card.asks("a")
+    #expect(holds(CACurrentMediaTime()), "it isn't drawn yet")
+    let asked = CACurrentMediaTime()
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+    let drawn = CACurrentMediaTime()
+    Thread.sleep(forTimeInterval: SettlingGroundView.moment + 0.3)
+    #expect(holds(asked + 0.01), "it had only just come")
+    #expect(!holds(drawn + SettlingGroundView.moment), "it had stood, and is only asked late")
+    card.asks("b")
+    #expect(holds(CACurrentMediaTime()), "another request")
+}
+
 /// A toast stands over an answer and goes by itself, as the finger comes down: the app's own toasts, in their own window.
 @MainActor
 @Test func anAnswerAToastHasJustLeftTakesNoTap() throws {
@@ -98,8 +138,10 @@ private final class Page {
     page.wait(1.5)
     let up = try #require(scene.toasts.first)
     scene.dismissToast(up.id)
+    // A slow machine may take longer over this than an answer's moment: the finger came down as the toast went.
+    let gone = CACurrentMediaTime()
     page.wait(0.1)
-    #expect(page.takes(650) == false, "the toast was there a moment ago")
+    #expect(page.takes(650, came: gone) == false, "the toast was there a moment ago")
     page.wait(1.5)
     #expect(page.takes(650) == true)
 }
@@ -152,8 +194,9 @@ private final class Page {
     #expect(page.window.subviews.count > 1, "it's open")
     #expect(page.takes(320) != true, "the menu is over it")
     button.contextMenuInteraction?.dismissMenu()
+    let gone = CACurrentMediaTime()
     page.wait(0.1)
-    #expect(page.takes(320) != true, "the menu was over it a moment ago")
+    #expect(page.takes(320, came: gone) != true, "the menu was over it a moment ago")
     page.wait(1.5)
     #expect(page.takes(320) == true)
 }

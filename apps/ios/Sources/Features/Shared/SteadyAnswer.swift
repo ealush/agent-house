@@ -51,6 +51,7 @@ final class SteadyGroundView: UIView {
         super.didMoveToWindow()
         standing = AnswerStanding(moment: Self.moment)
         offsets = [:]
+        laidOut = []
         AnswerWatch.shared.watch(self, window != nil)
     }
 
@@ -91,13 +92,20 @@ final class SteadyGroundView: UIView {
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let window, bounds.contains(point) else { return nil }
-        // Passing over it isn't a press, nor is a wheel. Anything else is judged, whatever a pointer's click is called.
-        if let type = event?.type, type == .hover || type == .scroll || type == .transform { return nil }
+        if event?.isPress == false { return nil }
         let now = CACurrentMediaTime()
         // News to the finger too: this look has seen it set off, so the watch wouldn't, and nobody saw it arrive.
         if look(at: now) { AnswerWatch.shared.follow(at: now) }
-        return standing.takes(convert(point, to: window), at: now) ? nil : self
+        return standing.takes(convert(point, to: window), at: event?.came ?? now) ? nil : self
     }
+}
+
+extension UIEvent {
+    /// Passing over something isn't a press, nor is a wheel. Anything else is, whatever a pointer's click is called.
+    var isPress: Bool { type != .hover && type != .scroll && type != .transform }
+
+    /// When the finger came down, which a busy app hears of late.
+    var came: TimeInterval { PressTime.came(timestamp, now: CACurrentMediaTime()) }
 }
 
 /// Behind a toast, a nudge, a pill: says where it lies.
@@ -150,9 +158,9 @@ final class AnswerWatch: NSObject {
 
     func watch(_ answer: SteadyGroundView, _ on: Bool) {
         if on {
+            // Looked at once it's drawn, as the run loop goes to sleep: before that nobody has seen it.
             answers.add(answer)
             start()
-            look()
         } else {
             answers.remove(answer)
             if answers.allObjects.isEmpty { stop() }

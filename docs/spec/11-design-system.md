@@ -420,7 +420,9 @@ iPhone, iPad and Mac draw every session row, wherever it is, from `SessionRowVie
   keyboard's cursor until an arrow puts it there, and each request starts without one.
 - **One tap, one answer**: for its first 0.4 s (0.6 on the Mac) a card takes no tap, nor when its request becomes
   another one, so the second tap of two never answers what has just come up. A card that has stood
-  answers at once. (Keys: half a second, and never one that was down before.)
+  answers at once. (Keys: half a second, and never one that was down before.) In the app the moment starts when
+  the card is on screen, and a finger, a click or a key counts from when it came down, however late a busy app
+  hears of it.
 - **On the web the card is neutral** (`--ask`, `readingTones.ts`), one tone a theme wherever it stands: a step off
   the lighter of the background and the surface, 1.21:1 toward the text's color in dark, 1.13 toward white in
   light and no further than white. A thin line says it's a card, but not on a phone's Inbox, where its
