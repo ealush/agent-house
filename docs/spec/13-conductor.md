@@ -549,8 +549,12 @@ for word (`evidence`):
 - the usage-limit notice on the agent's screen, with the reset it prints. A time in words
   ("resets 3pm (Europe/Berlin)") is read from when it was said, which a line of the
   transcript carries and ah keeps for a screen, on the clock of the zone it names; a day
-  without a year is the one nearest to it, and a time of day that passed within the last hour
-  is that one, never tomorrow's (`server/limitWords.ts`). The transcript's word
+  without a year is the one nearest to it. A time without its day is the next one, unless
+  that's further off than its limit can be: more than six hours for a session's, which runs
+  five; more than three minutes short of a day for a weekly one, which names its day beyond
+  that; another day for Codex, which leaves it out for today only. Then it has just passed
+  (`server/limitWords.ts`). A notice that stands in the conversation in any other way than as
+  the agent's refusal (said, printed by a command, written into a file) is only quoted. The transcript's word
   wins over the screen's;
 - `process_exit`: an agent gone from its window while it was working (its shell left
   behind), or a session found gone while working after a host restart, that you
