@@ -30,7 +30,7 @@ const DAY = 86_400;
  * How far off (seconds) a time without its day can be: Claude Code leaves the day out up to 24 hours ahead,
  * a session's limit runs five. One that would be further has passed: a CLI cuts the seconds off, clocks differ.
  */
-const furthest = (limit: string) => (/^session/i.test(limit) ? 6 * 3600 : DAY - 300);
+const furthest = (limit: string) => (/^session/i.test(limit) ? 6 * 3600 : DAY - 180);
 
 /**
  * When "12am", "3:40pm (Europe/Berlin)", "11:33 AM", "Oct 16, 7am" or "Oct 16th, 2026 7:00 AM" is, said

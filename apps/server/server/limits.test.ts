@@ -356,6 +356,30 @@ test('a weekly limit that ends at that time tomorrow is held until then, also in
   }
 });
 
+test('and hit in the very minutes after it, it isn’t told to go on so often that nobody does at the reset', async (t) => {
+  for (const past of [0.1, 1, 2, 2.9]) {
+    const go = clock(t, '2026-12-20T14:00:00Z'); // 3 pm in Berlin
+    go(past / 60);
+    const notice = "You've hit your weekly limit · resets 3pm (Europe/Berlin)";
+    const b = await bed({ auto: true, lines: [claude('user', 'Fix it')] });
+    await b.tick(null, 'busy');
+    b.lines.push(claude('assistant', notice, true));
+    await b.tick(notice);
+    for (let minute = 0, told = 0; minute < 24 * 60 + 5; minute++) {
+      go(1 / 60);
+      await b.tick(notice);
+      if (b.did.length === told) continue;
+      told = b.did.length;
+      b.lines.push(claude('user', 'Go on'));
+      await b.tick(notice, 'busy');
+      b.lines.push(minute < 23 * 60 ? claude('assistant', notice, true) : claude('assistant', 'Done'));
+      await b.tick(notice);
+    }
+    assert.deepEqual([b.did.length <= 3, b.state(), b.held(notice)], [true, undefined, null], `${past} minutes after`);
+    t.mock.timers.reset();
+  }
+});
+
 const QUOTED = "You've hit your weekly limit · resets Dec 27, 3pm (Europe/Berlin)";
 
 test('a quoted notice holds nothing after Esc, or a command of yours, either', async (t) => {
