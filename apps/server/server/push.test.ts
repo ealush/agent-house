@@ -722,6 +722,54 @@ test('answered while ah was down: the browsers that were told hear it when ah is
   await third.settled();
 });
 
+test('one still owed goes by what the browser wants by then: not at all once turned off, without a name once private, and to its new address', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  const all = { waiting: true, done: true };
+  for (const n of [40, 41, 42]) push.subscribe(SUB(n), all, `n${n}`);
+  const a = { ...win('owed', 'busy'), title: 'Rotate the keys' };
+  const see = async (s: number, status: string) => (at(s), push.observe([{ ...a, status } as any]), await answered());
+  await see(0, 'busy');
+  how.fails = () => 503;
+  await see(1, 'waiting');
+  how.fails = () => undefined;
+  out.length = 0;
+  push.subscribe(SUB(40), { waiting: false, done: true }, 'off');
+  push.subscribe(SUB(41), all, 'private', 'private');
+  push.renew(SUB(42).endpoint, SUB(43));
+  for (let s = 40; s < 2000; s += 10) await see(s, 'waiting');
+  assert.deepEqual(out.map((o) => [o.endpoint, o.payload.title]).sort(), [[SUB(41).endpoint, 'A session needs you'], [SUB(43).endpoint, 'Rotate the keys needs you']]);
+});
+
+test('nothing is taken back that never got there, a refusal that will not change ends it, and what takes one back is given up on in the end', async (t) => {
+  const at = clock(t);
+  const push = fresh();
+  const { out, how } = await pushed(t, push);
+  for (const n of [44, 45, 46]) push.subscribe(SUB(n), { waiting: true, done: false }, `n${n}`);
+  const a = win('back', 'busy');
+  const see = async (s: number, status: string) => (at(s), push.observe([{ ...a, status } as any]), await answered());
+  const count = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint).length;
+  await see(0, 'busy');
+  // One never answers, one refuses for good, one takes it.
+  how.fails = (e) => (e === SUB(44).endpoint ? null : e === SUB(45).endpoint ? 403 : undefined);
+  await see(1, 'waiting');
+  for (let s = 40; s < 2000; s += 10) await see(s, 'waiting');
+  assert.equal(count(45), 1, 'not asked again');
+  assert.equal(count(46), 1);
+  assert.ok(count(44) > 3);
+  how.fails = () => 503;
+  out.length = 0;
+  for (let s = 2000; s < 3 * 86_400; s += 300) await see(s, 'busy');
+  assert.deepEqual([count(44), count(45)], [0, 0], 'nothing stands there');
+  assert.ok(count(46) > 20 && count(46) <= 100, `tried ${count(46)} times`);
+  assert.ok(out.at(-1)!.payload.at < Date.now() - 86_400_000, 'and no more');
+  how.fails = () => undefined;
+  out.length = 0;
+  await see(3 * 86_400 + 1000, 'busy');
+  assert.equal(out.length, 0);
+});
+
 test('a browser that renewed its subscription hears that what it was told of is over', async (t) => {
   clock(t);
   const push = fresh();
@@ -868,7 +916,7 @@ test("what's still held for a browser that is off goes with its sign-in: the wor
   for (let s = 5; s < 4000; s += 5) at(s), push.observe([waits]), await answered();
   const got = (n: number) => out.filter((o) => o.endpoint === SUB(n).endpoint);
   for (const n of [27, 28]) assert.deepEqual([got(n)[0].topic, got(n)[0].ttl, got(n)[0].payload.event], [first.topic, first.ttl, 'resolved'], `in its place: ${n}`);
-  assert.deepEqual([27, 28, 29, 30].map((n) => got(n).map((o) => o.payload.title)), [['A session needed you'], ['A session needed you', 'Open ah to keep alerts here'], [], ['A session needed you']]);
+  assert.deepEqual([27, 28, 29, 30].map((n) => got(n).map((o) => o.payload.title)), [['A session needed you'], ['A session needed you', 'Open ah to keep alerts here'], [], []], 'and nothing where none ever got there');
   assert.doesNotMatch(JSON.stringify(out), /Rotate|secrets/);
 });
 
