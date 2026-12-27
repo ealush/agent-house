@@ -41,7 +41,7 @@ import { lazyPage, lazyRetry } from './hostReach.ts';
 import { whenIdle } from './idle.ts';
 import { withGuiStyles } from './gui/styles.ts';
 import { addSnippet, combine, fromDraft, toParts, type Snippet, type SnippetKind } from './snippets.ts';
-import { full, loadQuotes, quotes as quotesHere, shown, useQuotes } from './quotesLater.ts';
+import { full, loadQuotes, quoteInWords, quotes as quotesHere, shown, useQuotes } from './quotesLater.ts';
 import { reactionMessage, type Reaction } from './reactions.ts';
 
 /** How long Stop has been there before a finger or a pointer can have been aiming at it. */
@@ -166,7 +166,7 @@ export const boxOf = (uid: string) => combine(snippetsBy.get(uid) ?? [], withFil
 export function leaveBox(uid: string, text: string) {
   if (boxOf(uid) === text) return;
   drafts.set(uid, shown(text));
-  if (!quotesHere()) asWords.add(uid);
+  if (!quotesHere()) asWords.set(uid, false);
   // Its uploaded files are in the text by now; one still on its way, or named there since, keeps its place and its tile.
   attachments.set(uid, (attachments.get(uid) ?? []).filter((f) => !f.path || (f.token && text.includes(`@${f.token}`))));
   snippetsBy.delete(uid);
@@ -174,8 +174,8 @@ export function leaveBox(uid: string, text: string) {
 /** Its files not on the host yet, by what the text calls them. */
 export const uploadingIn = (uid: string) => (attachments.get(uid) ?? []).filter((f) => !f.path).map((f) => f.token ?? f.name);
 // Signed out: nothing you wrote is left for whoever signs in next.
-/** Boxes whose text was put in before quotes were here: "> " lines still. */
-const asWords = new Set<string>();
+/** Boxes whose text was put in before quotes were here: "> " lines still. True: with one you added there. */
+const asWords = new Map<string, boolean>();
 onCleared(() => [drafts, places, attachments, snippetsBy, requeueBefore].forEach((m) => m.clear()));
 onCleared(() => (quotesHere()?.forgetQuotes(), quotesHere()?.forgetCopied()));
 
@@ -361,7 +361,7 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   const draftSync = useDraftSync(hub, target, inBox, restoreDraft, keepsParts ? kept.parts : undefined, area, files.flatMap((f) => (f.path ? [] : [f.token ?? f.name])), machine, w?.draft?.at, w?.agent && w.harnessId ? `${w.agent}:${w.harnessId}` : undefined);
   /** A text as this box's: its quotes as cards, or once they can be (quotesLater.ts). */
   function asBox(all: string) {
-    if (!quotesHere() && /^>/m.test(all)) asWords.add(target);
+    if (!quotesHere() && /^>/m.test(all)) asWords.set(target, false);
     return shown(all);
   }
   /** A draft from the host in the box: its chips, files as tiles and chips again; those still uploading here stay. */
@@ -484,13 +484,19 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   // Quotes stand in the text, each a card over its lines there; what they name is no chip.
   const q = useQuotes();
   const quotes = useMemo(() => q?.spots(text) ?? [], [q, text]);
-  // Put in the box before they were here: its quotes are cards now, the caret as far from the end as it was.
-  useLayoutEffect(() => {
-    if (!q || !asWords.delete(target)) return;
-    const at = area.current ? area.current.value.length - area.current.selectionStart : 0;
-    const next = q.shown(q.full(text));
-    withCaret(area, () => setText(next), Math.max(0, next.length - at));
-  }, [q, target]);
+  const composing = useRef(false);
+  /** Put in the box before they were here: its quotes are cards now, the caret where it was. Never under an input method's words. */
+  function toCards() {
+    const q = quotesHere();
+    const yours = asWords.get(target);
+    if (!q || yours === undefined || composing.current || target !== current.current) return;
+    asWords.delete(target);
+    const now = area.current?.value ?? text;
+    const to = q.asCards(now, area.current?.selectionEnd ?? now.length, yours);
+    if (to.text !== now) withCaret(area, () => setText(to.text), to.caret);
+  }
+  // Once this is drawn (withCaret), and before any key.
+  useLayoutEffect(() => void (q && queueMicrotask(toCards)), [q, target]);
   const chips = [...named, ...pullChips, ...reviewChips].filter((c) => !quotes.some((q) => c.start < q.end && q.start < c.end)).sort((a, b) => a.start - b.start);
   /** The quote the next Backspace takes out. */
   const [marked, setMarked] = useState<number | null>(null);
@@ -504,13 +510,17 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
   /** A quote where you write, or where you last did: the keyboard comes with it. */
   function quote(body: string) {
     takePlace();
-    const add = (q: NonNullable<ReturnType<typeof quotesHere>>) => {
-      if (!area.current || target !== current.current) return;
-      q.quoteAtCaret(area.current, body, setText);
-      syncCaret();
-    };
-    if (q) add(q);
-    else void loadQuotes().then(add, (e) => showError(e, "Couldn't quote it"));
+    const el = area.current;
+    if (!el) return;
+    const q = quotesHere();
+    if (q && !asWords.has(target)) q.quoteAtCaret(el, body, setText);
+    else {
+      // Waited for, it went in under what you typed meanwhile.
+      asWords.set(target, true);
+      quoteInWords(el, body, setText);
+      loadQuotes().catch(() => {});
+    }
+    syncCaret();
   }
   /** A quote changed where it stands, or taken out by an empty body. */
   const setQuote = (n: number, body: string) => area.current && (q!.editQuote(area.current, n, body, setText), syncCaret());
@@ -1129,7 +1139,10 @@ export const ComposerBar = forwardRef<ComposerHandle, Props>(function ComposerBa
               keepPlace();
             }}
             onSelect={syncCaret}
+            onCompositionStart={() => void (composing.current = true)}
             onCompositionEnd={(e) => {
+              composing.current = false;
+              toCards();
               const { value, selectionStart: at } = e.currentTarget;
               const whole = q?.mend(value, value, at);
               if (whole && whole.text !== value) withCaret(area, () => setText(whole.text), whole.caret);

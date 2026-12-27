@@ -5,7 +5,7 @@
 // where a quote goes is message.ts's; here only: the box's text to a message, and back.
 import { attachmentChips, withAttachments } from './attachmentText.ts';
 import type { Attachment } from './attachments.tsx';
-import { fromText, toText, words, type Caret, type Message } from './message.ts';
+import { fromText, readAt, toText, words, type Caret, type Message } from './message.ts';
 import { quoted } from './snippetWords.ts';
 
 /** An invisible separator: begins a face, so "> " lines of your own are never taken for one. */
@@ -73,6 +73,12 @@ export function caretIn(text: string, at: number): Caret {
 }
 export function caretAt(m: Message, [p, at]: Caret): number {
   return show([...m.slice(0, p), '']).length + Math.min(at, words(m, p).length);
+}
+
+/** A box whose quotes are words still, with them as faces and the caret where it was (`ours`: readAt). */
+export function asCards(text: string, at: number, ours: boolean): { text: string; caret: number } {
+  const w = readAt(text, at, ours);
+  return { text: show(w.message), caret: caretAt(w.message, w.caret) };
 }
 
 /** `withAttachments` for a box with quotes: each file's path where its chip is, the others in front of your first words, never in a quote. */
