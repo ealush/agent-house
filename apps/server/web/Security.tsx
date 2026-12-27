@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { askConfirm, askConfirmAlso, askText } from './ask.tsx';
+import { askConfirm } from './ask.tsx';
+import { askConfirmAlso, askText } from './askMore.ts';
 import { authApi, explain, passkeysAvailable, type Overview } from './auth.ts';
 import { age } from './agents.ts';
 import { api, deviceName, platformName, setDeviceName } from './api.ts';

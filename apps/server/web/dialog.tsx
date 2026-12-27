@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type DialogHTMLAttributes, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, type SyntheticEvent } from 'react';
+import { useEffect, useId, useRef, type MouseEvent, type PointerEvent, type RefObject, type SyntheticEvent } from 'react';
 import { lettingGo } from './letGo.ts';
 import { useSheet } from './sheet.tsx';
 
@@ -16,7 +16,7 @@ import { useSheet } from './sheet.tsx';
 //   useEffect(() => ref.current?.showModal(), []);
 //   return <dialog ref={ref} className="dialog" {...props}>…<button onClick={dismiss}>Cancel</button></dialog>;
 //
-// Or the whole of it: <AhDialog label="…" onClose={onClose}>…</AhDialog>.
+// Or the whole of it (AhDialog.tsx): <AhDialog label="…" onClose={onClose}>…</AhDialog>.
 
 /** Whether a point is outside the dialog's box: the backdrop, not the dialog's own padding. */
 function outside(el: HTMLElement, x: number, y: number) {
@@ -61,25 +61,4 @@ export function useAhDialog<E extends HTMLElement = HTMLDialogElement>(ref: RefO
     onClose: (e: SyntheticEvent<E>) => e.target === e.currentTarget && !lettingGo(e.currentTarget) && onClose(),
   };
   return { dismiss, choose, props };
-}
-
-type Props = Omit<DialogHTMLAttributes<HTMLDialogElement>, 'onClose' | 'onCancel'> & {
-  onClose: () => void;
-  /** Its name, when it has no heading to take it from. */
-  label?: string;
-  children: ReactNode;
-};
-
-/** A modal dialog with all of the above, open while it's mounted. */
-export function AhDialog({ onClose, label, className = '', children, ...rest }: Props) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const { props } = useAhDialog(ref, onClose);
-  useEffect(() => {
-    if (!ref.current?.open) ref.current?.showModal();
-  }, []);
-  return (
-    <dialog ref={ref} className={`dialog ${className}`.trim()} aria-label={label} {...rest} {...props}>
-      {children}
-    </dialog>
-  );
 }

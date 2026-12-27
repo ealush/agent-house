@@ -2,18 +2,18 @@
 // A subscription plan bills differently (or not per token at all), so every estimate
 // says what it's based on, and a model ah has no price for is `unknown`, not zero.
 //
-// Built in: Anthropic and OpenAI published list prices, as of 2026-12-12 (USD per
-// million tokens). Anthropic cache writes are the 5-minute rate (1.25x input);
-// OpenAI charges no cache write fee. Configured prices (`usage.prices` in config)
+// Built in: Anthropic's published list prices as of 2026-12-27, OpenAI's as of 2026-12-12 (USD
+// per million tokens). An Anthropic cache write costs 1.25x input for five minutes and 2x for an
+// hour; OpenAI charges no cache write fee. Configured prices (`usage.prices` in config)
 // replace these by model id.
 
-export type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
+export type Price = { input: number; output: number; cacheRead: number; /** Kept for five minutes. */ cacheWrite: number; /** Kept for an hour. */ cacheWrite1h: number };
 export type PriceBasis = 'list_price' | 'configured';
 
-export const LIST_PRICES_AS_OF = '2026-12-12';
+export const LIST_PRICES_AS_OF = '2026-12-27';
 
-const P = (input: number, output: number, cacheRead: number): Price => ({ input, output, cacheRead, cacheWrite: input * 1.25 });
-const O = (input: number, output: number, cacheRead: number): Price => ({ input, output, cacheRead, cacheWrite: 0 });
+const P = (input: number, output: number, cacheRead: number): Price => ({ input, output, cacheRead, cacheWrite: input * 1.25, cacheWrite1h: input * 2 });
+const O = (input: number, output: number, cacheRead: number): Price => ({ input, output, cacheRead, cacheWrite: 0, cacheWrite1h: 0 });
 
 export const LIST_PRICES: Record<string, Price> = {
   // Anthropic
@@ -63,17 +63,18 @@ export function priceOf(model: string, configured: Record<string, Partial<Price>
   const id = baseId(model);
   const c = configured[model] ?? configured[id];
   if (c && typeof c.input === 'number' && typeof c.output === 'number') {
-    return { price: { input: c.input, output: c.output, cacheRead: c.cacheRead ?? c.input, cacheWrite: c.cacheWrite ?? c.input }, basis: 'configured' };
+    return { price: { input: c.input, output: c.output, cacheRead: c.cacheRead ?? c.input, cacheWrite: c.cacheWrite ?? c.input, cacheWrite1h: c.cacheWrite1h ?? c.cacheWrite ?? c.input }, basis: 'configured' };
   }
   const list = LIST_PRICES[id];
   return list ? { price: list, basis: 'list_price' } : null;
 }
 
-export type Tokens = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number };
+export type Tokens = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; /** Of those, the ones kept for an hour. */ cacheWrite1hTokens?: number };
 
 /** USD at the price given, or null when there's no price to apply. */
 export function estimate(t: Tokens, p: { price: Price } | null): number | null {
   if (!p) return null;
   const { price } = p;
-  return (t.inputTokens * price.input + t.outputTokens * price.output + t.cacheReadTokens * price.cacheRead + t.cacheWriteTokens * price.cacheWrite) / 1_000_000;
+  const hour = t.cacheWrite1hTokens ?? 0;
+  return (t.inputTokens * price.input + t.outputTokens * price.output + t.cacheReadTokens * price.cacheRead + (t.cacheWriteTokens - hour) * price.cacheWrite + hour * price.cacheWrite1h) / 1_000_000;
 }

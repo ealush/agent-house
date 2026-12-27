@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -120,7 +120,7 @@ test('fallbackCwd finds the repo root or preserved branch after a session worktr
     // Branch still exists -> mode: 'recreate'
     const fb1 = await gw.fallbackCwd(wtPath, 'u1');
     assert.deepEqual(fb1, { mode: 'recreate', repoRoot: repo, worktreePath: wtPath, cwd: wtPath, branch: 'ah/gemini-0738', fallbackCwd: repo });
-    assert.equal(await gw.recreateWorktree(repo, wtPath, 'ah/gemini-0738'), true);
+    assert.equal(await gw.recreateWorktree(repo, wtPath, 'ah/gemini-0738', wtPath), wtPath);
     assert.equal(existsSync(wtPath), true);
 
     // Remove both worktree and branch -> mode: 'repo'
@@ -131,6 +131,46 @@ test('fallbackCwd finds the repo root or preserved branch after a session worktr
 
     // Unknown missing folder with no worktree/checkout -> null
     assert.equal(await gw.fallbackCwd(join(parent, 'gone'), 'other'), null);
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('a worktree made again goes on in the conversation’s folder, else in the nearest above it, never through a link out', async () => {
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), 'ah-gw-sub-')));
+  const repo = join(parent, 'repo');
+  const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    git('init', '-q', repo);
+    mkdirSync(join(repo, 'packages', 'app'), { recursive: true });
+    for (const f of ['packages/readme', 'packages/app/a']) writeFileSync(join(repo, f), 'a\n');
+    git('-C', repo, 'add', '.');
+    git('-C', repo, 'commit', '-qm', 'init');
+    // The worktrees are behind a link, and tmux names the folder without it.
+    mkdirSync(join(parent, 'big'));
+    symlinkSync(join(parent, 'big'), join(parent, '.worktrees'));
+    const wt = join(parent, '.worktrees', 'wt');
+    const cwd = join(parent, 'big', 'wt', 'packages', 'app');
+    const fake = fakeCore();
+    (fake.core as any).registry = { get: () => ({ id: 'u1', meta: { 'ah.worktree': { path: wt, branch: 'ah/wt', repo } } }) };
+    const gw = new SessionGateway(fake.core, config);
+    const again = async () => {
+      git('-C', repo, 'worktree', 'remove', '--force', wt);
+      const fb = (await gw.fallbackCwd(cwd, 'u1'))!;
+      assert.deepEqual([fb.mode, fb.fallbackCwd], ['recreate', join(repo, 'packages', 'app')]);
+      return realpathSync((await gw.recreateWorktree(repo, wt, 'ah/wt', cwd))!);
+    };
+    git('-C', repo, 'worktree', 'add', '-q', '-b', 'ah/wt', wt);
+    assert.equal(await again(), cwd);
+    git('-C', wt, 'rm', '-rq', 'packages/app');
+    git('-C', wt, 'commit', '-qm', 'no app');
+    assert.equal(await again(), join(parent, 'big', 'wt', 'packages'));
+    git('-C', wt, 'rm', '-rq', 'packages');
+    mkdirSync(join(parent, 'elsewhere', 'app'), { recursive: true });
+    symlinkSync(join(parent, 'elsewhere'), join(wt, 'packages'));
+    git('-C', wt, 'add', '.');
+    git('-C', wt, 'commit', '-qm', 'link');
+    assert.equal(await again(), join(parent, 'big', 'wt'));
   } finally {
     rmSync(parent, { recursive: true, force: true });
   }

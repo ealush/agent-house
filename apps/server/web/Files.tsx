@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { age } from './agents.ts';
 import { shellQuote, type FsEntry, type FsListing, type HostApi } from './api.ts';
-import { askText } from './ask.tsx';
+import { askText } from './askMore.ts';
 import { AhMenu } from './AhMenu.tsx';
 import { Icon } from './icons.tsx';
 import { Popover } from './ModelPicker.tsx';

@@ -5,31 +5,56 @@ agent and sign in to it as usual, and it appears in **New session**.
 
 ## Built in
 
-| Agent | Command | Chat view |
-|---|---|---|
-| Claude Code | `claude` | yes |
-| Codex | `codex` | yes |
-| Gemini (Antigravity CLI) | `agy` | yes |
-| Cursor Agent | `cursor-agent` | yes |
-| GitHub Copilot | `copilot` | yes |
-| opencode | `opencode` | yes |
-| Grok | `grok` | yes |
-| Muse | `muse` | yes |
-| Hermes | `hermes` | yes |
-| Kimi | `kimi` | yes |
-| Goose | `goose session` | yes |
-| Droid | `droid` | yes |
-| Mistral Vibe | `vibe` | yes |
-| pi | `pi` | yes |
-| Crush | `crush` | terminal only |
-| Qwen Code | `qwen` | terminal only |
-| Shell | your shell | terminal only |
+| Agent | Command | Chat view | Checked whole |
+|---|---|---|---|
+| Claude Code | `claude` | yes | yes |
+| Codex | `codex` | yes | yes |
+| Gemini (Antigravity CLI) | `agy` | yes | yes |
+| Cursor Agent | `cursor-agent` | yes | no |
+| GitHub Copilot | `copilot` | yes | no |
+| opencode | `opencode` | yes | no |
+| Grok | `grok` | yes | yes |
+| Muse | `muse` | yes | no |
+| Hermes | `hermes` | yes | no |
+| Kimi | `kimi` | yes | no |
+| Goose | `goose session` | yes | no |
+| Droid | `droid` | yes | no |
+| Mistral Vibe | `vibe` | yes | no |
+| pi | `pi` | yes | no |
+| Crush | `crush` | terminal only | no |
+| Qwen Code | `qwen` | terminal only | no |
+| Shell | your shell | terminal only | – |
 
 Every agent has its terminal. **Chat view** means Agent House can also read the agent's own transcript and
 draw it as a conversation. All of them can resume an earlier conversation.
 
+**Checked whole** means Agent House can tell that all of a request is on the screen: see
+[Answering a request](#answering-a-request).
+
+**Cursor and Grok.** On 30 November 2026 Cursor and the Grok command-line tool came under one name,
+[Grok Build](https://grok.com/news/cursor-is-now-grok-build). The command is `grok`, from version 2 on;
+`cursor-agent` is the older one, [which can be moved to it](https://docs.grok.com/build/whats-new). In
+New session, **Grok** runs `grok` and **Cursor Agent** runs `cursor-agent`. Agent House was checked with
+version 1 of `grok`, not yet with version 2. `grok --version` tells you which one you have.
+
 An agent that isn't in the list is not on the `PATH` your shell has in a session. **Settings → Agents**
 shows every agent, its version, and a switch for whether New session offers it.
+
+## Answering a request
+
+When an agent asks for a yes, its card has the answers the terminal shows, on every device you're signed in
+on. That works for answers numbered from 1, for a list with a line such as "Enter to confirm" under it, and
+for Grok's own dialogs. Most others, such as "Allow? (y/n)" or buttons side by side, have no answers on their
+card: give them in the terminal.
+
+Where the card has the answers, Agent House also checks that all of the request is on the screen. When it
+can't tell, which is always so for an agent with a "no" under **Checked whole**, the card says "Part of this
+may be missing. Read it in the terminal before you answer." The yes is still yours to give, but a Chief or
+another session can't give it for you.
+
+**Alerts with buttons.** In a browser, an alert for a request of Claude Code, Codex or Gemini has **Deny** and
+**Approve**, unless part of the request may be missing; Approve opens the request. In the app, only an alert
+that shows a whole one-line command of Claude Code has them. For any other, open the alert to answer.
 
 ## Hooks
 
