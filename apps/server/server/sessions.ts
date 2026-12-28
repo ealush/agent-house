@@ -980,7 +980,7 @@ export function takesEnter(tail: string[], preset: Pick<Preset, 'waitingPatterns
 
 /**
  * A new agent hasn't drawn yet: it hasn't asked for pastes in brackets (`takes`: what tmux says,
- * null before tmux 3.6, which can't), or the line that started it (`launched`, typed into the
+ * null before tmux 3.7, which can't), or the line that started it (`launched`, typed into the
  * window's shell) is still the last thing on its screen.
  */
 export function notUp(tail: string[], takes: boolean | null, launched?: string): boolean {

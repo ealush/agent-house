@@ -835,7 +835,7 @@ export async function paneCommand(windowId: string): Promise<string> {
 
 /**
  * Whether the program in a pane has asked for pastes in brackets, as an agent's TUI does once it has
- * the terminal (and a shell only while at its own prompt). Null where tmux can't say (before 3.6
+ * the terminal (and a shell only while at its own prompt). Null where tmux can't say (before 3.7
  * the format is unknown, and reads as nothing).
  */
 export async function takesPastes(windowId: string): Promise<boolean | null> {

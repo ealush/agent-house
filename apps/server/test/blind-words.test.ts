@@ -132,10 +132,13 @@ test('a key pressed by somebody who sees the screen isn’t held up by words tha
   await t.end();
 });
 
-test('a shell takes them at its prompt, not while a command of its own asks', { timeout: 60_000 }, async () => {
+test('a shell takes them at its prompt, not while a command of its own asks; where tmux can’t tell the two apart, at neither', { timeout: 60_000 }, async () => {
   const t = await terminal('nothing', [80, 24], 'sh');
   const shown = () => ah.tmux('capture-pane', '-p', '-t', t.id);
-  await until(() => /\$ *$/m.test(shown()) || null, 10_000, 'its prompt');
+  // Its own: the shell that starts it may have shown a "$" before.
+  await until(() => /bash-[\d.]+\$ *$/m.test(shown()) || null, 10_000, 'its prompt');
+  // From tmux 3.7 on.
+  const tells = /^[01]$/.test(ah.tmux('display-message', '-p', '-t', t.id, '#{bracket_paste_flag}').trim());
   t.say('w', 'echo one');
   await until(() => t.went.length === 1 || null, 5000, 'said');
   t.say('i', "\x15read -n1 -p 'Delete it? ' a; echo got=[$a]\r");
@@ -143,7 +146,7 @@ test('a shell takes them at its prompt, not while a command of its own asks', { 
   t.say('w', 'y');
   await until(() => t.went.length === 2 || null, 5000, 'said');
   await sleep(200);
-  assert.deepEqual(t.went, [true, false]);
+  assert.deepEqual(t.went, [tells, false]);
   assert.ok(!shown().split('\n').some((l) => l.includes('got=[y]')), shown());
   await t.end();
 });
