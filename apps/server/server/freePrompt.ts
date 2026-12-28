@@ -64,10 +64,17 @@ function atPrompt({ rows, x, width }: Screen, prompt: string): boolean {
   return steady(row) === steady(prompt) && (((x - row.length) % width) + width) % width <= 2;
 }
 
+/** Rows, with ah's line ending one: where it ends right at the window's edge, tmux joins what comes next to it, the agent's first words. */
+const apart = (rows: string[], line: string, width: number): string[] =>
+  rows.flatMap((r) => {
+    for (let at = width; at < r.length; at += width) if (text(r.slice(0, at)).endsWith(text(` ${line}`))) return [r.slice(0, at), r.slice(at)];
+    return [r];
+  });
+
 /** Whether a shell with this prompt has it at the cursor, free. `ours`: the last line ah typed there, whole. */
 export function isFree({ rows, x, width }: Screen, prompt: string | undefined, ours: string | undefined): boolean {
   if (!prompt || !steady(prompt) || !ours || !atPrompt({ rows, x, width }, prompt)) return false;
-  const all = rows.map((r) => withoutRight(r.trimEnd(), width));
+  const all = apart(rows, ours, width).map((r) => withoutRight(r.trimEnd(), width));
   const at = all.length - 1;
   const was = steady(prompt);
   for (let i = at - 1; i >= 0; i--) {
@@ -80,7 +87,7 @@ export function isFree({ rows, x, width }: Screen, prompt: string | undefined, o
 
 /** What this whole line was typed behind: by the last such row, as a shell still starting shows what's typed ahead once raw ("Loading… claude") and again behind its prompt. */
 export function promptBefore(rows: string[], line: string, width: number): string | undefined {
-  const all = rows.map((r) => withoutRight(r.trimEnd(), width));
+  const all = apart(rows, line, width).map((r) => withoutRight(r.trimEnd(), width));
   const bare = (t: string) => t.replace(/\s/g, '');
   const whole = bare(line);
   for (let end = all.length - 1; end >= 0; end--) {

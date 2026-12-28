@@ -77,3 +77,12 @@ test("the prompt is what stood before ah's own line, and once the shell read it"
   const row = right('~/app % codex');
   assert.equal(promptBefore([row], 'codex', row.length + 1), '~/app %');
 });
+
+test('ah’s line that ends right at the window’s edge is told from the agent’s first words, which tmux joins to it', () => {
+  const width = '~/app $ codex resume 1'.length;
+  for (const w of [width, width / 2]) {
+    assert.equal(promptBefore(['~/app $ codex resume 1READY', 'more'], OURS, w), '~/app $');
+    assert.equal(isFree({ rows: ['~/app $ codex resume 1READY', 'Bye', '~/app $'], x: 8, width: w }, '~/app $', OURS), true);
+    assert.equal(isFree({ rows: ['~/app $ codex resume 1READY', '~/app $ touch x &&', '~/app $'], x: 8, width: w }, '~/app $', OURS), false);
+  }
+});

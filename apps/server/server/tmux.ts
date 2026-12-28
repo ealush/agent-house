@@ -695,10 +695,9 @@ export async function readyForLine(target: string, text: string): Promise<void> 
 
 const unset = (target: string, option: string) => [';', 'set-option', '-w', '-q', '-u', '-t', target, option];
 
-/** The line that starts a window's agent, its shell ready for it (`readyForLine`). Its Enter and the end of STARTING are one command: there's no telling them apart later. */
+/** The line that starts a window's agent, its shell ready for it (`readyForLine`). The line, its Enter and the end of STARTING are one command: between them a shell that comes up late would put its prompt behind the line, and nobody could tell the two apart later. */
 export async function sendStartLine(target: string, text: string): Promise<void> {
-  await sendKeys(target, '-l', text);
-  await sendKeys(target, 'Enter', ...unset(target, STARTING));
+  await sendKeys(target, '-l', text, ';', 'send-keys', '-t', target, 'Enter', ...unset(target, STARTING));
 }
 
 /**
