@@ -17,6 +17,8 @@ import { startHouse, state, tool } from './hosts-bed.ts';
 
 const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const KEY = 'KEY=words-of-the-secret\n';
+/** Nobody's: an address two machines know a project by, never asked. */
+const REMOTE = 'https://github.example/owner/demo.git';
 
 /** The shell every window gets: tmux's, by $SHELL. These rows go for bash and for zsh (a Mac's), whichever it is. */
 const ZSH = /(^|\/)zsh$/.test(process.env.SHELL ?? '');
@@ -646,6 +648,82 @@ test('a session in a folder of its project: the setup runs at the top of the che
     const { row, root } = await open(ah, join(project, 'web app'), 'In a folder');
     const ready = await up(row);
     assert.deepEqual([readFileSync(join(root, 'made'), 'utf8'), ready.cwd, ready.setup.state], [`${root}\n`, join(root, 'web app'), 'done']);
+  } finally {
+    await cleanup(ah);
+  }
+});
+
+test('a session that moves here has this machine’s own setup, after its work is in place; and a checkout made again by hand, with its first session', { timeout: 180_000 }, async () => {
+  const h = await startHouse();
+  const far = async () => ((await http(h.far, 'GET', '/api/state', { token: h.far.localToken() })).json().windows as any[]).find((w) => w.title === 'mover');
+  try {
+    writeFileSync(join(h.project, '.gitignore'), '.env*\n');
+    git(h.project, 'add', '.');
+    git(h.project, 'commit', '-qm', 'ignores');
+    git(h.project, 'remote', 'add', 'origin', REMOTE);
+    const theirs = join(h.far.dir, 'files', 'demo');
+    execFileSync('git', ['clone', '-q', h.project, theirs]);
+    git(theirs, 'remote', 'set-url', 'origin', REMOTE);
+    writeFileSync(join(theirs, '.env.local'), KEY);
+    const db = new DatabaseSync(join(h.far.dir, 'state', 'ah', 'ah.db'), { timeout: 5000 });
+    db.prepare('INSERT INTO "TrustedProject" (project, how, at) VALUES (?, ?, 1)').run(realpathSync(join(theirs, '.git')), 'yes');
+    db.close();
+    await h.restartFar();
+    const put = await http(h.far, 'PUT', '/api/checkouts/setup', { body: { cwd: theirs, command: 'cat wip.txt .env.local >made', files: ['.env.local'], secrets: ['.env.local'], proposal: null } });
+    assert.equal(put.status, 200, put.body);
+
+    const r = await http(h.hub, 'POST', '/api/windows', { body: { preset: 'claude', worktree: true, cwd: h.project, label: 'mover' } });
+    assert.equal(r.status, 201, r.body);
+    const row = async () => (await windows(h.hub)).find((w) => w.uid === r.json().uid);
+    const here = (await up(row)).cwd.replace(/^~/, h.hub.env.HOME ?? '~') as string;
+    writeFileSync(join(here, 'wip.txt'), 'wip\n');
+    await say(h.hub, r.json().uid, 'The number is forty one');
+    await until(async () => (await http(h.hub, 'GET', '/api/state')).json().hosts?.length !== 0, 10_000, 'both there');
+    const move = (body: object) => http(h.hub, 'POST', `/api/sessions/${r.json().uid}/move`, { body: { hostId: h.farId, prepare: true, bring: {}, ...body }, timeout: 120_000 } as never);
+    const plan = await until(async () => { const p = await move({ preview: true }); return p.json().requirements && p; }, 20_000, 'a plan');
+    const out = await move({ acceptWarnings: true, accepted: plan.json().requirements.map((x: { state: string }) => x.state) });
+    assert.equal(out.status, 200, out.body);
+    const moved = await until(async () => { const w = await far(); return w?.setup?.state === 'done' && w.agent ? w : null; }, 40_000, 'set up there');
+    const there = git(theirs, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).pop()!.slice(9);
+    assert.equal(readFileSync(join(there, 'made'), 'utf8'), `wip\n${KEY}`, 'its work and the project’s file were both there');
+    assert.equal(moved.setup.exit, 0);
+  } finally {
+    await h.close();
+  }
+
+  const { ah, project, kept } = await bed();
+  try {
+    await set(ah, project, 'echo ran >>made');
+    const one = await open(ah, project, 'Again');
+    await up(one.row);
+    const ended = async (uid: string) => {
+      assert.equal((await http(ah, 'POST', `/api/sessions/${uid}/terminate`)).status, 200);
+      await until(async () => !(await windows(ah)).some((w) => w.uid === uid), 10_000, 'ended');
+    };
+    const made = async () => {
+      rmSync(join(one.root, 'made'));
+      const [{ id }] = kept<{ id: string }>('SELECT id FROM "Checkout" WHERE path = ?', one.root);
+      assert.equal((await http(ah, 'DELETE', `/api/checkouts/${id}`)).status, 200);
+      const again = await http(ah, 'POST', `/api/checkouts/${id}/recreate`);
+      assert.equal(again.status, 200, again.body);
+      assert.ok(!existsSync(join(one.root, 'made')), 'nobody is in it yet');
+    };
+    const at = async (label: string, preset = 'claude') => {
+      const s = await http(ah, 'POST', '/api/windows', { body: { preset, cwd: one.root, worktree: false, label } });
+      assert.equal(s.status, 201, s.body);
+      return async () => (await windows(ah)).find((w) => w.uid === s.json().uid);
+    };
+    await ended(one.uid);
+    await made();
+    const first = await up(await at('First in it'));
+    assert.equal(first.setup.state, 'done');
+    await ended(first.uid);
+    await made();
+    // Found in review: a shell and an agent at the same moment both ran the line.
+    const both = await Promise.all([at('An agent'), at('A shell', 'shell')]);
+    await up(both[0]);
+    const rows = await until(async () => ((r) => r.some((w) => w?.setup?.state === 'done') && r)(await Promise.all(both.map((row) => row()))), 20_000, 'set up by one of them');
+    assert.deepEqual([rows.filter((w) => w?.setup).length, readFileSync(join(one.root, 'made'), 'utf8')], [1, 'ran\n']);
   } finally {
     await cleanup(ah);
   }

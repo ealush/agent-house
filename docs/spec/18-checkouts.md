@@ -266,8 +266,8 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   outside it (`400 setup_file`); at most 20 MB each, 50 MB and 50 files in all. One that looks like
   a secret, by its name or what's in it, is copied only when ticked by itself (`409 setup_secret`,
   its `files` named). What's in a file is never shown, and neither it nor the line goes in the security log.
-- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent) or made again after
-  cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
+- **Copied** into a checkout ah made (for a new session, a fork, one continued in another agent, one that moved here) or
+  made again after cleanup, with their own permissions, before the agent of the first session there starts. Each is looked at again
   then: one that's gone, grew too large, became a link, looks like a secret nobody ticked, is there already, is being
   written all the while, or isn't ignored on that branch is left out, and the session keeps which and why (`ah.setup`).
   A start never fails by it. One in a project whose proposal is unanswered or changed goes on without, and says so. A
@@ -346,6 +346,8 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   isn't written for, which a `.bashrc` may hand over to, runs none of it. So the setup runs once, however often and by
   whomever that line is entered; one left standing at a prompt does nothing once the setup is another start's, or taken
   back. While the note is there it hasn't run, and never reads `done`. `unknown` is one that nobody saw end.
+- A session that moves has the setup of the machine it moves to, after its unfinished work is in place. The setup of the
+  one it left doesn't travel.
 - A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
   `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.

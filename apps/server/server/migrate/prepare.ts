@@ -12,6 +12,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { promisify } from 'node:util';
 import { pastHalfMade } from '../halfMade.ts';
 import { pathInUse } from '../checkouts/git.ts';
+import { noteSetupDue } from '../copied.ts';
 import { repositoryOf, slugify, worktreeRoot } from '../git.ts';
 import { branchesTaken } from './branchNames.ts';
 import { hasWork, type Manifest } from './manifest.ts';
@@ -244,6 +245,8 @@ async function addWorktree(repo: string, w: WorktreePlan, made: Made, note: Note
   const own = await ownTree(made);
   if (!own) throw new Error(`git made ${w.path}, and it can't be found again`);
   await writeFile(join(own, MARK_FILE), marked(made));
+  // This machine's own setup of the project, once the session's work is in place and it starts here.
+  await noteSetupDue(w.path);
   await git(repo, ['worktree', 'unlock', '--', w.path]);
 }
 
