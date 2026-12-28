@@ -19,8 +19,8 @@ const KEY = 'KEY=words-of-the-secret\n';
 const ZSH = /(^|\/)zsh$/.test(process.env.SHELL ?? '');
 /** What that shell runs as it starts. */
 const startsWith = (dir: string, rc = "PS1='$ '\n") => { for (const f of ['.bashrc', '.bash_profile', '.zshrc']) writeFileSync(join(dir, 'home', f), rc); };
-/** A question in the shell's own line editor, which looks like a prompt. */
-const inItsEditor = (asks: string) => (ZSH ? `x=; vared -p '${asks}' x` : `read -e -p '${asks}' x`);
+/** A question of the shell's own: bash asks it in its line editor, which looks like a prompt. zsh has none for it in a subshell. */
+const asksIn = (words: string) => (ZSH ? `read 'x?${words}'` : `read -e -p '${words}' x`);
 /** What stands on a screen, without its rows' ends: a shell breaks a long line itself, wherever its row is full. */
 const unbroken = (screen: string) => screen.replace(/\s+/g, '');
 
@@ -451,9 +451,10 @@ test('a setup runs once, whatever becomes of the line that was typed for it', { 
       }
       if (c.half) {
         const w = await until(row, 10_000, 'its window');
+        const screen = () => ah.tmux('capture-pane', '-p', '-J', '-t', w.id);
+        await until(() => /^\$/m.test(screen()), 20_000, 'its prompt');
         ah.tmux('send-keys', '-t', w.id, ...c.half);
         await sleep(300);
-        const screen = () => ah.tmux('capture-pane', '-p', '-J', '-t', w.id);
         const before = screen();
         const again = await http(ah, 'POST', `/api/sessions/${uid}/resume`);
         assert.equal(again.status, 409, again.body);
@@ -635,7 +636,7 @@ test('a setup that fails or is stopped: the agent starts, and is told with its f
     assert.doesNotMatch(ah.tmux('capture-pane', '-p', '-J', '-t', free.id), /ah-message/);
 
     // A quote nobody closes is an error, and takes nothing of what's typed after it. One that leaves its shell leaves its own.
-    for (const [command, exit] of [[`echo 'never closed`, 2], ['set -e; false || exit 5', 5]] as const) {
+    for (const [command, exit] of [[`echo 'never closed`, ZSH ? 1 : 2], ['set -e; false || exit 5', 5]] as const) {
       await set(ah, project, command);
       const three = await up((await open(ah, project, `Ends in ${exit}`)).row);
       assert.deepEqual([three.setup.state, three.setup.exit], ['failed', exit], command);
@@ -747,7 +748,7 @@ test('a setup’s line is read as it was shown, whatever its shell makes of one 
     assert.deepEqual([w.setup.state, readFileSync(out, 'utf8')], ['done', '<it\'s><!!><!sh><^a^b><#no><a\\b><\\>']);
 
     // What it asks is asked of you, also with an editor of its shell's own: ah answers nothing there.
-    await set(ah, project, `${inItsEditor('Name? ')}; echo "[$x]" >'${out}'`);
+    await set(ah, project, `${asksIn('Name? ')}; echo "[$x]" >'${out}'`);
     const two = await open(ah, project, 'Asks');
     const asks = await setting(two.row);
     await sleep(7000);
