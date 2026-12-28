@@ -315,7 +315,7 @@ test('a file that’s being written over is copied whole, or left out and said',
   const to = checkout(b);
   // Emptied and then written, as a program saves over it.
   writeFileSync(join(b.main, 'once.log'), '');
-  setTimeout(() => writeFileSync(join(b.main, 'once.log'), 'after\n'), 25);
+  setTimeout(() => writeFileSync(join(b.main, 'once.log'), 'after\n'), 150);
   let n = 0;
   const writing = setInterval(() => writeFileSync(join(b.main, 'always.log'), 'x'.repeat(++n % 7)), 5);
   try {
@@ -325,4 +325,20 @@ test('a file that’s being written over is copied whole, or left out and said',
   }
   assert.equal(readFileSync(join(to, 'once.log'), 'utf8'), 'after\n');
   assert.ok(!existsSync(join(to, 'always.log')));
+});
+
+test('a folder that becomes a link while its file is waited for lets nothing in from where it leads', async () => {
+  const b = await bed({ 'local/x.bin': 'its own\n', '.env.local': 'KEY=1\n' });
+  const outside = join(b.parent, 'outside');
+  b.put('x.bin', 'somebody else’s\n', outside);
+  const to = checkout(b);
+  // Just written, so it's looked at again; by then it has changed, and its folder is another one's.
+  b.put('local/x.bin', 'its own\n');
+  setTimeout(() => {
+    b.put('local/x.bin', 'its own again\n');
+    renameSync(join(b.main, 'local'), join(b.main, 'moved'));
+    symlinkSync(outside, join(b.main, 'local'));
+  }, 20);
+  assert.deepEqual(await copyIn(b.main, to, ['local/x.bin', '.env.local'], ['.env.local']), { copied: ['.env.local'], left: [{ path: 'local/x.bin', why: 'is behind a link' }] });
+  assert.ok(!existsSync(join(to, 'local/x.bin')));
 });
