@@ -44,7 +44,8 @@ export function checkoutsRoutes({ audit, core, terminals, checkouts, setups }: C
       const command = body.command === null || body.command === undefined ? null : str(body.command, 'command', 64 * 1024);
       const proposal = body.proposal === null || body.proposal === undefined ? null : str(body.proposal, 'proposal', 64);
       const env = body.env === null || body.env === undefined ? null : str(body.env, 'env', 64);
-      const out = await setups.set(folder(body.cwd), { command, files: names(body.files, 'files'), secrets: names(body.secrets, 'secrets'), proposal, env, by: personDevice(req, caller) });
+      if (body.at !== undefined && body.at !== null && !Number.isInteger(body.at)) throw new HttpError(400, 'at must be the time of the answer you were shown');
+      const out = await setups.set(folder(body.cwd), { command, files: names(body.files, 'files'), secrets: names(body.secrets, 'secrets'), proposal, env, at: body.at as number | null | undefined, by: personDevice(req, caller) });
       // Not its words: a line can hold a key.
       audit(req, 'checkout.setup', { project: out.project?.path, command: out.command !== null, files: out.files.length, secrets: out.files.filter((f) => f.secret).length });
       return send(res, 200, out);

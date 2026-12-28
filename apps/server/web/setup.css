@@ -1,0 +1,361 @@
+/* A project's setup: the page that answers it (SetupPage.tsx) and what stands under a session's header when it didn't go well
+   (SetupNote.tsx). They come late, and this comes with them: after styles.css and site-theme.css. */
+
+/* Under a session's header, when its setup didn't go well (SetupNote.tsx). What it says scrolls, so that with its
+   buttons in sight it's never more than two fifths of the window: the conversation is what the page is for. */
+.setup-note {
+  --tall: calc(var(--vh) * 0.4 - 17px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--raised);
+  font-size: var(--type-13);
+}
+.setup-note[data-failed] {
+  background: color-mix(in srgb, var(--danger) 8%, var(--raised));
+}
+.setup-note[data-failed] > .setup-note-says > p > strong {
+  color: var(--danger-tinted);
+}
+.setup-note p {
+  margin: 0;
+}
+/* Beside words that only say something. */
+:is(.setup-note, .setup-form) .linkish {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:is(.setup-note, .setup-form) .linkish:disabled {
+  color: var(--muted);
+  text-decoration: none;
+}
+.setup-note-says {
+  min-width: 0;
+  max-height: var(--tall);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.setup-note:focus {
+  outline: none;
+}
+/* Why it failed, whole: a line this long is one error's words. The rest is behind "See what it said". */
+.setup-note-says > p[role='status'],
+.setup-note-says > .setup-note-why {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.setup-note-why {
+  font-size: var(--type-12);
+  overflow-wrap: anywhere;
+}
+.setup-note-says > .setup-note-rest {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: var(--type-12);
+}
+/* The line that would run, over the buttons that run or change it. */
+.setup-note-runs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 6px;
+}
+.setup-note-runs > code {
+  max-width: 100%;
+  font-size: var(--type-12);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* Six rows of a command; a longer one is seen to go on, and all of it is behind "Show all of it". */
+.setup-runs-line:not([data-all]) {
+  max-height: 6lh;
+  overflow: hidden;
+}
+.setup-runs-line[data-cut] {
+  mask-image: linear-gradient(#000 calc(100% - 2lh), transparent);
+}
+.setup-runs-more {
+  flex: none;
+  font-size: var(--type-12);
+}
+.setup-note-runs > code.short {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+.setup-note-runs > code:not(.setup-runs-with)::before {
+  content: '$ ' / '';
+  color: var(--muted);
+}
+.setup-note-runs > .setup-runs-with {
+  flex: 1 0 100%;
+  color: var(--muted);
+}
+/* The session's own folder, which its terminal may have left. */
+.setup-runs-in {
+  color: var(--muted);
+  font-size: var(--type-12);
+  overflow-wrap: anywhere;
+}
+.setup-var {
+  display: block;
+  padding-left: 2ch;
+  text-indent: -2ch;
+}
+.setup-note-do {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.setup-note-more {
+  display: none;
+}
+/* Where it is before its host has answered: the rest that comes then, with buttons beside it, doesn't push it from under a finger. */
+.setup-note > .setup-note-close {
+  grid-column: -2 / -1;
+  align-self: start;
+}
+/* No room for a row of them: the first alone, and the others behind it. */
+@media (max-height: 500px), (max-width: 360px) {
+  .setup-note-other {
+    display: none;
+  }
+  .setup-note-more {
+    display: inline-flex;
+  }
+}
+:root[data-touch] :is(.setup-note, .setup-said-do) :is(.btn, .icon-btn) {
+  min-width: 44px;
+  min-height: 44px;
+}
+:root[data-touch] :is(.setup-note, .setup-form) .linkish {
+  min-height: 44px;
+  margin: -12px 0;
+}
+.narrow .setup-note {
+  --tall: calc(var(--vh) * 0.4 - 69px);
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.narrow .setup-note-do {
+  grid-column: 1 / -1;
+}
+.narrow .setup-note > .icon-btn {
+  grid-area: 1 / 2;
+}
+.setup-said-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+}
+.setup-said-body > :is(h2, p) {
+  margin: 0;
+}
+.setup-said-body > pre {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--corner-code);
+  background: var(--sunken);
+  font-size: var(--type-12);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.setup-said-body:has(> [data-all]) {
+  overflow: auto;
+}
+.setup-said-body > .setup-said-line {
+  flex: none;
+}
+.setup-said-body > .setup-runs-more {
+  align-self: flex-start;
+}
+/* As its terminal had it: the line, then what came of it. */
+.setup-said-line::before {
+  content: '$ ' / '';
+  color: var(--muted);
+}
+.setup-said-body > .setup-said-text {
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow: auto;
+}
+.setup-said-do {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* A phone's sheet has its own. */
+.narrow .setup-said-close {
+  display: none;
+}
+
+/* How a project's new checkouts are set up (SetupPage.tsx). */
+/* The end of something that has to have been in sight (sighted.tsx): it takes no room. */
+.sight-end {
+  display: block;
+  height: 1px;
+  margin-top: -1px;
+  pointer-events: none;
+}
+.setup-foot {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.setup-page :is([tabindex='-1'], code):focus {
+  outline: none;
+}
+.setup-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.setup-page p {
+  margin: 0;
+}
+.setup-page .field {
+  flex: none;
+}
+/* The way out stays in sight under a line of any length, with what went wrong beside it: the rest scrolls over them. */
+.composer-options-body:has(> .setup-form) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.setup-form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.setup-form > .setup-page {
+  min-height: 0;
+  padding: 8px 16px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.setup-form > .actions {
+  flex: none;
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 12px 16px 8px;
+  border-top: 1px solid var(--line);
+}
+/* It's read before it's agreed to: on a ground of its own, nothing of the page showing through. */
+.dialog.composer-options:has(.setup-form)[open] {
+  max-height: min(88dvh, var(--vh));
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.setup-form .confirm-keys {
+  display: none;
+}
+/* Not a phone: at its chip, wider than a menu so that its lines are few, and as tall as they are. With too little room
+   under the chip it moves up over it, by no more than it lacks. */
+@media (min-width: 761px) and (min-height: 501px), (min-width: 1001px) {
+  :root .dialog.composer-options.below:has(.setup-form)[open] {
+    top: max(16px, min(var(--anchor-top, 16px), calc(100dvh - var(--setup-tall, 0px) - 16px)));
+    left: min(var(--anchor-left, 16px), calc(100vw - 480px - 16px));
+    width: 480px;
+    max-height: calc(100dvh - 32px);
+  }
+  .setup-form .confirm-keys {
+    display: inline-flex;
+  }
+}
+@media (hover: none) {
+  :root:not([data-hw-keyboard]) .setup-form .confirm-keys {
+    display: none;
+  }
+}
+.setup-form > .actions > .form-error {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.setup-command {
+  display: block;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.setup-proposed {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: var(--type-13);
+}
+.setup-line {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+}
+.setup-line-name {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: var(--type-12);
+}
+/* All of it, to the letter: runs of spaces too. */
+.setup-line code {
+  padding: 8px 10px;
+  border-radius: var(--corner-code);
+  background: var(--sunken);
+  font: var(--type-13) var(--mono);
+  font-variant-ligatures: none;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.setup-line mark {
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger-tinted);
+  font-size: var(--type-12);
+}
+.setup-files {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.setup-files legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--muted);
+  font-size: var(--type-12);
+}
+.setup-file {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.setup-file .dim {
+  color: var(--muted);
+}
+.setup-secret {
+  color: var(--danger-tinted);
+  font-size: var(--type-12);
+}
+:root[data-touch] .setup-files .check {
+  min-height: 44px;
+  align-items: center;
+  font-size: var(--type-15);
+}

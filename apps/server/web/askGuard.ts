@@ -269,7 +269,7 @@ export function useAskCame(w: Win | undefined): () => [at: number, rest: number]
  *  stands: it came under a finger that was after something else, or pressed twice. */
 export const SETTLE_MS = 400;
 /** One that comes up into the place of a request you've just answered: a second, for the second press of an impatient finger. */
-const AFTER_MS = 1000;
+export const AFTER_MS = 1000;
 
 /** The request you last pressed something in, whichever card it stood in: that card may have gone since. */
 let usedIn: string | null = null;

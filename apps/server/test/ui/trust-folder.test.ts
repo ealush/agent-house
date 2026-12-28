@@ -4,7 +4,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -136,6 +136,8 @@ test('New session leaves a new project’s question to you once, then trusts it 
     await picture(page, kind, viewport);
   }
   await page.setViewportSize({ width: 1280, height: 860 });
+  // An answer that has just moved under the pointer isn't pressed (web/ask.tsx).
+  if (SHOTS) await page.waitForTimeout(1200);
   const asked = await page.evaluate(() => location.hash.slice(1));
   await accept.click();
   await trusted(asked, 'hub');
@@ -205,5 +207,31 @@ test('on another machine it is that machine’s own: what you trusted here asks 
   await openNew(page);
   await on(page, 'far');
   await trusted(await start(page), 'far');
+  await page.context().close();
+});
+
+test('another copy at the path of a project you trusted asks, and says that’s why', { skip, timeout: 90_000 }, async () => {
+  const { page } = await device();
+  await openNew(page);
+  // The earlier tests' yes, or this one's own when it runs alone.
+  const first = await start(page);
+  await until(async () => (await screen(first, 'hub')).includes('TRUSTED') || (await windowOf('hub', first))?.ask?.gate?.kind === 'trust', 20_000, 'known, or asking');
+  if (!(await screen(first, 'hub')).includes('TRUSTED')) await page.getByRole('button', { name: /Trust and continue/ }).click();
+  await trusted(first, 'hub');
+  assert.equal(await page.getByText('You trusted a project at this path before.').count(), 0);
+  // The same files in a git folder of its own: a copy put there in its place.
+  const git = join(house.project, '.git');
+  renameSync(git, `${git}-first`);
+  cpSync(`${git}-first`, git, { recursive: true });
+  try {
+    await openNew(page);
+    const uid = await start(page);
+    await stillAsks(uid, 'hub');
+    await page.getByText('You trusted a project at this path before. This is another copy of it.', { exact: true }).waitFor();
+    if (SHOTS) for (const [kind, viewport] of [['another-desktop', { width: 1280, height: 860 }], ['another-phone', { width: 390, height: 844 }]] as const) await picture(page, kind, viewport);
+  } finally {
+    rmSync(git, { recursive: true, force: true });
+    renameSync(`${git}-first`, git);
+  }
   await page.context().close();
 });

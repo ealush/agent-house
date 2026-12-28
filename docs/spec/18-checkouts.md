@@ -259,11 +259,14 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
   checkout only, never from a session's own, where an agent could write one. It does nothing until
   you've answered. An answer names the proposal it was shown; one that has changed since is
   `409 setup_changed`. A proposal that changes later asks again, the old one beside it, and nothing
-  runs meanwhile.
+  runs meanwhile. Nor is it given over somebody's newer one: `at` names the answer it was shown, and another
+  given since is `409 setup_changed` too. The page keeps what you wrote, shows the line saved meanwhile, and Save
+  answers again.
 - **A yes is to the line and to the variables the project sets for it** (`env` in that file, CHK-3), one of your own too: they
   can have the same line run another program (`npm_config_script_shell`, `MAKEFLAGS`). Clients show them beside the line, each
   as `NAME=value`, whole and marked as the line is (`env`), and an answer names the ones it was shown. Any other since, one
-  more or one less, is `changed`: nothing runs, and it's asked again with the old ones beside them (`wasEnv`). The line's
+  more or one less, is `changed`: nothing runs, and it's asked again with the old ones beside them (`wasEnv`); `newLine` says
+  whether the line proposed is another one as well, or the first since an answer. The line's
   window gets those that were agreed to, never what the file says by then; and line and variables are compared once more, as
   one yes, just before the line is typed. An answer from before they were part of it is asked for once more where there are
   any, and says that they weren't shown then (`wasEnv.shown` false), never that there were none. It's the line that doesn't
@@ -395,6 +398,20 @@ files git ignores (`.env.local`) to copy from the main checkout. Kept per projec
 - A session started without it, for want of your answer, has `setup.state` `without` and `why` (`ask`, `changed`,
   `untrusted`, `error`); a job's run says so too (`outcome.withoutSetup`).
 - A lockfile suggests a line (`pnpm install`). A suggestion is only shown.
+- **Where you say it**: New session's Setup page. While nothing of it runs yet, that's the first thing it says:
+  "Nothing runs until you save." A proposal stands there whole, with a mark for whatever can't be
+  seen in it, and beside the one before when it has changed; **Use this line** puts it in the box, **Save** answers
+  exactly what's shown, **Save without a setup** is an answer too (**Remove setup** where there is one). A line that looks like it holds a key says that every agent
+  in the project could read it. Under it stand the variables the project sets for it, each whole, and those agreed to before when they
+  have changed; with no line there are none. The files are listed with their size; one that looks like a secret says so and is never ticked for you,
+  nor one you ticked before it held one ("Looks like a secret now"), also when that shows only as Save is refused: the next Save
+  isn't a yes to it. An answer that comes after its page was closed closes nothing else,
+  and what's written while it's saved stays, to be saved too.
+- **In the session**: "Setting up" with its time, where its state stands; then nothing when it went well. Where its shell doesn't go on by itself the
+  session needs you, and its request says why, with the line to enter. **Setup failed** opens under the header by itself: the line of its output that says why, whole, and that something may be missing; what was put
+  away, and **Setup stopped**, **Setup may be unfinished** (`unknown`), **No setup** or what wasn't copied, is a word in the header
+  that opens the same. The line that runs again stands beside its button, on one row when all of it is a press away with
+  everything it printed ("See what it said"), else whole, or six rows of it that are seen to go on, and "Show all of it". The variables it runs with stand under it the same way.
 
 `GET /api/checkouts/setup?cwd=` says all this of the project a folder is in; `PUT` there
-(`{ cwd, command, files, secrets, proposal, env }`) answers it, with neither a command nor files for none.
+(`{ cwd, command, files, secrets, proposal, env, at }`) answers it, with neither a command nor files for none.

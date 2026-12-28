@@ -209,6 +209,9 @@ test('a line that changes in the project asks again, shown beside the old, and o
   assert.deepEqual([v.state, v.was?.line, v.proposal?.line, v.command?.line], ['changed', 'make dev', 'make dev ', 'make dev']);
   assert.deepEqual(await b.setups.forStart(b.main), { state: 'changed' }, 'nor does the old one run meanwhile');
   assert.equal((await refused(b.answer({ command: 'make dev', proposal: seen }))).code, 'setup_changed', 'what’s answered is what was shown');
+  // So is somebody's newer answer, where the page says which one it had. An older page doesn't.
+  const at = (await b.setups.view(b.main)).at;
+  assert.equal((await refused(b.answer({ command: 'make dev', at: (at ?? 0) - 1 }))).code, 'setup_changed');
   assert.equal((await b.answer({ command: null })).state, 'none');
   assert.deepEqual(await b.setups.forStart(b.main), { state: 'none' });
 });
@@ -278,7 +281,7 @@ test('a yes is to the line and to the variables the project sets for it: others 
   // The same line, and another program.
   sets({ npm_config_script_shell: '/tmp/evil', PORT: '${AH_DEV_PORT}' });
   v = await b.setups.view(b.main);
-  assert.deepEqual([v.state, v.was, v.wasEnv?.shown, v.wasEnv?.lines?.map((l) => l.line), v.env?.lines?.map((l) => l.line)], ['changed', null, true, ['PORT=${AH_DEV_PORT}'], ['PORT=${AH_DEV_PORT}', 'npm_config_script_shell=/tmp/evil']]);
+  assert.deepEqual([v.state, v.was, v.newLine, v.wasEnv?.shown, v.wasEnv?.lines?.map((l) => l.line), v.env?.lines?.map((l) => l.line)], ['changed', null, false, true, ['PORT=${AH_DEV_PORT}'], ['PORT=${AH_DEV_PORT}', 'npm_config_script_shell=/tmp/evil']]);
   assert.deepEqual(await b.setups.forStart(b.main), { state: 'changed' });
   // Who is no person sees which there are, and nothing of what's in them, a key perhaps.
   const names = withoutValues(v);
@@ -297,6 +300,11 @@ test('a yes is to the line and to the variables the project sets for it: others 
   b.propose(undefined, b.main, { MAKEFLAGS: '-e' });
   await b.answer({ command: 'make' });
   assert.deepEqual((await b.setups.view(b.main)).wasEnv, null);
+  // It proposes one by now, and sets other variables: both are said.
+  b.propose('make all', b.main, { MAKEFLAGS: '-n' });
+  v = await b.setups.view(b.main);
+  assert.deepEqual([v.state, v.was, v.newLine, v.wasEnv?.names], ['changed', null, true, ['MAKEFLAGS']]);
+  b.propose(undefined, b.main, { MAKEFLAGS: '-e' });
   b.propose(undefined, b.main, { MAKEFLAGS: '--eval=$(shell evil)' });
   assert.deepEqual(await b.setups.forStart(b.main), { state: 'changed' });
   // With no line they do nothing the setup has a part in.
